@@ -35,7 +35,8 @@ class Held(NamedTuple):
     """What the pictures of a composite keep from one to the next."""
 
     display: Optional[tuple] = None  # of the pane's own image, where that is seen: a _shown_display
-    ranges: Optional[tuple] = None  # of the images of the composite: Composite.held
+    # Of the images of the composite, in a movie: Composite.held, or () where each has its own
+    ranges: Optional[tuple] = None
 
 
 class CompositePictures(FolderPictures):
@@ -71,12 +72,12 @@ class CompositePictures(FolderPictures):
         self._search, self._files, self._asked = None, {}, {}
 
     # --- what is kept from one image to the next
-    def kept(self, going):
+    def kept(self, going, one_range=True):
         if going:
             self.renew()  # (for what came to the folders since it was drawn)
-        display, drawing = super().kept(going), self._pane.shown_composite()
-        ranges = drawing.ranges if going and drawing is not None else None
-        return Held(display, ranges) if display or ranges else None
+        display, drawing = super().kept(going, one_range), self._pane.shown_composite()
+        ranges = (drawing.ranges if one_range else ()) if going and drawing is not None else None
+        return Held(display, ranges) if display or ranges is not None else None
 
     def at_rest(self, held):
         return Held(held.display) if held and held.display else None

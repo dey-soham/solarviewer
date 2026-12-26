@@ -994,6 +994,9 @@ class PaneTimeline(QObject):
             menu, "Play all images", lambda: self._mark_part(None),
             "Take the marking off the timeline. Shift+drag there marks the part to play",
         )
+        self._one_range = self._command(menu, "One range", None, "")
+        self._one_range.setCheckable(True)
+        self._one_range.triggered.connect(lambda on: self._player.set_one_range(on))
         menu.addSeparator()
         self._follow = self._command(menu, "Follow the folder", None, "")
         self._follow.setCheckable(True)
@@ -1019,6 +1022,13 @@ class PaneTimeline(QObject):
         """The menu is opened: it says how things are."""
         self._curves[self._quantity].setChecked(True)
         self._of_region.setChecked(self._by_region)
+        always = self._player.why_one_range(self._pane)
+        self._one_range.setEnabled(not always)
+        self._one_range.setChecked(self._player.one_range or bool(always))
+        self._one_range.setToolTip(
+            always or "The images play in the range of the one on screen, so that their brightness can be compared.\n"
+            "Off: each is in its own range, as it is when you step to it"
+        )
         cube, can = self.along_planes, self._pane._can_look_again()
         self._follow.setEnabled(self.following or (can and not cube))
         self._follow.setChecked(self.following)

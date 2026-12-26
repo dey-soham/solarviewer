@@ -388,7 +388,9 @@ SECTIONS = (
             "The round button, or `Space`, plays the images and stops. The menu beside it sets how "
             "many are shown a second.",
             "The intensity range of the image you start from is kept for all of them, so that "
-            "brightness can be compared; **Reset** gives the image you stop on its own.",
+            "brightness can be compared; **Reset** gives the image you stop on its own. Where a burst "
+            "is many times brighter than the Sun before it, switch **One range** off in the **…** "
+            "menu: each image is then in its own range, the frequencies of a composite too.",
             "Zoom, move the view, or change the colormap or the Stokes product while they play: they "
             "go on that way. A tool, `Esc`, or a menu command that works with the image stops them at "
             "the one on screen.",

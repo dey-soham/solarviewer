@@ -61,6 +61,7 @@ SPEEDS = (2, 5, 10, 15, 25)  # images a second
 GOES = ("loop", "back", "once")  # at the end: from the start again, back and forth, or it stops
 PLANES = "plane"  # what a step goes through that is none through the files (Player.step)
 SPEED, GOING = ("timeline/fps", 10), ("timeline/goes", "loop")  # the settings, and their first values
+ONE_RANGE = "timeline/one_range", True
 
 # The pictures kept, in bytes: while images play, and once they have rested
 MEMORY, MEMORY_AT_REST = 256 << 20, 64 << 20
@@ -340,12 +341,12 @@ class FolderPictures:
         return self._pane.timeline.beside(leader._pane.timeline, step, turn, left, twice=shows[0] == shows[1])
 
     # --- what is kept from one image to the next
-    def kept(self, going):
+    def kept(self, going, one_range=True):
         """What the next images are shown in: the display of the one shown, if
         they are to be compared by eye (``going``: in a movie, or as the
-        timeline's mark is dragged along) or the user has locked it; None:
-        each in the one it opens with."""
-        return self._pane._shown_display() if going or self._pane.range_locked else None
+        timeline's mark is dragged along, in ``one_range``) or the user has
+        locked it; None: each in the one it opens with."""
+        return self._pane._shown_display() if (going and one_range) or self._pane.range_locked else None
 
     def at_rest(self, held):
         """What the pane goes over to an image in that was shown in ``held``,
@@ -446,6 +447,7 @@ class Player(QObject):
         fps, goes = saved(*SPEED), saved(*GOING)
         self.fps = fps if fps in SPEEDS else SPEED[1]
         self.goes = goes if goes in GOES else GOING[1]
+        self.one_range = saved(*ONE_RANGE)  # all that pass, in that of the one on screen; or each in its own
         self.playing = False
         self.part = None  # the steps (first, last) between which it plays; None: all
         self._sources = {}  # pane -> where its pictures come from
@@ -574,6 +576,27 @@ class Player(QObject):
         QSettings("SolarViewer", "SolarViewer").setValue(GOING[0], goes)
         self.changed.emit()
 
+    def set_one_range(self, on):
+        """All images that play, or pass under the timeline's mark, are in the
+        range of the one on screen (``on``), or each in its own."""
+        self.one_range = on
+        QSettings("SolarViewer", "SolarViewer").setValue(ONE_RANGE[0], on)
+        self.hold()  # (those read ahead are in the other)
+        self.changed.emit()
+
+    def why_one_range(self, pane):
+        """Why the images of ``pane`` play in one range whatever the user has
+        chosen, "" where they need not."""
+        if pane.range_locked:
+            return "Keep for next images is on: every image is in the range that is kept"
+        if len({pane, *self._followers(pane)}.intersection(self._page.sync.in_range())) > 1:
+            return "The panes that play together share one intensity range"
+        return ""
+
+    def _kept_going(self, pane):
+        """What the images of ``pane`` are in that play, or pass under the mark."""
+        return self.source(pane).kept(True, self.one_range or bool(self.why_one_range(self.panes()[0])))
+
     def set_part(self, part):
         """Play between the steps ``part`` (first, last), all with None: a
         movie goes on there."""
@@ -587,7 +610,8 @@ class Player(QObject):
         for pane in panes:
             if pane._plot_pending():
                 pane.plot_from_controls()
-        self._held = {pane: self.source(pane).kept(True) for pane in panes}
+        one_range = self.one_range or bool(self.why_one_range(panes[0]))
+        self._held = {pane: self.source(pane).kept(True, one_range) for pane in panes}
         self._start = {}
         for pane in panes:
             source = self.source(pane)
@@ -718,7 +742,7 @@ class Player(QObject):
         else:
             self._go_over({pane: (step, held)})
             now = self.source(pane)  # (a composite may have ended with the image before)
-            kept = source.kept_after(held) if now is source else now.kept(True)
+            kept = source.kept_after(held) if now is source else self._kept_going(pane)
             if pane in self._held and kept != held:
                 self._held[pane] = kept
         self.moved.emit(pane)
@@ -1281,16 +1305,21 @@ class Player(QObject):
     def state(self, files):
         """How it plays, as a session keeps it (core/session.py)."""
         named = [files.name(step) if isinstance(step, str) else step for step in self.part or ()]
-        return {"images_a_second": self.fps, "at_the_end": self.goes, "part": named or None}
+        return {
+            "images_a_second": self.fps, "at_the_end": self.goes, "one_range": self.one_range, "part": named or None
+        }
 
     def restore(self, state, files):
         """Play as ``state`` says, from ``state``. What is not in it, or not
         to be read, stays as it is."""
-        fps, goes, part = (state.get(name) for name in ("images_a_second", "at_the_end", "part"))
+        names = "images_a_second", "at_the_end", "one_range", "part"
+        fps, goes, one_range, part = (state.get(name) for name in names)
         if fps in SPEEDS:
             self.fps = fps
         if goes in GOES:
             self.goes = goes
+        if isinstance(one_range, bool):
+            self.one_range = one_range
         if isinstance(part, list) and len(part) == 2:
             self.part = tuple(files.find(step) if isinstance(step, dict) else step for step in part)
         self.changed.emit()
@@ -1490,6 +1519,8 @@ class PlaybackMixin:
         first, self.passing = self.passing is None, passing
         self.curtain.show(passing.picture, passing.full_title)
         self._name_on_screen()
+        if passing.picture.range is not None:
+            self.show_range(*passing.picture.range)
         if first:
             self._refresh_cursor()
             self._passing_since = time.monotonic()
@@ -1527,6 +1558,7 @@ class PlaybackMixin:
         self.end_passing()
         self.canvas.draw_idle()
         self._name_on_screen()
+        self.show_range(*self._last_norm_params[:2])
         if put_away:
             for cell, text in put_away:
                 cell.setText(text)

@@ -27,7 +27,7 @@
 
 ### Timeline
 *   **The Images in Time**: A strip under the image has the images of its folder, each at the time it was taken, with their light curve. Click to go to an image, or drag along and they pass as you go; rest the pointer there for a small picture with its time and value.
-*   **Play** (Space): Shows the images one after another, up to 25 a second (large ones as fast as they can be read), in one range of values, so that their brightness can be compared. Zoom, or change the colormap or the Stokes product, while they play. Shift+drag marks a part to play alone.
+*   **Play** (Space): Shows the images one after another, up to 25 a second (large ones as fast as they can be read), in one range of values, so that their brightness can be compared, or each in its own (**One range** in the **…** menu), as for a burst that is many times brighter than the Sun before it. Zoom, or change the colormap or the Stokes product, while they play. Shift+drag marks a part to play alone.
 *   **Light Curve**: Peak, mean, flux density, peak brightness temperature or RMS, of the whole image or of the selected region. In Solar XY a region stays at its place on the Sun from image to image; in RA/Dec it has the same pixels in every image.
 *   **Several Frequencies**: In a folder with images at several frequencies the strip has those at the one on screen. Its menu, Alt+Up and Alt+Down go to another, to the image taken at the same time; images that play go on there.
 *   **Follow the Folder**: Images written into the folder are added once they are complete, and each new one is shown while the last is on screen. One that is written again under its name is read again.

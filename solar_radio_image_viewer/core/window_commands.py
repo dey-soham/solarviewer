@@ -72,6 +72,7 @@ ALSO = {
     "Previous plane": "cube channel frequency back",
     "Go to plane…": "cube channel frequency",
     "Follow the folder": "live watch new images",
+    "One range": "play each image own brightness scale movie",
     "File list": "playlist",
     "Keep for next images": "lock the range",
     "Reload": "refresh",
