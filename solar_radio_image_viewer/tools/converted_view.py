@@ -86,7 +86,7 @@ class ConvertedViewMixin:
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
     ``_note_planes``,
-    ``on_visualization_changed``, ``_opened_display``, ``plane``,
+    ``on_visualization_changed``, ``_opened_display``, ``_opened_product``, ``plane``,
     ``plane_count``, ``plane_shown``, ``planes``, ``_plane_to_read``,
     ``range_unit``, ``shown_name``, ``show_status_message``, ``_shown_display``,
     ``_temp_file_id``,
@@ -249,6 +249,9 @@ class ConvertedViewMixin:
         # The numbers that are in the unit of the image go with it
         opened = getattr(self, "_opened_display", None)
         numbers = opened is not None and not isinstance(opened.range, str)
+        # (those of a filter, or of a ratio of Stokes parameters, are in none)
+        if numbers and (opened.radial != "off" or uses_rms(self._opened_product)):
+            numbers = False
         if factor != 1 and numbers and not self.is_ratio():
             self._opened_display = replace(opened, range=tuple(v * factor for v in opened.range))
         for layer in self.contour_layers:

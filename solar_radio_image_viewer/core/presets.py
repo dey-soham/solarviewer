@@ -62,7 +62,8 @@ AUTO_RANGES = {
 @dataclass(frozen=True)
 class Preset:
     label: str
-    range: Union[str, Tuple[float, float]]  # compute_range mode or fixed range
+    # compute_range mode or fixed range; None: the usual one of what its filters leave
+    range: Union[str, Tuple[float, float], None]
     stretch: str
     cmap: str  # preferred colormap
     fallback_cmap: Optional[str]  # used if cmap is missing; None keeps current
@@ -325,13 +326,16 @@ class PresetsMixin:
     def _apply_preset(self, preset, vrange=None):
         self.set_background_subtraction(preset.background, redraw=False)
         self.set_radial_filter(preset.radial, redraw=False)
+        rule = None
         if vrange is None:
-            vmin, vmax, _note = self.range_by(preset.range)
-            self.set_range(vmin, vmax)
+            rule = preset.range or self.usual_range()
+            vmin, vmax, _note = self.range_by(rule)
+            in_data = self.set_range(vmin, vmax)
+            if preset.range is None:  # (as every range that is found; one of a preset is drawn as it is given)
+                vmin, vmax = in_data or (vmin, vmax)
         else:
             vmin, vmax = vrange
-        own = vrange is None and isinstance(preset.range, str)
-        self.show_range_preset(preset.range if own else None)
+        self.show_range_preset(rule)
 
         gamma = self._current_gamma() if preset.gamma is None else preset.gamma
         cmap = resolve_cmap(preset, self.cmap_combo.currentText())
@@ -410,7 +414,7 @@ class PresetsMixin:
             return
         if not isinstance(opened.range, str) and getattr(self, "_range_stokes", None) != self._opened_product:
             # Numbers are of the Stokes product they were given for
-            opened = replace(opened, range=self.usual_range())
+            opened = replace(opened, range=None)
         with busy("Resetting the display…", self):
             self._apply_preset(opened)
         if self.window():

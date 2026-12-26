@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import QAction, QActionGroup
 from ..processing.differences import IS_BASE, WORDS, Against, Beside, Difference, NotAlike, in_words
 from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
+from ..processing.radial_filter import range_through
 from ..processing.ranges import about_no_change
 from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled, run_in_background, run_in_thread
@@ -377,8 +378,10 @@ class DifferenceMixin:
         return look.controls if look is not None else difference_look(kind == RATIO)
 
     def usual_range(self):
-        """The rule for the range of an image that opens with nothing kept
-        and no preset."""
+        """The rule for the range of what is drawn, where nothing is kept
+        and no preset says it: numbers where the filter on has its own."""
+        if self.radial_filter != "off" or self.background_subtracted:
+            return range_through(self.radial_filter)
         return "minmax" if self.compared is None else DIFFERENCE_RANGE
 
     def range_unit(self, unit):
