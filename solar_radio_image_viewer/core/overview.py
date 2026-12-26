@@ -20,6 +20,7 @@ import logging
 import math
 import os
 import threading
+import time
 from collections import Counter, OrderedDict, deque
 from itertools import islice
 from typing import NamedTuple
@@ -82,6 +83,7 @@ LEAST = 24  # px, the shorter side of a picture
 
 SETTLE_MS = 200  # after the last change of the size, or of the view, the images are read for it
 LOOK_MS = 300  # the images of other frequencies are waited for this long, at first
+LONG_S = 1.5  # and once that takes longer than this it waits, in its turn, for the pictures in sight
 RANGE_MS = 300  # how often the range of all is found again while images are read
 TOLD = 0.02  # it changes by this part of itself at least, till all are read
 EVERY = 1000  # images whose values the range of all is found from, spread over the folder
@@ -176,6 +178,7 @@ class Overview(QWidget):
         self._files = None  # the pane's file list they are of
         self._table, self._why_no_table = None, "Looking for images at other frequencies…"
         self._asked = None  # what stands for the look at the folders that goes on
+        self._missing = 0  # pictures in sight that are to be made
         self._waits = False  # the first of the pictures wait for it
         self._beside = None  # the differences.Beside of the images in other folders
         self._order = "time"
@@ -421,18 +424,26 @@ class Overview(QWidget):
         self.grid.set_current(-1)
         for of_images in (self._numbers, self._paths, self._known, self._to_know, self._norms, self._painted):
             of_images.clear()
-        self._table = None
+        self._table, self._missing = None, 0
 
     def _look_for_others(self):
         """Find the images of other frequencies, on a thread."""
-        pane, asked = self._pane, object()
+        pane, asked, began = self._pane, object(), time.monotonic()
         self._asked, path, files = asked, pane.source_path(), self._files
         if not path or pane._is_remote_mode:
             return
 
+        def cancelled():
+            """(Asked between the headers.) The same processes make the
+            pictures: in a large folder, or on a slow disk, those in sight go
+            before the rest of the headers."""
+            while self._missing and self._asked is asked and time.monotonic() - began > LONG_S:
+                time.sleep(0.02)
+            return self._asked is not asked
+
         def find():
             try:
-                found = _by_frequency(path, files, lambda: self._asked is not asked)
+                found = _by_frequency(path, files, cancelled)
             except Exception:
                 logger.exception("The images of other frequencies could not be found")
                 found = None, "The images of other frequencies could not be found"
@@ -780,7 +791,7 @@ class Overview(QWidget):
             return  # (what is wanted is told once that is settled)
         near = self.grid.in_sight().tolist()
         jobs = [job for job in map(self._job, near) if job is not None]
-        missing = sum(not self._have(job) for job in reversed(jobs))
+        missing = self._missing = sum(not self._have(job) for job in reversed(jobs))
         if missing:
             self._pane.timeline.give_way()
         if not self._pane.page.player.playing:
@@ -1159,6 +1170,7 @@ class Overview(QWidget):
         self._say(-1)
         self._range_soon.stop()
         self._painted.clear()
+        self._missing = 0
         pictures.want(self, [])
 
     def close_down(self):
