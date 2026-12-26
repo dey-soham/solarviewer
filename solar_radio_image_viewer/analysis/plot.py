@@ -166,7 +166,7 @@ class Marks(QWidget):
 
     KNOB = 5  # px, the radius of the mark's, as on the timeline
     ROW, NAME = 17, 200  # px, of the readout: a row, and how long a name may be there
-    STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide one is at most
+    STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide that of a frequency is at most
 
     def __init__(self, plot):
         super().__init__(plot.viewport())
@@ -232,9 +232,10 @@ class Marks(QWidget):
         low, high = self._plot.in_sight
         left, wide = screen(low).x(), (screen(high).x() - screen(low).x()) / (high - low)
         starts, ends = (left + wide * (edge - low) for edge in spans(x))
-        middles = left + wide * (np.asarray(x) - low)
-        starts = np.maximum(starts, middles - self.KEY / 2)
-        ends = np.maximum(np.minimum(ends, middles + self.KEY / 2), starts + 1)
+        if not self._plot.along_time:  # (the times run on, and their colours with them)
+            middles = left + wide * (np.asarray(x) - low)
+            starts, ends = np.maximum(starts, middles - self.KEY / 2), np.minimum(ends, middles + self.KEY / 2)
+        ends = np.maximum(ends, starts + 1)
         columns = np.arange(math.ceil(ground.left()), math.floor(ground.right())) + 0.5
         at = np.maximum(np.searchsorted(starts, columns, "right") - 1, 0)
         there = (columns >= starts[at]) & (columns < ends[at])
