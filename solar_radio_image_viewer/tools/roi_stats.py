@@ -546,13 +546,16 @@ class RoiStatsMixin:
 
     Host attributes/methods used:
 
-    ``canvas``, ``content_changed``, ``current_image_data``, ``current_wcs``,
-    ``_downsample``, ``info_label``, ``_in_measurement_mode``,
-    ``_is_already_hpc``, ``_nav_axes``, ``parent``, ``_profile_quantity``,
-    ``region_mode``, ``_region_layer``,
-    ``refresh_region_list``, ``remember_change``, ``settings_windows``,
-    ``_region_uses``, ``regions``, ``selected_region``, ``shown_title``,
-    ``show_status_message``, ``stats_table``, ``stokes_combo``
+    ``canvas``, ``close_overview``, ``content_changed``,
+    ``current_image_data``, ``current_wcs``, ``_downsample``,
+    ``export_region_btn``, ``fit_gaussian_btn``, ``flux_of``,
+    ``histogram_btn``, ``info_label``, ``_in_measurement_mode``,
+    ``_is_already_hpc``, ``_nav_axes``, ``_profile_quantity``,
+    ``refresh_region_list``, ``_region_layer``, ``region_mode``,
+    ``_region_uses``, ``regions``, ``remember_change``,
+    ``selected_region``, ``settings_windows``, ``show_flux``,
+    ``shown_title``, ``show_status_message``, ``stats_table``,
+    ``stokes_combo``, ``timeline``, ``window``
     """
 
     region_marks = None  # {key of a region: RegionMark} while the Time series window is open

@@ -212,8 +212,8 @@ class RegionPanelMixin:
 
     ``confirm_clear_regions``, ``current_image_data``, ``current_wcs``,
     ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``,
-    ``psf``, ``regions``, ``selected_region``, ``_show_roi_histogram``,
-    ``value_unit``, ``window``
+    ``page``, ``psf``, ``regions``, ``selected_region``,
+    ``_show_roi_histogram``, ``value_unit``, ``window``
     """
 
     def create_region_blocks(self, key_value_table):

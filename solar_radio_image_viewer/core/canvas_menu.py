@@ -14,6 +14,7 @@ from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QApplication, QMenu
 
 from ..processing.composite_words import layer_row, picture_row
+from ..processing.image_meta import pixel_scales_deg
 from ..processing.layer_geometry import radec_system
 from ..processing.sky_view import plain_position
 from ..tools.geometry import pixel_at
@@ -33,13 +34,13 @@ class CanvasMenuMixin:
 
     ``_annot_at``, ``annotating``, ``_cached_csys_record``,
     ``_cached_fits_header``, ``canvas``, ``centre_view``,
-    ``current_image_data``, ``delete_region``, ``_in_kelvin``,
-    ``inspector_tabs``, ``_nav_axes``, ``_observation_datetime``,
-    ``open_helioviewer_with_time``, ``page``, ``painted_composite``,
-    ``region_at``, ``_region_tool``, ``reset_view``, ``select_region``,
-    ``set_annotation_tool``, ``show_noaa_events_for_current_image``,
-    ``show_status_message``, ``_type_text``, ``value_unit``, ``window``,
-    ``zoom_60arcmin``
+    ``current_image_data``, ``current_wcs``, ``delete_region``,
+    ``_in_kelvin``, ``inspector_tabs``, ``_nav_axes``,
+    ``_observation_datetime``, ``open_helioviewer_with_time``, ``page``,
+    ``painted_composite``, ``region_at``, ``_region_tool``, ``reset_view``,
+    ``select_region``, ``set_annotation_tool``,
+    ``show_noaa_events_for_current_image``, ``show_status_message``,
+    ``_type_text``, ``value_unit``, ``window``, ``zoom_60arcmin``
     """
 
     def init_canvas_menu(self):
@@ -102,7 +103,7 @@ class CanvasMenuMixin:
             entry("Copy values" if "\n" in values else "Copy value", lambda: self._copy(values))
         menu.addSeparator()
         entry("Centre here", lambda: self.centre_view(x, y))
-        if self.current_wcs is not None:
+        if self._wider_than_a_degree():
             entry("Zoom to 1° here", lambda: self.zoom_60arcmin((x, y)))
         entry("Reset view", lambda: self.reset_view(animate=True), "R")
         menu.addSeparator()
@@ -114,6 +115,13 @@ class CanvasMenuMixin:
             entry("Show this time in Helioviewer", self.open_helioviewer_with_time)
             entry("Show this time in Solar activity", self.show_noaa_events_for_current_image)
         return menu
+
+    def _wider_than_a_degree(self):
+        """Whether 1° is a part of the image, not the image in the middle of nothing."""
+        if self.current_wcs is None:
+            return False
+        sides = zip(self.current_image_data.shape, pixel_scales_deg(self.current_wcs))
+        return max(count * scale for count, scale in sides) > 1
 
     def _copy(self, text):
         QApplication.clipboard().setText(text)
