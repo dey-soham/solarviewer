@@ -54,6 +54,12 @@ class Track(NamedTuple):
         return missing
 
 
+def _pixels(grid):
+    """"192 × 192 pixels of 99.4″", of a Frame.grid."""
+    nx, ny, *cell = grid
+    return f"{nx:,} × {ny:,} pixels" + (f" of {max(cell):.4g}″" if cell else "")
+
+
 def _between(track, part):
     """Where in ``track`` the images of ``part`` of the axis are, a range:
     (from, to), or None for all of it."""
@@ -98,7 +104,7 @@ class Model(QObject):
         # Drawn on a copy in other coordinates -> its RegionSpec (or points) in
         # the image itself; None: not found yet, False: there is none
         self._specs = {}
-        self._sizes = {}  # an image of another folder that something was drawn on -> its size, None if it is not known
+        self._grids = {}  # an image of another folder that something was drawn on -> its grid, None if it is not known
         self._going = None  # the image to go to once the window is free
         self.measurer = Measurer(self)
         self.measurer.read.connect(self._take_series)
@@ -232,7 +238,7 @@ class Model(QObject):
             self.frequency = None
         if self.part is not None and not any(len(self.places_in(track)) for track in self.tracks):
             self.part = None
-        self._sizes = {}
+        self._grids = {}
         self.folder = os.path.commonpath([os.path.abspath(one) for one in set(map(os.path.dirname, self.measurer.paths))])
         self.on_screen = self._place_on_screen()
         self.renewed.emit()  # (first: a page may have nothing to show of these images)
@@ -362,23 +368,24 @@ class Model(QObject):
         spec = self._spec_of(drawn)
         if not spec:
             return None
-        size = self._size_of(drawn.image)
+        grid = self._grid_of(drawn.image)
         if not self.follow:
-            return Job(settings, spec, finds=finds, size=size)
-        return Job(settings, spec, drawn.image, finds, follows=True, reference_plane=drawn.plane, size=size)
+            return Job(settings, spec, finds=finds, grid=grid)
+        return Job(settings, spec, drawn.image, finds, follows=True, reference_plane=drawn.plane, grid=grid)
 
     def _spec_of(self, drawn):
         """Where in the image itself it was drawn; None while that is not known."""
         return drawn.spec if drawn.copy is None else self._specs.get(drawn)
 
-    def _size_of(self, path):
-        """(nx, ny) of the image ``path``, or None if that is not known."""
+    def _grid_of(self, path):
+        """What pixels the image ``path`` has (Frame.grid), or None if that is
+        not known."""
         place = self.series.index_of(path)
         if place is not None:
-            return self.series.frames[place].shape
-        if path not in self._sizes:
-            self._sizes[path] = read_frame(path).shape
-        return self._sizes[path]
+            return self.series.frames[place].grid
+        if path not in self._grids:
+            self._grids[path] = read_frame(path).grid
+        return self._grids[path]
 
     def table(self, region, plane=None):
         """The Table of ``region`` in the images of ``series``, or None."""
@@ -393,7 +400,7 @@ class Model(QObject):
             return None
         return Job(
             self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow, line.drawn.plane,
-            self._size_of(line.drawn.image),
+            self._grid_of(line.drawn.image),
         )
 
     @property
@@ -534,17 +541,17 @@ class Model(QObject):
         texts += [f"{name} cannot be placed in the images' own pixels" for name in lost]
         if len(said) > NAMED:
             said[NAMED:] = [f"and {len(said) - NAMED:,} more"]
-        apart = [(f"{name[0].upper()}{name[1:]}", table.job.size, self._apart(table)) for name, table in tables]
-        apart = [(name, size, count) for name, size, count in apart if count]
+        apart = [(f"{name[0].upper()}{name[1:]}", table.job.grid, self._apart(table)) for name, table in tables]
+        apart = [(name, grid, count) for name, grid, count in apart if count]
         if apart:
-            name, _size, count = apart[0]
+            name, _grid, count = apart[0]
             texts.append(
                 f"{name} is not measured in {images(count)} of another size" if len(apart) == 1
                 else f"{len(apart)} regions are not measured in images of another size"
             )
             said += [
-                f"{name} was drawn on an image of {nx:,} × {ny:,} pixels: in {images(count)} of another size "
-                "the same pixels are another place" for name, (nx, ny), count in apart
+                f"{name} was drawn on an image of {_pixels(grid)}: in {images(count)} of another size "
+                "the same pixels are another place" for name, grid, count in apart
             ]
             if not self.follow:
                 said.append("What follows the Sun is measured there, too")

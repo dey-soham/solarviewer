@@ -24,6 +24,7 @@ from ..processing.series import (
     cut_series,
     measure_series,
     read_frames,
+    same_places,
     track_series,
 )
 from ..processing.series_pool import WORKERS
@@ -59,7 +60,7 @@ class Job(NamedTuple):
     width: int = 1  # and how many pixels across it are taken together
     follows: bool = False  # it keeps its place on the Sun
     reference_plane: Optional[int] = None  # the plane of ``reference``, of a cube of times
-    size: Optional[tuple] = None  # (nx, ny) of the image it was drawn on, if that is known
+    grid: Optional[tuple] = None  # Frame.grid of the image it was drawn on, if that is known
 
 
 class Table:
@@ -93,7 +94,7 @@ class Table:
         notes = [note for note in map(partial(_own, which=which), row.note.split(" · ")) if note]
         unmoved = [note for note in notes if note.startswith(NOT_MOVED)]
         stays = unmoved or not self.job.follows
-        if stays and row.values is not None and self.job.size not in (None, row.frame.shape):
+        if stays and row.values is not None and not same_places(self.job.grid, row.frame.grid):
             self.apart[place], notes = True, [*unmoved, OTHER_SIZE]
         elif row.values is not None:
             self._take_values(place, row, which)

@@ -705,19 +705,19 @@ class PaneTimeline(QObject):
             plane=self.steps[0] if self.along_planes else reading.plane,  # (of a cube each in its turn)
             of_planes=reading.of_planes,
         )
-        region, turned, size = pane.selected_region if self._by_region else None, False, None
+        region, turned, grid = pane.selected_region if self._by_region else None, False, None
         if region is not None:
             turned = pane.converted_to()[0] is not None
             (x, y), (x1, y1, x2, y2) = self._middle() if turned else (0, 0), region.corners
             region = RegionSpec(region.shape, (x1 - x, y1 - y, x2 - x, y2 - y), region.angle)
-            size = None if turned else self._size_on_screen()
+            grid = None if turned else self._grid_on_screen()
         cube = pane.source_path() if self.along_planes else ""
-        return Of(settings, region, self._frequency or self._origin, turned, cube, size)
+        return Of(settings, region, self._frequency or self._origin, turned, cube, grid)
 
-    def _size_on_screen(self):
-        """(nx, ny) of the file on screen, None if it is not known."""
+    def _grid_on_screen(self):
+        """What pixels the file on screen has (Frame.grid), None if it is not known."""
         step, frames = self._on_screen(), () if self._series is None else self._series.frames
-        return next((frame.shape for frame in frames if frame.path == step), None)
+        return next((frame.grid for frame in frames if frame.path == step), None)
 
     def _middle(self):
         """The middle of the pane's image: each image turned to other

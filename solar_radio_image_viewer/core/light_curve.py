@@ -15,7 +15,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QObject, Qt, pyqtSignal
 
 from ..processing.image_meta import file_signature
-from ..processing.series import QUANTITIES, RegionSpec, Settings, measure_series
+from ..processing.series import QUANTITIES, RegionSpec, Settings, measure_series, same_places
 from ..processing.series_pool import WORKERS
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ class Of(NamedTuple):
     # its place on the Sun, and its corners are from the middle of that image
     turned: bool = False
     cube: str = ""  # the file they are planes of, if they are
-    size: Optional[tuple] = None  # (nx, ny) of the file it is drawn on, if it is on one
+    grid: Optional[tuple] = None  # Frame.grid of the file it is drawn on, if it is on one
 
 
 class Curve:
@@ -151,7 +151,7 @@ class LightCurve(QObject):
         def took(index, row):
             nonlocal told
             place = order[index]
-            if drawn_on is None and row.values is not None and what.size not in (None, row.frame.shape):
+            if drawn_on is None and row.values is not None and not same_places(what.grid, row.frame.grid):
                 others.append(place)
                 return
             if drawn_on is not None and row.note.startswith("Not moved"):
