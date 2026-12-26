@@ -49,8 +49,8 @@ logger = logging.getLogger(__name__)
 
 
 def _spread_ticks(norm, vmin, vmax, most):
-    """Up to ``most`` round values between ``vmin`` and ``vmax``, no two
-    closer along a colorbar of ``norm`` than a fair share of it."""
+    """Round values between ``vmin`` and ``vmax``, no two closer along a
+    colorbar of ``norm`` than a ``most``-th part of it."""
     from matplotlib.ticker import LogLocator, MaxNLocator
 
     low, high = min(vmin, vmax), max(vmin, vmax)
@@ -74,7 +74,7 @@ def _spread_ticks(norm, vmin, vmax, most):
             place = float(norm(tick))
         except Exception:
             place = (tick - low) / (high - low)
-        if last is None or place - last >= 1.0 / most:
+        if last is None or place - last >= 1.0 / most - 1e-6:  # (0.6 less 0.4 is a little under 0.2)
             kept.append(tick)
             last = place
     return kept or [low, high]
