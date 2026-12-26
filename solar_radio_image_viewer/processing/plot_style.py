@@ -458,12 +458,36 @@ def drop_outside_ticks(cbar, vmin, vmax):
     axis = cbar.ax.xaxis if cbar.orientation == "horizontal" else cbar.ax.yaxis
     even = getattr(cbar.norm, "even_ticks", None)
     ticks = even() if callable(even) else None
-    if ticks and len(ticks) >= 2:
-        axis.set_ticks(ticks)
-        return
-    low, high = min(vmin, vmax), max(vmin, vmax)
-    # (a logarithmic scale starts above a range that reaches below zero)
-    low, high = max(low, cbar.norm.vmin), min(high, cbar.norm.vmax)
-    valid = [t for t in axis.get_ticklocs() if low <= t <= high]
-    if len(valid) >= 2:
-        axis.set_ticks(valid)
+    if not ticks or len(ticks) < 2:
+        low, high = min(vmin, vmax), max(vmin, vmax)
+        # (a logarithmic scale starts above a range that reaches below zero)
+        low, high = max(low, cbar.norm.vmin), min(high, cbar.norm.vmax)
+        ticks = [t for t in axis.get_ticklocs() if low <= t <= high]
+    if len(ticks) >= 2:
+        axis.set_major_locator(_ticks_apart(ticks))
+
+
+def _ticks_apart(ticks):
+    """A locator for those of the ``ticks`` whose labels have room beside each
+    other on an upright colorbar, as tall as it is when it is drawn: a stretch
+    brings some of them close together, and so does a flat view of an image."""
+    import numpy as np
+    from matplotlib.ticker import FixedLocator
+
+    class Apart(FixedLocator):
+        def __call__(self):
+            ticks, axes = np.sort(super().__call__()), self.axis.axes
+            if self.axis.axis_name == "x":
+                return ticks
+            places = axes.transData.transform(np.column_stack([np.zeros(len(ticks)), ticks]))[:, 1]
+            size = self.axis.majorTicks[0].label1.get_fontsize() * axes.figure.dpi / 72
+            for apart in (1.3 * size, 0.9 * size):  # (closer together rather than a single one)
+                kept = []
+                for at in range(len(ticks))[::-1]:
+                    if not kept or places[kept[-1]] - places[at] > apart:
+                        kept.append(at)
+                if len(kept) > 1:
+                    break
+            return ticks[kept[::-1]]
+
+    return Apart(ticks)

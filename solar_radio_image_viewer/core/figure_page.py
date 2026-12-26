@@ -554,7 +554,7 @@ class _Layout:
         """Measure and place the images, until what stands round them (which
         depends a little on their size) has the room it takes. Returns that."""
         image = self._place(out)
-        for part in (*self.panels, *self.bars) if len(self.panels) > 1 else ():
+        for part in (*self.panels, *self.bars):
             _fit_numbers(part, self.figure.canvas.get_renderer())
         yield
         for again in range(5):
