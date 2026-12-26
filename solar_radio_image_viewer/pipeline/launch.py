@@ -117,6 +117,7 @@ def main(argv=None):
     from ..ui.app import apply_theme, create_app
     from ..ui.busy import busy
     from ..ui.garbage import keep_what_is_loaded
+    from ..ui.qt_exit import close_on_interrupt
 
     # The application first, as the tool takes a second or more to import
     # and nothing can show before there is one
@@ -133,6 +134,7 @@ def main(argv=None):
     window.show()
     starting.close()
     crash_handler.set_main_window(window)  # (from here on an error is told, and the window stays)
+    close_on_interrupt(window)
     _follow_main_window(tool, window)
     if path and hasattr(window, "openFile"):
         # Once the window is on screen, so its wait cursor and messages show

@@ -1,5 +1,5 @@
 """
-Taking the windows down at exit before PyQt does.
+Taking the windows down at exit before PyQt does, and Ctrl+C in the terminal.
 
 At exit PyQt destroys every QObject that Python still owns (windows never
 deleted, timers, ...) while walking sip's table of wrappers. If destroying
@@ -19,9 +19,12 @@ top-level windows Python owns, so PyQt's walk finds them gone.
 import atexit
 import gc
 import logging
+import signal
+import socket
 import sys
 
 from PyQt5 import sip
+from PyQt5.QtCore import QSocketNotifier, QTimer
 from PyQt5.QtWidgets import QApplication
 
 logger = logging.getLogger(__name__)
@@ -32,6 +35,31 @@ _callbacks = []
 def before_qt_exit(callback):
     """Call ``callback()`` at exit, before the windows are destroyed."""
     _callbacks.append(callback)
+
+
+def close_on_interrupt(window):
+    """Ctrl+C in the terminal that the program was started from closes
+    ``window``, as its own button does. (Python raised a KeyboardInterrupt in
+    whatever ran next, and the program went on.) If the window asks something
+    then, another ends the program at once. Call it on the main thread."""
+    if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
+        return  # (a program that is started in the background is not to hear it)
+
+    def interrupted(*_):
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        QTimer.singleShot(0, lambda: sip.isdeleted(window) or window.close())
+
+    # Python calls it when it runs next: Qt, which waits for something to
+    # happen, is woken by a socket
+    ours, pythons = socket.socketpair()
+    for end in (ours, pythons):
+        end.setblocking(False)
+    woken = QSocketNotifier(ours.fileno(), QSocketNotifier.Read, window)
+    woken.activated.connect(lambda: ours.recv(4096))
+    woken.ends = ours, pythons
+    signal.set_wakeup_fd(pythons.fileno(), warn_on_full_buffer=False)
+    before_qt_exit(lambda: signal.set_wakeup_fd(-1))
+    signal.signal(signal.SIGINT, interrupted)
 
 
 def _take_down():

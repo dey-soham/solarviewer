@@ -19,6 +19,7 @@ from .ui.styles import theme_manager
 from .ui.app import create_app, apply_theme, start_again_at_exit
 from .ui.errors import ask, show_error
 from .ui.garbage import keep_what_is_loaded
+from .ui.qt_exit import close_on_interrupt
 from .utils.command_line import command
 from . import __version__
 
@@ -314,6 +315,7 @@ def main():
 
             # From now on, unhandled exceptions are reported but not fatal
             set_main_window(win)
+            close_on_interrupt(win)
             show_native_crash_reports(native_crash_reports)
 
             # What CASA's look for newer data cost this start, and how to
