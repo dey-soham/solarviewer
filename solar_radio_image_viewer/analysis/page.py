@@ -431,9 +431,11 @@ class Page(QWidget):
         model = self.model
         if model.series is None or any(len(track.x) > 1 for track in model.chosen):
             return None
-        if len(model.tracks) > 1:
-            one = f"There is one image at each frequency: they make a spectrum, but no {what}."
-            return Missing(one, "Show the spectrum", lambda: self.turned_to.emit("Spectrum"))
+        many = "There is one image at each frequency: they make" if len(model.tracks) > 1 else ""
+        if not many and len(model.subject.channels) > 1:
+            many = f"There is one image to step through: its {model.subject.channel_count} channels make"
+        if many:
+            return Missing(f"{many} a spectrum, but no {what}.", "Show the spectrum", lambda: self.turned_to.emit("Spectrum"))
         pane, one = model.pane, f"There is one image to step through: a {what} needs several."
         if re.fullmatch(r"\*(\.[^.*?[]+(\.[gf]z)?)?", pane._file_filter_pattern):
             return Missing(one, "Open image…", self._open_image)
