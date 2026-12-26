@@ -20,6 +20,7 @@ import logging
 import math
 import os
 import threading
+import time
 from collections import Counter, OrderedDict, deque
 from itertools import islice
 from typing import NamedTuple
@@ -50,6 +51,7 @@ from ..processing.differences import Against, Beside, NotAlike
 from ..processing.image_meta import file_signature
 from ..processing.layer_geometry import source_pixels
 from ..processing.pictures import Look
+from ..processing.radial_filter import range_through
 from ..processing.series_pool import series_pool
 from ..processing.small_pictures import (
     SmallPicture,
@@ -67,6 +69,7 @@ from ..ui.timeline import EPOCH, moment, time_text
 from ..ui.widgets import empty_note, empty_page, link_button, segmented
 from ..utils.saved_settings import saved
 from .figure_toolbar import _CanvasBar
+from .folder_watch import POLL_MS
 from .light_curve import spread
 from .playback import APART, AT_ONCE, pictures
 from .timeline import frequency_names
@@ -82,13 +85,14 @@ LEAST = 24  # px, the shorter side of a picture
 
 SETTLE_MS = 200  # after the last change of the size, or of the view, the images are read for it
 LOOK_MS = 300  # the images of other frequencies are waited for this long, at first
+LONG_S = 1.5  # and once that takes longer than this it waits, in its turn, for the pictures in sight
 RANGE_MS = 300  # how often the range of all is found again while images are read
 TOLD = 0.02  # it changes by this part of itself at least, till all are read
 EVERY = 1000  # images whose values the range of all is found from, spread over the folder
 KNOWN = 4000  # and at most so many whose peaks and ranges are kept, some 6 kB each
 # Bytes: of the pictures kept, but for those in sight, and of those in their colours
 PICTURES, PAINTED = 48 << 20, 24 << 20
-NAMED = 12  # files that are not shown, in the tip that says why
+NAMED = 12  # lines of a tip: the files that are not shown and why, the ranges of a table
 
 # (what the pictures are in the order of; in the menu; its tip)
 ORDERS = (
@@ -112,13 +116,15 @@ class Table(NamedTuple):
     frequencies: list  # of the rows in Hz, the highest first
     seconds: list  # of the columns, since EPOCH; None where no time is known
     facts: dict  # path -> its (seconds, frequency)
-    series: object  # the series.Series of them, and of those that are left out
+    around: object  # the companions.Around with the headers of them, and of those that are left out
 
 
 def _by_frequency(path, files, cancelled):
     """On a thread: (the Table of the images around ``path``, why there is
     none), those of its own folder being ``files``, the pane's file list; None
     once ``cancelled()``."""
+    if files and not os.path.exists(path):  # (it is gone since it was opened)
+        path = files[0]
     around = look(path, _AllHere(), cancelled=cancelled)
     if around is None:
         return None
@@ -146,7 +152,7 @@ def _by_frequency(path, files, cancelled):
         return None if frames[index].time is None else (frames[index].time - EPOCH).total_seconds()
 
     facts = {name: (seconds(i), series.frequency_of(i)) for i, name in enumerate(names) if name}
-    return Table(list(rows.values()), list(rows), [seconds(index) for index, _found in times], facts, series), ""
+    return Table(list(rows.values()), list(rows), [seconds(index) for index, _found in times], facts, around), ""
 
 
 class _Painted(NamedTuple):
@@ -176,6 +182,7 @@ class Overview(QWidget):
         self._files = None  # the pane's file list they are of
         self._table, self._why_no_table = None, "Looking for images at other frequencies…"
         self._asked = None  # what stands for the look at the folders that goes on
+        self._missing = 0  # pictures in sight that are to be made
         self._waits = False  # the first of the pictures wait for it
         self._beside = None  # the differences.Beside of the images in other folders
         self._order = "time"
@@ -230,6 +237,8 @@ class Overview(QWidget):
         self._wait.timeout.connect(self._wait_no_more)
         self._foot_soon = QTimer(self, singleShot=True, interval=QApplication.doubleClickInterval())
         self._foot_soon.timeout.connect(self._show_foot)
+        self._on = QTimer(self, interval=POLL_MS)
+        self._on.timeout.connect(self._look_on)
         self._found.connect(self._take_table, Qt.QueuedConnection)
         self._placed.connect(self._take_sky, Qt.QueuedConnection)
         pictures.made.connect(self._made)
@@ -237,6 +246,7 @@ class Overview(QWidget):
         pane.timeline.changed.connect(self._follow_timeline)
         pane.timeline.measured.connect(self._measured)
         self._drawn = pane.canvas.mpl_connect("draw_event", lambda _event: self._settle.start(0))
+        pane.keep_range_switch.toggled.connect(lambda _kept: self.follow())  # (for which nothing is drawn)
         set_hand_cursor(self)
         self._show_foot()
 
@@ -298,6 +308,7 @@ class Overview(QWidget):
         self._size.setRange(SMALLEST // STEP, LARGEST // STEP)
         self._size.setPageStep(2)
         self._size.setValue(round(saved(*SIZE) / STEP))
+        self._size_chosen = settings.contains(SIZE[0])  # by the user, now or another time
         self._size.valueChanged.connect(self._resize_pictures)
         layout.addWidget(self._size)
         # What goes first in a narrow pane
@@ -407,7 +418,7 @@ class Overview(QWidget):
             if self._files and self._numbers.keys().isdisjoint(self._files):
                 self._begin_anew()
             self._jobs.clear()  # (what a difference is of may be another image)
-            self._look_for_others()
+            self.look_for_others(anew=True)
         if not self._waits:
             self._arrange()
 
@@ -419,22 +430,33 @@ class Overview(QWidget):
         self.grid.set_current(-1)
         for of_images in (self._numbers, self._paths, self._known, self._to_know, self._norms, self._painted):
             of_images.clear()
-        self._table = None
+        self._table, self._missing = None, 0
 
-    def _look_for_others(self):
-        """Find the images of other frequencies, on a thread."""
-        pane, asked = self._pane, object()
+    def look_for_others(self, anew=False):
+        """Find the images of other frequencies, on a thread: ``anew``, or only
+        if files came to their folders since, or went."""
+        pane, asked, began = self._pane, object(), time.monotonic()
         self._asked, path, files = asked, pane.source_path(), self._files
+        known = None if anew or self._table is None else self._table.around
         if not path or pane._is_remote_mode:
             return
 
+        def cancelled():
+            """(Asked between the headers.) The same processes make the
+            pictures: in a large folder, or on a slow disk, those in sight go
+            before the rest of the headers."""
+            while self._missing and self._asked is asked and time.monotonic() - began > LONG_S:
+                time.sleep(0.02)
+            return self._asked is not asked
+
         def find():
             try:
-                found = _by_frequency(path, files, lambda: self._asked is not asked)
+                same = known is not None and known.up_to_date()
+                found = None if same else _by_frequency(path, files, cancelled)
             except Exception:
                 logger.exception("The images of other frequencies could not be found")
                 found = None, "The images of other frequencies could not be found"
-            if found is not None and not sip.isdeleted(self):
+            if not sip.isdeleted(self):
                 self._found.emit(asked, found)
 
         threading.Thread(target=find, name="overview", daemon=True).start()
@@ -442,6 +464,9 @@ class Overview(QWidget):
     def _take_table(self, asked, found):
         if asked is not self._asked:
             return
+        self._asked = None
+        if found is None:
+            return  # (they are the same)
         self._table, self._why_no_table = found
         self._beside = None
         shown, wanted = self._both.isChecked(), self._table is not None and self._wants_table
@@ -453,6 +478,12 @@ class Overview(QWidget):
         elif self._both.isChecked() or shown:
             self._arrange()
         self._offer_ways()
+
+    def _look_on(self):
+        """The pane's own folder is watched while it is followed; now and then
+        those of the other frequencies are looked at, too."""
+        if self._pane.timeline.following and self._table is not None and self._asked is None:
+            self.look_for_others()
 
     def _wait_no_more(self):
         """The pictures are arranged now, by what is known of them."""
@@ -466,22 +497,49 @@ class Overview(QWidget):
         self._both.setToolTip(
             self._why_no_table or "A row for each frequency, a column for each time: what drifts is a diagonal"
         )
+        for button in (self._times, self._both):
+            # (Tab stops at one button of a group: for Qt at the one that had the keys last)
+            button.setFocusPolicy(Qt.TabFocus if button.isChecked() else Qt.NoFocus)
         table = self._both.isChecked()
         self._order_button.setEnabled(not table)
         tip = next(tip for name, _text, tip in ORDERS if name == self._order)
         self._order_button.setToolTip(
             "A table is in the order of time: “Times” has others" if table else f"The order of the pictures. {tip}"
         )
+        self._tell_ranges()
+
+    def _tell_ranges(self):
+        """The tip of the switch says which range it is: of the table, that of
+        each frequency."""
+        table = self._both.isChecked()
         of_all = "All the images of a frequency" if table else "All the images"
-        self._one_range.setToolTip(
-            f"{of_all} in one range, so that their brightness can be compared. Off: each in a range of its own"
-        )
+        lines = [f"{of_all} in one range, so that their brightness can be compared. Off: each in a range of its own"]
+        if self._one_range.isChecked():
+            rows = frequency_names(self._table.frequencies) if table else [""]
+            for (kind, row), norm in sorted(self._norms.items(), key=lambda item: item[0][1]):
+                words = f"{readable_number(norm.vmin)} to {readable_number(norm.vmax)} {kind[1]}".strip()
+                lines.append(f"{rows[row]}: {words}" if table else f"Now {words}")
+        self._one_range.setToolTip(_listed(lines))
 
     def _choose_way(self, _button):
         self._wants_table = self._both.isChecked()
         QSettings("SolarViewer", "SolarViewer").setValue(BY_FREQUENCY[0], self._wants_table)
+        middle = self.grid.steady()
+        when = self._time_and_frequency(self._paths[middle])[0] if middle >= 0 else None
         self._arrange()
-        self.grid.centre_on(self._on_screen())
+        if self._order != "time" and not self._wants_table:
+            self._show_first()
+        else:
+            self.grid.centre_on(self._nearest(middle, when))
+
+    def _nearest(self, number, when):
+        """The picture ``number``, or if that is not here the one nearest to
+        its time ``when``: where one looks stays in sight."""
+        if self.grid.cells.holds(number):
+            return number
+        times = [self._time_and_frequency(self._paths[one])[0] for one in self.grid.cells.numbers.tolist()]
+        away = np.array([np.nan if None in (one, when) else abs(one - when) for one in times])
+        return int(self.grid.cells.numbers[np.nanargmin(away)]) if np.isfinite(away).any() else self._on_screen()
 
     def _choose_order(self, name):
         self._order = name
@@ -530,6 +588,7 @@ class Overview(QWidget):
     def _arrange(self):
         """Have the pictures of the images there are stand as they are to."""
         table = self._table if self._both.isChecked() else None
+        self._suit_size()
         size = self._picture_size()
         if table is not None:
             days = _where_days_change(table.seconds)
@@ -562,9 +621,8 @@ class Overview(QWidget):
 
     def _say_left_out(self, files):
         """That some files of the folder have no picture here, and why."""
-        more = [f"and {len(files) - NAMED:,} more"] if len(files) > NAMED else []
         self._left_out.setText(f"{len(files):,} not shown" if files else "")
-        self._left_out.setToolTip("\n".join(files[:NAMED] + more))
+        self._left_out.setToolTip(_listed(files))
         self._bar.fit()
 
     def _on_screen(self):
@@ -664,9 +722,29 @@ class Overview(QWidget):
         folder = os.path.dirname(path)
         return path if folder == os.path.dirname(self._pane.source_path()) else folder
 
-    def _picture_size(self):
+    def _suit_size(self):
+        """Till the user chooses a size all the frequencies of a table are in
+        sight, if they can be: what drifts through them is seen as one. (With a
+        selection the bar at the foot is over the last of them.)"""
+        if self._size_chosen:
+            return
+        steps, usual = range(self._size.minimum(), self._size.maximum()), round(SIZE[1] / STEP)
+        if self._table is not None and self._both.isChecked():
+            rows, room = len(self._table.paths), self.height() - self._bar.sizeHint().height()
+            steps = [
+                step for step in steps[: usual - steps[0] + 1]
+                if self.grid.height_for(rows, self._picture_size(step * STEP)[1]) <= room
+            ] or steps[:1]
+            usual = steps[-1]
+        if usual != self._size.value():
+            self._size.blockSignals(True)
+            self._size.setValue(usual)
+            self._size.blockSignals(False)
+            self._settle.start(0)  # (which has the pictures made in it)
+
+    def _picture_size(self, side=None):
         """The width and height of a picture, in the shape of the pane's view."""
-        ax, side = self._pane._nav_axes(), self._size.value() * STEP
+        ax, side = self._pane._nav_axes(), side or self._size.value() * STEP
         if ax is None:
             return side, side
         width, height = (abs(end - start) for start, end in (ax.get_xlim(), ax.get_ylim()))
@@ -674,6 +752,7 @@ class Overview(QWidget):
         return tuple(max(LEAST, round(side * one / most)) for one in (width, height))
 
     def _resize_pictures(self, value):
+        self._size_chosen = True
         QSettings("SolarViewer", "SolarViewer").setValue(SIZE[0], value * STEP)
         self._settle.start(SETTLE_MS)
         self.grid.set_size(self._picture_size())
@@ -719,7 +798,8 @@ class Overview(QWidget):
         if self._table is None:
             return False, None  # (one of the folder before, which goes in a moment)
         if self._beside is None:
-            self._beside = Beside([frame.path for frame in self._table.series.frames], self._table.series)
+            series = self._table.around.series
+            self._beside = Beside([frame.path for frame in series.frames], series)
         other = none = ""
         try:
             other = self._beside.image_for(path, self._difference)
@@ -735,7 +815,7 @@ class Overview(QWidget):
             return  # (what is wanted is told once that is settled)
         near = self.grid.in_sight().tolist()
         jobs = [job for job in map(self._job, near) if job is not None]
-        missing = sum(not self._have(job) for job in reversed(jobs))
+        missing = self._missing = sum(not self._have(job) for job in reversed(jobs))
         if missing:
             self._pane.timeline.give_way()
         if not self._pane.page.player.playing:
@@ -750,12 +830,28 @@ class Overview(QWidget):
 
     def _have(self, job):
         """Whether the picture of ``job`` is there: it was used just now, then."""
-        if pictures.get(job) is None:
+        picture = self._picture(job)
+        if picture is None:
             self._there.pop(job, None)
             return False
         self._there[job] = True
         self._there.move_to_end(job)
+        # (it can be one from before, when nothing is known of its image any more)
+        self._learn(self._numbers[job[2]], picture)
         return True
+
+    def _learn(self, number, picture):
+        """Keep what the ``picture`` of an image tells, but for its pixels: the
+        range of all is found from that."""
+        if number in self._known or picture.coming or picture.elsewhere:
+            return
+        self._known[number] = picture._replace(pixels=None)
+        if len(self._known) > KNOWN:
+            del self._known[next(old for old in self._known if old not in self._of_all)]
+        if self.grid.sees(number) and picture.sample is not None and self._group(number, picture) not in self._norms:
+            self._find_ranges()  # (the first of its kind is there: it is not to wait)
+        elif not self._range_soon.isActive():
+            self._range_soon.start()
 
     def _room(self, near):
         """How many pictures are kept, those in sight being ``near``."""
@@ -768,7 +864,7 @@ class Overview(QWidget):
         if self._one_range.isChecked() and self._held is None:
             while self._to_know and self._to_know[0] in self._known:
                 self._to_know.popleft()
-            yield from [number for number in islice(self._to_know, 4 * AT_ONCE) if number not in self._known]
+            yield from (number for number in self._to_know if number not in self._known)
 
     def _made(self, job):
         """A picture is there: one of ours, perhaps."""
@@ -785,19 +881,10 @@ class Overview(QWidget):
             self._jobs = {n: other for n, other in self._jobs.items() if other[5].sky is not None}
             self._want()
             return
-        if not picture.coming:
-            self._known[number] = picture._replace(pixels=None)
-            if len(self._known) > KNOWN:
-                del self._known[next(old for old in self._known if old not in self._of_all)]
+        self._have(job)
         if not self.isVisible():
             return
-        if self.grid.sees(number):
-            self.grid.refresh(number)
-            if picture.sample is not None and self._group(number, picture) not in self._norms:
-                self._find_ranges()  # (the first of its kind is there: it is not to wait)
-        if not self._range_soon.isActive():
-            self._range_soon.start()
-        self._have(job)
+        self.grid.refresh(number)
         self._want()
         room = self._room(self.grid.in_sight())
         while len(self._there) > room:  # (the values were what most of them were read for)
@@ -814,13 +901,19 @@ class Overview(QWidget):
     # ------------------------------------------------------------- their colours
     def _take_colours(self, look):
         """The colours are those of the ``look`` of the pane. The range is its
-        own where it is kept for the next images; else it is found as its own
-        was, but from the 0.1 to the 99.9 % where that is from the lowest to
-        the highest value and is to hold for all."""
-        pane, one = self._pane, self._one_range.isChecked()
+        own where the user set that, or keeps it for the next images; else it
+        is found as its own was, but from the 0.1 to the 99.9 % where that is
+        from the lowest to the highest value and is to hold for all."""
+        pane, one, rule = self._pane, self._one_range.isChecked(), self._pane.range_rule
+        given = pane.range_locked or pane.range_by_hand
         # (the image shown can be one there is no difference of, in a look of its own)
-        held = pane._shown_display() if one and pane.range_locked and pane.look_to_come() is None else None
-        rule = pane.range_rule or (None if one else pane.look(None).range)
+        held = pane._shown_display() if one and given and pane.look_to_come() is None else None
+        if rule is None and (look.radial != "off" or look.subtract):
+            rule = range_through(look.radial)
+            if isinstance(rule, tuple):
+                rule = pane.about_the_middle(*rule)
+        elif rule is None and not one:
+            rule = pane.look(None).range
         if one and rule in (None, "minmax"):
             rule = "p01_999"
         colours = Look(look.cmap, look.stretch, look.gamma, paper=look.paper)
@@ -866,6 +959,7 @@ class Overview(QWidget):
                 self._norms[group] = norm
                 renewed = True
         if renewed:
+            self._tell_ranges()
             self.grid.refresh()
 
     def _norm(self, found):
@@ -940,7 +1034,7 @@ class Overview(QWidget):
     def _say(self, number):
         """The status line says which image is under the mouse, or that the
         keys came to; -1: none."""
-        pane, bar = self._pane, getattr(self.window(), "statusBar", None)
+        bar = getattr(self.window(), "statusBar", None)
         if number < 0:
             if self._said and bar is not None and bar().currentMessage() == self._said:
                 bar().clearMessage()
@@ -958,8 +1052,12 @@ class Overview(QWidget):
             said.append(known.left_out)
         elif known is not None and known.peak is not None:
             said.append(f"peak {readable_number(known.peak)} {known.unit}".strip())
-        self._said = " · ".join(said)
-        pane.show_status_message(self._said, flush=False)
+        self._tell(" · ".join(said))
+
+    def _tell(self, text):
+        """In the status line, till the mouse is over something else."""
+        self._said = text
+        self._pane.show_status_message(text, flush=False)
 
     def _time_and_frequency(self, path):
         """Of an image, in seconds and in Hz, each None if it is not known."""
@@ -1032,9 +1130,12 @@ class Overview(QWidget):
             when, frequency = self._time_and_frequency(pane.source_path())
 
             def away(path):
+                known = self._known.get(self._numbers[path])
+                why_none = known.left_out if known is not None else self.why_none(self._numbers[path])
                 its_time, its_frequency = self._time_and_frequency(path)
                 apart = abs(its_time - when) if None not in (when, its_time) else math.inf
-                return its_frequency != frequency, apart
+                # (one that cannot be shown is the last to go to)
+                return bool(why_none), its_frequency != frequency, apart
 
             pane.close_overview(min(paths, key=away))
             pane.page.player.settle()
@@ -1071,7 +1172,10 @@ class Overview(QWidget):
         return ""
 
     def _create_video(self):
-        self._pane.window().show_create_video_dialog(only=self.selection())
+        chosen = self.selection()
+        ranges = {self.range_of(path) for path in chosen} - {None}
+        one = ranges.pop() if self._one_range.isChecked() and len(ranges) == 1 else None
+        self._pane.window().show_create_video_dialog(only=chosen, limits=one)
 
     def _copy_names(self):
         """Copy the names of the images selected; with their folder, where they
@@ -1089,24 +1193,40 @@ class Overview(QWidget):
         super().showEvent(event)
         self._take_images()
         self.follow()
+        self._on.start()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().height() != event.oldSize().height():
+            self._suit_size()
 
     def begin(self):
-        """It was opened: at the image on screen. (Shown again with its tab it
-        is where the user left it.)"""
+        """It was opened: at the image on screen, and with the images there are
+        by now. (Shown again with its tab it is where the user left it.)"""
         self.grid.centre_on(self._on_screen())
+        self.look_again()
+        self._tell("Overview: a double-click shows an image, a drag selects several, Esc goes back")
+
+    def look_again(self):
+        """Files may have come to the folders since, or gone."""
+        self._pane.refresh_file_list()
+        if self._asked is None:
+            self.look_for_others()
 
     def hideEvent(self, event):
         """Nothing is read for a page that nobody sees."""
         super().hideEvent(event)
         self._say(-1)
         self._range_soon.stop()
+        self._on.stop()
         self._painted.clear()
+        self._missing = 0
         pictures.want(self, [])
 
     def close_down(self):
         """The pane is closed: whatever is still to come finds nothing to do."""
         self._asked = None
-        for timer in (self._settle, self._range_soon, self._wait, self._foot_soon):
+        for timer in (self._settle, self._range_soon, self._wait, self._foot_soon, self._on):
             timer.stop()
         pictures.want(self, [])
         pictures.made.disconnect(self._made)
@@ -1115,6 +1235,12 @@ class Overview(QWidget):
 
     def sizeHint(self):
         return QSize(640, 480)
+
+
+def _listed(lines):
+    """The tip that has a line for each: of many for the first few."""
+    more = [f"and {len(lines) - NAMED:,} more"] if len(lines) > NAMED else []
+    return "\n".join(lines[:NAMED] + more)
 
 
 def _alike(job, other):
@@ -1169,13 +1295,12 @@ class OverviewMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``, ``converted_to``,
-    ``current_image_data``, ``difference``,
-    ``_file_filter_pattern``, ``_file_list``, ``go_to_file``, ``image_on_screen``, ``imagename``, ``_is_remote_mode``,
-    ``_known_beside``, ``look``, ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``,
-    ``place_in_list``, ``plane``, ``range_locked``, ``range_rule``, ``range_unit``, ``reading``,
-    ``_show_filter_dialog``, ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``,
-    ``_tool_tips``, ``window``
+    ``about_the_middle``, ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``,
+    ``converted_to``, ``current_image_data``, ``difference``, ``_file_filter_pattern``, ``_file_list``, ``go_to_file``,
+    ``image_on_screen``, ``imagename``, ``_is_remote_mode``, ``keep_range_switch``, ``_known_beside``, ``look``,
+    ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
+    ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``, ``_show_filter_dialog``,
+    ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``, ``_tool_tips``, ``window``
     """
 
     _overview = None
@@ -1228,15 +1353,21 @@ class OverviewMixin:
         self._refresh_overview_button()
 
     def close_overview(self, path=""):
-        """The canvas again, with the image ``path`` if another was picked."""
+        """The canvas again, with the image ``path`` if another was picked. If
+        that is not there any more the overview stays."""
         if not self.overview_open():
             return
+        another = path and path != self.image_on_screen()[0]
+        if another and not os.path.exists(path):
+            self.show_status_message(f"{os.path.basename(path.rstrip('/'))} is not there any more")
+            self._overview.look_again()
+            return
         self._canvas_stack.setCurrentIndex(1)
-        if path and path != self.image_on_screen()[0]:
+        if another:
             if self.place_in_list(path) >= 0 and not self.timeline.along_planes:
                 self.page.player.go_to(self, path)
-            elif self.go_to_file(path) is False and not os.path.exists(path):
-                self.show_status_message(f"{os.path.basename(path)} is not there any more")
+            else:
+                self.go_to_file(path)
 
     def _refresh_overview_button(self):
         """The button beside the File list's is as the overview is."""

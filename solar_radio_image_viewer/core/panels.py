@@ -789,7 +789,7 @@ class PanelsMixin:
             )
             return
         turned = float(self.vmin_entry.text()) > float(self.vmax_entry.text())
-        self.show_range_preset(None)
+        self.show_range_preset(None, by_hand=True)
         self.update_display()
         if turned and self.current_image_data is not None:
             self.show_status_message(
@@ -803,7 +803,7 @@ class PanelsMixin:
         """The range dragged on the histogram: the fields follow at once,
         the image's preview shortly after."""
         self.show_range(vmin, vmax)
-        self.show_range_preset(None)
+        self.show_range_preset(None, by_hand=True)
         self._levels_range = (vmin, vmax)
         if not self._levels_timer.isActive():
             self._levels_timer.start()
@@ -824,11 +824,11 @@ class PanelsMixin:
         self.show_range(vmin, vmax)
         self.update_display()
 
-    def show_range_preset(self, mode):
+    def show_range_preset(self, mode, by_hand=False):
         """The range shown came from the rule ``mode`` (a compute_range mode;
-        None: it was given): its button is marked, and the range is worked
-        out by it again when the image is read again."""
-        self.range_rule = mode
+        None: it was given, ``by_hand`` by the user): its button is marked,
+        and the range is worked out by it again when the image is read again."""
+        self.range_rule, self.range_by_hand = mode, by_hand
         self._preset_group.setExclusive(False)
         for preset_mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(preset_mode == mode)

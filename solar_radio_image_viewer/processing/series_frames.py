@@ -9,9 +9,11 @@ import math
 import os
 import re
 import threading
+import time
 import warnings
 from bisect import bisect_left
 from collections import Counter, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import NamedTuple, Optional
 
@@ -46,6 +48,10 @@ CUT_SHORT = "The file is cut short: part of its image is missing"
 # Up to this many FITS headers are read where they are asked for, about 1 ms
 # each, rather than in worker processes that may have to start first
 READ_HERE = 64
+# A disk that takes longer than this many seconds to say of a file whether it
+# is the one read before is far away: of the others it is asked by as many
+# threads at a time
+FAR, ASKING = 1e-3, 16
 # What headers say of the instrument of an image without a frequency
 _ORIGIN_KEYS = "TELESCOP", "INSTRUME", "DETECTOR", "WAVELNTH", "TWAVE1", "FILTER", "POLAR", "CONTENT"
 _FRAMES_KEPT = 50_000
@@ -159,8 +165,8 @@ def read_frames(paths, workers=None, progress=None, cancelled=None):
     """
     paths = [os.fspath(path) for path in paths]
     frames, unread = [None] * len(paths), []
-    for place, path in enumerate(paths):
-        frames[place] = _known_frame(file_signature(path), path)
+    for place, signature in enumerate(_signatures(paths)):
+        frames[place] = _known_frame(signature, paths[place])
         if frames[place] is None:
             unread.append(place)
 
@@ -188,6 +194,17 @@ def read_frames(paths, workers=None, progress=None, cancelled=None):
             signature, frame = found or (None, Frame(asked[at], error=LOST))
             took(unread[at], signature, frame)
     return [frame or Frame(path, error=NOT_READ) for path, frame in zip(paths, frames)]
+
+
+def _signatures(paths):
+    """The file_signature of each of ``paths``."""
+    first, rest = paths[:ASKING], paths[ASKING:]
+    began = time.perf_counter()
+    found = [file_signature(path) for path in first]
+    if rest and time.perf_counter() - began > FAR * len(first):
+        with ThreadPoolExecutor(ASKING) as threads:
+            return found + list(threads.map(file_signature, rest))
+    return found + [file_signature(path) for path in rest]
 
 
 def _known_frame(signature, path):
