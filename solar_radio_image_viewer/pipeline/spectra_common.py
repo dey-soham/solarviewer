@@ -14,6 +14,8 @@ import numpy as np
 from PyQt5.QtCore import pyqtSignal, QThread
 from PyQt5.QtWidgets import QWidget
 
+from ..dialogs.form import readable_number
+
 logger = logging.getLogger(__name__)
 
 
@@ -111,11 +113,13 @@ def write_replacing(path, write, cancelled):
 
 
 def value_texts(values):
-    """``values`` as a colorbar writes them: three digits, or as many more
-    as tell them apart (limits close together do not all read 1e+05)."""
-    texts = []
+    """``values`` as a colorbar writes them, all in one way: "5,000", and from
+    a million on "4.97 × 10⁷". They have three digits, or as many more as tell
+    them apart (limits close together do not all read 100,000)."""
+    largest, texts = max((abs(v) for v in values if np.isfinite(v)), default=0), []
+    powers = largest > 0 and not 1e-3 <= largest < 1e6
     for digits in range(3, 9):
-        texts = [f"{v:.{digits}g}" for v in values]
+        texts = [readable_number(v, digits, powers) for v in values]
         if len(set(texts)) == len(set(values)):
             break
     return texts

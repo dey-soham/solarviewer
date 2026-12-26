@@ -25,9 +25,11 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..dialogs.form import readable_number
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import FONT_META, themed
+from ..ui.value_axis import ValueAxis
 from ..ui.widgets import button_bar, dialog_layout, segmented
 from .spectra_common import clock, digits_apart, utc, value_texts, write_replacing
 from .spectra_icons import icon
@@ -199,7 +201,7 @@ class _View(pg.ViewBox):
         super().mouseDragEvent(ev, 0 if axis is None else axis)
 
 
-class _ValueAxis(pg.AxisItem):
+class _Values(ValueAxis):
     """The values, written as the spectrum's colorbar writes them."""
 
     def __init__(self):
@@ -212,14 +214,14 @@ class _ValueAxis(pg.AxisItem):
 
 class ProfilePlot(pg.PlotWidget):
     """One profile as a curve. ``readoutChanged`` says the sample under the
-    cursor ("13:00:50.00 · 1.42e+05"; "" when there is none)."""
+    cursor ("13:00:50.00 · 142,000"; "" when there is none)."""
 
     readoutChanged = pyqtSignal(str)
 
     def __init__(self, along_time):
         x_axis = TimeAxisItem("bottom") if along_time else FrequencyAxisItem("bottom")
         x_axis.enableAutoSIPrefix(False)
-        super().__init__(viewBox=_View(), axisItems={"bottom": x_axis, "left": _ValueAxis()})
+        super().__init__(viewBox=_View(), axisItems={"bottom": x_axis, "left": _Values()})
         self.profile = None
         self.hideButtons()
         self.setMenuEnabled(False)
@@ -295,7 +297,7 @@ class ProfilePlot(pg.PlotWidget):
         self.line.show()
         self.dot.setData([x[i]] if known else [], [value] if known else [])
         self.dot.show()
-        self.readoutChanged.emit(f"{self._place(i)} · {f'{value:.4g}' if known else 'no value'}")
+        self.readoutChanged.emit(f"{self._place(i)} · {readable_number(value) if known else 'no value'}")
 
     def _place(self, i):
         p, x = self.profile, self.profile.x[i]

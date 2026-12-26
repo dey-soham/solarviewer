@@ -5,9 +5,7 @@ and a part of the axis chosen by dragging over it.
 """
 
 import math
-import re
 from dataclasses import dataclass, field, replace
-from html import escape
 
 import numpy as np
 import pyqtgraph as pg
@@ -19,6 +17,7 @@ from ..dialogs.form import readable_number
 from ..pipeline.spectra_profile import line_in_view
 from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_ticks, tick_font
 from ..ui.styles import FONT_META, FONT_SMALL, RADIUS, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
+from ..ui.value_axis import ValueAxis, raised_html
 from .time_map import spans
 
 LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
@@ -92,7 +91,7 @@ class Reading:
     lines: list
 
 
-class _ValueAxis(pg.AxisItem):
+class _Values(ValueAxis):
     """The values: large and small ones in powers of ten, which the axis's
     name says (``power``)."""
 
@@ -105,11 +104,9 @@ class _ValueAxis(pg.AxisItem):
         self.empty = True  # no value is known: there is nothing to say
 
     def labelString(self):
-        """Its name in HTML. The raised digits of the font are too small to be
-        read at this size."""
-        raised = f"<span style='font-size: {FONT_META + 3}pt'>\\1</span>"
+        """Its name in HTML, the power of ten large enough to be read."""
         style = "; ".join(f"{name}: {value}" for name, value in self.labelStyle.items())
-        return f"<span style='{style}'>{re.sub('([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)', raised, escape(self.labelText))}</span>"
+        return f"<span style='{style}'>{raised_html(self.labelText, FONT_META)}</span>"
 
     def tickSpacing(self, minVal, maxVal, size):
         least = abs(maxVal - minVal) * self.APART / max(size, 1)
@@ -367,7 +364,7 @@ class SeriesPlot(pg.PlotWidget):
         axis.enableAutoSIPrefix(False)
         view = _View()
         view.plot = self
-        super().__init__(viewBox=view, axisItems={"bottom": axis, "left": _ValueAxis()})
+        super().__init__(viewBox=view, axisItems={"bottom": axis, "left": _Values()})
         for side in ("bottom", "left"):
             self.getAxis(side).setZValue(-1)  # (their grid is under the curves)
         self.hideButtons()

@@ -7,6 +7,7 @@ whole file.
 import contextlib
 import functools
 import logging
+import math
 import warnings
 import numpy as np
 from PyQt5.QtWidgets import (
@@ -17,8 +18,10 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont
 import matplotlib.pyplot as plt
+from ..dialogs.form import readable_number
 from ..ui.busy import busy
 from ..ui.styles import FONT_META, mono_font, palette_for as get_palette
+from ..ui.value_axis import ValueAxis, value_width
 import pyqtgraph as pg
 
 from .spectra_common import (
@@ -489,7 +492,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._build_lut(self._cmap)
 
         grid.setColumnSpacing(0, 12)
-        self.colorbar_plot = self.graphics_widget.addPlot(row=0, col=1)
+        self.colorbar_plot = self.graphics_widget.addPlot(row=0, col=1, axisItems={"right": ValueAxis("right")})
         self.colorbar_plot.hideButtons()
         self.colorbar_plot.setMenuEnabled(False)
         self.colorbar_plot.hideAxis("left")
@@ -627,13 +630,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
             ticks = [(float(y) * 255.0, text) for y, text in zip(along, value_texts(tick_values))]
 
             self.colorbar_axis.setTicks([ticks])
-            # As wide as its longest value ("4.18e+10"): pyqtgraph hides a
+            # As wide as its longest value ("4.18 × 10¹⁰"): pyqtgraph hides a
             # tick value that runs past the axis rather than cut it
-            from PyQt5.QtGui import QFontMetrics
-
-            metrics = QFontMetrics(tick_font())
-            widest = max(metrics.horizontalAdvance(text) for _, text in ticks)
-            width = self.colorbar_axis.style["tickTextOffset"][0] + widest + 4
+            widest = max(value_width(text, tick_font()) for _, text in ticks)
+            width = self.colorbar_axis.style["tickTextOffset"][0] + math.ceil(widest) + 4
             if width != self.colorbar_axis.width():
                 self.colorbar_axis.setWidth(width)
                 self.colorbar_plot.setFixedWidth(self.COLORBAR_STRIP + width)
@@ -1504,7 +1504,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         it near the right edge), the chip, shorter than the readout:
         11:35:36 · 120.20 MHz · 0.791."""
         if np.isfinite(val):
-            value = f"{val:.3g}"
+            value = readable_number(val, 3)
         else:
             value = self.why_blank(*self.hovered) if self.why_blank else "no data"
         time_str, freq_str = self._sample_labels(*self.hovered, least=(0, 2))

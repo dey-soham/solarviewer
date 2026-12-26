@@ -64,6 +64,7 @@ from ..ui.styles import (
     theme_manager,
     themed,
 )
+from ..dialogs.form import readable_number
 from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.histogram import LevelsHistogram
@@ -1559,7 +1560,7 @@ class MainWindow(
             why = self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
             value = f'none <span style="color:{muted}">· {why}</span>'
         else:
-            value = f"{val:.4g}"
+            value = readable_number(val)
             if self._is_bandpass_enabled:
                 how = "× background" if self._bandpass_method == "divide" else "above background"
                 value += f' <span style="color:{muted}">· {how}</span>'
