@@ -415,7 +415,7 @@ class SourcePositionPage(CurvesPage):
                 tips.append(CUT)
             if line is not None and not (self.quantity in SIZES and line.slope == 0):
                 texts.append(self._slope_text(line, region))
-                tips.append(f"The slope of the straight line through {line.count} images")
+                tips.append(f"The slope of the straight line through {line.count:,} images")
                 moves = self._motion(track, region) if self.quantity not in SIZES else None
                 if moves is not None:
                     texts.append(self._motion_text(moves, region))
@@ -683,7 +683,7 @@ class SourcePositionPage(CurvesPage):
             first, last = (iso_time(x) for x in self._x_of(track)[[0, -1]])
             of = curve.name if region is None or not self._by_frequency else f"{region.name} at {curve.name}"
             yield (
-                f"Straight line, {self.label} of {of}: {self._slope_text(line, region)}, through {line.count} images from "
+                f"Straight line, {self.label} of {of}: {self._slope_text(line, region)}, through {line.count:,} images from "
                 f"{first} to {last} UT"
             )
             moves = self._motion(track, region) if self.quantity not in SIZES else None

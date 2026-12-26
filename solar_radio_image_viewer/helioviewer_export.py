@@ -185,7 +185,7 @@ def fetch_ids(frames, progress=None, cancelled=None):
         if cancelled is not None and cancelled():
             return "image ids: incomplete, the export was cancelled while looking them up"
         if progress is not None:
-            progress(f"Looking up image ids: {number} of {len(missing)}", number, len(missing))
+            progress(f"Looking up image ids: {number:,} of {len(missing):,}", number, len(missing))
         try:
             found = hv.closest(source_id, observed)
         except Exception as e:
@@ -201,7 +201,7 @@ def fetch_ids(frames, progress=None, cancelled=None):
             continue
         for frame in group:
             frame.image_id = found.id
-    return f"image ids: incomplete, {unknown} of {len(missing)} could not be found" if unknown else ""
+    return f"image ids: incomplete, {unknown:,} of {len(missing):,} could not be found" if unknown else ""
 
 
 # ---------------------------------------------------------------- images (QImage: these run on a thread)
@@ -404,7 +404,7 @@ def write_gif(images, stamps, refs, file_path, duration_ms, progress, cancelled,
         for number, frame in enumerate(rows, 2):
             if cancelled():
                 raise _Stop()
-            progress(f"Encoding frame {number} of {total}", number, total)
+            progress(f"Encoding frame {number:,} of {total:,}", number, total)
             yield Image.fromarray(frame)
         progress("Writing the GIF file…")
 
@@ -449,7 +449,7 @@ def write_mp4(images, stamps, refs, file_path, fps, progress, cancelled, frames=
             for number, arr in enumerate(composed_frames(images, frames, stamps, refs, overlay), 1):
                 if cancelled():
                     raise _Stop()
-                progress(f"Encoding frame {number} of {total}", number, total)
+                progress(f"Encoding frame {number:,} of {total:,}", number, total)
                 height, width = arr.shape[:2]
                 # H.264 (yuv420p) needs even sizes
                 out.append_data(arr[: height - height % 2, : width - width % 2])
@@ -476,7 +476,7 @@ def write_frames(images, stamps, refs, folder, names, progress, cancelled, frame
         with whole_file(os.path.join(folder, name)) as unfinished:
             Image.fromarray(arr).save(unfinished, format="PNG")
         written.append(name)
-        progress(f"Saving frames: {number} of {total}", number, total)
+        progress(f"Saving frames: {number:,} of {total:,}", number, total)
         if cancelled():  # (after the frame: a composed frame is kept, not thrown away)
             break
     return written
@@ -624,7 +624,7 @@ class ExportDialog(QDialog):
         elif len(frames) == 1:
             text = f"1 frame · {frames[0].observed:%H:%M:%S} UTC"
         else:
-            text = f"{len(frames)} frames · {frames[0].observed:%H:%M:%S}–{frames[-1].observed:%H:%M:%S} UTC"
+            text = f"{len(frames):,} frames · {frames[0].observed:%H:%M:%S}–{frames[-1].observed:%H:%M:%S} UTC"
         if animation and len(frames) < 2:
             text += " · an animation needs at least 2"
         self.count.setText(text)
@@ -771,7 +771,7 @@ class HelioviewerExportMixin:
             used = {ref for ref in refs if ref is not None}
             pinned = used.pop() if len(used) == 1 else None  # (a base, asked for by every frame)
         ready = {}
-        with busy(f"Preparing {len(frames)} frame{'s' if len(frames) != 1 else ''}…", self):
+        with busy(f"Preparing {len(frames):,} frame{'s' if len(frames) != 1 else ''}…", self):
             for i, frame in enumerate(wanted):
                 if _file_path(frame, every) is None:
                     ready[i] = self._image_of(frame, every).toImage()
@@ -942,7 +942,7 @@ class HelioviewerExportMixin:
         elif outcome.error:
             show_error(self, "Could not export the animation", "The animation could not be written. Check the path and the free disk space.", outcome.error)
         else:
-            self._said(f"Exported {len(frames)} frames to {os.path.basename(file_path)}", file_path)
+            self._said(f"Exported {len(frames):,} frames to {os.path.basename(file_path)}", file_path)
 
     def _export_frames_to_folder(self, settings, frames, painter, diff_mode):
         dir_path = QFileDialog.getExistingDirectory(self, "Choose a folder for the frames")
@@ -960,7 +960,7 @@ class HelioviewerExportMixin:
         def work(progress, cancelled):
             written = write_frames(images, stamps, refs, folder, names, progress, cancelled, frames, painter)
             kept = frames[: len(written)]
-            note = "" if len(written) == len(frames) else f"cancelled after {len(written)} of {len(frames)} frames"
+            note = "" if len(written) == len(frames) else f"cancelled after {len(written):,} of {len(frames):,} frames"
             note = " · ".join(n for n in (note, fetch_ids(kept, progress, cancelled)) if n)
             write_sidecar(folder, self._sidecar("png frames", folder, kept, files=written, note=note, **record))
             return len(written)
@@ -971,7 +971,7 @@ class HelioviewerExportMixin:
         if outcome.error:
             show_error(self, "Could not save the frames", f"Saving the frames to this folder failed:\n{folder}", outcome.error)
         elif outcome.cancelled:
-            self._said(f"Cancelled · {outcome.result or 0} of {len(frames)} frames saved", folder)
+            self._said(f"Cancelled · {outcome.result or 0:,} of {len(frames):,} frames saved", folder)
         else:
             self._said(f"Saved {outcome.result} frame{'s' if outcome.result != 1 else ''} to {os.path.basename(folder)}", folder)
 

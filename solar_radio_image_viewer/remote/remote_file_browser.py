@@ -1838,7 +1838,7 @@ class RemoteFileBrowser(QDialog):
             return
         # (the images on screen are read again from their copies)
         keep = self.cache.in_use()
-        copies = "The copy of 1 file" if count == 1 else f"The copies of {count} files"
+        copies = "The copy of 1 file" if count == 1 else f"The copies of {count:,} files"
         text = (
             f"{copies} fetched from servers ({size_text(size)}) {'is' if count == 1 else 'are'} deleted, "
             "and fetched again when next opened."

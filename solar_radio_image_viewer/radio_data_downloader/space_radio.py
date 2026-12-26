@@ -498,7 +498,7 @@ def _antennas(pieces):
     found, counts = found[order], counts[order]
     note = f"Antenna {found[0]}"
     if len(found) > 1:
-        others = ", ".join(f"{name} ({n} spectra)" for name, n in zip(found[1:], counts[1:]))
+        others = ", ".join(f"{name} ({n:,} spectra)" for name, n in zip(found[1:], counts[1:]))
         note += f" ({counts[0]} spectra); where it was not measured: {others}"
     return ", ".join(found), note
 
@@ -598,7 +598,7 @@ def spacecraft_spectra(
         rdd.write_spectrum(path, data, times, freqs, settings.get("telescope", config["telescope"]),
                            settings["instrument"], history, bunit=first.unit, extra=extra)
         outputs.append(path)
-        _say(progress, f"Wrote {os.path.basename(path)} ({len(times)} times × {len(freqs)} channels)")
+        _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {len(freqs):,} channels)")
     if not keep_raw:
         rdd._remove(raw_paths)
     return outputs

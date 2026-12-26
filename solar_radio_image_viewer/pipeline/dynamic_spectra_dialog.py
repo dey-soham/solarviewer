@@ -740,14 +740,14 @@ def describe_summary(summary, p=None):
         item = items[0] if items else {}
         spw = item.get("nspw", summary["nspw"])
         nchan = summary["nchan"] or item.get("nchan", 0)
-        layout = f"One MS with {nchan} channel{'s' if nchan != 1 else ''}"
+        layout = f"One MS with {nchan:,} channel{'s' if nchan != 1 else ''}"
         if spw > 1:
             layout += f" in {spw} spectral windows"
     else:
         layout = f"{count} Measurement Sets"
         if len(channels) == 1:
             nchan = channels.pop()
-            layout += f" of {nchan} channel{'s' if nchan != 1 else ''}"
+            layout += f" of {nchan:,} channel{'s' if nchan != 1 else ''}"
         bands = len({round((w[0] + w[1]) * 500) for i in items for w in i["windows"]})  # (centres to a kHz)
         if items and bands < count:  # an observation cut in time
             layout += f", {bands} frequency bands" if bands > 1 else ", one frequency band"
@@ -885,7 +885,8 @@ def friendly_job_error(text):
         m = re.search(said, text)
         if m:
             more = re.search(r" \(\d+ inputs failed, first cause: .*\)$", text)
-            return m.expand(plain) + (more.group() if more else "")
+            plain = re.sub(r"\d+(?= (?:times|channels)\b)", lambda number: f"{int(number.group()):,}", m.expand(plain))
+            return plain + (more.group() if more else "")
     low = text.lower()
     if _casacore_missing(low) or "permission denied" in low:
         return friendly_scan_error(text)

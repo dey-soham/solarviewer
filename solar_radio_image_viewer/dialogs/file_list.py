@@ -26,7 +26,7 @@ from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note
 
 
 def _files(count):
-    return f"{count} file{'' if count == 1 else 's'}"
+    return f"{count:,} file{'' if count == 1 else 's'}"
 
 
 class FileListWindow(QDialog):
@@ -300,6 +300,6 @@ class FileFilterDialog(QDialog):
             return
         found = sum(fnmatch.fnmatch(name, self.pattern()) for name in self._names)
         self.count.setText(
-            f"{found or 'None'} of {_files(len(self._names))} in {self._folder} "
+            f"{f'{found:,}' if found else 'None'} of {_files(len(self._names))} in {self._folder} "
             f"match{'es' if found == 1 else ''} {self.pattern()}"
         )

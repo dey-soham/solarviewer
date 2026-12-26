@@ -585,7 +585,7 @@ class FramePlanner(QObject):
             return self._superseded(job)
 
         for count, path in enumerate(paths):
-            self._say(job, f"Looking for the images of each time: {count} of {len(paths)}", count, len(paths))
+            self._say(job, f"Looking for the images of each time: {count:,} of {len(paths):,}", count, len(paths))
             if around is None:
                 around = look(path, files, spec.composite_folder, stop)
             else:  # (whether files came is asked once: the first of them)
@@ -750,7 +750,7 @@ class FramePlanner(QObject):
             headers = remote.headers(
                 todo,
                 progress=lambda done, total: self._say(
-                    job, f"Reading headers: {done} of {total}", done, total
+                    job, f"Reading headers: {done:,} of {total:,}", done, total
                 ),
                 cancelled=lambda: self._superseded(job),
             )
@@ -776,7 +776,7 @@ class FramePlanner(QObject):
             except Exception:
                 header = None  # (its frame says why)
             self._read[path] = (signature, _Read.of(path, header, when))
-            self._say(job, f"Reading headers: {count} of {len(fits)}", count, len(fits))
+            self._say(job, f"Reading headers: {count:,} of {len(fits):,}", count, len(fits))
         if casa:
             signatures = dict(casa)
 
@@ -826,7 +826,7 @@ class FramePlanner(QObject):
                 lost.append(path)
         pending, count = set(futures), total - len(paths)
         if total > 1:
-            self._say(job, f"Reading CASA images: {count} of {total}", count, total, at_once=True)
+            self._say(job, f"Reading CASA images: {count:,} of {total:,}", count, total, at_once=True)
         try:
             while pending:
                 self._check(job)
@@ -843,7 +843,7 @@ class FramePlanner(QObject):
                         failed.append(path)
                     count += 1
                     if total > 1:
-                        self._say(job, f"Reading CASA images: {count} of {total}", count, total)
+                        self._say(job, f"Reading CASA images: {count:,} of {total:,}", count, total)
         finally:
             for future in pending:
                 future.cancel()

@@ -538,7 +538,7 @@ def srs_to_dataframe(
     times, freqs, levels = read_srs(srs_file)
     if not len(times):
         return None, None, None
-    _say(progress_callback, f"Read {len(times)} records")
+    _say(progress_callback, f"Read {len(times):,} records")
     times, freqs, data = clean_rstn(times, freqs, levels, do_flag, flag_cal_time, bkg_sub, progress_callback)
     index = pd.to_datetime(times)
     return pd.DataFrame(data, index=index, columns=freqs), freqs, index
@@ -678,7 +678,7 @@ def rstn_spectrum(
             _say(progress, f"{item['name']} holds no records")
             continue
         doing = "Cleaning" if do_flag or flag_cal_time or bkg_sub else "Reading"
-        _say(progress, f"{doing} {item['name']} ({len(times)} records, {times[0]} to {times[-1]})")
+        _say(progress, f"{doing} {item['name']} ({len(times):,} records, {times[0]} to {times[-1]})")
         times, freqs, data = clean_rstn(times, freqs, levels, do_flag, flag_cal_time, bkg_sub)
         if whole_day is None:
             inside = (times >= np.datetime64(start, "s")) & (times <= np.datetime64(end, "s"))
@@ -708,7 +708,7 @@ def rstn_spectrum(
         history.append("Processing: " + ", ".join(s for s in steps if s))
     write_spectrum(path, data, times, pieces[0][1], site, f"{site} Spectrograph", history,
                    bunit="relative" if bkg_sub else "arbitrary")
-    _say(progress, f"Wrote {os.path.basename(path)} ({len(times)} times × {data.shape[1]} channels)")
+    _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {data.shape[1]:,} channels)")
     if not keep_raw:
         _remove(raw_paths)
     return path

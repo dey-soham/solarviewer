@@ -95,7 +95,7 @@ def read_time(text, form):
 
 def plural(n, noun):
     """``n`` with its ``noun`` (one, several): "1 image", "13 images"."""
-    return f"{n} {noun[n != 1]}"
+    return f"{n:,} {noun[n != 1]}"
 
 
 def window_text(start, end):
@@ -986,9 +986,9 @@ class DownloadWindow(QDialog):
         if self._phase == "ended":
             n = len(self.files)
             if n:
-                text = f"{n}" + _muted(f" {self.RESULTS[n != 1]}", secondary)
+                text = f"{n:,}" + _muted(f" {self.RESULTS[n != 1]}", secondary)
             elif self._fetched:
-                text = f"{self._fetched}" + _muted(f" / {max(self._total, self._fetched)} {self._unit[1]}", secondary)
+                text = f"{self._fetched:,}" + _muted(f" / {max(self._total, self._fetched):,} {self._unit[1]}", secondary)
             else:
                 text = "Nothing downloaded"
             self.progress_count.setText(text)
@@ -997,8 +997,8 @@ class DownloadWindow(QDialog):
             self.progress_bar.setValue(100 if n else self._percent())
         else:
             total = max(self._total, self._fetched, self._processed)
-            of = f" / {total} {self._unit[total != 1]}" if total else f" {self._unit[1]} so far"
-            self.progress_count.setText(f"{self._fetched}" + _muted(of, secondary))
+            of = f" / {total:,} {self._unit[total != 1]}" if total else f" {self._unit[1]} so far"
+            self.progress_count.setText(f"{self._fetched:,}" + _muted(of, secondary))
             left = self._seconds_left(total)
             if self._stopping:
                 self.progress_left.setText("")

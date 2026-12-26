@@ -116,7 +116,7 @@ class PreviewMixin:
         index = panel.slider.value()
         # The frame shown is the reference for presets and region selection
         self.reference_image = files[index]
-        panel.frame_label.setText(f"{index + 1} / {len(files)}")
+        panel.frame_label.setText(f"{index + 1:,} / {len(files):,}")
         panel.frame_label.setToolTip(files[index])
 
         if panel.image_label.pixmap() is None:

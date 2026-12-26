@@ -265,7 +265,7 @@ class SpectrumPage(Page):
             if law is None:
                 texts.append((NO_LAW, LAW + ABOVE_ZERO))
                 continue
-            some = f", from {law.count} of {count} points" if law.count < count else ""
+            some = f", from {law.count:,} of {count:,} points" if law.count < count else ""
             texts.append((f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
         return texts
 
@@ -274,7 +274,7 @@ class SpectrumPage(Page):
         """Of which time the spectrum is, and of which channels."""
         of = ""
         if self.axis.channels:
-            of = f", {len(self.axis.channels)} channels of {'each cube' if self.mean else 'the cube'}"
+            of = f", {len(self.axis.channels):,} channels of {'each cube' if self.mean else 'the cube'}"
         if self.mean:
             return f"mean over the time range{of}"
         return self.axis.said_when() + of
@@ -303,7 +303,7 @@ class SpectrumPage(Page):
                 low, high = self.band or self.axis.frequencies[[0, -1]]
                 head.append(
                     f"Power law, {self.label.lower()} of {within(curve.name)}: index "
-                    f"{index_text(law)}, {law.value:.6g} {self._unit} at {law.frequency:.6g} MHz, through {law.count} points "
+                    f"{index_text(law)}, {law.value:.6g} {self._unit} at {law.frequency:.6g} MHz, through {law.count:,} points "
                     f"from {low:.6g} to {high:.6g} MHz"
                 )
         used = self._used()

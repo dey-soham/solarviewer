@@ -8,12 +8,12 @@
 
 ### Results That Change
 *   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar X/Y as if north were up, up to 1900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off.
-*   **Brightness Temperature**: Images in mJy/beam were 1000 times too hot in K.
+*   **Brightness Temperature**: Images in mJy/beam were 1,000 times too hot in K.
 *   **Regions**: A region holds the pixels whose middles it holds. Upright rectangles took in up to a pixel more on each side, and the position under the cursor was up to one pixel beside the value shown.
 *   **Contours of Another Image**: Contours of a STEREO or Solar Orbiter image over one taken from Earth lay beside their source, some 140″ for STEREO-A in March 2023 and more the farther apart the two are. They lie on it now, as SunPy has it. Between two RA/Dec images of different times they follow the Sun; they stayed at their place among the stars.
 *   **Colorbars**: With the stretches Square root and Arcsinh, and with a gamma other than 1, each colour of the colorbar stood beside the number of another value. The images themselves were right.
 *   **Times**: Times in TAI, TT or GPS are given in UTC: an HMI image was 37 s late. The date a file was written is never taken for that of the image.
-*   **Downloaded STEREO and SOHO Images**: EUVI images that were summed on board, such as those of 1024 pixels, came out 4 or 16 times too bright. EIT images that the archive has only as level 0 were 3600 times too large, dated almost two minutes late, and upside down for about half of each year since 2003. Download such images again.
+*   **Downloaded STEREO and SOHO Images**: EUVI images that were summed on board, such as those of 1,024 pixels, came out 4 or 16 times too bright. EIT images that the archive has only as level 0 were 3,600 times too large, dated almost two minutes late, and upside down for about half of each year since 2003. Download such images again.
 *   **Dynamic Spectra**: Create dynamic spectra left out about one channel in eighty when its own frequency was typed as the end of the range, and a row's own time likewise. RSTN spectra have the receiver's own frequencies; they were rounded to 0.1 MHz.
 *   **Calibration Tables**: The rows of a table were taken for its antennas, and the frequencies of its first spectral window for all.
 *   **Helioviewer**: Flares, regions and the radio field drawn on SOHO images were 1% off, and the field loaded for **Radio map** up to 1.7%.
@@ -148,7 +148,7 @@
 *   **Stays Open** when the image tab or the window it was opened from is closed. That used to close it, and crashed SolarViewer while a list of images was on its way.
 *   **When the Network Fails**: It says so in words, with what to do and **Try again**, instead of "no images for this range". It opens without a network, with what was saved before.
 *   **Exports as Shown**: A difference exported from part of the range is the one on screen, and **Save frame…** saves the frame with its overlays. Nothing is overwritten without a question.
-*   **Use in Viewer**: LASCO, EIT and other 1024 px images are no longer shrunk to 256 px, and **Full size** says how many pixels an image has.
+*   **Use in Viewer**: LASCO, EIT and other 1,024 px images are no longer shrunk to 256 px, and **Full size** says how many pixels an image has.
 *   **Where You Were**: Another instrument of the same range stays at the time you were looking at and, zoomed in, on the same part of the Sun. **Until now** in Start's calendar moves the whole range so that it ends now.
 
 ### Solar Activity

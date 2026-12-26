@@ -227,8 +227,8 @@ class RemoteSourceMixin:
         def work(progress, cancelled):
             def report(done, total, files, count):
                 progress(
-                    f"Fetching {what}: {files} of {count} "
-                    f"({done / 1e6:.0f} of {total / 1e6:.0f} MB)",
+                    f"Fetching {what}: {files:,} of {count:,} "
+                    f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
                     int(done / 1e6),
                     int(total / 1e6),
                 )
@@ -238,7 +238,7 @@ class RemoteSourceMixin:
                 progress=report,
                 cancelled=cancelled,
                 checking=lambda done, total: progress(
-                    f"Checking {what} on {remote.label}: {done} of {total}", done, total
+                    f"Checking {what} on {remote.label}: {done:,} of {total:,}", done, total
                 ),
             )
 

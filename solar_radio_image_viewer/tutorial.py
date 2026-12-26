@@ -1306,7 +1306,7 @@ SECTIONS = (
             "given (Downloads at first).",
             "**Spectrum** tab: the **Time bin** (how the data is sampled is told under it: a shorter bin "
             "leaves blanks), the **Channels** (**Auto** makes one per subband from 16 subbands on; with "
-            "fewer it keeps every channel, averaged to 2048 at most) and how many to **Average**. Under "
+            "fewer it keeps every channel, averaged to 2,048 at most) and how many to **Average**. Under "
             "**Range**, a frequency or time range if you want only part of the data; a time of day "
             "(%%13:20%%) is enough.",
             "**Visibilities** tab: the polarization product (Stokes I is the usual one for solar "

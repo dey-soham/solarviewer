@@ -217,7 +217,7 @@ class OutputTabMixin:
             return
         ext, fps = self.format_combo.currentData(), self.fps_spinbox.value()
         height, width = frame.shape[:2]
-        text = f"{frames} frame{'s' if frames > 1 else ''}"
+        text = f"{frames:,} frame{'s' if frames > 1 else ''}"
         if ext != ".png":
             fps = min(fps, 50) if ext == ".gif" else fps  # (see creator's GIF writer)
             text += f", {_format_duration(frames / fps)} at {fps} fps"

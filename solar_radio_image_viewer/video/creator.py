@@ -639,7 +639,7 @@ def _frame_title(path, header, options, frame_idx, drawing=None, compared=None):
                 f"Contours: {image_title({}, when, 'I', tenths) if when else file_name(contour_file)}"
             )
     if options.get("frame_number", False):
-        lines.append(f"Frame {options.get('current_frame', 0) + 1} of {options.get('total_frames', 0)}")
+        lines.append(f"Frame {options.get('current_frame', 0) + 1:,} of {options.get('total_frames', 0):,}")
     if options.get("filename", False):
         other = f" {WORDS[compared.kind]} {file_name(name_of(compared.other))}" if compared else ""
         lines.append(f"{image}{file_name(path)}{other}")
@@ -1818,7 +1818,7 @@ def _convert_frames(files, options, progress_callback=None, status_callback=None
 
     def done(count):
         if status_callback:
-            status_callback(f"{what}: {count} of {len(paths)}", count, len(paths))
+            status_callback(f"{what}: {count:,} of {len(paths):,}", count, len(paths))
         return not progress_callback or progress_callback(0, len(files))
 
     if not done(0):
@@ -2005,7 +2005,7 @@ def _render_video(
     def scan_progress(done, total):
         if status_callback:
             status_callback(
-                f"Reading frames for the range, line plot and levels: {done} of {total}", done, total
+                f"Reading frames for the range, line plot and levels: {done:,} of {total:,}", done, total
             )
         return not progress_callback or progress_callback(0, total)
 

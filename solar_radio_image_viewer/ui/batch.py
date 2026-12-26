@@ -292,7 +292,7 @@ def _base(path):
 def how_many(images):
     """"1 image", "59 images"."""
     n = len(images)
-    return f"{n} image" if n == 1 else f"{n} images"
+    return f"{n} image" if n == 1 else f"{n:,} images"
 
 
 def beside(image, pattern="*.fits"):
@@ -1011,7 +1011,7 @@ class BatchWindow(QDialog):
         folder share: how many, from where to where, and what is missing."""
         n = len(images)
         folder = self.dir_edit.text().strip()
-        self.files_count_label.setText(f"{n} found" if folder else "")
+        self.files_count_label.setText(f"{n:,} found" if folder else "")
         rows, tips = {}, {}
         if n:
             processes = min(self.processes(), n)
@@ -1034,7 +1034,7 @@ class BatchWindow(QDialog):
             info["note"] = (
                 "1 image is left out: an earlier run made it."
                 if self.left_out == 1
-                else f"{self.left_out} images are left out: an earlier run made them."
+                else f"{self.left_out:,} images are left out: an earlier run made them."
             )
         info["count"] = (n, "image" if n == 1 else "images")
         info["files"] = images
@@ -1093,7 +1093,7 @@ class BatchWindow(QDialog):
             self.files_count_label.setText("Scanning…")
         count = info.get("count", "")
         if isinstance(count, tuple):  # (number, noun)
-            count = f"{count[0]}" + f"<span style='color:{secondary}'> {_escape(count[1])}</span>"
+            count = f"{count[0]:,}" + f"<span style='color:{secondary}'> {_escape(count[1])}</span>"
         self.count_label.setText(count or "—")
         self.count_sub.setText(self._problem or info.get("sub", ""))
         # (to be asked for what is not given yet is no warning)
@@ -1139,7 +1139,7 @@ class BatchWindow(QDialog):
         for count in range(len(names), -1, -1):
             lines = names[:count]
             if total > count:
-                lines = lines + [f"<span style='color:{secondary}'>and {total - count} more</span>"]
+                lines = lines + [f"<span style='color:{secondary}'>and {total - count:,} more</span>"]
             self.files_list.setText("<br>".join(lines))
             if height <= 1 or self.files_list.heightForWidth(width) <= height:
                 break
@@ -1218,7 +1218,7 @@ class BatchWindow(QDialog):
         self.start_log()
         if there and answer == "skip":
             tasks = [task for task in tasks if task[1] not in there]
-            self.log(f"{len(there)} skipped: there already")
+            self.log(f"{len(there):,} skipped: there already")
         return tasks
 
     def ask_to_replace(self, there, total):
@@ -1230,9 +1230,9 @@ class BatchWindow(QDialog):
         if total == 1:
             text = f"{_base(path)} is there already."
         elif some:
-            text = f"{n} of the {total} files {'is' if one else 'are'} there already."
+            text = f"{n:,} of the {total:,} files {'is' if one else 'are'} there already."
         else:
-            text = f"{'Both' if n == 2 else f'All {n}'} files are there already."
+            text = f"{'Both' if n == 2 else f'All {n:,}'} files are there already."
         them = "it" if one else "them"
         box = QMessageBox(QMessageBox.Question, f"Replace {them}?", text, QMessageBox.Cancel, self)
         box.setInformativeText(f"In {_short_home(os.path.dirname(path))}")
@@ -1317,12 +1317,12 @@ class BatchWindow(QDialog):
         noun = self._noun[0] if total == 1 else self._noun[1]
         if finished:
             self.progress_count.setText(
-                f"{self._done}" + f"<span style='color:{secondary}'> of {total} {noun}</span>"
+                f"{self._done:,}" + f"<span style='color:{secondary}'> of {total:,} {noun}</span>"
             )
             self.progress_left.setText("")
         else:
             self.progress_count.setText(
-                f"{handled}" + f"<span style='color:{secondary}'> / {total} {noun}</span>"
+                f"{handled:,}" + f"<span style='color:{secondary}'> / {total:,} {noun}</span>"
             )
             if self._batch.aborted:
                 self.progress_left.setText("stopping…")
@@ -1338,8 +1338,8 @@ class BatchWindow(QDialog):
             # Nothing to count yet (workers starting, a batch of one running)
             # or any more (stopping): the bar sweeps rather than sit still
             self.progress_bar.setRange(0, 0)
-        self.tile_values["Done"].setText(str(self._done))
-        self.tile_values["Failed"].setText(str(self._failed))
+        self.tile_values["Done"].setText(f"{self._done:,}")
+        self.tile_values["Failed"].setText(f"{self._failed:,}")
 
     def abort_batch(self):
         if self._batch is not None and not self._batch.aborted:
@@ -1369,7 +1369,7 @@ class BatchWindow(QDialog):
         if self._batch is None or self._batch.aborted:
             return ""
         noun = self._noun[0] if self._total == 1 else self._noun[1]
-        return f"{self.windowTitle()} is still at work: {self._done} of {self._total} {noun} done (they stay)"
+        return f"{self.windowTitle()} is still at work: {self._done:,} of {self._total:,} {noun} done (they stay)"
 
     def batch_result(self, task, value):
         """Log ``value``, what the worker returned for ``task``; return
@@ -1386,7 +1386,7 @@ class BatchWindow(QDialog):
     def batch_finished(self, aborted):
         """After the last task: log how it went."""
         if not aborted:
-            self.log(f"{self.DONE} {self._done} of {self._done + self._failed}")
+            self.log(f"{self.DONE} {self._done:,} of {self._done + self._failed:,}")
 
     def _on_batch_result(self, index, value):
         if self.batch_result(self._batch.tasks[index], value) is False:
@@ -1419,7 +1419,7 @@ class BatchWindow(QDialog):
         elif self._failed and not self._done:
             heading = "Failed"
         elif self._failed:
-            heading = f"Done · {self._failed} failed"
+            heading = f"Done · {self._failed:,} failed"
         else:
             heading = "Done"
         self.progress_kicker.setText(heading.upper())

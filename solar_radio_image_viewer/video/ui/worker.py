@@ -77,8 +77,8 @@ class VideoWorker(QThread):
 
         def report(done, total, fetched, count):
             self.status.emit(
-                f"Fetching images from {remote.label}: {fetched} of {count} "
-                f"({done / 1e6:.0f} of {total / 1e6:.0f} MB)",
+                f"Fetching images from {remote.label}: {fetched:,} of {count:,} "
+                f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
                 int(done / 1e6),
                 int(total / 1e6),
             )
@@ -89,7 +89,7 @@ class VideoWorker(QThread):
             progress=report,
             cancelled=lambda: self.is_cancelled,
             checking=lambda done, total: self.status.emit(
-                f"Checking the images on {remote.label}: {done} of {total}", done, total
+                f"Checking the images on {remote.label}: {done:,} of {total:,}", done, total
             ),
         )
         return localize(files, options, lambda path: local.get(path, path))

@@ -1507,7 +1507,7 @@ class PlaybackMixin:
                 self.plane_stepper.show_planes(self.planes(), self.plane)
             else:
                 self.plane_stepper.show_planes(self.passing.picture.planes, self.passing.picture.plane)
-        self._file_pos_label.setText(f"{self.place_on_screen() + 1}/{len(self._file_list)}")
+        self._file_pos_label.setText(f"{self.place_on_screen() + 1:,}/{len(self._file_list):,}")
         self.name_layers()
         self.timeline.show_place()
         self.page.pane_passes(self)

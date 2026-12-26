@@ -165,7 +165,7 @@ def _sunpy_folders_text(format_size):
             continue
         try:
             size, count = _folder_size(folder)
-            held = f"{format_size(size)}, {count} file{'s' * (count != 1)}"
+            held = f"{format_size(size)}, {count:,} file{'s' * (count != 1)}"
         except OSError:
             held = "size unknown"
         lines.append(f"• {folder}  ({held})")

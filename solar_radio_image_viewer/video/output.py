@@ -97,7 +97,7 @@ def replace_question(files):
     names = [os.path.basename(path) for path in files]
     frames = [name for name in names if name.lower().endswith(".png")]
     if len(frames) > 2:
-        names = [f"{frames[0]} to {frames[-1]} ({len(frames)} frames)", *names[len(frames):]]
+        names = [f"{frames[0]} to {frames[-1]} ({len(frames):,} frames)", *names[len(frames):]]
     what = "it" if len(files) == 1 else "them"
     return (
         "Replace the file?" if len(files) == 1 else "Replace the files?",

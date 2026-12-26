@@ -331,15 +331,15 @@ class InputTabMixin:
             return
 
         def counted(number, what):
-            return f"{number} {what}{'' if number == 1 else 's'}"
+            return f"{number:,} {what}{'' if number == 1 else 's'}"
 
         text = f"Found {counted(len(plan.input_files), 'image')} matching the pattern"
         if self.remote is not None:
             text += f" on {self.remote.label}"
-        notes = [f"{plan.casa} CASA"] if plan.casa else []
+        notes = [f"{plan.casa:,} CASA"] if plan.casa else []
         unticked = sum(path in self._excluded_frames for path in plan.input_files)
         if unticked:
-            notes.append(f"{len(plan.input_files) - unticked} ticked on the Frames tab")
+            notes.append(f"{len(plan.input_files) - unticked:,} ticked on the Frames tab")
         if plan.others:
             notes.append(f"{counted(plan.others, 'other file')} left out")
         if notes:

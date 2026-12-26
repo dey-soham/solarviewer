@@ -286,7 +286,7 @@ def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=N
             continue
         megabytes = (last - first) * item.channels * item.width / 1e6
         size = f" ({megabytes:.0f} MB)" if megabytes >= 1 else ""
-        _say(progress, f"Reading {last - first} samples of {item.channels} channels from {item.name}{size}")
+        _say(progress, f"Reading {last - first:,} samples of {item.channels:,} channels from {item.name}{size}")
         base = read
         data = read_samples(
             item, first, last, should_stop=should_stop,
@@ -318,7 +318,7 @@ def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=N
         rdd.write_spectrum(path, data, times, group[0][2], "OVRO-LWA", "OVRO-LWA", history,
                            bunit=first.unit or "arbitrary", extra={"ORIGIN": "OVRO-LWA", "POLARIZA": "I"})
         outputs.append(path)
-        _say(progress, f"Wrote {os.path.basename(path)} ({len(times)} times × {data.shape[1]} channels)")
+        _say(progress, f"Wrote {os.path.basename(path)} ({len(times):,} times × {data.shape[1]:,} channels)")
     if counts:
         counts(total, total, total)
     return outputs

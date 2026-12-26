@@ -211,13 +211,13 @@ def plan_summary(name: str, plan: Plan, budget: Optional[int] = None) -> str:
     if not count:
         parts.append("no images")
         return " · ".join(parts)
-    images = f"{count} image" + ("s" if count != 1 else "")
+    images = f"{count:,} image" + ("s" if count != 1 else "")
     gap = typical_gap([frame.observed for frame in downloads])
     if gap:
         images += f" at {cadence_text(gap)}"
     repeats = len(plan.frames) - count
     if repeats:
-        images += f" ({repeats} repeated at this step)"
+        images += f" ({repeats:,} repeated at this step)"
     parts.append(images)
     parts.append(megabytes(count, plan.view.width, plan.view.height))
     if plan.message:
@@ -1406,10 +1406,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         elif not self.loading and ready < len(wanted):
             each = "frames" if self.lwa_mode else "images"
             if ready + len(failed) < len(wanted):  # it was cancelled
-                short = f"{ready} of {len(wanted)} {each} are in" + (f", {len(failed)} failed" if failed else "")
+                short = f"{ready:,} of {len(wanted):,} {each} are in" + (f", {len(failed):,} failed" if failed else "")
                 link = ("Load the rest", self.retry_failed)
             else:
-                many = f"{len(failed)} of {len(wanted)}" if ready else f"All {len(wanted)}"
+                many = f"{len(failed):,} of {len(wanted):,}" if ready else f"All {len(wanted):,}"
                 short = f"{many} {each} failed: {max(set(failed), key=failed.count)}"
                 tone, link = "warning" if ready else "error", ("Try again", self.retry_failed)
             text = f"{short} · {text}"
@@ -2235,9 +2235,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def _on_progress(self, done, failed, total):
         if self._gone() or self.lwa_mode:
             return
-        text = f"Downloading {done + failed} of {total}"
+        text = f"Downloading {done + failed:,} of {total:,}"
         if failed:
-            text += f" · {failed} failed"
+            text += f" · {failed:,} failed"
         self.update_job("frames", text)
 
     def _on_finished(self, cancelled):
@@ -2251,11 +2251,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         failed = sum(1 for frame in self.frames if frame.state == FAILED and frame.duplicate_of is None)
         total = len(self.plan.downloads) if self.plan is not None else len(self.frames)
         if cancelled:
-            self.say(f"Cancelled · {ready} frame{'s' if ready != 1 else ''} kept")
+            self.say(f"Cancelled · {ready:,} frame{'s' if ready != 1 else ''} kept")
         else:
-            text = f"Loaded {ready} of {total}"
+            text = f"Loaded {ready:,} of {total:,}"
             if failed:
-                text += f" · {failed} failed"
+                text += f" · {failed:,} failed"
             self.say(text, ("Try again", self.retry_failed) if failed else None)
         self.band.refresh()
         if self.current is not None:
@@ -2360,7 +2360,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if not self._current_lwa(loader):
             return
         if text == "Decoding frames":
-            self.update_job("frames", f"Decoding {done} of {total} frames")
+            self.update_job("frames", f"Decoding {done:,} of {total:,} frames")
             return
         self.update_job("frames", text)
         if not self.frames:
@@ -2391,7 +2391,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.band.set_frames(self.frames)
         count = len(self.frames)
         parts = [entry[0], span_text(self.frames[0].observed, self.frames[-1].observed)]
-        parts.append(f"{count} frames at their own times" if count != 1 else "1 frame at its own time")
+        parts.append(f"{count:,} frames at their own times" if count != 1 else "1 frame at its own time")
         if plan.clip:
             parts.append("Times not confirmed: the movie's frames do not match its frame list")
         self.lwa_notes = list(plan.notes)
@@ -2461,11 +2461,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.end_job("frames")
         ready = sum(1 for frame in self.frames if frame.state == READY)
         if error:
-            self.set_summary(f"{ready} of {len(self.frames)} frames are in. {error}", "error", ("Try again", self.retry_failed))
+            self.set_summary(f"{ready:,} of {len(self.frames):,} frames are in. {error}", "error", ("Try again", self.retry_failed))
         elif cancelled:
-            self.say(f"Cancelled · {ready} frame{'s' if ready != 1 else ''} kept")
+            self.say(f"Cancelled · {ready:,} frame{'s' if ready != 1 else ''} kept")
         else:
-            self.say(f"Loaded {ready} of {len(self.frames)} OVRO-LWA frames")
+            self.say(f"Loaded {ready:,} of {len(self.frames):,} OVRO-LWA frames")
         self.band.refresh()
         if self.current is not None:
             self.show_frame(self.current)
@@ -2544,7 +2544,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.caption_offset.setText(offset_text(offset) if frame.wanted != frame.observed else "")
             set_tone(self.caption_offset, "warning" if abs(offset) > cadence else None)
         self.caption_offset.setToolTip(self.caption_time.toolTip())
-        self.caption_count.setText(f"Frame {frame.index + 1} of {len(self.frames)}")
+        self.caption_count.setText(f"Frame {frame.index + 1:,} of {len(self.frames):,}")
         self._show_subtracted(frame)
 
     def _show_subtracted(self, frame):

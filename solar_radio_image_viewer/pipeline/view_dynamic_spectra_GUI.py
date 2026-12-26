@@ -1456,7 +1456,7 @@ class MainWindow(
         if not self._undivided or self._original_data is None:
             return ""
         count = self._original_data.shape[1]
-        return f"{self._undivided} of {count} channels blank: only Subtract works with a median of zero or below"
+        return f"{self._undivided:,} of {count:,} channels blank: only Subtract works with a median of zero or below"
 
     @staticmethod
     def _show_row(label, field, visible):
