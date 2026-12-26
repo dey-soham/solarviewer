@@ -4,7 +4,6 @@ narrow column of controls with the list of the curves, and in the plot's place,
 while there is nothing to show, what to do about it.
 """
 
-import os
 import re
 from collections import Counter
 from itertools import zip_longest
@@ -31,6 +30,7 @@ from ..core.exports import FileKind
 from ..dialogs.form import readable_number
 from ..pipeline.spectra_common import clock, digits_apart, utc
 from ..processing.colour_mixing import palette as colours_in_order
+from ..processing.fits_io import image_stem
 from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
@@ -601,8 +601,9 @@ class Page(QWidget):
 
     def stem(self):
         """What a file of it is called, without its extension."""
-        folder = os.path.basename(self.model.folder) or "images"
-        return "_".join([folder, *f"{self.name} {self.label}".lower().replace("–", "-").split()])
+        title = self.model.title
+        images = image_stem(title) if self.model.measurer.of_cube else title or "images"
+        return "_".join([images, *f"{self.name} {self.label}".lower().replace("–", "-").split()])
 
     def image_columns(self, places, frames=None):
         """The first columns of a table with a row for each of the images at
@@ -651,7 +652,7 @@ class Page(QWidget):
         follows = "moved with the Sun" if model.follow and not model.why_not_follow() else "at the same pixels in every image"
         return (
             f"{region.name}: {shape} from pixel ({x1}, {y1}) to ({x2}, {y2}){turned} of "
-            f"{os.path.basename(region.drawn.image)}, {follows}"
+            f"{model.drawn_on(region.drawn)}, {follows}"
         )
 
     def measured(self, regions, quantities, values):

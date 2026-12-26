@@ -3,8 +3,6 @@ The page of time-distance maps: what the images have along a line drawn on
 them, against time, and the speed of what moves along it.
 """
 
-import os
-
 import matplotlib
 import numpy as np
 from PyQt5 import sip
@@ -552,8 +550,9 @@ class TimeDistancePage(Page):
         points = [f"({x:.7g}, {y:.7g})" for x, y in job.line]
         follows = "moved with the Sun" if model.follow and not model.why_not_follow() else "at the same pixels in every image"
         across = f"the mean over {job.width} pixels across it" if job.width > 1 else "one pixel wide"
+        on = model.drawn_on(model.subject.line.drawn)
         said = [
-            f"Line: from pixel {points[0]} to {' to '.join(points[1:])} of {os.path.basename(job.reference)}, {across}, {follows}",
+            f"Line: from pixel {points[0]} to {' to '.join(points[1:])} of {on}, {across}, {follows}",
             f"Distances: along the line from its first point, in {'solar radii' if self.length_unit == RSUN else self.length_unit}",
         ]
         if self._radius is not None:

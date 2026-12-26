@@ -215,7 +215,7 @@ _lock = threading.Lock()
 
 
 def measure_series(
-    paths, settings, regions, quantities, *, reference=None, follow_sun=False,
+    paths, settings, regions, quantities, *, reference=None, reference_plane=None, follow_sun=False,
     workers=None, on_result=None, cancelled=None,
 ):
     """Measure ``quantities`` (names in QUANTITIES) of ``regions`` in every
@@ -225,8 +225,9 @@ def measure_series(
 
     With ``follow_sun`` a region keeps its place on the Sun: it was drawn on
     the image ``reference`` (a path, one of ``paths`` or not; None: the first
-    of them) and moves with the Sun's centre from there, by whole pixels, so
-    that it holds as many of them in each image. Where the pixels are of
+    of them), of a cube on the plane ``reference_plane`` (None: that of the
+    ``settings``), and moves with the Sun's centre from there, by whole pixels,
+    so that it holds as many of them in each image. Where the pixels are of
     another size or the other way round, its outline is scaled and turned with
     them. In an image without coordinates or a time it stays at the same
     pixels, and the row's ``note`` says so. The Sun's own rotation is not
@@ -256,7 +257,7 @@ def measure_series(
     unknown = [name for name in quantities if name not in QUANTITIES]
     if unknown:
         raise ValueError(f"Unknown quantities: {', '.join(map(str, unknown))}")
-    run = _Run(paths, settings, reference, follow_sun, workers, cancelled)
+    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled)
     rows = run.rows(
         "regions", (regions, quantities), lambda: tuple(dict.fromkeys(quantities) for _ in regions), on_result
     )
@@ -264,7 +265,7 @@ def measure_series(
 
 
 def cut_series(
-    paths, settings, line, width=1, *, reference=None, follow_sun=False,
+    paths, settings, line, width=1, *, reference=None, reference_plane=None, follow_sun=False,
     workers=None, on_scale=None, on_result=None, cancelled=None,
 ):
     """The values along ``line`` in every image of ``paths``: a time-distance
@@ -308,7 +309,7 @@ def cut_series(
         if on_result is not None:
             on_result(index, row._replace(values=table[index]))
 
-    run = _Run(paths, settings, reference, follow_sun, workers, cancelled, place=True)
+    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled, place=True)
     scale = (along.along, "px") if run.scales is None else (along.distance(*run.scales), "arcsec")
     if on_scale is not None:
         on_scale(*scale, run.sun_radius)
@@ -321,7 +322,7 @@ def cut_series(
 
 
 def track_series(
-    paths, settings, region, *, reference=None, follow_sun=False,
+    paths, settings, region, *, reference=None, reference_plane=None, follow_sun=False,
     workers=None, on_result=None, cancelled=None,
 ):
     """Follow the source in ``region`` (a :class:`RegionSpec`, None for the
@@ -347,7 +348,7 @@ def track_series(
     """
     regions = (region and RegionSpec(*region),)
     quantities = tuple(SOURCE_QUANTITIES)
-    run = _Run(paths, settings, reference, follow_sun, workers, cancelled, suns=True)
+    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled, suns=True)
     rows = run.rows("source", regions, lambda: (dict.fromkeys(quantities),), on_result)
     return _result(rows, regions=regions, quantities=quantities)
 
@@ -371,7 +372,8 @@ def _result(rows, **asked):
 
 class _Run:
     """One run over the images ``paths``: what its workers need to know.
-    ``place``: the reference is looked at even if the Sun is not followed;
+    ``reference``: (its path, which plane of it), either None as the functions
+    have it. ``place``: it is looked at even if the Sun is not followed;
     ``suns``: the Sun is looked for in each image even then."""
 
     def __init__(self, paths, settings, reference, follow_sun, workers, cancelled, place=False, suns=False):
@@ -386,11 +388,13 @@ class _Run:
         self.sun_radius = None  # arcsec, in the reference
         if not self.paths:
             return
+        reference, plane = reference
         reference = self.paths[0] if reference is None else os.fspath(reference)
+        shown = self.settings if plane is None else self.settings._replace(plane=plane)
         if self.suns:
             self._find_suns([reference, *self.paths] if follow_sun else self.paths)
         if follow_sun or place:
-            for _at, found in self._run("look_at", [(reference, self._sun(reference))], self.settings):
+            for _at, found in self._run("look_at", [(reference, self._sun(reference))], shown):
                 if found is not None:
                     start, self.scales, self.sun_radius = found
                     if follow_sun:

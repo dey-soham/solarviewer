@@ -26,6 +26,7 @@ class Drawn(NamedTuple):
     # The copy of that image in other coordinates (Solar X/Y) whose pixels they
     # are, and its signature: another image's takes its place. None: the image's
     copy: Optional[tuple] = None
+    plane: Optional[int] = None  # the plane it was drawn on, of a cube of times
 
 
 class Region(NamedTuple):
@@ -47,13 +48,14 @@ class Traced(NamedTuple):
 class Subject(NamedTuple):
     """What there is to measure in a pane."""
 
-    files: tuple = ()
+    files: tuple = ()  # the images, or ...
+    planes: int = 0  # ... the one cube of times whose planes they are, that many
     settings: Optional[Settings] = None
     regions: tuple = ()  # of Region
     selected: object = None  # the key of the one selected on the image
     line: Optional[Traced] = None
     unit: Optional[str] = None  # the unit the pane shows them in, if not their own
-    plane: Optional[Plane] = None  # the one shown (processing/planes.py)
+    plane: Optional[Plane] = None  # the one shown (processing/planes.py), of the images that are cubes
     channels: tuple = ()  # (which plane it is, Hz) of each channel of a cube, by frequency
     differs: bool = False  # whether the pane shows a difference, which is not what is measured
     written: int = 0  # how often the files were written anew
@@ -93,12 +95,14 @@ class Subjects:
         files, growing = pane._file_list, pane.timeline.growing
         if growing:
             files = [path for path in files if path not in growing]
-        files = tuple(files) or (pane.source_path(),)
+        files, planes = tuple(files) or (pane.source_path(),), 0
+        if pane.planes().in_time:  # (gone through one after another, as on the timeline)
+            files, planes = (pane.source_path(),), pane.plane_count
         unit = pane.converted_to()[1]
         selected = pane.selected_region.key if pane.selected_region is not None else None
         return Subject(
-            files, _settings_of(pane), self._regions_of(pane), selected, self._line_of(pane), unit, pane.plane_shown(),
-            _channels_of(pane), pane.difference is not None, pane.timeline.written,
+            files, planes, _settings_of(pane), self._regions_of(pane), selected, self._line_of(pane), unit,
+            None if planes else pane.plane_shown(), _channels_of(pane), pane.difference is not None, pane.timeline.written,
         )
 
     def forget(self, pane, key):
@@ -117,7 +121,7 @@ class Subjects:
                 drawn, colour = known.drawn, known.colour
             else:
                 colour = known.colour if known else next(i for i in range(len(taken) + 1) if i not in taken)
-                drawn = Drawn(outline, pane.source_path(), _copy_of(pane))
+                drawn = _drawn(outline, pane)
             taken.add(colour)
             seen[region.key] = _Seen(outline, pane.marks_moved, drawn, colour)
             regions.append(Region(region.key, region.name, colour, drawn))
@@ -140,7 +144,7 @@ class Subjects:
         # Fast load, which gives the image other pixels, has it begin anew
         seen, size = line.points, pane.reading().target_size
         if line.drawn is None or line.seen[1] != size or line.seen[0] != seen and line.seen[2] == pane.marks_moved:
-            line.drawn = Drawn(seen, pane.source_path(), _copy_of(pane))
+            line.drawn = _drawn(seen, pane)
         line.seen = seen, size, pane.marks_moved
         return Traced(line.drawn, line.width)
 
@@ -153,16 +157,19 @@ class Subjects:
         line.seen = line.points, *line.seen[1:]
 
 
-def _copy_of(pane):
-    """The pane's image in other coordinates than its file's, as Drawn has it."""
-    return (pane.imagename, file_signature(pane.imagename)) if pane.converted_to()[0] is not None else None
+def _drawn(spec, pane):
+    """``spec`` as it is drawn on the image ``pane`` shows (a Drawn)."""
+    copy = (pane.imagename, file_signature(pane.imagename)) if pane.converted_to()[0] is not None else None
+    return Drawn(spec, pane.source_path(), copy, pane.plane if pane.planes().in_time else None)
 
 
 def _channels_of(pane):
     """(which plane it is, Hz) of each channel of the pane's cube, at the place
     along its other axes that is shown: by frequency, and of very many only
-    every so many."""
+    every so many. None of a cube of times: there each is an image."""
     planes, apart = pane.planes(), 1
+    if planes.in_time:
+        return ()
     for axis, at in zip(planes.axes, planes.place(pane.plane)):
         if axis.frequencies is not None:
             first = pane.plane - at * apart
@@ -183,5 +190,6 @@ def _settings_of(pane):
         box = usual.rms_box
     return Settings(
         reading.stokes, reading.threshold if limited else usual.threshold, box,
-        reading.sun_radius if limited else usual.sun_radius, reading.target_size, pane.plane, pane.plane_count,
+        reading.sun_radius if limited else usual.sun_radius, reading.target_size,
+        0 if pane.planes().in_time else pane.plane, pane.plane_count,
     )

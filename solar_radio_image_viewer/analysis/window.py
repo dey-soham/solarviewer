@@ -3,7 +3,6 @@ The Time series window: what the images of the folder measure, beside the
 viewer, whose active pane it follows.
 """
 
-import os
 import re
 from datetime import datetime
 
@@ -241,8 +240,8 @@ class TimeSeriesWindow(QDialog):
     def _show_line(self):
         """The line that says what is measured."""
         model = self.model
-        folder = os.path.basename(model.folder) if model.series is not None else ""
-        self.setWindowTitle(f"{folder} — Time series" if folder else "Time series")
+        title = model.title if model.series is not None else ""
+        self.setWindowTitle(f"{title} — Time series" if title else "Time series")
         self._line.setVisible(model.series is not None)
         if model.series is None:
             return

@@ -42,13 +42,14 @@ BYTES_KEPT = 128_000_000  # of tables looked at before, in all
 class Job(NamedTuple):
     """What is measured in each image."""
 
-    settings: Settings  # how it is read
+    settings: Settings  # how it is read (of a cube of times each plane in its turn)
     region: Optional[RegionSpec] = None  # None: the whole image
     reference: Optional[str] = None  # the image the region was drawn on, if it follows the Sun from there
     finds: str = NUMBERS  # of the region, or where the SOURCE in it is; or the values along a LINE:
     line: tuple = ()  # its points in ``reference``
     width: int = 1  # and how many pixels across it are taken together
     follows: bool = False  # the line keeps its place on the Sun
+    reference_plane: Optional[int] = None  # the plane of ``reference``, of a cube of times
 
 
 class Table:
@@ -71,9 +72,14 @@ class Table:
         self.said = Counter()  # in how many images each of them is
         self.errors = {}  # place -> why the image cannot be measured
         self.frames = {}  # place -> the Frame of a later plane, which is not that of the file
+        self._lock = threading.Lock()  # (the planes of a cube come from several threads)
 
     def take(self, place, row, which=0):
         """Region ``which`` of ``row``, a Row of the engine's, is of this job."""
+        with self._lock:
+            self._take(place, row, which)
+
+    def _take(self, place, row, which):
         if row.values is not None:
             self._take_values(place, row, which)
             self.units[place] = row.unit
@@ -145,9 +151,10 @@ class Cut(Table):
 
     def take_scale(self, *scale):
         """The engine knows how long the line is."""
-        if self.along is None:
-            self.along = np.full((len(self.done), len(scale[0])), np.nan, np.float32)
-        self.scale = scale
+        with self._lock:
+            if self.along is None:
+                self.along = np.full((len(self.done), len(scale[0])), np.nan, np.float32)
+            self.scale = scale
 
     def _take_values(self, place, row, _which):
         self.along[place] = row.values
@@ -176,7 +183,7 @@ def _runs(jobs):
     after the other, the whole image along with the first of them."""
     groups, runs = OrderedDict(), []
     for job, table in jobs:
-        how = dict(settings=job.settings, reference=job.reference)
+        how = dict(settings=job.settings, reference=job.reference, reference_plane=job.reference_plane)
         if job.finds == LINE:
             how.update(line=job.line, width=job.width, follow_sun=job.follows, on_scale=table.take_scale)
             runs.append((partial(cut_series, **how), [table]))
@@ -184,17 +191,17 @@ def _runs(jobs):
             how.update(region=job.region, follow_sun=job.reference is not None)
             runs.append((partial(track_series, **how), [table]))
         else:
-            groups.setdefault((job.settings, job.reference), []).append((job.region, table))
+            groups.setdefault((job.settings, job.reference, job.reference_plane), []).append((job.region, table))
     for key in [key for key in groups if key[1] is None and len(groups) > 1]:
         other = next((key_ for key_ in groups if key_[0] == key[0] and key_ != key), None)
         if other is not None and all(region is None for region, _table in groups[key]):
             groups[other] = groups.pop(key) + groups[other]
-    for (settings, reference), wanted in groups.items():
+    for (settings, reference, plane), wanted in groups.items():
         regions, tables = zip(*wanted)
         regions = [region and region._replace(name=str(which)) for which, region in enumerate(regions)]
         runs.append((partial(
             measure_series, settings=settings, regions=regions, quantities=MEASURED, reference=reference,
-            follow_sun=reference is not None,
+            reference_plane=plane, follow_sun=reference is not None,
         ), tables))
     return runs
 
@@ -207,12 +214,13 @@ class Measurer(QObject):
     read = pyqtSignal()  # the headers are: ``series`` is that of the images asked for
     grown = pyqtSignal()  # more is known, or the measuring ended
 
-    _series_read = pyqtSignal(object, object, object)  # (from the threads)
+    _series_read = pyqtSignal(object, object, object, bool)  # (from the threads)
     _ended = pyqtSignal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.paths, self.series = (), None
+        self.of_cube = False  # whether the images are the planes of a cube, a place among them being the plane's number
         self.done = self.total = 0  # images, of what is being found
         self.failed = False  # whether the measuring broke off
         self._signatures = ()
@@ -233,18 +241,19 @@ class Measurer(QObject):
         return self._run is not None
 
     # --------------------------------------------------------- the images
-    def look_at(self, paths):
-        """The series is of ``paths`` from now on: their headers are read
-        first (``read``). What is known of those that were there before still
-        is, unless they are other files under the same names by now."""
+    def look_at(self, paths, planes=None):
+        """The series is of ``paths`` from now on, or of the ``planes`` (a
+        planes.Planes) of the one cube there: their headers are read first
+        (``read``). What is known of those that were there before still is,
+        unless they are other files under the same names by now."""
         self.rest()
         self.failed = False
         reading = self._reading = object()
         self.done, self.total = 0, len(paths)
-        threading.Thread(target=self._read, args=(reading, tuple(paths)), name="time-series", daemon=True).start()
+        threading.Thread(target=self._read, args=(reading, tuple(paths), planes), name="time-series", daemon=True).start()
 
-    def _read(self, reading, paths):
-        """On a thread: the Series of ``paths``."""
+    def _read(self, reading, paths, planes):
+        """On a thread: the Series of ``paths``, or of the ``planes`` there."""
         told = time.monotonic()
 
         def progress(done, _total):
@@ -256,10 +265,15 @@ class Measurer(QObject):
         series, signatures = None, ()
         try:
             frames = read_frames(paths, progress=progress, cancelled=lambda: self._reading is not reading)
-            series, signatures = Series(frames), [file_signature(path) for path in paths]
+            if planes is not None:
+                (frame,) = frames
+                frames = [
+                    frame._replace(time=plane.time, frequency=plane.frequency or frame.frequency) for plane in planes
+                ]
+            series, signatures = Series(frames), [file_signature(path) for path in paths] * (len(planes) if planes else 1)
         except Exception:
             logger.exception("The headers of the images could not be read")
-        self._tell("_series_read", reading, series, signatures)
+        self._tell("_series_read", reading, series, signatures, planes is not None)
 
     def _tell(self, signal, *what):
         """On a thread: emit the signal of this name. (Once the window is
@@ -269,7 +283,7 @@ class Measurer(QObject):
         except RuntimeError:
             pass  # (closed meanwhile)
 
-    def _take_series(self, reading, series, signatures):
+    def _take_series(self, reading, series, signatures, of_cube):
         if reading is not self._reading:
             return  # (others are being read by now)
         self._reading, self.failed = None, series is None
@@ -277,15 +291,16 @@ class Measurer(QObject):
             self.grown.emit()
             return
         paths = tuple(frame.path for frame in series.frames)
-        places = {path: place for place, path in enumerate(self.paths)}
+        places = {(path, place * self.of_cube): place for place, path in enumerate(self.paths)}
+        before = [places.get((path, place * of_cube)) for place, path in enumerate(paths)]
         same = [
-            (now, places[path])
-            for now, path in enumerate(paths)
-            if path in places and self._signatures[places[path]] == signatures[now]
+            (now, place)
+            for now, place in enumerate(before)
+            if place is not None and self._signatures[place] == signatures[now]
         ]
         now, before = np.array(same, int).reshape(-1, 2).T
         self._tables = OrderedDict((job, table.moved(paths, now, before)) for job, table in self._tables.items())
-        self.paths, self.series, self._signatures = paths, series, signatures
+        self.paths, self.series, self._signatures, self.of_cube = paths, series, signatures, of_cube
         self.read.emit()
 
     # -------------------------------------------------------- the numbers
@@ -341,7 +356,7 @@ class Measurer(QObject):
         of the engine each, and of few images most of that is waiting."""
         told = time.monotonic()
         workers = max(1, WORKERS - 1)  # (a process stays free, for the pictures of the images)
-        at_once = min(workers, len(parts))
+        at_once, of_cube = min(workers, len(parts)), self.of_cube
 
         def took(row, place, tables):
             nonlocal told
@@ -357,10 +372,23 @@ class Measurer(QObject):
                 missing = places[~known].tolist()
                 if not missing or self._run is not run:
                     continue
+                if of_cube:
+                    with ThreadPoolExecutor(workers // at_once, thread_name_prefix="time-series") as planes:
+                        for _done in planes.map(partial(find_plane, measure, tables), missing):
+                            pass
+                    continue
                 measure(
                     [self.paths[place] for place in missing], workers=workers // at_once,
                     on_result=lambda index, row: took(row, missing[index], tables),
                     cancelled=lambda: self._run is not run,
+                )
+
+        def find_plane(measure, tables, place):
+            """The engine takes the plane of a cube for the setting it is."""
+            if self._run is run:
+                measure(
+                    [self.paths[place]], settings=measure.keywords["settings"]._replace(plane=place), workers=1,
+                    on_result=lambda _index, row: took(row, place, tables), cancelled=lambda: self._run is not run,
                 )
 
         def go_through(part):
