@@ -1199,8 +1199,10 @@ class Player(QObject):
         return source
 
     def _followers(self, leader):
-        """The panes that step with ``leader`` (compare_sync's "frames")."""
-        return [pane for pane in self._page.sync.stepping_with(leader) if self._can_pass(pane)]
+        """The panes that step with ``leader`` (compare_sync's "frames"), but
+        those whose folder has no image that can be read any more."""
+        together = self._page.sync.stepping_with(leader)
+        return [pane for pane in together if self._can_pass(pane) and self.source(pane).steps()]
 
     def pane_chosen(self, pane):
         """``pane`` is the active one from now on: a movie of others ends, and
