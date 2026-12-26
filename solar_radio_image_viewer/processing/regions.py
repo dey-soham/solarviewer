@@ -38,27 +38,42 @@ def region_reach(shape, corners, angle):
     return ((x1 + x2) / 2, (y1 + y2) / 2), reach
 
 
-def _upright(box):
-    """Whether the edges of a box run along the rows and columns of pixels, to
-    a quarter of one."""
-    _x, _y, width, height, angle = box
-    return abs(math.sin(math.radians(angle))) * max(width, height) / 2 < 0.25
+def _along_pixels(box):
+    """(x, y, how far across, how far up) of a rectangle whose edges run along
+    the columns and rows of pixels, to a quarter of one, else None."""
+    x, y, width, height, angle = box
+    quarters = round(angle / 90)
+    if abs(math.radians(angle - 90 * quarters)) * max(width, height) / 2 >= 0.25:
+        return None
+    return (x, y, height, width) if quarters % 2 else (x, y, width, height)
+
+
+def _on_pixels(x, y, across, up):
+    """Whether the edges go through the middles of pixels, as those of a
+    rectangle drawn with the mouse do."""
+    ends = np.array((x - across / 2, x + across / 2, y - up / 2, y + up / 2))
+    return bool(np.abs(ends - np.rint(ends)).max() < 1e-3)
 
 
 def with_its_pixels(box, moved):
-    """Where a rectangle is that a turn, or pixels of another size, take from
-    ``box`` to ``moved`` (each its middle x and y, width, height and angle),
-    for it to hold what it held. Upright it holds whole rows and columns, those
-    its edges run through too, and so reaches half a pixel further on each side
-    than they say: a small one lost a seventh of its flux by being turned."""
+    """Where a rectangle goes that a turn of the image, or pixels of another
+    size, take from ``box`` to ``moved`` (each its middle x and y, width, height
+    and angle), for it to hold what it held. One that lies on pixels holds those
+    its edges go through too, and so reaches half a pixel further on each side
+    than it says: one of 13 by 13 had a seventh less flux, turned. It lies on
+    pixels again where it comes to lie along them."""
     x, y, width, height, angle = moved
-    if _upright(box):
+    before, after = _along_pixels(box), _along_pixels(moved)
+    upright = 90.0 * round(angle / 90)
+    if before is not None and _on_pixels(*before):
         scales = [now / then for now, then in ((width, box[2]), (height, box[3])) if then] or [1.0]
         width, height = width + scales[0], height + scales[-1]
-    if _upright(moved):
-        columns, rows = (max(1, round(size)) for size in (width, height))
-        left, low = round(x - (columns - 1) / 2), round(y - (rows - 1) / 2)
-        x, y, width, height, angle = left + (columns - 1) / 2, low + (rows - 1) / 2, columns - 1, rows - 1, 0.0
+        if after is not None:
+            width, height = max(1, round(width)) - 1, max(1, round(height)) - 1
+            across, up = _along_pixels((x, y, width, height, upright))[2:]
+            x, y, angle = round(x - across / 2) + across / 2, round(y - up / 2) + up / 2, upright
+    elif after is not None and _on_pixels(x, y, after[2] - 1, after[3] - 1):
+        width, height, angle = width - 1, height - 1, upright
     return x, y, width, height, angle
 
 
