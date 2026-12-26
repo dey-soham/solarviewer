@@ -26,7 +26,7 @@ from .image_meta import file_signature, image_header, observation_time, plane_fr
 from .instruments import detect_instrument
 from .series_frames import NOT_READ, Frame, Series, header_frame, read_frames
 
-_FREQUENCY = re.compile(r"(\d+(?:\.\d+)?)\s*MHz", re.IGNORECASE)
+FREQUENCY = re.compile(r"(\d+(?:\.\d+)?)\s*MHz", re.IGNORECASE)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # How far in time (seconds) an image of another series than that of the image on
 # screen may be from it, or half the time between two of them if that is longer
@@ -38,7 +38,7 @@ NEAR = 600
 
 def name_frequency(path):
     """Frequency (MHz) in a file name, e.g. "..._FREQ_36.81MHz.fits", or None."""
-    match = _FREQUENCY.search(os.path.basename(path))
+    match = FREQUENCY.search(os.path.basename(path))
     return float(match.group(1)) if match else None
 
 
@@ -227,10 +227,10 @@ def _groups(path, folders, files):
             alike = [image for image in images if _kind(image) == own]
             if len(alike) > (mhz is None):
                 images = alike
-            named = sorted((_FREQUENCY.sub("", os.path.basename(image)), image) for image in images)
+            named = sorted((FREQUENCY.sub("", os.path.basename(image)), image) for image in images)
             groups.append(_Group(mhz, [image for _, image in named], [name for name, _ in named]))
     if not any(path in group.paths for group in groups):  # (its name is not one of an image)
-        groups.append(_Group(name_frequency(path), [path], [_FREQUENCY.sub("", os.path.basename(path))]))
+        groups.append(_Group(name_frequency(path), [path], [FREQUENCY.sub("", os.path.basename(path))]))
     its = next(group for group in groups if path in group.paths)
     return [group for group in groups if group is its or group.frequency is None or group.frequency != its.frequency]
 
@@ -572,22 +572,15 @@ def with_own(composite, own, path):
     number ``own`` (own_image). Where that was a picture the image is one too, of
     whatever wavelength it is: in the place of that of its kind (of the disk, or
     of the corona), or of the one before, and in a range of its own. Raises
-    ValueError, in words, where it has none: a radio image among pictures of the
-    Sun, or one that nothing belongs with. It may read a header: call it on a
-    thread."""
+    ValueError, in words, for an image that is of another kind than those, or
+    that nothing belongs with. It may read headers: call it on a thread."""
     images, count = composite.layers + composite.pictures, len(composite.layers)
     if own is None or path in (image.path for image in images):
         return composite
     from .composite import pictures_of
-    from .composite_sorting import kind_of
 
-    try:
-        header = image_header(path)
-    except Exception:  # (a CASA image)
-        header = {}
-    is_radio = kind_of(header, path, plane_frequency(header)) == "radio"
-    was_radio = own < count and any(layer.frequency for layer in composite.layers)
-    if is_radio != was_radio or not any(image.path for image in (composite.layers if was_radio else images)):
+    kind, layers = _kind_of_image(path), [layer.path for layer in composite.layers if layer.path]
+    if kind == "radio" if own >= count else not layers or kind != _kind_of_image(layers[0]):
         raise ValueError("The image is not one of those it is made of")
     if own < count:
         return composite
@@ -598,6 +591,17 @@ def with_own(composite, own, path):
     if held:
         held = *held[: count + place], None, *held[count + place + 1 :]
     return composite._replace(pictures=tuple(pictures), held=held)
+
+
+def _kind_of_image(path):
+    """What the image ``path`` is to a composite: composite_sorting.kind_of."""
+    from .composite_sorting import kind_of
+
+    try:
+        header = image_header(path)
+    except Exception:  # (a CASA image)
+        header = {}
+    return kind_of(header, path, plane_frequency(header))
 
 
 def _near(layer, when, others, cancelled):
