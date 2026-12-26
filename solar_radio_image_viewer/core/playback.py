@@ -528,13 +528,16 @@ class Player(QObject):
     def set_goes(self, goes):
         """Where it goes at the end: one of GOES."""
         self.goes, self._onward = goes, 1
+        self._ahead_is_other()
         QSettings("SolarViewer", "SolarViewer").setValue(GOING[0], goes)
         self.changed.emit()
 
     def set_part(self, part):
-        """Play between the steps ``part`` (first, last), all with None."""
+        """Play between the steps ``part`` (first, last), all with None: a
+        movie goes on there."""
         self.part = part
         self._find_part()
+        self._ahead_is_other()
         self.changed.emit()
 
     def _begin(self, panes):
@@ -565,12 +568,14 @@ class Player(QObject):
 
     def _after(self, place, onward):
         """(the place that comes after ``place``, which way it goes on from
-        there), None where the movie ends."""
+        there), None where the movie ends. (From outside the part that is
+        played, one marked meanwhile, it goes to its first image.)"""
         low, high = self._low, self._high
+        outside = not low <= place <= high
         place += onward
         if low <= place <= high:
             return place, onward
-        if self.goes == "loop" or low == high:
+        if self.goes == "loop" or low == high or outside:
             return low, 1
         if self.goes == "back":
             return (high - 1, -1) if onward > 0 else (low + 1, 1)
@@ -690,7 +695,8 @@ class Player(QObject):
         leader = next(iter(self._held))
         known, name = step in self._passed_over, self.source(leader).name(step)
         self._passed_over.add(step)
-        if len(self._passed_over) > self._high - self._low:
+        played = self._steps[self._low:self._high + 1]
+        if self._passed_over.issuperset(played):
             self.stop(f"None of the images can be shown: {name}: {picture.left_out}")
             return
         if not known:
@@ -716,6 +722,13 @@ class Player(QObject):
                 step = self._steps[at[0]] if pane is self.panes()[0] else self._beside(pane, at[0])
                 jobs.append(self.source(pane).job(step, held))
         pictures.want(self, jobs)
+
+    def _ahead_is_other(self):
+        """Other images come next in a movie than were read ahead."""
+        if self.playing and not self._holding:
+            self._read_ahead()
+            if self._late:
+                self._timer.start(0)  # (the picture may be there already, and nothing more tells of it)
 
     def _made(self, _job):
         """A picture is there: the one that is waited for, perhaps."""
@@ -1073,7 +1086,7 @@ class Player(QObject):
         elif not self.playing:
             self._ready.start()
         elif pane in self._held and not self._settling:
-            self._read_ahead()
+            self._ahead_is_other()
 
     def steps_changed(self, pane):
         """The images along the timeline of ``pane`` are others now, or in

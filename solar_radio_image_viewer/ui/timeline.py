@@ -483,6 +483,8 @@ class Track(QWidget):
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton and self.part is not None:
             self.part_marked.emit(None)
+        else:
+            self.mousePressEvent(event)  # (a click, and at once a press there: to drag the mark)
 
     def wheelEvent(self, event):
         event.accept()
