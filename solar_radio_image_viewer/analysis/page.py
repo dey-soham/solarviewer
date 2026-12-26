@@ -565,8 +565,12 @@ class Page(QWidget):
         self._whose_kelvin.setText(whose)
         self._whose_kelvin.setVisible(bool(whose))
         self.draw()
-        instead = self._instead = self._missing or self._unknown()
+        instead, pressed = self._missing or self._unknown(), self._remedy.hasFocus()
+        self._instead = instead
         self._stack.setCurrentWidget(self._nothing if instead else self.plot)
+        if pressed and not (instead and instead.button):
+            # (once it is hidden the keys were those of the next button, which is Close)
+            self._stack.currentWidget().setFocus()
         if instead:
             self._note.setText(instead.note)
             self._remedy.setText(instead.button)
