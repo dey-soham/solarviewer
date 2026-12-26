@@ -267,19 +267,19 @@ ROLES = (
 # The panes of a compare page, A to F: (background, letter) of each badge.
 # Six hues at six brightnesses, from the lightest to the darkest, so the
 # panes tell apart by brightness as well as hue, with the letter always
-# there.
+# there, which is read on every one of them (4.5:1).
 PANE_COLORS_DARK = (
     ("#e8c547", "#161826"),
     ("#c9a0dc", "#161826"),
     ("#7aa2ff", "#161826"),
-    ("#d9603b", "#f5f4ff"),
-    ("#3d8a5c", "#f5f4ff"),
+    ("#d9603b", "#161826"),
+    ("#377c53", "#f5f4ff"),
     ("#5a4a9c", "#f5f4ff"),
 )
 PANE_COLORS_LIGHT = (
     ("#d4a712", "#1d1f2b"),
-    ("#9a6bc2", "#ffffff"),
-    ("#4d7be0", "#ffffff"),
+    ("#915ebd", "#ffffff"),
+    ("#3d6fdd", "#ffffff"),
     ("#bf4a28", "#ffffff"),
     ("#2b6d45", "#ffffff"),
     ("#443683", "#ffffff"),
@@ -326,6 +326,7 @@ DARK_PALETTE = {
     "highlight": "#9b8fdc",  # the accent (a little above Nocturne's #9184d9, for AA on raised grounds)
     "highlight_hover": "#b5abfc",  # accent-400
     "highlight_soft": "#423a6a",  # accent-800: fills behind the accent, histogram bars within the range
+    "highlight_on_soft": "#b5abfc",  # accent-400: the accent as text on that (what is quiet there is text_strong)
     "highlight_deep": "#5d5294",  # accent-700: a switch's track when on
     "highlight_knob": "#e7e5fe",  # accent-200: a switch's knob when on
     "slider_handle": "#e7e5fe",  # the gamma slider's knob, the histogram's range lines
@@ -406,7 +407,8 @@ LIGHT_PALETTE = {
     "disabled": "#b2b6ca",
     "highlight": "#6a5fb8",  # the accent: outlines, kickers, the tab underline
     "highlight_hover": "#5d5294",
-    "highlight_soft": "#c9c3f0",  # histogram bars within the range
+    "highlight_soft": "#c9c3f0",  # a chosen row, histogram bars within the range
+    "highlight_on_soft": "#4a4180",  # the accent as text on that (what is quiet there is text_strong)
     "highlight_deep": "#9184d9",  # a switch's track when on
     "highlight_knob": "#4a4180",  # a switch's knob when on (assets/switch_on_light.svg)
     "slider_handle": "#4a4180",  # the gamma slider's knob, the histogram's range lines
@@ -613,7 +615,7 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QLabel#StepNumber {{
         background-color: {p['highlight_soft']};
-        color: {p['highlight_hover']};
+        color: {p['highlight_on_soft']};
         font-weight: 600;
         border-radius: 14px;
         min-width: 28px;
@@ -830,7 +832,7 @@ def get_stylesheet(palette, is_dark=True):
     QFrame#ChoiceRow[live="true"]:hover {{
         background-color: {p['hover']};
     }}
-    QFrame#ChoiceRow:focus {{
+    QFrame#ChoiceRow[chosen="true"] {{
         background-color: {p['highlight_soft']};
         border-color: {p['highlight']};
     }}
@@ -847,6 +849,9 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QFrame#LayerRow:focus {{
         border-color: {p['highlight']};
+    }}
+    QFrame#ChoiceRow[chosen="true"] QLabel#Meta, QFrame#LayerRow[own="true"] QLabel#Meta {{
+        color: {p['text_strong']};
     }}
     QFrame#LayerRow[own="true"] QLabel:disabled {{
         color: {p['text_secondary']};

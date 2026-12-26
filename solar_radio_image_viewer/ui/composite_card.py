@@ -244,6 +244,21 @@ class ChoiceRow(QFrame):
             self.picture.setPixmap(small_picture(self.kind, self.property("live"), self.devicePixelRatioF()))
             self.tick.setPixmap(launcher_icon("tick.svg", 14).pixmap(14, 14))
 
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._choose(True)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._choose(False)
+
+    def _choose(self, on):
+        """Its look as the row that the keys are for."""
+        self.setProperty("chosen", on)
+        for widget in (self, self.said):
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
     def mouseReleaseEvent(self, event):
         if self.property("live") and event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
             self.asked.emit(self.choice)

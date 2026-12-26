@@ -286,11 +286,12 @@ class _Row(QStyledItemDelegate):
             painter.setBrush(QColor(palette["button_hover" if dead else "highlight_soft"]))
             painter.drawRoundedRect(QRectF(option.rect), RADIUS, RADIUS)
         rect = option.rect.adjusted(self.PAD, 0, -self.PAD, 0)
-        quiet = QColor(palette["text_dim" if chosen else "text_secondary"])
+        lit = chosen and not dead
+        quiet = QColor(palette["text_strong" if lit else "text_dim" if chosen else "text_secondary"])
 
         # From the right: the keys, the state, the colormap
         painter.setFont(small_font)
-        for text, colour in ((entry.keys, quiet), (entry.state, QColor(palette["link"]))):
+        for text, colour in ((entry.keys, quiet), (entry.state, QColor(palette["highlight_on_soft" if lit else "link"]))):
             if text:
                 painter.setPen(quiet if dead or text == "off" else colour)
                 painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
@@ -306,7 +307,8 @@ class _Row(QStyledItemDelegate):
         text = names.elidedText(entry.text, Qt.ElideMiddle, room)
         painter.setFont(name_font)
         colour = QColor(palette["disabled" if dead else "text"])
-        after = self._paint_name(painter, rect, names, text, entry, index.model().words, colour)
+        accent = QColor(palette["highlight_on_soft" if lit else "highlight_hover"])
+        after = self._paint_name(painter, rect, names, text, entry, index.model().words, colour, accent)
         rect.setLeft(after + SPACE_M)
         painter.setFont(small_font)
         painter.setPen(quiet)
@@ -316,14 +318,13 @@ class _Row(QStyledItemDelegate):
         painter.restore()
 
     @staticmethod
-    def _paint_name(painter, rect, metrics, text, entry, words, colour):
-        """Paint ``text``, the letters of ``words`` in the accent. Returns
+    def _paint_name(painter, rect, metrics, text, entry, words, colour, accent):
+        """Paint ``text``, the letters of ``words`` in the ``accent``. Returns
         where it ends."""
         marked = set()
         if text == entry.text and not entry.why_not:  # (an elided one has other places)
             for word in words:
                 marked.update(places_of(word, entry)[1])
-        accent = QColor(theme_manager.palette["highlight_hover"])
         x, start = rect.left(), 0
         for end in range(1, len(text) + 1):
             if end < len(text) and (end in marked) == (start in marked):
