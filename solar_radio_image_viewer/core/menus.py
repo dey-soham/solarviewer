@@ -183,9 +183,11 @@ class MenusMixin:
         if count > 1:
             self.tab_widget.setCurrentIndex((self.tab_widget.currentIndex() + step) % count)
 
-    def _action(self, menu, text, slot, tip, shortcut=None, needs=None):
+    def _action(self, menu, text, slot, tip, shortcut=None, needs=None, settles=True):
         """Add an action to ``menu``; ``shortcut`` is a key or a list of
-        them; ``needs``, one of NEEDS, what it does not work without."""
+        them; ``needs``, one of NEEDS, what it does not work without. The pane
+        goes over to the image on its screen first (settle_player), unless the
+        command ``settles`` that itself, as a step does."""
         act = QAction(text, self)
         if shortcut:
             if isinstance(shortcut, (list, tuple)):
@@ -193,7 +195,7 @@ class MenusMixin:
             else:
                 act.setShortcut(shortcut)
         act.setStatusTip(tip)
-        if needs != FREQUENCIES_NEEDED:  # (that goes on from the image on screen, with what plays)
+        if settles:
             act.triggered.connect(lambda: self.settle_player(ends=bool(needs)))
         act.triggered.connect(slot)
         menu.addAction(act)
@@ -393,7 +395,7 @@ class MenusMixin:
                 menu, f"Same time, {name} frequency",
                 lambda _on=False, way=way: self.tab_widget.currentWidget().timeline.step_frequency(way),
                 f"Go to the image taken at the time of this one at the next {name} frequency",
-                key, FREQUENCIES_NEEDED)
+                key, FREQUENCIES_NEEDED, settles=False)  # (what plays goes on, from the image on screen)
 
         menu.addSeparator()
         # Presets: entries come from core/presets.py
@@ -433,7 +435,7 @@ class MenusMixin:
         ):
             self._action(
                 menu, text, lambda _=False, by=by: self.tab_widget.currentWidget().step_plane_by_key(by), tip, key,
-                CUBE_NEEDED,
+                CUBE_NEEDED, settles=False,
             )
         self._action(menu, "Go to plane…", lambda: self.tab_widget.currentWidget().plane_stepper.ask(),
                      "Type the number, the frequency or the time of the plane to show", needs=CUBE_NEEDED)

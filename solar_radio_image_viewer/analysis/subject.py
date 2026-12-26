@@ -62,6 +62,7 @@ class Subject(NamedTuple):
     channels_in: str = "Hz"  # or what wavelengths of light, and velocities, are in: "Å", "km/s"
     channel: int = 0  # which of them is shown, or is nearest to that
     channel_count: int = 0  # how many the cube has
+    first_channel: str = ""  # the frequency of the first in the file: "100.00 MHz"
     differs: bool = False  # whether the pane shows a difference, which is not what is measured
     written: int = 0  # how often the files were written anew
     why: str = ""  # why it cannot be measured: "none", "server"
@@ -181,6 +182,7 @@ def _channels_of(pane):
                 "channels_in": axis.unit,
                 "channel": min(range(len(found)), key=lambda one: abs(found[one][0] - values[at])),
                 "channel_count": len(values),
+                "first_channel": planes.frequency_text(0),
             }
         apart *= axis.size
     return {}

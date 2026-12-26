@@ -348,6 +348,10 @@ class Page(QWidget):
         head, self.quantity_label = kicker_row(self.quantity_title)
         column.addWidget(head)
         column.addWidget(self.quantity_box)
+        self._whose_kelvin = QLabel()
+        self._whose_kelvin.setObjectName("Hint")
+        self._whose_kelvin.setWordWrap(True)
+        column.addWidget(self._whose_kelvin)
         self.follow_switch = QCheckBox(self.follow_text)
         self.follow_switch.setObjectName("Switch")
         self.follow_switch.toggled.connect(model.choose_follow)
@@ -433,7 +437,7 @@ class Page(QWidget):
             return None
         many = "There is one image at each frequency: they make" if len(model.tracks) > 1 else ""
         if not many and len(model.subject.channels) > 1:
-            many = f"There is one image to step through: its {model.subject.channel_count} channels make"
+            many = f"There is one cube, of one time: its {model.subject.channel_count} channels make"
         if many:
             return Missing(f"{many} a spectrum, but no {what}.", "Show the spectrum", lambda: self.turned_to.emit("Spectrum"))
         pane, one = model.pane, f"There is one image to step through: a {what} needs several."
@@ -557,6 +561,9 @@ class Page(QWidget):
     def grow(self):
         """More is known of what is shown."""
         self._show_follow()
+        whose = self.whose_kelvin(self.quantity)
+        self._whose_kelvin.setText(whose)
+        self._whose_kelvin.setVisible(bool(whose))
         self.draw()
         instead = self._instead = self._missing or self._unknown()
         self._stack.setCurrentWidget(self._nothing if instead else self.plot)
@@ -582,6 +589,16 @@ class Page(QWidget):
         if self.model.follow:  # (they cannot: _show_follow says why)
             return Missing(note, f"Draw another {what}", draw)
         return Missing(note, "Follow the Sun", lambda: self.model.choose_follow(True))
+
+    def whose_kelvin(self, quantity):
+        """That what ``quantity`` is in K of the channels of a cube goes by the
+        beam and the frequency of the first of them, as it does where the viewer
+        shows the cube in K; "" of anything else."""
+        subject, value_of = self.model.subject, self.model.values
+        if not subject.first_channel or self.finds != NUMBERS or value_of(None, quantity)[1] != "K":
+            return ""
+        converted = subject.unit == "k" or quantity == "tb" and value_of(None, "max")[1] != "K"
+        return f"In K by the factor of the first channel ({subject.first_channel})" if converted else ""
 
     def draw(self):
         """The curves, as far as they are known."""
@@ -677,7 +694,8 @@ class Page(QWidget):
             box = settings.rms_box
             where = "pixels {} to {} by {} to {}".format(*box) if box else "a band along the bottom of each image"
             said.append(f"The noise is the RMS of the RMS box: {where}")
-        return said
+        whose = next(filter(None, map(self.whose_kelvin, quantities)), "")
+        return [*said, whose] if whose else said
 
     def said_of(self, region):
         """What ``region`` is, for a file's head."""
