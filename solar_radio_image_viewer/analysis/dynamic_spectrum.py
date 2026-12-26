@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import QPushButton
 from ..core.exports import FileKind
 from ..core.timeline import frequency_names
 from ..pipeline.spectra_common import write_replacing
+from ..ui.errors import show_error
 from .along import TimeAxis
 from .curves import CurvesPage
 from .map_page import MapPage, there_is
@@ -328,8 +329,13 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
 
     def _open_in_viewer(self):
         """The spectrum as a file of its own, in the dynamic spectrum viewer."""
-        path = self.model.own_file(f"{self.stem()}.fits")
-        write_replacing(path, self.written_as(SPECTRUM_FITS), lambda: False)
+        try:
+            path = self.model.own_file(f"{self.stem()}.fits")
+            write_replacing(path, self.written_as(SPECTRUM_FITS), lambda: False)
+        except OSError as e:
+            why = "It is handed over as a file, and that could not be written."
+            show_error(self.window(), "Could not open the spectrum", why, e)
+            return
         self.model.open_spectrum(path)
 
     def drawing(self):
