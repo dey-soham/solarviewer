@@ -136,13 +136,15 @@ def _arguments():
     """What was typed after ``solarviewer``."""
     parser = command(
         "SolarViewer: view and analyse solar radio images, dynamic spectra and other solar data.",
-        """  solarviewer                      # Launch standard viewer
-  solarviewer image.fits           # Open image.fits in standard viewer
+        """  solarviewer                      # Open the window
+  solarviewer image.fits           # Open an image
   solarviewer a.fits b.fits        # Open each in a tab of its own
   solarviewer folder/              # Open the first image of a folder
+  solarviewer spectrum.fits        # Open a dynamic spectrum, in its viewer
   solarviewer burst.svsession      # Open a saved session: its tabs and images
-  sv image.fits                    # Same as above using short command
+  sv image.fits                    # sv is short for solarviewer
 """,
+
     )
     parser.add_argument(
         "paths",
