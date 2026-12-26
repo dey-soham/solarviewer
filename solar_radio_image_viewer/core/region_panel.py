@@ -7,7 +7,8 @@ typed, copied and saved.
 from typing import NamedTuple
 
 import numpy as np
-from PyQt5.QtCore import QSize, Qt, QTimer
+from PyQt5.QtCore import QEvent, QSize, Qt, QTimer
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -189,9 +190,17 @@ class RegionTable(QTableWidget):
             self._pane.rename_region(region, item.text())
             self.refresh()  # (it may be called otherwise: another has this name)
 
+    def event(self, event):
+        if event.type() == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy):
+            event.accept()  # (elsewhere Ctrl+C copies the picture: from here one wants the numbers)
+            return True
+        return super().event(event)
+
     def keyPressEvent(self, event):
         row = self.currentRow()
-        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self._region(row) is not None:
+        if event.matches(QKeySequence.Copy):
+            self._pane.window().copy_region_numbers()
+        elif event.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self._region(row) is not None:
             self._pane.delete_region(self._region(row))
             if self._pane.regions:  # (the next one, to go on from)
                 self._pane.select_region(self._region(min(row, len(self._pane.regions) - 1)))
