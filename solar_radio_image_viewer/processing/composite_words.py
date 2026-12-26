@@ -251,16 +251,17 @@ def _shortened(name, most=26):
 
 
 def figure_text(value):
-    """A ``value`` to three figures: "0.0123", "141,000", from a million on
-    "5.95 × 10⁶"."""
+    """A ``value`` to four figures, as the cursor's readout and the Image block
+    beside it have it: "0.0123", "141,200", from a million on "5.953 × 10⁶"."""
     if not math.isfinite(value):
         return "–"
-    mantissa, _, exponent = f"{abs(value):.2e}".partition("e")
+    mantissa, _, exponent = f"{abs(value):.3e}".partition("e")
     power, sign = int(exponent), "−" if value < 0 else ""
     if value and not -3 <= power < 6:
-        return f"{sign}{mantissa} × 10{str(power).translate(_RAISED)}"
-    # (rounded first: 999.6 is 1,000)
-    return sign + f"{float(f'{mantissa}e{power}'):,.{max(0, 2 - power) if value else 0}f}"
+        return f"{sign}{float(mantissa):g} × 10{str(power).translate(_RAISED)}"
+    # (rounded first: 9999.6 is 10,000)
+    number = f"{float(f'{mantissa}e{power}'):,.{max(0, 3 - power)}f}"
+    return sign + (number.rstrip("0").rstrip(".") if "." in number else number)
 
 
 _RAISED = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
