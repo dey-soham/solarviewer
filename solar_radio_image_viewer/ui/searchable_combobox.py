@@ -145,6 +145,7 @@ class ColormapSelector(QWidget):
         self.search_button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
         self._update_search_icon()  # Use theme-aware icon
         self.search_button.setIconSize(QSize(16, 16))
+        self.search_button.setAutoDefault(False)  # (Enter in a field of the window beside it is not for this)
         self.search_button.clicked.connect(self.show_search_dialog)
         self.main_layout.addWidget(self.search_button)
 
