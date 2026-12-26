@@ -87,7 +87,7 @@ class Drawing(NamedTuple):
     logarithmic: bool
     timed: bool = False  # the axis has MJD seconds
     frequencies: bool = False  # it has the log10 of MHz
-    of: str = ""  # what all the curves are of, if they are named otherwise
+    of: str = ""  # what all the curves are of, if they are named otherwise: a region, a time
 
 
 class MapDrawing(NamedTuple):
@@ -224,7 +224,7 @@ def _draw_curves(ax, d):
     ax.set_axisbelow(True)
     plain([ax])
     named = [curve for curve in d.curves if curve.name]
-    if len(named) > 1 or named and named[0].name != "Whole image":
+    if len(named) > 1 or named and (d.of or named[0].name != "Whole image"):
         longest = max(len(curve.name) for curve in named)
         beside = len(named) > ABOVE[0] and longest <= BESIDE
         across = min(len(named), max(1, ABOVE[1] // (6 + longest)))  # (6: the line, and room)

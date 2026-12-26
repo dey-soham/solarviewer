@@ -273,7 +273,7 @@ class SpectrumPage(Page):
                 curve.name += f", index {index_text(laws[key])}"
         return Drawing(
             self._shown(entries, laws), plot.view, self.axis.name(), plot.values_label, plot.power,
-            self.logarithmic, frequencies=self.logarithmic,
+            self.logarithmic, frequencies=self.logarithmic, of="" if self.mean else self.axis.when(dated=True),
         )
 
     def sheet(self, all_quantities=False):

@@ -584,7 +584,9 @@ class SourcePositionPage(CurvesPage):
         for key, region, _track, curve in entries:
             if key in lines:
                 curve.name += f", {self._slope_text(lines[key], region)}"
-        of = self.region_box.currentText() if self.against_time and self._by_frequency else ""
+        of = "" if self.against_time else self.axis.when(dated=True)
+        if self.against_time and self._by_frequency:
+            of = self.region_box.currentText()
         return Drawing(
             self._shown(entries, lines), plot.view, self.axis.name(), plot.values_label, plot.power, False,
             timed=self.against_time and self.model.timed, frequencies=not self.against_time, of=of,

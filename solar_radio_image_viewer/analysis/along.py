@@ -159,21 +159,24 @@ class FrequencyAxis(Axis):
     def name(self):
         return "Frequency (MHz)"
 
-    def name_on_screen(self):
-        """The same with the time that is on screen, for the plot there, and
-        at how many of the frequencies there is an image of it."""
+    def when(self, dated=False):
+        """The time that is on screen, which the values are of; "" where the
+        images have none."""
         track, model = self.model.track_on_screen(), self.model
         at = model.place_on(track) if track is not None and model.timed else None
-        if at is None:
-            return self.name()
-        there = self.images() >= 0 if not self.channels else np.ones(1, bool)
+        return "" if at is None else f"{self.page.time_text(track.x[at], dated)} UT"
+
+    def name_on_screen(self):
+        """The same with that time, for the plot there, and at how many of the
+        frequencies there is an image of it."""
+        when = self.when()
+        there = self.images() >= 0 if when and not self.channels else np.ones(1, bool)
         some = "" if there.all() else f" · {np.count_nonzero(there)} of {len(there)} frequencies"
-        return f"{self.name()} · at {self.page.time_text(track.x[at])} UT{some}"
+        return f"{self.name()} · at {when}{some}" if when else self.name()
 
     def said_when(self):
         """Of which time the values are, for a file's head."""
-        time = self.model.series.frames[self.model.on_screen].time
-        return "images without times" if time is None else f"{time:%Y-%m-%d %H:%M:%S} UT"
+        return self.when(dated=True) or "images without times"
 
     @property
     def channels(self):
