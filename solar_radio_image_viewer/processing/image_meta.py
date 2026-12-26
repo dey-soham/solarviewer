@@ -288,24 +288,23 @@ def world_degrees(csys, x, y):
 
 
 def _summary(ia_tool):
-    """``ia.summary()``. CASA fails at it for an image with a beam for each
-    plane but no rest frequency (it lists a velocity with each beam): what
-    the viewer needs of it is put together here."""
-    try:
-        return ia_tool.summary(list=False)
-    except RuntimeError:
-        return {
-            "axisnames": ia_tool.coordsys().names(),
-            "shape": ia_tool.shape(),
-            "hasmask": any(ia_tool.maskhandler("default")),
-        }
+    """What the viewer needs of ``ia.summary()``, which lists the beam of
+    every plane besides: of a cube with 1000 channels that takes a third of a
+    second, and CASA fails at it where there is no rest frequency."""
+    csys = ia_tool.coordsys()
+    names = csys.names()
+    return {
+        "axisnames": [names[world] for world in csys.axesmap(toworld=True)],
+        "shape": ia_tool.shape(),
+        "hasmask": any(ia_tool.maskhandler("default")),
+    }
 
 
 def beam_shown(ia_tool, channel=0):
-    """``ia.restoringbeam()``; of an image with a beam for each plane, as the
-    cubes of tclean have, that of ``channel`` (from 0)."""
-    beam = ia_tool.restoringbeam()
-    return ia_tool.restoringbeam(channel=channel, polarization=0) if "beams" in beam else beam
+    """The beam ({} without one) of the image open in ``ia_tool``: of one with
+    a beam for each plane, as the cubes of tclean have, that of ``channel``
+    (from 0). They are not all asked for, which takes longer the more there are."""
+    return ia_tool.restoringbeam(channel=channel, polarization=0)
 
 
 def _coordsys(ia_tool):
