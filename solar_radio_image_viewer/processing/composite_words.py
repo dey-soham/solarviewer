@@ -284,6 +284,22 @@ def names_beside(facts):
     return {i: frequency_text(frequency, decimals) for i, frequency in frequencies.items()}
 
 
+def beams_texts(facts, rings, larger):
+    """What stands under the beams, the longest first: ``rings`` of them are
+    drawn, those of the layers ``larger`` are too large for the view."""
+    word = "Beams" if rings > 1 or len(larger) > 1 else "Beam"
+    if not larger:
+        return (word,)
+    if not rings:
+        return f"{word} too large for this view", f"{word} too large"
+    names = [layer_row(facts, i).name for i in larger]
+    unit = " " + names[-1].rpartition(" ")[2]
+    if all(name.endswith(unit) for name in names):  # (not "30.5 MHz and 34.8 MHz")
+        names[:-1] = [name.removesuffix(unit) for name in names[:-1]]
+    named = (f"{word}, larger at {_listed(names)}",) if len(names) <= 3 else ()
+    return *named, f"{word}, larger at {_number(len(larger))} more", f"{word}, some larger"
+
+
 def _what(facts, short=False):
     """What is shown, without the time and what it lies over."""
     kind, shown = facts.composite.kind, facts.shown

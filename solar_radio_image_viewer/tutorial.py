@@ -722,7 +722,8 @@ SECTIONS = (
             "draws all of them up to one brightness temperature instead, where every beam and "
             "frequency is known.",
             "The dashed circle is the Sun's limb, where no picture shows it. The dashed ellipses at the "
-            "lower left are the largest and the smallest beam.",
+            "lower left are the largest and the smallest beam; where one is too large for the part in "
+            "view, that is said beside them.",
             "An image taken a little earlier or later than the title says has its offset beside its "
             "name (+0.7 s). That of a picture is in a warning colour from 10 minutes on, a "
             "coronagraph's from 30. A frequency without an image near in time is not drawn, and says "

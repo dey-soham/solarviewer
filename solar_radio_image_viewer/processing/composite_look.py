@@ -27,7 +27,7 @@ import numpy as np
 
 from .colour_mixing import MINUS, PLUS, UNPOLARIZED, Signed, Table, at_its_brightest, mix
 from .composite import CASING, CASING_ALPHA, DASHES
-from .composite_words import NONE_THERE, names_beside, short_number, words
+from .composite_words import NONE_THERE, beams_texts, names_beside, short_number, words
 
 CONTOURS = 3  # their zorder: over what is drawn on the Sun, under the names there
 SIZE = 8.5  # of the key's text and of the names, in points
@@ -39,7 +39,8 @@ _NO_IMAGE_RAMP = "#2a2d3f"
 _GAP, _EDGE = 12, 10  # points between the image and the key beside it, and the figure's edge
 _ENOUGH = 0.98  # of the image's size is left where the key stands beside it
 MOST_NAMES = 5  # contours have their names beside them up to so many
-_MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
+_MOST_BEAM = 0.6  # of the view: a wider beam is not drawn, but said to be there
+_CLEAR_BEAM = 0.36  # of the view: the names keep out of one up to so wide, and only off the line of a wider one
 _MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
 _CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
 _LITTLE = 0.15  # a corner no busier than this beside the quietest will do (1: all white)
@@ -150,31 +151,38 @@ def draw_marks(axes, drawing, beams=True, names=True, size=SIZE):
 def _draw_beams(axes, drawing, size):
     """The beams one in another, each in its layer's colour and turned as its
     image is: all of up to three, the largest and the smallest of more. Those
-    of one size are one, and white if that is all there is."""
+    of one size are one, and white if that is all there is. Of those too large
+    for this view it says so: the largest ring would pass for the largest beam."""
     from matplotlib.patheffects import Normal, Stroke
 
     layers, facts = drawing.composite.layers, drawing.facts
     beams = [i for i in facts.shown if facts.layers[i].beam]
     beams.sort(key=lambda i: -facts.layers[i].beam[0] * facts.layers[i].beam[1])
-    rings = []
+    one = facts.composite.kind != "frequencies"
+    if one:
+        beams = beams[:1]  # (at one frequency they are nearly the same)
+    if not beams:
+        return []
+    (x0, x1), (y0, y1) = axes.get_xlim(), axes.get_ylim()
+    rings, larger = [], []
     for i in beams:
         ring = drawing.beam(i)
-        if not any(np.abs(ring - other).max() < 0.03 * np.ptp(other, axis=0).max() for other, _ in rings):
+        if np.ptp(ring, axis=0).max() > _MOST_BEAM * min(abs(x1 - x0), abs(y1 - y0)):
+            larger.append(i)
+        elif not any(np.abs(ring - other).max() < 0.03 * np.ptp(other, axis=0).max() for other, _ in rings):
             rings.append((ring, layers[i].colour))
-    if len(rings) < len(beams) and len(rings) == 1 or facts.composite.kind != "frequencies":
-        rings = [(ring, INK) for ring, _ in rings[:1]]  # (at one frequency they are nearly the same)
-    (x0, x1), (y0, y1) = axes.get_xlim(), axes.get_ylim()
-    rings = [ring for ring in rings if np.ptp(ring[0], axis=0).max() <= _MOST_BEAM * min(abs(x1 - x0), abs(y1 - y0))]
-    if not rings:
-        return []
-    word = "Beams" if len(rings) > 1 else "Beam"
+    if len(rings) == 1 and not larger and (one or len(beams) > 1):
+        rings = [(rings[0][0], INK)]
+    texts = beams_texts(facts, len(rings), larger)
     if len(rings) > 3:
         rings = [rings[0], rings[-1]]
-    wide, tall = np.max([np.ptp(ring, axis=0) for ring, _ in rings], axis=0) / 2
+    wide, tall = np.max([np.ptp(ring, axis=0) for ring, _ in rings], axis=0) / 2 if rings else (0, 0)
     box, point = axes.get_window_extent(), axes.figure.dpi / 72
     across, up = (x1 - x0) / box.width * point, (y1 - y0) / box.height * point  # (of a point)
     x = x0 + 12 * across + math.copysign(max(wide, 14 * abs(across)), across)
     y = y0 + 22 * up + math.copysign(tall, up)
+    word = next((text for text in texts if _width(text, size - 0.5) < box.width / point - 16), texts[-1])
+    middle = x0 + max((x - x0) / across, 8 + _width(word, size - 0.5) / 2) * across
     made, still = [], dict(scalex=False, scaley=False, zorder=5)
     for ring, colour in rings:
         made += axes.plot(x + ring[:, 0], y + ring[:, 1], color="black", linewidth=2.4, alpha=0.45, **still)
@@ -182,7 +190,7 @@ def _draw_beams(axes, drawing, size):
     for line in made:
         line._keep_clear = True  # (for the scale bar and the names on the Sun: see sun_artists)
     style = dict(color="#d5d7e2", fontsize=size - 0.5, ha="center", va="baseline", zorder=5)
-    made.append(axes.text(x, y0 + 9 * up, word, **style))
+    made.append(axes.text(middle, y0 + 9 * up, word, **style))
     made[-1].set_path_effects([Stroke(linewidth=2, foreground="black", alpha=0.5), Normal()])
     return made
 
@@ -208,9 +216,15 @@ def _draw_names(axes, drawing, size, beams):
                     outlines.setdefault(line.layer, []).append(part)
     point = axes.figure.dpi / 72
     sizes = {i: np.array([_width(name, size, "medium"), size]) * point for i, name in names.items()}
-    taken = [Bbox.union([beam.get_window_extent() for beam in beams])] if beams else []
-    taken = [((box.p0 + box.p1) / 2, box.size / 2) for box in taken]
-    places = _places_beside(axes, drawing, outlines, sizes, point, taken)
+    frame, boxes, lines = axes.get_window_extent(), [], []
+    for beam in beams:
+        box = beam.get_window_extent()
+        if hasattr(beam, "get_xydata") and max(box.size) > _CLEAR_BEAM * min(frame.size):
+            lines.append(_along(axes.transData.transform(beam.get_xydata()), frame, 3 * point))
+        else:
+            boxes.append(box)
+    taken = [((box.p0 + box.p1) / 2, box.size / 2) for box in ([Bbox.union(boxes)] if boxes else [])]
+    places = _places_beside(axes, drawing, outlines, sizes, point, taken, lines)
     made = []
     for i, place in places.items():
         x, y = axes.transData.inverted().transform(place)
@@ -223,11 +237,11 @@ def _draw_names(axes, drawing, size, beams):
     return made
 
 
-def _places_beside(axes, drawing, outlines, sizes, point, taken=()):
+def _places_beside(axes, drawing, outlines, sizes, point, taken=(), lines=()):
     """{number: where its name of ``sizes`` has its middle}, on the screen, of
     the layers whose ``outlines`` are in the view, off what is ``taken``
-    [(middle, half its size)]; empty if there is not for each a place where its
-    own is the nearest."""
+    [(middle, half its size)] and off the other ``lines`` there; empty if there is
+    not for each a place where its own is the nearest."""
     from matplotlib.path import Path
 
     frame, light = axes.get_window_extent(), _light(axes, drawing)
@@ -273,6 +287,8 @@ def _places_beside(axes, drawing, outlines, sizes, point, taken=()):
                     if (j, k) != (i, own):
                         nearest = np.minimum(nearest, _gap(at, half, points[j][k]))
                         covers += inside(path)
+            for along in lines:
+                nearest = np.minimum(nearest, _gap(at, half, along))
             fits = nearest > np.maximum(others * point, to_own)
             for other, other_half in placed:
                 nearest = np.minimum(nearest, (np.abs(at - other) - half - other_half).max(axis=1))
