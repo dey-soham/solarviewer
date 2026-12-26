@@ -790,7 +790,7 @@ class RenderingMixin:
                         self._cached_fits_header = dict(fits.getheader(readable_image_path(self.imagename)))
                     except Exception as e2:
                         logger.error(f"Error getting header: {e2}")
-                        self.show_status_message(f"Error getting header: {e2}")
+                        self.show_status_message(f"The image's header could not be read: {e2}")
                         self._cached_fits_flag = False
 
             # (No coordinate system loaded: CASA could not read the file, and
@@ -803,7 +803,7 @@ class RenderingMixin:
                     self._cached_csys_record = info.csys_record
                 except Exception as e:
                     logger.error(f"Error getting image metadata: {e}")
-                    self.show_status_message(f"Error getting image metadata: {e}")
+                    self.show_status_message(f"The image's coordinates could not be read: {e}")
 
             self._cached_imagename = self.imagename
 
@@ -1044,7 +1044,7 @@ class RenderingMixin:
                     )
                 except Exception as e:
                     logger.error(f"Error creating WCS: {e}")
-                    self.show_status_message(f"Error creating WCS: {e}")
+                    self.show_status_message(f"The image's coordinates could not be read: {e}")
         return getattr(self, "_cached_wcs_obj", None)
 
     def _build_display_wcs(self, csys_tool, fits_flag, header, csys, summary):
@@ -1110,9 +1110,7 @@ class RenderingMixin:
                     ]
                 except Exception as e:
                     logger.error(f"Error getting projection: {e}")
-                    self.show_status_message(
-                        f"Error getting projection: {e}"
-                    )
+                    self.show_status_message(f"The image's projection could not be read: {e}")
                     wcs_obj = None
             elif (csys.projection()["type"] == "SIN") and (
                 "Right Ascension" in summary["axisnames"]
@@ -1132,14 +1130,12 @@ class RenderingMixin:
             else:
                 projection = csys.projection()["type"]
                 logger.error(f"Unsupported projection: {projection}")
-                self.show_status_message(
-                    f"Unsupported projection: {projection}"
-                )
+                self.show_status_message(f"The projection {projection} is not supported: the axes are in pixels")
                 wcs_obj = None
 
         except Exception as e:
             logger.error(f"Error getting projection: {e}")
-            self.show_status_message(f"Error getting projection: {e}")
+            self.show_status_message(f"The image's projection could not be read: {e}")
             wcs_obj = None
         rotation = _pixel_rotation(csys_tool)
         if wcs_obj is not None and rotation is not None:
@@ -1191,7 +1187,7 @@ class RenderingMixin:
                 ax.tick_params(axis="both", which="major", labelsize=10)
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
-                self.show_status_message(f"Error setting up WCS axes: {e}")
+                self.show_status_message(f"Coordinates not drawn: {e}")
                 clear_figure(self.figure)  # (the WCS axes may have been made)
                 ax = self.figure.add_subplot(111)
                 im = ax.imshow(
@@ -1501,7 +1497,7 @@ class RenderingMixin:
                 }
             except Exception as e:
                 logger.error(f"Error drawing beam: {e}")
-                self.show_status_message(f"Error drawing beam: {e}")
+                self.show_status_message(f"Beam not drawn: {e}")
 
     def _update_beam_position(self, ax):
         # Don't draw beam if no PSF or beam properties

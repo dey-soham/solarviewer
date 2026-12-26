@@ -80,7 +80,7 @@ from .core.composite_pictures import CompositePicturesMixin
 from .core.copying import CopyingMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
-from .core.loading import LoadingMixin
+from .core.loading import LoadingMixin, why_not_shown
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.planes import PlanesMixin
@@ -100,12 +100,10 @@ from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
 from .ui.busy import busy, is_busy, waiting
-from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
-from .processing.image_data import ImageNotShown, ImageUnreadable
 from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
@@ -812,20 +810,7 @@ class SolarRadioImageTab(
                 return None
             if main_window:
                 self.show_status_message(f"Could not show {name}")
-            advice = ""
-            if isinstance(e, ImageNotShown):
-                reason = f"{name} cannot be shown. {e}"
-            elif isinstance(e, ImageUnreadable):
-                reason = f"{name} could not be read."
-                advice = (
-                    "Check that it is a FITS file or a CASA image, and that it is "
-                    "complete (not still being copied or downloaded)."
-                )
-            elif isinstance(e, CasaMissing):
-                reason = f"{name} could not be read. {e}"
-            else:
-                reason = f"Something went wrong loading or drawing {name}: {e}"
-                advice = "The details below, and the log (View > Log console), say more."
+            reason, advice = why_not_shown(name, e)
             if self.batch_refused is not None:
                 self.batch_refused.append((reason, traceback.format_exc()))
             else:

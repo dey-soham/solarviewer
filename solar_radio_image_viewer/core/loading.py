@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (
 )
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
+from ..processing.casa_tasks import CasaMissing
 from ..processing.dependencies import CASA_AVAILABLE, NO_CASA
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import (
@@ -30,6 +31,8 @@ from ..processing.planes import header_of, info_of
 from ..processing.prefetch import image_prefetcher
 from ..processing.ranges import compute_range
 from ..processing.image_data import (
+    ImageNotShown,
+    ImageUnreadable,
     default_rms_box,
     downsample_factor,
     read_image,
@@ -46,6 +49,24 @@ NO_BEAM = (
     "This image has no beam information" if CASA_AVAILABLE else f"The beam is read with CASA, which {NO_CASA}"
 
 )
+
+
+def why_not_shown(name, error):
+    """(what to say of ``name``, an image or a Stokes of one, that ``error``
+    kept from the screen, what to do about it), sentences for a box."""
+    if isinstance(error, ImageNotShown):
+        return f"{name} cannot be shown. {error}", ""
+    if isinstance(error, ImageUnreadable):
+        return f"{name} could not be read.", (
+            "Check that it is a FITS file or a CASA image, and that it is "
+            "complete (not still being copied or downloaded)."
+        )
+    if isinstance(error, CasaMissing):
+        return f"{name} could not be read. {error}", ""
+    return (
+        f"Something went wrong loading or drawing {name}: {error}",
+        "The details below, and the log (View > Log console), say more.",
+    )
 
 
 def _casa_header(info, beam):
@@ -326,7 +347,7 @@ class LoadingMixin:
                 self.show_image_stats()
             except Exception as e:
                 logger.error(f"Error showing image stats: {e}")
-                self.show_status_message(f"Error showing image stats: {e}")
+                self.show_status_message(f"The numbers of the image could not be worked out: {e}")
 
         try:
             if is_fits(imagename):
@@ -384,19 +405,19 @@ class LoadingMixin:
         except Exception as e:
             import traceback
 
-            if isinstance(e, Cancelled):
-                self.show_status_message(f"Loading Stokes {stokes} cancelled")
-            elif isinstance(e, StokesUnavailable):
+            cancelled = isinstance(e, Cancelled)
+            self.show_status_message(
+                f"Loading Stokes {stokes} cancelled" if cancelled else f"Could not show Stokes {stokes}"
+            )
+            if isinstance(e, StokesUnavailable):
                 # e.g. "The image has no Stokes Q plane (its planes are I, V)."
                 QMessageBox.warning(
                     self, "Stokes not available", f"Cannot show Stokes {stokes}.\n\n{e}"
                 )
-            else:
+            elif not cancelled:
+                said = why_not_shown(f"Stokes {stokes} of {self.shown_name()}", e)
                 show_error(
-                    self,
-                    "Could not load Stokes",
-                    f"Stokes {stokes} could not be loaded:\n\n{e}",
-                    traceback.format_exc(),
+                    self, f"Could not show Stokes {stokes}", "\n\n".join(filter(None, said)), traceback.format_exc()
                 )
             # Back to the product still on screen
             shown = getattr(self, "_range_stokes", "I")
