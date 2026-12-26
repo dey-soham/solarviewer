@@ -63,6 +63,8 @@ class Curtain:
     def show(self, picture, title):
         """Put ``picture`` on the canvas, under its ``title``."""
         self.picture, self.title = picture, title
+        if not self._as_drawn():
+            return  # (it is put there with the next drawing: redrawn)
         canvas, made_for_it = self._pane.canvas, picture.place == self.place
         part = np.asarray(canvas.buffer_rgba())[box_of(self.place)]
         part[...] = picture.pixels if made_for_it else self._moved(picture, part.shape)
@@ -85,7 +87,7 @@ class Curtain:
         """Make a part of what is needed for whichever picture comes first
         after a drawing, at last the Sun of ``picture``, if it is known to be
         that. Whether there was one left to make."""
-        if self.place is None or self.picture is not None:
+        if self.picture is not None or not self._as_drawn():
             return False
         if self._over is None:
             self._over, self._above = self._drawn_over()
@@ -103,6 +105,11 @@ class Curtain:
         else:
             return False
         return True
+
+    def _as_drawn(self):
+        """Whether the canvas is of the size that it was drawn in. One that got
+        another is not till its plot is, which a pane that goes small puts off."""
+        return self.place is not None and self.place.pixels == whole_pixels(self._pane.figure)
 
     def open(self):
         """No picture any more: the next drawing of the canvas has the pane's
