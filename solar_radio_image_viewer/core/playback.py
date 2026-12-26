@@ -580,9 +580,9 @@ class Player(QObject):
         """The next image is due: show it if it is there. If not it is shown
         when it comes (_made), and those after it as much later: the speed
         gives way, not the window, and no image comes before its turn."""
-        if not self.playing or self._settling:
+        if not self.playing:
             return
-        if is_busy() or not self._still():
+        if self._settling or is_busy() or not self._still():
             self._timer.start(40)
             return
         if self._holding:
@@ -1007,10 +1007,18 @@ class Player(QObject):
             self._watch(False)
         self._ready.start()
 
+    def _settle_when_free(self):
+        """``settle()``, once nothing else is under way: an image being opened
+        comes before those of the other panes."""
+        if is_busy():
+            QTimer.singleShot(50, self._settle_when_free)
+        elif not self.playing:  # (a movie begun meanwhile has seen to them itself)
+            self.settle()
+
     def _rested(self):
         """The steps rest: the panes go over to where they led."""
         if is_busy():
-            self._rest.start(50)  # (in the middle of something else)
+            self._rest.start()  # (in the middle of something else)
             return
         self.settle()
         pane, message, self._to_say = self._page.active_pane, self._to_say, ""
@@ -1040,7 +1048,7 @@ class Player(QObject):
             return
         if self._cease():
             self.changed.emit()
-        QTimer.singleShot(0, self.settle)
+        QTimer.singleShot(0, self._settle_when_free)
 
     def redrawn(self, pane):
         """``pane`` was drawn anew: the pictures for it are others now."""
@@ -1110,7 +1118,7 @@ class Player(QObject):
             self._cease()
             self._held.pop(pane)
             self.changed.emit()
-            QTimer.singleShot(0, self.settle)
+            QTimer.singleShot(0, self._settle_when_free)
         if pane in self._sources:
             self._sources.pop(pane).leave()
 
@@ -1118,7 +1126,7 @@ class Player(QObject):
         """The page is out of sight, or closed: nothing plays there."""
         if self._cease():
             self.changed.emit()
-        QTimer.singleShot(0, self.settle)
+        QTimer.singleShot(0, self._settle_when_free)
 
     def close(self):
         """The page is closed: whatever is still to come finds nothing to do."""

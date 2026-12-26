@@ -99,7 +99,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, is_busy
+from .ui.busy import busy, is_busy, waiting
 from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE
@@ -358,7 +358,8 @@ class SolarRadioImageTab(
                 main_window.statusBar().showMessage(message, timeout)
                 if flush:
                     hint(message)
-                    QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+                    with waiting():  # (a timer that comes now comes in the middle of something)
+                        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
         except AttributeError:
             pass
 
