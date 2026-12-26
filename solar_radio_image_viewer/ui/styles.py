@@ -1473,7 +1473,7 @@ def get_stylesheet(palette, is_dark=True):
         button-layout: 3;
         dialogbuttonbox-buttons-have-icons: 0;
     }}
-    QDialogButtonBox QPushButton {{
+    QDialogButtonBox QPushButton, QPushButton[foot="true"] {{
         min-width: 56px;
     }}
     QDialogButtonBox QPushButton:default {{

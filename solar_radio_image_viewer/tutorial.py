@@ -49,7 +49,7 @@ from PyQt5.QtWidgets import (
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from .ui.widgets import empty_note, key_caps, kicker, rule
+from .ui.widgets import empty_note, foot_buttons, key_caps, kicker, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -2172,6 +2172,7 @@ class TutorialDialog(TryIt, QDialog):
         close = QPushButton("Close")
         close.setAutoDefault(False)
         close.clicked.connect(self.close)
+        foot_buttons(self.prev_button, self.next_button, close)
         footer.addWidget(self.prev_button)
         footer.addWidget(self.next_button)
         footer.addSpacing(SPACE_S)

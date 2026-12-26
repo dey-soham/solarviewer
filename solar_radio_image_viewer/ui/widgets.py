@@ -4,6 +4,8 @@ Pieces every window is built from, so they all read the same way.
 - ``dialog_layout``: a dialog's outer layout, with the usual margins
 - ``button_bar``: the row of buttons at the bottom of a dialog, with the one
   main action last and outlined in the accent
+- ``foot_buttons``: the same width for the buttons of a window that lays them
+  out itself, with something else between them
 - ``section``: a titled block inside a dialog or panel, lighter than a
   group box (no border), for grouping within an already framed area
 - ``kicker``: a block's small-capitals heading in the accent
@@ -99,6 +101,14 @@ def button_bar(primary=None, secondary=None, extras=(), parent=None):
         button.clicked.connect(slot)
         buttons[text] = button
     return box, buttons
+
+
+def foot_buttons(*buttons):
+    """The ``buttons`` stand at the foot of a window that lays them out itself
+    (with a note, a switch or a count between them): as wide, at least, as
+    those of button_bar."""
+    for button in buttons:
+        button.setProperty("foot", "true")
 
 
 def section(title, parent=None):

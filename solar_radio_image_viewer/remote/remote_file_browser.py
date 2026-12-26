@@ -74,7 +74,7 @@ from .transfer import TransferLine
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
 from ..ui.styles import set_hand_cursor, theme_manager
-from ..ui.widgets import segmented
+from ..ui.widgets import foot_buttons, segmented
 
 logger = logging.getLogger(__name__)
 
@@ -964,6 +964,7 @@ class RemoteFileBrowser(QDialog):
         self.open_button.setDefault(True)
         self.open_button.clicked.connect(self._open_selected)
         row.addWidget(self.open_button)
+        foot_buttons(self.cancel_button, self.open_button)
         self.footer_pages.addWidget(page)
 
         # While a file is fetched
@@ -978,6 +979,7 @@ class RemoteFileBrowser(QDialog):
         self.stop_button.setAutoDefault(False)
         self.stop_button.clicked.connect(self._stop_download)
         row.addWidget(self.stop_button)
+        foot_buttons(self.stop_button)
         self.footer_pages.addWidget(page)
         return footer
 
