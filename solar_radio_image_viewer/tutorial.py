@@ -1257,8 +1257,9 @@ SECTIONS = (
         )),
         Bullets((
             "**Save to list** keeps the server for next time, under its **Name**. **Remember in "
-            "system keyring** keeps the password, if the keyring package is installed; otherwise it "
-            "is greyed.",
+            "system keyring** keeps the password, or the passphrase asked for with a locked key, if "
+            "the keyring package is installed; otherwise it is greyed. Turned off, it forgets the "
+            "password at once.",
             "While connected, the status bar button names the server; a click on it disconnects at "
             "once, as {File → Remote server → Disconnect} does.",
             "If the connection drops, that button says **Connection lost** and SolarViewer connects "
