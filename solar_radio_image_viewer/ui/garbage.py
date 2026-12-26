@@ -1,0 +1,62 @@
+"""
+Garbage is collected on the thread of the windows, and on no other.
+
+Python looks for garbage (objects that nothing but each other refers to) on
+whichever thread makes one object too many: a worker's as well as the
+windows'. It then asks every object what it refers to, and for a QObject PyQt5
+looks that up in its table of connections, without a lock. The thread of the
+windows may just be adding to that table, as it does hundreds of times for a
+new tab or dialog: once in a while the program ended there with a segmentation
+fault. So Python's own collecting is off in a process with windows, and a
+timer on their thread does what Python would have done by then, by the same
+measures. (The worker processes have no windows, and collect as ever.)
+"""
+
+import gc
+
+from PyQt5.QtCore import QObject, Qt, QTimer
+from PyQt5.QtWidgets import QApplication
+
+from .qt_exit import before_qt_exit
+
+EVERY_MS = 500
+FIRST_MS = 5000  # (the start makes a quarter of a million objects, which stay)
+
+
+class GarbageCollector(QObject):
+    """Collects while the event loop of ``app`` runs."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.setObjectName("GarbageCollector")
+        self._young = 0  # how often Python would have gone through the youngest objects since the older ones' turn
+        self._old, self._come = 0, 0  # the objects that were left of all, and those that have come to them since
+        self._timer = QTimer(self)
+        self._timer.setInterval(EVERY_MS)
+        self._timer.timeout.connect(self.collect)
+        QTimer.singleShot(FIRST_MS, self._timer.start)
+        gc.disable()
+        before_qt_exit(self._timer.stop)
+
+    def collect(self):
+        """Do what Python would have done since the last time."""
+        made, (least, passes, *_) = gc.get_count()[0], gc.get_threshold()
+        if not 0 < least < made:
+            return
+        self._young += made // least
+        if self._young <= passes or QApplication.mouseButtons():  # (nothing that takes long while the user drags)
+            gc.collect(0)
+            return
+        self._young = 0
+        reached = len(gc.get_objects(0)) + len(gc.get_objects(1))
+        if self._come + reached > self._old // 4:  # (Python's own measure for going through all there is)
+            gc.collect()
+            self._old, self._come = len(gc.get_objects(2)), 0
+        else:
+            self._come += reached - gc.collect(1)
+
+
+def start_collecting(app):
+    """Have garbage collected on the thread of ``app`` from now on."""
+    if app.findChild(QObject, "GarbageCollector", Qt.FindDirectChildrenOnly) is None:
+        GarbageCollector(app)

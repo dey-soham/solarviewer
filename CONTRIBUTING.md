@@ -136,7 +136,9 @@ thread is held up. For work in a QThread use `begin_activity(blocking=False)`
 or `track_thread()`, and inside a window `Spinner` or `ActivityLabel`. Keep
 the QThread itself (in a set of its class, say) until its `finished` signal,
 not until its own signal that the work is done: Qt aborts the application when
-the object is deleted while the thread still runs.
+the object is deleted while the thread still runs. Garbage is collected on the
+GUI thread alone (`ui/garbage.py`): do not call `gc.collect()` on another one,
+where PyQt5 can crash over it.
 Batch work over many files runs in worker processes with
 `ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
 the window stays responsive and Stop works at once.
