@@ -11,7 +11,6 @@ import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFontMetrics
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QDialog,
@@ -23,7 +22,7 @@ from PyQt5.QtWidgets import (
     QRadioButton,
 )
 
-from ..dialogs.form import canvas_ground, field_label, form_block, readable_number, stat_row
+from ..dialogs.form import canvas_ground, field_label, form_block, name_in_title, readable_number, stat_row
 from ..processing.line_cut import Line, values_at
 from ..processing.plot_style import scaled_unit_of
 from ..processing.stokes import product_unit
@@ -499,10 +498,8 @@ class ProfileMixin:
         # (a "1e6" of its own would stand over the scale on top, and the title with it)
         shown_unit = scaled_unit_of(ax.yaxis, np.nanmax(np.abs(profile)), unit)
         ax.set_ylabel(f"{quantity} ({shown_unit})" if unit else quantity)
-        # (in two lines when the window is narrow, and never wider than it)
-        image = QFontMetrics(dialog.font()).elidedText(self.shown_title(), Qt.ElideMiddle, 450)
         ax.set_title(
-            f"{image}, Stokes {self.stokes_combo.currentText()}: "
+            f"{name_in_title(dialog, self.shown_title())}, Stokes {self.stokes_combo.currentText()}: "
             f"pixel {point_text(x1, y1)} to {point_text(x2, y2)}",
             wrap=True,
         )
