@@ -15,6 +15,8 @@ from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
 
 NUMBERS = "no", "one", "two", "three", "four", "five", "six", "seven", "eight"
 SOON = 0.5  # seconds: what is no further from the title's time is not said to be
+# From how many seconds on what offset_text says is longer: "+2.4 s", "+12.4 s", "+3 min 29 s"...
+LONGER = SOON, 10, 60, 600, 3600, 36_000, 86_400, 864_000
 NONE_THERE = "no image"
 FAR, FAR_CORONA = 600, 1800  # seconds from which the time of a picture under the colours is a warning
 

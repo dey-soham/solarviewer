@@ -15,6 +15,7 @@ came since, the picture of the Sun nearest in time) is found out on a thread.
 """
 
 import logging
+import os
 import threading
 import time
 from typing import NamedTuple, Optional
@@ -56,7 +57,10 @@ class CompositePictures(FolderPictures):
         # What the files known are of, whichever images are shown now
         layers = [(layer.frequency, layer.offset, layer.stokes, layer.like) for layer in composite.layers]
         names = [drawn.name for drawn in facts.layers + facts.pictures]
-        of = around and around.series, composite.kind, layers, names
+        # (and where those are that are the nearest of their kind)
+        nearest = (composite.layers if composite.kind == "channels" else ()) + composite.pictures
+        folders = [os.path.dirname(image.path) for image in nearest]
+        of = around and around.series, composite.kind, layers, names, folders
         if of != self._of:
             self.leave()
             self._of, self._around = of, around
@@ -87,6 +91,8 @@ class CompositePictures(FolderPictures):
     # --- the pictures
     def job(self, step, held=None):
         if (step, held) not in self._jobs:
+            if self._pane.shown_composite() is None:
+                return None  # (it is made for the image that is converted just now)
             files = self._files_at(step)
             if files is None:
                 return None

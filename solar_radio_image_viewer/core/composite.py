@@ -51,6 +51,7 @@ class _Made(NamedTuple):
     drawing: object
     around: object  # the companions.Around of the image, None if it was not looked for
     path: str  # the image
+    far: Optional[float] = None  # companions.farthest of its pictures, None: as it was
 
 
 class _OtherSeries(Exception):
@@ -68,14 +69,15 @@ class _Following(NamedTuple):
     stays: Optional[list] = None  # the other image is one of its own: it keeps these files of its layers
 
 
-def _work_out(composite, held, place, picture, path, cube, time, following, stop):
+def _work_out(composite, held, place, picture, path, cube, time, following, series, stop):
     """On a thread: the ``composite`` as a :class:`_Made`, in the ranges ``held``
     if there are any, for the image ``path`` that lies at ``place`` and was taken
     at ``time``; None once ``stop()``. ``cube``: (its planes, the number of the
     one shown). ``following``: a :class:`_Following` to look for its images;
-    None: they are those it names. ``picture`` is the (view, size) that will be
-    drawn; without a view, the one it begins with."""
-    from ..processing.companions import beside, files_of, look, on_plane, with_own
+    None: they are those it names. ``series``: the companions.Around of the image,
+    if one is known. ``picture`` is the (view, size) that will be drawn; without a
+    view, the one it begins with."""
+    from ..processing.companions import beside, farthest, files_of, look, on_plane, with_own
     from ..processing.composite import Drawing
     from ..processing.composite_images import read_images
 
@@ -99,7 +101,9 @@ def _work_out(composite, held, place, picture, path, cube, time, following, stop
     drawing = Drawing(composite._replace(held=held), images, place, time)
     view, size = picture
     drawing.prepare(view or drawing.field(), size)
-    return _Made(composite, images, drawing, around, path)
+    series, new = around or series, following is None or following.before is None
+    far = farthest([one.path for one in composite.pictures], series, stop) if new and series is not None else None
+    return _Made(composite, images, drawing, around, path, far)
 
 
 def _images_of(composite):
@@ -184,6 +188,7 @@ class CompositeMixin:
     # (what it is of, the room it took, its corner on the image: that of the next
     # image is there too; None for a file, where no other comes after it)
     _composite_room = None, (), None
+    _composite_far = 0.0  # how many seconds its pictures get from the images of the series
     _composite_over = ()  # the artists of its contours, and of the limb
     _composite_marks = ()  # and those of the beams and the names on it
     _composite_turning = _composite_rest = None  # QTimers for its levels being turned through
@@ -193,6 +198,11 @@ class CompositeMixin:
         """The Drawing that is on screen instead of the image, or over it
         (contours alone); None where the image is shown by itself."""
         return self._composite_drawing if self.composite_on else None
+
+    def composite_to_come(self):
+        """Whether the image is drawn as the file is, and has its composite once
+        it is converted (to Solar X/Y, or to K)."""
+        return self.composite is not None and self.composite_on and self.composite_waits
 
     def painted_composite(self):
         """The same, but None for contours alone: the image is drawn under
@@ -249,7 +259,7 @@ class CompositeMixin:
             made = None if server or anew else self._made_again(composite)
             if made is None:
                 following = _Following(around.files, around.folder, around) if server else None
-                made = self._worked_out(composite, following)
+                made = self._worked_out(composite, following, around=around)
         except Cancelled:
             self.show_status_message("Composite cancelled")
             return False
@@ -405,10 +415,11 @@ class CompositeMixin:
         if self._composite_rest is not None:
             self.end_range_preview()
 
-    def _worked_out(self, composite, following=None, view=None):
+    def _worked_out(self, composite, following=None, view=None, around=None):
         """What :func:`_work_out` makes of ``composite``, the window drawing
-        meanwhile. Raises Cancelled, and ValueError, saying why, if nothing can
-        be put on the image."""
+        meanwhile; ``around`` the image, if it is not what the pane has. Raises
+        Cancelled, and ValueError, saying why, if nothing can be put on the
+        image."""
         place, path = self._place_of_axes(), self.composite_files()[1]
         self._end_composite_work()
         self._composite_stop = stop = threading.Event()
@@ -418,7 +429,7 @@ class CompositeMixin:
             return run_in_thread(
                 self, f"Reading {count} images…", _work_out,
                 composite, self.composite_ranges, place, (view, size), path, (self.planes(), self.plane),
-                self._time_of_image(), following, stop.is_set,
+                self._time_of_image(), following, around or self.composite_around, stop.is_set,
             )
         except Cancelled:
             stop.set()
@@ -433,6 +444,8 @@ class CompositeMixin:
         self.composite, self.composite_images, self._composite_drawing = made[:3]
         if made.around is not None:
             self.composite_around, self.composite_folder = made.around, made.around.folder
+        if made.far is not None:
+            self._composite_far = made.far
         self._composite_at, self._composite_note = made.path, ""
         _panes.add(self)
 
@@ -446,7 +459,7 @@ class CompositeMixin:
             return
         self._end_turning()
         self.composite = self.composite_images = self._composite_drawing = self.composite_folder = None
-        self.composite_ranges = None
+        self.composite_ranges, self._composite_far = None, 0.0
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
         self._view_carried = False
         self._composite_turned, self._composite_seen = False, (None, None)
@@ -772,7 +785,7 @@ class CompositeMixin:
             before, room, corner = self._composite_room if self._composite_room[0] == of else (None, (), None)
         key = self._composite_key = Key(
             axes, drawing, dark=self.plot_is_dark, kelvin=kelvin, size=size, inside=inside,
-            room=room, corner=corner, stays=self.composite_ranges is not None,
+            room=room, corner=corner, stays=self.composite_ranges is not None, far=self._composite_far,
         )
         if not self.plot_colorbar:
             return margins  # (a figure that is saved may do without)

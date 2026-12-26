@@ -26,7 +26,7 @@ from ..processing.composite import Drawing, from_saved
 from ..processing.composite_images import keep_only_used, read_images
 from ..processing.composite_look import SIZE, Key, draw_marks, draw_over
 from ..processing.composite_rules import NO_IMAGE, Range
-from ..processing.composite_words import in_kelvin, layer_row, picture_row, title
+from ..processing.composite_words import LONGER, in_kelvin, layer_row, picture_row, title
 from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.layer_geometry import place_of
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, DEFAULT_SUN_GRID_STYLE
@@ -35,8 +35,6 @@ from .coordinates import FrameError, frame_file
 from .titles import image_title
 
 FIXED, PER_FRAME, GLOBAL = range(3)  # the range modes of a video
-# From how many seconds on what is written of a time is longer: "+2.4 s", "+12.4 s", "+3 min 29 s"...
-_LONGER = 0.5, 10, 60, 600, 3600, 36_000, 86_400, 864_000
 
 
 def paints(options):
@@ -192,7 +190,7 @@ def _as_in_others(facts, options):
     own."""
     yield facts
     if facts.time:
-        gaps = {(gap < 0, bisect(_LONGER, abs(gap))): gap for gap in chain(*options.get("composite_gaps") or ()) if gap}
+        gaps = {(gap < 0, bisect(LONGER, abs(gap))): gap for gap in chain(*options.get("composite_gaps") or ()) if gap}
         for gap in gaps.values():
             when = facts.time + timedelta(seconds=gap)
             yield facts._replace(

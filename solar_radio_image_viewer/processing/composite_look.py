@@ -20,6 +20,7 @@ has the room it needs (:meth:`Key.stand`). No Qt here.
 
 import math
 import re
+from bisect import bisect
 from functools import lru_cache
 from itertools import zip_longest
 
@@ -27,7 +28,7 @@ import numpy as np
 
 from .colour_mixing import MINUS, PLUS, UNPOLARIZED, Signed, Table, at_its_brightest, mix
 from .composite import CASING, CASING_ALPHA, DASHES
-from .composite_words import NONE_THERE, names_beside, short_number, words
+from .composite_words import LONGER, NONE_THERE, names_beside, offset_text, short_number, words
 
 CONTOURS = 3  # their zorder: over what is drawn on the Sun, under the names there
 SIZE = 8.5  # of the key's text and of the names, in points
@@ -346,11 +347,13 @@ class Key:
     From one image of a series to the next it says other numbers. For nothing to
     move with them it takes ``room`` for the widest there have been, those of the
     key before it (its ``room``, () before the first; None: no more than it
-    needs), and stays in the ``corner`` of that while no other is much quieter,
-    with ``stays`` in any case."""
+    needs), and for what is known to come: pictures that are ``far`` seconds from
+    the title's time. It stays in the ``corner`` of the one before while no other
+    is much quieter, with ``stays`` in any case."""
 
     def __init__(
-        self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False, room=None, corner=None, stays=False
+        self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False, room=None, corner=None, stays=False,
+        far=0.0,
     ):
         self.axes, self.drawing, self.dark, self.size, self.inside = axes, drawing, dark, size, inside
         self.kelvin, self.corner, self.stays = kelvin, corner, stays
@@ -360,7 +363,7 @@ class Key:
         if room is not None:
             # (and for what it says while the series is played, in the ranges of one image)
             played = facts._replace(composite=facts.composite._replace(held=drawing.ranges))
-            needs += self._needs(words(played, kelvin), True), room
+            needs += self._needs(words(played, kelvin), True), room, self._to_come(far)
         self.room = tuple(map(max, zip_longest(*needs, fillvalue=0.0)))
         self.columns = 0  # of those beside the image: 3, 2 or 1, 0 where the names are on it
         self.below = False  # those are not beside the image, but under its axes
@@ -540,9 +543,7 @@ class Key:
         numbers of as many digits, and that there is none."""
         rows, small = self._rows(words_), self.size - 0.5
 
-        def wide(text, size, weight="normal"):
-            return _width(re.sub(r"\d", _WIDEST_DIGIT, text) if any_digits else text, size, weight)
-
+        wide = _wide if any_digits else _width
         columns = [
             max((wide(texts[k], self.size, _WEIGHTS[k]) for ramp, texts, _ in rows if ramp is not None), default=0.0)
             for k in range(3)
@@ -554,6 +555,13 @@ class Key:
             before = sum(w + _COLUMN_GAP for w in columns[:2] if w)
             columns[2] = max(columns[2], wide(value, small) + (wide(name, small) + _COLUMN_GAP if name else 0) - before)
         return *columns, max((wide(line, small) for line in words_.foot), default=0.0), wide(words_.short, small)
+
+    def _to_come(self, far):
+        """The widths of the three columns with the longest that they can say of
+        other images: of a picture up to ``far`` seconds away, and of a peak."""
+        offsets = [offset_text(gap) for gap in (*LONGER[: bisect(LONGER, far)], far)] if self.words.pictures else []
+        peak = _LONGEST if self.drawing.facts.composite.kind == "frequencies" else ""
+        return 0.0, max((_wide(text, self.size) for text in offsets), default=0.0), _wide(peak, self.size)
 
     def _widths(self, columns, room=None):
         """(of each column of the rows, of the whole box), in points: in its
@@ -637,6 +645,7 @@ _LINE = 48  # and the most that a line of many images' colours is long
 _COLUMN_GAP = 11
 _WEIGHTS = "medium", "normal", "normal"  # of the names, the offsets, the values
 _WIDEST_DIGIT = "4"  # in the application's font
+_LONGEST = "4.44 × 10⁶"  # of what figure_text says of a peak
 _PATCH = 134, 34  # points: that of Stokes V and I
 
 
@@ -647,6 +656,11 @@ def _width(text, size, weight="normal"):
     if not text:
         return 0.0
     return text_to_path.get_text_width_height_descent(text, _font(text, size, weight), False)[0]
+
+
+def _wide(text, size, weight="normal"):
+    """The same with any other digits in it."""
+    return _width(re.sub(r"\d", _WIDEST_DIGIT, text), size, weight)
 
 
 def _font(text, size, weight="normal"):

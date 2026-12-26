@@ -683,6 +683,21 @@ def nearest_like(path, when, cancelled=None, own=""):
     return path
 
 
+def farthest(pictures, around, cancelled=None):
+    """How many seconds the ``pictures`` (paths) of a composite are at most from
+    the first and from the last image of the series ``around`` it, each the
+    nearest of its kind there: one that stays the same is not farther from any
+    image between them."""
+    series, far = around.series, 0.0
+    own = (series.frames[index].time for index in series.times(series.frequency_of(around.index)))
+    times = [time for time in own if time is not None]
+    for when in times[:1] + times[-1:]:
+        for frame in HERE.frames([nearest_like(path, when, cancelled) for path in pictures], cancelled):
+            if frame.time is not None:
+                far = max(far, abs((frame.time - when).total_seconds()))
+    return far
+
+
 def _instrument(path):
     """What an image is of: which instrument took it at which wavelength, and
     the frequency of a radio image; None if that cannot be read."""
