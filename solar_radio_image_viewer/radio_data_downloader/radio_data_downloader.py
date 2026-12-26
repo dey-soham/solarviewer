@@ -18,8 +18,8 @@ OVRO-LWA is in ovro_lwa.py and the spacecraft receivers (Wind, STEREO,
 Parker Solar Probe, Solar Orbiter) in space_radio.py; both write their
 spectra with write_spectrum here.
 
-A time window is in UT. RSTN stations keep one file per local observing day,
-which can start the evening before or end the morning after in UT; the
+A time window is in UTC. RSTN stations keep one file per local observing day,
+which can start the evening before or end the morning after in UTC; the
 files that may hold the window are read and the window cut out of them.
 """
 
@@ -213,8 +213,8 @@ def is_here(raw):
 NOAA_RSTN = "https://www.ngdc.noaa.gov/stp/space-weather/solar-data/solar-features/solar-radio/rstn-spectral"
 BOM_LEARMONTH = "https://downloads.sws.bom.gov.au/wdc/wdc_spec/data/learmonth/raw"
 
-# ``hours``: when the station typically observes, UT (a day's file runs
-# from about local sunrise to sunset). ``span``: hours from 00:00 UT of a
+# ``hours``: when the station typically observes, UTC (a day's file runs
+# from about local sunrise to sunset). ``span``: hours from 00:00 UTC of a
 # file's date between which all of that file's records fall (measured on
 # summer and winter files), used to choose the files that may hold a window.
 RSTN_SITES = {
@@ -256,7 +256,7 @@ RSTN_BAD_CHANNELS = [
 
 
 def rstn_observes(site, start, end):
-    """True when [start, end] (UT) overlaps the station's usual observing
+    """True when [start, end] (UTC) overlaps the station's usual observing
     hours on some day."""
     first, last = RSTN_SITES[site]["hours"]
     hour = start.replace(minute=0, second=0, microsecond=0)
@@ -646,7 +646,7 @@ def rstn_spectrum(
     site, start, end, output_dir, whole_day=None, do_flag=True, flag_cal_time=True, bkg_sub=False,
     keep_raw=False, progress=None, counts=None, should_stop=None,
 ):
-    """Download the station's files for [start, end] (UT) or for the
+    """Download the station's files for [start, end] (UTC) or for the
     observing day ``whole_day`` (a date), clean them and write one dynamic
     spectrum. Returns the FITS path, or None when there is no data (the
     reason is said through ``progress``). ``counts(fetched, processed,
@@ -759,7 +759,7 @@ def download_and_convert_rstn(
     progress_callback=None,
 ) -> Optional[str]:
     """The station's spectrum for ``date``: its whole observing day, or
-    from ``start_time`` to ``end_time`` ('HH:MM:SS', UT on that date)."""
+    from ``start_time`` to ``end_time`` ('HH:MM:SS', UTC on that date)."""
     day = datetime.strptime(date, "%Y-%m-%d").date()
     if not start_time and not end_time:
         start = datetime.combine(day, datetime.min.time())
@@ -815,7 +815,7 @@ def ecallisto_day(day):
 
 
 def ecallisto_files(start, end, station=None):
-    """The files holding part of [start, end] (UT), of ``station`` or of all
+    """The files holding part of [start, end] (UTC), of ``station`` or of all
     stations, in time order."""
     day = (start - timedelta(seconds=ECALLISTO_FILE_SECONDS)).date()
     found = []
@@ -904,7 +904,7 @@ def ecallisto_spectra(
     progress=None, counts=None, should_stop=None,
 ):
     """Download ``station``'s files (every station's when None) for
-    [start, end] (UT) and write dynamic spectra: with ``join``, one per
+    [start, end] (UTC) and write dynamic spectra: with ``join``, one per
     receiver (focus code) joining its 15 min files, cut to the window with
     ``crop``; otherwise one per file. Returns the FITS paths; a file that
     does not arrive is said through ``progress`` and left out (raises when
@@ -993,7 +993,7 @@ def ecallisto_spectra(
 def download_ecallisto_data(start_time: str, end_time: str, observatory: Optional[str] = None,
                             output_dir: str = ".", progress_callback=None) -> List[str]:
     """Download the e-CALLISTO files (as the archive keeps them) holding
-    part of the window ('YYYY-MM-DD HH:MM:SS', UT)."""
+    part of the window ('YYYY-MM-DD HH:MM:SS', UTC)."""
     start = datetime.strptime(start_time.replace("T", " "), "%Y-%m-%d %H:%M:%S")
     end = datetime.strptime(end_time.replace("T", " "), "%Y-%m-%d %H:%M:%S")
     station = observatory if observatory and observatory != "All Observatories" else None
@@ -1062,7 +1062,7 @@ def has_callisto_list(day):
 
 def radio_bursts(day):
     """The radio bursts reported on ``day`` (see Bursts): dicts with start,
-    end (UT datetimes), type ("III", "II"...), stations (e-CALLISTO station
+    end (UTC datetimes), type ("III", "II"...), stations (e-CALLISTO station
     names or RSTN station names) and source ("e-CALLISTO" or "NOAA"). A list
     that cannot be read is named in ``missing``; raises OSError when none
     could."""

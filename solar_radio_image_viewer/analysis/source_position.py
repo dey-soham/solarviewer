@@ -684,7 +684,7 @@ class SourcePositionPage(CurvesPage):
             of = curve.name if region is None or not self._by_frequency else f"{region.name} at {curve.name}"
             yield (
                 f"Straight line, {self.label} of {of}: {self._slope_text(line, region)}, through {line.count:,} images from "
-                f"{first} to {last} UT"
+                f"{first} to {last} UTC"
             )
             moves = self._motion(track, region) if self.quantity not in SIZES else None
             if moves is not None:

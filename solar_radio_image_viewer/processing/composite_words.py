@@ -43,7 +43,7 @@ class Words(NamedTuple):
 
 
 def title(facts, over="", tenths=None):
-    """The title of a composite: "2023-03-10 13:29:49.7 UT · 6 frequencies,
+    """The title of a composite: "2023-03-10 13:29:49.7 UTC · 6 frequencies,
     27.9–110.7 MHz over AIA 171 Å". ``over`` names the image shown where contours
     alone lie over it. ``tenths`` of a second: None as the time has them, True
     or False for the frames of a video, whose titles should keep their length."""
@@ -54,7 +54,7 @@ def title(facts, over="", tenths=None):
     if facts.composite.kind == "times":
         days = sorted({str(facts.layers[i].time.date()) for i in shown if facts.layers[i].time})
         return " · ".join([" to ".join(dict.fromkeys(days[:1] + days[-1:])), what] if days else [what])
-    return f"{when:%Y-%m-%d} {_clock(when, tenths)} UT · {what}" if when else what
+    return f"{when:%Y-%m-%d} {_clock(when, tenths)} UTC · {what}" if when else what
 
 
 def tab_text(facts):
@@ -95,7 +95,7 @@ def words(facts, kelvin=False):
     pictures = tuple((i, picture_row(facts, i)) for i in pictures)
     heading, foot, short = ("", ""), (), ""
     if layers:
-        heading = {"times": "UT"}.get(kind, ""), _heading(facts, kelvin)
+        heading = {"times": "UTC"}.get(kind, ""), _heading(facts, kelvin)
         foot, short = _FEET[kind](facts, kelvin)
     elif len(pictures) > 1:
         foot, short = ("Each on its own range",), "Each on its own range"

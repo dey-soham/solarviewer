@@ -74,9 +74,9 @@ class _Stop(Exception):
 
 
 def stamp_text(name, observed, note=""):
-    """What is printed on a frame: ``AIA 171 2024-05-14 16:49:57 UT``, with
+    """What is printed on a frame: ``AIA 171 2024-05-14 16:49:57 UTC``, with
     ``note`` after it when the frame has one (an OVRO-LWA movie's name)."""
-    text = f"{name} {observed:%Y-%m-%d %H:%M:%S} UT"
+    text = f"{name} {observed:%Y-%m-%d %H:%M:%S} UTC"
     return f"{text} · {note}" if note else text
 
 

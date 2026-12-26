@@ -26,8 +26,8 @@ from .radio_data_downloader import ArchiveUnreachable, Cancelled, _check, _say
 
 LWA_FITS = "https://ovro-lwa-solar.s3.us-west-2.amazonaws.com/spec_fits/{day:%Y}/{day:%Y%m%d}.fits"
 LWA_FIRST = date(2023, 5, 2)  # its first daily spectrum
-LWA_HOURS = (14, 2)  # when it typically observes, UT (local sunrise to sunset)
-LWA_SPAN = (12, 28)  # hours from 00:00 UT of a file's date between which all of its samples fall
+LWA_HOURS = (14, 2)  # when it typically observes, UTC (local sunrise to sunset)
+LWA_SPAN = (12, 28)  # hours from 00:00 UTC of a file's date between which all of its samples fall
 LWA_CHANNELS = 731
 BLOCK = 2880
 READERS = 12  # connections reading channels at once
@@ -127,9 +127,9 @@ def day_file(day):
 
 
 def day_files(start, end, whole_day=None):
-    """The day files holding part of [start, end] (UT), or the file of the
+    """The day files holding part of [start, end] (UTC), or the file of the
     observing day ``whole_day``. A file's date is its local day: it runs
-    into the next UT day."""
+    into the next UTC day."""
     if whole_day is not None:
         days = [whole_day]
     else:
@@ -161,7 +161,7 @@ def samples_in(item, start, end):
 
 
 def lwa_observes(start, end):
-    """True when [start, end] (UT) overlaps the array's usual observing
+    """True when [start, end] (UTC) overlaps the array's usual observing
     hours on some day."""
     first, last = LWA_HOURS
     hour = start.replace(minute=0, second=0, microsecond=0)
@@ -258,7 +258,7 @@ def output_name(start, end, whole_day=None):
 
 
 def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=None, should_stop=None):
-    """Read OVRO-LWA's samples in [start, end] (UT), or its whole observing
+    """Read OVRO-LWA's samples in [start, end] (UTC), or its whole observing
     day ``whole_day`` (a date), and write them as dynamic spectra: one, or
     one per day file when their channels differ. Returns the FITS paths;
     none when there is no data, and the reason is said through

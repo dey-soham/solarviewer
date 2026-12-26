@@ -29,13 +29,13 @@ def has_tenths(times):
 
 
 def image_title(header, when, stokes="I", tenths=False, plane="", frequency="", words=None):
-    """The title of an image: "2023-03-10 13:25:00.3 UT · 110.74 MHz ·
+    """The title of an image: "2023-03-10 13:25:00.3 UTC · 110.74 MHz ·
     Stokes V", without what is not known. Stokes I goes without saying.
     ``plane``: which it is of a cube, "Channel 3 / 64", and its ``frequency``
     in words. ``words``: what a difference says of its two images (see
     processing.differences.in_words)."""
     words = words or Words()
-    time = "" if not when else f"{time_text(when, tenths)} UT" if isinstance(when, datetime) else time_text(when)
+    time = "" if not when else f"{time_text(when, tenths)} UTC" if isinstance(when, datetime) else time_text(when)
     source = image_source(header, words.frequencies or frequency)
     return " · ".join(
         filter(None, [words.times or time, source, words.files, words.planes or plane, product_title(stokes)])

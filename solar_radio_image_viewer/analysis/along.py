@@ -108,7 +108,7 @@ class TimeAxis(Axis):
         if not self.model.timed:
             return "Image"
         first, last = (self.page.time_text(x, dated=True)[:10] for x in self.model.whole)
-        return f"UT · {first}" + (f" – {last}" if last != first else "")
+        return f"UTC · {first}" + (f" – {last}" if last != first else "")
 
     def text_at(self, x):
         return self.page.time_text(x) if self.model.timed else f"{x:.0f}"
@@ -182,7 +182,7 @@ class FrequencyAxis(Axis):
         images have none."""
         track, model = self.model.track_on_screen(), self.model
         at = model.place_on(track) if track is not None and model.timed else None
-        return "" if at is None else f"{self.page.time_text(track.x[at], dated)} UT"
+        return "" if at is None else f"{self.page.time_text(track.x[at], dated)} UTC"
 
     def name_on_screen(self):
         """The same with that time, for the plot there, and at how many of the

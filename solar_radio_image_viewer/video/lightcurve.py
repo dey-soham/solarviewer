@@ -203,7 +203,7 @@ class LightCurves:
         if self.settings.get("x") == "time" and None not in self.times and len(set(self.times)) > 1:
             from matplotlib.dates import date2num
 
-            return np.array([date2num(t) for t in self.times]), "Time (UT)"
+            return np.array([date2num(t) for t in self.times]), "Time (UTC)"
         return np.arange(1.0, self.total_frames + 1), "Frame"
 
     def _y(self):
@@ -307,7 +307,7 @@ class LightCurves:
         tick_color = ps.get("tick_color", "auto")
         tick_color = None if tick_color in ("auto", "", None) else tick_color
 
-        if xlabel == "Time (UT)":
+        if xlabel == "Time (UTC)":
             from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
 
             locator = AutoDateLocator(minticks=3, maxticks=6)

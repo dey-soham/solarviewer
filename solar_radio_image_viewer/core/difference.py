@@ -331,7 +331,7 @@ class DifferenceMixin:
     # ----------------------------------------------------- what is said of it
     def difference_title(self):
         """What the difference shown is, in words: "2023-03-10 13:25:05.6
-        minus 13:25:00.3 UT". "" of the image itself."""
+        minus 13:25:00.3 UTC". "" of the image itself."""
         if self.compared is None:
             return ""
         words = in_words(self.compared)
@@ -342,7 +342,7 @@ class DifferenceMixin:
         return RATIO if self.is_ratio() else DIFFERENCE
 
     def difference_words(self):
-        """The same behind the name of the image: "minus 13:25:00.3 UT"."""
+        """The same behind the name of the image: "minus 13:25:00.3 UTC"."""
         return "" if self.compared is None else in_words(self.compared).short
 
     def difference_suffix(self):

@@ -234,7 +234,7 @@ class PlanesMixin:
 
     def shown_title(self):
         """What the pane shows, for the heading of a window of it:
-        "sun.fits, Channel 3 / 64 minus 13:25:00.3 UT"."""
+        "sun.fits, Channel 3 / 64 minus 13:25:00.3 UTC"."""
         image = ", ".join(filter(None, [self.shown_name(), self.plane_shown().name]))
         return f"{image} {self.difference_words()}".rstrip()
 

@@ -56,7 +56,7 @@ class Source:
     unit = "files"  # what a download counts
     seconds_each = 1.0  # requests and processing per unit, for the time estimate
     bursts = "ecallisto"  # the burst list that goes with it: "noaa" (its station's reports) or "ecallisto"
-    observing_day = False  # a whole day is the instrument's observing day, not 00 to 24 UT
+    observing_day = False  # a whole day is the instrument's observing day, not 00 to 24 UTC
     switch = None
     options = ()
     timeline = False  # the files are shown across the window
@@ -85,7 +85,7 @@ class Source:
         return "00:00 to 24:00 UTC"
 
     def day_window(self, choice, day):
-        """(start, end) of a whole day, UT."""
+        """(start, end) of a whole day, UTC."""
         return _midnight(day), _midnight(day) + timedelta(days=1) - timedelta(seconds=1)
 
     def folder(self, choice):

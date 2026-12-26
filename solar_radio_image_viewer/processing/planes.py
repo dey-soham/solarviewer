@@ -58,7 +58,7 @@ class Plane(NamedTuple):
 
     index: int  # its number, from 0
     name: str  # "Channel 3 / 64", "Time 2 / 9", "Plane 7 / 12"; "" of an image that is no cube
-    value: str  # "102.30 MHz", "1393.75 Å", "13:25:05.6 UT", "12.5 km/s"; "" where the file does not say
+    value: str  # "102.30 MHz", "1393.75 Å", "13:25:05.6 UTC", "12.5 km/s"; "" where the file does not say
     frequency: Optional[float]  # Hz, along an axis of frequencies
     time: Optional[datetime]  # UTC, naive, along an axis of times
 
@@ -105,7 +105,7 @@ class PlaneAxis(NamedTuple):
         if self.epoch is not None:
             days = self.time(at).date() != self.time(0).date() or self.time(-1).date() != self.time(0).date()
             clock = self.time(at).strftime("%H:%M:%S.%f")[: 9 + decimals(self.values, 1)]
-            return f"{self.time(at):%Y-%m-%d} {clock} UT" if days else f"{clock} UT"
+            return f"{self.time(at):%Y-%m-%d} {clock} UTC" if days else f"{clock} UTC"
         if self.unit == "Hz":
             return f"{self.values[at] / 1e6:.{decimals(self.values / 1e6, 2)}f} MHz"
         if self.unit in _LIGHT:

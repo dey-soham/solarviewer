@@ -656,7 +656,7 @@ SECTIONS = (
             "one you choose with {Image → Difference → Use this image as the base} or "
             "{Image → Difference → Choose the base…}. {Image → Difference → Ratio to base} divides "
             "by it. The file list marks the base.",
-            "The title names both: 13:25:05.6 minus 13:25:00.3 UT. `[` and `]` go on from difference "
+            "The title names both: 13:25:05.6 minus 13:25:00.3 UTC. `[` and `]` go on from difference "
             "to difference, and {Image → Difference → Off} shows the image itself again.",
             "The range is as wide below zero as above it, and leaves the few pixels that changed most "
             "beyond its ends; with **Auto** it has them all. The middle of the colormap, a dark grey, "

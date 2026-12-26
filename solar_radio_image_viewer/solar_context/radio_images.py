@@ -259,7 +259,7 @@ def sundish_images(rows: List[dict], day: date) -> Tuple[List[ContextImage], Lis
         finish = datetime.combine(day, end) if end else None
         if moment and finish and finish < moment:
             finish += timedelta(days=1)
-        lines = [f"{row['id']}: {name} single-dish map, {row['ghz']} GHz, {span} UT"]
+        lines = [f"{row['id']}: {name} single-dish map, {row['ghz']} GHz, {span} UTC"]
         if row["quality"]:
             lines.append(f"Quality flag: {row['quality']}")
         if row["notes"]:
@@ -550,7 +550,7 @@ def fetch_lwa_movie(day: date) -> Tuple[List[ContextImage], str]:
             page_url=url,
             instrument="OVRO-LWA",
             description=(
-                "Daily imaging movie, 34-84 MHz, starting about 14 UT and running into the next UT day. "
+                "Daily imaging movie, 34-84 MHz, starting about 14 UTC and running into the next UTC day. "
                 "The still is one frame of it, and it prints its own time. Click to play the movie."
             ),
             credits="OVRO-LWA",

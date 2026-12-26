@@ -201,7 +201,7 @@ def _seen(image):
     from .image_meta import header_time
 
     when = header_time(image.header) if image.header else None
-    return f" at {str(when)[:19].replace('T', ' ')} UT" if when else ""
+    return f" at {str(when)[:19].replace('T', ' ')} UTC" if when else ""
 
 
 def _one_line(text):

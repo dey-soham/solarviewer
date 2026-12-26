@@ -84,7 +84,7 @@
 *   **Image at Cursor**: Goes to the channel of a cube at the frequency clicked, too.
 
 ### The Image and Its Display
-*   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UT · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
+*   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UTC · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
 *   **Log Stretch**: Noise and negative values are drawn in the lowest colour instead of as holes, and the scale starts at a thousandth of the Max when the Min is zero or below.
 *   **HMI and MDI**: Continuum and Doppler images open in a range and colours of their own; both were drawn in the magnetogram's range, the Sun a white disk.
 *   **Images of Other Observatories**: Those of the Nançay and Nobeyama Radioheliographs, EIT, Hinode, TRACE, Yohkoh, GONG, SOLIS and ASO-S are in Solar XY, with the solar disk, the Sun grid and the conversion to RA/Dec. Maps of the Sun's surface have Carrington longitude and latitude.

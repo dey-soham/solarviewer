@@ -403,7 +403,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         return moment and moment.date()
 
     def times(self):
-        """(start, end) of the request, UT. A whole day is what the source
+        """(start, end) of the request, UTC. A whole day is what the source
         makes of it: 00:00 to 24:00, or the hours its observing day's file
         may span."""
         if not self.whole_day():

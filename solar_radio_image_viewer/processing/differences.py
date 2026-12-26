@@ -125,11 +125,11 @@ class Words(NamedTuple):
     """What the title of a difference says of the two images: "x minus y" for
     each thing they differ in, "" for one they have in common."""
 
-    times: str = ""  # "2023-03-10 13:25:05.6 minus 13:25:00.3 UT"
+    times: str = ""  # "2023-03-10 13:25:05.6 minus 13:25:00.3 UTC"
     frequencies: str = ""  # "120.00 minus 110.74 MHz"
     planes: str = ""  # "Plane 3 / 4 minus Plane 2 / 4"
     files: str = ""  # "b.fits minus a.fits", where nothing else tells them apart
-    short: str = ""  # "minus 13:25:00.3 UT", what stands behind the name of the image
+    short: str = ""  # "minus 13:25:00.3 UTC", what stands behind the name of the image
     clocks: str = ""  # "13:25:05 − 13:25:00", the times for the header of a pane
 
 
@@ -145,8 +145,8 @@ def in_words(compared):
         clock, clock_before = seconds if day or seconds[0] != seconds[1] else (when, before)
         clocks = f"{clock} {SIGNS[compared.kind]} {day}{clock_before}"
         before = day + before
-        times = f"{own.time:%Y-%m-%d} {when} {word} {before} UT"
-        short.append(f"{before} UT")
+        times = f"{own.time:%Y-%m-%d} {when} {word} {before} UTC"
+        short.append(f"{before} UTC")
     if own.frequency and other.frequency and own.frequency != other.frequency:
         number, _, unit = own.frequency.rpartition(" ")
         both = other.frequency.endswith(f" {unit}")

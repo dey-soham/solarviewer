@@ -752,7 +752,7 @@ class Page(QWidget):
 
     # ------------------------------------------------------- how it is said
     def sentence(self):
-        """What is shown: "59 images · 2023-03-10 13:25:00–13:29:58 UT ·
+        """What is shown: "59 images · 2023-03-10 13:25:00–13:29:58 UTC ·
         110.74 MHz · Stokes I"."""
         return self.say_images(self.model.count, self.model.facts)
 
@@ -761,7 +761,7 @@ class Page(QWidget):
         model, said = self.model, [images(count)]
         if model.timed:
             first, last = (self.time_text(x, dated=True) for x in model.part or model.whole)
-            said.append(f"{first}–{last[11:] if last[:10] == first[:10] else last} UT")
+            said.append(f"{first}–{last[11:] if last[:10] == first[:10] else last} UTC")
         return " · ".join([*said, *filter(None, facts)])
 
     def value_text(self, value):

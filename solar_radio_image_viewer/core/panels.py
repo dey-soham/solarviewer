@@ -451,7 +451,7 @@ class PanelsMixin:
             self.hpc_btn.clear()
             for button in (self.tb_btn, self.hpc_btn, self.noaa_events_btn, self.helioviewer_btn):
                 button.setEnabled(False)  # (loading an image enables them)
-        when = f" around {_clock(time)} UT" if time else "" if loaded else " of an image, once one is open"
+        when = f" around {_clock(time)} UTC" if time else "" if loaded else " of an image, once one is open"
         self.noaa_events_btn.setToolTip(
             f"Solar activity{when} — NOAA events, active regions, CMEs"
         )

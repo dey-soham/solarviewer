@@ -585,7 +585,7 @@ class TimeDistancePage(Page):
         """Each of the speeds on the map, for the head of a file."""
         for number, speed in enumerate(self._speeds, 1):
             when = " to ".join(iso_time(x) for x, _y in (speed.start, speed.end))
-            yield f"{number}: {self._speed_said(speed)} in the plane of the sky, {when} UT"
+            yield f"{number}: {self._speed_said(speed)} in the plane of the sky, {when} UTC"
 
     def _speeds_sheet(self):
         speeds, scale, radius, frames = self._all_speeds, self._per_length, self._radius, self.model.cut.frames

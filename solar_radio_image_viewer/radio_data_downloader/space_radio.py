@@ -437,7 +437,7 @@ def day_file(mission, receiver, day):
 
 
 def spacecraft_files(mission, receivers, start, end):
-    """The day files holding part of [start, end] (UT), receiver by
+    """The day files holding part of [start, end] (UTC), receiver by
     receiver and day by day."""
     found = []
     for receiver in receivers:
@@ -525,7 +525,7 @@ def spacecraft_spectra(
     mission, receivers, start, end, output_dir, whole_day=None, keep_raw=False,
     progress=None, counts=None, should_stop=None,
 ):
-    """Download the receivers' day files for [start, end] (UT) and write a
+    """Download the receivers' day files for [start, end] (UTC) and write a
     dynamic spectrum per receiver, cut to the window. Returns the FITS
     paths; a receiver without data in the window gives none, and the
     reason is said through ``progress``. ``counts(fetched, read, total)``

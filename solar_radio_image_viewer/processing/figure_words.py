@@ -10,7 +10,7 @@ took it, its plane, its Stokes product. No Qt here.
 import re
 from typing import NamedTuple
 
-TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d.*) UT")
+TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d.*) UTC")
 CLOCK = re.compile(r"\d\d:\d\d")
 FRACTION = re.compile(r"(:\d\d)\.\d+")
 
@@ -69,7 +69,7 @@ def _parts(titles):
     if not (all(times) and len(days) == 1):
         return " · ".join(common), own
     own = [tuple(match[2] if (match := TIME.fullmatch(fact)) else fact for fact in facts) for facts in own]
-    return " · ".join([f"{next(iter(days))} UT", *common]), own
+    return " · ".join([f"{next(iter(days))} UTC", *common]), own
 
 
 def _in_common(titles):

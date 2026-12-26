@@ -1246,9 +1246,9 @@ class RenderingMixin:
     @staticmethod
     def _title_time(time):
         """An observation time ("2023-03-10T13:25:00.3") as the title gives
-        it: "2023-03-10 13:25:00.3 UT", or as it is when it is no such time."""
+        it: "2023-03-10 13:25:00.3 UTC", or as it is when it is no such time."""
         text = str(time).strip().rstrip("Z").replace("T", " ", 1)
-        return f"{text} UT" if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text) else text
+        return f"{text} UTC" if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text) else text
 
     @staticmethod
     def _full_title(title, product):

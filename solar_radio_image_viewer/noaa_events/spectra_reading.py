@@ -9,7 +9,7 @@ needs none of this: its file is numbers, each record with its own time.
 
 OVRO-LWA's plots, the daily one and the composite's panel alike, put their
 samples side by side, so that a gap in the observing closes up and everything
-before it slides later under the ticks: 53 minutes at 21 UT on 2024-05-14. Their
+before it slides later under the ticks: 53 minutes at 21 UTC on 2024-05-14. Their
 time axis is not used. The UT table of the day's FITS, a little over a megabyte
 out of a gigabyte, says when each sample was taken, and one real channel from
 the same file proves that the plot is that run of samples.
@@ -753,7 +753,7 @@ def spectrogram_image(levels):
 def learmonth_lane(paths, day):
     """``(image, Registration)`` of Learmonth's records of ``day`` from its
     files, ``None`` if there are none. A file holds its station's day, from
-    about 23:00 UT the day before, so the end of ``day`` is in the next file.
+    about 23:00 UTC the day before, so the end of ``day`` is in the next file.
     Each channel is shown against its own median and spread, which takes out
     the receiver's shape and most of the steady interference."""
     from ..radio_data_downloader.radio_data_downloader import read_srs

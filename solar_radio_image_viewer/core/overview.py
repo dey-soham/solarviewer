@@ -1044,7 +1044,7 @@ class Overview(QWidget):
         when, frequency = self._time_and_frequency(path)
         said = [os.path.basename(path.rstrip("/"))]
         if when is not None:
-            said.append(f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UT")
+            said.append(f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC")
         if frequency is not None:
             said += frequency_names([frequency])
         known = self._known.get(number)

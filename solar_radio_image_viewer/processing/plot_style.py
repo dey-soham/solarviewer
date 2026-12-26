@@ -23,7 +23,7 @@ _settings_are_ours = False
 
 
 def reset_settings():
-    """Matplotlib's settings as it comes, and times in UT. What a user has put
+    """Matplotlib's settings as it comes, and times in UTC. What a user has put
     into their matplotlibrc is for their own plots: LaTeX for every text,
     markers on every line or the time of their country would come into ours."""
     import matplotlib
