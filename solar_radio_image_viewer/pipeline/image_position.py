@@ -463,10 +463,14 @@ class ImagePositionMixin:
             images = [image for image in self._shown_images if not why_unmarked([image], times)]
         span = (float(times[0]), float(times[-1])) if times is not None and len(times) else (0.0, 0.0)
         self.imageMarks.show_images(images, span)
-        self.minimap.set_image_times(
-            [(float(np.searchsorted(times, image.time)) / len(times), image is images[0]) for image in images
-             if not image.layer and span[0] <= image.time <= span[1]]
-        )
+        # In the strip of the whole file, in the middle of the sample of its time; the
+        # first and the last sample last a while, too
+        count = 0 if times is None else len(times)
+        half = (span[1] - span[0]) / max(count - 1, 1) / 2
+        self.minimap.set_image_times([
+            ((float(np.interp(image.time, times, np.arange(count))) + 0.5) / count, image is images[0])
+            for image in images if not image.layer and span[0] - half <= image.time <= span[1] + half
+        ])
         away = "" if self.link.connected else "Shows where SolarViewer's image is: open this viewer from its Apps menu"
         set_usable(self.imagePositionAct, away)
         set_usable(
