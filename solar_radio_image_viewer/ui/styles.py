@@ -1062,8 +1062,8 @@ def get_stylesheet(palette, is_dark=True):
         background-color: {p['surface_elevated']};
         border: none;
         border-radius: {RADIUS}px;
-        min-height: 26px;
-        max-height: 26px;
+        min-height: 28px;
+        max-height: 28px;
     }}
     QFrame#HeaderSegmented QPushButton {{
         background-color: transparent;
@@ -1635,6 +1635,13 @@ def get_stylesheet(palette, is_dark=True):
         border-radius: {RADIUS}px;
         selection-background-color: {p['highlight_soft']};
         selection-color: {p['text']};
+    }}
+    /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
+       strength of the colour a field has here, too faint to read. Two words
+       are no colour to it: what is typed and the placeholder then have the
+       palette's own, which are apply_theme's) */
+    QLineEdit, QLineEdit:disabled, QPlainTextEdit:enabled {{
+        color: none none;
     }}
 
     /* ===== Qt's own dialogs: its stock icons in the theme's colours ===== */

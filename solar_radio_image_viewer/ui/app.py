@@ -353,7 +353,7 @@ def apply_theme(app=None):
     }
     for role, color in colors.items():
         qt_palette.setColor(role, QColor(color))
-    for role in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText):
+    for role in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText, QPalette.PlaceholderText):
         qt_palette.setColor(QPalette.Disabled, role, QColor(palette["disabled"]))
     app.setPalette(qt_palette)
     app.setStyleSheet(theme_manager.stylesheet)
