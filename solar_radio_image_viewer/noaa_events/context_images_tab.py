@@ -1014,7 +1014,7 @@ class ContextImagesTabMixin:
         when = self._cursor_datetime()
         if when is None:
             return
-        self._open_browser(at=when, span=3600, mark=("Solar Activity cursor", when))
+        self._open_browser(at=when, span=3600, mark=("Solar activity cursor", when))
 
     def _open_browser(self, **target):
         """The Helioviewer browser on ``target``; a time it chooses moves this tab's cursor."""

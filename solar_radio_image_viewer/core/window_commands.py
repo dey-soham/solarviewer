@@ -80,7 +80,7 @@ ALSO = {
     "Convert image format…": "fits casa",
     "Time series…": "light curves spectra spectrum flux plot",
     "Solar radio calculator…": "ephemeris",
-    "Solar activity viewer": "goes x-ray",
+    "Solar activity": "goes x-ray",
     "Rectangle": "box region",
     "Ellipse": "circle region",
     "Ruler": "distance length measure",
