@@ -17,6 +17,7 @@ top-level windows Python owns, so PyQt's walk finds them gone.
 """
 
 import atexit
+import gc
 import logging
 import sys
 
@@ -45,6 +46,14 @@ def _take_down():
     pyplot = sys.modules.get("matplotlib.pyplot")
     if pyplot is not None:
         pyplot.close("all")
+    _destroy_windows()
+    # What they leave goes now, while the libraries are there to destroy it:
+    # Python would see to that, but not where its collecting is off (garbage.py).
+    # CASA wrote "detected a memory leak" in the terminal, when its turn came
+    gc.collect()
+
+
+def _destroy_windows():
     for widget in QApplication.topLevelWidgets():
         # Python-owned first: only then is sip told when Qt deletes it, so
         # that isdeleted() is reliable and parent() safe to call
