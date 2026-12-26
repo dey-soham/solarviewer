@@ -823,6 +823,10 @@ class TimelineStrip(QFrame):
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance(text) + SPACE_XS if last >= 0 else 0)
         self._say_place()
 
+    def contextMenuEvent(self, event):
+        """A right click anywhere on it opens its menu."""
+        self.more_button.menu().popup(event.globalPos())
+
     # ---------------------------------------------------------- the bubble
     def show_bubble(self, index, lines, image=None, pictured=True):
         """Say ``lines`` of the image ``index``, and show ``image`` (a
