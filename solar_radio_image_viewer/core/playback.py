@@ -489,7 +489,12 @@ class Player(QObject):
         if pane._is_remote_mode and not pane.timeline.along_planes:
             return "These images are on a server: each has to be fetched before it is shown"
         if len(self.source(pane).steps()) < 2:
-            return "There is no other image to play"
+            why = "There is no other image to play"
+            if pane.plane_count > 1:
+                return f"{why}: , and . step through the {pane.planes().kind.lower()}s of the cube"
+            if len(pane.timeline.frequencies) > 1:
+                return f"{why} at this frequency: Alt+Up and Alt+Down go to the others"
+            return why
         return ""
 
     def toggle(self):
