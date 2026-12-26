@@ -100,6 +100,7 @@ def font_params():
                 "mathtext.rm": "Inter",
                 "mathtext.it": "Inter",
                 "mathtext.bf": "Inter:bold",
+                "mathtext.cal": "DejaVu Sans",  # (it looks for a cursive font else, and warns where there is none)
                 "mathtext.fallback": "stixsans",
             }
     return dict(_font_params)
