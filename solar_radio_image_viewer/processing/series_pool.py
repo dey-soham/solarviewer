@@ -8,15 +8,18 @@ without work (each holds some 100 MB), or with ``series_pool.shutdown()`` when
 the window closes.
 """
 
+import ctypes
 import importlib
 import logging
 import math
 import os
+import sys
 import threading
 import time
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, CancelledError, wait
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 
 from .workers import process_pool_executor
 
@@ -33,8 +36,10 @@ LOOK_SECONDS = 0.05
 # fault is not in the items: sooner when none has been done yet
 MOST_LOST = 10
 MOST_LOST_AT_FIRST = 3
-# How long the processes stay with nothing to do
+# How long the processes stay with nothing to do, and how long they keep what
+# the next job may use
 REST_SECONDS = 180
+IDLE_SECONDS = 30
 
 
 class _ShutDown(Exception):
@@ -225,27 +230,55 @@ class SeriesPool:
 
 series_pool = SeriesPool()
 
-_gave_way = False
+
+def give_memory_back():
+    """The system has the memory again of what was dropped, which glibc
+    keeps for this process."""
+    trim = getattr(ctypes.CDLL(None), "malloc_trim", None) if sys.platform.startswith("linux") else None
+    if trim is not None:
+        trim(0)
 
 
-def _give_way():
-    """In a worker: the window's own process goes first."""
-    global _gave_way
-    if not _gave_way and hasattr(os, "nice"):
+# ----------------------------------------------------------------- in a worker
+_idle = None  # goes off once there was no job for IDLE_SECONDS
+
+
+@contextmanager
+def _job():
+    """Round each job: the window's own process goes first, and what is kept
+    for the next job goes if there is none for a while."""
+    global _idle
+    if _idle is not None:
+        _idle.cancel()
+    elif hasattr(os, "nice"):
         os.nice(5)
-    _gave_way = True
+    try:
+        yield
+    finally:
+        _idle = threading.Timer(IDLE_SECONDS, _let_go)
+        _idle.daemon = True
+        _idle.start()
+
+
+def _let_go():
+    """What is kept goes: the images of the last composite, and the memory
+    they were worked on in. Of images of 4096 x 4096 pixels that is 0.8 GB."""
+    composites = sys.modules.get(f"{__package__}.composite_images")
+    if composites is not None:
+        composites.forget()
+    give_memory_back()
 
 
 def _call(module, name, args):
-    """In a worker: what the function ``name`` of ``module`` returns."""
-    _give_way()
-    return getattr(importlib.import_module(module), name)(*args)
+    """What the function ``name`` of ``module`` returns."""
+    with _job():
+        return getattr(importlib.import_module(module), name)(*args)
 
 
 def _work(module, name, part, shared):
-    """In a worker: the results of ``part``, and the seconds they took."""
-    _give_way()
-    function = getattr(importlib.import_module(module), name)
-    begun = time.perf_counter()
-    results = function(part, *shared)
-    return results, time.perf_counter() - begun
+    """The results of ``part``, and the seconds they took."""
+    with _job():
+        function = getattr(importlib.import_module(module), name)
+        begun = time.perf_counter()
+        results = function(part, *shared)
+        return results, time.perf_counter() - begun
