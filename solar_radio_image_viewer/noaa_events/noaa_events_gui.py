@@ -697,7 +697,7 @@ class NOAAEventsViewer(
         self.events_views.buttonClicked.connect(
             lambda button: self._show_events_filter(events_filter, button.text() == VIEW_LABELS[0])
         )
-        self._show_events_filter(events_filter, True)
+        self.list_filter.hide()
         row = QHBoxLayout()
         row.addWidget(switch)
         row.addSpacing(SPACE_M)

@@ -27,7 +27,7 @@ from .open_image import path_from_text
 from .previews import preview_of
 from .recent_files import ask_disk, recent_images
 from .styles import RADIUS, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager, themed
-from .widgets import ElidedLabel, as_typed, kicker, link_button
+from .widgets import ElidedLabel, as_typed, discard, kicker, link_button
 
 RECENT_SHOWN = 10  # rows at most: as many as there is room for
 # The width the recent files take, and the least they need: with less (in a
@@ -224,8 +224,7 @@ class _Column(QWidget):
 
     def show_rows(self, rows):
         for row in self.rows:
-            row.setParent(None)  # gone at once, not at the next event loop turn
-            row.deleteLater()
+            discard(row)
         self.rows = rows
         for index, row in enumerate(rows, 1):
             self._layout.insertWidget(index, row)

@@ -67,6 +67,7 @@ from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
+    discard,
     kicker_row,
     link_button,
     segmented,
@@ -592,8 +593,7 @@ class ComparePanel(QWidget):
         letters = [page.letter(pane) for pane in page.panes]
         for old in (self._region_table, self._image_table):
             if old is not None:
-                old.setParent(None)
-                old.deleteLater()
+                discard(old)
         self._region_table = _stats_table(STATISTICS, letters)
         self._image_table = _stats_table(IMAGE_STATISTICS, letters)
         self._region_layout.addWidget(self._region_table)
@@ -618,8 +618,7 @@ class ComparePanel(QWidget):
         while self._rows.count():
             widget = self._rows.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)  # gone at once, not at the next event loop turn
-                widget.deleteLater()
+                discard(widget)
         page = self._page
         self.panes_meta.setText(f"{len(page.panes)} of {page.layout_size}")
         for pane in page.panes:
@@ -1130,9 +1129,8 @@ class ImagePage(QWidget):
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)
-            widget.setParent(None)
             theme_manager.forget_with(widget)  # (each may be the last to go)
-            widget.deleteLater()
+            discard(widget)
         if self._active is pane:
             self._active = None
             # The nearest pane after it takes over, else the nearest before
@@ -1141,9 +1139,8 @@ class ImagePage(QWidget):
             self.set_active_pane(after[0] if after else before[-1])
         pane.cleanup()
         self._grid.removeWidget(frame)
-        frame.setParent(None)
         theme_manager.forget_with(frame)
-        frame.deleteLater()
+        discard(frame)
         self._place_panes()
         self.refresh_timelines()
 
@@ -1578,8 +1575,7 @@ class ImagePage(QWidget):
             item = self._grid.takeAt(0)
             widget = item.widget()
             if widget in self._slots:
-                widget.setParent(None)
-                widget.deleteLater()
+                discard(widget)
         self._slots = []
         single = self.layout_size == 1
         gap = 0 if single else GRID_GAP

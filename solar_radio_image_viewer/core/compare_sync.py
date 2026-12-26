@@ -47,7 +47,7 @@ from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
 from ..ui.styles import SPACE_L, SPACE_M
-from ..ui.widgets import Popover, kicker, kicker_row, link_button, rule, toggle_row
+from ..ui.widgets import Popover, discard, kicker, kicker_row, link_button, rule, toggle_row
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
@@ -840,8 +840,7 @@ class SyncPopover(Popover):
         while self._badges.count():
             widget = self._badges.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                discard(widget)
         page = self._page
         letters = [page.letter(pane) for pane in page.sync.in_sync()]
         for letter in letters:
@@ -893,8 +892,7 @@ class CursorValues(QFrame):
         while self._grid.count():
             widget = self._grid.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                discard(widget)
         self._cells, self._captions = {}, {}
         for index, pane in enumerate(self._page.panes):
             letter = self._page.letter(pane)
