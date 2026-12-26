@@ -14,7 +14,6 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QDialog,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -23,6 +22,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import canvas_ground, field_label, form_block, name_in_title, readable_number, stat_row
+from ..processing.fits_io import image_stem
 from ..processing.line_cut import Line, values_at
 from ..processing.plot_style import scaled_unit_of
 from ..processing.stokes import product_unit
@@ -31,6 +31,7 @@ from ..ui.busy import busy
 from ..ui.errors import say_image_needed, show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
+from ..ui.saving import ask_save_path
 from ..ui.styles import set_hand_cursor, themed
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
 from ..utils.whole_files import whole_file
@@ -478,6 +479,12 @@ class ProfileMixin:
         """The plot of a profile over the distance along the cut, with the
         sky coordinate that changes most along it on top."""
         quantity, unit = self._profile_quantity()
+        # What the table is called, and its columns, as of now: the window
+        # stays open while the image goes on to another, or to another view
+        proposed = os.path.join(
+            self.source_folder(), f"{image_stem(self.source_path())}{self.shown_suffix()}_profile.csv"
+        )
+        sky_axes = self._sky_axes()
         dialog = QDialog(self)
         dialog.setWindowTitle("Profile")
         set_hand_cursor(dialog)
@@ -564,10 +571,7 @@ class ProfileMixin:
         )
 
         def save_csv():
-            stem = os.path.splitext(self.shown_name())[0] + self.shown_suffix()
-            filepath, _ = QFileDialog.getSaveFileName(
-                dialog, "Save the profile", f"{stem}_profile.csv", "CSV files (*.csv)"
-            )
+            filepath, _ = ask_save_path(dialog, "Save the profile", proposed, "CSV files (*.csv)", ".csv")
             if not filepath:
                 return
             columns = [distances, profile, np.linspace(x1, x2, len(profile)), np.linspace(y1, y2, len(profile))]
@@ -578,7 +582,7 @@ class ProfileMixin:
                 "Y_pixel",
             ]
             if wcs_available:
-                first, second, sky_unit = self._sky_axes()
+                first, second, sky_unit = sky_axes
                 head += [f"{first.replace(' ', '')}_{sky_unit}", f"{second.replace(' ', '')}_{sky_unit}"]
                 columns += [world_coords[:, 0], world_coords[:, 1]]
             try:

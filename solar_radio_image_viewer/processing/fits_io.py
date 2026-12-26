@@ -381,6 +381,13 @@ def fits_kind(path):
     return IMAGE if has_image else None
 
 
+def is_spectrum(header):
+    """Whether the image with this FITS ``header`` is a dynamic spectrum, as
+    fits_kind tells one of a file."""
+    axes = {_axis_kind(header.get("CTYPE1")), _axis_kind(header.get("CTYPE2"))}
+    return str(header.get("EXTNAME", "")).strip().upper() == "DYNAMIC_SPECTRUM" or axes == {"TIME", "FREQ"}
+
+
 def still_being_written(path, now=None):
     """Whether the image at ``path`` is not all there yet: a pipeline or a
     copy is still writing it. A FITS file is when it changed within the last

@@ -28,7 +28,7 @@ from PyQt5.QtCore import QObject, pyqtSignal
 
 from ...processing.companions import HERE, OnServer, files_of, look
 from ...processing.composite import from_saved
-from ...processing.fits_io import is_casa_image
+from ...processing.fits_io import is_casa_image, is_spectrum
 from ...processing.image_meta import fits_header, observation_time
 from ...processing.instruments import detect_instrument
 from ...processing.stokes import uses_rms
@@ -99,12 +99,13 @@ class _Read(NamedTuple):
     when: datetime = None  # when it was seen
     facts: ImageFacts = None  # (None: not known)
     instrument: tuple = None  # (detect_instrument's)
+    spectrum: bool = False  # it is a dynamic spectrum, no image
 
     @classmethod
     def of(cls, path, header, when):
         if not header:
             return cls(when)
-        return cls(when, image_facts(header), detect_instrument(header, path))
+        return cls(when, image_facts(header), detect_instrument(header, path), is_spectrum(header))
 
 
 class _NotFetched(OnServer):
@@ -560,14 +561,19 @@ class FramePlanner(QObject):
         found = glob.glob(os.path.join(glob.escape(spec.folder), pattern))
         if not found:
             return [], 0, ("No files found", f"No files match {pattern} in {spec.folder}")
-        files = [path for path in found if is_image(path)]
+        files = self._without_spectra(job, [path for path in found if is_image(path)])
         others = len(found) - len(files)
         if not files:
-            return [], others, (
-                "No images found",
-                f"None of the {others} files matching {pattern} is a FITS file or a CASA image",
-            )
+            return [], others, ("No images found", f"No file matching {pattern} is an image (FITS or CASA)")
         return self._in_order(job, files), others, None
+
+    def _without_spectra(self, job, paths):
+        """``paths`` without the dynamic spectra among them, which are FITS
+        files too: one would be a frame, and as the first set their size."""
+        self._times_of(job, paths)  # (reads the headers not read yet; the plan needs them all)
+        if job.spec.remote is not None:
+            return [path for path in paths if not self._server_read[path].spectrum]
+        return [path for path in paths if not self._read[path][1].spectrum]
 
     def _in_order(self, job, files):
         """``files`` as Sort by says."""
@@ -590,9 +596,10 @@ class FramePlanner(QObject):
         files, error = self._server_list(job, folder, pattern)
         if error:
             return [], 0, ("Could not read the folder", error)
-        if not files:
-            return [], 0, ("No files found", f"No images match {pattern} in {folder} on the server")
-        return self._in_order(job, files), 0, None
+        images = self._without_spectra(job, files)
+        if not images:
+            return [], len(files), ("No files found", f"No images match {pattern} in {folder} on the server")
+        return self._in_order(job, images), len(files) - len(images), None
 
     def _server_list(self, job, folder, pattern):
         """(the images matching ``pattern`` in server ``folder``, an error or
