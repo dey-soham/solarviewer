@@ -510,8 +510,8 @@ class PaneSync:
 
     def plane_stepped(self, leader, by):
         """``leader`` went ``by`` planes on in its cube: the linked panes
-        that show a cube go as far in theirs."""
-        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: pane.plane_count > 1)
+        that show a cube go as far in theirs, if that has so many."""
+        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: 0 <= pane.plane + by < pane.plane_count)
 
     def _step_too(self, leader, step, *can):
         """The panes ``stepping_with`` the ``leader`` do ``step`` after it,
