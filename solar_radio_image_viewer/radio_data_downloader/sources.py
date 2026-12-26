@@ -77,6 +77,10 @@ class Source:
         """What the switch does, turned on with ``options`` ({name: bool})."""
         return ""
 
+    def besides(self, options):
+        """What is done by ``options`` whether the switch is on or off."""
+        return ""
+
     def day_note(self, choice):
         return "00:00 to 24:00 UTC"
 
@@ -248,6 +252,9 @@ class Ecallisto(Source):
 
     def processing(self, options):
         return "The 15 min files of each focus code joined and cut to the window"
+
+    def besides(self, options):
+        return " · each channel's median subtracted" if options["subtract_background"] else ""
 
     def folder(self, station):
         return "ecallisto_" + ("all" if station in (self.every, "", None) else station).lower()
