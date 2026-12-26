@@ -43,6 +43,7 @@ _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
 _MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
 _CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
 _LITTLE = 0.15  # a corner no busier than this beside the quietest will do (1: all white)
+_IN_LINES = 8  # how busy it is inside a contour: a source is small in the view, over most of one it does not stay
 _TAKEN = 100  # how busy it is under the legend of the pane's contours: there it would hide that
 
 
@@ -500,7 +501,7 @@ class Key:
         for line in self.drawing.lines():
             for path in line.paths:
                 path = path[np.isfinite(path).all(axis=1)][:: max(1, len(path) // 60)]
-                busy[Path(path).contains_points(cells).reshape(size, size)] += 2
+                busy[Path(path).contains_points(cells).reshape(size, size)] += _IN_LINES
         legend = self.axes.get_legend()
         if legend is not None:
             box = legend.get_window_extent(self.axes.figure.canvas.get_renderer()).get_points()
