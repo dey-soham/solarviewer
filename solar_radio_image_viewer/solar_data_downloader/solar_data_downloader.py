@@ -1044,9 +1044,9 @@ def _search(label, *query, archive="The VSO", client=None):
 
 
 def _search_by_hour(attrs, start_dt, end_dt, label):
-    """Fido searches for ``attrs`` over each hour of the range: the results
-    that found something. Raises ArchiveError when none did and an hour could
-    not be searched. The VSO's MDI provider (SHA) answers a search longer than
+    """Search for ``attrs`` over each hour of the range: the results that
+    found something. Raises ArchiveError when none did and an hour could not
+    be searched. The VSO's MDI provider (SHA) answers a search longer than
     about an hour with an arbitrary slice of it (00:00 to 06:00 lists one
     magnetogram, 00:00 to 01:00 alone lists 45)."""
     from sunpy.net import attrs as a

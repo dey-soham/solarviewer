@@ -42,10 +42,12 @@ def plain_reason(error) -> str:
         error = error.__cause__ or error
     if isinstance(error, URLError) and not isinstance(error, HTTPError):
         error = error.reason  # (often another exception)
-    if type(error).__module__.partition(".")[0] == "requests":
-        while error.__cause__ or error.__context__:  # (urllib3's, round the connection's own)
-            error = error.__cause__ or error.__context__
-        error = error if getattr(error, "response", None) is None else error.response
+    while type(error).__module__ in ("requests.exceptions", "urllib3.exceptions"):  # (round the answer, or the connection's own error)
+        inner = getattr(error, "response", None)
+        inner = (error.__cause__ or error.__context__) if inner is None else inner
+        if inner is None:
+            break
+        error = inner
     if isinstance(getattr(error, "os_error", None), OSError):  # (aiohttp's, round the real one)
         error = error.os_error
     if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
@@ -55,10 +57,11 @@ def plain_reason(error) -> str:
     # (zeep, that asks the VSO, says status_code, and keeps the answer it could
     # not read as content, a JSON error as doc)
     code = getattr(error, "status", None) or getattr(error, "status_code", None)
-    answer = getattr(error, "doc", getattr(error, "content", None))
-    if isinstance(answer, (str, bytes)) and code in (None, 200):
-        page = re.search("<html|<!doctype html", answer if isinstance(answer, str) else answer.decode("utf-8", "replace"), re.IGNORECASE)
-        return "a web page came in place of its answer" if page else "its answer could not be read"
+    if code in (None, 200):  # (the text of a refusal says no more than its code, and may still be on its way)
+        answer = getattr(error, "doc", getattr(error, "content", None))
+        if isinstance(answer, (str, bytes)):
+            page = re.search("<html|<!doctype html", answer if isinstance(answer, str) else answer.decode("utf-8", "replace"), re.IGNORECASE)
+            return "a web page came in place of its answer" if page else "its answer could not be read"
     if code:
         said = str(getattr(error, "reason", None) or "")
         if not said or "://" in said:  # (drms puts the whole address it asked there)
