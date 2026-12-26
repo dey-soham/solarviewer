@@ -603,7 +603,7 @@ class FileNavigationMixin:
 
     def _folder_looked_at(self, look, images):
         """The look at the folder has ended (refresh_file_list)."""
-        if sip.isdeleted(self):
+        if sip.isdeleted(self) or self.closed:
             return
         current = look is self._folder_look
         if current:

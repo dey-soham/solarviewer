@@ -856,6 +856,7 @@ class ImagePage(QWidget):
     def __init__(self, name="", parent=None):
         super().__init__(parent)
         self.setObjectName(name)
+        self.closed = False  # (Qt deletes it some time after)
         self.slots = [None]  # a pane or None per slot of the layout
         self.frames = {}  # pane -> its PaneFrame
         self._slots = []
@@ -1616,7 +1617,7 @@ class ImagePage(QWidget):
         that. In tabs of the ``window`` if a session took this page's place."""
         if is_busy():
             QTimer.singleShot(100, lambda: self._open_when_free(paths, target, window))
-        elif _qt_deleted(self):
+        elif _qt_deleted(self) or self.closed:
             window.open_paths(paths)
         else:
             images = [path for path in paths if not is_region_file(path)]
@@ -1747,6 +1748,7 @@ class ImagePage(QWidget):
 
     def cleanup(self):
         """Release what the panes hold once the tab is closed."""
+        self.closed = True
         self.player.close()
         self._redraw_over()
         for pane in self.panes:

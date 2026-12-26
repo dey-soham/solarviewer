@@ -308,6 +308,7 @@ class SolarRadioImageTab(
         self._gamma_debounce_timer.timeout.connect(self._apply_gamma_change)
         self._loaded_threshold = 10.0  # (σ) what the image shown was read with
         self._later_timers = []  # see call_later
+        self.closed = False  # (Qt deletes it some time after)
 
         # Contour layers (up to MAX_CONTOUR_LAYERS) and options shared by all
         self.contour_layers = [new_contour_layer()]
@@ -1162,6 +1163,7 @@ class SolarRadioImageTab(
     def cleanup(self):
         """Release what the tab holds once it is closed: its timers, its
         temporary files (HPC, RA/Dec and TB images) and its image."""
+        self.closed = True
         for timer in (
             self._zoom_timer,
             getattr(self, "_settle_timer", None),
