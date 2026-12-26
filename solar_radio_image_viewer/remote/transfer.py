@@ -12,7 +12,7 @@ from PyQt5.QtCore import QEventLoop, Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from ..ui import background
-from ..ui.activity import begin_activity, pills_held
+from ..ui.activity import begin_activity
 from ..ui.busy import waiting
 from ..ui.download_parts import _duration_text
 from ..ui.widgets import button_bar, dialog_layout
@@ -161,10 +161,10 @@ def wait_for_download(parent, thread):
             while not thread.wait(10) and time.monotonic() < due:
                 app.processEvents(QEventLoop.ExcludeUserInputEvents)
         if not (ended or thread.isFinished()):
-            dialog.show()
             poll.start(20)
             loop = QEventLoop()
-            with pills_held():
+            with background.only_dialog(dialog):
+                dialog.show()
                 while not (ended or cancelled or thread.isFinished()):
                     loop.processEvents(QEventLoop.AllEvents | QEventLoop.WaitForMoreEvents)
     finally:
