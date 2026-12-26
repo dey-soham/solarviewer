@@ -30,6 +30,7 @@ from .spectra_common import (
     clock,
     dark_in_linear,
     digits_apart,
+    limit_texts,
     log_steepness,
     utc,
     value_texts,
@@ -727,10 +728,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
         # Push limits to UI
         if hasattr(self.main_window, "vminEntry") and self.main_window is not None:
-            if not self.main_window.vminEntry.hasFocus():
-                self.main_window.vminEntry.setText(f"{self._vmin:.4g}")
-            if not self.main_window.vmaxEntry.hasFocus():
-                self.main_window.vmaxEntry.setText(f"{self._vmax:.4g}")
+            entries = self.main_window.vminEntry, self.main_window.vmaxEntry
+            for entry, text in zip(entries, limit_texts(self._vmin, self._vmax)):
+                if not entry.hasFocus():
+                    entry.setText(text)
         levels = getattr(self.main_window, "levels", None)
         if levels is not None:
             levels.set_range(self._vmin, self._vmax)

@@ -127,6 +127,17 @@ def value_texts(values, apart=math.inf, largest=0.0):
     return [readable_number(v, digits, powers) for v in values]
 
 
+def limit_texts(low, high):
+    """Two limits as their fields have them, to be typed over: four digits,
+    or as many more as it takes to say where they are (1234567 to 1234577,
+    not twice 1.235e+06)."""
+    for digits in (4, 7, 10, 13):
+        texts = [f"{v:.{digits}g}" for v in (low, high)]
+        if not high > low or all(abs(float(text) - v) <= 0.01 * (high - low) for text, v in zip(texts, (low, high))):
+            break
+    return texts
+
+
 def folder_apart(path, others):
     """The folder of ``path``, with as many of those it lies in as tell it
     from the folders of ``others``: "spectra", or "day1/spectra"."""
