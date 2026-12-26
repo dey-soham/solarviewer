@@ -51,7 +51,7 @@ class _Made(NamedTuple):
     drawing: object
     around: object  # the companions.Around of the image, None if it was not looked for
     path: str  # the image
-    far: Optional[float] = None  # companions.farthest of its pictures, None: as it was
+    apart: Optional[tuple] = None  # companions.farthest of it, None: as it was
 
 
 class _OtherSeries(Exception):
@@ -102,8 +102,8 @@ def _work_out(composite, held, place, picture, path, cube, time, following, seri
     view, size = picture
     drawing.prepare(view or drawing.field(), size)
     series, new = around or series, following is None or following.before is None
-    far = farthest([one.path for one in composite.pictures], series, stop) if new and series is not None else None
-    return _Made(composite, images, drawing, around, path, far)
+    apart = farthest(composite, series, stop) if new and series is not None else None
+    return _Made(composite, images, drawing, around, path, apart)
 
 
 def _images_of(composite):
@@ -185,10 +185,10 @@ class CompositeMixin:
     _composite_turned = False  # the pane went to Solar X/Y with it
     _composite_seen = None, None  # the (view, size) of the picture drawn last
     _composite_key = None
-    # (what it is of, the room it took, its corner on the image: that of the next
+    # (what it is of, the room it needed, its corner on the image: that of the next
     # image is there too; None for a file, where no other comes after it)
     _composite_room = None, (), None
-    _composite_far = 0.0  # how many seconds its pictures get from the images of the series
+    _composite_apart = 0, 0  # how many seconds its layers and its pictures get from the images of the series
     _composite_over = ()  # the artists of its contours, and of the limb
     _composite_marks = ()  # and those of the beams and the names on it
     _composite_turning = _composite_rest = None  # QTimers for its levels being turned through
@@ -444,8 +444,8 @@ class CompositeMixin:
         self.composite, self.composite_images, self._composite_drawing = made[:3]
         if made.around is not None:
             self.composite_around, self.composite_folder = made.around, made.around.folder
-        if made.far is not None:
-            self._composite_far = made.far
+        if made.apart is not None:
+            self._composite_apart = made.apart
         self._composite_at, self._composite_note = made.path, ""
         _panes.add(self)
 
@@ -459,7 +459,7 @@ class CompositeMixin:
             return
         self._end_turning()
         self.composite = self.composite_images = self._composite_drawing = self.composite_folder = None
-        self.composite_ranges, self._composite_far = None, 0.0
+        self.composite_ranges, self._composite_apart = None, (0, 0)
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
         self._view_carried = False
         self._composite_turned, self._composite_seen = False, (None, None)
@@ -772,6 +772,7 @@ class CompositeMixin:
         image stands, or on it. Returns ``margins`` (subplots_adjust's) with the
         room it takes."""
         from ..processing.composite_look import SIZE, Key
+        from ..processing.composite_words import as_in_others
 
         drawing, axes = self.shown_composite(), self.image_plot.axes
         if self._composite_key is not None:
@@ -785,7 +786,8 @@ class CompositeMixin:
             before, room, corner = self._composite_room if self._composite_room[0] == of else (None, (), None)
         key = self._composite_key = Key(
             axes, drawing, dark=self.plot_is_dark, kelvin=kelvin, size=size, inside=inside,
-            room=room, corner=corner, stays=self.composite_ranges is not None, far=self._composite_far,
+            room=room, corner=corner, stays=self.composite_ranges is not None,
+            others=as_in_others(drawing.facts, self._composite_apart, kelvin=kelvin),
         )
         if not self.plot_colorbar:
             return margins  # (a figure that is saved may do without)
@@ -796,7 +798,7 @@ class CompositeMixin:
             margins = {**margins, "right": edge}
         margins = {**margins, "right": key.fit(**margins)}
         if room is not None:
-            self._composite_room = of, key.room, key.corner
+            self._composite_room = of, key.taken, key.corner
         return margins
 
     def composite_key_beside(self):

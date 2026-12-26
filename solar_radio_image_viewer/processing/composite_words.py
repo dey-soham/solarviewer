@@ -9,6 +9,7 @@ they say what is seen. composite_look.py draws the key. No Qt here.
 import math
 import os
 import re
+from datetime import timedelta
 from typing import NamedTuple
 
 from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
@@ -16,7 +17,7 @@ from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
 NUMBERS = "no", "one", "two", "three", "four", "five", "six", "seven", "eight"
 SOON = 0.5  # seconds: what is no further from the title's time is not said to be
 # From how many seconds on what offset_text says is longer: "+2.4 s", "+12.4 s", "+3 min 29 s"...
-LONGER = SOON, 10, 60, 600, 3600, 36_000, 86_400, 864_000
+_LONGER = SOON, 10, 60, 600, 3600, 36_000, 86_400, 864_000
 NONE_THERE = "no image"
 FAR, FAR_CORONA = 600, 1800  # seconds from which the time of a picture under the colours is a warning
 
@@ -93,6 +94,47 @@ def words(facts, kelvin=False):
     elif len(pictures) > 1:
         foot, short = ("Each on its own range",), "Each on its own range"
     return Words(pictures, heading, tuple((i, layer_row(facts, i, kelvin)) for i in layers), tuple(foot), short)
+
+
+def as_in_others(facts, apart=(0, 0), own=True, kelvin=False):
+    """The ``facts`` of a composite as those of the others of its series may be:
+    one after the other what makes :func:`words` say longer things than now.
+    ``apart``: how many seconds a layer, and a picture, get from the title's time
+    at most; ``own``: each time has ranges, and peaks, of its own."""
+    if facts.time:
+        late = lambda images, most, gap: tuple(
+            drawn._replace(time=facts.time + timedelta(seconds=gap)) if drawn.time and gap <= most else drawn
+            for drawn in images
+        )
+        for gap in sorted({*_LONGER, *apart}):
+            if 0 < gap <= max(apart):
+                yield facts._replace(layers=late(facts.layers, apart[0], gap), pictures=late(facts.pictures, apart[1], gap))
+    if not facts.shown:
+        return
+    # A source that has gone: its colour begins at its noise, and it has no contour
+    layers, weakest = list(facts.layers), facts.shown[0]
+    drawn = layers[weakest]
+    layers[weakest] = drawn._replace(levels=(), range=drawn.range._replace(low=ABOVE_NOISE * drawn.sigma))
+    yield facts._replace(layers=tuple(layers))
+    for number in (444_444, 4.44e6) if own else ():  # (the longest there are: "4.44 × 10⁶")
+        yield _as_large_as(facts, number, in_kelvin(facts, kelvin))
+
+
+def _as_large_as(facts, number, kelvin):
+    """The ``facts`` with ``number`` for the values the key gives of the layers,
+    and with all that goes by these."""
+    of_range, values = facts.composite.kind == "channels", {}
+    for i in facts.shown:
+        drawn = facts.layers[i]
+        values[i] = (drawn.range.high if of_range else drawn.peak) * (kelvin and drawn.kelvin or 1)
+    layers, values = list(facts.layers), {i: value for i, value in values.items() if value}  # (not of an empty image)
+    for i, value in values.items():
+        drawn, more = layers[i], number / (max(values.values()) if facts.one_scale else value)
+        layers[i] = drawn._replace(
+            peak=drawn.peak * more, sigma=drawn.sigma * more, levels=tuple(level * more for level in drawn.levels),
+            range=drawn.range._replace(low=drawn.range.low * more, high=drawn.range.high * more),
+        )
+    return facts._replace(layers=tuple(layers))
 
 
 def layer_row(facts, number, kelvin=False):

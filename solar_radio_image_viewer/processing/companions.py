@@ -683,19 +683,27 @@ def nearest_like(path, when, cancelled=None, own=""):
     return path
 
 
-def farthest(pictures, around, cancelled=None):
-    """How many seconds the ``pictures`` (paths) of a composite are at most from
-    the first and from the last image of the series ``around`` it, each the
-    nearest of its kind there: one that stays the same is not farther from any
-    image between them."""
-    series, far = around.series, 0.0
-    own = (series.frames[index].time for index in series.times(series.frequency_of(around.index)))
-    times = [time for time in own if time is not None]
-    for when in times[:1] + times[-1:]:
-        for frame in HERE.frames([nearest_like(path, when, cancelled) for path in pictures], cancelled):
+def farthest(composite, around, cancelled=None):
+    """How many seconds a layer, and a picture, of the ``composite`` get from the
+    images of the series ``around`` it that they are shown with, at most. Of the
+    pictures, each the nearest of its kind, the first and the last of those are
+    asked: one that stays the same is not farther from any between them."""
+    series = around.series
+    when = [frame.time for frame in series.frames]
+    own = [index for index in series.times(series.frequency_of(around.index)) if when[index] is not None]
+    at = {layer.frequency for layer in composite.layers if layer.frequency and not (layer.like or layer.offset)}
+    at = {min(series.frequencies, key=lambda known: abs(known - frequency)) for frequency in at if series.frequencies}
+    layers = max(
+        (abs((when[other] - when[index]).total_seconds())
+         for index in own for other in series.spectrum(index) if series.frequency_of(other) in at), default=0.0,
+    )
+    pictures = 0.0
+    for index in {*own[:1], *own[-1:]}:
+        nearest = [nearest_like(picture.path, when[index], cancelled) for picture in composite.pictures]
+        for frame in HERE.frames(nearest, cancelled):
             if frame.time is not None:
-                far = max(far, abs((frame.time - when).total_seconds()))
-    return far
+                pictures = max(pictures, abs((frame.time - when[index]).total_seconds()))
+    return layers, pictures
 
 
 def _instrument(path):

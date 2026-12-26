@@ -15,8 +15,6 @@ No Qt: frames are drawn in worker processes.
 """
 
 import os
-from bisect import bisect
-from datetime import timedelta
 from itertools import chain
 from multiprocessing import parent_process
 from statistics import median
@@ -26,7 +24,7 @@ from ..processing.composite import Drawing, from_saved
 from ..processing.composite_images import keep_only_used, read_images
 from ..processing.composite_look import SIZE, Key, draw_marks, draw_over
 from ..processing.composite_rules import NO_IMAGE, Range
-from ..processing.composite_words import LONGER, in_kelvin, layer_row, picture_row, title
+from ..processing.composite_words import as_in_others, layer_row, picture_row, title
 from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.layer_geometry import place_of
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, DEFAULT_SUN_GRID_STYLE
@@ -111,13 +109,13 @@ def draw_beams(ax, drawing):
     draw_marks(ax, drawing, names=False)
 
 
-def key_of(drawing, options, ax=None):
+def key_of(drawing, options, ax=None, others=()):
     """The Key of a frame, not drawn yet: with the room that the widest of all
-    needs, once that is known."""
+    needs, once that is known (before that, of what it says and the ``others``)."""
     settings = {**DEFAULT_PLOT_SETTINGS, **(options.get("plot_settings") or {})}
     size = SIZE * settings["colorbar_tick_fontsize"] / 10  # (as in the main window)
     room = (options.get("composite_shared") or {}).get("room", ())
-    return Key(ax, drawing, kelvin=options.get("unit") == "k", size=size, room=tuple(room))
+    return Key(ax, drawing, kelvin=options.get("unit") == "k", size=size, room=tuple(room), others=others)
 
 
 # --------------------------------------------------------- what all frames share
@@ -174,46 +172,10 @@ def shared_by_all(found, options, shape):
             held.append(max(ranges, key=lambda one: one.high, default=None))
         else:
             held.append(Range(*map(median, zip(*ranges))) if ranges else None)
-    said = max((one["facts"] for one in found), key=lambda facts: len(facts.shown))
-    keys = [key_of(SimpleNamespace(facts=facts, ranges=None), options) for facts in _as_in_others(said, options)]
-    shared = {
-        "held": tuple(held),
-        "room": tuple(map(max, zip(*(one["room"] for one in found), *(key.room for key in keys)))),
-        "whole": whole,
-    }
-    return {**shared, "beside": keys[0].width(3, shared["room"])}
-
-
-def _as_in_others(facts, options):
-    """The ``facts`` of a frame, and as others may have them: with images as far
-    from its time as theirs are, and larger numbers where each frame has its
-    own."""
-    yield facts
-    if facts.time:
-        gaps = {(gap < 0, bisect(LONGER, abs(gap))): gap for gap in chain(*options.get("composite_gaps") or ()) if gap}
-        for gap in gaps.values():
-            when = facts.time + timedelta(seconds=gap)
-            yield facts._replace(
-                layers=tuple(drawn._replace(time=when) for drawn in facts.layers),
-                pictures=tuple(drawn._replace(time=when) for drawn in facts.pictures),
-            )
-    if _range_mode(options) == PER_FRAME:
-        for number in (444_444, 4.44e6):  # (the longest there are: "4.44 × 10⁶")
-            yield _as_large_as(facts, number, in_kelvin(facts, options.get("unit") == "k"))
-
-
-def _as_large_as(facts, number, kelvin):
-    """The ``facts`` with ``number`` for the values the key gives of the layers,
-    and with all that goes by these."""
-    of_range, values = facts.composite.kind == "channels", {}
-    for i in facts.shown:
-        drawn = facts.layers[i]
-        values[i] = (drawn.range.high if of_range else drawn.peak) * (kelvin and drawn.kelvin or 1)
-    layers = list(facts.layers)
-    for i, value in values.items():
-        drawn, more = layers[i], number / (max(values.values()) if facts.one_scale else value)
-        layers[i] = drawn._replace(
-            peak=drawn.peak * more, sigma=drawn.sigma * more, levels=tuple(level * more for level in drawn.levels),
-            range=drawn.range._replace(low=drawn.range.low * more, high=drawn.range.high * more),
-        )
-    return facts._replace(layers=tuple(layers))
+    said, count = max((one["facts"] for one in found), key=lambda facts: len(facts.shown)), len(composite.layers)
+    gaps = [[abs(gap or 0) for gap in each] for each in zip(*options.get("composite_gaps") or ())]  # (of each image)
+    apart = [max(chain.from_iterable(some), default=0) for some in (gaps[:count], gaps[count:])]
+    others = as_in_others(said, apart, _range_mode(options) == PER_FRAME, options.get("unit") == "k")
+    key = key_of(SimpleNamespace(facts=said, ranges=None), options, others=others)
+    room = tuple(map(max, zip(key.room, *(one["room"] for one in found))))
+    return {"held": tuple(held), "room": room, "beside": key.width(3, room), "whole": whole}
