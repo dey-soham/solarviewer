@@ -875,7 +875,7 @@ def main():
         help="Input image name (CASA or FITS format) for calculating phase shift",
     )
     parser.add_argument(
-        "--msname", type=str, default=None, help="Measurement set name (optional)"
+        "--msname", type=str, default=None, help="Measurement Set (optional)"
     )
     parser.add_argument(
         "--cellsize",
@@ -911,7 +911,7 @@ def main():
         "--apply_shift",
         action="store_true",
         default=True,
-        help="Apply the calculated shift to the image",
+        help="Apply the shift to the image (this is done without the option too)",
     )
     parser.add_argument(
         "--output",
@@ -923,7 +923,8 @@ def main():
         "--visual_center",
         action="store_true",
         default=False,
-        help="Create a visually centred image (moves pixel data)",
+        help="Also move the pixels, so that the Sun is in the middle: of the outputs of --input_pattern, "
+        "or in a second file beside --output (*_centered.fits)",
     )
 
     # New arguments for batch processing
@@ -931,31 +932,31 @@ def main():
         "--ra",
         type=float,
         default=None,
-        help="RA in degrees (if provided, skips calculation)",
+        help="RA of the Sun's centre in degrees, with --dec: instead of looking for it in the image",
     )
     parser.add_argument(
         "--dec",
         type=float,
         default=None,
-        help="DEC in degrees (if provided, skips calculation)",
+        help="Dec of the Sun's centre in degrees",
     )
     parser.add_argument(
         "--apply_to_ms",
         action="store_true",
         default=False,
-        help="Apply the calculated/provided shift to the MS file",
+        help="Shift the Measurement Set of --msname too",
     )
     parser.add_argument(
         "--input_pattern",
         type=str,
         default=None,
-        help="Glob pattern for batch processing multiple files",
+        help="Shift every image of this pattern by the same amount (for example \"/path/to/*.fits\")",
     )
     parser.add_argument(
         "--output_pattern",
         type=str,
         default=None,
-        help='Output pattern for batch processing (e.g., "/path/to/shifted_*.fits")',
+        help='Names of their outputs, * standing for that of each input (for example "/path/to/shifted_*.fits")',
     )
 
     args = parser.parse_args()
@@ -993,7 +994,7 @@ def main():
         print(f"Phase shift needed: {needs_shift}")
     else:
         print(
-            "Error: Either provide an image for calculation or specify RA and DEC coordinates"
+            "Error: give an image to look for the Sun in (--imagename), or its position (--ra and --dec)"
         )
         return
 

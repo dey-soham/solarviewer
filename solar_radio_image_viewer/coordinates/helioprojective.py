@@ -16,6 +16,7 @@ Runs from the command line too:
 
 import logging
 import os
+import re
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -643,7 +644,7 @@ def geodetic_to_itrf(lat, lon, height):
         # Use astropy's EarthLocation for the conversion if available
         try:
             # Create EarthLocation object from geodetic coordinates
-            location = EarthLocation.from_geodetic(lon, lat, height, unit=u.m)
+            location = EarthLocation.from_geodetic(lon, lat, height * u.m)
 
             # Get ITRF coordinates
             x = location.x.value
@@ -739,10 +740,11 @@ def main():
     convert_parser.add_argument("input_file", help="Path to the input FITS file or CASA image")
     convert_parser.add_argument("output_file", help="Path to save the output FITS file")
     convert_parser.add_argument(
-        "--stokes", default="I", help="Stokes parameter to use (default: I)"
+        "--stokes", default="I", help="I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V or PANG (default: I)"
     )
     convert_parser.add_argument(
-        "--threshold", type=float, default=10, help="Threshold value (default: 10)"
+        "--threshold", type=float, default=10, help="Lfrac, Vfrac, Q/I, U/I, U/V and PANG are blank where the "
+        "polarized emission is below this many times the RMS (default: 10)",
     )
     convert_parser.add_argument(
         "--sun-radius",
@@ -756,9 +758,9 @@ def main():
         help=f"Where the telescope was, if the image does not say: {', '.join(KNOWN_OBSERVATORIES)}",
     )
     convert_parser.add_argument(
-        "--lat", help="or its latitude (for example -26:42:11.95; with --long and --height)"
+        "--lat", type=str.strip, help="or its latitude (for example -26:42:11.95; with --long and --height)"
     )
-    convert_parser.add_argument("--long", help="its longitude (for example 116:40:14.93)")
+    convert_parser.add_argument("--long", type=str.strip, help="its longitude (for example 116:40:14.93)")
     convert_parser.add_argument("--height", type=float, help="and its height in metres")
     convert_parser.add_argument(
         "--no-overwrite",
@@ -785,16 +787,17 @@ def main():
         "geodetic", help="Convert geodetic coordinates to ITRF coordinates"
     )
     geodetic_parser.add_argument(
-        "lat", help="Latitude in the format DD:MM:SS.SS or decimal degrees"
+        "lat", type=str.strip, help="Latitude in the format DD:MM:SS.SS or decimal degrees"
     )
     geodetic_parser.add_argument(
-        "lon", help="Longitude in the format DD:MM:SS.SS or decimal degrees"
+        "lon", type=str.strip, help="Longitude in the format DD:MM:SS.SS or decimal degrees"
     )
     geodetic_parser.add_argument(
         "height", type=float, help="Height in metres above the WGS84 ellipsoid"
     )
 
-    args = parser.parse_args()
+    # (a latitude south of the equator, "-26:42:11.95", is no option)
+    args = parser.parse_args([f" {word}" if re.match(r"-\d+:", word) else word for word in sys.argv[1:]])
     try:
         if args.command == "convert":
             convert_and_save_hpc(
@@ -809,20 +812,19 @@ def main():
                 observatory=args.observatory,
                 overwrite=not args.no_overwrite,
             )
-            print("Conversion successful!")
+            print(f"Saved {args.output_file}")
         elif args.command == "itrf":
             lat, lon, height = itrf_to_geodetic(args.x, args.y, args.z, args.scale)
             print(f"Latitude: {lat}")
             print(f"Longitude: {lon}")
-            print(f"Height: {height} meters")
-            print("\nUse these values in convert_to_hpc as:")
-            print(f'lat="{lat}", long="{lon}", height={height}')
+            print(f"Height: {height:.2f} m")
+            print(f"\nAs options of convert:\n--lat {lat} --long {lon} --height {height:.2f}")
         else:
             x, y, z = geodetic_to_itrf(_degrees(args.lat), _degrees(args.lon), args.height)
             print("ITRF Coordinates:")
-            print(f"X: {x:.3f} meters")
-            print(f"Y: {y:.3f} meters")
-            print(f"Z: {z:.3f} meters")
+            print(f"X: {x:.3f} m")
+            print(f"Y: {y:.3f} m")
+            print(f"Z: {z:.3f} m")
     except Exception as e:
         sys.exit(f"Conversion failed: {e}")
 
