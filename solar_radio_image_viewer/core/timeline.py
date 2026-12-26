@@ -665,6 +665,7 @@ class PaneTimeline(QObject):
             self.strip.hide_bubble()
             self._player.expect(self._pane, [])
         else:
+            self._player.about_to_go()
             self._show_bubble()
 
     def _show_bubble(self):

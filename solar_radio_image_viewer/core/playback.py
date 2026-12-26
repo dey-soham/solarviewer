@@ -18,6 +18,7 @@ core/composite_playback.py for a pane that shows a composite.
 
 import ctypes
 import logging
+import math
 import os
 import sys
 import time
@@ -71,6 +72,9 @@ STEPS_AHEAD = 12  # and of the images a held key comes to
 # which takes it a second or two, and a movie begins at once
 READY = max(3, WORKERS - 1)
 REST_MS = 250  # after the last quick step the pane goes over to the image
+# So long after the last of the images gone to (s), or the pointer on the
+# timeline, the next one is still made ready: who works on one image pays nothing
+GOING_S = 120
 BRIEF_S = 0.5  # steps that go on for longer: the numbers of the pane's own image are put away
 CALM_MS = 300  # after the last change of the look, or of the view, a movie goes on
 PAUSE_MS = 20  # between the parts of what is prepared while a pane rests
@@ -426,6 +430,7 @@ class Player(QObject):
         self._waiting = None  # the activity that says so
         self._holding = False  # the movie stands still for a moment
         self._scrub_to = None  # the place the timeline's mark is dragged to
+        self._went = -math.inf  # when the user last went to another image
         self._passed_over = set()  # files said not to open
         self._to_say = ""  # of one that steps went past, once they rest
         self._settling = False
@@ -838,6 +843,13 @@ class Player(QObject):
         by itself."""
         return self.source(pane).kept(False)
 
+    def about_to_go(self):
+        """The user is at what goes to other images."""
+        rested = time.monotonic() - self._went > GOING_S
+        self._went = time.monotonic()
+        if rested:
+            self._ready.start()
+
     def _want_steps(self, panes, count):
         """Have the next ``count`` images of ``panes`` made ready, and one the
         other way."""
@@ -877,8 +889,11 @@ class Player(QObject):
 
     def _resting(self, pane):
         """Whether ``pane`` is on screen, with its own image and nothing going
-        on: the time to get ready for the next step."""
+        on, and other images were gone to not long ago: the time to get ready
+        for the next step."""
         if self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible():
+            return False
+        if time.monotonic() - self._went > GOING_S:
             return False
         if is_busy():
             self._ready.start()  # (once that is done)
@@ -1045,6 +1060,7 @@ class Player(QObject):
         """The panes go over to other images: ``wanted`` is pane -> (step,
         what is kept, or None). One that cannot shows its own again."""
         settling, self._settling = self._settling, True
+        self._went = time.monotonic()
         try:
             with self._page.sync.at_once(wanted):
                 for pane, (step, held) in wanted.items():
@@ -1060,6 +1076,7 @@ class Player(QObject):
         """``pane`` has another image from now on. If that is not the
         player's doing, a movie ends there, the other panes going over to the
         images on their screens in a moment."""
+        self._went = time.monotonic()
         if self._settling:
             return
         if self._cease():
