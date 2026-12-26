@@ -715,9 +715,11 @@ class Overview(QWidget):
                 if self.grid.height_for(rows, self._picture_size(step * STEP)[1]) <= room
             ] or steps[:1]
             usual = steps[-1]
-        self._size.blockSignals(True)
-        self._size.setValue(usual)
-        self._size.blockSignals(False)
+        if usual != self._size.value():
+            self._size.blockSignals(True)
+            self._size.setValue(usual)
+            self._size.blockSignals(False)
+            self._settle.start(0)  # (which has the pictures made in it)
 
     def _picture_size(self, side=None):
         """The width and height of a picture, in the shape of the pane's view."""
@@ -1154,9 +1156,8 @@ class Overview(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if not self._size_chosen and event.size().height() != event.oldSize().height():
+        if event.size().height() != event.oldSize().height():
             self._suit_size()
-            self._settle.start(SETTLE_MS)  # (which gives the pictures their size)
 
     def begin(self):
         """It was opened: at the image on screen. (Shown again with its tab it
