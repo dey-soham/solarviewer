@@ -78,22 +78,23 @@ class RegionWanted(SeriesLayer):
 
     def _look(self, *_):
         if self._signals and (self._drawn or not self.pane.rect_action.isChecked()):
-            self.take_off()
             self.ended.emit()
+            self.take_off()
 
     def take_off(self):
         for signal in self._signals:
             signal.disconnect(self._look)
-        self._signals = ()
-        if self.pane.rect_action.isChecked():
-            self.pane.set_region_mode(self._tool)  # (the next drag draws no other)
+        self._signals, pane = (), self.pane
         super().take_off()
+        if pane.rect_action.isChecked():
+            # (the next drag draws no other. Last: it lets other events in, and those delete this one)
+            pane.set_region_mode(self._tool)
 
     def eventFilter(self, watched, event):
         super().eventFilter(watched, event)
         if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape and not self.isHidden():
-            self.take_off()
             self.ended.emit()
+            self.take_off()
             return True
         return False
 
