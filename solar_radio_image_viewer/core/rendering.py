@@ -1400,13 +1400,14 @@ class RenderingMixin:
         frame = wcs_kind(self._get_wcs_object(
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys, self._cached_summary
         ))
-        title = " ".join(filter(None, [self.source_path(), self.difference_title()]))
+        plane = f"plane {self.plane}" if self.plane_count > 1 else ""
+        title = " ".join(filter(None, [self.source_path(), plane, self.difference_title()]))
         return {"title": title, "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
 
     def plot_style(self):
         """``plot_settings``, less the labels that would misname what is
-        shown: a title typed for another image, a colorbar label for another
-        unit, axis labels for the other sky frame."""
+        shown: a title typed for another image or another plane of the cube, a
+        colorbar label for another unit, axis labels for the other sky frame."""
         style = dict(self.plot_settings)
         for label, now in self._labels_are_of().items():
             if self._labels_were_of.get(label, now) != now:
