@@ -70,10 +70,11 @@ class MainWindowMixin:
         self.input_pattern_edit.setText(_own_pattern(path))
         self._suggest_output(folder)
 
-    def take_only(self, paths):
+    def take_only(self, paths, limits=None):
         """Make the video of the images ``paths``, all of one folder, in the
         order they were taken: the others there are unticked in the Frames
-        tab, where they can be ticked again."""
+        tab, where they can be ticked again. ``limits``: the range they are all
+        in in the main window, which is that of the frames then, too."""
         paths = {os.path.abspath(path) for path in paths}
         first, patterns = min(paths), {_own_pattern(path) for path in paths}
         pattern = patterns.pop() if len(patterns) == 1 else "*"
@@ -91,7 +92,21 @@ class MainWindowMixin:
         self.frame_end_edit.clear()
         self.frame_every_spinbox.setValue(1)
         self._excluded_frames = set(beside) - paths
+        if limits is not None and self._has_values_of(viewer_tab(self._main_window)):
+            self._set_fixed_range(limits)
         self.preview_input_files()
+
+    def _has_values_of(self, tab):
+        """Whether the frames are of the values ``tab`` shows: this window may
+        have been open, with settings of its own."""
+        plain = tab.difference is None and self._difference() == "none" and not self._paints_composite()
+        return plain and (
+            self.stokes_combo.currentText(), self.unit_combo.currentData(),
+            self.radial_combo.currentIndex(), self.background_check.isChecked(),
+        ) == (
+            tab.stokes_combo.currentText(), viewer_image(self._main_window)[2],
+            max(0, self.radial_combo.findData(tab.radial_filter)), tab.background_subtracted and tab.has_background(),
+        )
 
     def _use_current_view(self):
         """Take the files, the display settings, the range, the visible area,

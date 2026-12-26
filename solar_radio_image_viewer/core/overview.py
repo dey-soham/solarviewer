@@ -1166,7 +1166,10 @@ class Overview(QWidget):
         return ""
 
     def _create_video(self):
-        self._pane.window().show_create_video_dialog(only=self.selection())
+        chosen = self.selection()
+        ranges = {self.range_of(path) for path in chosen} - {None}
+        one = ranges.pop() if self._one_range.isChecked() and len(ranges) == 1 else None
+        self._pane.window().show_create_video_dialog(only=chosen, limits=one)
 
     def _copy_names(self):
         """Copy the names of the images selected; with their folder, where they
