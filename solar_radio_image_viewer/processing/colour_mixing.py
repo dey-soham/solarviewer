@@ -98,6 +98,13 @@ def linear(colour):
     return _from_srgb(np.array([int(colour[i : i + 2], 16) for i in (1, 3, 5)]) / 255)
 
 
+def contrast(one, other):
+    """How well one colour is seen on the other (their channels, 0 to 1):
+    from 1, not at all, to 21, black on white. A line wants 3, words 4.5."""
+    dark, light = sorted(float(_from_srgb(np.asarray(colour)) @ _LUMINANCE) + 0.05 for colour in (one, other))
+    return light / dark
+
+
 def at_its_brightest(colour):
     """The ``colour`` ("#rrggbb") as a picture on black has it where its image
     is the brightest: a dark one that was chosen shines as bright as others."""

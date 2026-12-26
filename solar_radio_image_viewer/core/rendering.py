@@ -23,7 +23,7 @@ from ..processing.planes import header_of, info_of
 from ..processing.stokes import product_title
 from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
-from ..processing.contour_layers import contour_layer_settings
+from ..processing.contour_layers import colour_legend, contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure
 from ..processing.radial_filter import range_through
@@ -1461,6 +1461,8 @@ class RenderingMixin:
                 self._make_compact(ax, cb, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
             if self.shown_composite() is not None:
                 self._apply_layout_settings()  # (its key is of the theme)
+            if ax.get_legend() is not None:
+                colour_legend(ax.get_legend())  # (of the contours)
         else:
             self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
         self.canvas.draw_idle()

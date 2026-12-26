@@ -245,3 +245,48 @@ def legend_handles(layer, drawn, image_name="Current image"):
             )
         )
     return handles
+
+
+LEGEND_ALPHA = 0.6  # (the image is seen through its ground)
+
+
+def contour_legend(ax, handles, options):
+    """The legend of contours, in the corner of the image that the
+    ``options`` say. Returns it."""
+    legend = ax.legend(
+        handles=handles,
+        loc=options.get("legend_loc", "upper right"),
+        fontsize=options.get("legend_fontsize", 8),
+        framealpha=LEGEND_ALPHA,
+    )
+    legend.set_zorder(10)
+    colour_legend(legend)
+    return legend
+
+
+def colour_legend(legend):
+    """The ``legend`` of contours in the colours of the look that is set. If
+    its lines are lost on that ground, over the image, the ground and the
+    words change places: white contours, those one starts with, were not to
+    be seen in the legend of a figure for paper, nor black ones on the dark."""
+    from matplotlib import rcParams
+    from matplotlib.colors import to_rgb
+
+    from .colour_mixing import contrast
+    from .sun_artists import ground_at
+
+    ax, along = legend.axes, np.linspace(0.05, 0.95, 7)
+    places = (ax.transAxes - ax.transData).transform([(x, y) for x in along for y in along])
+    image = np.median(ground_at(ax, places), axis=0)
+
+    def seen(ground):
+        """How well the line is seen that is seen the worst."""
+        ground = LEGEND_ALPHA * np.array(to_rgb(ground)) + (1 - LEGEND_ALPHA) * image
+        return min(contrast(to_rgb(line.get_color()), ground) for line in legend.get_lines())
+
+    ground, words = rcParams["axes.facecolor"], rcParams["text.color"]
+    if seen(ground) < 3 and seen(words) > seen(ground):
+        ground, words = words, ground
+    legend.get_frame().set_facecolor(ground)
+    for text in legend.get_texts():
+        text.set_color(words)

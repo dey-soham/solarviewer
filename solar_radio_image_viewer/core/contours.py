@@ -28,6 +28,7 @@ from ..processing.contour_mapping import PixelToPixel, contour_artists, mapping_
 from ..processing.contour_layers import (
     box_rms,
     contour_layer_name,
+    contour_legend,
     contour_levels,
     forget_loaded,
     legend_handles,
@@ -284,13 +285,7 @@ class ContoursMixin:
             self._contours_drawing = False
 
         if handles and options.get("show_legend", True):
-            legend = ax.legend(
-                handles=handles,
-                loc=options.get("legend_loc", "upper right"),
-                fontsize=options.get("legend_fontsize", 8),
-                framealpha=0.6,
-            )
-            legend.set_zorder(10)
+            legend = contour_legend(ax, handles, options)
             legend._own_contour = all(layer["source"] == "same" for layer in layers)
         if self._contour_notes:
             self.show_status_message(self.contour_note())
