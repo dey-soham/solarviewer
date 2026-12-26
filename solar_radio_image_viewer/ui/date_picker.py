@@ -7,7 +7,7 @@ import calendar
 from datetime import date, datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAction,
     QApplication,
@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .icons import painted_icon
 from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, set_mono, set_tone, theme_manager
 from .widgets import Popover
 
@@ -77,7 +78,7 @@ def calendar_icon(size=16):
         for col in range(3):
             painter.drawRect(QRectF(5 + col * 2.6, 9 + row * 2.5, 1.4, 1.4))
     painter.end()
-    return QIcon(pixmap)
+    return painted_icon(pixmap)
 
 
 class CalendarGrid(QWidget):

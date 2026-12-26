@@ -30,7 +30,7 @@ try:
         QTabWidget,
     )
     from PyQt5.QtCore import QSize, Qt, QTimer, QUrl
-    from PyQt5.QtGui import QDesktopServices, QIcon, QKeySequence
+    from PyQt5.QtGui import QDesktopServices, QKeySequence
     from PyQt5.QtNetwork import QNetworkAccessManager
 except ImportError:
     print("PyQt5 is required. Install with: pip install PyQt5")
@@ -60,7 +60,7 @@ from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import themed_icon
+from ..ui.icons import launcher_icon
 from ..ui.widgets import Ground, link_button, segmented
 
 logger = logging.getLogger(__name__)
@@ -666,7 +666,7 @@ class NOAAEventsViewer(
         button.setIconSize(QSize(18, 18))
         button.setAccessibleName(name)
         button.setToolTip(f"{name} ({keys})")
-        themed(button, lambda palette: button.setIcon(QIcon(themed_icon(icon))))
+        themed(button, lambda palette: button.setIcon(launcher_icon(icon, 18)))
         button.clicked.connect(lambda: self._step_day(days))
         return button
 
