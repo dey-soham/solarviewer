@@ -32,7 +32,7 @@ from .norms import difference_norm, stretch_norm, zscale_samples
 from .pictures import _drawn, _facts, _is_ratio, _know, _read, unreadable
 from .planes import header_of, plane_to_show
 from .radial_filter import MODES
-from .ranges import about_no_change, compute_range, display_range
+from .ranges import PERCENTILES, about_no_change, compute_range, display_range
 from .regions import statistics
 from .rms import noise_box
 from .series_frames import why
@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 SAMPLE = 1001
 MANY = 4_000_000  # values: of an image with more, some are looked at for that
 FOR_ZSCALE = 600  # as norms.stretch_norm has it
+# Of images in one range so many, as a part of them all, may go beyond either end
+# of it: one that is damaged would darken all the others
+BEYOND = 0.01
 UNITS = {"k": "K", "jy": "Jy/beam"}  # what Reading.view calls "k" and "jy"
 # What a FITS header says of the pixels of an image, but for where on the sky
 # the reference pixel is
@@ -283,34 +286,49 @@ def norm_of(pictures, look, rule):
     """The norm that ``pictures`` (all of one ``kind``) are drawn with, one
     range for all of them, in the stretch of ``look``. ``rule`` is the range,
     (vmin, vmax), or a way to find it, one of ``compute_range``'s."""
-    first = pictures[0]
-    ratio, alone = _is_ratio(first.compared), len(pictures) == 1
-    sample = first.sample if alone else _all_in_one([picture.sample for picture in pictures], rule)
-    low, high = _range(sample, rule, [picture.noise for picture in pictures])
+    first, alone, sample = pictures[0], len(pictures) == 1, None
+    ratio = _is_ratio(first.compared)
+    low, high = rule if isinstance(rule, tuple) else _range_of_all(pictures, rule)
     if first.compared is not None and isinstance(rule, str):
         low, high = about_no_change(low, high, ratio, look.stretch)
     if look.stretch == "zscale" and alone:
         sample = first.for_zscale
+    elif look.stretch in ("zscale", "histeq"):  # (those that are fitted to the values)
+        sample = first.sample if alone else _all_in_one([picture.sample for picture in pictures])
     norm = look.stretch, *display_range(low, high), look.gamma, sample
     return stretch_norm(*norm) if first.compared is None else difference_norm(*norm, ratio)
 
 
-def _all_in_one(samples, rule):
-    """The ``sample`` of many images together, for a range found by ``rule``.
-    The least and the greatest value of each stand for half as many as the
-    others do: only what is between them goes into the share of a percentile."""
-    if rule in ("minmax", "zero_max"):
-        return np.concatenate([sample[[0, -1]] for sample in samples if len(sample)] or samples)
+def _all_in_one(samples):
+    """The ``sample`` of many images together. The least and the greatest value
+    of each stand for half as many as the others do: here only what is between
+    them counts."""
     return np.concatenate([(sample[1:] + sample[:-1]) / 2 if len(sample) > 1 else sample for sample in samples])
 
 
-def _range(sample, rule, noises):
-    """The range of the values that ``sample`` stands for, as the window finds
-    it (PresetsMixin._range_found)."""
-    if rule == "median_rms" and len(sample) and any(noises):
-        middle, reach = float(np.median(sample)), 3 * float(np.median(noises))
+def _range_of_all(pictures, rule):
+    """One range for all of ``pictures``: that of each, by the ``rule``, is
+    within it, but for a few. (Between two percentiles of all their values
+    together a burst is not: it is a small part of a few of many images, and
+    was as bright as the quiet Sun.)"""
+    ranges = [_range(picture, rule) for picture in pictures if len(picture.sample)]
+    if not ranges:
+        return math.nan, math.nan
+    lows, highs = np.sort(np.array(ranges), axis=0).T
+    beyond = int(BEYOND * len(ranges))
+    return float(lows[beyond]), float(highs[-1 - beyond])
+
+
+def _range(picture, rule):
+    """The range of an image, as the window finds it (PresetsMixin._range_found)."""
+    sample = picture.sample
+    if rule == "median_rms" and picture.noise:
+        middle, reach = float(np.median(sample)), 3 * picture.noise
         return middle - reach, middle + reach
-    low, high = compute_range(sample, rule)
+    if rule in PERCENTILES:  # (in order as they are: a tenth of the time compute_range takes)
+        low, high = np.interp(np.array(PERCENTILES[rule]) / 100 * (len(sample) - 1), np.arange(len(sample)), sample)
+    else:
+        low, high = compute_range(sample, rule)
     return (low, high) if high > low else compute_range(sample, "minmax")
 
 

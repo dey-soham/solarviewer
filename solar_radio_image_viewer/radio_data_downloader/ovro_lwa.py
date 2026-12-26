@@ -285,7 +285,8 @@ def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=N
             read += item.channels
             continue
         megabytes = (last - first) * item.channels * item.width / 1e6
-        _say(progress, f"Reading {last - first} samples of {item.channels} channels from {item.name} ({megabytes:.0f} MB)")
+        size = f" ({megabytes:.0f} MB)" if megabytes >= 1 else ""
+        _say(progress, f"Reading {last - first} samples of {item.channels} channels from {item.name}{size}")
         base = read
         data = read_samples(
             item, first, last, should_stop=should_stop,

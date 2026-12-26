@@ -99,7 +99,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, is_busy
+from .ui.busy import busy, is_busy, waiting
 from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE
@@ -278,6 +278,7 @@ class SolarRadioImageTab(
         self._looks = {}  # (core/difference.py's Look, by their kind)
 
         self.range_rule = None  # how the range shown was found (show_range_preset)
+        self.range_by_hand = False  # the user typed it, or dragged it on the histogram
         self._range_written = None  # the Min/Max boxes' texts, not the user's own
         # The open settings windows, by name (see settings_window)
         self.settings_windows = {}
@@ -308,6 +309,7 @@ class SolarRadioImageTab(
         self._gamma_debounce_timer.timeout.connect(self._apply_gamma_change)
         self._loaded_threshold = 10.0  # (σ) what the image shown was read with
         self._later_timers = []  # see call_later
+        self.closed = False  # (Qt deletes it some time after)
 
         # Contour layers (up to MAX_CONTOUR_LAYERS) and options shared by all
         self.contour_layers = [new_contour_layer()]
@@ -358,7 +360,8 @@ class SolarRadioImageTab(
                 main_window.statusBar().showMessage(message, timeout)
                 if flush:
                     hint(message)
-                    QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+                    with waiting():  # (a timer that comes now comes in the middle of something)
+                        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
         except AttributeError:
             pass
 
@@ -1161,6 +1164,7 @@ class SolarRadioImageTab(
     def cleanup(self):
         """Release what the tab holds once it is closed: its timers, its
         temporary files (HPC, RA/Dec and TB images) and its image."""
+        self.closed = True
         for timer in (
             self._zoom_timer,
             getattr(self, "_settle_timer", None),
@@ -1580,6 +1584,13 @@ class SolarRadioImageViewerApp(
             self.theme_action.setText("Switch to light mode")
         else:
             self.theme_action.setText("Switch to dark mode")
+
+    def activity_area(self):
+        """Where the window says what is going on (ui.activity): over the
+        images, clear of the timeline and the bar under them."""
+        tabs = getattr(self, "tab_widget", None)
+        page = tabs.currentPage() if tabs is not None else None
+        return page._grid_host if page is not None else None
 
     def _update_application_palette(self):
         """Restyle the application (palette and stylesheet) for the theme."""

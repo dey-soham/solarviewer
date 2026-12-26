@@ -101,6 +101,7 @@ HMI_PHYSOBS = {"M": "LOS_magnetic_field", "Ic": "intensity", "V": "LOS_velocity"
 # 1 min magnetograms and 12 min continuum where they were taken.
 MDI_SERIES = {"M_96m": "mdi.fd_M_96m_lev182", "Ic_6h": "mdi.fd_ic_06h"}
 JSOC_REGISTER = "http://jsoc.stanford.edu/ajax/register_email.html"  # where an address is registered for exports
+EMAIL = re.compile(r"[^@\s,;<>]+@([^@\s.,;<>]+\.)+[^@\s.,;<>]+")
 
 
 def _quiet():
@@ -255,17 +256,23 @@ def robust_fido_fetch(
     from sunpy.net import Fido
 
     results = result if isinstance(result, list) else [result]
+
+    def download():
+        path, downloader = os.path.join(output_dir, "{file}"), _downloader(max_conn, max_splits, timeout, progress)
+        try:
+            return Fido.fetch(*results, path=path, downloader=downloader)
+        except PermissionError:  # (the folder's)
+            raise
+        except Exception as e:  # (a file that fails is in the Results: the VSO is asked first where the files are)
+            raise ArchiveError(f"The archive did not say where the files are: {plain_reason(e)}") from e
+
     os.makedirs(output_dir, exist_ok=True)  # (made only now: a search that finds nothing leaves no folder)
     print(
         f"Fetching up to {max_conn} files at a time ({max_retries} more tries for one that fails or stalls for {timeout} s)",
         flush=True,
     )
     return _fetch(
-        lambda: Fido.fetch(
-            *results,
-            path=os.path.join(output_dir, "{file}"),
-            downloader=_downloader(max_conn, max_splits, timeout, progress),
-        ),
+        download,
         lambda failed: Fido.fetch(
             failed, downloader=_downloader(max(1, max_conn // 2), max_splits, timeout, progress)
         ),
@@ -379,7 +386,8 @@ def _jsoc_resolve(record, start_dt, end_dt):
     exported are the same records; '' when the window holds none. Raises
     ArchiveError when JSOC cannot be asked."""
     keys = _jsoc_query(record, "T_REC")
-    stamped = [(t, when) for t in keys["T_REC"] if (when := _trec_utc(t)) is not None]
+    # (without a record there is no column either)
+    stamped = [(t, when) for t in keys.get("T_REC", ()) if (when := _trec_utc(t)) is not None]
     # a slot stamped in TAI (MDI, HMI) sits 32 to 37 s before the UTC hour it
     # is named for: allow half the spacing of the records, up to 40 s
     gaps = sorted((b[1] - a[1]).total_seconds() for a, b in zip(stamped, stamped[1:]))
@@ -640,7 +648,7 @@ def _prepare_aia(path, output_dir, options):
             smap = update_pointing(smap, pointing_table=options["pointing_table"])
             steps.append("Pointing updated from the JSOC master pointing table")
         except Exception as e:
-            print(f"  - Warning: could not update the pointing: {e}", flush=True)
+            print(f"  - Warning: could not update the pointing: {plain_reason(e)}", flush=True)
             steps.append(header_pointing + plain_reason(e))
     else:
         steps.append(header_pointing + "the master pointing table could not be fetched")
@@ -654,7 +662,7 @@ def _prepare_aia(path, output_dir, options):
             smap = correct_degradation(smap, correction_table=options.get("correction_table"))
             steps.append("Corrected for the instrument degradation")
         except Exception as e:
-            print(f"  - Warning: could not correct the degradation: {e}", flush=True)
+            print(f"  - Warning: could not correct the degradation: {plain_reason(e)}", flush=True)
             steps.append(f"Not corrected for the instrument degradation: {plain_reason(e)}")
             options = dict(options, apply_degradation=False)  # (its name says so)
     if options.get("apply_exposure_norm", True):
@@ -997,32 +1005,37 @@ def _no_data(label, start_time, end_time):
         print("  The end time is in the future (times are UTC)")
 
 
-def _search_errors(result):
-    """The errors the data providers reported for a Fido search: sunpy keeps
-    a provider that could not be reached as an empty result with the error
-    attached, on the response or on the provider's table."""
-    errors = []
-    for holder in [result, *list(result or [])]:
-        found = getattr(holder, "errors", None)
-        if found:
-            errors += list(found) if isinstance(found, (list, tuple)) else [found]
-    unique = {}
-    for error in errors:  # the same error can sit on the response and on its table
-        unique.setdefault(str(error), error)
-    return list(unique.values())
+def _ask(client, *query):
+    """What sunpy's ``client`` finds, as Fido gives it, and why some of it may
+    be missing. (Fido itself drops an empty answer of the VSO, and with it the
+    error that made it empty.)"""
+    from sunpy.net.fido_factory import UnifiedResponse
+
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        table = client().search(*query)
+    reasons = [plain_reason(error) for error in getattr(table, "errors", None) or []]
+    for warning in said:
+        # An archive behind the VSO that fails is told in a warning alone, as
+        # "VSO-C500 :soap:Server : why" (D4..: one that does not have such data)
+        text = str(warning.message)
+        if warning.category.__name__ == "SunpyUserWarning" and not text.startswith("VSO-D4"):
+            why = re.sub(r"^VSO-\w+[\s:]*(soap:[\w.]+[\s:]*)?", "", text)
+            reasons.append(f"an archive it asks failed ({why})")
+    return UnifiedResponse(table), list(dict.fromkeys(reasons))
 
 
-def _search(label, *query, archive="The VSO"):
-    """Fido's search for ``label``. Raises ArchiveError when it found nothing
-    because a provider could not be asked (which is not the same as there
-    being no data)."""
-    from sunpy.net import Fido
+def _search(label, *query, archive="The VSO", client=None):
+    """What ``archive`` has of ``label``, as Fido gives it. Raises
+    ArchiveError when nothing was found because it could not be asked (which
+    is not the same as there being no data)."""
+    from sunpy.net.vso import VSOClient
 
     try:
-        result = Fido.search(*query)
+        result, reasons = _ask(client or VSOClient, *query)
     except Exception as e:
         raise ArchiveError(f"{archive} could not be searched for {label}: {plain_reason(e)}") from e
-    reasons = "; ".join(plain_reason(error) for error in _search_errors(result)[:3])
+    reasons = "; ".join(reasons[:3])
     if reasons and not result.file_num:
         raise ArchiveError(f"{archive} could not be searched for {label}: {reasons}")
     if reasons:
@@ -1031,9 +1044,9 @@ def _search(label, *query, archive="The VSO"):
 
 
 def _search_by_hour(attrs, start_dt, end_dt, label):
-    """Fido searches for ``attrs`` over each hour of the range: the results
-    that found something. Raises ArchiveError when none did and an hour could
-    not be searched. The VSO's MDI provider (SHA) answers a search longer than
+    """Search for ``attrs`` over each hour of the range: the results that
+    found something. Raises ArchiveError when none did and an hour could not
+    be searched. The VSO's MDI provider (SHA) answers a search longer than
     about an hour with an arbitrary slice of it (00:00 to 06:00 lists one
     magnetogram, 00:00 to 01:00 alone lists 45)."""
     from sunpy.net import attrs as a
@@ -1050,8 +1063,6 @@ def _search_by_hour(attrs, start_dt, end_dt, label):
             stop -= timedelta(seconds=1)  # the next hour lists its first image
         try:
             result = _search(label, a.Time(begin, stop), *attrs)
-            if not len(result):  # (nobody was asked)
-                raise ArchiveError(f"The VSO has no provider for {label}")
         except ArchiveError as e:
             failures.append(e)
             continue
@@ -1258,9 +1269,10 @@ def _jsoc_export(record, email, output_dir, segment=None):
         raise ValueError(f"A JSOC export needs an email address registered there ({JSOC_REGISTER})")
     try:
         client = drms.Client(email=email)  # (asks JSOC whether it knows the address)
-    except ValueError:
-        raise ArchiveError(f"JSOC does not know the address {email}: register it at {JSOC_REGISTER}") from None
     except Exception as e:
+        if type(e) is ValueError:  # (drms's, for one it does not know: an answer that cannot be read is a kind of it)
+            # (not which one: the log beside the images names nobody)
+            raise ArchiveError(f"JSOC does not know this email address: register it at {JSOC_REGISTER}") from None
         raise ArchiveError(f"JSOC could not be asked for the export: {plain_reason(e)}") from e
     print(f"Requesting a JSOC export of {record}", flush=True)
     try:
@@ -1548,13 +1560,27 @@ def _suvi_folder(satellite, level, wavelength, day):
     return f"{SUVI_ARCHIVE}/goes{satellite}/{path}/{day:%Y/%m/%d}/"
 
 
+def _folder_page(url):
+    """The page of a web folder, "" where there is none, and the error that
+    left it unknown what the folder holds (else None)."""
+    from urllib.request import urlopen
+
+    try:
+        with urlopen(url, timeout=60) as response:
+            page = response.read().decode("utf-8", "replace")
+        return page, None if folder_links(page) is not None else OSError(NO_FOLDER_PAGE)
+    except HTTPError as e:  # 404: no such folder
+        return "", None if e.code == 404 else e
+    except Exception as e:
+        return "", e
+
+
 def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
     """The SUVI files NOAA holds in the time range as (time, wavelength,
     satellite, url), in time order, all from one satellite (the one with
     the most files, GOES-East on a tie) so that no image comes twice.
     Raises ArchiveError when there is none and a page could not be read."""
     from concurrent.futures import ThreadPoolExecutor
-    from urllib.request import urlopen
 
     prefer_ipv4()
     level = "2" if str(level) == "2" else "1b"
@@ -1565,16 +1591,9 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
         days.append(day)
         day += timedelta(days=1)
 
-    def read(job):
+    def read(job):  # (no page: that satellite has no such day)
         url = _suvi_folder(job[0], level, job[1], job[2])
-        try:
-            with urlopen(url, timeout=60) as response:
-                page = response.read().decode("utf-8", "replace")
-            return job, url, page, None if folder_links(page) is not None else OSError(NO_FOLDER_PAGE)
-        except HTTPError as e:  # 404: that satellite has no such day
-            return job, url, "", None if e.code == 404 else e
-        except Exception as e:
-            return job, url, "", e
+        return job, url, *_folder_page(url)
 
     jobs = [(sat, wave, day) for sat in SUVI_SATELLITES for wave in waves for day in days]
     with ThreadPoolExecutor(8) as pool:
@@ -1674,6 +1693,9 @@ def download_stereo(start_time, end_time, output_dir, spacecraft="A", instrument
 
 
 # ----------------------------------------------------------------------- GONG
+GONG_ARCHIVE = "https://gong2.nso.edu/oQR/zqs/"
+
+
 def download_gong(start_time, end_time, output_dir, sample=None, skip_calibration=True, keep_originals=False, dry_run=False):
     """Download GONG synoptic magnetograms (Carrington maps of the
     line-of-sight field, Gauss, one about every hour) from NSO through
@@ -1683,6 +1705,7 @@ def download_gong(start_time, end_time, output_dir, sample=None, skip_calibratio
     the interfaces and change nothing). NSO's server is not always
     reachable."""
     from sunpy.net import attrs as a
+    from sunpy.net.dataretriever import GONGClient
 
     _quiet()
     prefer_ipv4()
@@ -1692,7 +1715,12 @@ def download_gong(start_time, end_time, output_dir, sample=None, skip_calibratio
     # sunpy's GONG client takes no Sample attribute (with one, no client
     # answers the query): the cadence is applied to the rows instead
     query = a.Time(start_dt, end_dt), a.Instrument("GONG"), a.Physobs("LOS_magnetic_field")
-    result = _search(label, *query, archive="NSO's archive")
+    result = _search(label, *query, archive="NSO's archive", client=GONGClient)
+    # (sunpy takes a fault of the server, or a notice in place of a folder's
+    # page, for folders with no file in them)
+    error = None if result.file_num else _folder_page(GONG_ARCHIVE)[1]
+    if error is not None:
+        raise ArchiveError(f"NSO's archive could not be searched for {label}: {plain_reason(error)}")
     if sample and len(result):
         result = result[0, _thin_rows(result[0], sample)]
     if not _found(result):
@@ -1718,6 +1746,11 @@ _WAVELENGTH_CHOICES = {
     "IRIS": ("1330", "1400", "2796", "2832"),
 }
 _DETECTOR_CHOICES = {"LASCO": ("C2", "C3"), "STEREO": ("EUVI", "COR1", "COR2")}
+# The options of one instrument alone: whose each is, and what it is when not given
+_OWN_OPTIONS = {
+    "soho_instrument": ("SOHO", "EIT"), "series": ("HMI", "M_45s"), "physobs": ("MDI", "magnetogram"), "level": ("SUVI", "2"),
+    "spacecraft": ("STEREO", "A"), "psf": ("AIA", False), "no_degradation": ("AIA", False), "no_exposure_norm": ("AIA", False),
+}
 
 
 def _time_option(text):
@@ -1754,15 +1787,15 @@ def main():
     parser.add_argument("--end", required=True, type=_time_option, help="end time (UTC), YYYY.MM.DD HH:MM:SS")
     parser.add_argument("--output", default="./solar_data", help="output folder")
     parser.add_argument("--wavelength", help="AIA/EIT/SUVI/EUVI/IRIS wavelength in Å")
-    parser.add_argument("--series", default="M_45s", choices=list(HMI_SERIES), help="HMI series")
-    parser.add_argument("--soho-instrument", default="EIT", choices=["EIT", "LASCO", "MDI"])
+    parser.add_argument("--series", choices=list(HMI_SERIES), help="HMI series (M_45s when omitted)")
+    parser.add_argument("--soho-instrument", choices=["EIT", "LASCO", "MDI"], help="SOHO instrument (EIT when omitted)")
     parser.add_argument("--detector", type=str.upper, help="LASCO detector (C2, C3) or STEREO instrument (EUVI, COR1, COR2)")
-    parser.add_argument("--spacecraft", default="A", choices=["A", "B"], help="STEREO spacecraft")
+    parser.add_argument("--spacecraft", choices=["A", "B"], help="STEREO spacecraft (A when omitted)")
     parser.add_argument(
-        "--physobs", default="magnetogram", choices=["magnetogram", "continuum", *MDI_SERIES],
-        help="MDI product: magnetogram or continuum (VSO), M_96m or Ic_6h (JSOC, needs --email)",
+        "--physobs", choices=["magnetogram", "continuum", *MDI_SERIES],
+        help="MDI product: magnetogram (when omitted) or continuum (VSO), M_96m or Ic_6h (JSOC, needs --email)",
     )
-    parser.add_argument("--level", default="2", choices=["2", "1b"], help="SUVI level")
+    parser.add_argument("--level", choices=["2", "1b"], help="SUVI level (2 when omitted)")
     parser.add_argument("--sample", type=_cadence_option, help="cadence in seconds (every image when omitted)")
     parser.add_argument("--email", help="email registered at JSOC (for its exports)")
     parser.add_argument("--use-jsoc", action="store_true", help="export from JSOC instead of the VSO (needs --email)")
@@ -1775,7 +1808,12 @@ def main():
 
     if _parse_time(args.end) <= _parse_time(args.start):
         parser.error("--end must be after --start")
-    name = args.soho_instrument if args.instrument == "soho" else args.instrument.upper()
+    name = (args.soho_instrument or "EIT") if args.instrument == "soho" else args.instrument.upper()
+    for option, (owner, default) in _OWN_OPTIONS.items():
+        if not getattr(args, option):
+            setattr(args, option, default)
+        elif owner not in (name, args.instrument.upper()):
+            parser.error(f"--{option.replace('_', '-')} is for {owner}, not for {name}")
     for option, value, choices in (
         ("--wavelength", args.wavelength, _WAVELENGTH_CHOICES.get(name)),
         ("--detector", args.detector, _DETECTOR_CHOICES.get(name)),
@@ -1792,7 +1830,7 @@ def main():
     jsoc = args.use_jsoc or (name == "HMI" and "720" in args.series) or (name == "MDI" and args.physobs in MDI_SERIES)
     if jsoc and name == "MDI" and args.physobs not in MDI_SERIES:
         parser.error(f"JSOC exports MDI as --physobs {' or '.join(MDI_SERIES)}")
-    if jsoc and not args.email:
+    if jsoc and not EMAIL.fullmatch(args.email or ""):
         parser.error(f"a JSOC export needs --email, an address registered at {JSOC_REGISTER}")
 
     common = dict(

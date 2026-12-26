@@ -22,6 +22,7 @@ import numpy as np
 
 from ..dialogs.form import readable_number, settings_applied
 from ..processing.casa_tasks import read_contour_stokes
+from ..processing.dependencies import CASA_AVAILABLE, NO_COORDINATES
 from ..processing.fits_io import is_fits
 from ..processing.contour_mapping import PixelToPixel, contour_artists, mapping_onto, view_kept
 from ..processing.contour_layers import (
@@ -36,6 +37,7 @@ from ..processing.image_data import default_rms_box, downsample_factor, read_ima
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
 from ..processing.layer_geometry import place_of
 from ..processing.stokes import get_available_stokes, missing_planes
+from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 
@@ -191,8 +193,8 @@ class ContoursMixin:
         the wait says. Where there is none, its ``why_not`` says why. Raises
         Cancelled if the user cancels."""
         forget_loaded(layer)
+        path = self.imagename if layer["source"] == "same" else layer["external_image"]
         try:
-            path = self.imagename if layer["source"] == "same" else layer["external_image"]
             if not path:
                 raise ValueError("no image is chosen for it")
             if not os.path.exists(path):
@@ -222,7 +224,7 @@ class ContoursMixin:
         except Cancelled:
             raise
         except Exception as e:
-            layer["why_not"] = str(e) or type(e).__name__
+            layer["why_not"] = reason(e, path or None)
 
     def _layer_rms_box(self, layer, path):
         """The box the noise of ``layer`` is measured in, in the pixels read
@@ -335,7 +337,7 @@ class ContoursMixin:
             elif not is_same_image:
                 self._note_contours(
                     f"Contours of {contour_layer_name(layer)} are drawn pixel on pixel: "
-                    "the image shown has no sky coordinates to place them by"
+                    + ("the image shown has no sky coordinates to place them by" if CASA_AVAILABLE else NO_COORDINATES)
                 )
             if transform is None:
                 return self._draw_aligned_contours(ax, layer, contour_data, pos_levels, neg_levels)

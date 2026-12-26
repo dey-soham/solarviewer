@@ -256,7 +256,7 @@ def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=
 
 def save_fits(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame's FITS copied where the user says; the path, or None."""
-    from .helioviewer_export import show_in_folder
+    from .ui.saving import show_in_folder
     from .ui.saving import ask_save_path
     from .utils.whole_files import whole_file
 

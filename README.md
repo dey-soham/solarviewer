@@ -273,6 +273,8 @@ viewcaltable bandpass.cal             # Calibration tables
 viewlogs pipeline.log                 # Log viewer
 ```
 
+The solar data downloader works in a terminal, too: `python -m solar_radio_image_viewer.solar_data_downloader` asks for what it needs, `--help` lists its options.
+
 ---
 
 ## 💻 Command Line Interface

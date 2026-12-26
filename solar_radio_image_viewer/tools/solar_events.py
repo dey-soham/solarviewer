@@ -114,7 +114,7 @@ class SolarEventsMixin:
         """Open the Helioviewer browser on the image's time: its images half
         an hour each side, the image's field boxed and its time marked. It
         opens without a network too: it says itself what did not answer, and
-        has the images and movies saved before."""
+        still plays the OVRO-LWA movies saved before."""
 
         try:
             with busy("Opening the Helioviewer browser…", self):

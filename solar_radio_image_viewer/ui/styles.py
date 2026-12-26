@@ -923,6 +923,15 @@ def get_stylesheet(palette, is_dark=True):
         padding: 4px 8px;
         border-radius: {RADIUS - 2}px;
     }}
+    QFrame#Notice {{
+        background-color: {p['surface_elevated']};
+        border: 1px solid {p['border_light']};
+        border-radius: {RADIUS_LG}px;
+    }}
+    QLabel#NoticeText {{
+        color: {p['text_strong']};
+        font-weight: 500;
+    }}
     QFrame#CommandPalette {{
         background-color: {p['surface_elevated']};
         border: 1px solid {p['border_light']};

@@ -732,7 +732,7 @@ def _polarized_patch(full, ink, soft, size, small):
     colours = mix(values, Signed(Table(0, 1, UNPOLARIZED), (0, 0), full), threads=False)
     area = DrawingArea(width + 4, height + 38)
     area.add_artist(_small_image(area, (0, 26, width, height), colours[..., :3]))
-    middle, end = width / 2, f"{short_number(100 * full)} %"
+    middle, end = width / 2, f"{short_number(100 * full)}%"
     for x, y, text, colour, side in (
         (middle, height + 30, "V/I, light is I" if small else "V/I", soft, "center"),
         (0, 16, f"−{end}", ink, "left"),

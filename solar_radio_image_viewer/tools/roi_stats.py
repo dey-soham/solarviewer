@@ -14,7 +14,7 @@ from PyQt5.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QPixmap, 
 from PyQt5.QtWidgets import QMessageBox, QWidget
 
 from ..shape_annotations import pixel_scales_deg, world_degrees
-from ..dialogs.form import readable_number
+from ..dialogs.form import name_in_title, readable_number
 from ..processing.regions import region_pixels, statistics
 from ..ui.errors import say_region_needed
 from .geometry import HANDLES, TURN_STEP, handle_points
@@ -607,7 +607,7 @@ class RoiStatsMixin:
         region = self.selected_region
         shape = "ellipse in " if region.shape == "ellipse" else "turned rectangle in " if region.angle else ""
         title = (
-            f"{self.shown_title()}, Stokes {self.stokes_combo.currentText()}: "
+            f"{name_in_title(self, self.shown_title(), 380)}, Stokes {self.stokes_combo.currentText()}: "
             f"{shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
         )
         RegionHistogram(self, roi_flat, *self._profile_quantity(), title).show()

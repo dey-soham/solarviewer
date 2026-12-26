@@ -12,6 +12,7 @@ import logging
 import multiprocessing
 import multiprocessing.connection
 import os
+import re
 import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
@@ -146,12 +147,18 @@ _DAMAGED = (
     "Empty or corrupt FITS file",
     "buffer is too small for requested array",
     "Error reading from FITS image",
+    "Error opening FITS input",
 )
+_NOT_OPENED = re.compile(r"Unable to open image (.+)\.")
 
 
 def is_damaged(said):
-    """Whether what an error ``said`` means DAMAGED."""
-    return any(words in said for words in _DAMAGED)
+    """Whether what an error ``said`` means DAMAGED. (CASA says no more of a
+    file that is no image than of one that it may not read.)"""
+    if any(words in said for words in _DAMAGED):
+        return True
+    path = _NOT_OPENED.search(said)
+    return path is not None and os.path.isfile(path[1]) and os.access(path[1], os.R_OK)
 
 
 def reason(error, image=None):
@@ -165,7 +172,8 @@ def reason(error, image=None):
             return CUT_SHORT
     if isinstance(getattr(error, "reason", None), str):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
-    said = str(error).split("\n... thrown by ")[0]  # (CASA adds the place in its source)
+    # (CASA begins with the kind of the error, and adds the place in its source)
+    said = str(error).split("\n... thrown by ")[0].removeprefix("Exception: ")
     if is_damaged(said):
         return DAMAGED
     if isinstance(error, OSError) and error.strerror:

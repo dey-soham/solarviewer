@@ -147,6 +147,11 @@ class SpectraSavingMixin:
             else "In the whole file, the range is saved as it shows, and the rest is "
             "cleaned with the same settings."
         )
+        if self._averaged_beside():
+            box.setInformativeText(
+                f"{box.informativeText()} Averaging starts at the file's first sample there, "
+                "so the averaged samples can lie up to half a step beside those shown."
+            )
         # (their roles put them in this order, Cancel first)
         shown = box.addButton(f"This {part}", QMessageBox.AcceptRole)
         whole = box.addButton("Whole file", QMessageBox.YesRole)
@@ -428,6 +433,15 @@ class SpectraSavingMixin:
         edges = {min(max(round(s / time_bin) * time_bin, 0), total) for s in starts} | {0, total}
         edges = sorted(edges)
         return list(zip(edges, edges[1:]))
+
+    def _averaged_beside(self):
+        """Whether the pages or the range do not begin and end where an
+        averaged sample of the whole file does (see _cleaning_chunks)."""
+        if self._nav_mode == "Windowed":
+            edges = (self._page_origin, self._calculate_window_samples())
+        else:
+            edges = [edge for edge in self._range if edge < len(self._full_time_axis)]
+        return any(edge % self._bin[0] for edge in edges)
 
     def _write_whole(self, fileName, settings, progress, cancelled):
         """Write the whole file, cleaned as shown, to ``fileName``: read,

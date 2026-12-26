@@ -254,7 +254,7 @@ class OverlaysTabMixin:
         self.line_plot_height_spin = QSpinBox()
         self.line_plot_height_spin.setRange(8, 40)
         self.line_plot_height_spin.setValue(default_line_plot()["height"])
-        self.line_plot_height_spin.setSuffix(" % of the frame")
+        self.line_plot_height_spin.setSuffix("% of the frame")
         self.line_plot_height_spin.setKeyboardTracking(False)
         self.line_plot_height_spin.setToolTip("How much of the frame's height the line plot takes")
         form.addRow(hint("Height"), self.line_plot_height_spin)

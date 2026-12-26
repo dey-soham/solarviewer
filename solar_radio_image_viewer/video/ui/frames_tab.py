@@ -6,6 +6,7 @@ import os
 from contextlib import contextmanager, nullcontext
 
 from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QFontMetricsF
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -75,7 +76,9 @@ class _NameDelegate(QStyledItemDelegate):
         margin = style.pixelMetric(QStyle.PM_FocusFrameHMargin, option, option.widget) + 1
         room = style.subElementRect(QStyle.SE_ItemViewItemText, option, option.widget).width() - 2 * margin
         if room > 0 and self._alike:
-            option.text = self._shortened(option.text, option.fontMetrics, room)
+            # (measured to parts of a pixel, as Qt does: it cuts a name that is a
+            # little too wide again, in the middle, where they differ)
+            option.text = self._shortened(option.text, QFontMetricsF(option.fontMetrics), room)
 
     def _shortened(self, name, metrics, room):
         def part(first, last):

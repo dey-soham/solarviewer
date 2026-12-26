@@ -561,12 +561,12 @@ class SpectraMasksMixin:
         al.addRow(named("Fill gaps between flags"), gaps)
         channels = QSpinBox()
         channels.setRange(10, 100)
-        channels.setSuffix(" %")
+        channels.setSuffix("%")
         channels.setToolTip("A channel flagged for more than this share of the time is flagged whole (100: never)")
         al.addRow(named("Whole channel if flagged over"), channels)
         times = QSpinBox()
         times.setRange(10, 100)
-        times.setSuffix(" %")
+        times.setSuffix("%")
         times.setToolTip(
             "A time flagged in more than this share of the channels is flagged whole "
             "(100: never, as a burst can fill most channels at once)"

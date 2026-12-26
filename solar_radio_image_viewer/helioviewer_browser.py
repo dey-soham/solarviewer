@@ -709,7 +709,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         row.setSpacing(SPACE_S)
         row.addWidget(self._step_button("fd_back.svg", "Earlier by the length of the range (Alt+Left)", -1))
-        self.start_edit = self._time_field("Start", "The images start here, UTC: YYYY-MM-DD HH:MM:SS")
+        self.start_edit = self._time_field(
+            "Start", "The images start here, UTC: YYYY-MM-DD HH:MM:SS",
+            now=("Until now", "Moves the whole range, so that it ends now", self._until_now))
         row.addWidget(self.start_edit)
         self.to_label = QLabel("–")
         self.to_label.setObjectName("Hint")
@@ -776,8 +778,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._summary_slot = None
         return top
 
-    def _time_field(self, name, tip):
-        """Start or End: a time typed or picked, Return loads."""
+    def _time_field(self, name, tip, now=None):
+        """Start or End: a time typed or picked, Return loads. ``now`` is the
+        calendar's button for that (see attach_date_picker)."""
         field = QLineEdit()
         field.setAccessibleName(f"{name} time, UTC")
         field.setToolTip(tip)
@@ -789,7 +792,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)
         # The calendar shades the days to the range's other end
-        attach_date_picker(field, lambda _text: self._fields_committed(), band=lambda: self._other_end(field))
+        attach_date_picker(field, lambda _text: self._fields_committed(), band=lambda: self._other_end(field), now=now)
         field.editingFinished.connect(self._fields_committed)
         field.returnPressed.connect(self.load)
         return field
@@ -891,10 +894,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.opacity_slider = QSlider(Qt.Horizontal)
         self.opacity_slider.setRange(20, 100)
         self.opacity_slider.setValue(OVERLAY_OPACITY)
-        self.opacity_slider.setToolTip("How strongly the second layer shows (20–100 %)")
+        self.opacity_slider.setToolTip("How strongly the second layer shows (20–100%)")
         self.opacity_slider.valueChanged.connect(self._opacity_changed)
         chip.addWidget(self.opacity_slider, 1)
-        self.opacity_label = QLabel(f"{OVERLAY_OPACITY} %")
+        self.opacity_label = QLabel(f"{OVERLAY_OPACITY}%")
         self.opacity_label.setObjectName("DetailMono")
         chip.addWidget(self.opacity_label)
         self.overlay_remove = link_button("Remove", self.remove_overlay)
@@ -1451,7 +1454,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._filled = (start, end)
         self._typed = None
         self._focus = focus
-        if end > start:
+        if not range_problem(start, end):
             self._length = end - start
         self._range_changed()
 
@@ -1503,11 +1506,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
                 field.setText(when.strftime(TIME_FORMAT))  # as it was understood
         self._filled = (start, end)
         if start is not None and end is not None:
-            if end > start:
+            if not range_problem(start, end):
                 self._length = end - start
             if self._focus is not None and not start <= self._focus <= end:
                 self._focus = None  # the time of interest is no longer in the range
         return note
+
+    def _until_now(self):
+        """The start of a range as long as this one that ends now, as End then says."""
+        now = datetime.utcnow().replace(microsecond=0)
+        self.end_edit.setText(now.strftime(TIME_FORMAT))
+        return now - (self._length or timedelta(hours=2))
 
     def _fields_committed(self):
         """Start or End was typed into or picked: the span is the user's own."""
@@ -1949,7 +1958,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.overlay_label.setText(f"Second layer: {source.name}")
         self.overlay_chip.show()
         self._fov_for_source(primary)
-        self.say(f"{source.name} laid over {primary.name} at {self.overlay[1]} % · press Load")
+        self.say(f"{source.name} laid over {primary.name} at {self.overlay[1]}% · press Load")
 
     def remove_overlay(self):
         """The next load is of the instrument alone."""
@@ -1963,10 +1972,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._ask_for_load(f"{name} is no longer laid over")
 
     def _opacity_changed(self, value):
-        self.opacity_label.setText(f"{value} %")
+        self.opacity_label.setText(f"{value}%")
         if self.overlay is not None:
             self.overlay = (self.overlay[0], int(value))
-            self._ask_for_load(f"{self.overlay[0].name} at {value} %")
+            self._ask_for_load(f"{self.overlay[0].name} at {value}%")
 
     def layers(self, source: catalog.Source) -> str:
         """The request's layer string: the instrument, and the second layer over it."""
@@ -2102,7 +2111,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         both = [source, over[0]] if over else [source]
         seen_by = list(dict.fromkeys(hvw.observer_name(each.observatory) for each in both))
         self.caption_name.setText(f"{self.source_name()} · {source.observatory_name if len(seen_by) == 1 else ' and '.join(seen_by)}")
-        self.caption_name.setToolTip(f"{over[0].name} is laid over at {over[1]} %: the archive's image nearest each time" if over else "")
+        self.caption_name.setToolTip(f"{over[0].name} is laid over at {over[1]}%: the archive's image nearest each time" if over else "")
         self._name_window(plan.start)
         set_source_note(self.source_line, HELIOVIEWER_NOTE)
         self.band.set_plan(plan)
@@ -2382,7 +2391,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.band.set_frames(self.frames)
         count = len(self.frames)
         parts = [entry[0], span_text(self.frames[0].observed, self.frames[-1].observed)]
-        parts.append(f"{count} frame{'s' if count != 1 else ''} at their own times")
+        parts.append(f"{count} frames at their own times" if count != 1 else "1 frame at its own time")
         if plan.clip:
             parts.append("Times not confirmed: the movie's frames do not match its frame list")
         self.lwa_notes = list(plan.notes)
@@ -2956,6 +2965,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         labels = button.property("labels")
         if labels:
             button.setText(labels[1] if short else labels[0])
+
+    def activity_area(self):
+        """Where a pill says what is going on (ui.activity): over the picture."""
+        return getattr(self, "well", None)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

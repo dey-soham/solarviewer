@@ -1236,7 +1236,7 @@ class Readout(QFrame):
     def show_limb_check(self, measured, expected):
         off = abs(measured - expected)
         if off > LIMB_TOLERANCE * expected + LIMB_BLUR:
-            self.note.setText(f"Limb drawn {off / expected * 100:.0f} % off the disk in this image")
+            self.note.setText(f"Limb drawn {off / expected * 100:.0f}% off the disk in this image")
             self.note.setToolTip(
                 f"The disk's edge in the image is at {measured:.0f} px from centre, the limb drawn at {expected:.0f} px: "
                 "Helioviewer's scale for this image may be off."

@@ -359,12 +359,15 @@ def scaled_unit(cb, unit):
     """The colorbar's label for values in ``unit``: "10⁶ K" for values in the
     millions (or thousandths), its ticks then counted in that power, instead
     of a "1e6" standing on its own over the bar."""
-    import math
+    largest = max((abs(v) for v in (cb.norm.vmin, cb.norm.vmax) if v is not None), default=0)
+    return scaled_unit_of(cb.ax.xaxis if cb.orientation == "horizontal" else cb.ax.yaxis, largest, unit)
 
+
+def scaled_unit_of(axis, largest, unit):
+    """:func:`scaled_unit` for the ``axis`` of a plot, of values up to
+    ``largest``."""
     from matplotlib.ticker import ScalarFormatter
 
-    largest = max((abs(v) for v in (cb.norm.vmin, cb.norm.vmax) if v is not None), default=0)
-    axis = cb.ax.xaxis if cb.orientation == "horizontal" else cb.ax.yaxis
     formatter = axis.get_major_formatter()
     axis.get_offset_text().set_visible(True)  # (of other values, it was put away below)
     if not isinstance(formatter, ScalarFormatter) or not (math.isfinite(largest) and largest > 0):

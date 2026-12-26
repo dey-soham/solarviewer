@@ -1792,7 +1792,7 @@ class RadioSpectraTabMixin:
         box.setDefaultButton(QMessageBox.Cancel)
         if box.exec_() != QMessageBox.Save:
             return
-        target, _ = QFileDialog.getSaveFileName(self, "Save FITS", os.path.basename(url), "FITS file (*.fits)")
+        target, _ = ask_save_path(self, "Save FITS", os.path.basename(url), "FITS file (*.fits)", ".fits")
         if not target:
             return
         folder = os.path.dirname(target) or "."

@@ -125,10 +125,11 @@ class WindowDialogsMixin:
         pane = self.tab_widget.currentWidget()
         self._show_batch(PhaseShiftDialog, batch_mode=batch_mode, plane=pane.plane_shown() if pane else None)
 
-    def show_create_video_dialog(self, only=None):
+    def show_create_video_dialog(self, only=None, limits=None):
         """Show the dialog for creating videos from FITS files: the one that is
         open, which keeps its settings, or a new one. ``only``: the images of
-        a folder (their paths) that the video is to be made of."""
+        a folder (their paths) that the video is to be made of; ``limits``: the
+        range they are all in here."""
         try:
             if getattr(self, "_video_dialog", None) is not None and self._video_dialog.isVisible():
                 self._video_dialog.come_back()
@@ -140,7 +141,7 @@ class WindowDialogsMixin:
                     self._video_dialog = VideoCreationDialog(self, self._current_file())
                     self._video_dialog.show()
             if only:
-                self._video_dialog.take_only(only)
+                self._video_dialog.take_only(only, limits)
         except Exception:
             logger.exception("Could not open Create video")
             show_error(self, "Could not open Create video", OPEN_FAILED, traceback.format_exc())

@@ -43,6 +43,13 @@ FOURIER_BINS = 72  # angular bins per ring for fnrgf (5 degrees)
 SIGMA_FLOOR = 0.01  # the spread is at least this fraction of the background (no blow-up where the background fits perfectly)
 
 
+def range_through(mode):
+    """The range an image is first shown in through the filter ``mode``, for
+    ranges.compute_range: the sigma modes have a natural one, the others need
+    the tails of the values cut."""
+    return "p1_99" if mode in ("off", "ratio") else (-1.5, 4.0)
+
+
 def _polar(shape, centre):
     xx, yy = np.meshgrid(np.arange(shape[0]) - centre[0], np.arange(shape[1]) - centre[1], indexing="ij")
     return np.hypot(xx, yy), np.arctan2(yy, xx)
