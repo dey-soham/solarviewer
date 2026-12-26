@@ -79,6 +79,20 @@ finished pictures (`processing/pictures.py`), the same to the pixel as the
 pane's own: whatever is new on an image has to be drawn in both, or
 `Player.why_not()` says why that image cannot be played.
 
+**What is marked on an image** (the view, regions, annotations) goes to the
+next one as `processing/sky_view.py` has it: at the same pixels in RA/Dec, with
+the Sun's middle in Solar XY, and at the same pixels in images that follow the
+Sun's rotation themselves (`series_frames.turn_along()`). The curve under the
+image, the pictures that pass, the Time series window and Create video ask the
+same functions.
+
+**Large images** of 4096 × 4096 pixels are why some things are done in one way
+only. An image's plane, `[x, y]`, lies in memory column after column: go through
+all its values with `ravel(order="K")`: row after row takes up to ten times as
+long. The logarithmic stretch is `processing/norms.log_norm()`, not Matplotlib's
+`LogNorm`. What a worker process keeps for the next image goes 30 s after its
+last job (`processing/series_pool._let_go()`).
+
 **Images on one another.** Where the pixels of one image lie in another,
 whatever their coordinates and wherever they were seen from, is worked out by
 `processing/layer_geometry.py` alone, never by converting a file. Several

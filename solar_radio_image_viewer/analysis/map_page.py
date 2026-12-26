@@ -101,7 +101,7 @@ class MapPage(Page):
 
     def left_out(self):
         count = self._doubles
-        same = "of the time and frequency of another" if self.model.several_frequencies else "of the time of another"
+        same = "at the same time and frequency as another" if self.model.several_frequencies else "at the same time as another"
         return f"{images(count)} {same} {'is' if count == 1 else 'are'} not shown" if count else ""
 
     # -------------------------------------------------------- the colours

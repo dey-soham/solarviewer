@@ -10,6 +10,7 @@
 *   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar XY as if north were up, up to 1,900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off.
 *   **Brightness Temperature**: Images in mJy/beam were 1,000 times too hot in K.
 *   **Regions**: A region holds the pixels whose middles it holds. Upright rectangles took in up to a pixel more on each side, and the position under the cursor was up to one pixel beside the value shown.
+*   **Regions in Solar XY**: A region stays at its place on the Sun when you step through images that are all of one place in RA/Dec, and so do annotations and a zoomed view. They kept their pixels, through which the Sun moves 2.5′ an hour. In EUV cut-outs that follow the Sun's rotation they stay on the active region, as before.
 *   **Contours of Another Image**: Contours of a STEREO or Solar Orbiter image over one taken from Earth lay beside their source, some 140″ for STEREO-A in March 2023 and more the farther apart the two are. They lie on it now, as SunPy has it. Between two RA/Dec images of different times they follow the Sun; they stayed at their place among the stars.
 *   **Colorbars**: With the stretches Square root and Arcsinh, and with a gamma other than 1, each colour of the colorbar stood beside the number of another value. The images themselves were right.
 *   **Times**: Times in TAI, TT or GPS are given in UTC: an HMI image was 37 s late. The date a file was written is never taken for that of the image.
@@ -28,8 +29,8 @@
 ### Timeline
 *   **The Images in Time**: A strip under the image has the images of its folder, each at the time it was taken, with their light curve. Click to go to an image, or drag along and they pass as you go; rest the pointer there for a small picture with its time and value.
 *   **Play** (Space): Shows the images one after another, up to 25 a second (large ones as fast as they can be read), in one range of values, so that their brightness can be compared, or each in its own (**One range** in the **…** menu), as for a burst that is many times brighter than the Sun before it. Zoom, or change the colormap or the Stokes product, while they play. Shift+drag marks a part to play alone.
-*   **Light Curve**: Peak, mean, flux density, peak brightness temperature or RMS, of the whole image or of the selected region. In Solar XY a region stays at its place on the Sun from image to image; in RA/Dec it has the same pixels in every image.
-*   **Several Frequencies**: In a folder with images at several frequencies the strip has those at the one on screen. Its menu, Alt+Up and Alt+Down go to another, to the image taken at the same time; images that play go on there. Where each frequency has a folder of its own (`FREQ_110.74MHz`), they go from folder to folder, on a server too.
+*   **Light Curve**: Peak, mean, flux density, peak brightness temperature or RMS, of the whole image or of the selected region. In Solar XY a region stays at its place on the Sun from image to image; in RA/Dec it has the same pixels in every image, or, where those of another frequency have another size, the same place on the Sun.
+*   **Several Frequencies**: In a folder with images at several frequencies the strip has those at the one on screen. Its menu, Alt+Up and Alt+Down go to another, to the image nearest in time, with the view, the regions and the part marked to play; images that play go on there. Where each frequency has a folder of its own (`FREQ_110.74MHz`), they go from folder to folder, on a server too.
 *   **Follow the Folder**: Images written into the folder are added once they are complete, and each new one is shown while the last is on screen. One that is written again under its name is read again.
 *   **Quick Steps**: `[` and `]` show the next image at once, and a held key goes through a folder without waiting for each. With **Frame stepping** on, the panes of a compare page go along, each to its image nearest in time.
 
@@ -41,7 +42,7 @@
 
 ### Cubes and Difference Images
 *   **Planes of a Cube**: An image with several channels or times has a control under it, "Channel 3 / 64 · 102.30 MHz". Its arrows, or `,` and `.`, step through the planes with the view, the regions and the display as they are; press the name to go to a number, a frequency, a wavelength or a time. Only the first plane could be seen before.
-*   **Difference Images**: **Image > Difference** shows the image minus the one before it (**Running**, or **Running over…** so many images or seconds), minus a base, or divided by it. The title names both times, and `[` and `]` go on from difference to difference. In RA/Dec the two are laid on each other by the Sun, which moves 2.5′ an hour there.
+*   **Difference Images**: **Image > Difference** shows the image minus the one before it (**Running**, or **Running over…** so many images or seconds), minus a base, or divided by it. The title names both times, and `[` and `]` go on from difference to difference. In RA/Dec the two are laid on each other by the Sun, which moves 2.5′ an hour there. EUV cut-outs that follow an active region are compared pixel by pixel.
 *   **Played Like Images** (Space): The times of a cube, the channels of one that is alone in its folder, and the differences of a folder. **Create video…** films the planes of a cube, too.
 *   **One Plane Alone**: **File > Export image as > Plane of the cube…** saves the plane shown, with its own frequency or time, as FITS or as a CASA image. A difference saved as FITS opens as one again.
 *   **Everything Measures What Is Seen**: The value under the cursor, statistics, regions, profiles, fits and exports are those of the plane and of the difference on screen.
@@ -55,7 +56,7 @@
 *   **Time–Distance**: Draw a line on the image, along the way of a burst or a jet, and see what passes along it in time. It is shown as measured, as a running difference or divided by the median. A line drawn over a track there gives its speed in the plane of the sky in km/s, with the error.
 *   **Source Position**: Where the source in a region is in every image, how far from the Sun's centre and how large, with the speed of a straight line through the places, which can be shown on the image. Every value has its error, the size is without the beam, and the window says when the source jumps or is cut by its region.
 *   **Linked Both Ways**: The image on screen is marked in the plots. Click a point, drag the mark or use the arrow keys to go to another.
-*   **Regions Follow the Sun**: In a series in RA/Dec a region, or the line of a map, stays at its place on the Sun, also in images of another size.
+*   **Regions Follow the Sun**: In a series in RA/Dec a region, or the line of a map, stays at its place on the Sun, also in images of another size. In cut-outs that follow the Sun's rotation it stays on the active region.
 *   **Take It Along**: A CSV file that says what was measured and how, a figure for a paper, or the numbers on the clipboard.
 
 ### Overlays and Calculator
@@ -82,7 +83,7 @@
 ### The Image in the Dynamic Spectrum
 *   **Where the Image Is**: A dynamic spectrum opened from SolarViewer (Apps menu) shows the time and the frequency of the image on screen, and of every image of a compare page. The marks move along as you step or play.
 *   **Drag the Line**: SolarViewer's images pass as you drag, and it stays at the one where you let go. With **View > Follow the image** the part of the spectrum shown moves along by itself.
-*   **Image at Cursor**: Goes to the channel of a cube at the frequency clicked, too.
+*   **Image at Cursor**: Shows the image that was being taken at the time clicked, at the frequency nearest to the one clicked: also one in the folder of that frequency, or the channel of a cube.
 
 ### The Image and Its Display
 *   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UTC · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
@@ -110,6 +111,7 @@
 
 ### Opening Images
 *   **A Faster Start**: The first image is on screen after 1.9 s instead of 2.3 s, on the laptop it was measured on.
+*   **Large Images**: Stepping through images of 4096 × 4096 pixels, such as those of AIA and HMI, is more than ten times as fast: 20 of them pass in 1.2 s, where it took 17 s. A video of them is made in half the time, with half the memory.
 *   **Several at Once**: `solarviewer a.fits b.fits folder/ spectrum.fits` and a drop of several files open each where it belongs, a dynamic spectrum in its viewer.
 *   **A File That Does Not Open Changes Nothing**: The image shown stays, with its name and its range, and the message says what the file is: a Measurement Set, a calibration table, a table, an empty folder.
 *   **New Files Are Found**: Next and Last look at the folder again for images written since, and pass over dynamic spectra, files that cannot be read and files still being written.
@@ -124,7 +126,7 @@
 *   **Numbers**: A comma works as the decimal sign, too, and is written as a point. On a computer set to a language that writes 12,5, typing 12.5 gave 125.
 *   **Scaled Displays**: The name of the axis under the image is no longer cut off where the display is scaled to 150% or more.
 *   **Your Own Matplotlib Settings** (a matplotlibrc file) no longer change SolarViewer's plots. With LaTeX switched on there, no image appeared at all.
-*   **Closing**: SolarViewer asks once before it stops a download or a video.
+*   **Closing**: SolarViewer asks once before it stops a download or a video. Ctrl+C in the terminal it was started from closes it, too.
 *   **Crashes**: SolarViewer no longer ends without a word when an image is drawn in a pane that has no height yet, when **Show details…** of an error is pressed, when several times are asked for in quick succession in the dynamic spectrum, or, rarely, when a tab, a dialog or a tool opens while something is read in the background.
 *   **Keyboard Shortcuts** (F1): The field finds a key ("Ctrl+S"), several words in any order, and what a command's tip says of it.
 *   **Commands**: `heliobrowser 2023-03-10T13:25` and `viewsolaractivity 2023-03-10` open on that time, `--theme light` or `dark` starts any of them in that theme, and `--help` reads alike for every command.
@@ -132,6 +134,7 @@
 ### Create Video
 *   **Frames as the Main Window Draws Them**: Every Stokes product with its threshold, in K or Jy/beam, in RA/Dec or Solar XY, with the background taken away, the radial filters, and the same stretches, title, axes and colorbar.
 *   **Starts From the View**: The window opens with the images of the open image's folder and its display, and **Use current view** takes them again at any time, with the contours and the part of the image in view.
+*   **A Part of the Image**: In Solar XY the region stays at its place on the Sun, also through images that are all of one place in RA/Dec, or follows the rotation, as you choose.
 *   **Difference Movies**: Running over so many frames or seconds, minus a base you choose, or divided by it, among images of one frequency and laid on each other by the Sun. A running one took the frame before in the list, whatever its frequency.
 *   **Earlier Videos Are Safe**: A video that is cancelled or fails leaves the earlier one of that name as it was; it used to be deleted.
 *   **It Says Why**: An image that cannot be shown is named with its reason, and settings that do not count are greyed and say why.

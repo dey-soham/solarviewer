@@ -897,7 +897,9 @@ SECTIONS = (
             "**÷ median** divides each curve by its median over the time shown, to compare how much "
             "they change.",
             "**Regions follow the Sun**: the Sun moves through images in RA/Dec, and each region with "
-            "it. Off, the regions stay at the same pixels, and are not measured in images of another size.",
+            "it. Off, the regions stay at the same pixels, and are not measured in images of another size. "
+            "EUV cut-outs that go along with the Sun's rotation keep them at the same pixels, too: there "
+            "that is the same active region.",
         )),
         Heading("Several frequencies"),
         Bullets((
