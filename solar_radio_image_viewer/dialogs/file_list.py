@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QStackedWidget,
 )
 
-from ..ui.geometry import fit_to_screen
+from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor
 from ..ui.widgets import ElidedLabel, as_typed, button_bar, dialog_layout, empty_note
 
@@ -297,9 +297,10 @@ class FileFilterDialog(QDialog):
     def _count(self):
         if self._names is None:
             self.count.setText(f"Listing {self._folder}…")
-            return
-        found = sum(fnmatch.fnmatch(name, self.pattern()) for name in self._names)
-        self.count.setText(
-            f"{found or 'None'} of {_files(len(self._names))} in {self._folder} "
-            f"match{'es' if found == 1 else ''} {self.pattern()}"
-        )
+        else:
+            found = sum(fnmatch.fnmatch(name, self.pattern()) for name in self._names)
+            self.count.setText(
+                f"{found or 'None'} of {_files(len(self._names))} in {self._folder} "
+                f"match{'es' if found == 1 else ''} {self.pattern()}"
+            )
+        self.setMinimumHeight(needed_height(self, self.minimumWidth()))

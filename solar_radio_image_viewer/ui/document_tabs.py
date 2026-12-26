@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
 
 from .icons import themed_icon
 from .styles import themed
+from .widgets import with_widest_digits
 
 TAB_WIDTH = 220  # at most, in pixels
 FADE = 28  # of a tab cut off by an end of the strip
@@ -233,8 +234,9 @@ class DocumentTabBar(QTabBar):
             self.setTabToolTip(index, "\n".join(word for word in words if word))
 
     def tabSizeHint(self, index):
-        size = super().tabSizeHint(index)
-        return QSize(min(size.width(), TAB_WIDTH), size.height())
+        size, metrics, text = super().tabSizeHint(index), self.fontMetrics(), self.tabText(index)
+        own, widest = (metrics.size(Qt.TextShowMnemonic, words).width() for words in (text, with_widest_digits(metrics, text)))
+        return QSize(min(size.width() + widest - own, TAB_WIDTH), size.height())
 
     def minimumTabSizeHint(self, index):
         # Tabs are never squeezed to "Ta…": past the room, they scroll

@@ -51,7 +51,7 @@ def tab_page():
     """A tab's scrolling page: (its scroll area, the layout to fill)."""
     content = QWidget()
     layout = QVBoxLayout(content)
-    layout.setContentsMargins(0, 12, 8, 12)
+    layout.setContentsMargins(0, 12, 12, 12)
     layout.setSpacing(12)
     return ScrollPage(content), layout
 

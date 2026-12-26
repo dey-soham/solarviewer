@@ -337,7 +337,7 @@ class Page(QWidget):
 
         self.controls = QWidget()
         column = self._column = QVBoxLayout(self.controls)
-        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_M, SPACE_L)
+        column.setContentsMargins(SPACE_L, SPACE_L, 0, SPACE_L)
         column.setSpacing(SPACE_M)
         self.quantity_box = QComboBox()
         self.quantity_box.setAccessibleName(self.quantity_title)
@@ -366,7 +366,7 @@ class Page(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         inside = QWidget()
         parts = QVBoxLayout(inside)
-        parts.setContentsMargins(0, 0, 0, 0)
+        parts.setContentsMargins(0, 0, SPACE_M, 0)
         parts.setSpacing(0)
         self.build_top(parts)
         parts.addWidget(self.controls, 1)

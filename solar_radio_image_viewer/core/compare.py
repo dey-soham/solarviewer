@@ -64,7 +64,15 @@ from ..ui.busy import busy, is_busy
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import ScrollPage, as_typed, kicker_row, link_button, segmented, toggle_row
+from ..ui.widgets import (
+    ScrollPage,
+    as_typed,
+    kicker_row,
+    link_button,
+    segmented,
+    toggle_row,
+    with_widest_digits,
+)
 from .compare_sync import (
     FRAME_NAMES,
     SYNC_WAYS,
@@ -410,6 +418,10 @@ class _Caption(_Name):
 
     def __init__(self, parent=None):
         super().__init__("Meta", parent)
+
+    def sizeHint(self):
+        metrics = self.fontMetrics()
+        return QSize(metrics.horizontalAdvance(with_widest_digits(metrics, self._full)) + 4, metrics.height())
 
     def minimumSizeHint(self):
         return self.sizeHint()
