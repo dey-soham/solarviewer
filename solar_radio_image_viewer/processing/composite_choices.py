@@ -12,6 +12,7 @@ from math import inf
 from typing import NamedTuple, Optional
 
 from .companions import NEAR, spread
+from .instruments import MAGNETOGRAPHS
 
 # What can be made, by its kind: "files" are chosen by hand, which is no row
 TITLES = {
@@ -302,7 +303,9 @@ def _channels(shown, around):
         return row
     instrument, own = instrument_of(shown.name)
     if own is None:
-        return row._replace(said="The image does not say at which wavelength it was taken", looking=False)
+        other = next((name for name in MAGNETOGRAPHS if name in shown.name), None)
+        why = f"{other} has no EUV channels" if other else "The image does not say at which wavelength it was taken"
+        return row._replace(said=why, looking=False)
     near = {wave: (abs(one.seconds), one.path) for wave, one in around.wavelengths().items()}
     for image in shown.open:
         who, wave = instrument_of(image.name) if image.kind == "euv" else ("", None)
