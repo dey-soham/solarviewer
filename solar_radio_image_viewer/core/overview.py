@@ -827,12 +827,28 @@ class Overview(QWidget):
 
     def _have(self, job):
         """Whether the picture of ``job`` is there: it was used just now, then."""
-        if pictures.get(job) is None:
+        picture = self._picture(job)
+        if picture is None:
             self._there.pop(job, None)
             return False
         self._there[job] = True
         self._there.move_to_end(job)
+        # (it can be one from before, when nothing is known of its image any more)
+        self._learn(self._numbers[job[2]], picture)
         return True
+
+    def _learn(self, number, picture):
+        """Keep what the ``picture`` of an image tells, but for its pixels: the
+        range of all is found from that."""
+        if number in self._known or picture.coming or picture.elsewhere:
+            return
+        self._known[number] = picture._replace(pixels=None)
+        if len(self._known) > KNOWN:
+            del self._known[next(old for old in self._known if old not in self._of_all)]
+        if self.grid.sees(number) and picture.sample is not None and self._group(number, picture) not in self._norms:
+            self._find_ranges()  # (the first of its kind is there: it is not to wait)
+        elif not self._range_soon.isActive():
+            self._range_soon.start()
 
     def _room(self, near):
         """How many pictures are kept, those in sight being ``near``."""
@@ -845,7 +861,7 @@ class Overview(QWidget):
         if self._one_range.isChecked() and self._held is None:
             while self._to_know and self._to_know[0] in self._known:
                 self._to_know.popleft()
-            yield from [number for number in islice(self._to_know, 4 * AT_ONCE) if number not in self._known]
+            yield from (number for number in self._to_know if number not in self._known)
 
     def _made(self, job):
         """A picture is there: one of ours, perhaps."""
@@ -862,19 +878,10 @@ class Overview(QWidget):
             self._jobs = {n: other for n, other in self._jobs.items() if other[5].sky is not None}
             self._want()
             return
-        if not picture.coming:
-            self._known[number] = picture._replace(pixels=None)
-            if len(self._known) > KNOWN:
-                del self._known[next(old for old in self._known if old not in self._of_all)]
+        self._have(job)
         if not self.isVisible():
             return
-        if self.grid.sees(number):
-            self.grid.refresh(number)
-            if picture.sample is not None and self._group(number, picture) not in self._norms:
-                self._find_ranges()  # (the first of its kind is there: it is not to wait)
-        if not self._range_soon.isActive():
-            self._range_soon.start()
-        self._have(job)
+        self.grid.refresh(number)
         self._want()
         room = self._room(self.grid.in_sight())
         while len(self._there) > room:  # (the values were what most of them were read for)
