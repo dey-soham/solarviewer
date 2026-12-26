@@ -30,6 +30,7 @@ from .image_meta import (
     sky_axes,
     utc_time,
 )
+from .planes import casa_planes, header_planes
 from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
 from .workers import DAMAGED, is_damaged
@@ -70,6 +71,7 @@ class Frame(NamedTuple):
     planes: tuple = ()  # the Stokes planes it offers: ("I", "V", ...)
     error: str = ""  # why the header could not be read; the rest is empty then
     origin: tuple = ()  # of an image without a frequency: what tells it from those of other instruments
+    channels: tuple = ()  # of a cube with several: the lowest and the highest of their frequencies
 
 
 def why(error):
@@ -119,7 +121,8 @@ def read_frame(path):
             planes = get_available_stokes(path)
         else:
             return header_frame(path, image_header(path))
-        return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes))
+        channels = _channels(casa_planes(info))
+        return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes), channels=channels)
     except Exception as e:
         return Frame(path, error=why(e))
 
@@ -143,9 +146,16 @@ def header_frame(path, header):
             unit_name(header.get("BUNIT")),
             tuple(offered_planes(fits_stokes_labels(header)) or ["I"]),
             origin=_origin(header) if frequency is None else (),
+            channels=_channels(header_planes(header)),
         )
     except Exception as e:
         return Frame(path, error=why(e))
+
+
+def _channels(planes):
+    """The Frame.channels of an image with these ``planes`` (planes.Planes)."""
+    found = next((axis.frequencies for axis in planes.axes if axis.frequencies is not None), ())
+    return (float(np.min(found)), float(np.max(found))) if len(found) else ()
 
 
 def _origin(header):
