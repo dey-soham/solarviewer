@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 # What the commands of Image > Composite do, by the kind of row they make
 COMMANDS = {
     "frequencies": "Every frequency of the folder at the time of the image, each in a colour of its own",
-    "contours": "The 50 % contour of every frequency at the time of the image, over the image",
+    "contours": "The 50% contour of every frequency at the time of the image, over the image",
     "euv": "An image of the extreme ultraviolet under the image: one that is open, the nearest from Helioviewer, a file",
     "corona": "A coronagraph's image round the image: one that is open, the nearest from Helioviewer, a file",
     "radio": "A radio image over an image of the extreme ultraviolet or of a coronagraph: one that is open, or a file",

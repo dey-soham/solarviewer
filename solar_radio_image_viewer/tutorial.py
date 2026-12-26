@@ -676,9 +676,9 @@ SECTIONS = (
              "the other way round."),
         Heading("What the picture says"),
         Bullets((
-            "The lowest frequency is red, the highest blue. An image has its colour from 10 % of its "
-            "peak on, over a picture of the Sun from 20 %, the brighter the nearer to the peak, and a "
-            "contour at 50 %.",
+            "The lowest frequency is red, the highest blue. An image has its colour from 10% of its "
+            "peak on, over a picture of the Sun from 20%, the brighter the nearer to the peak, and a "
+            "contour at 50%.",
             "Each image is scaled to its own peak, so that a weak source is seen beside a strong one: "
             "the key beside the picture has the peaks. **One scale** draws all of them up to one "
             "brightness temperature instead, where every beam and frequency is known.",

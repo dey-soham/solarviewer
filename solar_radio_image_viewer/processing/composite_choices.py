@@ -190,7 +190,7 @@ def _contours(shown, around):
     why = around.why_alone()
     if why:  # (which the row of the frequencies says whole)
         return row._replace(said=why.partition(",")[0], looking=False)
-    said = "The 50 % contour of each, over this image"
+    said = "The 50% contour of each, over this image"
     return row._replace(said=said, looking=False, possible=True, **_ticks(around, MOST_LINES))
 
 

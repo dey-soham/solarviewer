@@ -891,10 +891,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.opacity_slider = QSlider(Qt.Horizontal)
         self.opacity_slider.setRange(20, 100)
         self.opacity_slider.setValue(OVERLAY_OPACITY)
-        self.opacity_slider.setToolTip("How strongly the second layer shows (20–100 %)")
+        self.opacity_slider.setToolTip("How strongly the second layer shows (20–100%)")
         self.opacity_slider.valueChanged.connect(self._opacity_changed)
         chip.addWidget(self.opacity_slider, 1)
-        self.opacity_label = QLabel(f"{OVERLAY_OPACITY} %")
+        self.opacity_label = QLabel(f"{OVERLAY_OPACITY}%")
         self.opacity_label.setObjectName("DetailMono")
         chip.addWidget(self.opacity_label)
         self.overlay_remove = link_button("Remove", self.remove_overlay)
@@ -1949,7 +1949,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.overlay_label.setText(f"Second layer: {source.name}")
         self.overlay_chip.show()
         self._fov_for_source(primary)
-        self.say(f"{source.name} laid over {primary.name} at {self.overlay[1]} % · press Load")
+        self.say(f"{source.name} laid over {primary.name} at {self.overlay[1]}% · press Load")
 
     def remove_overlay(self):
         """The next load is of the instrument alone."""
@@ -1963,10 +1963,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._ask_for_load(f"{name} is no longer laid over")
 
     def _opacity_changed(self, value):
-        self.opacity_label.setText(f"{value} %")
+        self.opacity_label.setText(f"{value}%")
         if self.overlay is not None:
             self.overlay = (self.overlay[0], int(value))
-            self._ask_for_load(f"{self.overlay[0].name} at {value} %")
+            self._ask_for_load(f"{self.overlay[0].name} at {value}%")
 
     def layers(self, source: catalog.Source) -> str:
         """The request's layer string: the instrument, and the second layer over it."""
@@ -2102,7 +2102,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         both = [source, over[0]] if over else [source]
         seen_by = list(dict.fromkeys(hvw.observer_name(each.observatory) for each in both))
         self.caption_name.setText(f"{self.source_name()} · {source.observatory_name if len(seen_by) == 1 else ' and '.join(seen_by)}")
-        self.caption_name.setToolTip(f"{over[0].name} is laid over at {over[1]} %: the archive's image nearest each time" if over else "")
+        self.caption_name.setToolTip(f"{over[0].name} is laid over at {over[1]}%: the archive's image nearest each time" if over else "")
         self._name_window(plan.start)
         set_source_note(self.source_line, HELIOVIEWER_NOTE)
         self.band.set_plan(plan)
