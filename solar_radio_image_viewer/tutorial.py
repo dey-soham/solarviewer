@@ -116,7 +116,7 @@ _MAIN_WINDOW_LEGEND = (
         "Bar under the image",
         "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
         "files of the folder, the zoom, the layouts for [[comparing|comparing images]] and the button "
-        "for [[composites]]. With several images in the folder, the [[timeline]] is above it.",
+        "for [[composites]]. With several images in the folder, the [[timeline|timeline]] is above it.",
     ),
     (
         "Inspector header",
@@ -344,8 +344,8 @@ SECTIONS = (
             "with its instrument's preset; turn on **Keep for next images** to keep the range and the "
             "radial filter instead, for a time series ([[display]]).",
         )),
-        Para("The [[timeline]] under the image shows them all in time, plays them, and goes to any "
-             "of them with a click."),
+        Para("The [[timeline|timeline]] under the image shows them all in time, plays them, and goes to "
+             "any of them with a click."),
         Heading("Tabs"),
         Bullets((
             "Each tab holds an image, with its own folder, Stokes product, display settings, regions "
@@ -420,8 +420,8 @@ SECTIONS = (
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
              "side by side, and of each image what is shown of it, its range and colours, its overlays "
-             "and contours, the zoom, the regions, the annotations and its [[timeline]]. The images "
-             "themselves stay where they are: a session only says which they are."),
+             "and contours, the zoom, the regions, the annotations and its [[timeline|timeline]]. The "
+             "images themselves stay where they are: a session only says which they are."),
         Steps((
             Item("{File → Save session…} saves what is open to a small file (.svsession).",
                  "File → Save session…"),
@@ -610,8 +610,8 @@ SECTIONS = (
             "they are.",
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
             "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
-            "A cube of times has a [[timeline]] of them, at the channel shown: `Space` plays them, and "
-            "the light curve is theirs. So has a cube of channels that is alone in its folder; its "
+            "A cube of times has a [[timeline|timeline]] of them, at the channel shown: `Space` plays "
+            "them, and the light curve is theirs. So has a cube of channels that is alone in its folder; its "
             "curve is a spectrum.",
             "The next image (`]`) opens at the same plane, if it has as many.",
         )),
