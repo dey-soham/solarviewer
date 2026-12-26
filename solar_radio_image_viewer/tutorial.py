@@ -1278,9 +1278,9 @@ SECTIONS = (
             "its source in the Newkirk model (the **Drift** block of the side panel, whose **Copy** "
             "takes them as text).",
             "**Image at cursor** (it shows the time, as **Image at 10:42:05**) shows, in SolarViewer's "
-            "current tab, the image of that tab's folder nearest that time (and frequency; a cube at its "
-            "channel nearest that). It needs the viewer opened from SolarViewer and an image of the series "
-            "open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "current tab, the image of that tab's folder nearest that time and frequency, and of a cube "
+            "the channel nearest that frequency. It needs the viewer opened from SolarViewer and an image of "
+            "the series open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
             "SolarViewer's images pass as you go. The viewer's {ds:View → Follow the image} moves the "

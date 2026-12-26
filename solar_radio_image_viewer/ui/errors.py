@@ -78,13 +78,14 @@ def show_warning(parent, title, message, detail=None):
     message_box(parent, QMessageBox.Warning, title, as_typed(message), detail).exec_()
 
 
-def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question):
+def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, harmless=False):
     """Whether to go on, with buttons that say what they do. ``no`` is what
-    Enter and Esc press: what cannot be undone takes a click."""
+    Enter and Esc press: what cannot be undone takes a click. Enter presses
+    ``yes`` where that is ``harmless``."""
     box = message_box(parent, icon, title, as_typed(message), buttons=QMessageBox.NoButton)
     go_on = box.addButton(yes, QMessageBox.AcceptRole)
     stop = box.addButton(no, QMessageBox.RejectRole)
-    box.setDefaultButton(stop)
+    box.setDefaultButton(go_on if harmless else stop)
     box.setEscapeButton(stop)
     box.exec_()
     return box.clickedButton() is go_on

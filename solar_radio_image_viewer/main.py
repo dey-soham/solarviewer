@@ -263,6 +263,7 @@ def main():
                 "SolarViewer can make it and start again. CASA then downloads the tables, about 870 MB, once.",
                 "Make it and start again",
                 no="Quit",
+                harmless=True,
             ):
                 sys.exit(1)
             try:
