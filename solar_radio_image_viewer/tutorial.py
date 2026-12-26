@@ -761,8 +761,9 @@ SECTIONS = (
         )),
         Para("With more than one region, a table at the top of the **Statistics** tab has them all, with "
              "their peak, mean and flux density: a click selects one, a double-click on its name changes "
-             "that, and **Copy table** and **Save table…** take the numbers along, with the units. The names "
-             "stand on the image, too: {Image → Regions → Names on the image} takes them off."),
+             "that, and **Copy table** and **Save table…** take the numbers along, with the units (`Ctrl+C` in "
+             "the table: those of the selected region). The names stand on the image, too: {Image → "
+             "Regions → Names on the image} takes them off."),
         Para("Under the region's numbers:"),
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
@@ -771,9 +772,9 @@ SECTIONS = (
             "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
-             "one box follows a source through a series; annotations stay too. A region that falls "
-             "off the new image is removed. The [[time-series|Time series window]] measures all the "
-             "images at once."),
+             "one box follows a source through a series; annotations stay too. A region that is off "
+             "the new image has no numbers there, and has them again on the next that reaches it. The "
+             "[[time-series|Time series window]] measures all the images at once."),
         Heading("The whole image"),
         Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
              "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
