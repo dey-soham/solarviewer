@@ -102,7 +102,7 @@ class _CanvasBar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("CanvasBar")
-        self.optional = []  # groups of widgets, the first to go first
+        self.optional = []  # groups of widgets (or what else has setVisible), the first to go first
         self._step = 0
         self._needs = {}  # step -> the width the bar needs at it, where known
         self._fitting = False
@@ -122,8 +122,8 @@ class _CanvasBar(QFrame):
                 QApplication.sendEvent(button, QEvent(QEvent.StyleChange))
                 button.updateGeometry()
         for index, group in enumerate(self.optional):
-            for widget in group:
-                widget.setVisible(step < index + 2)
+            for part in group:
+                part.setVisible(step < index + 2)
         self._step = step
         self._needs[step] = self._need()
 
@@ -389,12 +389,17 @@ class FigureToolbarMixin:
         # A movie goes on while the view is changed; a step sees to it itself
         for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn, *plane_buttons):
             button.setProperty(APART, True)
-        # What goes first in a narrow window: the keys O, { }, 1 and C do the same
+        # What goes first in a narrow window: the keys O, { }, 1 and C do the
+        # same, the File list has the filter, the title says what the number of
+        # the plane is of, and + and - zoom, as the wheel does
         bar.optional = [
             [self._overview_btn],
             [self._first_file_btn, self._last_file_btn],
             [zoom_buttons[-1], self.zoom_label],
             [composite],
+            [self._filter_btn],
+            [self.plane_stepper.word],
+            [zoom_buttons[0], zoom_buttons[2]],
         ]
         # Room at the right end for the page's layout controls
         self.page_controls_slot = QHBoxLayout()

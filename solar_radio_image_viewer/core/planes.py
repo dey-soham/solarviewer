@@ -6,6 +6,7 @@ the bar under the image, which is there for cubes only.
 import os
 import re
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QSizePolicy, QStackedWidget, QToolButton, QWidget
@@ -24,13 +25,12 @@ from .session import pane_entry
 
 def _ever_shorter(label):
     """What may stand for the ``label`` of a plane where there is less and
-    less room: "3 / 64 · 102.30 MHz", then "Channel 3 / 64"."""
+    less room: "3 / 64 · 102.30 MHz", then "Channel 3 / 64", then "3 / 64"."""
     facts = label.split(" · ")
     for count in range(len(facts), 0, -1):
         text = " · ".join(facts[:count])
         yield text
-        if count > 1:
-            yield text.partition(" ")[2]  # (without the word before the number)
+        yield text.partition(" ")[2]  # (without the word before the number)
 
 
 class _PlaneText(QToolButton):
@@ -42,13 +42,20 @@ class _PlaneText(QToolButton):
         self.setAutoRaise(True)
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._texts = [""]  # the whole, then ever less of it
-        self._ends = [("", "")]  # the least and the whole of it, of the first plane and the last ones
+        self._ends = [("", "")]  # the name and the whole of it, of the first plane and the last ones
+        self._named = True
 
     def show_plane(self, planes, plane):
         self._texts = list(_ever_shorter(planes[plane].label))
         self._ends = [(planes[at].name, planes[at].label) for at in (0, len(planes) // 2, -1)]
         self.updateGeometry()
         self._fit()
+
+    def set_named(self, named):
+        """Whether it asks for room for "Channel 3 / 64" at least, or in the
+        narrowest bar only for "3 / 64"."""
+        self._named = named
+        self.updateGeometry()
 
     def _width_of(self, text):
         return self.fontMetrics().horizontalAdvance(text) + 12
@@ -67,7 +74,8 @@ class _PlaneText(QToolButton):
         return QSize(self._room_for(whole for _least, whole in self._ends), super().sizeHint().height())
 
     def minimumSizeHint(self):
-        return QSize(self._room_for(least for least, _whole in self._ends), super().sizeHint().height())
+        least = (name if self._named else name.partition(" ")[2] for name, _whole in self._ends)
+        return QSize(self._room_for(least), super().sizeHint().height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -126,6 +134,8 @@ class PlaneStepper(QWidget):
         layout.setSpacing(SPACE_S)
         layout.addWidget(vrule(16))
         layout.addLayout(buttons)
+        # The word before the number, for the bar to put away as its buttons
+        self.word = SimpleNamespace(setVisible=self._text.set_named)
         self.hide()
 
     def show_planes(self, planes, plane):
