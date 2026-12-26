@@ -16,8 +16,8 @@ from PyQt5.QtCore import QSettings, QTimer, QUrl
 
 # Import theme manager FIRST, before viewer
 from .ui.styles import theme_manager
-from .ui.app import create_app, apply_theme
-from .ui.errors import show_error
+from .ui.app import create_app, apply_theme, start_again_at_exit
+from .ui.errors import ask, show_error
 from .utils.command_line import command
 from . import __version__
 
@@ -250,11 +250,34 @@ def main():
 
         splash.hide()  # Hide splash so it doesn't cover the error
 
+        said = (
+            casa_data.why_no_start(error)
+            or "Check that all dependencies are installed and try again; the details say what went wrong."
+        )
+        folder = casa_data.folder_to_make(error)
+        if folder:
+            if not ask(
+                None,
+                "CASA has no data yet",
+                f"CASA keeps the tables it computes with in {folder}, a folder that has to be made first. "
+                "SolarViewer can make it and start again. CASA then downloads the tables, about 870 MB, once.",
+                "Make it and start again",
+                no="Quit",
+            ):
+                sys.exit(1)
+            try:
+                os.makedirs(folder)
+            except OSError as e:
+                said = f"{folder} could not be made: {e.strerror}. Make it and start SolarViewer again."
+            else:
+                start_again_at_exit()
+                app.quit()
+                return
+
         show_error(
             None,
             "SolarViewer could not start",
-            casa_data.why_no_start(error)
-            or "Check that all dependencies are installed and try again; the details say what went wrong.",
+            said,
             "".join(traceback.format_exception(None, error, error.__traceback__)),
         )
         sys.exit(1)

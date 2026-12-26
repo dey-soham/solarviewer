@@ -86,7 +86,7 @@
 
 - Python 3.10 or higher
 - pip package manager
-- **CASA data folder**: The folder `~/.casa/data` must exist, or SolarViewer does not start. Create it with:
+- **CASA data folder**: CASA keeps the tables it computes with in `~/.casa/data`, a folder that has to exist. SolarViewer offers to make it when it is first started; or create it yourself:
   ```bash
   mkdir -p ~/.casa/data
   ```
