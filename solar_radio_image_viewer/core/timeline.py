@@ -781,8 +781,8 @@ class PaneTimeline(QObject):
                 lines[-2:] = [", ".join(lines[-2:])]
         elif pane.shown_composite() is not None:
             # (of one frequency at several times it is of all of them)
-            name = pane.own_name() if pane.composite.kind == "times" else pane.own_label()
-            of = f"of {name}"
+            name = pane.own_name() if pane.composite.kind == "times" else pane.own_label(product=False)
+            of = f"of {' · '.join(filter(None, (name, pane.own_product())))}"
             lines = [*lines, of] if len(lines) < 3 else [*lines[:-1], f"{lines[-1]} {of}"]
             tip += f"\nIt is {of} alone, not of the composite"
         strip.set_caption(lines, tip, widest=[f"{WHOLE} · 100%" if many else WHOLE])
