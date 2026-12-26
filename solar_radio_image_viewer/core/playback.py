@@ -793,9 +793,11 @@ class Player(QObject):
             self.stop()
         elif passing is not None and isinstance(passing.step, int) != planes and not is_busy():
             self.settle()  # (it goes on from the file, or the plane, on its screen)
-        followers = self._followers(pane)
-        if followers if planes else any(one.timeline.along_planes for one in (pane, *followers)):
-            return False
+        together = self._page.sync.stepping_with(pane)
+        if together if planes else any(
+            one.timeline.along_planes or not self._can_pass(one) for one in (pane, *together)
+        ):
+            return False  # (one that cannot, as its images come from a server, would stay behind)
         return self._step(pane, way, along=PLANES if planes else False)
 
     def step_along(self, pane, way):
