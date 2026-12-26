@@ -26,6 +26,7 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure
+from ..processing.radial_filter import range_through
 from ..processing.ranges import compute_range, display_range
 from .canvas import READOUT_HINT
 from ..processing.sky_view import (
@@ -455,11 +456,7 @@ class RenderingMixin:
         if not redraw or not changed or self.current_image_data is None:
             return
         with busy(self._draw_label(), self):
-            data = self.display_data()
-            if self.radial_filter == "off":
-                vmin, vmax = compute_range(data, "p1_99")
-            else:
-                vmin, vmax = compute_range(data, {"ratio": "p1_99"}.get(self.radial_filter, (-1.5, 4.0)))
+            vmin, vmax = compute_range(self.display_data(), range_through(self.radial_filter))
             vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):
@@ -507,11 +504,9 @@ class RenderingMixin:
         if not redraw or not changed or self.current_image_data is None:
             return
         with busy(self._draw_label(), self):
-            data = self.display_data()
-            # the sigma modes have a natural range; the ratio takes the data's;
-            # a coronagraph image shown as it is needs its tails cut
-            plain = "p1_99" if self.is_coronagraph() else self.usual_range()
-            vmin, vmax = compute_range(data, {"off": plain, "ratio": "p1_99"}.get(mode, (-1.5, 4.0)))
+            # (a coronagraph image shown as it is needs its tails cut)
+            plain = mode == "off" and not self.is_coronagraph()
+            vmin, vmax = compute_range(self.display_data(), self.usual_range() if plain else range_through(mode))
             vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):

@@ -51,6 +51,7 @@ from ..processing.differences import Against, Beside, NotAlike
 from ..processing.image_meta import file_signature
 from ..processing.layer_geometry import source_pixels
 from ..processing.pictures import Look
+from ..processing.radial_filter import range_through
 from ..processing.series_pool import series_pool
 from ..processing.small_pictures import (
     SmallPicture,
@@ -875,11 +876,16 @@ class Overview(QWidget):
         own where the user set that, or keeps it for the next images; else it
         is found as its own was, but from the 0.1 to the 99.9 % where that is
         from the lowest to the highest value and is to hold for all."""
-        pane, one = self._pane, self._one_range.isChecked()
+        pane, one, rule = self._pane, self._one_range.isChecked(), self._pane.range_rule
         given = pane.range_locked or pane.range_by_hand
         # (the image shown can be one there is no difference of, in a look of its own)
         held = pane._shown_display() if one and given and pane.look_to_come() is None else None
-        rule = pane.range_rule or (None if one else pane.look(None).range)
+        if rule is None and (look.radial != "off" or look.subtract):
+            rule = range_through(look.radial)
+            if isinstance(rule, tuple):
+                rule = pane.about_the_middle(*rule)
+        elif rule is None and not one:
+            rule = pane.look(None).range
         if one and rule in (None, "minmax"):
             rule = "p01_999"
         colours = Look(look.cmap, look.stretch, look.gamma, paper=look.paper)
@@ -1246,7 +1252,7 @@ class OverviewMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``, ``converted_to``,
+    ``about_the_middle``, ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``, ``converted_to``,
     ``current_image_data``, ``difference``,
     ``_file_filter_pattern``, ``_file_list``, ``go_to_file``, ``image_on_screen``, ``imagename``, ``_is_remote_mode``,
     ``_known_beside``, ``look``, ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``,
