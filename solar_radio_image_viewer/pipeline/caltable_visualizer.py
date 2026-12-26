@@ -283,8 +283,8 @@ class SolutionsTab(PlotTab):
         self.controls.addLayout(self._pager())
         self.controls.addWidget(vrule())
         self.grid_combo = QComboBox()
-        self.grid_combo.addItems(["1x1", "2x2", "3x3", "4x4", "5x5"])
-        self.grid_combo.setCurrentText("3x3")
+        self.grid_combo.addItems([f"{n} × {n}" for n in range(1, 6)])
+        self.grid_combo.setCurrentText("3 × 3")
         self.grid_combo.currentIndexChanged.connect(self._change_grid)
         self._grid = 3
         self.view_combo = QComboBox()

@@ -534,7 +534,7 @@ def spacecraft_spectra(
     _say(progress, f"Asking the archive for {config['name']}'s files…")
     files = spacecraft_files(mission, receivers, start, end)
     if not files:
-        _say(progress, f"The archive has no {config['name']} file for this window")
+        _say(progress, f"The archive has no {config['name']} file for this time range")
         return []
     urls = list(dict.fromkeys(f["url"] for f in files))  # (STEREO's two spacecraft share a file)
     total = len(urls)
@@ -581,7 +581,7 @@ def spacecraft_spectra(
                 pieces.append(spectrum._replace(times=spectrum.times[inside], data=spectrum.data[inside], antenna=antenna))
                 names.append(item["name"])
         if not pieces:
-            _say(progress, f"{settings['label']} has no measurements in this window")
+            _say(progress, f"{settings['label']} has no measurements in this time range")
             continue
         times, freqs, data = _joined(pieces)
         first = pieces[0]
@@ -598,7 +598,7 @@ def spacecraft_spectra(
         rdd.write_spectrum(path, data, times, freqs, settings.get("telescope", config["telescope"]),
                            settings["instrument"], history, bunit=first.unit, extra=extra)
         outputs.append(path)
-        _say(progress, f"Wrote {os.path.basename(path)} ({len(times)} times x {len(freqs)} channels)")
+        _say(progress, f"Wrote {os.path.basename(path)} ({len(times)} times × {len(freqs)} channels)")
     if not keep_raw:
         rdd._remove(raw_paths)
     return outputs

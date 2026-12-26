@@ -67,7 +67,7 @@ COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 LOOK_DELAY_MS = 200  # and before the folder is looked in
 SCREEN_SHARE = 0.9  # of the screen's height a window takes by itself, at most
 CANCELLED = "Download cancelled"  # the error of a download that was stopped
-IN_FUTURE = "This window is in the future (the times are UTC)"
+IN_FUTURE = "This time range is in the future (the times are UTC)"
 
 
 def link(target, text):
@@ -882,7 +882,7 @@ class DownloadWindow(QDialog):
         files = self._here[1]["files"] if self._here and self._here[0] == self._here_key else []
         text = ""
         if files:
-            text = _escape(f"{plural(len(files), self.RESULTS)} of this window") + "<br>"
+            text = _escape(f"{plural(len(files), self.RESULTS)} of this time range") + "<br>"
             text += link("open here", "Open") + " · " if self.viewer is not None else ""
             text += link("folder", "Show folder")
         self._put("On disk", text)

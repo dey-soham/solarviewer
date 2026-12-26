@@ -114,7 +114,7 @@ LIST_LEAST = 170  # px, the least height of the list: six instruments
 WELL_LEAST = 240  # px, that of the image: its labels still have room
 FIELD_ROOM = 52  # px a time field takes beside its text: its margins and the calendar button
 MESSAGE_WIDTH = 600  # px, the widest line of a message in the image's place
-LINK_TIPS = {"Retry": "Ask again for what did not come", "Load the rest": "Download the images that are not in yet"}
+LINK_TIPS = {"Try again": "Ask again for what did not come", "Load the rest": "Download the images that are not in yet"}
 HELIOVIEWER_NOTE = (
     'Images: <a href="https://helioviewer.org/">Helioviewer.org</a> · events: HEK via Helioviewer · '
     "times are the archive's records"
@@ -756,7 +756,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.note_link = link_button("")
         self.note_link.hide()
         line.addWidget(self.note_link)
-        self.retry_link = link_button("Retry", lambda: self._summary_slot())  # the summary's own link
+        self.retry_link = link_button("Try again", lambda: self._summary_slot())  # the summary's own link
         self.retry_link.hide()
         line.addWidget(self.retry_link)
         self.cancel_btn = QPushButton("Cancel")
@@ -876,7 +876,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.instruments_note_label.setObjectName("Hint")
         self.instruments_note_label.setWordWrap(True)
         note.addWidget(self.instruments_note_label, 1)
-        ask_again = link_button("Retry", self.load_instruments)
+        ask_again = link_button("Try again", self.load_instruments)
         ask_again.setToolTip("Ask Helioviewer for its instruments again")
         note.addWidget(ask_again, 0, Qt.AlignTop)
         self.instruments_note.hide()
@@ -1008,7 +1008,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.details_link.setToolTip("What the request came back with, in full")
         self.details_link.hide()
         links.addWidget(self.details_link)
-        self.frame_retry_link = link_button("Retry", self.retry_failed)
+        self.frame_retry_link = link_button("Try again", self.retry_failed)
         self.frame_retry_link.hide()
         links.addWidget(self.frame_retry_link)
         self.go_link = link_button("Go to that image", self.go_to_nearest)
@@ -1411,7 +1411,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             else:
                 many = f"{len(failed)} of {len(wanted)}" if ready else f"All {len(wanted)}"
                 short = f"{many} {each} failed: {max(set(failed), key=failed.count)}"
-                tone, link = "warning" if ready else "error", ("Retry", self.retry_failed)
+                tone, link = "warning" if ready else "error", ("Try again", self.retry_failed)
             text = f"{short} · {text}"
         self.set_summary(text, tone, link)
 
@@ -1631,7 +1631,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         at once, with a spinner in the list until they are in."""
         self.instruments_problem = ""
         self.instruments_note.hide()
-        if self.sources_thread is not None:  # asked again: the note's Retry
+        if self.sources_thread is not None:  # asked again: the note's Try again
             _park(self.sources_thread)
             self._instrument = self.selected_name() or self._instrument
         self._clear_helioviewer_items()
@@ -2081,7 +2081,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         summary and, with nothing else to show, in the well."""
         plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
         more = raw != plain  # (some errors are said in full already)
-        retry, tip = ("Retry", self.load), f"{advice}\n{raw}" if more else advice
+        retry, tip = ("Try again", self.load), f"{advice}\n{raw}" if more else advice
         if self.frames:
             self.set_summary(f"{plain}: the {name} images were not loaded, those shown are the last ones", "error", retry, tip)
             if self._flares_missing():
@@ -2091,7 +2091,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.set_summary(plain, "error", retry, tip)
         self._show_message(
             f"{plain}: the list of {name} images could not be fetched.\n{advice}",
-            details=raw if more else None, retry="Retry",
+            details=raw if more else None, retry="Try again",
         )
 
     def _take_plan(self, request, plan):
@@ -2256,7 +2256,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             text = f"Loaded {ready} of {total}"
             if failed:
                 text += f" · {failed} failed"
-            self.say(text, ("Retry", self.retry_failed) if failed else None)
+            self.say(text, ("Try again", self.retry_failed) if failed else None)
         self.band.refresh()
         if self.current is not None:
             self.show_frame(self.current)
@@ -2438,9 +2438,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.loading = False
         self.end_job("frames")
         kept = " The frames shown are the last ones." if self.frames else ""
-        self.set_summary(text + kept, "error", ("Retry", self.load))
+        self.set_summary(text + kept, "error", ("Try again", self.load))
         if not self.frames:
-            self._show_message(text.replace(". ", ".\n"), retry="Retry")  # (what happened, then what to do)
+            self._show_message(text.replace(". ", ".\n"), retry="Try again")  # (what happened, then what to do)
         elif self._flares_missing():
             self._fetch_events(self.plan.start, self.plan.end)
 
@@ -2461,7 +2461,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.end_job("frames")
         ready = sum(1 for frame in self.frames if frame.state == READY)
         if error:
-            self.set_summary(f"{ready} of {len(self.frames)} frames are in. {error}", "error", ("Retry", self.retry_failed))
+            self.set_summary(f"{ready} of {len(self.frames)} frames are in. {error}", "error", ("Try again", self.retry_failed))
         elif cancelled:
             self.say(f"Cancelled · {ready} frame{'s' if ready != 1 else ''} kept")
         else:
@@ -2522,7 +2522,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         """Why frame ``frame`` has no picture, in its place."""
         if state == FAILED:
             error = self.band.original(frame.index).error
-            self._show_message(f"This frame could not be downloaded: {error}.", retry="" if self.loading else "Retry")
+            self._show_message(f"This frame could not be downloaded: {error}.", retry="" if self.loading else "Try again")
         elif state == LOADING:
             self._show_message("", spinner="Decoding this frame…" if self.lwa_mode else "Downloading this frame…")
         elif state == READY and not self.lwa_mode and self.loader.rereading(frame):

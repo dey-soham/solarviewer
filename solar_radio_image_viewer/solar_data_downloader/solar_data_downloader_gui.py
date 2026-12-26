@@ -827,7 +827,7 @@ class SolarDataViewerGUI(DownloadWindow):
     OPEN_TEXT = "Open in SolarViewer"
     OPEN_TIP = "Show the first image in a tab of its own;\nthe keys ] and [ step through the others"
     RESULTS = ("image", "images")
-    SUMMARY_ROWS = ("Instrument", "Window", "Cadence", "Output")
+    SUMMARY_ROWS = ("Instrument", "Time range", "Cadence", "Output")
     PATTERNS = ("*.fits", "*.fts")
     STOP_WAIT_MS = 2000  # (it ends the download process on its way out)
 
@@ -1269,7 +1269,7 @@ class SolarDataViewerGUI(DownloadWindow):
 
         self._show_details(est, found, bad)
         self._show_timeline(est, found, bool(bad or why))
-        nothing = bad or why or (f"{_first_up(where)} has none in this window" if found is not None and not found else "")
+        nothing = bad or why or (f"{_first_up(where)} has none in this time range" if found is not None and not found else "")
         needed = "" if nothing else self._needed()
         self._show_note(est, nothing, needed)
         self.download_button.setText(f"Download {plural(count, source.unit)}" if found else "Download")
@@ -1282,7 +1282,7 @@ class SolarDataViewerGUI(DownloadWindow):
         why, self._instead = self._why_nothing(timedelta(0))
         if why:
             return _escape(why) + self._instead_link()
-        text = f"{_first_up(self.archive_name())} has none in this window."
+        text = f"{_first_up(self.archive_name())} has none in this time range."
         if est["end"] > datetime.utcnow() - timedelta(days=3):
             return _escape(f"{text} The newest may not be there yet")
         if est["window"] < 86399 and (self.source.is_variable(self.channel()) or (est["native"] or 0) > est["window"]):
@@ -1295,7 +1295,7 @@ class SolarDataViewerGUI(DownloadWindow):
     def _show_details(self, est, found, bad):
         source, start, end = self.source, est["start"], est["end"]
         self._put("Instrument", _escape(self.request_name()))
-        self._put("Window", "—" if bad else _escape(window_text(start, end)))
+        self._put("Time range", "—" if bad else _escape(window_text(start, end)))
         cadence, native = self.cadence_seconds(), est["native"]
         text, extra = "every image" if source.unit[0] == "image" else f"all {source.unit[1]}", ""
         if cadence:
@@ -1530,7 +1530,7 @@ class SolarDataViewerGUI(DownloadWindow):
         self.files = sorted(files)  # (as the viewer steps through the folder)
         trouble = self._trouble()
         if not files:
-            self._finish("Nothing found", f"{_first_up(self.archive_name())} has no images for this window", "warning")
+            self._finish("Nothing found", f"{_first_up(self.archive_name())} has no images for this time range", "warning")
             return
         self._fetched = max(self._fetched, len(files))
         if self.calibrate_checkbox.isChecked():

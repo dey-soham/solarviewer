@@ -146,7 +146,7 @@
 
 ### Helioviewer Browser
 *   **Stays Open** when the image tab or the window it was opened from is closed. That used to close it, and crashed SolarViewer while a list of images was on its way.
-*   **When the Network Fails**: It says so in words, with what to do and **Retry**, instead of "no images in this range". It opens without a network, with what was saved before.
+*   **When the Network Fails**: It says so in words, with what to do and **Try again**, instead of "no images for this range". It opens without a network, with what was saved before.
 *   **Exports as Shown**: A difference exported from part of the range is the one on screen, and **Save frame…** saves the frame with its overlays. Nothing is overwritten without a question.
 *   **Use in Viewer**: LASCO, EIT and other 1024 px images are no longer shrunk to 256 px, and **Full size** says how many pixels an image has.
 *   **Where You Were**: Another instrument of the same range stays at the time you were looking at and, zoomed in, on the same part of the Sun. **Until now** in Start's calendar moves the whole range so that it ends now.
@@ -158,7 +158,7 @@
 *   **CMEs**: The predicted arrival at Earth has a column of its own, and CMEs without an analysis yet are listed. Dates before April 2010 use the CDAW LASCO catalogue.
 *   **Events and Regions**: No event loses its time or its place on the band. Regions have their full NOAA number (AR13245), and Kp 3 and 4 read "Unsettled" and "Active" instead of "Quiet".
 
-### Solar and Radio Data Downloaders
+### Downloading Solar Data and Radio Spectra
 *   **Whole Files Only**: A download gets its name once it is complete. Halves that earlier versions left in the folder, which the next download took for complete, are recognized and fetched again.
 *   **Files in the Folder Stay**: Preparing a download no longer deletes originals that were there before it, and the same image processed in another way gets a name of its own.
 *   **What There Is, Before the Download**: Both windows say which files of the time range are in the folder already. Where there is nothing they say why, and lead to a time that has data.

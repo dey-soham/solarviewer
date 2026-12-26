@@ -1464,7 +1464,7 @@ SECTIONS = (
                  "Apps → Calibration table visualizer"),
             "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
             "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
-            "**Plots per page** sets 1x1 to 5x5. **View** has other ways of looking at them: all "
+            "**Plots per page** sets 1 × 1 to 5 × 5. **View** has other ways of looking at them: all "
             "antennas and channels at once, each antenna against the median of them all, the signal "
             "to noise, the phase between X and Y.",
             "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
@@ -1539,7 +1539,7 @@ SECTIONS = (
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
             "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
-            "console, but in log files beside SolarViewer's (**Open its folder** in the Log console).",
+            "console, but in log files beside SolarViewer's (**Show folder** in the Log console).",
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "

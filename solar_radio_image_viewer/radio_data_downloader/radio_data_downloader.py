@@ -656,7 +656,7 @@ def rstn_spectrum(
     _say(progress, f"Asking the archive for {site}'s files…")
     files = find_rstn(site, start, end, whole_day)
     if not files:
-        _say(progress, f"The archive has no {site} file for this window")
+        _say(progress, f"The archive has no {site} file for this time range")
         return None
     total = len(files)
     _say(progress, f"Found {total} file{'s' if total > 1 else ''}: {', '.join(f['name'] for f in files)}")
@@ -689,7 +689,7 @@ def rstn_spectrum(
             counts(i + 1, i + 1, total)
     if not pieces:
         first, last = RSTN_SITES[site]["hours"]
-        _say(progress, f"No {site} records in this window ({site} observes about {first:02d}–{last:02d} UTC)")
+        _say(progress, f"No {site} records in this time range ({site} observes about {first:02d}–{last:02d} UTC)")
         if not keep_raw:
             _remove(raw_paths)
         return None
@@ -708,7 +708,7 @@ def rstn_spectrum(
         history.append("Processing: " + ", ".join(s for s in steps if s))
     write_spectrum(path, data, times, pieces[0][1], site, f"{site} Spectrograph", history,
                    bunit="relative" if bkg_sub else "arbitrary")
-    _say(progress, f"Wrote {os.path.basename(path)} ({len(times)} times x {data.shape[1]} channels)")
+    _say(progress, f"Wrote {os.path.basename(path)} ({len(times)} times × {data.shape[1]} channels)")
     if not keep_raw:
         _remove(raw_paths)
     return path
@@ -913,7 +913,7 @@ def ecallisto_spectra(
     _say(progress, f"Asking the archive for {label}'s files…")
     files = ecallisto_files(start, end, station)
     if not files:
-        _say(progress, f"The archive has no {label} files in this window")
+        _say(progress, f"The archive has no {label} files in this time range")
         return []
     total = len(files)
     _say(progress, f"Found {total} file{'s' if total > 1 else ''}")
@@ -986,7 +986,7 @@ def ecallisto_spectra(
     if not keep_raw:
         _remove(raw_paths)
     if not outputs:
-        _say(progress, "No e-CALLISTO samples fall in this window")
+        _say(progress, "No e-CALLISTO samples fall in this time range")
     return outputs
 
 

@@ -129,7 +129,7 @@ class LogConsole(QDialog):
         self.path_label.setToolTip(str(log))
         kept.addWidget(self.path_label, 1)
         self.folder_button = link_button(
-            "Open its folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(log.parent)))
+            "Show folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(log.parent)))
         )
         self.folder_button.setToolTip("The log files, to send with a report: those of earlier days and of the tools too")
         kept.addWidget(self.folder_button)
