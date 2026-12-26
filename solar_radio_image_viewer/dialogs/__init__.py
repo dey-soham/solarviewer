@@ -1,39 +1,33 @@
 """
-Dialogs package for SolarViewer.
+Dialogs package for SolarViewer. A dialog is loaded when it is first asked
+for: the windows that are programs of their own take small pieces from here
+(``form``), and would load CASA with all of them.
 """
 
-from .about import AboutDialog
-from .contour_settings import ContourSettingsDialog
-from .image_info import ImageInfoDialog
-from .phase_shift import PhaseShiftDialog
-from .coordinate_transform import CoordinateTransformationDialog
-from .plot_customization import PlotCustomizationDialog
-from .beam_settings import BeamSettingsDialog
-from .grid_settings import GridSettingsDialog
-from .sun_overlay_settings import ScaleBarSettingsDialog, SunGridSettingsDialog
-from .preferences import PreferencesDialog
-from .radio_calculator import RadioCalculatorDialog
-from .update_dialog import UpdateDialog, UpdateCheckThread
-from .unit_conversion import UnitConversionDialog
-from .format_conversion import FormatConversionDialog
-from .shortcuts import ShortcutsDialog
+from importlib import import_module
 
-__all__ = [
-    "AboutDialog",
-    "ContourSettingsDialog",
-    "ImageInfoDialog",
-    "PhaseShiftDialog",
-    "CoordinateTransformationDialog",
-    "PlotCustomizationDialog",
-    "BeamSettingsDialog",
-    "GridSettingsDialog",
-    "SunGridSettingsDialog",
-    "ScaleBarSettingsDialog",
-    "PreferencesDialog",
-    "RadioCalculatorDialog",
-    "UpdateDialog",
-    "UpdateCheckThread",
-    "UnitConversionDialog",
-    "FormatConversionDialog",
-    "ShortcutsDialog",
-]
+_MODULES = {
+    "AboutDialog": "about",
+    "ContourSettingsDialog": "contour_settings",
+    "ImageInfoDialog": "image_info",
+    "PhaseShiftDialog": "phase_shift",
+    "CoordinateTransformationDialog": "coordinate_transform",
+    "PlotCustomizationDialog": "plot_customization",
+    "BeamSettingsDialog": "beam_settings",
+    "GridSettingsDialog": "grid_settings",
+    "SunGridSettingsDialog": "sun_overlay_settings",
+    "ScaleBarSettingsDialog": "sun_overlay_settings",
+    "PreferencesDialog": "preferences",
+    "RadioCalculatorDialog": "radio_calculator",
+    "UpdateDialog": "update_dialog",
+    "UpdateCheckThread": "update_dialog",
+    "UnitConversionDialog": "unit_conversion",
+    "FormatConversionDialog": "format_conversion",
+    "ShortcutsDialog": "shortcuts",
+}
+
+
+def __getattr__(name):
+    if name not in _MODULES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(f".{_MODULES[name]}", __name__), name)
