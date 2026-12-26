@@ -398,7 +398,8 @@ class ExportFigureDialog(QDialog):
         problem = "The text leaves no room for the image" if self._no_room else ""
         said = ""
         if self.page:
-            said = f"{self.page.width * INCH:.0f} × {self.page.height * INCH:.0f} mm"
+            sides = (f"{side * INCH:.1f}".removesuffix(".0") for side in (self.page.width, self.page.height))
+            said = f"{' × '.join(sides)} mm"
             if of_pixels:
                 wide, tall = self.page.size_in_pixels(self.choices.dpi)
                 said += f" · {wide:,} × {tall:,} px"
