@@ -1012,8 +1012,8 @@ class Player(QObject):
         comes before those of the other panes."""
         if is_busy():
             QTimer.singleShot(50, self._settle_when_free)
-        elif not self.playing:  # (a movie begun meanwhile has seen to them itself)
-            self.settle()
+        elif not (self.playing or self.scrubbing or self._rest.isActive()):
+            self.settle()  # (what began meanwhile sees to them itself: a movie, a mark dragged, a quick step)
 
     def _rested(self):
         """The steps rest: the panes go over to where they led."""
