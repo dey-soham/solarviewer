@@ -578,11 +578,14 @@ def list_partitions(conn):
 
 
 def check_output(conn, path, files=()):
-    """(what stands in the way of writing ``path``: "isdir", "nodir" or
-    "nowrite", else "ok"; those of ``files`` that are there already)."""
+    """(what stands in the way of writing ``path``: "isdir", "nodir", "notdir"
+    (its folder is a file), "nowrite" or "plotdir" (another of ``files`` is a
+    folder), else "ok"; those of ``files`` that are there already)."""
     p, folder = _q(path), _q(posixpath.dirname(path) or "/")
-    parts = ["if test -d %s; then echo @@KIND isdir; elif test ! -d %s; then echo @@KIND nodir; "
-             "elif test ! -w %s; then echo @@KIND nowrite; fi" % (p, folder, folder)]
+    parts = ["if test -d %s; then echo @@KIND isdir; elif test -e %s && test ! -d %s; then echo @@KIND notdir; "
+             "elif test ! -d %s; then echo @@KIND nodir; elif test ! -w %s; then echo @@KIND nowrite; " % (
+                 (p,) + 4 * (folder,))
+             + "".join("elif test -d %s; then echo @@KIND plotdir; " % _q(f) for f in files if f != path) + "fi"]
     parts += ["if test -e %s; then echo @@THERE%d; fi" % (_q(f), i) for i, f in enumerate(files)]
     info = _parse_sections(_run(conn, "; ".join(parts), timeout=30)[1])[0]
     return info.get("KIND", "ok"), [f for i, f in enumerate(files) if "THERE%d" % i in info]

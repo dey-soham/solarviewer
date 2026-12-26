@@ -1091,6 +1091,8 @@ def validate_params(p, summary=None):
 
 _OUTPUT_PROBLEMS = {
     "isdir": "The output is a folder {where}: {output}. Add a file name to it.",
+    "plotdir": "A folder {where} has the name the plot would get: {plot}. Give the output another name.",
+    "notdir": "The output folder is a file {where}: {folder}",
     "nodir": "The output folder does not exist {where}: {folder}",
     "nowrite": "You are not allowed to write to the output folder {where}: {folder}",
     "toolong": "The output file name is too long.",
@@ -1102,20 +1104,23 @@ def output_problem(kind, output, remote=False):
     anything else for nothing), in words."""
     folder = (posixpath if remote else os.path).dirname(output)
     where = "on the server" if remote else "on this computer"
-    return _OUTPUT_PROBLEMS.get(kind, "").format(output=output, folder=folder, where=where)
+    return _OUTPUT_PROBLEMS.get(kind, "").format(
+        output=output, folder=folder, where=where, plot=plot_path_for(output, remote))
 
 
-def check_local_output(output):
-    """What keeps the output file from being written on this computer, or "".
-    Checked before a long run, not after it."""
+def check_local_output(output, plot=""):
+    """What keeps the output file, and its ``plot`` if one is made, from being
+    written on this computer, or "". Checked before a long run, not after it."""
     folder = os.path.dirname(output) or "."
     kind = ""
     if len(os.path.basename(output)) > 255:
         kind = "toolong"
     elif os.path.isdir(output):
         kind = "isdir"
+    elif plot and os.path.isdir(plot):
+        kind = "plotdir"
     elif not os.path.isdir(folder):
-        kind = "nodir"
+        kind = "notdir" if os.path.exists(folder) else "nodir"
     elif not os.access(folder, os.W_OK | os.X_OK):
         kind = "nowrite"
     return output_problem(kind, output)
@@ -3427,9 +3432,9 @@ class DynamicSpectraDialog(QDialog):
     def _local_check(self, p):
         """On this computer (in a thread, a network filesystem can be slow):
         what keeps the output from being written, and which files are there."""
-        problem = check_local_output(p["output"])
-        return {"problem": problem, "exists": [] if problem else [
-            path for path in self._output_files(p) if os.path.exists(path)]}
+        files = self._output_files(p)
+        problem = check_local_output(*files)
+        return {"problem": problem, "exists": [] if problem else [path for path in files if os.path.exists(path)]}
 
     def _remote_check(self, p):
         """The same on the server (in a thread)."""
