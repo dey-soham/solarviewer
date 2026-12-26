@@ -2391,7 +2391,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.band.set_frames(self.frames)
         count = len(self.frames)
         parts = [entry[0], span_text(self.frames[0].observed, self.frames[-1].observed)]
-        parts.append(f"{count} frame{'s' if count != 1 else ''} at their own times")
+        parts.append(f"{count} frames at their own times" if count != 1 else "1 frame at its own time")
         if plan.clip:
             parts.append("Times not confirmed: the movie's frames do not match its frame list")
         self.lwa_notes = list(plan.notes)
