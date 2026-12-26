@@ -241,6 +241,7 @@ class MenusMixin:
             missing = {what: "" if has(pane) else what for what, has in NEEDS.items()}
             if missing[REGION_NEEDED] and pane.selected_region is not None:
                 missing[REGION_NEEDED] = pane.info_label.text()  # (there is one: off the image, or between its pixels)
+            missing[SERIES_NEEDED] = pane.page.player.why_not(pane)  # (as its button under the image says)
         for action, (what, tip) in self._commands.items():
             action.setEnabled(not missing[what])
             action.setStatusTip(missing[what] or tip)

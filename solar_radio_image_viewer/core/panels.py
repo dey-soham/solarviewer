@@ -394,8 +394,7 @@ class PanelsMixin:
             {"TB": 0, "FLUX": 1},
             "Convert the image between flux density (Jy/beam) and brightness "
             "temperature (K). Needs beam information.",
-            "Brightness temperature needs the image in Jy/beam or K, with "
-            "beam information.",
+            "This needs an image in Jy/beam or K, with beam information",
         )
         self.tb_btn.setEnabled(False)  # enabled when the units are Jy/beam or K
         self.tb_btn.clicked.connect(self._toggle_tb_mode)
@@ -406,9 +405,7 @@ class PanelsMixin:
             {"HPC": 0, "RA/DEC": 1},
             "Reproject the image between equatorial (RA/Dec) and helioprojective "
             "(Solar XY) coordinates.",
-            "Reprojection needs an image with world coordinates." if CASA_AVAILABLE
-            else f"Reprojection needs CASA, which {NO_CASA}.",
-
+            "This needs an image with sky coordinates" if CASA_AVAILABLE else f"This needs CASA, which {NO_CASA}",
         )
         self.hpc_btn.setEnabled(False)  # enabled with an image (loading)
         self.hpc_btn.clicked.connect(self.launch_helioprojective_viewer)
