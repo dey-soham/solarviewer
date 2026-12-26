@@ -60,7 +60,7 @@ MARK = 5  # px, an image's dot (as in the Helioviewer browser's band)
 DENSE_PX = 7  # px per image: with less room only the curve is drawn
 HANDLE = 5  # px, the radius of the handle that is dragged
 DRAG_PX = 4  # a press that moves this far is a drag
-NARROW = 640  # px of the whole strip: under this it leaves out the date
+NARROW = 800  # px of the whole strip: under this it leaves out the date, for a longer track
 FEW = 5  # of the files that are left out, so many are named
 
 
@@ -672,7 +672,11 @@ class TimelineStrip(QFrame):
         now.addStretch()
         layout.addLayout(now)
 
-        self.frequency_button = self._menu_button("Frequency", "")
+        self.frequency_button = self._menu_button(
+            "Frequency",
+            "The images at this frequency are on the timeline. Choose another one for the image "
+            "of the same time there (Alt+Up, Alt+Down)",
+        )
         self.frequency_menu = QMenu(self.frequency_button)
         self.frequency_button.setMenu(self.frequency_menu)
         self.frequency_button.hide()
