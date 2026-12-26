@@ -788,8 +788,13 @@ class PanelsMixin:
                 f"{name} must be a number{f' (not “{typed}”)' if typed else ''}: the range is unchanged"
             )
             return
+        turned = float(self.vmin_entry.text()) > float(self.vmax_entry.text())
         self.show_range_preset(None)
         self.update_display()
+        if turned and self.current_image_data is not None:
+            self.show_status_message(
+                f"Min was above Max: the range is {self.vmin_entry.text()} to {self.vmax_entry.text()}"
+            )
 
     def _on_levels_grabbed(self):
         self._levels_preview = self.begin_range_preview()
