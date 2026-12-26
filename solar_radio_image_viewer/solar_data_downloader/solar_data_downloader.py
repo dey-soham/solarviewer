@@ -1718,6 +1718,11 @@ _WAVELENGTH_CHOICES = {
     "IRIS": ("1330", "1400", "2796", "2832"),
 }
 _DETECTOR_CHOICES = {"LASCO": ("C2", "C3"), "STEREO": ("EUVI", "COR1", "COR2")}
+# The options of one instrument alone: whose each is, and what it is when not given
+_OWN_OPTIONS = {
+    "soho_instrument": ("SOHO", "EIT"), "series": ("HMI", "M_45s"), "physobs": ("MDI", "magnetogram"), "level": ("SUVI", "2"),
+    "spacecraft": ("STEREO", "A"), "psf": ("AIA", False), "no_degradation": ("AIA", False), "no_exposure_norm": ("AIA", False),
+}
 
 
 def _time_option(text):
@@ -1754,15 +1759,15 @@ def main():
     parser.add_argument("--end", required=True, type=_time_option, help="end time (UTC), YYYY.MM.DD HH:MM:SS")
     parser.add_argument("--output", default="./solar_data", help="output folder")
     parser.add_argument("--wavelength", help="AIA/EIT/SUVI/EUVI/IRIS wavelength in Å")
-    parser.add_argument("--series", default="M_45s", choices=list(HMI_SERIES), help="HMI series")
-    parser.add_argument("--soho-instrument", default="EIT", choices=["EIT", "LASCO", "MDI"])
+    parser.add_argument("--series", choices=list(HMI_SERIES), help="HMI series (M_45s when omitted)")
+    parser.add_argument("--soho-instrument", choices=["EIT", "LASCO", "MDI"], help="SOHO instrument (EIT when omitted)")
     parser.add_argument("--detector", type=str.upper, help="LASCO detector (C2, C3) or STEREO instrument (EUVI, COR1, COR2)")
-    parser.add_argument("--spacecraft", default="A", choices=["A", "B"], help="STEREO spacecraft")
+    parser.add_argument("--spacecraft", choices=["A", "B"], help="STEREO spacecraft (A when omitted)")
     parser.add_argument(
-        "--physobs", default="magnetogram", choices=["magnetogram", "continuum", *MDI_SERIES],
-        help="MDI product: magnetogram or continuum (VSO), M_96m or Ic_6h (JSOC, needs --email)",
+        "--physobs", choices=["magnetogram", "continuum", *MDI_SERIES],
+        help="MDI product: magnetogram (when omitted) or continuum (VSO), M_96m or Ic_6h (JSOC, needs --email)",
     )
-    parser.add_argument("--level", default="2", choices=["2", "1b"], help="SUVI level")
+    parser.add_argument("--level", choices=["2", "1b"], help="SUVI level (2 when omitted)")
     parser.add_argument("--sample", type=_cadence_option, help="cadence in seconds (every image when omitted)")
     parser.add_argument("--email", help="email registered at JSOC (for its exports)")
     parser.add_argument("--use-jsoc", action="store_true", help="export from JSOC instead of the VSO (needs --email)")
@@ -1775,7 +1780,12 @@ def main():
 
     if _parse_time(args.end) <= _parse_time(args.start):
         parser.error("--end must be after --start")
-    name = args.soho_instrument if args.instrument == "soho" else args.instrument.upper()
+    name = (args.soho_instrument or "EIT") if args.instrument == "soho" else args.instrument.upper()
+    for option, (owner, default) in _OWN_OPTIONS.items():
+        if not getattr(args, option):
+            setattr(args, option, default)
+        elif owner not in (name, args.instrument.upper()):
+            parser.error(f"--{option.replace('_', '-')} is for {owner}, not for {name}")
     for option, value, choices in (
         ("--wavelength", args.wavelength, _WAVELENGTH_CHOICES.get(name)),
         ("--detector", args.detector, _DETECTOR_CHOICES.get(name)),
