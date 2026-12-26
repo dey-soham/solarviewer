@@ -68,6 +68,12 @@ def why_not_shown(name, error):
     )
 
 
+def why_in_short(name, error):
+    """The same in a line, to go behind what did not work of ``name``."""
+    known = isinstance(error, (ImageNotShown, ImageUnreadable, CasaMissing))
+    return why_not_shown(name, error)[0] if known else str(error)
+
+
 def _casa_header(info, beam):
     """What the viewer asks of the header of an image, for a CASA image:
     from its ``info`` (as casa_info has it) and its ``beam``."""

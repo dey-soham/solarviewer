@@ -30,6 +30,7 @@ from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
 from ..processing.regions import with_its_pixels
 from .canvas import READOUT_HINT
+from .loading import why_in_short
 from ..processing.sky_view import (
     PASSING,
     KeptView,
@@ -136,6 +137,7 @@ RADIAL_LABELS = {
     "nrgf": "Working out the radial filter (NRGF)…",
     "fnrgf": "Working out the radial filter (FNRGF)…",
 }
+NO_BACKGROUND = "The background in {} cannot be read"
 
 # The colorbar of a pane of a compare page: a strip over the image, its
 # height and its gap from the image, in points
@@ -269,9 +271,12 @@ class RenderingMixin:
 
     def has_background(self):
         """Whether the file carries a background plane (BKGEXT in its
-        header names the extension)."""
+        header names the extension), one that can be read, as far as that was
+        tried."""
         header = getattr(self, "current_header", None) or {}
-        return self.current_image_data is not None and bool(str(header.get("BKGEXT", "") or "").strip())
+        if self.current_image_data is None or not str(header.get("BKGEXT", "") or "").strip():
+            return False
+        return not self._background_read() or self._background[1] is not None
 
     def _background_key(self):
         return (self.imagename, getattr(self, "_downsample", 1) or 1, self.current_image_data.shape)
@@ -398,9 +403,12 @@ class RenderingMixin:
         Cancelling or a failure turns them off (the image they were on has
         gone). Returns None, or then what to tell the user when the drawing
         has ended, as its own messages would cover it."""
+        wanted = self.background_subtracted and self.has_background()
         try:
             self.prepare_display_data()
-            return None
+            if not wanted or self.has_background():
+                return None
+            why = NO_BACKGROUND.format(self.shown_name())
         except Cancelled:
             why = "Filter cancelled"
         except Exception as e:
@@ -444,12 +452,15 @@ class RenderingMixin:
         if redraw and changed:
             try:
                 self.prepare_display_data(subtract=on)
+                if on and not self.has_background():
+                    self.show_status_message(NO_BACKGROUND.format(self.shown_name()))
+                    on = redraw = False
             except Cancelled:
                 self.show_status_message("Background subtraction cancelled")
                 on, redraw = self.background_subtracted, False
             except Exception as e:
                 logger.error(f"Background subtraction failed: {e}")
-                self.show_status_message(f"Background subtraction failed: {e}")
+                self.show_status_message(f"Background subtraction failed: {why_in_short(self.shown_name(), e)}")
                 on, redraw = self.background_subtracted, False
         self._subtract_background = on
         box = getattr(self, "background_checkbox", None)
@@ -493,7 +504,7 @@ class RenderingMixin:
                 mode, redraw = self.radial_filter, False
             except Exception as e:
                 logger.error(f"Radial filter failed: {e}")
-                self.show_status_message(f"Radial filter failed: {e}")
+                self.show_status_message(f"Radial filter failed: {why_in_short(self.shown_name(), e)}")
                 mode, redraw = self.radial_filter, False
         self._radial_filter = mode
         combo = getattr(self, "radial_combo", None)
