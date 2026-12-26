@@ -116,6 +116,7 @@ def main(argv=None):
 
     from ..ui.app import apply_theme, create_app
     from ..ui.busy import busy
+    from ..ui.garbage import keep_what_is_loaded
 
     # The application first, as the tool takes a second or more to import
     # and nothing can show before there is one
@@ -127,6 +128,7 @@ def main(argv=None):
             importlib.import_module(f".{module_name}", __package__), class_name
         )
         apply_theme(app)  # (Matplotlib's colours, now that it is loaded)
+        keep_what_is_loaded()
         window = window_class(theme=theme) if takes_theme else window_class()
     window.show()
     starting.close()

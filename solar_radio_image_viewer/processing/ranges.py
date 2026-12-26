@@ -38,6 +38,12 @@ def _percentiles(data, percents):
     return tuple(found)
 
 
+def _median(data):
+    """np.nanmedian of ``data`` as it lies in memory: in rows, a large image
+    takes three times as long."""
+    return np.nanmedian(np.asarray(data).ravel(order="K"))
+
+
 def compute_range(data, mode):
     """Return ``(vmin, vmax)`` for ``data`` using a named range mode.
 
@@ -59,7 +65,7 @@ def compute_range(data, mode):
     if mode in PERCENTILES:
         return _percentiles(data, PERCENTILES[mode])
     if mode == "median_rms":
-        median_val = np.nanmedian(data)
+        median_val = _median(data)
         rms_val = np.sqrt(np.nanmean((data - median_val) ** 2))
         return median_val - 3 * rms_val, median_val + 3 * rms_val
     raise ValueError(f"Unknown range mode: {mode!r}")
@@ -74,7 +80,7 @@ def range_found(data, mode, rms_box):
         box = noise_box(data, rms_box)[0]
         noise = statistics(data[box[0] : box[1], box[2] : box[3]])[0]["RMS"] if box else 0
         if noise:
-            median = float(np.nanmedian(data))
+            median = float(_median(data))
             return median - 3 * noise, median + 3 * noise, "box_rms"
     vmin, vmax = compute_range(data, mode)
     if vmax <= vmin:

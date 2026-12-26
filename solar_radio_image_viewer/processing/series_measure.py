@@ -425,7 +425,7 @@ class Measured:
         self.block = block  # the part of the image it is in, [x, y]
         self.corner = corner  # the pixel (x, y) that begins at
         self.held = held  # which of its pixels are held; None: all
-        self.values = block.ravel() if held is None else block[held]
+        self.values = block.ravel(order="K") if held is None else block[held]  # (in no order)
 
     @cached_property
     def statistics(self):

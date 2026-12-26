@@ -112,7 +112,8 @@ def statistics(values):
     """The STATISTICS of ``values``, by name, and how many of them are
     measured: a blank pixel (NaN, or the infinity of a ratio) counts for
     nothing. NaN for each when none is."""
-    values = np.asarray(values, dtype=np.float64)
+    # (as they lie in memory: in rows, those of a large image take ten times as long)
+    values = np.asarray(values, dtype=np.float64).ravel(order="K")
     measured = np.isfinite(values)
     count = int(np.count_nonzero(measured))
     if not count:

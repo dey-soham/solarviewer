@@ -16,11 +16,9 @@ each pane: see ``FolderPictures``, whose methods are all it asks for, and
 core/composite_playback.py for a pane that shows a composite.
 """
 
-import ctypes
 import logging
 import math
 import os
-import sys
 import time
 from collections import OrderedDict
 from concurrent.futures import CancelledError
@@ -46,7 +44,7 @@ from ..processing.differences import saved_difference
 from ..processing.fits_io import IMAGE
 from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_box
 from ..processing.series_frames import why
-from ..processing.series_pool import WORKERS, series_pool
+from ..processing.series_pool import WORKERS, give_memory_back, series_pool
 from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
 from ..ui.errors import SERIES_NEEDED
@@ -222,7 +220,7 @@ class PictureStore(QObject):
     def _rest(self):
         """Nobody has wanted anything for a while."""
         self._make_room(MEMORY_AT_REST)
-        _give_memory_back()
+        give_memory_back()
 
     def _make_room(self, limit):
         """Drop pictures till the rest take no more than ``limit`` bytes: of
@@ -256,14 +254,6 @@ def _size(picture):
 def _passed_over(name, picture):
     """What the status bar says of an image that cannot be shown."""
     return f"Passed over {name}: {picture.left_out}"
-
-
-def _give_memory_back():
-    """The system has the memory again of what was dropped, which glibc
-    keeps for this process."""
-    trim = getattr(ctypes.CDLL(None), "malloc_trim", None) if sys.platform.startswith("linux") else None
-    if trim is not None:
-        trim(0)
 
 
 pictures = PictureStore()
