@@ -239,7 +239,7 @@ class PanelsMixin:
         # drawn anew if that has the keyboard by then)
         self.dir_entry.returnPressed.connect(self._open_entered_path, Qt.QueuedConnection)
         self.browse_action = self.dir_entry.addAction(
-            QIcon(themed_icon("browse.png")), QLineEdit.LeadingPosition
+            QIcon(themed_icon("fd_folder.svg")), QLineEdit.LeadingPosition
         )
         self.browse_action.setToolTip("Open a FITS file or CASA image (Ctrl+O)")
         self.browse_action.triggered.connect(self.select_file_or_directory)

@@ -36,14 +36,19 @@ STIX_NOTE = (
 SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive (Enter)"
 FLARE_TONES = {"M": "warning", "X": "error"}
 VIEW_LABELS = ("Day's events", "Flare lists")
+VIEW_TIPS = (
+    "Flares, radio bursts and CMEs, as NOAA and e-CALLISTO list them", "Flares in the lists of EOVSA, STIX and HEK"
+)
 
 
-def view_switch(names, pages, parent):
-    """Two views of one tab, as a segmented pair; the row and the group."""
+def view_switch(names, pages, parent, tips):
+    """Two views of one tab, with the tooltips ``tips``, as a segmented
+    pair; the row and the group."""
     group = QButtonGroup(parent)
     buttons = []
-    for name, page in zip(names, pages):
+    for name, page, tip in zip(names, pages, tips):
         button = QPushButton(name)
+        button.setToolTip(tip)
         button.setCheckable(True)
         button.setChecked(page is pages[0])
         button.setProperty("page", name)

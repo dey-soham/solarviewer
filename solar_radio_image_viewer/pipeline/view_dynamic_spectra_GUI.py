@@ -899,6 +899,7 @@ class MainWindow(
         self._gotoIcon = self.gotoEdit.addAction(
             spectra_icon("clock", self._palette, 13), QLineEdit.LeadingPosition
         )
+        self._gotoIcon.setText("Go to time")
         self.gotoEdit.returnPressed.connect(self.onGoToTime)
         layout.addWidget(self.gotoEdit)
         # (the times shown are in the status bar too, and Enter does what Show does)
@@ -1251,10 +1252,12 @@ class MainWindow(
         self.timeBinSpin.setRange(1, 10000)
         self.timeBinSpin.setPrefix("t  ×")
         self.timeBinSpin.setToolTip("Mean of every so many samples in time (in saved files too)")
+        self.timeBinSpin.setAccessibleName("Average in time")
         self.freqBinSpin = QSpinBox()
         self.freqBinSpin.setRange(1, 4096)
         self.freqBinSpin.setPrefix("ν  ×")
         self.freqBinSpin.setToolTip("Mean of every so many channels (in saved files too)")
+        self.freqBinSpin.setAccessibleName("Average in frequency")
         self._bin_timer = QTimer(self)
         self._bin_timer.setSingleShot(True)
         self._bin_timer.timeout.connect(self._apply_binning)
@@ -1377,6 +1380,7 @@ class MainWindow(
         self.rfiSlider.setRange(0, 100)
         self.rfiSlider.setValue(50)
         self.rfiSlider.setToolTip("How weak an outlier is flagged: strong flags more. The middle is the default")
+        self.rfiSlider.setAccessibleName("Flagging, from gentle to strong")
         self._rfi_timer = QTimer(self)
         self._rfi_timer.setSingleShot(True)
         self._rfi_timer.timeout.connect(self._rfi_settings_changed)
@@ -1419,6 +1423,7 @@ class MainWindow(
         self.bandpassMethodCombo.setToolTip(
             "Divide: how many times the background. Subtract: how much above it, in the file's unit"
         )
+        self.bandpassMethodCombo.setAccessibleName("Divide or subtract")
         self.bandpassMethodCombo.currentIndexChanged.connect(self.onBandpassMethodChanged)
         combos = QHBoxLayout()
         combos.setSpacing(6)

@@ -1200,7 +1200,7 @@ class SolarRadioImageTab(
     def refresh_icons(self):
         """Refresh all icons to match the current theme."""
         if hasattr(self, "browse_action"):
-            self.browse_action.setIcon(QIcon(themed_icon("browse.png")))
+            self.browse_action.setIcon(QIcon(themed_icon("fd_folder.svg")))
         for row in getattr(self, "_overlay_rows", ()):
             row.refresh()  # the gears, in the theme's tones
 

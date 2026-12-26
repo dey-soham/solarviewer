@@ -1061,6 +1061,7 @@ class PlaceRow(QPushButton):
         self.setAutoDefault(False)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.setToolTip(as_typed(path))
+        self.setAccessibleName(text)  # (which it paints itself)
         self.setProperty("current", "true" if current else "false")
         self.icon_name = icon_name
         self.label = text

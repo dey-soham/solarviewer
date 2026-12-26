@@ -44,6 +44,7 @@ class RmsBoxDialog(QDialog):
         for row, (name, field) in enumerate(zip(BOX_NAMES, self.fields)):
             slider = QSlider(Qt.Horizontal)
             slider.setAccessibleName(f"{name}, slider")
+            slider.setToolTip(BOX_NOTE)
             slider.valueChanged.connect(field.setValue)
             fit_width_to_text(field, "000000")
             slider.setMinimumWidth(field.width() * 2)
@@ -137,7 +138,9 @@ class RmsBoxDialog(QDialog):
         self.found_label.setText(text)
         set_tone(self.found_label, None if usable else "error")
         self.set_button.setEnabled(usable)
-        self.set_button.setToolTip("" if usable else "The box has too few measured pixels")
+        self.set_button.setToolTip(
+            "Measure the noise of this image here" if usable else "The box has too few measured pixels"
+        )
 
     def _set(self):
         box = self.box()

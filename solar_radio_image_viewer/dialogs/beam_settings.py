@@ -27,8 +27,8 @@ class BeamSettingsDialog(QDialog):
         # One block, as the other overlays' settings (four rows need no
         # headings), its fields where theirs are
         grid = form_block(layout, longest=OVERLAY_LONGEST)
-        self.edge_combo = color_combo(COLORS, style.get("edgecolor", "black"))
-        self.face_combo = color_combo(COLORS, style.get("facecolor", "white"))
+        self.edge_combo = color_combo(COLORS, style.get("edgecolor", "black"), "Of the line round the beam")
+        self.face_combo = color_combo(COLORS, style.get("facecolor", "white"), "Of the beam within that line")
         self.linewidth_spinbox = width_spin(style.get("linewidth", 1.5))
         self.alpha_spinbox = opacity_spin(style.get("alpha", 0.4))
         for row, (name, field) in enumerate((

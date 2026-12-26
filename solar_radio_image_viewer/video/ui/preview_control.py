@@ -118,6 +118,8 @@ class PreviewMixin:
         self.reference_image = files[index]
         panel.frame_label.setText(f"{index + 1} / {len(files)}")
         panel.frame_label.setToolTip(as_typed(files[index]))
+        if self._last_preview_frame is None:
+            panel.show_message("")  # (what was missing is there: the line below says what goes on)
 
         self._preview_request += 1
         self._preview_renderer.request(self._preview_request, files, index, options)

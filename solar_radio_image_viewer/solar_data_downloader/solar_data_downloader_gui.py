@@ -21,7 +21,7 @@ from glob import escape, glob
 
 try:
     from PyQt5.QtCore import QRect, Qt, QThread, QSize, QUrl, pyqtSignal
-    from PyQt5.QtGui import QColor, QDesktopServices, QFontMetrics, QIcon, QPainter, QPixmap
+    from PyQt5.QtGui import QColor, QDesktopServices, QFontMetrics, QPainter, QPixmap
     from PyQt5.QtWidgets import (
         QCheckBox,
         QHBoxLayout,
@@ -59,6 +59,7 @@ from ..ui.download_window import (
     show_downloader,
     window_text,
 )
+from ..ui.icons import painted_icon
 from ..ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, mono_font, set_tone, theme_manager
 from ..ui.widgets import kicker, kicker_row
 from ..utils.whole_files import UNFINISHED
@@ -764,7 +765,7 @@ def _dot_icon(color, size=10):
     painter.setBrush(QColor(color))
     painter.drawEllipse(0, 0, size, size)
     painter.end()
-    return QIcon(pixmap)
+    return painted_icon(pixmap)
 
 
 def _cadence_text(seconds):

@@ -40,8 +40,10 @@ class SolarDiskStyleWidget(QWidget):
         grid = form_block(layout, longest=OVERLAY_LONGEST)
 
         extra = [] if style["color"] in _COLORS else [style["color"]]
-        self.color_combo = color_combo(_COLORS + extra, style["color"])
-        self.linestyle_combo = line_style_combo(style["linestyle"])
+        self.color_combo = color_combo(_COLORS + extra, style["color"], "Of the disk, its centre and the plasma levels")
+        self.linestyle_combo = line_style_combo(
+            style["linestyle"], "Of the disk (of the plasma levels, the harmonic's are dotted)"
+        )
         self.linewidth_spinbox = width_spin(style["linewidth"])
         self.alpha_spinbox = opacity_spin(style["alpha"])
         for row, (name, field) in enumerate((

@@ -42,6 +42,7 @@ class ShortcutsDialog(QDialog):
         layout = dialog_layout(self)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Find a key or what it does: zoom, region, Ctrl+S…")
+        self.search.setToolTip("Keeps the shortcuts with all these words, or with this key. Esc empties it")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.show_matching)
         layout.addWidget(self.search)

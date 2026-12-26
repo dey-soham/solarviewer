@@ -14,13 +14,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from PyQt5.QtCore import QEvent, QObject, QSettings, QSize, Qt, QTimer, QUrl
-from PyQt5.QtGui import QDesktopServices, QIcon
+from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
     QFrame,
-    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -54,7 +53,7 @@ from .download_parts import (
     render_log,
 )
 from .geometry import available_size
-from .icons import themed_icon
+from .icons import launcher_icon
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .widgets import ScrollPage, elided_path, kicker, kicker_row, link_button, rule
 
@@ -438,7 +437,7 @@ class DownloadWindow(QDialog):
         self.options_row.setVisible(self._options_open)
 
     def _show_options_chevron(self):
-        self.options_link.setIcon(QIcon(themed_icon("spinbox_up.png" if self._options_open else "spinbox_down.png")))
+        self.options_link.setIcon(launcher_icon("spinbox_up.png" if self._options_open else "spinbox_down.png", 10))
         self.options_link.setToolTip("Hide the options" if self._options_open else "Show what is done to the files, to choose")
 
     # ---------------------------------------------------------- settings
@@ -955,13 +954,7 @@ class DownloadWindow(QDialog):
         """A download is about to start: a subclass sets what it counts."""
 
     def _set_form_locked(self, locked):
-        self.form.setEnabled(not locked)
-        if locked:
-            effect = QGraphicsOpacityEffect(self.form)
-            effect.setOpacity(0.45)
-            self.form.setGraphicsEffect(effect)
-        else:
-            self.form.setGraphicsEffect(None)
+        self.form.setEnabled(not locked)  # (greyed as everywhere: what is being fetched can still be read)
         self.update_summary()  # (its rich text is written in colours of its own)
 
     def _tick(self):

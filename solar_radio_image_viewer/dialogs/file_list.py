@@ -84,6 +84,7 @@ class FileListWindow(QDialog):
             extras=[("Filter…", pane._show_filter_dialog)],
         )
         self.open_button = buttons["Open"]
+        self.open_button.setToolTip("Show the file selected in the image's pane (Enter)")
         buttons["Filter…"].setToolTip("Which files of the folder to list and step through")
         layout.addWidget(box)
 
@@ -261,6 +262,7 @@ class FileFilterDialog(QDialog):
         layout.addWidget(words)
         self.entry = QLineEdit(pane._file_filter_pattern)
         self.entry.setToolTip("* any part of a name, ? any one character, [0-9] one of these")
+        self.entry.setAccessibleName("File filter")
         self.entry.selectAll()
         self.entry.textChanged.connect(self._count)
         layout.addWidget(self.entry)

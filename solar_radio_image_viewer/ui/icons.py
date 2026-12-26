@@ -51,8 +51,7 @@ def launcher_icon(icon_name, size=16):
 def _drawn_icon(path, size, disabled):
     """The icon of ``launcher_icon``, drawn once for all the buttons it is
     on: a tab has some forty."""
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtGui import QIcon, QPainter, QPixmap
+    from PyQt5.QtGui import QIcon
 
     if path.endswith(".svg"):
         # Built from pixmaps alone: an icon read from the SVG file would
@@ -69,7 +68,25 @@ def _drawn_icon(path, size, disabled):
         if not icon.isNull():
             return icon
     icon = QIcon(path)
-    pixmap = icon.pixmap(size * 2, size * 2)
+    icon.addPixmap(_faded(icon.pixmap(size * 2, size * 2)), QIcon.Disabled)
+    return icon
+
+
+def painted_icon(pixmap):
+    """A QIcon of a ``pixmap`` the application painted itself (a colour, a
+    calendar), which fades when its control is disabled, as launcher_icon's
+    do: Qt's own idea of it stands out of the greyed words beside it."""
+    from PyQt5.QtGui import QIcon
+
+    icon = QIcon(pixmap)
+    icon.addPixmap(_faded(pixmap), QIcon.Disabled)
+    return icon
+
+
+def _faded(pixmap):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtGui import QPainter, QPixmap
+
     faded = QPixmap(pixmap.size())
     # (on a scaled screen the picture has more pixels than its size says: a
     # copy that did not know would have it small, in its corner)
@@ -79,8 +96,7 @@ def _drawn_icon(path, size, disabled):
     painter.setOpacity(0.4)
     painter.drawPixmap(0, 0, pixmap)
     painter.end()
-    icon.addPixmap(faded, QIcon.Disabled)
-    return icon
+    return faded
 
 
 def _disabled_colour():

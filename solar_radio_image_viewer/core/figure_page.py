@@ -23,6 +23,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure, SubplotParams
 
+from ..processing.contour_layers import colour_legend
 from ..processing.figure_files import MOST_PIXELS, pixels, pixels_in_steps, size_in_pixels, write_figure
 from ..processing.plot_style import clear_figure, strip_beside
 from ..tools.preview import contrast_colors, halo
@@ -307,6 +308,7 @@ class _Panel:
                 fontsize=fits * size, framealpha=legend.get_frame().get_alpha(),
             )
             legend.set_zorder(over)
+            colour_legend(legend)
         corner = self.corner.get_window_extent(renderer) if self.corner is not None else None
         if corner is not None and corner.overlaps(legend.get_window_extent(renderer)):
             legend.set_bbox_to_anchor((0, 0, 1, (corner.y0 - image.y0) / image.height), self.axes.transAxes)

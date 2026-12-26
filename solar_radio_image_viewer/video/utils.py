@@ -58,7 +58,7 @@ class FrameContours:
         region's lower left corner). ``report(message)`` hears of layers that
         could not be drawn.
         """
-        from ..processing.contour_layers import contour_layer_name, legend_handles
+        from ..processing.contour_layers import contour_layer_name, contour_legend, legend_handles
 
         legend_options = options.get("contour_options") or {}
         scales = options.get("contour_level_scales") or {}
@@ -98,13 +98,7 @@ class FrameContours:
             handles.extend(legend_handles(layer, drawn, image_name="Image"))
 
         if handles and legend_options.get("show_legend", True):
-            legend = ax.legend(
-                handles=handles,
-                loc=legend_options.get("legend_loc", "upper right"),
-                fontsize=legend_options.get("legend_fontsize", 8),
-                framealpha=0.6,
-            )
-            legend.set_zorder(10)
+            contour_legend(ax, handles, legend_options)
 
     def layer_data(self, layer, frame_idx, image_path, header, image_data, options):
         """(data, header) of what ``layer`` contours on frame ``frame_idx``,

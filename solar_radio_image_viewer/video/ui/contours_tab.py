@@ -9,9 +9,9 @@ from PyQt5.QtWidgets import (
     QDialog,
     QLabel,
     QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QVBoxLayout,
 )
 
 from ...processing.contour_layers import (
@@ -22,6 +22,7 @@ from ...processing.contour_layers import (
     new_contour_layer,
 )
 from ...ui.busy import busy
+from ...ui.widgets import empty_note
 from .helpers import controls_row, enable_with_reason, hint, tab_page, viewer_tab
 
 
@@ -48,7 +49,8 @@ class ContoursTabMixin:
         self.contour_layer_list.setSelectionMode(QAbstractItemView.NoSelection)
         self.contour_layer_list.setFocusPolicy(Qt.NoFocus)  # (there is nothing to choose)
         self.contour_layer_list.setMinimumHeight(140)
-        self.contour_layer_list.setToolTip("Double-click to edit the layers")
+        self._no_layers = empty_note("No contour layers: Edit layers… adds one")
+        QVBoxLayout(self.contour_layer_list.viewport()).addWidget(self._no_layers)
         self.contour_layer_list.itemDoubleClicked.connect(self._edit_contour_layers)
         layout.addWidget(self.contour_layer_list)
 
@@ -99,10 +101,8 @@ class ContoursTabMixin:
             self.contour_layer_list.addItem(
                 f"{contour_layer_name(layer, 'Image')} · of {kinds.get(layer.get('source'), '')}{state}"
             )
-        if not self.contour_layers:
-            empty = QListWidgetItem("No contour layers: Edit layers… adds one")
-            empty.setFlags(Qt.NoItemFlags)
-            self.contour_layer_list.addItem(empty)
+        self._no_layers.setVisible(not self.contour_layers)
+        self.contour_layer_list.setToolTip("Double-click to edit the layers" if self.contour_layers else "")
         enable_with_reason(
             self.clear_layers_btn, bool(self.contour_layers), "Remove every contour layer",
             "There are no contour layers",

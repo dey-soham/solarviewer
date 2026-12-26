@@ -57,7 +57,7 @@ from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .errors import show_error
-from .styles import SPACE_L, SPACE_M
+from .styles import SPACE_L, SPACE_M, theme_manager, themed
 from .widgets import PathEdit, ScrollPage, as_typed
 
 
@@ -383,6 +383,14 @@ class BatchWindow(QDialog):
         self._scan_poll = QTimer(self)
         self._scan_poll.setInterval(SCAN_POLL_MS)
         self._scan_poll.timeout.connect(self._check_scan)
+
+        self._quiet = theme_manager.palette["text_secondary"]  # of the lesser words in a text, as "59 images"
+        themed(self, self._colour_quiet_words)
+
+    def _colour_quiet_words(self, palette):
+        for label in (self.count_label, self.progress_count, self.files_list):
+            label.setText(label.text().replace(self._quiet, palette["text_secondary"]))
+        self._quiet = palette["text_secondary"]
 
     # ------------------------------------------------------------ the form
     def _build_form(self):
@@ -908,7 +916,6 @@ class BatchWindow(QDialog):
 
     def _build_progress(self):
         from .download_parts import render_log
-        from .styles import themed
         from .widgets import kicker_row, rule
 
         page = QWidget()
@@ -1082,9 +1089,8 @@ class BatchWindow(QDialog):
             self._scan_key = None  # the run may have added to the folder
         self._scan_asked = False
         info = self.summary() or {}
-        from .styles import set_tone, theme_manager
+        from .styles import set_tone
 
-        secondary = theme_manager.palette["text_secondary"]
         scanning = self._scan_asked and self._scan_future is not None
         self._problem = "Scanning the folder…" if scanning else info.get("problem")
         self.scan_spinner.setVisible(scanning)
@@ -1093,7 +1099,7 @@ class BatchWindow(QDialog):
             self.files_count_label.setText("Scanning…")
         count = info.get("count", "")
         if isinstance(count, tuple):  # (number, noun)
-            count = f"{count[0]}" + f"<span style='color:{secondary}'> {_escape(count[1])}</span>"
+            count = f"{count[0]}" + f"<span style='color:{self._quiet}'> {_escape(count[1])}</span>"
         self.count_label.setText(count or "—")
         self.count_sub.setText(self._problem or info.get("sub", ""))
         # (to be asked for what is not given yet is no warning)
@@ -1130,16 +1136,13 @@ class BatchWindow(QDialog):
         """The summary's file names, as many as fit the list's height (all
         of the first FILES_LISTED while it has no height yet), then how
         many more there are."""
-        from .styles import theme_manager
-
-        secondary = theme_manager.palette["text_secondary"]
         names, total = self._file_names, self._files_total
         self.files_list.setGeometry(self.files_box.rect())
         width, height = self.files_box.width(), self.files_box.height()
         for count in range(len(names), -1, -1):
             lines = names[:count]
             if total > count:
-                lines = lines + [f"<span style='color:{secondary}'>and {total - count} more</span>"]
+                lines = lines + [f"<span style='color:{self._quiet}'>and {total - count} more</span>"]
             self.files_list.setText("<br>".join(lines))
             if height <= 1 or self.files_list.heightForWidth(width) <= height:
                 break
@@ -1309,20 +1312,18 @@ class BatchWindow(QDialog):
 
     def _render_progress(self, finished=False):
         from .download_parts import _duration_text
-        from .styles import theme_manager
 
-        secondary = theme_manager.palette["text_secondary"]
         total = self._total
         handled = self._done + self._failed
         noun = self._noun[0] if total == 1 else self._noun[1]
         if finished:
             self.progress_count.setText(
-                f"{self._done}" + f"<span style='color:{secondary}'> of {total} {noun}</span>"
+                f"{self._done}" + f"<span style='color:{self._quiet}'> of {total} {noun}</span>"
             )
             self.progress_left.setText("")
         else:
             self.progress_count.setText(
-                f"{handled}" + f"<span style='color:{secondary}'> / {total} {noun}</span>"
+                f"{handled}" + f"<span style='color:{self._quiet}'> / {total} {noun}</span>"
             )
             if self._batch.aborted:
                 self.progress_left.setText("stopping…")

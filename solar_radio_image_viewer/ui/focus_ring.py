@@ -33,6 +33,7 @@ from PyQt5.QtWidgets import (
     QToolButton,
 )
 
+from .field_names import name_field
 from .qt_exit import before_qt_exit
 from .styles import TAB_APART
 
@@ -162,6 +163,7 @@ class _Keys(QObject):
         self._leave()
         if now is None:  # (another application's turn)
             return
+        name_field(now)
         window = now.window()
         if window.testAttribute(Qt.WA_KeyboardFocusChange):
             # Tab, or a label's key. Qt leaves it set, whatever moves the keys

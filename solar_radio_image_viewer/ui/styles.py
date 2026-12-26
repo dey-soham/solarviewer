@@ -1296,6 +1296,9 @@ def get_stylesheet(palette, is_dark=True):
         subcontrol-origin: padding;
         right: {SPACE_S}px;
     }}
+    QPushButton::menu-indicator:disabled {{
+        image: url({arrow_down_off});
+    }}
     QPushButton#PrimaryButton {{
         background-color: transparent;
         color: {p['highlight']};

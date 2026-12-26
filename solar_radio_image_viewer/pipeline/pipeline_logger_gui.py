@@ -1172,6 +1172,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.path_edit.editingFinished.connect(self._on_path_left)
         self.path_edit.setAcceptDrops(False)  # (a file dropped here is for the window)
         self._browse = self.path_edit.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self._browse.setText("Open a log file")
         self._browse.setToolTip("Open a log file (Ctrl+O)")
         self._browse.triggered.connect(self._open_log_file)
         layout.addWidget(self.path_edit, 1)
@@ -1207,7 +1208,7 @@ class PipelineLoggerGUI(QMainWindow):
         return row
 
     def _set_icons(self, palette):
-        self._browse.setIcon(QIcon(themed_icon("browse.png")))
+        self._browse.setIcon(QIcon(themed_icon("fd_folder.svg")))
         self._search_icon.setIcon(QIcon(themed_icon("search.png")))
         for action, name in (
             (self.action_refresh, "reset"), (self.action_prev_error, "up"), (self.action_next_error, "down"),
@@ -1251,6 +1252,7 @@ class PipelineLoggerGUI(QMainWindow):
         )
         self.search_input.setClearButtonEnabled(True)
         self._search_icon = self.search_input.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self._search_icon.setText("Search")
         self.search_input.setMinimumWidth(140)  # (room to see what is typed)
         self.search_input.textChanged.connect(self._on_search_changed)
         self.search_input.returnPressed.connect(self._apply_search)
@@ -1273,6 +1275,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.tail_lines_spin.setValue(100)
         self.tail_lines_spin.setSuffix(" lines")
         self.tail_lines_spin.setToolTip("How many lines, while Last is on")
+        self.tail_lines_spin.setAccessibleName("Last lines")
         self.tail_lines_spin.setKeyboardTracking(False)  # (a number typed counts once it is whole)
         self.tail_lines_spin.setEnabled(False)
         self.tail_lines_spin.valueChanged.connect(lambda _lines: self._apply_tail_filter())

@@ -30,7 +30,7 @@ try:
         QTabWidget,
     )
     from PyQt5.QtCore import QSize, Qt, QTimer, QUrl
-    from PyQt5.QtGui import QDesktopServices, QIcon, QKeySequence
+    from PyQt5.QtGui import QDesktopServices, QKeySequence
     from PyQt5.QtNetwork import QNetworkAccessManager
 except ImportError:
     print("PyQt5 is required. Install with: pip install PyQt5")
@@ -45,7 +45,7 @@ from .cache import _noaa_cache
 from .conditions_tab import ConditionsTabMixin
 from .context_images_tab import ContextImagesTabMixin
 from .day_axis import DayAxis, DayBand, flare_size
-from .day_records_view import VIEW_LABELS, DayRecordsMixin, view_switch
+from .day_records_view import VIEW_LABELS, VIEW_TIPS, DayRecordsMixin, view_switch
 from .radio_spectra_tab import RadioSpectraTabMixin
 from .widgets import SORT_ROLE, ElidedLabel, EventTable, bring_up, set_source_note, source_note
 from .workers import FetchWorker, FileSaver, GoesDayWorker, saved_early
@@ -60,7 +60,7 @@ from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import themed_icon
+from ..ui.icons import launcher_icon
 from ..ui.widgets import Ground, link_button, segmented
 
 logger = logging.getLogger(__name__)
@@ -85,7 +85,15 @@ NO_EVENTS_SAVED = "No event list is saved for this date. Press Fetch."
 NO_CMES_YET = "The CMEs of this date have not been fetched yet. Press Fetch."
 OPEN_CME_TIP = "Open this CME's page at {source} in the browser (Enter)"
 EVENT_KINDS = {"xray": "X-ray", "optical": "H-alpha", "radio": "Radio", "cme": "CME", "other": "Other"}
-FILTERS = ("All", "X-ray", "H-alpha", "Radio", "CME", "Other")
+FILTERS = {
+    "All": "Every event of the day",
+    "X-ray": "Flares in the X-rays that GOES measures",
+    "H-alpha": "Flares seen in H-alpha from the ground",
+    "Radio": "Radio bursts and noise storms",
+    "CME": "Coronal mass ejections",
+    "Other": "Filaments, prominences and the rest",
+}
+ALL = "All"
 EVENT_COLUMNS = [
     "Time (UTC)", "Peak", "Duration", "Kind", "Class", "Location or frequency", "Region", "Detail", "Observatory",
 ]
@@ -606,6 +614,8 @@ class NOAAEventsViewer(
         bar.addWidget(before)
 
         self.date_edit = set_mono(QLineEdit(), small=True)
+        self.date_edit.setAccessibleName("Date, UTC")
+        self.date_edit.setToolTip("The day to show, as 2023-03-10. One fetched before shows at once, a new one after Fetch")
         self.date_edit.setMinimumWidth(130)
         self.date_edit.setMaximumWidth(150)
         attach_date_picker(self.date_edit, lambda text: self._date_committed(), fmt=DATE_FORMAT)
@@ -656,7 +666,7 @@ class NOAAEventsViewer(
         button.setIconSize(QSize(18, 18))
         button.setAccessibleName(name)
         button.setToolTip(f"{name} ({keys})")
-        themed(button, lambda palette: button.setIcon(QIcon(themed_icon(icon))))
+        themed(button, lambda palette: button.setIcon(launcher_icon(icon, 18)))
         button.clicked.connect(lambda: self._step_day(days))
         return button
 
@@ -679,10 +689,11 @@ class NOAAEventsViewer(
 
         self.filter_group = QButtonGroup(self)
         buttons = []
-        for text in FILTERS:
+        for text, tip in FILTERS.items():
             button = QPushButton(text)
+            button.setToolTip(tip)
             button.setCheckable(True)
-            button.setChecked(text == FILTERS[0])
+            button.setChecked(text == ALL)
             self.filter_group.addButton(button)
             buttons.append(button)
         self.filter_group.buttonClicked.connect(lambda button: self._apply_filter())
@@ -693,7 +704,7 @@ class NOAAEventsViewer(
         day_layout.setContentsMargins(0, 0, 0, 0)
         day_layout.setSpacing(SPACE_S)
         lists_view = self._create_lists_view()
-        switch, self.events_views = view_switch(VIEW_LABELS, (day_view, lists_view), self)
+        switch, self.events_views = view_switch(VIEW_LABELS, (day_view, lists_view), self, VIEW_TIPS)
         self.events_views.buttonClicked.connect(
             lambda button: self._show_events_filter(events_filter, button.text() == VIEW_LABELS[0])
         )
@@ -761,7 +772,7 @@ class NOAAEventsViewer(
         kind = self.filter_group.checkedButton().text()
         table = self.events_table
         for row in range(table.rowCount()):
-            table.setRowHidden(row, kind != FILTERS[0] and table.item(row, 3).text() != kind)
+            table.setRowHidden(row, kind != ALL and table.item(row, 3).text() != kind)
         if table.rowCount():
             table.set_empty_text(self._no_list or f"No {kind} events on this date")
         table._show_empty_note()
