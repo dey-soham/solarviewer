@@ -521,7 +521,7 @@ class Key:
     # --- its box
 
     def _rows(self, words_=None):
-        """[(what makes its colours or None for a heading, [name, offset, value], far)]"""
+        """[(what makes its colours, "" for none, or None for a heading; [name, offset, value]; far)]"""
         words_ = words_ or self.words
         rows = [(self._picture_ramp(i), row[:3], row.far) for i, row in words_.pictures]
         if self._polarized():
@@ -541,6 +541,8 @@ class Key:
             return _NO_IMAGE_RAMP
         if facts.composite.kind == "polarization":
             return UNPOLARIZED if i == 0 else (MINUS, PLUS)
+        if i in facts.lineless and i not in facts.coloured:
+            return ""  # (nothing of it is to be seen)
         colour = facts.composite.layers[i].colour or UNPOLARIZED
         return at_its_brightest(colour) if i in facts.coloured else _Line(colour)
 
@@ -619,7 +621,7 @@ class Key:
         line = DrawingArea(end + _width(high, self.size, _WEIGHTS[0]), 2 * y)
         for k, (i, _row) in enumerate(layers):
             place = (start + k * each, y - _RAMP[1] / 2 - 0.5), each - 1, _RAMP[1]
-            line.add_artist(Rectangle(*place, facecolor=str(self._layer_ramp(i)), edgecolor="none"))
+            line.add_artist(Rectangle(*place, facecolor=str(self._layer_ramp(i)) or "none", edgecolor="none"))
         for x, name in ((0, low), (end, high)):
             style = dict(color=ink, fontproperties=_font(name, self.size, _WEIGHTS[0]), va="center_baseline")
             line.add_artist(Text(x, y, name, **style))
@@ -638,13 +640,13 @@ class Key:
         table = DrawingArea(_RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP, len(rows) * line)
         for number, (ramp, texts, far) in enumerate(rows):
             y, x = (len(rows) - number - 0.5) * line, _RAMP[0] + 8
-            if ramp is not None:
+            if ramp:
                 table.add_artist(_ramp(table, ramp, y))
             for k, (text, width) in enumerate(zip(texts, widths)):
                 if text:
                     # (names from the left, figures to the right)
                     at, side = (x, "left") if k == 0 else (x + width, "right")
-                    colour = soft if ramp in (None, _NO_IMAGE_RAMP) else (warning if far else soft) if k == 1 else ink
+                    colour = soft if ramp in (None, "", _NO_IMAGE_RAMP) else (warning if far else soft) if k == 1 else ink
                     font = _font(text, size - (ramp is None) * 0.5, _WEIGHTS[k])
                     style = dict(color=colour, fontproperties=font, ha=side, va="center_baseline")
                     table.add_artist(Text(at, y, text, **style))

@@ -146,6 +146,7 @@ class CompositeLayersMixin:
         """The Line of an ``image``, a layer or a picture: what is said of it in
         the key, ``row``, and how it is ``drawn``; ``own``: which is the pane's."""
         from ..processing.companions import of_channels
+        from ..processing.composite_rules import CLEAR
         from ..processing.composite_words import value_tip
 
         layers, value, busy = self.composite.layers, row.value, False
@@ -163,11 +164,14 @@ class CompositeLayersMixin:
                 tip += f", in {self.own_product()}"
         else:
             tip = f"{name}\nClick to have it as the image of this tab"
+        facts = self.shown_composite().facts
+        if number in facts.lineless:
+            tip += f"\nNo contour: at its level it is less than {CLEAR} σ above the noise"
         colours, given = self._colours_given(number)
         return Line(
             number, row.name, row.offset, value, "" if colours else image.colour, colours, given,
             image.shown, row.drawn, row.far, own=number == own, busy=busy, tip=tip,
-            value_tip=value_tip(self.shown_composite().facts, number) if row.drawn else "",
+            value_tip=value_tip(facts, number) if row.drawn else "",
         )
 
     def _colours_given(self, number):

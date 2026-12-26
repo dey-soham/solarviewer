@@ -90,6 +90,14 @@ class Facts(NamedTuple):
         return shown
 
     @property
+    def lineless(self):
+        """Of several frequencies with contours the numbers of those that have
+        none: at its levels their source is not clear of the noise."""
+        if self.composite.kind != "frequencies" or not self.composite.contours:
+            return []
+        return [i for i in self.shown if not self.layers[i].levels]
+
+    @property
     def under(self):
         """The numbers of the pictures to be seen, the finest first."""
         return [i for i, drawn in enumerate(self.pictures) if self.composite.pictures[i].shown and not drawn.error]
