@@ -118,7 +118,7 @@ Source = namedtuple("Source", "key name top bottom scale save_name archive page 
 # lane whose plot states its own band goes by that. EOVSA's and OVRO-LWA's here
 # are the composite's since 2025.
 SOURCES = (
-    Source("norp", "NORP", "200 sfu", "−100 sfu", "1–17 GHz, R+L", "Nobeyama_NORP", "Nobeyama", NORP_PAGE, False, 1),
+    Source("norp", "NoRP", "200 sfu", "−100 sfu", "1–17 GHz, R+L", "Nobeyama_NORP", "Nobeyama", NORP_PAGE, False, 1),
     Source("eovsa", "EOVSA", "18 GHz", "1.1 GHz", "sfu, log colour", "EOVSA", "EOVSA", EOVSA_PAGE, False, 1),
     Source("yamagawa", "Yamagawa", "9 GHz", "70 MHz", "0–30 dB", "NICT_Yamagawa", "NICT", NICT_PAGE, False, 3),
     Source("hiras", "HiRAS", "", "", "no colour scale", "NICT_HiRAS", "NICT", NICT_PAGE, False, 3),
@@ -128,7 +128,7 @@ SOURCES = (
     Source("nda", "NDA", "80 MHz", "10 MHz", "no colour scale", "Nancay_NDA", "Nançay", NANCAY_PAGE, False, 1),
     Source("stereo_a", "STEREO-A", "16 MHz", "175 kHz", "no colour scale", "STEREO_A", "CDAW", CDAW_PAGE, True, 2),
     Source("stereo_b", "STEREO-B", "16 MHz", "175 kHz", "no colour scale", "STEREO_B", "CDAW", CDAW_PAGE, True, 2),
-    Source("wind", "WIND/WAVES", "14 MHz", "20 kHz", "10²–10⁶ sfu", "WIND_WAVES", "CDAW", CDAW_PAGE, True, 1),
+    Source("wind", "Wind/WAVES", "14 MHz", "20 kHz", "10²–10⁶ sfu", "WIND_WAVES", "CDAW", CDAW_PAGE, True, 1),
     Source("context", "EOVSA composite", "", "", "", "EOVSA_composite", "EOVSA", EOVSA_PAGE, False, 1),
 )
 BY_KEY = {source.key: source for source in SOURCES}

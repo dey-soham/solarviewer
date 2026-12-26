@@ -86,7 +86,7 @@
 *   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UT · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
 *   **Log Stretch**: Noise and negative values are drawn in the lowest colour instead of as holes, and the scale starts at a thousandth of the Max when the Min is zero or below.
 *   **HMI and MDI**: Continuum and Doppler images open in a range and colours of their own; both were drawn in the magnetogram's range, the Sun a white disk.
-*   **Images of Other Observatories**: Those of the Nancay Radioheliograph, EIT, Hinode, TRACE, Yohkoh, GONG, SOLIS and ASO-S are in Solar XY, with the solar disk, the Sun grid and the conversion to RA/Dec. Maps of the Sun's surface have Carrington longitude and latitude.
+*   **Images of Other Observatories**: Those of the Nançay and Nobeyama Radioheliographs, EIT, Hinode, TRACE, Yohkoh, GONG, SOLIS and ASO-S are in Solar XY, with the solar disk, the Sun grid and the conversion to RA/Dec. Maps of the Sun's surface have Carrington longitude and latitude.
 *   **Beam**: Drawn as a point source looks in the image, also where north is not up, and that of the channel shown in a cube with a beam for each.
 *   **Contours**: Why contours are not drawn is said beside the switch, not in a box at every redraw. σ levels use the RMS box, which is drawn on the image while you choose it and can take the region you drew. Contours of another image, such as radio on EUV, are there at once; its file was converted first, which took seconds. Of a cube you choose the channel.
 *   **Inspector**: Everything on the Display tab shows without scrolling on a 900 pixel high window. **Plot style…** is beside Overlays; **Fast load**, **RMS box…** and **Reload** are in the Image block. A click on a switch's name switches it, everywhere.
@@ -110,7 +110,7 @@
 *   **Several at Once**: `solarviewer a.fits b.fits folder/ spectrum.fits` and a drop of several files open each where it belongs, a dynamic spectrum in its viewer.
 *   **A File That Does Not Open Changes Nothing**: The image shown stays, with its name and its range, and the message says what the file is: a Measurement Set, a calibration table, a table, an empty folder.
 *   **New Files Are Found**: Next and Last look at the folder again for images written since, and pass over dynamic spectra, files that cannot be read and files still being written.
-*   **Compressed Files**: `.fits.gz` and `.fz` images are in the Open dialog's list and keep their coordinates, beam and frequency.
+*   **Compressed Files**: `.fits.gz` and `.fz` images are in the Open window's list and keep their coordinates, beam and frequency.
 *   **Image Metadata**: FITS and CASA images say the same things in the same words. The Header tab has the comments, and a field that finds a line at once.
 
 ### Windows, Menus and Preferences

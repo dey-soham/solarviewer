@@ -95,7 +95,7 @@ def expected_sources(day):
 
 # Every source, in the order the worker goes through them
 SPECTRA_NAMES = {
-    'wind': "WIND/WAVES", 'stereo_a': "STEREO-A", 'stereo_b': "STEREO-B", 'norp': "Nobeyama (NORP)",
+    'wind': "Wind/WAVES", 'stereo_a': "STEREO-A", 'stereo_b': "STEREO-B", 'norp': "Nobeyama (NoRP)",
     'orfees': "ORFEES", 'nda': "NDA", 'yamagawa': "Yamagawa", 'hiras': "HiRAS",
     'eovsa': "EOVSA", 'lwa': "OVRO-LWA", 'learmonth': "Learmonth", 'context': "EOVSA composite",
 }
@@ -1457,7 +1457,7 @@ class DHSpectraWorker(StoppableThread):
     def _fetch_wind(self):
         date_str = self.event_datetime.strftime('%Y%m%d')
         date_path = self.event_datetime.strftime('%Y/%m/%d')
-        self.progress.emit("Searching for calibrated WIND/WAVES data…")
+        self.progress.emit("Searching for calibrated Wind/WAVES data…")
         try:
             # Calibrated source: test_daily/YYYY/YYYYMMDD_windwaves__scale_2to6sfu_l2_cdf_v1.jpg
             filename = f"{date_str}_windwaves__scale_2to6sfu_l2_cdf_v1.jpg"
@@ -1465,7 +1465,7 @@ class DHSpectraWorker(StoppableThread):
             if whole_file(data):
                 return data
         except Exception as e:
-            logger.info("Calibrated WIND/WAVES of %s: %s", self.event_datetime.date(), e)
+            logger.info("Calibrated Wind/WAVES of %s: %s", self.event_datetime.date(), e)
         # Many dates have no calibrated file: only the fallback's answer counts
         self.progress.emit("Calibrated source unavailable, trying fallback…")
 
@@ -1505,7 +1505,7 @@ class DHSpectraWorker(StoppableThread):
         return self._fetch_stereo(r'href="([^"]*swaves2B\.png)"', r'href="([^"]*swaves2B\.png)"', "STEREO-B")
 
     def _fetch_norp(self):
-        self.progress.emit("Searching for Nobeyama (NORP) data…")
+        self.progress.emit("Searching for Nobeyama (NoRP) data…")
         return self._read(self.event_datetime.strftime(
             "https://solar.nro.nao.ac.jp/norp/html/daily/%Y/%m/pl%y%m%d.png"
         ))

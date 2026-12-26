@@ -40,13 +40,13 @@ def install_hint(missing, platform=None) -> str:
 _missing = [m for m in ("numpy", "pyqtgraph", "astropy") if find_spec(m) is None]
 DYNAMIC_SPECTRUM_AVAILABLE = not _missing
 if _missing:
-    print(f"[pipeline] Dynamic Spectrum Viewer not available: no {', '.join(_missing)}")
+    print(f"The dynamic spectrum viewer cannot start without {', '.join(_missing)}. To install: {install_hint(_missing)}")
 
 # (python-casacore is not installed with SolarViewer on macOS: see pyproject.toml)
 CALTABLE_MISSING = [m for m in ("casacore",) if find_spec(m) is None]
 if CALTABLE_MISSING:
-    print(f"[pipeline] Calibration tables cannot be read: no {', '.join(CALTABLE_MISSING)}")
-    print("  Install with: " + install_hint(CALTABLE_MISSING).replace("\n", "  and  "))
+    print("Calibration tables cannot be read without python-casacore. To install it: "
+          + install_hint(CALTABLE_MISSING))
 
 
 def _missing_text(modules, platform=None, needs="It needs"):
