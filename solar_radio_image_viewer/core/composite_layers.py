@@ -35,7 +35,7 @@ class CompositeLayersMixin:
     ``fetch_image``, ``_fetching``,
     ``fetching_words``, ``go_to_file``, ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``, ``leave_image``,
-    ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
+    ``numbers_of_label``, ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
     ``passing``, ``plane``, ``planes``, ``psf``,
     ``_server_image``, ``set_composite``, ``show_beam_checkbox``, ``show_composite``,
     ``show_status_message``, ``shown_composite``, ``_sky_view``, ``source_path``,
@@ -75,7 +75,7 @@ class CompositeLayersMixin:
         self.intensity_block.setVisible(not painted)
         self._grey_the_colours(painted)
         self._offer_the_beam(drawing)
-        self.name_image_summary()
+        self.name_own_image()
         if self.composite is not None:
             self.layers_block.show_which(drawing is not None)
         if drawing is not None:
@@ -217,11 +217,13 @@ class CompositeLayersMixin:
         self.layers_block.show_values(texts, column_text(facts, kelvin, pointer=True))
 
     def layer_numbers(self):
-        """(the labels of the rows with the values, those with the times): what
-        they say is of the images they name, and not of others that pass on the
-        screen."""
-        rows = self.layers_block.rows if self.shown_composite() is not None else ()
-        return [row.value for row in rows], [row.offset for row in rows]
+        """(the labels of the rows with the values, those with the times and
+        with whose the numbers are): what they say is of the images they name,
+        and not of others that pass on the screen."""
+        if self.shown_composite() is None:
+            return [], []
+        rows, whose = self.layers_block.rows, (self.numbers_of_label, self.image_summary_meta)
+        return [row.value for row in rows], [*(row.offset for row in rows), *whose]
 
     def name_layers(self):
         """The rows of the same at several times have these as their names: those
@@ -235,11 +237,26 @@ class CompositeLayersMixin:
             if row.line.number < len(facts.layers):
                 row.name.setText(layer_row(facts, row.line.number).name)
 
-    def name_image_summary(self):
-        """The Image block says of which image it is beside a composite."""
-        size = self._image_size
-        named = size and self.shown_composite() is not None
-        self.image_summary_meta.setText(f"{self.own_name()} · {size}" if named else size)
+    def own_label(self):
+        """What the pane's image, whose numbers all are, is called among those
+        of the composite on screen: "110.7 MHz", "13:26:01.2", "Stokes V"; ""
+        while it is shown by itself."""
+        from ..processing.composite_words import layer_row, picture_row
+
+        drawing = self.shown_composite()
+        if drawing is None:
+            return ""
+        number, count = self.own_number(), len(drawing.facts.layers)
+        if number is None:  # (it is shown another way than the composite has it: another Stokes)
+            return self.own_name()
+        return (layer_row(drawing.facts, number) if number < count else picture_row(drawing.facts, number - count)).name
+
+    def name_own_image(self):
+        """Beside a composite the inspector says of which image the numbers are."""
+        name, size = self.own_label(), self._image_size
+        self.image_summary_meta.setText(f"{name} · {size}" if name and size else size)
+        self.numbers_of_label.setText(f"Of {name} alone, not of the composite" if name else "")
+        self.numbers_of_label.setVisible(bool(name))
 
     def _grey_the_colours(self, painted):
         """What changes the colours of the pane's image, or which of its Stokes

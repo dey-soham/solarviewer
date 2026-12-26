@@ -525,7 +525,7 @@ class RoiStatsMixin:
 
     ``canvas``, ``content_changed``, ``current_image_data``, ``current_wcs``,
     ``_downsample``, ``info_label``, ``_in_measurement_mode``,
-    ``_is_already_hpc``, ``_nav_axes``, ``parent``, ``_profile_quantity``,
+    ``_is_already_hpc``, ``_nav_axes``, ``own_label``, ``parent``, ``_profile_quantity``,
     ``region_mode``, ``_region_layer``,
     ``refresh_region_list``, ``remember_change``, ``settings_windows``,
     ``_region_uses``, ``regions``, ``selected_region``, ``shown_title``,
@@ -552,7 +552,8 @@ class RoiStatsMixin:
             button.show()
 
         if self.window():
-            says = f"Region: {count}"
+            name = self.own_label()  # (beside a composite)
+            says = f"Region of {name}: {count}" if name else f"Region: {count}"
             if measured:
                 says += "".join(
                     f" · {name} {readable_number(found[key])}"

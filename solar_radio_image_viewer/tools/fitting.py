@@ -236,6 +236,9 @@ class FittingMixin:
         plane = current_tab.plane_shown().label
         if plane and not difference:
             notes.append(f"The fit is of the plane shown, {plane}.")
+        name = current_tab.own_label()  # (beside a composite)
+        if name:
+            notes.append(f"The fit is of {name} alone, not of the composite.")
 
         # Ask user about zero-level offset
         dooff = ask_fit_offset(self, "\n".join(notes))
@@ -554,7 +557,7 @@ class FittingMixin:
             end_busy()
 
             # The window's rows (the log above has the beam and the pixels too)
-            component = position + [
+            component = [("Image", name)] * bool(name) + position + [
                 ("Size (FWHM)", angle_pair(major_arcsec, minor_arcsec, (major_err, minor_err))),
                 ("Position angle", f"{with_error(pa_deg, pa_err)}°"),
                 ("Flux", f"{with_error(flux, flux_err)} Jy" if flux is not None else f"Not known: {results['flux_unknown']}"),

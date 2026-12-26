@@ -220,7 +220,7 @@ class CanvasMixin:
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
     ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
-    ``_on_measure_key``, ``overview_open``, ``painted_composite``, ``_profile_method``,
+    ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
     ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
@@ -956,7 +956,7 @@ class CanvasMixin:
         if drawn is not self.current_image_data:
             mark = {"off": "less background", "ratio": "× median"}.get(self.radial_filter, "σ")
             value = f"{value}  ({_format_value(drawn[pixel], '')} {mark})"
-        self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, value)
+        self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, value, state=self.own_label())
 
     def _on_mouse_press(self, event):
         """Start a drag pan (middle button, or left in Pan mode); double-click zooms."""

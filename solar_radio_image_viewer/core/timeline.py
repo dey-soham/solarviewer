@@ -604,6 +604,12 @@ class PaneTimeline(QObject):
             tip += f"\nThe images are measured, not the {pane.difference_name()} on screen"
             if len(lines) > 3:  # (there is no room for more)
                 lines[-2:] = [", ".join(lines[-2:])]
+        elif pane.shown_composite() is not None:
+            # (of one frequency at several times it is of all of them)
+            name = pane.own_name() if pane.composite.kind == "times" else pane.own_label()
+            of = f"of {name}"
+            lines = [*lines, of] if len(lines) < 3 else [*lines[:-1], f"{lines[-1]} {of}"]
+            tip += f"\nIt is {of} alone, not of the composite"
         strip.set_caption(lines, tip, widest=[f"{WHOLE} · 100%" if many else WHOLE])
 
     def _values_of(self, curve):
