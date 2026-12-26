@@ -249,7 +249,7 @@ class LayersBlock(QWidget):
         )
         self.reset_button.setEnabled(not as_made)
         self.reset_button.setToolTip(
-            "Nothing was changed since it was made" if as_made
+            "All images are shown, in the colours and at the levels they had when it was made" if as_made
             else "All images shown, in the colours and at the levels they had when it was made"
         )
 

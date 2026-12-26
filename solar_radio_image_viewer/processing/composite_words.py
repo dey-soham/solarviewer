@@ -58,8 +58,14 @@ def title(facts, over="", tenths=None):
 
 
 def tab_text(facts):
-    """The same for a tab: "13:29:49 · 6 frequencies"."""
-    what = what_it_is(facts) if len(facts.shown) == 1 else _what(facts, short=True)
+    """The same for a tab, which has little room: "13:29:49 · 6 frequencies",
+    "13:29:49 · three channels", "13:29:49 · 110.7 MHz + AIA"."""
+    what, count = _what(facts, short=True), len(facts.shown)
+    if count == 1 and facts.under:  # (the outermost of the pictures)
+        what += f" + {_instrument(facts.pictures[facts.under[-1]])}"
+    elif count > 1 and facts.composite.kind == "channels":
+        alike = len({_instrument(facts.layers[i]) for i in facts.shown}) == 1
+        what = f"{_number(count)} {'channels' if alike else 'images'}"
     return f"{facts.time:%H:%M:%S} · {what}" if facts.time else what
 
 
@@ -232,6 +238,11 @@ def source_name(source):
 def _picture_name(drawn):
     """What a picture is called: a radio image lies under the others too."""
     return drawn.name or (frequency_text(drawn.frequency) if drawn.frequency else "Image")
+
+
+def _instrument(drawn):
+    """What took a picture, in a word: "AIA", "C2"."""
+    return _picture_name(drawn).removeprefix("LASCO ").partition(" ")[0]
 
 
 def _shortened(name, most=26):

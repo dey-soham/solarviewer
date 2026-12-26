@@ -55,7 +55,7 @@ def nearest_image(name, when, stopped=lambda: False):
         if found.date is None:
             raise hv.HelioviewerError("Helioviewer does not say when its image was taken")
         if abs(found.date - when) > MOST_APART:
-            raise NoneNear(_none_near(name, when, found.date))
+            raise NoneNear(_none_near(when, found.date))
         frame = SimpleNamespace(index=0, source_id=source, observed=found.date, image_id=found.id)
         return str(hv.fits_for(frame, name, check=check))
     except Exception as e:
@@ -66,7 +66,7 @@ def nearest_image(name, when, stopped=lambda: False):
         return kept
 
 
-def _none_near(name, when, nearest):
+def _none_near(when, nearest):
     from ..processing.composite_words import offset_text
 
     away = offset_text((nearest - when).total_seconds())

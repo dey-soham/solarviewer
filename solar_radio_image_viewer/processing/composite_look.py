@@ -43,6 +43,7 @@ _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
 _MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
 _CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
 _LITTLE = 0.15  # a corner no busier than this beside the quietest will do (1: all white)
+_IN_LINES = 8  # how busy it is inside a contour: a source is small in the view, over most of one it does not stay
 _TAKEN = 100  # how busy it is under the legend of the pane's contours: there it would hide that
 
 
@@ -504,7 +505,7 @@ class Key:
         for line in self.drawing.lines():
             for path in line.paths:
                 path = path[np.isfinite(path).all(axis=1)][:: max(1, len(path) // 60)]
-                busy[Path(path).contains_points(cells).reshape(size, size)] += 2
+                busy[Path(path).contains_points(cells).reshape(size, size)] += _IN_LINES
         legend = self.axes.get_legend()
         if legend is not None:
             box = legend.get_window_extent(self.axes.figure.canvas.get_renderer()).get_points()
@@ -700,8 +701,9 @@ def _ramp(area, colour, y):
     to ``colour`` ("#rrggbb"), or a colormap; of one with a sign from the first
     of two such colours through black to the second. Of one that has contours
     alone (a _Line) a piece of them."""
-    from matplotlib import colormaps
     from matplotlib.colors import to_rgb
+
+    from .colormaps import named_or_grey
 
     t = np.linspace(0, 1, 64)
     if isinstance(colour, _Line):
@@ -712,7 +714,7 @@ def _ramp(area, colour, y):
     elif colour.startswith("#"):
         rgb = t[:, None] * to_rgb(colour)
     else:
-        rgb = colormaps[colour if colour in colormaps else "gray"](t)[:, :3]
+        rgb = named_or_grey(colour)(t)[:, :3]
     return _small_image(area, (0, y - _RAMP[1] / 2 - 0.5, _RAMP[0], _RAMP[1]), np.broadcast_to(rgb, (2, 64, 3)))
 
 

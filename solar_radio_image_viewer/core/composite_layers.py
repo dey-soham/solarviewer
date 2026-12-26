@@ -182,12 +182,12 @@ class CompositeLayersMixin:
             return (MINUS, "#000000", PLUS), "Red where it is above 0, blue where it is below"
         if facts.coloured:
             return ("#000000", "#dddddd"), "Grey under the colours of the others"
-        from matplotlib import colormaps
         from matplotlib.colors import to_hex
 
-        name = facts.pictures[number - count].colormap
-        colormap = colormaps[name if name in colormaps else "gray"]
-        return tuple(to_hex(colormap(part)) for part in (0, 0.25, 0.5, 0.75, 1)), "The colours of its instrument"
+        from ..processing.colormaps import named_or_grey
+
+        colormap = named_or_grey(facts.pictures[number - count].colormap)
+        return tuple(to_hex(colormap(part / 4)) for part in range(5)), "The colours of its instrument"
 
     def own_number(self):
         """The number of the image of the composite, its layers before its

@@ -22,7 +22,7 @@ from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..processing.companions import files_of, look, own_image
+from ..processing.companions import HERE, files_of, look, own_image
 from ..processing.composite_pictures import composite_picture
 from .playback import FolderPictures
 
@@ -57,10 +57,10 @@ class CompositePictures(FolderPictures):
         # What the files known are of, whichever images are shown now
         layers = [(layer.frequency, layer.offset, layer.stokes, layer.like) for layer in composite.layers]
         names = [drawn.name for drawn in facts.layers + facts.pictures]
-        # (and where those are that are the nearest of their kind)
+        # (and where those are that are the nearest of their kind: a nearer one may have come)
         nearest = (composite.layers if composite.kind == "channels" else ()) + composite.pictures
         folders = [os.path.dirname(image.path) for image in nearest]
-        of = around and around.series, composite.kind, layers, names, folders
+        of = around and around.series, composite.kind, layers, names, folders, HERE.changes(folders)
         if of != self._of:
             self.leave()
             self._of, self._around = of, around
@@ -72,6 +72,8 @@ class CompositePictures(FolderPictures):
 
     # --- what is kept from one image to the next
     def kept(self, going):
+        if going:
+            self.renew()  # (for what came to the folders since it was drawn)
         display, drawing = super().kept(going), self._pane.shown_composite()
         ranges = drawing.ranges if going and drawing is not None else None
         return Held(display, ranges) if display or ranges else None

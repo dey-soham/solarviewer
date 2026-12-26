@@ -52,7 +52,7 @@ def there_is(pane):
     marks = pane.shape_annotations, pane.text_annotations, pane.arrow_annotations, pane._ruler_ends, pane._profile_cut
     marks += tuple(layer.shows() for layer in pane.series_layers)
     return Shown(
-        title=pane.plot_settings["title"] != " ",
+        title=pane.plot_style()["title"] != " ",
         beam=bool(pane.psf) and pane.show_beam_checkbox.isChecked(),
         overlays=any(marks) or any(
             box.isEnabled() and box.isChecked() for name, box in _switches(pane).items() if name != BEAM
@@ -164,6 +164,7 @@ class _StandIn(Stead):
         self.plot_settings = dict(pane.plot_settings)
         if not shown.title:
             self.plot_settings["title"] = " "  # (as one is left out in the plot style)
+            self._labels_were_of = {name: of for name, of in pane._labels_were_of.items() if name != "title"}
         for name, box in _switches(pane).items():
             wanted = shown.beam if name == BEAM else shown.overlays
             setattr(self, name, _Switch(wanted and box.isChecked()))

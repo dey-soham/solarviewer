@@ -220,7 +220,8 @@ class FileNavigationMixin:
     ``_against``, ``canvas``, ``close_overview``, ``compared``, ``composite_waits``,
     ``content_changed``, ``contour_layers``, ``converted_to``,
     ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
-    ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
+    ``_first_file_btn``, ``image_frequency``, ``imagename``, ``is_in_time``, ``_known_beside``, ``_last_file_btn``,
+    ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``own_name``, ``page``, ``place_in_list``, ``plane``,
     ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_refresh_overview_button``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
@@ -1156,8 +1157,8 @@ class FileNavigationMixin:
         elif self.steps_in_time():
             from ..processing.composite_rules import frequency_text
 
-            frequency = self.timeline.frequency
-            of = f"at {frequency_text(frequency)}" if frequency else f"of {self.own_name()}"
+            mhz = self.image_frequency()
+            of = f"at {frequency_text(1e6 * mhz)}" if mhz else f"of {self.own_name()}"
             why = f"This is the {'last' if forward else 'first'} image {of} in {folder}"
         elif self._file_list:
             why = f"This is the {'last' if forward else 'first'} file in {folder}"
@@ -1181,7 +1182,7 @@ class FileNavigationMixin:
         if shown in places:
             places = places[: places.index(shown)]
         if self.steps_in_time():
-            places = [place for place in places if self.timeline.place(self._file_list[place]) >= 0]
+            places = [place for place in places if self.is_in_time(self._file_list[place])]
         return places
 
     def _first_image(self, kind):

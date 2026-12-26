@@ -43,3 +43,11 @@ def ensure_solar_colormaps():
                 return False
             _loaded = True
     return True
+
+
+def named_or_grey(name):
+    """The colormap ``name``, "" for none: grey where there is none. The first
+    solar one waits until they are all there."""
+    if name and name not in matplotlib.colormaps:
+        ensure_solar_colormaps()
+    return matplotlib.colormaps[name if name in matplotlib.colormaps else "gray"]
