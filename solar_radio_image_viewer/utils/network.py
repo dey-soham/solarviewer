@@ -23,6 +23,8 @@ def folder_links(html):
 def plain_reason(error) -> str:
     """Why a request failed, in a few words: an exception, or the response
     that aiohttp and parfive keep of a request that was refused."""
+    while type(error).__name__ in ("FailedDownload", "MultiPartDownloadError"):  # (parfive's, one round the other)
+        error = getattr(error, "exception", None) or getattr(error, "response", None)
     if isinstance(error, URLError) and not isinstance(error, HTTPError):
         error = error.reason  # (often another exception)
     if isinstance(getattr(error, "os_error", None), OSError):  # (aiohttp's, round the real one)

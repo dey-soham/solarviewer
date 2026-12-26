@@ -536,7 +536,7 @@ class DownloadWorker(QThread):
                     failure = said
                 elif "NO DATA FOUND" in line:
                     self.progress.emit("No data found for this query")
-                elif line and not set(line) <= set("=-"):
+                elif line and not set(line) <= set("=-") and "`.errors`" not in line:  # (parfive's count: ours follows)
                     self.progress.emit(line)
 
             def stderr_line(line):
