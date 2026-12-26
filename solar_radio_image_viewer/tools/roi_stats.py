@@ -143,14 +143,17 @@ def free_name(wanted, taken):
     return next(name for name in names if name not in taken)
 
 
+def go_by_name(regions):
+    """Whether the ``regions`` are called by their names: to tell several
+    apart, or because the user gave one."""
+    return len(regions) > 1 or any(not NUMBERED.fullmatch(region.name) for region in regions)
+
+
 def names_shown(pane):
     """Whether the names of the regions of ``pane`` are written on its image:
-    to tell several apart, or because the user gave one, unless Image >
-    Regions > Names on the image is off."""
+    if they go by them, unless Image > Regions > Names on the image is off."""
     switch = getattr(pane.window(), "region_names_action", None)
-    return (switch is None or switch.isChecked()) and (
-        len(pane.regions) > 1 or any(not NUMBERED.fullmatch(region.name) for region in pane.regions)
-    )
+    return (switch is None or switch.isChecked()) and go_by_name(pane.regions)
 
 
 def name_place(outline, view, size, gap, clear=(), taken=()):
@@ -560,9 +563,9 @@ class RoiStatsMixin:
 
     region_marks = None  # {key of a region: RegionMark} while the Time series window is open
 
-    def show_roi_stats(self, roi, place=""):
+    def show_roi_stats(self, roi, place="", name="Region"):
         """Show the statistics of a region's pixels ``roi``, under what
-        says where it is (``place``)."""
+        says where it is (``place``), and in short as those of ``name``."""
         self._roi_values = roi  # (for the histogram: an ellipse's pixels, not its box's)
         found, measured = statistics(roi)
         count = pixel_count(np.size(roi), measured) + pixels_left_out(self)
@@ -578,7 +581,7 @@ class RoiStatsMixin:
             button.show()
 
         if self.window():
-            says = f"Region: {count}"
+            says = f"{name}: {count}"
             if measured:
                 says += "".join(
                     f" · {name} {readable_number(found[key])}"
@@ -1024,7 +1027,8 @@ class RoiStatsMixin:
         (x1, x2, y1, y2), held = found
         # The box its pixels are in, for the fit and the exports
         self.current_roi = (x1, x2, y1, y2)
-        self.show_roi_stats(data[x1:x2, y1:y2][held], self._region_place(region))
+        name = region.name if go_by_name(self.regions) else "Region"
+        self.show_roi_stats(data[x1:x2, y1:y2][held], self._region_place(region), name)
 
     def _region_place(self, region):
         """What the Statistics tab says of where ``region`` is: the middle
