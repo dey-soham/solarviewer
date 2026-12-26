@@ -300,6 +300,8 @@ class Ecallisto(Source):
         }
 
     def no_data(self, answer, station, start, end, day):
+        if end.year < rdd.ECALLISTO_FIRST_YEAR:
+            return f"e-CALLISTO's archive starts in {rdd.ECALLISTO_FIRST_YEAR}"
         return "No e-CALLISTO station has files in this window"
 
     def describe(self, station, estimate):
