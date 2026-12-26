@@ -213,7 +213,7 @@ class SpectrumPage(Page):
         room = 0.03 * (x[-1] - x[0])
         self.plot.getAxis("bottom").set_scale(self.logarithmic, 1.0)
         self.plot.name_values(self.label, self._unit, self.logarithmic)
-        self.plot.name_axis(self.axis.name())
+        self.plot.name_axis(self.axis.name() if self.mean else self.axis.name_on_screen())
         self._show_band()
         self.plot.show_curves(self._shown(entries, laws), (x[0] - room, x[-1] + room))
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, curve in entries])
@@ -244,13 +244,12 @@ class SpectrumPage(Page):
     # ------------------------------------------------- what of it is written down
     def _when(self):
         """Of which time the spectrum is, and of which channels."""
-        model, of = self.model, ""
+        of = ""
         if self.axis.channels:
             of = f", {len(self.axis.channels)} channels of {'each cube' if self.mean else 'the cube'}"
         if self.mean:
             return f"mean over the time range{of}"
-        frame = model.series.frames[model.on_screen]
-        return ("images without times" if frame.time is None else f"{frame.time:%Y-%m-%d %H:%M:%S} UT") + of
+        return self.axis.said_when() + of
 
     def drawing(self):
         entries, plot = self._find_entries(on_white=True), self.plot

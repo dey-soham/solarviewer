@@ -7,7 +7,7 @@ import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QCheckBox, QVBoxLayout
+from PyQt5.QtWidgets import QCheckBox, QLabel, QVBoxLayout
 
 from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
@@ -24,6 +24,7 @@ from .page import (
     Missing,
     choice,
     column_name,
+    frame_time,
     frequency_colours,
     iso_time,
     key_of,
@@ -32,7 +33,7 @@ from .page import (
 )
 from .places import PlacesLayer, Trail
 from .plot import Curve, SeriesPlot
-from .speeds import RSUN, angle_text, fit_line, in_radii, in_unit, measured, motion, speed_text
+from .speeds import IN_THE_SKY, RSUN, angle_text, fit_line, in_radii, in_unit, measured, motion, speed_text
 from .time_distance import colours_of
 
 CENTROID, GAUSSIAN = "centroid", "fit"  # as SOURCE_QUANTITIES has their names
@@ -48,6 +49,11 @@ STRAIGHT_LINE = "timeSeries/straightLine", True
 ON_IMAGE = "timeSeries/placesOnImage", False
 TIMES = "plasma"  # the colormap of the times
 SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
+# Of a source that is now here, now there
+JUMPS = (
+    "It is found further from where it was last than it is wide: the brightest source is not always the same one,\n"
+    "and the straight line is not the speed of any. Draw a region round the one you want"
+)
 # What a file says of the centroid
 CENTROID_OF = "the centroid of the pixels round the peak of at least half of it, each weighted by what it has above that half"
 
@@ -127,6 +133,13 @@ class SourcePositionPage(CurvesPage):
             switch.setChecked(settings.value(setting, first, type=bool))
             switch.toggled.connect(lambda on, setting=setting: self._switched(setting, on))
             column.addWidget(switch)
+
+    def build_list(self, column):
+        super().build_list(column)
+        self.sky_note = QLabel(IN_THE_SKY)
+        self.sky_note.setObjectName("Meta")
+        self.sky_note.setWordWrap(True)
+        column.addWidget(self.sky_note)
 
     # ------------------------------------------------------- what is chosen
     def _choose(self, name, value):
@@ -334,19 +347,41 @@ class SourcePositionPage(CurvesPage):
         speed = speed_text(found.speed, found.speed_error, self._radius(region))
         return f"{speed} towards {angle_text(found.angle, found.angle_error)}"
 
+    def _jumps(self, track, region):
+        """How often, in the time shown, the source is further from where it
+        was found last than it is wide, less how it moves most of the time."""
+        names = ("solar_x", "solar_y", "major") if self._on_sun else ("x", "y", "major_px")
+        x, y = (self._pick(track, region, f"{self.method}_{name}") for name in names[:2])
+        wide = self._pick(track, region, names[2])
+        known = np.isfinite(x) & np.isfinite(y)
+        if np.count_nonzero(known) < 2 or not np.isfinite(wide).any():
+            return 0
+        later, off = np.diff(track.x[self._part(track)][known]), []
+        timed = later > 0  # (a folder may have an image twice)
+        for steps in (np.diff(x[known]), np.diff(y[known])):
+            off.append(steps - later * (np.median(steps[timed] / later[timed]) if timed.any() else 0.0))
+        return int(np.count_nonzero(np.hypot(*off) > np.nanmedian(wide)))
+
     def notes(self):
-        """What the straight lines say."""
+        """What the straight lines say, and what to know of the values."""
         notes = []
-        for key, region, track, _curve in self._entries:
+        for key, region, track, curve in self._entries:
             line, texts, tips, radius = self._lines.get(key), [], [], self._radius(region)
-            if line is not None:
-                texts, tips = [self._slope_text(line, region)], [f"The slope of the straight line through {line.count} images"]
+            jumps = self._jumps(track, region) if track is not None else 0
+            if jumps:  # (first: what follows is not to be believed)
+                texts.append(f"jumps {'once' if jumps == 1 else f'{jumps} times'}: more than one source?")
+                tips.append(JUMPS)
+            if line is not None and not (self.quantity in SIZES and line.slope == 0):
+                texts.append(self._slope_text(line, region))
+                tips.append(f"The slope of the straight line through {line.count} images")
                 moves = self._motion(track, region) if self.quantity not in SIZES else None
                 if moves is not None:
                     texts.append(self._motion_text(moves, region))
                     tips.append("In the plane of the sky: how fast, and in which direction from solar north through east")
                     if radius is not None:
                         tips[-1] += f",\n{in_radii(moves.speed, moves.speed_error, radius)}"
+            if self.quantity in SIZES and (curve.values == 0).any():
+                texts.append("0: no wider than the beam")
             notes.append(("\n".join(texts), "\n".join(tips)))
         return notes
 
@@ -361,6 +396,7 @@ class SourcePositionPage(CurvesPage):
         self._offer_regions(self._by_frequency and self.against_time)
         self._axes[False].logarithmic = True
         self._show_choices()
+        self.sky_note.hide()
         if self._missing or model.series is None:
             self._entries, self._lines = (), {}
             plot.show_curves((), (0.0, 1.0))
@@ -370,12 +406,13 @@ class SourcePositionPage(CurvesPage):
         self.unit = self._find(self.regions[0], self.quantity)[2]
         entries = self._entries = self._find_entries()
         plot.name_values(self.values_name, self.unit, False)
-        plot.name_axis(self.axis.name())
+        plot.name_axis(self.axis.name() if self.against_time else self.axis.name_on_screen())
         if self.against_time:
             plot.view = model.part or model.whole
             plot.getAxis("bottom").numbered = not model.timed
             self._lines = self._find_lines(entries)
             plot.show_curves(self._shown(entries, self._lines), model.whole, model.part)
+            self.sky_note.setVisible(bool(self._lines) and self.unit not in ("°", "px") and self.quantity not in SIZES)
         else:
             self._lines, x = {}, self.axis.places(self.axis.frequencies)
             room = 0.03 * (x[-1] - x[0])
@@ -528,9 +565,10 @@ class SourcePositionPage(CurvesPage):
         else:
             regions = [region for key, region, *_rest in self._entries if key not in self.hidden]
             files = [model.on_screen] * len(self.axis.channels) if self.axis.channels else self.axis.images().tolist()
-            places = sorted({place for place in files if place >= 0})
+            places, frames = sorted({place for place in files if place >= 0}), model.series.frames
             first = (
                 Column("file", "File", [model.name_of(place) if place >= 0 else "" for place in files]),
+                Column("time_ut", "Time (UT)", [frame_time(frames[place]) if place >= 0 else "" for place in files]),
                 Column("frequency_mhz", "Frequency (MHz)", self.axis.frequencies),
             )
         columns, units = [], {}
@@ -541,7 +579,8 @@ class SourcePositionPage(CurvesPage):
                 columns.append(Column(column_name(f"{of} {name}"), f"{of} {title} ({unit or 1})", values))
                 units[column_name(name)] = unit or "1"
         head = [
-            *self.said_first(()), *(self.said_of(region) for region in regions if region is not None),
+            *self.said_first(()), *([] if self.against_time else [f"At the frequencies of one time: {self.axis.said_when()}"]),
+            *(self.said_of(region) for region in regions if region is not None),
             *self._said_of_places(regions, all_quantities),
             "Units: " + ", ".join(f"{name} {unit}" for name, unit in units.items()),
         ]
@@ -602,6 +641,15 @@ class SourcePositionPage(CurvesPage):
                     f"Motion of {of} in the plane of the sky (projected): {self._motion_text(moves, region)}, from solar north "
                     "through east"
                 )
+            yield from self._said_of_jumps(of, track, region)
+
+    def _said_of_jumps(self, of, track, region):
+        jumps = self._jumps(track, region)
+        if jumps:
+            yield (
+                f"{of} jumps {'once' if jumps == 1 else f'{jumps} times'}: the source is found further from where it was last than "
+                "it is wide, so it may not be the same one all the time"
+            )
 
     def _speeds_sheet(self):
         """A row for each curve: how fast its source goes outwards, and how
@@ -635,14 +683,17 @@ class SourcePositionPage(CurvesPage):
             Column("direction_deg", "Direction (°)", np.array([move.angle for move in moves])),
             Column("direction_deg_error", "Direction, error (°)", np.array([move.angle_error for move in moves])),
         ]
-        there = list(dict.fromkeys(regions))
+        there, jumps = list(dict.fromkeys(regions)), []
+        for region, track in zip(regions, tracks):
+            of = region.name if region else "Whole image"
+            jumps += self._said_of_jumps(f"{of} at {track.name}" if self._by_frequency else of, track, region)
         head = [
             *self.said_first(()), *(self.said_of(region) for region in there if region is not None),
             *self._said_of_places(there, True),
             "Outwards: the slope of the distance from the Sun's centre against time; below zero inwards",
             "Speed and direction: in the plane of the sky (projected), from the slopes of Solar X and Solar Y against time; the "
             "direction from solar north through east",
-            "Errors of the speeds: from how the places scatter round the straight lines",
+            "Errors of the speeds: from how the places scatter round the straight lines", *jumps,
         ]
         return Sheet((*head, *self.said_last(there, sorted(places))), tuple(columns))
 

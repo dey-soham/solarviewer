@@ -484,9 +484,9 @@ class SeriesPlot(pg.PlotWidget):
             values = values[known]
             if len(values):
                 over = 0
-                if curve.errors is not None:  # (one that is longer than the curve is high would leave it flat)
+                if curve.errors is not None:  # (a few far longer than the others would leave the curve flat)
                     over = np.nan_to_num(curve.errors[curve.inside(*self.view)][known])
-                    over = np.minimum(over, np.ptp(values) or np.inf)
+                    over = np.minimum(over, max(np.ptp(values), 2 * np.median(over)))
                 bottom, top = (values - over).min(), (values + over).max()
                 low = bottom if low is None else min(low, bottom)
                 high = top if high is None else max(high, top)

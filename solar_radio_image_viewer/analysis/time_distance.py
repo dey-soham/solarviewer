@@ -23,7 +23,7 @@ from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
 from .page import Missing, Page, choice, iso_time, length_choice, show_length_unit
-from .speeds import RSUN, Speed, in_radii, in_unit, speed_text
+from .speeds import IN_THE_SKY, RSUN, Speed, in_radii, in_unit, speed_text
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
 MAP_CSV = FileKind("CSV files, the map shown", (".csv",))
@@ -500,7 +500,7 @@ class TimeDistancePage(Page):
         if not timed:
             text = "The images have no times: there is no speed to measure"
         elif self._speeds:
-            text = "In the plane of the sky: what moves towards us or away is faster"
+            text = IN_THE_SKY
         else:
             text = "Drag along a streak on the map: its slope is the speed"
         self.speeds_note.setText(text)

@@ -13,6 +13,7 @@ from ..processing.plasma import R_SUN_KM
 from ..tools.fitting import with_error
 
 RSUN = "R☉"
+IN_THE_SKY = "In the plane of the sky: what moves towards us or away is faster"
 # How a length is given: {unit: how many there are to a solar radius}; besides
 # those in arcsec, which come from the images
 PER_RADIUS = {RSUN: 1.0, "Mm": R_SUN_KM / 1000}
@@ -58,18 +59,25 @@ class StraightLine(NamedTuple):
 def fit_line(x, y):
     """The StraightLine through the values ``y`` at ``x``, by least squares,
     each point as good as another: the error is from how they scatter round the
-    line. Points without a value are left out. None from fewer than two."""
+    line, each counted where it is, as those at the ends turn the line most (and
+    are the worst of a burst). Points without a value are left out. None from
+    fewer than two."""
     used = np.isfinite(y)
     x, y = np.asarray(x, float)[used], np.asarray(y, float)[used]
     if len(np.unique(x)) < 2:
         return None
     middle, height = x.mean(), y.mean()
-    spread = float(((x - middle) ** 2).sum())
-    slope = float(((x - middle) * (y - height)).sum()) / spread
+    away = x - middle
+    spread = float((away**2).sum())
+    slope = float((away * (y - height)).sum()) / spread
     error = math.nan
     if len(x) > 2:
-        left = y - height - slope * (x - middle)
-        error = math.sqrt(float((left**2).sum()) / (len(x) - 2) / spread)
+        left = y - height - slope * away
+        # (what is left at a point is less than its error, by how much it holds the line)
+        free = 1 - 1 / len(x) - away**2 / spread
+        errors = np.full(len(x), (left**2).sum() / (len(x) - 2))
+        errors[free > 1e-9] = left[free > 1e-9] ** 2 / free[free > 1e-9]
+        error = math.sqrt(float((away**2 * errors).sum())) / spread
     return StraightLine(slope, error, float(height), float(middle), len(x))
 
 

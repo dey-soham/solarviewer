@@ -99,6 +99,11 @@ def iso_time(seconds):
     return utc(seconds).isoformat(sep=" ", timespec="milliseconds")
 
 
+def frame_time(frame):
+    """The same of a Frame, "" of one without a time."""
+    return "" if frame.time is None else frame.time.isoformat(sep=" ", timespec="milliseconds")
+
+
 def images(count):
     """"59 images"."""
     return f"{count:,} image{'' if count == 1 else 's'}"
@@ -613,9 +618,7 @@ class Page(QWidget):
         found = [(frames or {}).get(place, times[place]) for place in places]
         return (
             Column("file", "File", [model.name_of(place) for place in places]),
-            Column("time_ut", "Time (UT)", [
-                "" if frame.time is None else frame.time.isoformat(sep=" ", timespec="milliseconds") for frame in found
-            ]),
+            Column("time_ut", "Time (UT)", list(map(frame_time, found))),
             Column("frequency_mhz", "Frequency (MHz)", np.array([(frame.frequency or np.nan) / 1e6 for frame in found])),
         )
 
