@@ -67,10 +67,17 @@ def what_it_is(facts):
     return f"{what} over {_listed(under)}" if facts.shown and under else what
 
 
+def in_kelvin(facts, kelvin):
+    """Whether the values of the layers are said in K where that is known: with
+    ``kelvin`` (the viewer's switch to brightness temperature), and on one scale
+    over frequencies, which is one of brightness temperature."""
+    return kelvin or facts.one_scale and facts.composite.kind == "frequencies"
+
+
 def words(facts, kelvin=False):
-    """The :class:`Words` of a composite's key. ``kelvin``: peaks in K where
-    that is known (the viewer's switch to brightness temperature)."""
-    composite = facts.composite
+    """The :class:`Words` of a composite's key; ``kelvin`` as of
+    :func:`in_kelvin`, here and in the functions below."""
+    composite, kelvin = facts.composite, in_kelvin(facts, kelvin)
     kind, layers = composite.kind, [i for i, layer in enumerate(composite.layers) if layer.shown]
     layers = [i for i in layers if i in facts.shown or facts.layers[i].error]  # (Stokes I is seen in the colours alone)
     if kind == "frequencies":
@@ -88,7 +95,7 @@ def words(facts, kelvin=False):
 
 def layer_row(facts, number, kelvin=False):
     """The :class:`Row` of a layer, shown or not."""
-    composite, drawn = facts.composite, facts.layers[number]
+    composite, drawn, kelvin = facts.composite, facts.layers[number], in_kelvin(facts, kelvin)
     layer = composite.layers[number]
     if composite.kind == "times" and drawn.time:
         days = {other.time.date() for other in facts.layers if other.time}
@@ -129,7 +136,8 @@ def picture_row(facts, number):
 def column_text(facts, kelvin=False, pointer=False):
     """What the values in the list of the layers are, the key's or those at the
     ``pointer``: "Peak, Jy/beam", "At the pointer, Jy/beam"."""
-    kind, units = facts.composite.kind, {_unit(facts.layers[i], kelvin) for i in facts.shown if not facts.layers[i].browse}
+    kind, kelvin = facts.composite.kind, in_kelvin(facts, kelvin)
+    units = {_unit(facts.layers[i], kelvin) for i in facts.shown if not facts.layers[i].browse}
     if pointer:
         unit = units.pop() if len(units) == 1 and kind != "polarization" else ""
         return f"At the pointer{', ' if unit else ''}{unit}"
@@ -165,6 +173,7 @@ def pointer_text(facts, number, value, kelvin=False):
     if value is None:
         return ""
     drawn, picture = (*facts.layers, *facts.pictures)[number], number >= len(facts.layers)
+    kelvin = in_kelvin(facts, kelvin)
     several = len({_unit(facts.layers[i], kelvin) for i in facts.shown}) != 1
     unit = _unit(drawn, kelvin) if picture or several or facts.composite.kind == "polarization" else ""
     return f"{_figure(drawn, value, kelvin)} {unit}".rstrip()
@@ -302,14 +311,12 @@ def _foot_of_frequencies(facts, kelvin):
     composite, shown = facts.composite, [facts.layers[i] for i in facts.shown]
     if not shown:
         return (), ""
-    # (one scale over frequencies is one of brightness temperature)
-    in_kelvin = all(drawn.kelvin for drawn in shown) and (kelvin or facts.one_scale)
-    highs = [_figure(drawn, drawn.range.high, in_kelvin) for drawn in shown]
+    highs = [_figure(drawn, drawn.range.high, kelvin) for drawn in shown]
     scale = ""
     if len(shown) > 1:
         scale = "Each to its own peak" if _to_their_peaks(facts) else "Each on its own range"
         if facts.one_scale and len(set(highs)) == 1:
-            scale = f"One scale, to {highs[0]} {_unit(shown[0], in_kelvin)}".rstrip()
+            scale = f"One scale, to {highs[0]} {_unit(shown[0], kelvin)}".rstrip()
     colour = lines = ""
     if composite.colour:
         colour = f"Colour from {_starts(shown)}"
@@ -330,6 +337,8 @@ def _foot_of_frequencies(facts, kelvin):
         said = [colour, lines]
     else:
         said = [said]
+    if colour and len(shown) > 1:  # (where they overlap the others are not seen in the colours)
+        said.append("The strongest gives the colour")
     short = scale.partition(",")[0]
     if not colour and lines.endswith("%") and _to_their_peaks(facts):
         short = f"{lines} of {'each' if len(shown) > 1 else 'the'} peak"

@@ -26,7 +26,7 @@ from ..processing.composite import Drawing, from_saved
 from ..processing.composite_images import keep_only_used, read_images
 from ..processing.composite_look import SIZE, Key, draw_marks, draw_over
 from ..processing.composite_rules import NO_IMAGE, Range
-from ..processing.composite_words import layer_row, picture_row, title
+from ..processing.composite_words import in_kelvin, layer_row, picture_row, title
 from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.layer_geometry import place_of
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, DEFAULT_SUN_GRID_STYLE
@@ -201,7 +201,7 @@ def _as_in_others(facts, options):
             )
     if _range_mode(options) == PER_FRAME:
         for number in (444_444, 4.44e6):  # (the longest there are: "4.44 × 10⁶")
-            yield _as_large_as(facts, number, options.get("unit") == "k")
+            yield _as_large_as(facts, number, in_kelvin(facts, options.get("unit") == "k"))
 
 
 def _as_large_as(facts, number, kelvin):
