@@ -30,6 +30,7 @@ height) in pixels of the picture. No Qt here.
 """
 
 import math
+import re
 from functools import cached_property
 from typing import NamedTuple, Optional
 
@@ -56,6 +57,7 @@ from .instruments import MAGNETOGRAPHS, detect_instrument, is_browse_image, is_c
 from .layer_geometry import beam_on, onto, place_of, source_pixels
 from .resampling import level_of, radii, resample
 
+KINDS = "frequencies", "times", "channels", "polarization"  # of composites: how their images are mixed
 # As many colours can be told apart as areas, and as many as contours
 MOST_COLOURS, MOST_LINES, MOST_PICTURES = 8, 12, 3
 # Where a coronagraph sees the corona, in solar radii
@@ -152,12 +154,7 @@ def new_composite(kind, layers, pictures=(), **settings):
     for more images than can be told apart."""
     if kind == "frequencies":
         layers = sorted(layers, key=lambda layer: layer.frequency or math.inf)
-    composite = Composite(kind, tuple(layers), tuple(pictures), **settings)
-    most = MOST_COLOURS if composite.colour else MOST_LINES
-    if len(composite.layers) > most:
-        raise ValueError(f"At most {most} images can be told apart {'by colour' if composite.colour else 'as contours'}")
-    if len(composite.pictures) > MOST_PICTURES:
-        raise ValueError(f"At most {MOST_PICTURES} images can lie under the colours")
+    composite = _not_too_many(Composite(kind, tuple(layers), tuple(pictures), **settings))
     colours = palette(max(1, len(composite.layers)))
     return composite._replace(
         layers=tuple(layer._replace(colour=layer.colour or c) for layer, c in zip(composite.layers, colours))
@@ -210,6 +207,16 @@ def _whole_disk(place):
     return math.floor(100 * nearest) / 100 if on_it and nearest > 1 else None
 
 
+def _not_too_many(composite):
+    """The ``composite``, unless it has more images than can be told apart."""
+    most = MOST_COLOURS if composite.colour else MOST_LINES
+    if len(composite.layers) > most:
+        raise ValueError(f"At most {most} images can be told apart {'by colour' if composite.colour else 'as contours'}")
+    if len(composite.pictures) > MOST_PICTURES:
+        raise ValueError(f"At most {MOST_PICTURES} images can lie under the colours")
+    return composite
+
+
 VERSION = 1  # of what as_saved gives
 
 
@@ -226,7 +233,7 @@ def as_saved(composite):
 def from_saved(saved):
     """The composite that :func:`as_saved` gave, also once it was JSON, which
     has lists for tuples. Raises ValueError, in words for the user, for one that
-    cannot be read."""
+    cannot be read, or not be drawn: a session may have been changed by hand."""
     fields = dict(saved)
     if fields.pop("version", VERSION) > VERSION:
         raise ValueError("The composite was saved by a newer version of SolarViewer")
@@ -239,9 +246,15 @@ def from_saved(saved):
             fields["levels"] = tuple(fields["levels"])
         if fields["held"] is not None:
             fields["held"] = tuple(values and Range(*values) for values in fields["held"])
-        return Composite(**fields)
+        composite = Composite(**fields)
+        numbers = composite.floor or 0, *(composite.levels or ())
+        fine = composite.kind in KINDS and all(isinstance(number, (int, float)) for number in numbers)
+        fine = fine and all(re.fullmatch("(#[0-9a-fA-F]{6})?", layer.colour) for layer in composite.layers)
     except (KeyError, TypeError) as e:
         raise ValueError("The composite that was saved is not complete") from e
+    if not fine:
+        raise ValueError("The composite that was saved has a kind, a colour or a number that cannot be")
+    return _not_too_many(composite)
 
 
 # ---------------------------------------------------------------- the drawing
