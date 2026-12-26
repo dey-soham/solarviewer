@@ -139,7 +139,9 @@ def page_in_steps(places, text, width, height, dark, shown, letters=False, compa
 
     columns = {column: index for index, column in enumerate(sorted({column for _row, column in places.values()}))}
     rows = {row: index for index, row in enumerate(sorted({row for row, _column in places.values()}))}
-    figure = Figure(((wide or 5 * len(columns)), (tall or 5 * len(rows))), dpi=100)
+    # (at 100 dpi Matplotlib's words are up to 2% narrower than they are
+    # written: the longest one of a composite's key reached the edge)
+    figure = Figure(((wide or 5 * len(columns)), (tall or 5 * len(rows))), dpi=300)
     FigureCanvasAgg(figure)
     parts = figure.subfigures(len(rows), len(columns), squeeze=False)
     panels = []

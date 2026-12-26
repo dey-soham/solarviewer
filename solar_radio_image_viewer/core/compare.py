@@ -931,7 +931,8 @@ class ImagePage(QWidget):
         splitter.addWidget(column)
 
         inspector = self._build_inspector()
-        inspector.setMinimumWidth(inspector.fontMetrics().averageCharWidth() * 40)
+        # (as narrow as "Jy/beam K RA/Dec Solar XY" and the two buttons beside it)
+        inspector.setMinimumWidth(inspector.fontMetrics().averageCharWidth() * 42)
         splitter.addWidget(inspector)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 0)

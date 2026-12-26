@@ -688,6 +688,8 @@ class PanelsMixin:
         radial_label.setObjectName("Hint")
         self.radial_combo = QComboBox()
         self.radial_combo.addItems([name for name, _ in MODES.values()])
+        # (its longest entry asked for more than the inspector has)
+        self.radial_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.radial_combo.setToolTip(
             "<qt>Flatten the radial fall-off of a coronagraph image for display: divide by "
             "the median brightness at each distance from the Sun, or show the departure "
@@ -711,6 +713,8 @@ class PanelsMixin:
         background_label.setObjectName("Hint")
         self.background_checkbox = QCheckBox("Subtract the F corona and stray light")
         self.background_checkbox.setObjectName("Switch")
+        # (its words are cut in the narrowest inspector, not the controls under it)
+        self.background_checkbox.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.background_checkbox.setToolTip(
             "<qt>Draw the image less the background stored with it (NRL's monthly minimum: "
             "F corona, stray light and the quietest K corona), leaving the K corona. "
