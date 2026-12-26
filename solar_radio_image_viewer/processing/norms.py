@@ -39,6 +39,11 @@ class SqrtNorm(Normalize):
             result = np.sqrt(normed)
         return result
 
+    def inverse(self, value):
+        """The data value at each position of the colormap (0 to 1): a
+        colorbar has its colours by it."""
+        return super().inverse(np.clip(value, 0, 1) ** 2)
+
 
 class AsinhNorm(Normalize):
     """
@@ -75,6 +80,11 @@ class AsinhNorm(Normalize):
             return result
         return np.nan_to_num(result, nan=0.0, posinf=1.0, neginf=0.0)
 
+    def inverse(self, value):
+        """The data value at each position of the colormap (0 to 1): a
+        colorbar has its colours by it."""
+        return super().inverse(np.sinh(np.arcsinh(1.0 / self.linear_width) * value) * self.linear_width)
+
 
 class PowerNorm(Normalize):
     """
@@ -106,6 +116,11 @@ class PowerNorm(Normalize):
         with np.errstate(invalid="ignore"):
             result = np.power(normed, self.gamma)
         return np.nan_to_num(result, nan=0.0, posinf=1.0, neginf=0.0)
+
+    def inverse(self, value):
+        """The data value at each position of the colormap (0 to 1): a
+        colorbar has its colours by it."""
+        return super().inverse(np.clip(value, 0, 1) ** (1 / self.gamma))
 
 
 class MirroredNorm(Normalize):
