@@ -7,13 +7,13 @@
 *   **Better throughout**: every window was gone through, for its looks, its words and what it does when something fails.
 
 ### Results That Change
-*   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar X/Y as if north were up, up to 1900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off.
-*   **Brightness Temperature**: Images in mJy/beam were 1000 times too hot in K.
+*   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar XY as if north were up, up to 1,900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off.
+*   **Brightness Temperature**: Images in mJy/beam were 1,000 times too hot in K.
 *   **Regions**: A region holds the pixels whose middles it holds. Upright rectangles took in up to a pixel more on each side, and the position under the cursor was up to one pixel beside the value shown.
 *   **Contours of Another Image**: Contours of a STEREO or Solar Orbiter image over one taken from Earth lay beside their source, some 140″ for STEREO-A in March 2023 and more the farther apart the two are. They lie on it now, as SunPy has it. Between two RA/Dec images of different times they follow the Sun; they stayed at their place among the stars.
 *   **Colorbars**: With the stretches Square root and Arcsinh, and with a gamma other than 1, each colour of the colorbar stood beside the number of another value. The images themselves were right.
 *   **Times**: Times in TAI, TT or GPS are given in UTC: an HMI image was 37 s late. The date a file was written is never taken for that of the image.
-*   **Downloaded STEREO and SOHO Images**: EUVI images that were summed on board, such as those of 1024 pixels, came out 4 or 16 times too bright. EIT images that the archive has only as level 0 were 3600 times too large, dated almost two minutes late, and upside down for about half of each year since 2003. Download such images again.
+*   **Downloaded STEREO and SOHO Images**: EUVI images that were summed on board, such as those of 1,024 pixels, came out 4 or 16 times too bright. EIT images that the archive has only as level 0 were 3,600 times too large, dated almost two minutes late, and upside down for about half of each year since 2003. Download such images again.
 *   **Dynamic Spectra**: Create dynamic spectra left out about one channel in eighty when its own frequency was typed as the end of the range, and a row's own time likewise. RSTN spectra have the receiver's own frequencies; they were rounded to 0.1 MHz.
 *   **Calibration Tables**: The rows of a table were taken for its antennas, and the frequencies of its first spectral window for all.
 *   **Helioviewer**: Flares, regions and the radio field drawn on SOHO images were 1% off, and the field loaded for **Radio map** up to 1.7%.
@@ -67,7 +67,7 @@
 *   **Export Figure…** (Ctrl+S): Shows the file as it will be, and asks what it is for: one or two columns of a paper, a slide, or as on the screen, light or dark, with text of the size you set. All panes of a compare page become one figure, with letters, one name for each axis and one colorbar where the ranges agree. PDF, PNG, SVG or TIFF; a PDF or SVG keeps text as text.
 *   **Copy Picture** (Ctrl+C): **Image > Copy picture** puts the image as it is shown on the clipboard, at twice the resolution of the screen.
 *   **Copy as Python**: A short script with astropy and Matplotlib that draws the same picture from the file.
-*   **Region Files**: **Image > Regions** opens the region files of DS9 and CASA, and saves all regions in RA/Dec or pixels, for DS9 in Solar X/Y, too. **File > Export region as** saves one alone.
+*   **Region Files**: **Image > Regions** opens the region files of DS9 and CASA, and saves all regions in RA/Dec or pixels, for DS9 in Solar XY, too. **File > Export region as** saves one alone.
 *   **Table of Regions**: With more than one region the Statistics tab lists them all with their numbers, to copy or to save.
 *   **Right-Click Menu**: On the image, what one wants at that spot: copy its coordinates or its value, centre there, a region's numbers.
 
@@ -86,7 +86,7 @@
 *   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UT · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
 *   **Log Stretch**: Noise and negative values are drawn in the lowest colour instead of as holes, and the scale starts at a thousandth of the Max when the Min is zero or below.
 *   **HMI and MDI**: Continuum and Doppler images open in a range and colours of their own; both were drawn in the magnetogram's range, the Sun a white disk.
-*   **Images of Other Observatories**: Those of the Nancay Radioheliograph, EIT, Hinode, TRACE, Yohkoh, GONG, SOLIS and ASO-S are in Solar X/Y, with the solar disk, the Sun grid and the conversion to RA/Dec. Maps of the Sun's surface have Carrington longitude and latitude.
+*   **Images of Other Observatories**: Those of the Nancay Radioheliograph, EIT, Hinode, TRACE, Yohkoh, GONG, SOLIS and ASO-S are in Solar XY, with the solar disk, the Sun grid and the conversion to RA/Dec. Maps of the Sun's surface have Carrington longitude and latitude.
 *   **Beam**: Drawn as a point source looks in the image, also where north is not up, and that of the channel shown in a cube with a beam for each.
 *   **Contours**: Why contours are not drawn is said beside the switch, not in a box at every redraw. σ levels use the RMS box, which is drawn on the image while you choose it and can take the region you drew. Contours of another image, such as radio on EUV, are there at once; its file was converted first, which took seconds. Of a cube you choose the channel.
 *   **Inspector**: Everything on the Display tab shows without scrolling on a 900 pixel high window. **Plot style…** is beside Overlays; **Fast load**, **RMS box…** and **Reload** are in the Image block. A click on a switch's name switches it, everywhere.
@@ -97,16 +97,16 @@
 *   **Regions Stay**: A region that an image does not reach is there again on the next that does; it was deleted for good.
 *   **Statistics**: Every table has the same values in the same order, with the number of pixels and of blank ones, and says when Fast load has read only a part of them.
 *   **Ruler and Profile**: Zoom and pan while you measure; the lines stay on the image and on the sky when you step on. The profile's CSV file has the pixel and the sky position of each value.
-*   **Gaussian Fit**: Gives the size as FWHM, the position in Solar X/Y too, and says in plain words why a fit failed.
+*   **Gaussian Fit**: Gives the size as FWHM, the position in Solar XY too, and says in plain words why a fit failed.
 
-### Solar X/Y, K and Exports
+### Solar XY, K and Exports
 *   **Views, Not Copies**: Solar XY and K are views of the file you opened. Going back shows the file itself, and Compare, Create video and the metadata take the file, where they took a temporary copy. The range, the RMS box and the contour levels go along into the new unit.
 *   **Exports**: Start in the image's folder, under a name made from its (`sun_hpc.fits`, `sun_TB.fits`, `sun_region.fits`). Regions of an ellipse or a turned box are blank outside it.
 *   **Nothing to Close After an Export**: What was saved, and where, is said over the image for a few seconds, with a link to its folder, instead of in a box.
-*   **Batch Tools**: Phase centre shift, Transform coordinates, Convert units and Convert image format share one window. It asks once whether to replace the files that are there; no image is ever written over by its own result, and Stop leaves none half written. Images in a folder with square brackets in its name were not found.
+*   **Batch Tools**: Solar phase centre shift, Transform coordinates, Convert units and Convert image format share one window. It asks once whether to replace the files that are there; no image is ever written over by its own result, and Stop leaves none half written. Images in a folder with square brackets in its name were not found.
 
 ### Opening Images
-*   **A Faster Start**: The first image is on screen half a second sooner, a fifth of the wait (1.9 s instead of 2.3 s on the laptop it was measured on).
+*   **A Faster Start**: The first image is on screen after 1.9 s instead of 2.3 s, on the laptop it was measured on.
 *   **Several at Once**: `solarviewer a.fits b.fits folder/ spectrum.fits` and a drop of several files open each where it belongs, a dynamic spectrum in its viewer.
 *   **A File That Does Not Open Changes Nothing**: The image shown stays, with its name and its range, and the message says what the file is: a Measurement Set, a calibration table, a table, an empty folder.
 *   **New Files Are Found**: Next and Last look at the folder again for images written since, and pass over dynamic spectra, files that cannot be read and files still being written.
@@ -118,7 +118,6 @@
 *   **Preferences**: New are the theme, the colormap, stretch and gamma of images without a preset, and a switch that keeps CASA from looking for newer data while SolarViewer starts.
 *   **Mouse Wheel and Enter**: The wheel scrolls the inspector or a window's settings without changing the values it passes over. Enter presses a window's main button; in Plot style it made every font a point smaller.
 *   **Small Screens**: The main window fits a 1080p laptop at 150% (1280 × 720), where the bar under the image was below the edge, and at 200% (960 × 540).
-
 *   **Numbers**: A comma works as the decimal sign, too, and is written as a point. On a computer set to a language that writes 12,5, typing 12.5 gave 125.
 *   **Scaled Displays**: The name of the axis under the image is no longer cut off where the display is scaled to 150% or more.
 *   **Your Own Matplotlib Settings** (a matplotlibrc file) no longer change SolarViewer's plots. With LaTeX switched on there, no image appeared at all.
@@ -128,13 +127,13 @@
 *   **Commands**: `heliobrowser 2023-03-10T13:25` and `viewsolaractivity 2023-03-10` open on that time, `--theme light` or `dark` starts any of them in that theme, and `--help` reads alike for every command.
 
 ### Create Video
-*   **Frames as the Main Window Draws Them**: Every Stokes product with its threshold, in K or Jy/beam, in RA/Dec or Solar X/Y, with the background taken away, the radial filters, and the same stretches, title, axes and colorbar.
+*   **Frames as the Main Window Draws Them**: Every Stokes product with its threshold, in K or Jy/beam, in RA/Dec or Solar XY, with the background taken away, the radial filters, and the same stretches, title, axes and colorbar.
 *   **Starts From the View**: The window opens with the images of the open image's folder and its display, and **Use current view** takes them again at any time, with the contours and the part of the image in view.
 *   **Difference Movies**: Running over so many frames or seconds, minus a base you choose, or divided by it, among images of one frequency and laid on each other by the Sun. A running one took the frame before in the list, whatever its frequency.
 *   **Earlier Videos Are Safe**: A video that is cancelled or fails leaves the earlier one of that name as it was; it used to be deleted.
 *   **It Says Why**: An image that cannot be shown is named with its reason, and settings that do not count are greyed and say why.
 *   **Range**: Min and Max hold any value. They were cut to two decimals, which turned images with small values into one flat colour.
-*   **Settings Kept**: The settings are there again when the window is next opened. A new colormap, stretch or overlay no longer reads every frame again.
+*   **Settings Kept**: Opened again on the same view, the window has the settings it closed with. A new colormap, stretch or overlay no longer reads every frame again.
 
 ### Servers
 *   **Stepping Through a Server's Folder**: `[` and `]` step through a server's images as through those of this computer, `.fits.gz` and CASA images too. Each image is fetched once, and again only if it has changed there.
@@ -146,9 +145,9 @@
 
 ### Helioviewer Browser
 *   **Stays Open** when the image tab or the window it was opened from is closed. That used to close it, and crashed SolarViewer while a list of images was on its way.
-*   **When the Network Fails**: It says so in words, with what to do and **Retry**, instead of "no images in this range". It opens without a network, with what was saved before.
+*   **When the Network Fails**: It says so in words, with what to do and **Try again**, instead of "no images for this range". It opens without a network, with what was saved before.
 *   **Exports as Shown**: A difference exported from part of the range is the one on screen, and **Save frame…** saves the frame with its overlays. Nothing is overwritten without a question.
-*   **Use in Viewer**: LASCO, EIT and other 1024 px images are no longer shrunk to 256 px, and **Full size** says how many pixels an image has.
+*   **Use in Viewer**: LASCO, EIT and other 1,024 px images are no longer shrunk to 256 px, and **Full size** says how many pixels an image has.
 *   **Where You Were**: Another instrument of the same range stays at the time you were looking at and, zoomed in, on the same part of the Sun. **Until now** in Start's calendar moves the whole range so that it ends now.
 
 ### Solar Activity
@@ -158,7 +157,7 @@
 *   **CMEs**: The predicted arrival at Earth has a column of its own, and CMEs without an analysis yet are listed. Dates before April 2010 use the CDAW LASCO catalogue.
 *   **Events and Regions**: No event loses its time or its place on the band. Regions have their full NOAA number (AR13245), and Kp 3 and 4 read "Unsettled" and "Active" instead of "Quiet".
 
-### Solar and Radio Data Downloaders
+### Downloading Solar Data and Radio Spectra
 *   **Whole Files Only**: A download gets its name once it is complete. Halves that earlier versions left in the folder, which the next download took for complete, are recognized and fetched again.
 *   **Files in the Folder Stay**: Preparing a download no longer deletes originals that were there before it, and the same image processed in another way gets a name of its own.
 *   **What There Is, Before the Download**: Both windows say which files of the time range are in the folder already. Where there is nothing they say why, and lead to a time that has data.

@@ -427,7 +427,7 @@ class CompositeControlsMixin:
             said += f", {missing} not drawn"
         if left:
             said += f", {left} left out"
-        return f"{said}{', in Solar X/Y' if turned else ''}: C shows the image alone"
+        return f"{said}{', in Solar XY' if turned else ''}: C shows the image alone"
 
 
 class CompositeCommandsMixin:

@@ -244,6 +244,7 @@ class MenusMixin:
             missing = {what: "" if has(pane) else what for what, has in NEEDS.items()}
             if missing[REGION_NEEDED] and pane.selected_region is not None:
                 missing[REGION_NEEDED] = pane.info_label.text()  # (there is one: off the image, or between its pixels)
+            missing[SERIES_NEEDED] = pane.page.player.why_not(pane)  # (as its button under the image says)
         for action, (needs, tip) in self._commands.items():
             why = next(filter(None, (missing[what] for what in needs)), "")
             action.setEnabled(not why)
@@ -310,7 +311,7 @@ class MenusMixin:
         export = menu.addMenu("Export image as")
         self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
-                     "Save the image as it is shown (in K, in Solar X/Y…), with all its Stokes planes",
+                     "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes",
                      "Ctrl+Shift+F", IMAGE_NEEDED)
         self._action(export, "CASA image…", self.export_as_casa_image,
                      "Save the image as a CASA image, with all its Stokes planes, in RA/Dec",
@@ -319,7 +320,7 @@ class MenusMixin:
                      "Save the plane shown, alone, as FITS or a CASA image, with all its Stokes planes",
                      needs=CUBE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
-                     "Save the Stokes product shown in helioprojective coordinates (Solar X/Y)",
+                     "Save the Stokes product shown in helioprojective coordinates (Solar XY)",
                      "Ctrl+H", IN_SOLAR_XY)
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
                      "Save the image in brightness temperature (K), with all its Stokes planes",
@@ -581,7 +582,7 @@ class MenusMixin:
         if every is None:
             return
         refused = []  # why each that did not open did not, and its details
-        with busy(f"Opening {total} files…" if every and total > 1 else "Opening the file…", self):
+        with busy(f"Opening {total:,} files…" if every and total > 1 else "Opening the file…", self):
             for number, path in enumerate(paths, 1):
                 kind, found = self._look_into(path)
                 if kind == IMAGE:
@@ -591,7 +592,7 @@ class MenusMixin:
                     opened = self._open_no_image(kind, found, refused)
                 if opened is None:  # the user cancelled: the rest too
                     if every and total > number:
-                        self.statusBar().showMessage(f"Cancelled: {total - number} more not opened", 8000)
+                        self.statusBar().showMessage(f"Cancelled: {total - number:,} more not opened", 8000)
                     break
                 if opened and not every:
                     break
@@ -601,13 +602,13 @@ class MenusMixin:
     def _ask_about_many(self, count):
         """Whether to open all of ``count`` files (True), or the first image
         alone (False); None if the user cancelled."""
-        title = f"Open {count} files?"
+        title = f"Open {count:,} files?"
         box = QMessageBox(QMessageBox.Question, title, title, parent=self)
         box.setInformativeText(
             "Each image opens in a tab of its own and stays in memory. With the first "
             "one open, the keys ] and [ step through the others in its folder."
         )
-        every = box.addButton(f"Open all {count}", QMessageBox.ActionRole)
+        every = box.addButton(f"Open all {count:,}", QMessageBox.ActionRole)
         first = box.addButton("Open the first", QMessageBox.AcceptRole)
         box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(first)
@@ -655,11 +656,11 @@ class MenusMixin:
         over them, and the status bar keeps what it says."""
         reasons = [reason for reason, _ in refused]
         if title is None:
-            title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+            title = "Nothing to open" if total == 1 else f"Could not open {len(refused):,} of {total:,} files"
             self.statusBar().showMessage(reasons[0] if total == 1 else title)
         message = "\n\n".join(reasons[:SAID_AT_ONCE])
         if len(reasons) > SAID_AT_ONCE:
-            message += f"\n\nThe details list all {len(reasons)}."
+            message += f"\n\nThe details list all {len(reasons):,}."
             in_details = refused
         else:
             in_details = [(reason, details) for reason, details in refused if details]

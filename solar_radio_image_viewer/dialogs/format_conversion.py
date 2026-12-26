@@ -36,8 +36,8 @@ class FormatConversionDialog(BatchWindow):
             [name for name, *_ in FORMATS],
             (
                 "A FITS file of each CASA image",
-                "A CASA image, which is a folder, of each FITS file. One in Solar X/Y is converted "
-                "to RA/Dec: a CASA image cannot be in Solar X/Y",
+                "A CASA image, which is a folder, of each FITS file. One in Solar XY is converted "
+                "to RA/Dec: a CASA image cannot be in Solar XY",
             ),
             then=self._format_changed,
         )

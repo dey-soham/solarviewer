@@ -41,7 +41,7 @@ KINDS = {
     (CASA, "radec"): FileKind("CASA regions, in RA/Dec", (".crtf",)),
     (CASA, "pixels"): FileKind("CASA regions, in pixels of the image", (".crtf",)),
     (DS9, "radec"): FileKind("DS9 regions, in RA/Dec", (".reg",)),
-    (DS9, "solar"): FileKind("DS9 regions, in Solar X/Y", (".reg",)),
+    (DS9, "solar"): FileKind("DS9 regions, in Solar XY", (".reg",)),
     (DS9, "pixels"): FileKind("DS9 regions, in pixels of the image", (".reg",)),
 }
 CSV = FileKind("CSV files", (".csv",))

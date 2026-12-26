@@ -838,18 +838,18 @@ class SpectraFilesMixin:
         nt = len(time_axis)
         if nt not in data_ref.shape:
             raise NotASpectrum(
-                f"it gives {nt} times, but its image has {data_ref.shape[0]} × {data_ref.shape[1]} samples"
+                f"it gives {nt:,} times, but its image has {data_ref.shape[0]:,} × {data_ref.shape[1]:,} samples"
             )
         time_dim = self._guess_time_dim(data_ref, header, nt)
         nf = data_ref.shape[1 - time_dim]
         notes = []  # what the user should know of how it was read
         without = np.count_nonzero(time_axis != times_given)
         if without:
-            notes.append(f"{without} of its {nt} samples have no time of their own: spread between the others")
+            notes.append(f"{without:,} of its {nt:,} samples have no time of their own: spread between the others")
         if freq_axis is None:
             notes.append("it gives no frequencies, so its channels are numbered")
         elif len(freq_axis) != nf or not np.isfinite(freq_axis).all() or (nf > 1 and np.ptp(freq_axis) == 0):
-            notes.append(f"its frequencies do not fit its {nf} channels, so these are numbered")
+            notes.append(f"its frequencies do not fit its {nf:,} channels, so these are numbered")
             freq_axis = None
         elif assumed_unit:
             notes.append(f"its frequencies have no unit: taken as {assumed_unit}")

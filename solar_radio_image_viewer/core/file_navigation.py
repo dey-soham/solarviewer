@@ -771,14 +771,14 @@ class FileNavigationMixin:
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = f"{folder}\nFilter: {self._file_filter_pattern}" + (f"\n\n{away}" if away else "")
         if place >= 0:
-            self._file_pos_label.setText(f"{place + 1}/{total}")
+            self._file_pos_label.setText(f"{place + 1:,}/{total:,}")
             self._file_pos_label.setToolTip(
-                as_typed(f"File {place + 1} of {total}: {os.path.basename(self._file_list[place])}\n{where}")
+                as_typed(f"File {place + 1:,} of {total:,}: {os.path.basename(self._file_list[place])}\n{where}")
             )
         elif opened:
-            self._file_pos_label.setText(f"—/{total}")
+            self._file_pos_label.setText(f"—/{total:,}")
             self._file_pos_label.setToolTip(
-                as_typed((f"The image shown is not in the list of {total}" if total else "No file listed") + f"\n{where}")
+                as_typed((f"The image shown is not in the list of {total:,}" if total else "No file listed") + f"\n{where}")
             )
         else:
             self._file_pos_label.setText("—/—")
@@ -1351,7 +1351,7 @@ class FileNavigationMixin:
 
         found = len(self._file_list)
         self.show_status_message(
-            f"{found or 'No'} file{'' if found == 1 else 's'} in {self._folder_name()} "
+            f"{f'{found:,}' if found else 'No'} file{'' if found == 1 else 's'} in {self._folder_name()} "
             f"match{'es' if found == 1 else ''} {self._file_filter_pattern}"
         )
 

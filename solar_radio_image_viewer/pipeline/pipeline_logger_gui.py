@@ -1390,7 +1390,7 @@ class PipelineLoggerGUI(QMainWindow):
         model, row = self.log_model, self.log_table.currentRow()
         place = which(model.errors, model.numbers[row] if row >= 0 else 0)
         self._select(model.row_of(model.errors[place]))
-        self.status_bar.showMessage(f"Error {place + 1} of {len(model.errors)}", 3000)
+        self.status_bar.showMessage(f"Error {place + 1:,} of {len(model.errors):,}", 3000)
 
     def _select(self, row):
         """Select a row, in the middle of the view: what led to an error is

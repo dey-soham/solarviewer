@@ -34,7 +34,7 @@
 - **Cubes and differences** — Every channel or time plane of a cube; running, base and ratio difference images
 - **Compare** — Up to six images side by side, linked in zoom, cursor, frame, range and regions
 - **Stokes products** — I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V and the polarization angle, from the planes' labels
-- **Solar X/Y and brightness temperature** — One click each, as views of the open file; also for whole folders
+- **Solar XY and brightness temperature** — One click each, as views of the open file; also for whole folders
 - **Contours** — Up to ten layers from other images, placed on the sky whatever their coordinates and observer
 - **Overlays** — Solar disk, Sun grid, scale bar and compass, plasma levels, beam, coordinate grid
 - **Colormaps and stretches** — Linear, square root, log, arcsinh, power, histogram equalization and ZScale, presets for AIA, HMI, EIT, LASCO, IRIS, SUVI and STEREO, radial filter for coronagraph images
@@ -57,8 +57,8 @@
 
 - **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept in a local cache; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
 - **Helioviewer browser** — Images of the Sun from Helioviewer (SDO, SOHO, STEREO, Solar Orbiter and more) and OVRO-LWA's daily movie around the time of your image: playback, differences, a second layer, export to MP4, GIF and PNG, and the frame's FITS in the viewer, in a new tab, beside your image or as contours
-- **Solar data downloader** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
-- **Radio data downloader** — Dynamic spectra as FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
+- **Download solar data** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
+- **Download radio spectra** — Dynamic spectra as FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
 - **Solar activity** — The flares, radio bursts, CMEs and active regions of a day along one time band, with images, radio spectra and the GOES X-ray light curve
 
 ### 🔧 Radio Tools
@@ -67,7 +67,7 @@
 - **Create dynamic spectra** — A dynamic spectrum FITS (and PNG) from Measurement Sets (one per subband, or a single one with many channels), on this computer or on an SSH server, directly or as a Slurm job. The window says beforehand what the spectrum will hold and about how long the run takes; a job on a server goes on when the window is closed. Only the computer that runs it needs python-casacore (and paramiko is needed for servers)
 - **Calibration table visualizer** — The gains of CASA's bandpass and self-calibration tables, and crossphase files
 - **Log viewer** — Read, search and follow the logs of the SIMPL pipeline, CASA and SolarViewer
-- **Phase centre shift, coordinate and unit conversion, format conversion** — For one image or a whole folder
+- **Solar phase centre shift, coordinate and unit conversion, format conversion** — For one image or a whole folder
 
 ### 🧭 The Application
 
@@ -126,7 +126,7 @@ source ~/.sv/bin/activate
 
 Once the virtual environment is active, proceed with the installation below. 
 
-**💡** After running `sv --install` (see Desktop Integration below), you won't need to manually activate the environment to launch the application!
+**💡** After `sv --install` (see Desktop Integration below), SolarViewer starts from the desktop's menu, without activating the environment first.
 
 ### Install from PyPI
 
@@ -363,7 +363,7 @@ solarviewer/
 │   │                           #   pages, timeline and playing, planes, differences,
 │   │                           #   composites, sessions, presets, exports, menus, help
 │   ├── tools/                  # On the image: regions and their statistics, ruler, profiles,
-│   │                           #   fitting, annotations, Solar X/Y and K views, solar disk,
+│   │                           #   fitting, annotations, Solar XY and K views, solar disk,
 │   │                           #   Sun grid and scale bar, solar events
 │   ├── dialogs/                # One module per dialog
 │   ├── ui/                     # Shared UI: themes/styles, icons, widgets, activity and errors,
@@ -371,7 +371,7 @@ solarviewer/
 │   ├── processing/             # Qt-free image processing: pixel I/O, metadata, Stokes, RMS,
 │   │                           #   norms, planes, differences, series of images, composites,
 │   │                           #   TB/flux maps, CASA task runner
-│   ├── coordinates/            # Solar X/Y conversion, where the Sun and the observer are,
+│   ├── coordinates/            # Solar XY conversion, where the Sun and the observer are,
 │   │                           #   phase centre shift
 │   ├── analysis/               # The Time series window
 │   ├── video/                  # Video creation (creator, frames, overlays; its window in ui/)
@@ -408,7 +408,7 @@ solarviewer/
 
 ## 🤝 Contributing
 
-Contributions are welcome! Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organized and the conventions it follows
+Contributions are welcome. Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organized and the conventions it follows
 .
 
 1. Fork the repository

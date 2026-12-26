@@ -108,7 +108,7 @@ class Source:
 
     def no_data(self, answer, choice, start, end, day):
         """Why the archive has nothing for the form."""
-        return "The archive has no file for this window"
+        return "The archive has no file for this time range"
 
     def night(self, choice, start, end):
         """Said when the window has nothing because it falls outside the
@@ -202,7 +202,7 @@ class Rstn(Source):
         if not self._covers(site, (day or start.date()).year):
             return f"{station}'s archive covers {self._years(site)}"
         if day is None and not rdd.rstn_observes(station, start, end):
-            return f"{station} does not observe in this window (about {_hours_text(site['hours'])})"
+            return f"{station} does not observe in this time range (about {_hours_text(site['hours'])})"
         if latest is not None and (day or end.date()) > latest:
             return (f"Not published yet: {station}'s archive ends on {latest:%Y-%m-%d}. NOAA's burst "
                     "reports come in real time; the spectra follow weeks later")
@@ -212,7 +212,7 @@ class Rstn(Source):
         site = rdd.RSTN_SITES[station]
         if rdd.rstn_observes(station, start, end) or not self._covers(site, start.year):
             return ""
-        return f"{station} observes about {_hours_text(site['hours'])}; this window falls in its night"
+        return f"{station} observes about {_hours_text(site['hours'])}; this time range falls in its night"
 
     def describe(self, station, estimate):
         site = rdd.RSTN_SITES[station]
@@ -237,7 +237,7 @@ class Ecallisto(Source):
     seconds_each = 0.6
     timeline = True
     switch = Switch(
-        "join", True, "Join into one spectrum per receiver", "cut to the window",
+        "join", True, "Join into one spectrum per receiver", "cut to the time range",
         "One spectrum per 15 min file, as the archive keeps them",
     )
     options = ("subtract_background", "keep_raw")
@@ -251,7 +251,7 @@ class Ecallisto(Source):
         return "e-CALLISTO " + ("every station" if station in (self.every, "") else station)
 
     def processing(self, options):
-        return "The 15 min files of each focus code joined and cut to the window"
+        return "The 15 min files of each focus code joined and cut to the time range"
 
     def besides(self, options):
         return " · each channel's median subtracted" if options["subtract_background"] else ""
@@ -274,13 +274,13 @@ class Ecallisto(Source):
             counts[item["station"]] = counts.get(item["station"], 0) + 1
             receivers.setdefault(item["station"], set()).add(item["focus"])
         if not counts:
-            return [("No station has files in this window", "", "")], ""
+            return [("No station has files in this time range", "", "")], ""
         items = []
         for name in sorted(counts, key=str.upper):
             n, r = counts[name], len(receivers[name])
             text = f"{name} · {n} file{'s' if n > 1 else ''}" + (f" · {r} receivers" if r > 1 else "")
             items.append((text, name, "Focus codes " + ", ".join(sorted(receivers[name]))))
-        items.append((f"Every station · {len(files)} files", self.every, ""))
+        items.append((f"Every station · {len(files):,} files", self.every, ""))
         return items, max(counts, key=lambda s: (counts[s], s))
 
     def _of(self, files, station):
@@ -302,7 +302,7 @@ class Ecallisto(Source):
     def no_data(self, answer, station, start, end, day):
         if end.year < rdd.ECALLISTO_FIRST_YEAR:
             return f"e-CALLISTO's archive starts in {rdd.ECALLISTO_FIRST_YEAR}"
-        return "No e-CALLISTO station has files in this window"
+        return "No e-CALLISTO station has files in this time range"
 
     def describe(self, station, estimate):
         if not station:
@@ -376,15 +376,15 @@ class OvroLwa(Source):
         if (day or end.date()) < lwa.LWA_FIRST:
             return f"OVRO-LWA's daily spectra start on {lwa.LWA_FIRST:%Y-%m-%d}"
         if day is None and not lwa.lwa_observes(start, end):
-            return f"OVRO-LWA does not observe in this window (about {_hours_text(lwa.LWA_HOURS)})"
+            return f"OVRO-LWA does not observe in this time range (about {_hours_text(lwa.LWA_HOURS)})"
         if latest is not None and (day or start.date()) > latest:
             return f"Not published yet: OVRO-LWA's archive ends on {latest:%Y-%m-%d}"
-        return "The archive has no OVRO-LWA samples for this window (the array may have been down)"
+        return "The archive has no OVRO-LWA samples for this time range (the array may have been down)"
 
     def night(self, choice, start, end):
         if lwa.lwa_observes(start, end) or end.date() < lwa.LWA_FIRST:
             return ""
-        return f"OVRO-LWA observes about {_hours_text(lwa.LWA_HOURS)}; this window falls in its night"
+        return f"OVRO-LWA observes about {_hours_text(lwa.LWA_HOURS)}; this time range falls in its night"
 
     def describe(self, choice, estimate):
         return "OVRO-LWA", "Owens Valley, California", "Observes", f"about {_hours_text(lwa.LWA_HOURS)}"
@@ -455,7 +455,7 @@ class Spacecraft(Source):
             return f"{name}'s archive starts in {self.config['first_year']}"
         if latest is not None and start.date() > latest:
             return f"Not published yet: {name}'s archive ends on {latest:%Y-%m-%d} (the team publishes weeks to months later)"
-        return f"The archive has no {name} file for this window"
+        return f"The archive has no {name} file for this time range"
 
     def describe(self, choice, estimate):
         labels = [self.config["receivers"][r]["label"] for r in self._receivers(choice)]

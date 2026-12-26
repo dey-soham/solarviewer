@@ -558,7 +558,7 @@ class ExportsMixin:
             return
         note = ""
         if in_solar:
-            note = "It is in RA/Dec: a CASA image cannot be in Solar X/Y."
+            note = "It is in RA/Dec: a CASA image cannot be in Solar XY."
         with self._saving(tab, "the CASA image"), session_folder("export") as folder, tab.image_file() as shown:
             source, label = shown, f"Importing {tab.shown_name()} as a CASA image"
             converted = os.path.join(folder, "converted.fits")

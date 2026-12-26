@@ -476,7 +476,7 @@ class VideoCreationDialog(
             # First frame: time the rest from here
             self._render_start = (now, done)
         start, start_done = self._render_start
-        text = f"Rendering frame {done} of {total}"
+        text = f"Rendering frame {done:,} of {total:,}"
         if done > start_done:
             remaining = (now - start) / (done - start_done) * (total - done)
             text += f" (about {_format_duration(remaining)} left)"
@@ -528,7 +528,7 @@ class VideoCreationDialog(
         if problems:
             frames = len(self.worker.files)
             text += "\n\nSome things could not be drawn:\n" + "\n".join(
-                f"• {message} ({count} of {frames} frames)"
+                f"• {message} ({count:,} of {frames:,} frames)"
                 for message, count in problems.items()
             )
         box = QMessageBox(self._message_parent())

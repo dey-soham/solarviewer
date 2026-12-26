@@ -175,7 +175,7 @@ class PreviewRenderer(QObject):
             ):
                 return False
             waiting = request_id if newer is None else newer[0]
-            self._say(waiting, f"Reading frames: {done} of {total}", done, total)
+            self._say(waiting, f"Reading frames: {done:,} of {total:,}", done, total)
             return True
 
         options = prepare_video_options(files, options, self._executor, progress)
@@ -224,8 +224,8 @@ class PreviewRenderer(QObject):
             def report(done, total, fetched, count):
                 self._say(
                     request_id,
-                    f"Fetching from {remote.label}: {fetched} of {count} images "
-                    f"({done / 1e6:.0f} of {total / 1e6:.0f} MB)",
+                    f"Fetching from {remote.label}: {fetched:,} of {count:,} images "
+                    f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
                     int(done / 1e6),
                     int(total / 1e6),
                 )
@@ -236,7 +236,7 @@ class PreviewRenderer(QObject):
                 cancelled=self._superseded,
                 checking=lambda done, total: self._say(
                     request_id,
-                    f"Checking the images on {remote.label}: {done} of {total}",
+                    f"Checking the images on {remote.label}: {done:,} of {total:,}",
                     done,
                     total,
                 ),
@@ -276,7 +276,7 @@ class PreviewRenderer(QObject):
         todo = [p for p in paths if p not in self._converted.get((target, cache_dir), set())]
         if not todo:
             return
-        images = f"{len(todo)} image{'s' if len(todo) > 1 else ''}"
+        images = f"{len(todo):,} image{'s' if len(todo) > 1 else ''}"
         if target == "native":
             text = f"Reading {images} (CASA)"
         else:
@@ -289,7 +289,7 @@ class PreviewRenderer(QObject):
             for count, future in enumerate(as_completed(futures), 1):
                 if not future.cancelled():
                     converted.add(futures[future])
-                self._say(request_id, f"{text}: {count} of {len(todo)}", count, len(todo))
+                self._say(request_id, f"{text}: {count:,} of {len(todo):,}", count, len(todo))
                 if self._superseded():
                     raise RuntimeError("Superseded")
         finally:
@@ -585,7 +585,7 @@ class PreviewPanel(QWidget):
         if all_fetched or not on:
             self.stop_fetch_button.hide()
         self.remote_note.setText(
-            f"Preview of {fetched} of {total} frames (the first, middle and last, "
+            f"Preview of {fetched:,} of {total:,} frames (the first, middle and last, "
             "and those you go to); the range and line plot use these until all "
             "are rendered. The video uses all frames."
         )

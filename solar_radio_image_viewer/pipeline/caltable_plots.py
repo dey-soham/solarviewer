@@ -513,9 +513,9 @@ def gain_vs_antenna(figure, table, choice, palette):
     ax.format_coord = reading
     title = f"Selfcal gains: {choice.what.lower()} vs antenna"
     if choice.solution is None and len(table.times) > 1:
-        title += f" · {len(table.times)} solutions"
+        title += f" · {len(table.times):,} solutions"
     if len(window.freq) > 1:
-        title += f" · {len(window.freq)} channels"
+        title += f" · {len(window.freq):,} channels"
     _titled(figure, table, choice, title, palette)
 
 

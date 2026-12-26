@@ -384,7 +384,7 @@ def _plan_by_closest(plan: Plan, slots: List[datetime], check, problem: Optional
     if problem is not None:
         notes.append(f"Helioviewer gave no list of images: {hv.plain_error(problem)}")
     if missed:
-        notes.append(f"Helioviewer did not answer for {missed} of {len(slots)} times")
+        notes.append(f"Helioviewer did not answer for {missed:,} of {len(slots):,} times")
     plan.message = " · ".join(notes)
     if first is not None:
         plan.closest = first

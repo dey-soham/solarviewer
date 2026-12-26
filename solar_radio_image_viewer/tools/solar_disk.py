@@ -183,7 +183,7 @@ class SolarDiskMixin:
             self._say_if_disk_is_a_guess()
         except Exception as e:
             logger.error(f"Error drawing solar disk: {e}")
-            self.show_status_message(f"Error drawing solar disk: {e}")
+            self.show_status_message(f"Solar disk not drawn: {e}")
 
     def disk_radius(self):
         """The radius of the disk placed on the image, in its pixels."""

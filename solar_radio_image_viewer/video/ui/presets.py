@@ -312,7 +312,7 @@ class PresetsMixin:
             self._apply_widget_values({name: values[name] for name in _ANY_IMAGES if name in values})
         elif _as_text(settings) != _as_text(self._opened_with):
             self._apply_settings_state({**settings, "plane": self.viewer_plane})
-            self.show_status_message("Settings as this window last closed with (Reset starts anew)")
+            self.show_status_message("The settings are those this window last closed with (Reset starts anew)")
 
     def _reset_settings(self):
         """Start anew, as if the window opened for the first time."""

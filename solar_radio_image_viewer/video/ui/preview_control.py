@@ -116,11 +116,11 @@ class PreviewMixin:
         index = panel.slider.value()
         # The frame shown is the reference for presets and region selection
         self.reference_image = files[index]
-        panel.frame_label.setText(f"{index + 1} / {len(files)}")
+        panel.frame_label.setText(f"{index + 1:,} / {len(files):,}")
         panel.frame_label.setToolTip(as_typed(files[index]))
-        if self._last_preview_frame is None:
-            panel.show_message("")  # (what was missing is there: the line below says what goes on)
 
+        if panel.image_label.pixmap() is None:
+            panel.show_message("")  # (that there was nothing to show: there is now, and it is on its way)
         self._preview_request += 1
         self._preview_renderer.request(self._preview_request, files, index, options)
 
@@ -165,7 +165,7 @@ class PreviewMixin:
             self._show_extent(geometry["whole"])
             self._show_range_of_frame(geometry["range"])
         height, width = frame.shape[:2]
-        text = f"{file_name(self.reference_image)} · frame size {width:,} × {height:,}"
+        text = f"{file_name(self.reference_image)} · frame size {width:,} × {height:,} px"
         notice, since = self._notice
         self._notice = "", 0
         panel.show_idle(notice if notice and time.monotonic() - since < NOTICE_S else text)

@@ -66,7 +66,7 @@ COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 LOOK_DELAY_MS = 200  # and before the folder is looked in
 SCREEN_SHARE = 0.9  # of the screen's height a window takes by itself, at most
 CANCELLED = "Download cancelled"  # the error of a download that was stopped
-IN_FUTURE = "This window is in the future (the times are UTC)"
+IN_FUTURE = "This time range is in the future (the times are UTC)"
 
 
 def link(target, text):
@@ -94,7 +94,7 @@ def read_time(text, form):
 
 def plural(n, noun):
     """``n`` with its ``noun`` (one, several): "1 image", "13 images"."""
-    return f"{n} {noun[n != 1]}"
+    return f"{n:,} {noun[n != 1]}"
 
 
 def window_text(start, end):
@@ -881,7 +881,7 @@ class DownloadWindow(QDialog):
         files = self._here[1]["files"] if self._here and self._here[0] == self._here_key else []
         text = ""
         if files:
-            text = _escape(f"{plural(len(files), self.RESULTS)} of this window") + "<br>"
+            text = _escape(f"{plural(len(files), self.RESULTS)} of this time range") + "<br>"
             text += link("open here", "Open") + " · " if self.viewer is not None else ""
             text += link("folder", "Show folder")
         self._put("On disk", text)
@@ -979,9 +979,9 @@ class DownloadWindow(QDialog):
         if self._phase == "ended":
             n = len(self.files)
             if n:
-                text = f"{n}" + _muted(f" {self.RESULTS[n != 1]}", secondary)
+                text = f"{n:,}" + _muted(f" {self.RESULTS[n != 1]}", secondary)
             elif self._fetched:
-                text = f"{self._fetched}" + _muted(f" / {max(self._total, self._fetched)} {self._unit[1]}", secondary)
+                text = f"{self._fetched:,}" + _muted(f" / {max(self._total, self._fetched):,} {self._unit[1]}", secondary)
             else:
                 text = "Nothing downloaded"
             self.progress_count.setText(text)
@@ -990,8 +990,8 @@ class DownloadWindow(QDialog):
             self.progress_bar.setValue(100 if n else self._percent())
         else:
             total = max(self._total, self._fetched, self._processed)
-            of = f" / {total} {self._unit[total != 1]}" if total else f" {self._unit[1]} so far"
-            self.progress_count.setText(f"{self._fetched}" + _muted(of, secondary))
+            of = f" / {total:,} {self._unit[total != 1]}" if total else f" {self._unit[1]} so far"
+            self.progress_count.setText(f"{self._fetched:,}" + _muted(of, secondary))
             left = self._seconds_left(total)
             if self._stopping:
                 self.progress_left.setText("")

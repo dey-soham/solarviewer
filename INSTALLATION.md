@@ -8,7 +8,7 @@ This guide describes how to install SolarViewer and set it up as a native deskto
 
 - **OS**: Linux or macOS
 - **Python**: 3.10 or higher (on a Mac: 3.12, see [macOS](#macos-apple-silicon))
-- **CASA**: A valid CASA data directory at `~/.casa/data`
+- **CASA data folder**: `~/.casa/data` must exist, or SolarViewer does not start: `mkdir -p ~/.casa/data`
 
 ## 1. Install Codebase
 

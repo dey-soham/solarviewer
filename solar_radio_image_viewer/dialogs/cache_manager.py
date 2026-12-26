@@ -59,7 +59,7 @@ class CacheDialog(QDialog):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(SPACE_S)
         for key, name, holds, where, size, files in caches:
-            files = "1 file" if files == 1 else f"{files} files"
+            files = "1 file" if files == 1 else f"{files:,} files"
             column.addWidget(self._card(key, name, holds, where, f"{size_text(size)} · {files}"))
         column.addStretch()
         self._scroll = QScrollArea()

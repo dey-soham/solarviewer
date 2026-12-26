@@ -131,7 +131,7 @@ class ScaleBarSettingsDialog(QDialog):
         self.compass_checkbox = QCheckBox("Compass")
         self.compass_checkbox.setToolTip(
             "Show which way north and east are: the sky's, and with them the Sun's north (☉),\n"
-            "in RA/Dec; the Sun's in Solar X/Y"
+            "in RA/Dec; the Sun's in Solar XY"
         )
         self.compass_checkbox.setChecked(style["compass"])
         _lay_out(

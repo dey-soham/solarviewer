@@ -43,7 +43,8 @@ from .sky_view import in_sixtieths, other_frame, snap
 CASA, DS9 = "CASA", "DS9"
 PROGRAMS = {".crtf": CASA, ".reg": DS9}  # by the end of a file's name
 # What the coordinates of a file are called in it, and in a message
-FRAMES = {"pixels": "pixels", "radec": "RA/Dec (J2000)", "solar": "Solar X/Y"}
+FRAMES = {"pixels": "pixels", "radec": "RA/Dec (J2000)", "solar": "Solar XY"}
+_SAYS_SOLAR = re.compile(r"#.*\bsolar x/?y\b", re.I)  # (DS9 has no name for it: the heading says so)
 
 _OURS = "Written by SolarViewer"  # (at the head of the files)
 _ARCSEC = math.degrees(1) * 3600
@@ -101,7 +102,7 @@ class Image:
         """Why the image has no place for coordinates in ``frame``, as the end
         of "The image ..."; "" if it has."""
         if frame == "pixels":
-            shown = {"radec": "RA/Dec", "solar": "Solar X/Y"}.get(self.place and self.place.kind)
+            shown = {"radec": "RA/Dec", "solar": "Solar XY"}.get(self.place and self.place.kind)
             return f"is shown in {shown}, which gives it others" if self.converted else ""
         if self.place is None:
             return self._why
@@ -443,7 +444,7 @@ class _Placing:
         """Raises _LeftOut if the image has no place for ``frame``."""
         why = self.image.without(frame)
         if why:
-            where = {"solar": "in Solar X/Y", "pixels": "in pixels"}.get(frame, "on the sky")
+            where = {"solar": "in Solar XY", "pixels": "in pixels"}.get(frame, "on the sky")
             what = f"{where} (the image {why})"
             raise _LeftOut(f"region {what}", f"regions {what}")
 
@@ -582,7 +583,7 @@ _LETTERS = re.compile(_SIXTIETHS.format("([hd])", "m", "s?"), re.I)
 
 def _read_ds9(lines, placing):
     system = "physical"
-    solar = any(line.lstrip().startswith("#") and "solar x/y" in line.lower() for line in lines)
+    solar = any(_SAYS_SOLAR.match(line.lstrip()) for line in lines)
     for line in lines:
         if line.lstrip().startswith("#"):
             drawn = _DS9_COMMENT.match(line.strip())

@@ -153,16 +153,16 @@ class CalTable:
                 self.kind,
                 counted(count, "antenna") + (f" ({lost} all flagged)" if lost else ""),
                 counted(len(self.windows), "spectral window") if len(self.windows) > 1 else "",
-                (f"{sum(channels)} channels, " if max(channels) > 1 else "")
+                (f"{sum(channels):,} channels, " if max(channels) > 1 else "")
                 + frequency_range(np.concatenate([w.freq for w in self.windows])),
-                (f"{solutions} solutions, " if solutions > 1 else "") + f"{first} UTC",
+                (f"{solutions:,} solutions, " if solutions > 1 else "") + f"{first} UTC",
                 f"reference {', '.join(self.references)}" if self.references else "",
             ) if part
         )
 
 
 def counted(number, thing):
-    return f"{number} {thing}" if number == 1 else f"{number} {thing}s"
+    return f"{number} {thing}" if number == 1 else f"{number:,} {thing}s"
 
 
 def utc(mjd_seconds):
@@ -233,8 +233,8 @@ def arrange(arrays):
             freq, width = np.array([freq.mean()]), np.array([width.sum()])
         elif len(freq) != gain.shape[1]:
             raise NotShown(
-                f"Its solutions in spectral window {number} have {gain.shape[1]} channels, "
-                f"but the window has {len(freq)}: their frequencies are not known."
+                f"Its solutions in spectral window {number} have {gain.shape[1]:,} channels, "
+                f"but the window has {len(freq):,}: their frequencies are not known."
             )
         rising = np.argsort(freq, kind="stable")
         place = solution[here], column[here]
@@ -431,7 +431,7 @@ def read_crossphase(path):
     # The fit leaves out flagged channels, blank ones and outliers
     good = np.isfinite(phase) & ~flagged
     if good.sum() < 4:
-        raise NotShown(f"A fit takes at least 4 channels, but {good.sum()} of {len(phase)} are not flagged.")
+        raise NotShown(f"A fit takes at least 4 channels, but {good.sum():,} of {len(phase):,} are not flagged.")
     deviation = np.abs(phase - np.median(phase[good]))
     used = good & (deviation <= 10 * np.median(deviation[good]))
 

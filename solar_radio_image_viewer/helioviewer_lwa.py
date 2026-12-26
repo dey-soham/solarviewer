@@ -573,7 +573,7 @@ class LwaMovieLoader(QThread):
         if clip is not None:
             plan_frames = self._clip(clip, notes, others=bool(chosen) or len(failed) > 1)
             if len(plan_frames) > MOST_FRAMES:
-                notes.append(f"The first {MOST_FRAMES} of its {len(plan_frames)} frames.")
+                notes.append(f"The first {MOST_FRAMES:,} of its {len(plan_frames):,} frames.")
                 plan_frames = plan_frames[:MOST_FRAMES]
         else:
             if not chosen:
@@ -595,7 +595,7 @@ class LwaMovieLoader(QThread):
         native = max(native_size(self.view, some.width, some.height))
         if side < min(self.side, native):
             notes.append(
-                f"Shown at {side} px to keep these {len(plan_frames)} frames within about "
+                f"Shown at {side} px to keep these {len(plan_frames):,} frames within about "
                 f"{MEMORY_BYTES / 1024 ** 3:.1f} GB; a larger Step or a shorter range gives larger frames."
             )
         plan = Plan(

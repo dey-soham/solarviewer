@@ -382,7 +382,7 @@ class RemoteFileCache:
             self._save_metadata()
 
         if failed:
-            more = f" (and {len(failed) - 1} more)" if len(failed) > 1 else ""
+            more = f" (and {len(failed) - 1:,} more)" if len(failed) > 1 else ""
             raise OSError(failed[0] + more)
 
     def _delete_all_in(self, folder, kept, failed):

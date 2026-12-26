@@ -78,7 +78,7 @@ def paint_ring(painter, rect, spin, accent, track, width):
 def pill_text(label, done=None, total=None):
     """What a pill says."""
     if total:
-        return f"{label}  {min(done or 0, total)}/{total}"
+        return f"{label}  {min(done or 0, total):,}/{total:,}"
     return label
 
 

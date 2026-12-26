@@ -49,6 +49,7 @@ from ..processing.series_frames import why
 from ..processing.series_pool import WORKERS, series_pool
 from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
+from ..ui.errors import SERIES_NEEDED
 from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
 from ..utils.saved_settings import saved
@@ -493,7 +494,7 @@ class Player(QObject):
         if pane._is_remote_mode and not pane.timeline.along_planes:
             return "These images are on a server: each has to be fetched before it is shown"
         if len(self.source(pane).steps()) < 2:
-            why = "There is no other image to play"
+            why = SERIES_NEEDED
             if pane.plane_count > 1:
                 return f"{why}: , and . step through the {pane.planes().kind.lower()}s of the cube"
             if len(pane.timeline.frequencies) > 1:
@@ -1554,7 +1555,7 @@ class PlaybackMixin:
                 self.plane_stepper.show_planes(self.planes(), self.plane)
             else:
                 self.plane_stepper.show_planes(self.passing.picture.planes, self.passing.picture.plane)
-        self._file_pos_label.setText(f"{self.place_on_screen() + 1}/{len(self._file_list)}")
+        self._file_pos_label.setText(f"{self.place_on_screen() + 1:,}/{len(self._file_list):,}")
         self.name_layers()
         self.timeline.show_place()
         self.page.pane_passes(self)

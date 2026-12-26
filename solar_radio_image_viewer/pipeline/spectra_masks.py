@@ -843,7 +843,7 @@ class SpectraMasksMixin:
     def _say_extended(self, added):
         count = len(added)
         self.statusBar().showMessage(
-            f"{count} channel{'s' * (count != 1)} masked at all times (Undo brings them back)", 5000
+            f"{count:,} channel{'s' * (count != 1)} masked at all times (Undo brings them back)", 5000
         )
 
     def onExtendMask(self):

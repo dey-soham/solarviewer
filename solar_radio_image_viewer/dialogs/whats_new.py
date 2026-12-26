@@ -72,7 +72,7 @@ NEW = (
 
 # What 1.3 gave wrong, for whoever measured with it
 CHANGED = (
-    "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar X/Y",
+    "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar XY",
     "Contours of a STEREO or Solar Orbiter image over one taken from Earth",
     "Brightness temperatures of images in mJy/beam",
     "Colorbars with the Square root or Arcsinh stretch, or with a gamma: each colour stood beside the number of "

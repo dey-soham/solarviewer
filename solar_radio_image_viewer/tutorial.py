@@ -79,7 +79,7 @@ Button = namedtuple("Button", "text try_it")  # a button doing ``try_it``
 # The windows whose menu paths the text gives as {scope:Menu → Item}, and
 # the modules that build those menus (the tests look for the names there)
 OTHER_WINDOWS = {
-    "ds": ("Dynamic spectrum viewer", ("pipeline/view_dynamic_spectra_GUI.py",)),
+    "ds": ("Dynamic spectrum viewer", ("pipeline/view_dynamic_spectra_GUI.py", "pipeline/image_position.py")),
 }
 
 GROUPS = (
@@ -306,8 +306,8 @@ SECTIONS = (
             "A tab without an image shows what you can start with: an image, a dynamic spectrum, a "
             "session, a server, a download. **Paste path** opens the path on the clipboard. Under "
             "**Recent** are the last files opened, each with a small picture of it.",
-            "{File → Open recent} lists the last 30 images and spectra opened; the status bar shows "
-            "the full path of the one under the pointer. **Clear list** empties it.",
+            "{File → Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
+            "shows the full path of the one under the pointer. **Clear list** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
             "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "
@@ -535,8 +535,8 @@ SECTIONS = (
             "coronagraph images: **Divide by radial median**, **Sigma from radial median** "
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
             "appears under **Gamma** too. It is centred on the Sun, where the **Solar disk** has it.",
-            "In the same submenu, **Subtract background** takes away the background a prepared LASCO "
-            "image carries: the F corona and stray light. For such images the **Background** row "
+            "In the same submenu, **Subtract background** takes away the background a prepared image "
+            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the **Background** row "
             "(**Subtract the F corona and stray light**) does the same.",
         )),
         Heading("Overlays"),
@@ -785,7 +785,7 @@ SECTIONS = (
             "is; the status bar repeats the main ones.",
             "With either tool, click a region to select it: drag it to move it, drag its handles to "
             "resize it and the round handle to turn it (`Shift`: in 15° steps).",
-            "To type where it is, its size and its angle, in RA/Dec, Solar X/Y or pixels, choose "
+            "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
             "{Image → Regions → Edit…}, or **Edit…** beside its name in the **Statistics** tab.",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
             "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
@@ -834,7 +834,7 @@ SECTIONS = (
         Para("The fit is CASA's imfit, run on the file's own pixels in the plane shown; a derived "
              "product is fitted as Stokes I. It takes every pixel of an upright box: that around the "
              "region, if this is an ellipse or turned."),
-        Para("The position angle goes from the north through the east, in Solar X/Y from solar north. "
+        Para("The position angle goes from the north through the east, in Solar XY from solar north. "
              "The flux is in Jy for an image in K too, if it says its frequency; it is left out where "
              "the image does not say its beam or is in another unit."),
         Heading("Measure a distance"),
@@ -1108,7 +1108,7 @@ SECTIONS = (
             "on, the converted image is saved; of a difference, the difference shown; of a composite, "
             "the tab's own image.",
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
-            ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
+            ".image), always in RA/Dec: CASA images have no Solar XY. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
             "Solar Y, solar north up, of the Stokes product shown alone. The image must say on which "
             "day and at what time it was observed (DATE-OBS), and where the telescope was, or name "
@@ -1128,7 +1128,7 @@ SECTIONS = (
             "These are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
             "{Image → Regions → Export all…} saves all the regions in one file, for CASA or DS9, in "
-            "RA/Dec or pixels, for DS9 in Solar X/Y too, and {Image → Regions → Import…} puts the "
+            "RA/Dec or pixels, for DS9 in Solar XY too, and {Image → Regions → Import…} puts the "
             "rectangles and ellipses of such a file on the image, whatever coordinates they are in: so "
             "does dropping the file on it. What it has besides is counted and said.",
         )),
@@ -1158,7 +1158,7 @@ SECTIONS = (
             "{Tools → Convert units…} converts them to brightness temperature (K) or to flux density "
             "(Jy/beam).",
             "{Tools → Convert image format…} converts between FITS files and CASA images. The CASA "
-            "image of a helioprojective (Solar X/Y) FITS file is in RA/Dec.",
+            "image of a helioprojective (Solar XY) FITS file is in RA/Dec.",
             "{Tools → Create video…} makes a video of a series of images: see [[videos]].",
         )),
         Heading("Solar radio calculator"),
@@ -1271,6 +1271,10 @@ SECTIONS = (
             "current tab, the image of that tab's folder nearest that time (and frequency). It needs "
             "the viewer opened from SolarViewer and an image of the series open there. A click on "
             "the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "The other way round, a line stands at the time of the image on screen in SolarViewer, "
+            "with a mark at its frequency, and moves along as you step or play. Drag it, and "
+            "SolarViewer's images pass as you go. The viewer's {ds:View → Follow the image} moves the "
+            "part of the spectrum shown along with it, {ds:View → Image position} takes the line away.",
         )),
         Heading("Clean and save"),
         Bullets((
@@ -1308,7 +1312,7 @@ SECTIONS = (
             "given (Downloads at first).",
             "**Spectrum** tab: the **Time bin** (how the data is sampled is told under it: a shorter bin "
             "leaves blanks), the **Channels** (**Auto** makes one per subband from 16 subbands on; with "
-            "fewer it keeps every channel, averaged to 2048 at most) and how many to **Average**. Under "
+            "fewer it keeps every channel, averaged to 2,048 at most) and how many to **Average**. Under "
             "**Range**, a frequency or time range if you want only part of the data; a time of day "
             "(%%13:20%%) is enough.",
             "**Visibilities** tab: the polarization product (Stokes I is the usual one for solar "
@@ -1466,7 +1470,7 @@ SECTIONS = (
                  "Apps → Calibration table visualizer"),
             "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
             "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
-            "**Plots per page** sets 1x1 to 5x5. **View** has other ways of looking at them: all "
+            "**Plots per page** sets 1 × 1 to 5 × 5. **View** has other ways of looking at them: all "
             "antennas and channels at once, each antenna against the median of them all, the signal "
             "to noise, the phase between X and Y.",
             "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
@@ -1541,7 +1545,7 @@ SECTIONS = (
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
             "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
-            "console, but in log files beside SolarViewer's (**Open its folder** in the Log console).",
+            "console, but in log files beside SolarViewer's (**Show folder** in the Log console).",
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "

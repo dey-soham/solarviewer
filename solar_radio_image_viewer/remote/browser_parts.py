@@ -1346,7 +1346,7 @@ class PlacesPanel(QFrame):
 
     def set_cache(self, size, count):
         if count:
-            files = "1 file" if count == 1 else f"{count} files"
+            files = "1 file" if count == 1 else f"{count:,} files"
             self.cache_label.stop(f"Cache · {files}, {size_text(size)}")
         else:
             self.cache_label.stop("Cache · empty")
@@ -1561,13 +1561,13 @@ class FileListModel(QAbstractTableModel):
 
 
 def _count(n, one, many=None):
-    return f"{n} {one if n == 1 else (many or one + 's')}"
+    return f"{n:,} {one if n == 1 else (many or one + 's')}"
 
 
 def count_text(counts, filtering):
     """The line under the list: "2 folders · 7 images · 31 not shown"."""
     if filtering:
-        return f"{counts['matching']} of {counts['shown']} match"
+        return f"{counts['matching']:,} of {counts['shown']:,} match"
     parts = []
     if counts["folders"]:
         parts.append(_count(counts["folders"], "folder"))
@@ -1577,7 +1577,7 @@ def count_text(counts, filtering):
         parts.append(_count(counts["others"], "other file"))
     left_out = counts["others_hidden"] + counts["hidden"]
     if left_out:
-        parts.append(f"{left_out} not shown")
+        parts.append(f"{left_out:,} not shown")
     return " · ".join(parts)
 
 

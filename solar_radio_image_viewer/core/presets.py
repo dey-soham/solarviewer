@@ -526,7 +526,8 @@ class PresetMenuMixin:
         radial_menu.addSeparator()
         self.background_action = QAction("Subtract background", self, checkable=True)
         self.background_action.setStatusTip(
-            "Draw a prepared LASCO image less the F corona and stray light stored with it, leaving the K corona"
+            "Draw a prepared image of LASCO, COR1 or COR2 less the F corona and stray light stored with it, "
+            "leaving the K corona"
         )
         self.background_action.triggered.connect(lambda checked=False: self._apply_to_current_tab("set_background_subtraction", checked))
         radial_menu.addAction(self.background_action)

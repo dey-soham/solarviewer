@@ -233,7 +233,7 @@ def memory_note(plan, budget: int = MEMORY_BYTES) -> str:
     if count == 0 or held >= count:
         return ""
     return (
-        f"Holds {held} of {count} frames in memory ({budget / 1024 ** 3:.1f} GB); "
+        f"Holds {held:,} of {count:,} frames in memory ({budget / 1024 ** 3:.1f} GB); "
         "the rest are read from disk as they are shown."
     )
 

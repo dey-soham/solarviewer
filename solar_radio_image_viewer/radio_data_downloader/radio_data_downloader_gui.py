@@ -184,7 +184,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
     OPEN_TIP = "Show the first spectrum in the dynamic spectrum viewer"
     RESULTS = ("spectrum", "spectra")
     TILES = ("Fetched", "Converted")
-    SUMMARY_ROWS = ("Station", "Window", "Observes", "Output")
+    SUMMARY_ROWS = ("Station", "Time range", "Observes", "Output")
     ONE_PER_TIME = False  # (two receivers start together)
 
     def __init__(self, parent=None, initial_datetime=None):
@@ -244,7 +244,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
                     combo.setItemData(combo.count() - 1, tip, Qt.ToolTipRole)
             if source.listed:
                 combo.addItem("Asking the archive…", "")
-                combo.setToolTip(f"The {source.picks.lower()}s with files in this window, as the archive lists them")
+                combo.setToolTip(f"The {source.picks.lower()}s with files in this time range, as the archive lists them")
             else:
                 combo.setCurrentIndex(max(combo.findData(self._setting(source.setting, "")), 0))
                 combo.setToolTip(f"The {source.picks.lower()} the spectrum is from")
@@ -829,11 +829,11 @@ class RadioDataDownloaderGUI(DownloadWindow):
         self._put("Station", _escape(name) + (_muted(f" · {aside}", secondary) if aside else ""), "Source")
         self._put("Observes", _escape(text), row)
         if bad:
-            self._put("Window", "—")
+            self._put("Time range", "—")
         elif self.whole_day() and source.observing_day:
-            self._put("Window", f"{self.day():%Y-%m-%d}" + _muted(" · its observing day", secondary))
+            self._put("Time range", f"{self.day():%Y-%m-%d}" + _muted(" · its observing day", secondary))
         else:
-            self._put("Window", _escape(window_text(start, end)))
+            self._put("Time range", _escape(window_text(start, end)))
         self._put("Output", "Dynamic spectrum as FITS")
         if bad:
             self._put("On disk", "")

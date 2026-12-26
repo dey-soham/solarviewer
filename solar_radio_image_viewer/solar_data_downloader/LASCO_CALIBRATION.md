@@ -1,9 +1,9 @@
 # LASCO C2 and C3 calibration
 
-The Solar Data Downloader turns SOHO/LASCO level 0.5 files, which hold raw
+**Download solar data** turns SOHO/LASCO level 0.5 files, which hold raw
 camera counts, into calibrated images in **mean solar brightness** (MSB),
 the unit NRL's level 1 products use. The work is done by
-`lasco_calibration.py` in this directory, which is also a stand-alone
+`lasco_calibration.py` in this folder, which is also a stand-alone
 command. This note explains what is done, why, with which inputs, and what
 the result does and does not contain.
 
@@ -27,7 +27,7 @@ routines `reduce_level_1`, `c2_calibrate`, `c3_calibrate`, `c2_calfactor`,
 `c3_calfactor`, `get_exp_factor`, `c2_warp`, `c3_warp` and
 `distortion_coeffs`. It was checked against NRL level 1 files of
 2017-08-31: the median ratio of the two is 1.000 for both detectors, and
-the pixel-to-pixel spread is within 0.02 % (C2) and 0.07 % (C3).
+the pixel-to-pixel spread is within 0.02% (C2) and 0.07% (C3).
 
 ## The steps
 
@@ -143,12 +143,12 @@ of the field, far more than the raw counts do (the vignetting hid most of
 the fall-off, which is why byte-scaled raw images such as Helioviewer's
 look flat). SolarViewer opens the image as it is, square-root stretched
 between its 1st and 99th percentiles, and offers two display choices for
-coronagraph images in the Display tab (and in the Presets menu's Radial
-Filter submenu). The "Radial filter" draws the departure from a smooth
+coronagraph images in the Display tab (and in the menu, Image > Radial
+filter). The "Radial filter" draws the departure from a smooth
 background in local standard deviations, where the background and the
 spread are fitted ring by ring as low-order Fourier series in position
-angle (the Fourier normalising radial graded filter of Druckmüllerová,
-Morgan and Habbal 2011; the plain radial median and the normalising
+angle (the Fourier normalizing radial graded filter of Druckmüllerová,
+Morgan and Habbal 2011; the plain radial median and the normalizing
 radial graded filter of Morgan, Habbal and Woo 2006 are there too), so
 that streamers and fronts show at every distance. The "Background"
 switch subtracts the `BACKGROUND` extension first, so that the K corona
@@ -211,7 +211,7 @@ once into `~/.cache/solarviewer/lasco_calib/` (about 17 MB in all):
 The monthly minimum backgrounds come from
 `https://soho.nascom.nasa.gov/sdb/soho/lasco/monthly/` (and `rolled/`
 under it), 2 MB each, two per image date, into `monthly/` in the same
-cache along with a copy of the directory listing (`monthly/index.txt`,
+cache along with a copy of the folder's listing (`monthly/index.txt`,
 refreshed when it is a day old and a newer file may exist).
 
 Set the environment variable `SOLARVIEWER_LASCO_CALIB` to keep the cache
