@@ -529,10 +529,12 @@ class RoiStatsMixin:
     ``region_mode``, ``_region_layer``,
     ``refresh_region_list``, ``remember_change``, ``settings_windows``,
     ``_region_uses``, ``regions``, ``selected_region``, ``shown_title``,
-    ``show_status_message``, ``stats_table``, ``stokes_combo``
+    ``show_status_message``, ``source_path``, ``stats_table``, ``_step_view``,
+    ``stokes_combo``
     """
 
     region_marks = None  # {key of a region: RegionMark} while the Time series window is open
+    _measured_file = None  # the regions were last measured in
 
     def show_roi_stats(self, roi, place=""):
         """Show the statistics of a region's pixels ``roi``, under what
@@ -756,7 +758,7 @@ class RoiStatsMixin:
 
     def _measure_selected(self):
         """The selected region's statistics, from the image as it is now."""
-        self._measured_data = self.current_image_data
+        self._measured_data, self._measured_file = self.current_image_data, self.source_path()
         region = self.selected_region
         if region is None or self.current_image_data is None:
             self.current_roi = None
@@ -805,8 +807,9 @@ class RoiStatsMixin:
 
     def init_region_editor(self, ax):
         """After a plot or a change of tool: the regions painted again, and
-        measured again if the image changed under them (those no longer on
-        the image go)."""
+        measured again if the image changed under them. Those that are not on
+        a file just opened go; a step through a folder leaves them, too: the
+        next image may be as large again as the one they were drawn on."""
         if getattr(self, "_passing_image", False):
             # A file loaded as it is on the way to its conversion, unseen
             # (a step through converted images): the regions are placed
@@ -814,8 +817,9 @@ class RoiStatsMixin:
             return
         data = self.current_image_data
         if self.regions and self._measured_data is not data:
+            stay = getattr(self, "_step_view", None) is not None or self.source_path() == self._measured_file
             for region in list(self.regions):
-                if data is None or not region.on_image(data.shape):
+                if data is None or not (stay or region.on_image(data.shape)):
                     self.delete_region(region, follow=False)
             self._measure_selected()
         self.region_tool_changed()
