@@ -173,14 +173,21 @@ class DifferenceMixin:
         path = choose_image(self, "Choose the base", self.source_folder())
         return self.compare_with(path) if path else False
 
+    def base_shown(self):
+        """The base that the image shown is compared with, or is itself (its
+        path, and of a cube its plane); of any other the one chosen, "" for the
+        first in time."""
+        if self.compared is not None:
+            return self.compared.other.path, self.compared.other.plane
+        if self.not_compared.startswith(IS_BASE):
+            return self.source_path(), self.plane
+        return self.difference.base, self.difference.plane
+
     def base_place(self):
         """Where the base of what is shown is in the file list; -1 for none."""
         if self.difference is None or self.difference.kind == "running":
             return -1
-        if self.compared is not None:
-            path = self.compared.other.path
-        else:
-            path = self.source_path() if self.not_compared.startswith(IS_BASE) else self.difference.base
+        path, _plane = self.base_shown()
         if not self._is_remote_mode:
             return self._place_of(path)
         name = os.path.basename(path)  # (a copy has the name the image has on the server)
@@ -375,6 +382,12 @@ class DifferenceMixin:
             return None
         look = self._looks.get(kind)
         return look.controls if look is not None else difference_look(kind == RATIO)
+
+    def controls_of_image(self):
+        """The (stretch, colormap, gamma) the image had when a difference took
+        its place, or None."""
+        look = self._looks.get(None)
+        return look.controls if look is not None else None
 
     def usual_range(self):
         """The rule for the range of an image that opens with nothing kept

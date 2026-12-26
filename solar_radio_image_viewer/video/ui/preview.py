@@ -261,9 +261,8 @@ class PreviewRenderer(QObject):
         and export CASA images to FITS, in the worker (not in the app): the
         first and shown frames, or all of them where all are read (see
         creator.scan_keys)."""
-        from ...processing.fits_io import is_casa_image
         from ..composite import frames_to_scan
-        from ..creator import _convert_one, scan_keys
+        from ..creator import _convert_one, files_to_convert, scan_keys
 
         target = options.get("coordinates") or "native"
         scans = set(scan_keys(files, options))
@@ -271,11 +270,8 @@ class PreviewRenderer(QObject):
             indices = range(len(files))
         else:  # (of a composite one frame is read, unless all have one range)
             indices = sorted({0, index}.union(frames_to_scan(options) if scans else ()))
-        difference = options.get("difference_files") or []
-        paths = [files[i] for i in indices] + [difference[i] for i in indices if i < len(difference)]
-        paths = list(dict.fromkeys(paths))
-        if target == "native":
-            paths = [p for p in paths if is_casa_image(p)]
+        others = options.get("difference_files") or []
+        paths = files_to_convert([files[i] for i in indices], [others[i] for i in indices if i < len(others)], target)
         cache_dir = options.get("coordinate_cache")
         todo = [p for p in paths if p not in self._converted.get((target, cache_dir), set())]
         if not todo:

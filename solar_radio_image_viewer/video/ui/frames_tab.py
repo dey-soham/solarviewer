@@ -3,6 +3,7 @@ Frames tab: which frames make the video.
 """
 
 import os
+from collections import Counter
 from contextlib import contextmanager, nullcontext
 
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -28,6 +29,15 @@ from .helpers import _format_duration, enable_with_reason, form_group, hint, tab
 from .planner import PlanSpec
 
 TICK, TIME, IMAGE, CONTOURS, LAYERS = range(5)  # the table's columns
+
+# What the summary says of one, and of several, that are no frames of a
+# difference (see planner.PlanResult.apart)
+APART = {
+    "only subtracted": ("is only subtracted", "are only subtracted"),
+    "none before it": ("has none before it", "have none before them"),
+    "the base": ("is the base", "are the bases"),
+    "without a base": ("is without a base", "are without a base"),
+}
 
 
 def gap_text(gap):
@@ -160,7 +170,7 @@ class FramesTabMixin:
 
         self._excluded_frames = set()
         self._shown_frame_rows = None  # what the table holds
-        self._subtracted_row = None  # the frame that is only subtracted
+        self._apart = {}  # the rows that are no frames of a difference: what they are
         self._rows_in = []  # those of the video's frames
         self.frames_table = _FramesTable(0, 5)
         self.frames_table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours", "Layers"])
@@ -237,6 +247,7 @@ class FramesTabMixin:
             composite=options.get("composite"),
             composite_folder=self.viewer_composite["folder"] if options.get("composite") else None,
             plane=self.viewer_plane,
+            **{name: options[name] for name in PlanSpec._fields if name in options and name.startswith("difference_")},
         )
 
     def _video_files(self, options):
@@ -251,7 +262,7 @@ class FramesTabMixin:
     def _use_plan(self, plan, options):
         """``plan`` (see planner.PlanResult) as _video_files returns it."""
         if plan.plan is not None:
-            self._show_frames(plan.plan, running=options.get("difference") == "running")
+            self._show_frames(plan.plan, plan.apart)
         else:
             self._show_no_frames(plan.problem[1])
         if plan.problem:
@@ -272,7 +283,7 @@ class FramesTabMixin:
             edit.setPlaceholderText(f"the {end}: {example}" if known else f"the {end}, or {example}")
 
     def _show_no_frames(self, why):
-        self._shown_frame_rows = self._subtracted_row = None
+        self._shown_frame_rows, self._apart = None, {}
         self._rows_in = []
         self.frames_table.setRowCount(0)
         self.frames_table.setColumnHidden(CONTOURS, True)
@@ -281,9 +292,9 @@ class FramesTabMixin:
         self.frames_summary_label.setText(why)
         self._offer_include_all()
 
-    def _show_frames(self, plan, running=False):
-        """List the frames of ``plan`` in the Frames tab; of a ``running``
-        difference, the first is only subtracted from the second."""
+    def _show_frames(self, plan, apart):
+        """List the frames of ``plan`` in the Frames tab; ``apart`` are those
+        that are none of a difference (see planner.PlanResult)."""
         rows = list(zip(plan["driver_files"], plan["image_files"], plan["times"]))
         shown = rows, repr((plan["gaps"], plan.get("composite_files"), plan.get("composite_gaps")))
         if self._shown_frame_rows != shown:
@@ -291,7 +302,7 @@ class FramesTabMixin:
                 self._fill_frames_table(plan, rows)
             self._shown_frame_rows = shown
             self._name_ends(plan["times"])
-        self._show_which_are_in(running)
+        self._show_which_are_in(apart)
 
     @contextmanager
     def _setting_items(self):
@@ -345,15 +356,16 @@ class FramesTabMixin:
                     table.setItem(row, LAYERS, layers)
         table.setColumnHidden(CONTOURS, not series)  # contours with their own files only
         table.setColumnHidden(LAYERS, not composite)
-        self._subtracted_row = None
+        self._apart = {}
 
     def _preview_row(self, row):
         """Show the frame of the table's ``row`` in the preview, if it is one."""
         if row in self._rows_in:
             self.preview_panel.slider.setValue(self._rows_in.index(row))
 
-    def _show_which_are_in(self, running):
-        """Tick the frames that are in the video, and count them."""
+    def _show_which_are_in(self, apart):
+        """Tick the frames that are in the video, say what those ``apart`` are,
+        and count them."""
         table = self.frames_table
         ticks = [table.item(row, TICK) for row in range(table.rowCount())]
         used = []
@@ -365,21 +377,18 @@ class FramesTabMixin:
                     tick.setCheckState(state)
                 if not out:
                     used.append(row)
-            subtracted = used[0] if running and used else None
-            if subtracted != self._subtracted_row:
-                for row in (self._subtracted_row, subtracted):
-                    if row is not None:
-                        name = file_name(self._shown_frame_rows[0][row][1])
-                        table.item(row, IMAGE).setText(
-                            f"{name} (only subtracted)" if row == subtracted else name
-                        )
-                self._subtracted_row = subtracted
+            for row in self._apart.keys() | apart.keys():
+                if self._apart.get(row) != apart.get(row):
+                    name = file_name(self._shown_frame_rows[0][row][1])
+                    table.item(row, IMAGE).setText(f"{name} ({apart[row]})" if row in apart else name)
+            self._apart = apart
             for column, delegate in self._name_delegates.items():
                 delegate.tell_apart(table.item(row, column).text() for row in range(table.rowCount()))
-        self._rows_in = used[1:] if subtracted is not None else used
+        self._rows_in = [row for row in used if row not in apart]
         text = f"{len(self._rows_in)} of {len(ticks)} frames in the video"
-        if subtracted is not None:
-            text += " (the first is only subtracted from the second)"
+        what = Counter(apart[row] for row in used if row in apart)
+        if what:
+            text += f" ({', '.join(f'{count} {APART[words][count > 1]}' for words, count in what.items())})"
         self.frames_summary_label.setText(text)
         self._offer_include_all()
 
@@ -403,7 +412,7 @@ class FramesTabMixin:
                 self._excluded_frames.discard(path)
             else:
                 self._excluded_frames.add(path)
-        self._show_which_are_in(self._difference() == "running")
+        self._show_which_are_in(self._apart)
         self.schedule_preview()
 
     def _include_all_frames(self):

@@ -117,18 +117,19 @@ def unit_factor(path, unit):
     return factor, UNITS[unit]
 
 
-def load_frame_data(path, options):
+def load_frame_data(path, options, source=None):
     """(plane, header) of frame image ``path``: the Stokes product
     options["stokes"] in the video's coordinates and unit (options
     "coordinates" and "unit"). The header's BUNIT is the plane's unit.
-    Raises FrameError, saying why there is none.
+    Raises FrameError, saying why there is none. ``source``: the file to read
+    in its place, where it was laid on the pixels of another image.
 
     The ratios and the angle are the main window's: given where they reach
     options["threshold"] times the RMS in options["rms_box"] (None: its box
     for a newly opened image) and within options["sun_radius"] arcminutes of
     the Sun, and blank elsewhere.
     """
-    source = frame_file(path, options)
+    source = source or frame_file(path, options)
     stokes = options.get("stokes", "I")
     try:
         header = fits_header(source)

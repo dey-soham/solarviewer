@@ -32,11 +32,11 @@ from ...processing.fits_io import is_casa_image, is_spectrum
 from ...processing.image_meta import observation_time
 from ...processing.instruments import detect_instrument
 from ...processing.planes import Planes, cube_of, header_planes, plane_path, plane_to_show
+from ...processing.series_frames import Frame, header_frame
 from ...processing.stokes import uses_rms
 from ...processing.workers import process_pool_executor
 from ...ui.background import Cancelled
 from ..creator import (
-    apply_difference,
     file_times,
     frame_plan,
     name_sort_key,
@@ -50,6 +50,7 @@ from ..frame_data import (
     why_no_product,
     why_no_unit,
 )
+from ..frame_difference import NoDifference, apply_difference, frames_of, others_of
 from ..titles import file_name, time_text
 from .helpers import is_image
 
@@ -62,10 +63,12 @@ QUIET_S = 0.15
 PlanSpec = namedtuple(
     "PlanSpec",
     "single single_path folder pattern sort start end every layers excluded "
-    "difference remote stokes coordinates unit composite composite_folder plane",
+    "difference remote stokes coordinates unit composite composite_folder plane "
+    "difference_steps difference_seconds difference_base",
     # (as composite.as_saved gives it, and where its images are if not beside those of the folder;
-    # of a cube the number of the plane the main window shows, one of how many)
-    defaults=("I", "native", "native", None, None, (0, None)),
+    # of a cube the number of the plane the main window shows, one of how many;
+    # the rest as frame_difference.asked_of has it)
+    defaults=("I", "native", "native", None, None, (0, None), 1, 0.0, ""),
 )
 
 
@@ -78,7 +81,9 @@ class PlanResult:
     and pattern gave on their own, with ``casa`` how many of those are CASA
     images, ``others`` how many files there are no images,
     ``out_of_order`` whether they go back in time and ``planes`` which planes
-    of cubes among them the frames are, in words. ``facts`` are the ImageFacts
+    of cubes among them the frames are, in words. ``apart`` has the images of
+    the ``plan`` that a difference is only made with, or cannot be made of:
+    {their place in it: what they are}. ``facts`` are the ImageFacts
     of the images, one for each kind of image there is, and ``instrument`` is
     that of the first as processing.instruments.detect_instrument tells it."""
 
@@ -93,6 +98,7 @@ class PlanResult:
         self.others = 0
         self.out_of_order = False
         self.planes = ""
+        self.apart = {}
         self.facts = []
         self.instrument = None
 
@@ -105,6 +111,7 @@ class _Read(NamedTuple):
     instrument: tuple = None  # (detect_instrument's)
     spectrum: bool = False  # it is a dynamic spectrum, no image
     planes: Planes = Planes()  # of a cube
+    frame: Frame = None  # what tells which images it follows
 
     @classmethod
     def of(cls, path, header, when):
@@ -112,7 +119,9 @@ class _Read(NamedTuple):
             return cls(when)
         spectrum = is_spectrum(header)
         planes = Planes() if spectrum else header_planes(header)
-        return cls(when, image_facts(header), detect_instrument(header, path), spectrum, planes)
+        return cls(
+            when, image_facts(header), detect_instrument(header, path), spectrum, planes, header_frame(path, header)
+        )
 
 
 class _NotFetched(OnServer):
@@ -355,6 +364,7 @@ class FramePlanner(QObject):
         if spec.remote is not None:
             return None
         paths = [spec.single_path] if spec.single else [spec.folder]
+        paths += [cube_of(spec.difference_base)[0]] if spec.difference_base else []
         paths += [layer.get("series_dir", "") for layer in spec.layers if layer.get("source") == "series"]
         if spec.composite:  # (where its layers are at other times, too, is known to _around)
             images = (*spec.composite["layers"], *spec.composite["pictures"])
@@ -460,9 +470,11 @@ class FramePlanner(QObject):
         for given in ("composite_files", "composite_gaps"):
             if given in plan:
                 updates[given] = [plan[given][i] for i in keep]
-        files, options = apply_difference([plan["image_files"][i] for i in keep], updates)
-        if spec.difference == "running" and "difference_files" not in options:
-            result.problem = ("No frames", "A running difference needs at least two frames.")
+        try:
+            files, options = self._compared(job, [plan["image_files"][i] for i in keep], updates, keep, result)
+        except NoDifference as e:
+            result.problem = ("No frames", str(e))
+            result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "without a base")
             return result
         result.problem = self._why_not_shown(spec, result.facts, image_files)
         if result.problem:
@@ -470,6 +482,33 @@ class FramePlanner(QObject):
         result.files = files
         result.updates = options
         return result
+
+    def _compared(self, job, files, updates, places, result):
+        """apply_difference to the frames ``files``, which are at ``places``
+        in the plan: those that are none of a difference are ``apart`` in
+        ``result``. Raises NoDifference."""
+        spec = job.spec
+        if spec.difference == "none":
+            return files, updates
+        is_there = is_image if spec.remote is None else spec.remote.is_image
+        if spec.difference_base and not is_there(spec.difference_base):
+            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose the base on the Display tab.")
+        times = updates["frame_times"]
+        if spec.remote is None:
+            frames = frames_of(files, times, lambda: self._superseded(job))
+            self._check(job)
+        else:
+            frames = [
+                (self._server_read[path].frame or Frame(path))._replace(time=when) for path, when in zip(files, times)
+            ]
+        updates.update({name: getattr(spec, name) for name in PlanSpec._fields if name.startswith("difference_")})
+        others = others_of(files, {**updates, "stokes": spec.stokes}, frames)
+        subtracted = set(others)
+        for place, path, other in zip(places, files, others):
+            if not other:
+                running = "only subtracted" if path in subtracted else "none before it"
+                result.apart[place] = running if spec.difference == "running" else "the base"
+        return apply_difference(files, updates, others)
 
     def _planes_of(self, job, paths, result):
         """The images ``paths`` with planes in the place of cubes, each an

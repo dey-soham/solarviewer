@@ -24,10 +24,12 @@ from ..processing.norms import (
     PowerNorm as CustomPowerNorm,
     ZScaleNorm,
     HistEqNorm,
+    difference_norm,
     log_norm,
 )
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.composite_look import draw_as
+from ..processing.differences import WORDS, in_words
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
 from ..processing.image_meta import fits_header, observation_time
 from ..processing.instruments import image_source
@@ -37,10 +39,11 @@ from ..processing.plot_style import (
     apply_plot_settings,
     drop_outside_ticks,
     font_params,
+    plain_numbers,
     reset_settings,
     strip_beside,
 )
-from ..processing.ranges import compute_range, display_range
+from ..processing.ranges import about_no_change, compute_range, display_range
 from ..processing.sky_view import label_sky_axes
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
@@ -75,6 +78,7 @@ from .frame_data import (
     why_blank,
     why_no_product,
 )
+from .frame_difference import apply_difference, compare, is_ratio, name_of
 from .output import H264_EXTENSIONS, StagedFiles, png_frame, with_extension
 from .lightcurve import (
     MAX_CURVES,
@@ -314,7 +318,7 @@ def reference_range(path, options, mode, i=0):
             raise FrameError(why_blank(options.get("stokes", "I"), options))
     except FrameError as e:
         raise ValueError(f"{file_name(path)} {e}.")
-    return tuple(float(v) for v in compute_range(shown, mode))
+    return tuple(float(v) for v in _about_no_change(*compute_range(shown, mode), options))
 
 
 def reference_shape(path, options):
@@ -330,24 +334,17 @@ def reference_shape(path, options):
 
 
 def frame_values(i, path, options, image, header, report=None):
-    """(what frame ``i`` draws of its image ``path``, the unit of it): the
-    image read, ``image`` with ``header``, less its background and filtered
-    as chosen (frame_data.drawn_data), and in a difference movie less the
-    image subtracted from it (options["difference_files"]), drawn the same
-    way. Raises FrameError."""
+    """(what frame ``i`` draws of its image ``path``, the unit of it, in a
+    difference movie the differences.Compared, else None): the image read,
+    ``image`` with ``header``, less its background and filtered as chosen
+    (frame_data.drawn_data), and compared with that of
+    options["difference_files"], drawn the same way. Raises FrameError."""
     data, unit = drawn_data(path, options, image, header, report)
-    difference_files = options.get("difference_files")
-    if not difference_files:
-        return data, unit
-    try:
-        other, other_header = load_frame_data(difference_files[i], options)
-        if other.shape != data.shape:
-            (rows, columns), (own_rows, own_columns) = other.shape, data.shape
-            raise FrameError(f"is {columns} × {rows} pixels, not {own_columns} × {own_rows}")
-        other = drawn_data(difference_files[i], options, other, other_header, report)[0]
-    except FrameError as e:
-        raise FrameError(str(e), "the image subtracted from it")
-    return data - other, unit
+    others = options.get("difference_files")
+    if not others:
+        return data, unit, None
+    data, compared = compare(path, data, header, others[i], options, report)
+    return data, "" if compared.kind == "ratio" else unit, compared
 
 
 def percentile_range(data, options):
@@ -369,11 +366,15 @@ def _colour_range(data, options, global_range):
         low, high = np.nanmin(data), np.nanmax(data)
         return display_range(*sorted((options.get("vmin", low), options.get("vmax", high))))
     low, high = global_range if mode == 2 and global_range else percentile_range(data, options)
-    if options.get("difference_files"):
-        # Symmetric about zero, so brightening and dimming look alike
-        high = max(abs(low), abs(high))
-        low = -high
-    return display_range(low, high)
+    return display_range(*_about_no_change(low, high, options))
+
+
+def _about_no_change(low, high, options):
+    """The range ``low`` to ``high``, of a difference made to reach as far to
+    both sides of no change: brightening and dimming look alike."""
+    if not options.get("difference_files"):
+        return low, high
+    return about_no_change(low, high, is_ratio(options), options.get("stretch", "linear").lower())
 
 
 NOT_SHOWN = "Frame not shown: "  # begins the problem of a frame that is an error frame
@@ -414,13 +415,13 @@ def process_image(
         painted = paints(options)
         try:
             image, header = load_frame_data(file_path, options)
-            data, unit = image, header["BUNIT"]
+            data, unit, compared = image, header["BUNIT"], None
             if not painted:  # (else it is seen in a composite, if there is something in it)
                 if not np.isfinite(image).any():
                     raise FrameError(why_blank(options.get("stokes", "I"), options))
                 if np.nanmax(image) == np.nanmin(image):
                     raise FrameError("has the same value everywhere")
-                data, unit = frame_values(frame_idx, file_path, options, image, header, report)
+                data, unit, compared = frame_values(frame_idx, file_path, options, image, header, report)
         except FrameError as e:
             return not_shown(f"{e.image} {e}")
 
@@ -453,7 +454,7 @@ def process_image(
         with _frame_style():
             return _draw_frame(
                 file_path, options, frame_idx, image, header, whole, data, unit, region_origin,
-                shift, (width, height), global_stats, frame_contours, report, geometry, drawing,
+                shift, (width, height), global_stats, frame_contours, report, geometry, drawing, compared,
             )
     except Exception as e:
         logger.exception(f"Error drawing the frame of {file_path}")
@@ -465,12 +466,13 @@ def process_image(
 
 def _draw_frame(
     file_path, options, frame_idx, image, header, whole, data, unit, region_origin, shift, size,
-    global_range, frame_contours, report, geometry, drawing=None,
+    global_range, frame_contours, report, geometry, drawing=None, compared=None,
 ):
     """The frame of ``size`` showing ``data`` (in ``unit``): the region at
     ``region_origin`` of ``whole``, which is what is drawn of the image
     ``file_path`` (read as ``image`` with ``header``). ``drawing``: that of a
-    composite, over it or in its place. See process_image."""
+    composite, over it or in its place; ``compared``: of a difference, the
+    two images. See process_image."""
     show_axes = options.get("wcs_enabled", False)
     frame_wcs = _region_wcs(header, data.shape, region_origin) if show_axes else None
     line_plot = line_plot_options(options)
@@ -493,6 +495,8 @@ def _draw_frame(
     stretch = "linear" if painted else options.get("stretch", "linear").lower()
     # (fitted, where it is, to the whole image as the main window has it, [x, y])
     norm = get_norm(stretch, vmin, vmax, options.get("gamma", 1.0), whole.T)
+    if compared is not None:
+        norm = difference_norm(stretch, vmin, vmax, options.get("gamma", 1.0), whole.T, is_ratio(options))
     cmap = options.get("colormap", "viridis")
     if cmap not in plt.colormaps():
         ensure_solar_colormaps()
@@ -530,11 +534,11 @@ def _draw_frame(
         ax.set_xticks([])
         ax.set_yticks([])
 
-    title = _frame_title(file_path, header, options, frame_idx, drawing)
+    title = _frame_title(file_path, header, options, frame_idx, drawing, compared)
     ax.set_title("\n".join(([settings["title"]] if settings["title"] else []) + title))
     if options.get("colorbar", False):
         if not painted:
-            frame.colorbar(vmin, vmax)
+            frame.colorbar(vmin, vmax, is_ratio(options))
         if drawing is not None:
             frame.key = key_of(drawing, options, ax)
     # Labels, fonts, colours, ticks and borders as in the main window's light
@@ -604,11 +608,12 @@ def _label_axes(ax, header, wcs, shape, region_origin):
     label_sky_axes(ax, str(header.get("CUNIT1") or "arcsec").lower())
 
 
-def _frame_title(path, header, options, frame_idx, drawing=None):
+def _frame_title(path, header, options, frame_idx, drawing=None, compared=None):
     """The lines over the image of a frame: those chosen among its time (with
     what it was seen by, or what the ``drawing`` of a composite shows), its
-    number and its file. With contours from files of their own, the lines say
-    which image is which."""
+    number and its file; of a difference those of the two images
+    ``compared``. With contours from files of their own, the lines say which
+    image is which."""
     lines = []
     contour_file = _frame_contour_file(options, frame_idx)
     image = "Image: " if contour_file else ""
@@ -618,7 +623,9 @@ def _frame_title(path, header, options, frame_idx, drawing=None):
         what = when, options.get("stokes", "I"), tenths
         if drawing is None:
             cube, plane = cube_of(path)
-            title = image_title(header, *what, "" if plane is None else image_planes(cube).title(plane))
+            held = image_planes(cube) if plane is not None else None
+            of_cube = (held.title(plane), held.frequency_text(plane)) if held else ("", "")
+            title = image_title(header, *what, *of_cube, in_words(compared) if compared else None)
         else:
             title = title_of(drawing.facts, header, *what)
         lines.append(f"{image}{title or 'time not known'}")
@@ -634,7 +641,8 @@ def _frame_title(path, header, options, frame_idx, drawing=None):
     if options.get("frame_number", False):
         lines.append(f"Frame {options.get('current_frame', 0) + 1} of {options.get('total_frames', 0)}")
     if options.get("filename", False):
-        lines.append(f"{image}{file_name(path)}")
+        other = f" {WORDS[compared.kind]} {file_name(name_of(compared.other))}" if compared else ""
+        lines.append(f"{image}{file_name(path)}{other}")
         if contour_file:
             lines.append(f"Contours: {file_name(contour_file)}")
     return lines
@@ -695,9 +703,10 @@ class _FrameFigure:
         if self.timeline_ax is not None:
             self.timeline_ax.clear()
 
-    def colorbar(self, vmin, vmax):
+    def colorbar(self, vmin, vmax, ratio=False):
         """The colorbar beside the image, as tall as the image is drawn, for
-        the image's colours of now, which span ``vmin`` to ``vmax``."""
+        the image's colours of now, which span ``vmin`` to ``vmax``; of a
+        ``ratio`` with its numbers as one says them."""
         if self.cbar is None:
             cax = self.fig.add_axes([0.9, 0.1, 0.02, 0.8], label="colorbar")
             cax.set_axes_locator(strip_beside(self.ax, CB_GAP_PT, CB_WIDTH_PT))
@@ -705,6 +714,8 @@ class _FrameFigure:
         else:
             self.cbar.update_normal(self.img)
             self.cbar.ax.yaxis.get_offset_text().set_visible(True)
+        if ratio:
+            plain_numbers(self.cbar)
         if self.cbar.ax.get_yscale() != "linear":
             drop_outside_ticks(self.cbar, vmin, vmax)
 
@@ -1122,7 +1133,7 @@ def _scan_one(args):
 
     if "range" in needs:
         try:
-            drawn, _ = frame_values(i, path, options, data, header)
+            drawn = frame_values(i, path, options, data, header)[0]
             result["range"] = percentile_range(crop_region(drawn, options, shift=shift)[0], options)
         except Exception as e:
             logger.warning(f"Range of frame {i + 1}: {e}")
@@ -1426,33 +1437,6 @@ class _PngFrames:
 
     def close(self):
         pass
-
-
-def apply_difference(files, options):
-    """(files, options) for a difference movie (options["difference"]:
-    "running" subtracts the previous image, so the video starts at the
-    second; "base" subtracts the first). Records the image subtracted from
-    each frame in options["difference_files"]; the frames' times and the files
-    of their composites, if given, and series contour layers are shifted along
-    with the frames."""
-    mode = options.get("difference", "none")
-    if "difference_files" in options or mode not in ("running", "base") or not files:
-        return files, options
-    options = dict(options)
-    if mode == "base":
-        options["difference_files"] = [files[0]] * len(files)
-        return files, options
-    if len(files) < 2:
-        return files, options
-    options["difference_files"] = list(files[:-1])
-    for given in ("frame_times", "composite_files", "composite_gaps"):
-        if options.get(given):
-            options[given] = options[given][1:]
-    options["contour_layers"] = [
-        dict(layer, frame_files=layer["frame_files"][1:]) if "frame_files" in layer else layer
-        for layer in options.get("contour_layers") or []
-    ]
-    return list(files[1:]), options
 
 
 def _rotation_shift(options, header, report=None):
@@ -1817,15 +1801,13 @@ def _steady_level_scales(layers, results, mode):
 
 
 def _convert_frames(files, options, progress_callback=None, status_callback=None, executor=None):
-    """Convert the frames (and difference images) to the video's coordinates,
-    and export CASA images to FITS, up front, in parallel if allowed; the
-    frames then read the copies. Frames that can't be converted are left for
-    process_image to report. Returns False if cancelled through
-    ``progress_callback``."""
+    """Convert the frames to the video's coordinates, or export CASA images
+    to FITS (also those of a difference, which are laid on converted frames as
+    they are), up front, in parallel if allowed; the frames then read the
+    copies. Frames that can't be converted are left for process_image to
+    report. Returns False if cancelled through ``progress_callback``."""
     target = options.get("coordinates") or "native"
-    paths = list(dict.fromkeys(list(files) + list(options.get("difference_files") or [])))
-    if target == "native":
-        paths = [p for p in paths if is_casa_image(p)]
+    paths = files_to_convert(files, options.get("difference_files") or [], target)
     if not paths:
         return True
     cache_dir = options.get("coordinate_cache")
@@ -1857,6 +1839,14 @@ def _convert_frames(files, options, progress_callback=None, status_callback=None
             if not done(count):
                 return False
     return True
+
+
+def files_to_convert(files, others, target):
+    """Those of the frame images ``files`` and of the images ``others`` they
+    are compared with that _convert_one is for, each once."""
+    if target != "native":
+        return list(dict.fromkeys(files))
+    return [path for path in dict.fromkeys([*files, *others]) if is_casa_image(path)]
 
 
 def _convert_one(args):
@@ -1895,7 +1885,9 @@ def create_video(
         - unit : "native", "k" or "jy"
         - subtract_background, radial_filter : as in the main window (see
           frame_data.drawn_data)
-        - difference : "none", "running" or "base" (see apply_difference)
+        - difference : "none", "running", "base" or "ratio", with
+          difference_steps, difference_seconds and difference_base : see
+          frame_difference.apply_difference
         - colormap : Matplotlib colormap name
         - stretch : linear, log, sqrt, power, arcsinh, zscale or histeq
         - gamma : of the power stretch
