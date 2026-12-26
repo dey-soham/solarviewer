@@ -231,12 +231,13 @@ class RegionPanelMixin:
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         self.delete_region_btn = _link("Delete", self.delete_region, "Delete the selected region (Delete key)")
-        self._region_links = (
+        heading, self.region_heading = _heading(
+            "Region",
             _link("Edit…", lambda: window().show_region_editor(), "Type its name, where it is, its size and its angle"),
             _link("Copy", lambda: window().copy_region_numbers(), "Copy where the region is and its numbers, as text"),
             self.delete_region_btn,
         )
-        heading, self.region_heading = _heading("Region", *self._region_links)
+        self._region_links = [heading.itemAt(place).widget() for place in range(1, heading.count())]  # (and the dots)
         layout.addLayout(heading)
         self.info_label = QLabel(NO_REGION_HINT)
         self.info_label.setObjectName("Hint")
