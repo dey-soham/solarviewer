@@ -236,6 +236,7 @@ class FramesTabMixin:
             unit=options["unit"],
             composite=options.get("composite"),
             composite_folder=self.viewer_composite["folder"] if options.get("composite") else None,
+            plane=self.viewer_plane,
         )
 
     def _video_files(self, options):

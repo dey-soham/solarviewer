@@ -27,11 +27,12 @@ def has_tenths(times):
     return any(getattr(when, "microsecond", 0) for when in times or [])
 
 
-def image_title(header, when, stokes="I", tenths=False):
+def image_title(header, when, stokes="I", tenths=False, plane=""):
     """The title of an image: "2023-03-10 13:25:00.3 UT · 110.74 MHz ·
-    Stokes V", without what is not known. Stokes I goes without saying."""
+    Stokes V", without what is not known. Stokes I goes without saying.
+    ``plane``: which it is of a cube, "Channel 3 / 64"."""
     parts = [f"{time_text(when, tenths)} UT" if isinstance(when, datetime) else time_text(when)] if when else []
-    return " · ".join(filter(None, [*parts, image_source(header), product_title(stokes)]))
+    return " · ".join(filter(None, [*parts, image_source(header), plane, product_title(stokes)]))
 
 
 def fit_lines(lines, width, size):

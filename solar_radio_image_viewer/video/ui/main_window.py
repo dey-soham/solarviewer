@@ -2,12 +2,14 @@
 Starting from the main window's image, view and display settings.
 """
 
+import glob
 import os
 
 from PyQt5.QtWidgets import QMessageBox
 
 from ...core.file_navigation import _own_pattern, images_beside
 from ...processing.image_data import default_rms_box
+from ...processing.planes import plane_path
 from ...ui.background import Cancelled, run_in_thread
 from .display_tab import PER_FRAME
 from .helpers import is_image, viewer_image, viewer_tab
@@ -62,12 +64,20 @@ class MainWindowMixin:
             self.preview_input_files()
 
     def _take_files(self, path):
-        """The images named like ``path`` in its folder, it shown first."""
+        """The images named like ``path`` in its folder, it shown first: the
+        plane of a cube that the main window shows. (``path`` alone, if it goes
+        through the planes of that.)"""
         path = os.path.abspath(path)
-        self.reference_image = path
+        tab, pattern = viewer_tab(self._main_window), _own_pattern(path)
+        self.reference_image, self.viewer_plane = path, (0, None)
+        if tab is not None and tab.plane_count > 1:
+            self.reference_image = plane_path(path, tab.plane, tab.planes().kind)
+            self.viewer_plane = tab.plane, tab.plane_count
+            if tab.timeline.along_planes:
+                pattern = glob.escape(os.path.basename(path))
         folder = os.path.dirname(path)
         self.input_directory_edit.setText(folder)
-        self.input_pattern_edit.setText(_own_pattern(path))
+        self.input_pattern_edit.setText(pattern)
         self._suggest_output(folder)
 
     def take_only(self, paths, limits=None):

@@ -793,10 +793,8 @@ class PaneTimeline(QObject):
             if can else "These images are on a server, whose folder is not watched: "
             "Next file (]) at the end of it looks there for newer ones"
         )
-        self._to_video.setEnabled(not cube)
         self._to_video.setToolTip(
-            "These are the planes of a cube: a video is made of the images of a folder" if cube
-            else "Make a video file of the images of this folder"
+            "Make a video file of the planes of this cube" if cube else "Make a video file of the images of this folder"
         )
 
     @staticmethod

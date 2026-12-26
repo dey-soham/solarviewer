@@ -473,18 +473,22 @@ _exported = {}
 
 def fits_image_path(path):
     """A FITS file with ``path``'s image in the primary HDU: for a CASA
-    image a FITS export of it (all axes, Stokes not moved last; cached
-    while the image is unchanged), else ``readable_image_path(path)`` (a
-    gzipped file as it is: astropy reads it).
+    image a FITS export of it (all axes, Stokes not moved last), for a plane
+    of a cube (planes.plane_path) a file of that alone, both cached while the
+    image is unchanged; else ``readable_image_path(path)`` (a gzipped file as
+    it is: astropy reads it).
 
     For code that reads images with astropy only (such as videos); the main
     window reads CASA images with casatools instead.
     """
-    if not is_casa_image(path):
+    from .planes import cube_of
+
+    source, plane = cube_of(path)
+    if plane is None and not is_casa_image(path):
         return readable_image_path(path, gunzip=False)
     from .image_meta import file_signature
 
-    signature = file_signature(path)
+    signature = file_signature(source), plane
     exported = _exported.get(signature)
     if exported and os.path.exists(exported):
         _touch(exported)
@@ -498,7 +502,12 @@ def fits_image_path(path):
         os.makedirs(cache_dir, exist_ok=True)
         # Per process, so a background export of the same image cannot clash
         tmp = f"{cached}.{os.getpid()}.part.fits"
-        export_casa_image(path, tmp, stokeslast=False)
+        if plane is None:
+            export_casa_image(path, tmp, stokeslast=False)
+        else:
+            from .image_parts import write_plane
+
+            write_plane(source, tmp, plane)
         os.replace(tmp, cached)
         _keep_to_size(cached)
     _exported[signature] = cached

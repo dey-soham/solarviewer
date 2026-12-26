@@ -9,6 +9,7 @@ first time, then those of the second.
 """
 
 import math
+import os
 import re
 from collections.abc import Sequence
 from copy import deepcopy
@@ -17,7 +18,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .fits_io import is_fits
+from .fits_io import image_stem, is_casa_image, is_fits
 from .image_meta import (
     OTHER_SPECTRAL_AXES,
     casa_info,
@@ -266,6 +267,25 @@ def _typed(text, axis, now):
     own = u.Unit(axis.unit)
     unit = units.get(found[2].lower()) if found[2] else (u.MHz if own == u.Hz else own)
     return None if unit is None else float(found[1].replace("−", "-")) * unit.to(own)
+
+
+# ------------------------------------------------- a plane as an image of its own
+def plane_path(cube, plane, kind):
+    """What the plane of this number of the image ``cube`` is called where it
+    is an image of its own (a frame of a video), as if the cube were a folder
+    of them: "/data/burst.fits/burst_channel24.fits". ``kind``: what one of
+    them is called (:attr:`Planes.kind`). fits_io.fits_image_path has the file."""
+    return os.path.join(cube, f"{image_stem(cube)}_{kind.lower()}{plane + 1}.fits")
+
+
+def cube_of(path):
+    """(the cube, the number of its plane) that a :func:`plane_path` means;
+    (``path``, None) of the path of any image there is."""
+    cube, name = os.path.split(path)
+    found = re.fullmatch(r".*_(?:channel|time|plane)(\d+)\.fits", name)
+    if found and (os.path.isfile(cube) or is_casa_image(cube)):
+        return cube, int(found[1]) - 1
+    return path, None
 
 
 # ------------------------------------------------------------ what a file has

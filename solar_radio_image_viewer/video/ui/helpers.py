@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ...processing.fits_io import is_casa_image
+from ...processing.planes import cube_of
 from ...ui.widgets import ScrollPage
 
 
@@ -153,9 +154,10 @@ def _format_duration(seconds):
 
 def is_image(path):
     """Whether ``path`` is an image the video can show: a FITS file (also
-    compressed) or a CASA image."""
+    compressed), a CASA image or a plane of a cube (planes.plane_path)."""
     from ...processing.fits_io import FITS_SUFFIXES
 
+    path = cube_of(path)[0]
     return is_casa_image(path) or (
         os.path.isfile(path) and path.lower().endswith(FITS_SUFFIXES)
     )

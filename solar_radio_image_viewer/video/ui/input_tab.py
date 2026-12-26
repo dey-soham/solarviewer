@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ...core.file_navigation import _own_pattern
+from ...processing.planes import cube_of
 from ...processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ...ui.activity import ActivityLabel
 from ...ui.geometry import fit_width_to_text
@@ -245,6 +246,7 @@ class InputTabMixin:
         for path in candidates:
             if not path:
                 continue
+            path = cube_of(path)[0]
             folder = os.path.dirname(path) if os.path.isfile(path) or is_image(path) else path
             if os.path.isdir(folder) and not in_own_cache(folder):
                 return folder
@@ -337,6 +339,8 @@ class InputTabMixin:
             notes.append(f"{counted(plan.others, 'other file')} left out")
         if notes:
             text += f" ({', '.join(notes)})"
+        if plan.planes:
+            text += f": {plan.planes}"
         if plan.out_of_order:
             text += ". Their times go back and forth: sort by Date/Time to have them in order"
         label.stop(text)

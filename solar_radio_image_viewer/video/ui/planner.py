@@ -29,8 +29,9 @@ from PyQt5.QtCore import QObject, pyqtSignal
 from ...processing.companions import HERE, OnServer, files_of, look
 from ...processing.composite import from_saved
 from ...processing.fits_io import is_casa_image, is_spectrum
-from ...processing.image_meta import fits_header, observation_time
+from ...processing.image_meta import observation_time
 from ...processing.instruments import detect_instrument
+from ...processing.planes import Planes, cube_of, header_planes, plane_path, plane_to_show
 from ...processing.stokes import uses_rms
 from ...processing.workers import process_pool_executor
 from ...ui.background import Cancelled
@@ -61,9 +62,10 @@ QUIET_S = 0.15
 PlanSpec = namedtuple(
     "PlanSpec",
     "single single_path folder pattern sort start end every layers excluded "
-    "difference remote stokes coordinates unit composite composite_folder",
-    # (as composite.as_saved gives it, and where its images are if not beside those of the folder)
-    defaults=("I", "native", "native", None, None),
+    "difference remote stokes coordinates unit composite composite_folder plane",
+    # (as composite.as_saved gives it, and where its images are if not beside those of the folder;
+    # of a cube the number of the plane the main window shows, one of how many)
+    defaults=("I", "native", "native", None, None, (0, None)),
 )
 
 
@@ -74,8 +76,9 @@ class PlanResult:
     ``updates`` for the video's options, ``plan`` as creator.frame_plan gives
     it; ``input_files`` and ``input_problem`` are what the Input tab's folder
     and pattern gave on their own, with ``casa`` how many of those are CASA
-    images, ``others`` how many files there are no images, and
-    ``out_of_order`` whether they go back in time. ``facts`` are the ImageFacts
+    images, ``others`` how many files there are no images,
+    ``out_of_order`` whether they go back in time and ``planes`` which planes
+    of cubes among them the frames are, in words. ``facts`` are the ImageFacts
     of the images, one for each kind of image there is, and ``instrument`` is
     that of the first as processing.instruments.detect_instrument tells it."""
 
@@ -89,6 +92,7 @@ class PlanResult:
         self.casa = 0
         self.others = 0
         self.out_of_order = False
+        self.planes = ""
         self.facts = []
         self.instrument = None
 
@@ -100,12 +104,15 @@ class _Read(NamedTuple):
     facts: ImageFacts = None  # (None: not known)
     instrument: tuple = None  # (detect_instrument's)
     spectrum: bool = False  # it is a dynamic spectrum, no image
+    planes: Planes = Planes()  # of a cube
 
     @classmethod
     def of(cls, path, header, when):
         if not header:
             return cls(when)
-        return cls(when, image_facts(header), detect_instrument(header, path), is_spectrum(header))
+        spectrum = is_spectrum(header)
+        planes = Planes() if spectrum else header_planes(header)
+        return cls(when, image_facts(header), detect_instrument(header, path), spectrum, planes)
 
 
 class _NotFetched(OnServer):
@@ -120,6 +127,12 @@ def _casa_facts(paths):
     """The ImageFacts of each of the CASA images ``paths``, for a worker
     process (they need its FITS export, which its frame is then drawn from)."""
     return [image_facts(image_header(path)) for path in paths]
+
+
+def _planes_of_casa(paths):
+    """The Planes of each of the CASA images ``paths``, for a worker process
+    (one that cannot be read is no cube: its frame says why)."""
+    return [plane_to_show(path, 0)[0] for path in paths]
 
 
 _TIME = re.compile(
@@ -216,6 +229,7 @@ class FramePlanner(QObject):
         self._last = None  # (key, PlanResult) of the plan last made
         self._read = {}  # local path -> (signature, _Read)
         self._casa = {}  # CASA image -> (signature, its ImageFacts or None)
+        self._casa_planes = {}  # CASA image -> (signature, its Planes)
         self._server_read = {}  # server path -> _Read (an empty one for a failed read, too)
         self._lists = {}  # (folder, pattern) on the server -> (paths, error)
         self._around = None  # the companions.Around of an image that a composite is made of
@@ -277,6 +291,7 @@ class FramePlanner(QObject):
                     self._last = None
                     self._read.clear()
                     self._casa.clear()
+                    self._casa_planes.clear()
                     self._server_read.clear()
                     self._lists.clear()
                     self._around = None
@@ -373,6 +388,7 @@ class FramePlanner(QObject):
                 result.casa = sum(is_casa_image(f) for f in image_files)
             result.out_of_order = _goes_back(self._times_of(job, image_files))
 
+        image_files = self._planes_of(job, image_files, result)
         self._look_at_images(job, image_files, result)
 
         scanned = []
@@ -455,6 +471,67 @@ class FramePlanner(QObject):
         result.updates = options
         return result
 
+    def _planes_of(self, job, paths, result):
+        """The images ``paths`` with planes in the place of cubes, each an
+        image of its own (planes.plane_path): of a cube found alone all of
+        them (of one in time those of the channel shown), of each of several,
+        and of the single image, that shown in the main window, if it has as
+        many. (Of a server's cubes, and under a composite, it is the first.)"""
+        spec, cubes = job.spec, self._cubes_among(job, paths)
+        if spec.remote is not None and cubes:
+            result.planes = "of cubes on a server the first plane is shown"
+        if spec.remote is not None or spec.composite or not cubes:
+            return paths
+        frames, (shown, of_planes) = [], spec.plane
+        for path in paths:
+            planes = cubes.get(path)
+            if planes is None:
+                frames.append(path)
+                continue
+            plane = shown if of_planes == len(planes) else 0
+            each, read = [plane], self._read[path][1]._replace(planes=Planes())
+            if len(paths) == 1 and not spec.single:
+                each, _ = planes.series_of(plane)
+                of = zip(planes.axes, planes.place(plane))
+                others = [axis.text(at) for axis, at in of if planes.in_time and axis.epoch is None]
+                kind = "time" if planes.in_time else planes.kind.lower()
+                words = f"{' at '.join([f'its {len(each)} {kind}s', *filter(None, others)])} are the frames"
+            else:
+                words = f"{planes[plane].label} of each".replace(planes.kind, planes.kind.lower())
+            for number in each:
+                name = plane_path(path, number, planes.kind)
+                self._read[name] = _signature(name), read._replace(when=planes[number].time or read.when)
+                frames.append(name)
+            result.planes = result.planes or words
+        return frames
+
+    def _cubes_among(self, job, paths):
+        """{path: its Planes} of the cubes among the images ``paths``."""
+        self._times_of(job, paths)  # (reads the headers not read yet)
+        if job.spec.remote is not None:
+            planes = {path: self._server_read[path].planes for path in paths}
+        else:
+            planes = {path: self._read[path][1].planes for path in paths}
+            # (a CASA image is to be opened for it: where the first is no cube, no other is)
+            casa = [path for path in paths if is_casa_image(path)]
+            for some in (casa[:1], casa[1:]):
+                planes.update(self._planes_of_casa(job, some))
+                if not some or len(planes[some[0]]) < 2:
+                    break
+        return {path: held for path, held in planes.items() if len(held) > 1}
+
+    def _planes_of_casa(self, job, paths):
+        """{path: its Planes} of the CASA images ``paths``."""
+        signatures = {path: _signature(path) for path in paths}
+
+        def keep(path, planes):
+            self._casa_planes[path] = signatures[path], planes
+
+        todo = [path for path in paths if self._casa_planes.get(path, ("not read",))[0] != signatures[path]]
+        for path in self._in_worker(job, _planes_of_casa, todo, keep) if todo else []:
+            keep(path, Planes())
+        return {path: self._casa_planes[path][1] for path in paths}
+
     def _composites_of(self, job, paths):
         """For each of the images ``paths``: the files of the composite at its
         time (as Composite.with_files takes them), and how many seconds after it
@@ -502,7 +579,7 @@ class FramePlanner(QObject):
             read = self._server_read
         else:
             read = {path: known for path, (_, known) in self._read.items()}
-            if is_casa_image(paths[0]):
+            if is_casa_image(cube_of(paths[0])[0]):
                 read[paths[0]] = _Read(facts=self._facts_of_casa(job, paths[0]))
         found = [read.get(path) or _Read() for path in paths]
         result.facts = list(dict.fromkeys(one.facts for one in found if one.facts is not None))
@@ -650,13 +727,13 @@ class FramePlanner(QObject):
             signature = _signature(path)
             known = self._read.get(path)
             if known is None or known[0] != signature:
-                (casa if is_casa_image(path) else fits).append((path, signature))
+                (casa if is_casa_image(cube_of(path)[0]) else fits).append((path, signature))
         self._check(job)
         for count, (path, signature) in enumerate(fits, 1):
             self._check(job)
             when = file_times([path])[0]
             try:
-                header = fits_header(path)
+                header = image_header(path)
             except Exception:
                 header = None  # (its frame says why)
             self._read[path] = (signature, _Read.of(path, header, when))
@@ -673,7 +750,7 @@ class FramePlanner(QObject):
 
     def _facts_of_casa(self, job, path):
         signature = _signature(path)
-        if self._casa.get(path, (None,))[0] != signature:
+        if self._casa.get(path, ("not read",))[0] != signature:
             self._say(job, f"Reading {file_name(path)} (CASA)…", at_once=True)
             self._casa[path] = signature, None
 

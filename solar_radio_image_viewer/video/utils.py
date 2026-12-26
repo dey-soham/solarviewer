@@ -10,6 +10,7 @@ import numpy as np
 from astropy.wcs import WCS
 
 from ..processing.image_meta import file_signature
+from ..processing.planes import image_planes, plane_path
 from ..processing.stokes import uses_rms
 from .coordinates import FrameError, coordinate_type
 from .frame_data import image_header, load_frame_data
@@ -132,8 +133,8 @@ class FrameContours:
             asked.update(coordinates=options.get("coordinates"), unit=options.get("unit"))
             shape = image_data.shape
         else:
-            if layer.get("source") == "external":
-                asked["plane"] = layer.get("plane", 0)
+            if layer.get("source") == "external" and layer.get("plane"):
+                path = plane_path(path, layer["plane"], image_planes(path).kind)
             try:
                 own = image_header(path)
             except Exception:
