@@ -585,7 +585,9 @@ class FetchWorker(StoppableThread):
         self.progress.emit(f"{message} {self._stage}/{FETCH_STAGES}")
 
     def _image_looked_up(self, done, total):
-        self._say(f"Fetching context images, {done} of {total}…")
+        """(A count of its own, which the one of the stages would only confuse.)"""
+        self.check_stop()
+        self.progress.emit(f"Fetching context images, {done} of {total}…")
 
     def _stands(self, name, cached_status):
         """Whether the date's saved ``name`` can be shown without asking again.

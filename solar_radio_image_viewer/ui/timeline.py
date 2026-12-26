@@ -754,7 +754,7 @@ class TimelineStrip(QFrame):
         label.setToolTip(tip)
         label.setVisible(bool(lines))
         metrics = label.fontMetrics()
-        label.setMinimumWidth(max((metrics.horizontalAdvance(line) for line in (*lines, *widest)), default=0))
+        label.setMinimumWidth(max((metrics.size(0, line).width() for line in (*lines, *widest)), default=0))
 
     def set_current(self, index):
         """The image on screen."""

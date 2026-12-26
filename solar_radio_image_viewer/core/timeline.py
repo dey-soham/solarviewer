@@ -814,7 +814,9 @@ class PaneTimeline(QObject):
             of = f"of {' · '.join(filter(None, (name, pane.own_product())))}"
             lines = [*lines, of] if len(lines) < 3 else [*lines[:-1], f"{lines[-1]} {of}"]
             tip += f"\nIt is {of} alone, not of the composite"
-        strip.set_caption(lines, tip, widest=[f"{WHOLE} · 100%" if many else WHOLE])
+        # (with room for what a difference brings: switched on and off, it moves nothing)
+        widest = [f"{WHOLE} · 100%" if many else WHOLE, "not the difference"]
+        strip.set_caption(lines, tip, widest=widest)
 
     def _values_of(self, curve):
         """What the curve shows: in K where the images are turned to that (a

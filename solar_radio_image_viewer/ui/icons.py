@@ -28,7 +28,7 @@ def themed_icon(icon_name):
     """Get the full resource path for a theme-appropriate icon.
 
     Args:
-        icon_name: Base icon filename (e.g., 'browse.png')
+        icon_name: Base icon filename (e.g., 'settings.png')
 
     Returns:
         Full resource path to the appropriate icon

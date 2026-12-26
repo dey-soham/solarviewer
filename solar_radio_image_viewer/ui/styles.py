@@ -74,7 +74,6 @@ FONT_SMALL = 9  # buttons, tabs, table rows, hints
 FONT_BODY = 10  # everything else
 FONT_SECTION = 11  # section titles inside a window
 FONT_TITLE = 18  # a window's or dialog's one title
-FONT_HEADLINE = 21  # the empty canvas's one line
 # Spacing steps, in pixels (scaled by Qt with the display)
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
 CONTROL_HEIGHT = 28  # of a button or input, border included, in pixels
@@ -90,7 +89,6 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   LinkButton      a text button in the accent, no border ("RMS box…"; flush="true": its
 #                   text lines up with the text above and below it)
 #   GhostButton     a plain text button, no border or fill until hovered ("Run in background")
-#   IconOnlyButton  a square icon button with a border
 #   IconOnlyNBGButton  a square icon button with no background
 #   NavButton       a flat text/glyph button in a toolbar row (opens="true": a menu,
 #                   with an arrow after its text; opens="bare": without one, "…")
@@ -99,10 +97,8 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   Kicker          a QLabel heading a block: small capitals in the accent
 #   SectionTitle    a QLabel heading a section
 #   DialogTitle     a QLabel titling a dialog
-#   Headline        a QLabel of one large line (the empty canvas)
 #   SecondaryText   a QLabel hint in muted text (alias: Hint)
 #   Meta            a QLabel of the smallest muted text (dates, sizes)
-#   StatusLabel     a QLabel framed as a status line
 #   StatusButton    a flat outlined button in the status bar (with a dot
 #                   before its text: ui.widgets.StatusDotButton)
 #   Badge           a QLabel pill with a short fact ("12 files")
@@ -144,7 +140,6 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   Segmented       a QWidget holding a row of checkable buttons, one on
 #   HeaderSegmented the same on a filled track with no border (the header)
 #   LauncherButton  a 28px bordered icon button opening a window
-#   SectionHeader   a QPushButton heading a collapsible section
 #   KeyValue        a QTableWidget of label/value rows, no frame, mostly no header
 #   DocumentTabs    the QTabBar of the main window's image tabs
 #   StartRow        a clickable QFrame row of the welcome page: something to start with
@@ -188,7 +183,6 @@ ROLES = (
     "PrimaryButton",
     "LinkButton",
     "GhostButton",
-    "IconOnlyButton",
     "IconOnlyNBGButton",
     "NavButton",
     "PlayButton",
@@ -196,11 +190,9 @@ ROLES = (
     "Kicker",
     "SectionTitle",
     "DialogTitle",
-    "Headline",
     "SecondaryText",
     "Hint",
     "Meta",
-    "StatusLabel",
     "StatusButton",
     "Badge",
     "Key",
@@ -239,7 +231,6 @@ ROLES = (
     "Segmented",
     "HeaderSegmented",
     "LauncherButton",
-    "SectionHeader",
     "KeyValue",
     "DocumentTabs",
     "StartRow",
@@ -547,9 +538,8 @@ def get_stylesheet(palette, is_dark=True):
     /* (a role's own colour would outrank the rule above: a form that is
        locked dims all its text, not all but these) */
     QLabel#Kicker:disabled, QLabel#SectionTitle:disabled, QLabel#SecondaryText:disabled,
-    QLabel#Meta:disabled, QLabel#Hint:disabled, QLabel#Headline:disabled, QLabel#Mono:disabled,
-    QLabel#DetailName:disabled, QLabel#DetailValue:disabled, QLabel#DetailMono:disabled,
-    QLabel#StatusLabel:disabled, QFrame#Field QLabel:disabled {{
+    QLabel#Meta:disabled, QLabel#Hint:disabled, QLabel#Mono:disabled, QLabel#DetailName:disabled,
+    QLabel#DetailValue:disabled, QLabel#DetailMono:disabled, QFrame#Field QLabel:disabled {{
         color: {p['disabled']};
     }}
     QLabel#Kicker {{
@@ -565,10 +555,6 @@ def get_stylesheet(palette, is_dark=True):
         font-size: {FONT_TITLE}pt;
         font-weight: 500;
     }}
-    QLabel#Headline {{
-        font-size: {FONT_HEADLINE}pt;
-        font-weight: 500;
-    }}
     QLabel#SecondaryText, QLabel#Hint {{
         color: {p['text_secondary']};
         font-size: {FONT_SMALL}pt;
@@ -576,13 +562,6 @@ def get_stylesheet(palette, is_dark=True):
     QLabel#Meta {{
         color: {p['text_secondary']};
         font-size: {FONT_META}pt;
-    }}
-    QLabel#StatusLabel {{
-        padding: {SPACE_S}px {SPACE_M}px;
-        background-color: {p['surface']};
-        border: 1px solid {p['divider']};
-        border-radius: {RADIUS}px;
-        font-size: {FONT_SMALL}pt;
     }}
     *[mono="true"], *[mono="small"] {{
         font-family: {MONO_FAMILY};
@@ -1118,21 +1097,6 @@ def get_stylesheet(palette, is_dark=True):
         color: {p['text_secondary']};
         padding: 0 {SPACE_XS}px;
     }}
-    QPushButton#SectionHeader {{
-        text-align: left;
-        padding: {SPACE_S}px {SPACE_M}px;
-        font-weight: 500;
-        background-color: {p['surface']};
-        border: 1px solid {p['divider']};
-    }}
-    QPushButton#SectionHeader:hover {{
-        background-color: {p['button_hover']};
-        border-color: {p['highlight']};
-    }}
-    QPushButton#SectionHeader:pressed {{
-        background-color: {p['button_pressed']};
-        color: {p['text']};
-    }}
     QPlainTextEdit#Console {{
         font-family: {MONO_FAMILY};
         font-size: {FONT_SMALL}pt;
@@ -1366,16 +1330,6 @@ def get_stylesheet(palette, is_dark=True):
     QPushButton#GhostButton:disabled {{
         color: {p['disabled']};
         border-color: transparent;
-    }}
-    QPushButton#IconOnlyButton {{
-        min-width: 32px;
-        max-width: 32px;
-        min-height: 32px;
-        max-height: 32px;
-        padding: {SPACE_XS}px;
-    }}
-    QPushButton#IconOnlyButton:hover {{
-        border-color: {p['highlight']};
     }}
     QPushButton#IconOnlyNBGButton {{
         background-color: transparent;
@@ -2208,7 +2162,7 @@ theme_manager = ThemeManager()
 
 
 def get_icon_path(icon_name):
-    """The file name of ``icon_name`` ('browse.png') in the current theme:
+    """The file name of ``icon_name`` ('settings.png') in the current theme:
     the ``_light`` version in the light theme."""
     if theme_manager.is_dark:
         return icon_name
