@@ -697,8 +697,9 @@ def _ramp(area, colour, y):
     to ``colour`` ("#rrggbb"), or a colormap; of one with a sign from the first
     of two such colours through black to the second. Of one that has contours
     alone (a _Line) a piece of them."""
-    from matplotlib import colormaps
     from matplotlib.colors import to_rgb
+
+    from .colormaps import named_or_grey
 
     t = np.linspace(0, 1, 64)
     if isinstance(colour, _Line):
@@ -709,7 +710,7 @@ def _ramp(area, colour, y):
     elif colour.startswith("#"):
         rgb = t[:, None] * to_rgb(colour)
     else:
-        rgb = colormaps[colour if colour in colormaps else "gray"](t)[:, :3]
+        rgb = named_or_grey(colour)(t)[:, :3]
     return _small_image(area, (0, y - _RAMP[1] / 2 - 0.5, _RAMP[0], _RAMP[1]), np.broadcast_to(rgb, (2, 64, 3)))
 
 

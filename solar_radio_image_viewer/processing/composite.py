@@ -396,7 +396,7 @@ class Drawing:
 
         def shade(i, strength):
             image = self._images[len(self.composite.layers) + i]
-            colours = colormaps[image.colormap if image.colormap in colormaps else "gray"](strength)
+            colours = named_or_grey(image.colormap)(strength)
             return colours[..., :3].astype(np.float32) * (1 if i == self.facts.under[0] else self._top(i))
 
         def make():
@@ -406,11 +406,8 @@ class Drawing:
             picture[..., 3] = 255
             return picture
 
-        from matplotlib import colormaps
+        from .colormaps import named_or_grey
 
-        from .colormaps import ensure_solar_colormaps
-
-        ensure_solar_colormaps()
         return self._kept(("own colours", *self._looks()), view, size, make)
 
     def _top(self, i):
