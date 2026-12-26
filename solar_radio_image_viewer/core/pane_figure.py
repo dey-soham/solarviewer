@@ -18,7 +18,7 @@ import matplotlib
 from matplotlib.patches import Ellipse, Rectangle
 
 from ..tools.preview import contrast_colors, halo
-from ..tools.roi_stats import name_place, names_shown
+from ..tools.roi_stats import Region, name_place, names_shown
 from ..ui.busy import busy
 from ..ui.styles import get_matplotlib_params, palette_for
 
@@ -182,20 +182,27 @@ class _StandIn(Stead):
 
 def _draw_regions(drawing):
     """The regions as RegionLayer paints them over the canvas, in the colours
-    of their curves while the Time series window is open."""
+    of their curves while the Time series window is open; one that it measures
+    elsewhere in this image is there too, and has its colour and its name there."""
     axes = drawing.image_plot.axes
     line, shadow = contrast_colors(drawing)
     marks = drawing.region_marks or {}
-    for region in drawing.regions:
+
+    def draw(region, colour):
         x1, y1, x2, y2 = region.corners
         kind, at = (Rectangle, region.outline()[0]) if region.shape == "rect" else (Ellipse, ((x1 + x2) / 2, (y1 + y2) / 2))
-        outline = kind(
-            at, x2 - x1, y2 - y1, angle=region.angle, fill=False, linewidth=0.9, alpha=0.85,
-            edgecolor=marks[region.key].colour if region.key in marks else line,
+        return axes.add_patch(kind(
+            at, x2 - x1, y2 - y1, angle=region.angle, fill=False, linewidth=0.9, alpha=0.85, edgecolor=colour,
             path_effects=halo(shadow, 0.9), zorder=11,
-        )
-        outline._region = region
-        axes.add_patch(outline)
+        ))
+
+    for region in drawing.regions:
+        mark = marks.get(region.key)
+        if mark is not None and mark.placed is not None:
+            draw(region, line)
+            corners, angle = mark.placed
+            region = Region(region.shape, corners, region.key, angle, region.name)
+        draw(region, line if mark is None else mark.colour)._region = region  # (write_region_names)
 
 
 def write_region_names(drawing):
