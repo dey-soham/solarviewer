@@ -532,8 +532,9 @@ class CompositeMixin:
     # ------------------------------------------------- following the image
     def steps_in_time(self):
         """Whether a step from file to file goes to another time, along the
-        timeline: those of the same time at other frequencies, or wavelengths, are
-        in the composite on screen, of this pane or of one that steps with it."""
+        timeline: beside a composite, of this pane or of one that steps with it,
+        which has the files of the same time at other frequencies already, and
+        would be another picture over an image of another wavelength."""
         timeline, together = self.timeline, self.page.sync.stepping_with(self) if self.page is not None else ()
         on = any(pane.composite_is_on() for pane in (self, *together))
         if self._is_remote_mode:  # (of the files of a server the timeline does not know the frequencies)
