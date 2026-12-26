@@ -285,6 +285,7 @@ def _tool_button(action):
 # The overlays that go from pane to pane with the display: their switches and
 # their styles. (Contours do not: they are of images of their own.)
 SHARED_OVERLAYS = ("beam", "grid", "solar_disk", "sun_grid", "scale_bar")
+OWN_COLOURS = "Differences and composites have colours of their own, which stay"
 
 
 def overlay_box(pane, name):
@@ -540,7 +541,7 @@ class ComparePanel(QWidget):
         self.apply_button = link_button("Apply to all panes", page.apply_display_to_all)
         self.apply_button.setToolTip(
             "Give every pane the active pane's colormap, stretch, gamma and "
-            "overlays, and its range where the Stokes product and unit match"
+            f"overlays, and its range where the Stokes product and unit match.\n{OWN_COLOURS}"
         )
         apply_row.addWidget(self.apply_button)
         block_layout.addLayout(apply_row)
@@ -1017,7 +1018,7 @@ class ImagePage(QWidget):
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
             "Give every pane this pane's colormap, stretch, gamma and overlays, "
-            "and its range where the Stokes product and unit match" + ("" if name else "\nOpen an image first")
+            "and its range where the Stokes product and unit match.\n" + (OWN_COLOURS if name else "Open an image first")
         )
 
     # ----------------------------------------------------------- panes
@@ -1377,39 +1378,46 @@ class ImagePage(QWidget):
     def apply_display_to_all(self):
         """Give every pane the active pane's colormap, stretch, gamma and
         overlays (SHARED_OVERLAYS), and its range where the Stokes product
-        and unit match."""
+        and unit match. The colours are for what is of its kind: a difference
+        has its own, about no change, and those of a composite are its layers'."""
         source = self._active
         if source is None:
             return
-        cmap = source.cmap_combo.currentText()
-        stretch = source.stretch_combo.currentText()
-        gamma = source.gamma_entry.text()
-        unit = source.range_key()  # (what the range is of)
-        try:
-            vmin, vmax = float(source.vmin_entry.text()), float(source.vmax_entry.text())
-        except ValueError:
-            vmin = vmax = None
+        composite = source.painted_composite() is not None  # (its image's display is not on screen)
+        colours = None if composite else (
+            source.cmap_combo.currentText(), source.stretch_combo.currentText(), source.gamma_entry.text()
+        )
+        display = None if composite else source._shown_display()  # (what the range is of, and the range)
         overlays = {
             name: (overlay_box(source, name).isChecked(), overlay_style(source, name))
             for name in SHARED_OVERLAYS
         }
         others = [pane for pane in self.panes if pane is not source]
+        apart = [pane for pane in others if pane.current_image_data is not None and pane._look_kind != source._look_kind]
         with busy("Applying the display to the panes…", self) as task:
             for index, pane in enumerate(others):
                 if len(others) > 1:
                     task.update(done=index, total=len(others))
                     pane.batch_position = (index + 1, len(others))
                 try:
-                    self._take_display(pane, cmap, stretch, gamma, unit, vmin, vmax, overlays)
+                    self._take_display(pane, None if pane in apart else colours, display, overlays)
                 finally:
                     pane.batch_position = None
         self._compare_panel.refresh_overlays()
-        self.window().statusBar().showMessage(
-            f"Pane {self.letter(source)}'s display applied to every pane"
-        )
+        letter, kept = self.letter(source), " ".join(self.letter(pane) for pane in apart)
+        if composite:
+            said = f"Pane {letter}'s overlays applied to every pane: its colours are those of a composite"
+        elif apart:
+            keep = "keeps its colours" if len(apart) == 1 else "keep their colours"
+            said = f"Pane {letter}'s display applied to every pane; {kept} {keep}: a difference has its own"
+        else:
+            said = f"Pane {letter}'s display applied to every pane"
+        self.window().statusBar().showMessage(said)
 
-    def _take_display(self, pane, cmap, stretch, gamma, unit, vmin, vmax, overlays):
-        """``pane`` shows the display given, and draws again."""
+    def _take_display(self, pane, colours, display, overlays):
+        """``pane`` shows the display given, and draws again: ``colours``
+        (colormap, stretch, gamma) or None, the range of ``display`` (a
+        _shown_display, or None) where it is of what the pane shows."""
         controls = (
             pane.cmap_combo,
             pane.stretch_combo,
@@ -1422,15 +1430,17 @@ class ImagePage(QWidget):
         for control in controls:
             control.blockSignals(True)
         try:
-            pane.cmap_combo.setCurrentText(cmap)
-            pane.stretch_combo.setCurrentText(stretch)
-            pane.gamma_entry.setText(gamma)
-            try:
-                pane.gamma_slider.setValue(int(float(gamma) * 20))
-            except ValueError:
-                pass
-            if vmin is not None and pane.range_key() == unit:
-                pane.show_range(vmin, vmax)
+            if colours is not None:
+                cmap, stretch, gamma = colours
+                pane.cmap_combo.setCurrentText(cmap)
+                pane.stretch_combo.setCurrentText(stretch)
+                pane.gamma_entry.setText(gamma)
+                try:
+                    pane.gamma_slider.setValue(int(float(gamma) * 20))
+                except ValueError:
+                    pass
+            if display is not None and pane.range_key() == display[0]:
+                pane.show_range(*display[1:])
                 pane.show_range_preset(None)
             for name, (on, style) in overlays.items():
                 overlay_box(pane, name).setChecked(on)
