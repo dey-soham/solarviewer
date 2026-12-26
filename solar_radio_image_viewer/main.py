@@ -18,6 +18,7 @@ from PyQt5.QtCore import QSettings, QTimer, QUrl
 from .ui.styles import theme_manager
 from .ui.app import create_app, apply_theme, start_again_at_exit
 from .ui.errors import ask, show_error
+from .ui.garbage import keep_what_is_loaded
 from .utils.command_line import command
 from . import __version__
 
@@ -290,6 +291,7 @@ def main():
             from .ui import background
 
             background.warm_up()
+            keep_what_is_loaded()
 
             splash.step("Applying the theme…", 72)
 

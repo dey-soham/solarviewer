@@ -10,6 +10,10 @@ new tab or dialog: once in a while the program ended there with a segmentation
 fault. So Python's own collecting is off in a process with windows, and a
 timer on their thread does what Python would have done by then, by the same
 measures. (The worker processes have no windows, and collect as ever.)
+
+Now and then all there is is gone through. What the libraries consist of, a
+quarter of a million objects that stay, is left out of that: with it the
+windows stood still for 0.15 s each time, a movie on them too.
 """
 
 import gc
@@ -60,3 +64,11 @@ def start_collecting(app):
     """Have garbage collected on the thread of ``app`` from now on."""
     if app.findChild(QObject, "GarbageCollector", Qt.FindDirectChildrenOnly) is None:
         GarbageCollector(app)
+        keep_what_is_loaded()
+
+
+def keep_what_is_loaded():
+    """All objects there are stay, and are not gone through any more: to call
+    once libraries are loaded, before a window is made (none of its objects
+    would ever go)."""
+    gc.freeze()
