@@ -58,21 +58,26 @@ class SeriesLayer(CanvasOverlay):
 
 class RegionWanted(SeriesLayer):
     """Asks for a region: the next drag on the image draws it, with the pane's
-    own Rectangle tool. ``ended`` when it is there, or when the user takes
-    another tool or presses Esc."""
+    own Rectangle tool; the one there was is back then. ``ended`` when it is
+    there, or when the user takes another tool or presses Esc."""
 
     def __init__(self, pane):
         super().__init__(pane)
-        self._before = len(pane.regions)
+        self._before, self._tool = {region.key for region in pane.regions}, pane.region_mode
         pane.set_region_mode(RegionMode.RECTANGLE)
         pane.canvas.setFocus()
         self._signals = pane.content_changed, pane.rect_action.toggled
         for signal in self._signals:
-            signal.connect(self._look)
+            signal.connect(self._look, Qt.QueuedConnection)  # (once the pane is done with the mouse)
         self.refresh()
 
+    @property
+    def _drawn(self):
+        """Whether there is another region than those before."""
+        return any(region.key not in self._before for region in self.pane.regions)
+
     def _look(self, *_):
-        if len(self.pane.regions) > self._before or not self.pane.rect_action.isChecked():
+        if self._signals and (self._drawn or not self.pane.rect_action.isChecked()):
             self.take_off()
             self.ended.emit()
 
@@ -80,14 +85,15 @@ class RegionWanted(SeriesLayer):
         for signal in self._signals:
             signal.disconnect(self._look)
         self._signals = ()
-        if len(self.pane.regions) <= self._before and self.pane.rect_action.isChecked():
-            self.pane.set_region_mode(RegionMode.PAN)  # (nobody asks for one any more)
+        if self.pane.rect_action.isChecked():
+            self.pane.set_region_mode(self._tool)  # (the next drag draws no other)
         super().take_off()
 
     def eventFilter(self, watched, event):
         super().eventFilter(watched, event)
         if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape and not self.isHidden():
-            self.pane.set_region_mode(RegionMode.PAN)
+            self.take_off()
+            self.ended.emit()
             return True
         return False
 
