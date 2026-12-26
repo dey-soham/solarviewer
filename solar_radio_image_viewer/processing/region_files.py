@@ -399,7 +399,8 @@ def read_regions(path, image, most=math.inf):
     with open(path, encoding="utf-8-sig", errors="replace") as file:
         lines = file.read().splitlines()
     first = next((line for line in lines if line.strip()), "")
-    casa = first.lstrip().upper().startswith("#CRTF") or (program_of(path) == CASA and "[" in "".join(lines))
+    # (Without its heading a file is CASA's by the brackets of its regions, whatever its name)
+    casa = first.lstrip().upper().startswith("#CRTF") or any(_CASA_REGION.match(line.strip()) for line in lines)
     placing = _Placing(image, most)
     (_read_casa if casa else _read_ds9)(lines, placing)
     if not placing.regions and not set(placing.left_out) - {NOT_UNDERSTOOD}:
