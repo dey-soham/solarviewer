@@ -574,7 +574,7 @@ class TimeDistancePage(Page):
         head += [f"Speed {line}" for line in self._speeds_said()]
         columns = [Column(f"{place:.7g}", f"{place:.7g}", column) for place, column in zip(self.map.places, values.T)]
         said = self.said_of_tables([("The line", self.model.cut)], places)
-        return Sheet((*head, *said), (*self.image_columns(places), *columns))
+        return Sheet((*head, *said), (*self.image_columns(places, self.model.cut.frames), *columns))
 
     def _speeds_said(self):
         """Each of the speeds on the map, for the head of a file."""
@@ -583,7 +583,12 @@ class TimeDistancePage(Page):
             yield f"{number}: {self._speed_said(speed)} in the plane of the sky, {when} UT"
 
     def _speeds_sheet(self):
-        speeds, scale, radius = self._all_speeds, self._per_length, self._radius
+        speeds, scale, radius, frames = self._all_speeds, self._per_length, self._radius, self.model.cut.frames
+        # (of cubes of channels that of the plane shown, which the first of them has not)
+        shown = {
+            track.frequency: next((frames[place].frequency for place in track.places.tolist() if place in frames), track.frequency)
+            for track in self.model.tracks
+        }
         per_second, unit = (695700 / radius, "km/s") if radius else (1.0, f"{self.model.cut.scale[1]}/s")
         name, length = unit.replace("/", "_"), "rsun" if self.length_unit == RSUN else self.length_unit.lower()
         numbers = [
@@ -603,7 +608,7 @@ class TimeDistancePage(Page):
             "Errors: of placing the two ends of a speed's line to a pixel of the map",
         ]
         return Sheet(tuple(head), (
-            Column("frequency_mhz", "Frequency (MHz)", np.array([(speed.frequency or np.nan) / 1e6 for speed in speeds])),
+            Column("frequency_mhz", "Frequency (MHz)", np.array([(shown[speed.frequency] or np.nan) / 1e6 for speed in speeds])),
             Column("start_ut", "Start (UT)", [iso_time(speed.start[0]) for speed in speeds]),
             Column("end_ut", "End (UT)", [iso_time(speed.end[0]) for speed in speeds]),
             *(Column(name, title, np.array(values)) for name, title, values in numbers),

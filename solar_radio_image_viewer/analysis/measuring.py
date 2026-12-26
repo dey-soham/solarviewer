@@ -206,6 +206,15 @@ def _runs(jobs):
     return runs
 
 
+def tell(owner, signal, *what):
+    """On a thread: emit the signal of this name of ``owner``. (Once the
+    window is closed, and that with it, not even its signals can be asked for.)"""
+    try:
+        getattr(owner, signal).emit(*what)
+    except RuntimeError:
+        pass  # (closed meanwhile)
+
+
 class Measurer(QObject):
     """Has one series of images measured, on a thread of its own. What was
     measured is kept: going back to a region, or looking at another part of
@@ -260,7 +269,7 @@ class Measurer(QObject):
             nonlocal told
             if time.monotonic() - told > TELL_S and self._reading is reading:
                 told, self.done = time.monotonic(), done
-                self._tell("grown")
+                tell(self, "grown")
 
         series, signatures = None, ()
         try:
@@ -273,15 +282,7 @@ class Measurer(QObject):
             series, signatures = Series(frames), [file_signature(path) for path in paths] * (len(planes) if planes else 1)
         except Exception:
             logger.exception("The headers of the images could not be read")
-        self._tell("_series_read", reading, series, signatures, planes is not None)
-
-    def _tell(self, signal, *what):
-        """On a thread: emit the signal of this name. (Once the window is
-        closed, and this with it, not even its signals can be asked for.)"""
-        try:
-            getattr(self, signal).emit(*what)
-        except RuntimeError:
-            pass  # (closed meanwhile)
+        tell(self, "_series_read", reading, series, signatures, planes is not None)
 
     def _take_series(self, reading, series, signatures, of_cube):
         if reading is not self._reading:
@@ -364,7 +365,7 @@ class Measurer(QObject):
                 table.take(place, row, which)
             if time.monotonic() - told > TELL_S and self._run is run:
                 told = time.monotonic()
-                self._tell("grown")
+                tell(self, "grown")
 
         def find(runs, places):
             for measure, tables in runs:
@@ -406,7 +407,7 @@ class Measurer(QObject):
         except Exception:
             logger.exception("The images could not be measured")
             self.failed = self._run is run
-        self._tell("_ended", run)
+        tell(self, "_ended", run)
 
     def _end(self, run):
         if run is self._run:

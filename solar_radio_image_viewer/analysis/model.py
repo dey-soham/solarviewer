@@ -22,7 +22,7 @@ from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
 from ..utils.saved_settings import saved
 from .beside import look_beside
-from .measuring import LINE, NUMBERS, SOURCE, Job, Measurer
+from .measuring import LINE, NUMBERS, SOURCE, Job, Measurer, tell
 from .subject import Subject, Subjects
 
 logger = logging.getLogger(__name__)
@@ -193,9 +193,7 @@ class Model(QObject):
 
     def _list_beside(self, folder, pattern):
         """On a thread."""
-        found = look_beside(folder, pattern)
-        if not sip.isdeleted(self):
-            self._looked_beside.emit(folder, found)
+        tell(self, "_looked_beside", folder, look_beside(folder, pattern))
 
     def _take_beside(self, folder, found):
         if folder != self._beside_of or found == self.beside:
@@ -565,8 +563,7 @@ class Model(QObject):
                 spec = row.placed if is_line else row.placed[0]
         except Exception:
             logger.exception("What was drawn could not be placed in the image")
-        if not sip.isdeleted(self):
-            self._placed.emit(drawn, spec)
+        tell(self, "_placed", drawn, spec)
 
     def _take_placed(self, drawn, spec):
         self._specs[drawn] = spec or False
