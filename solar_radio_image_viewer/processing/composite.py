@@ -350,12 +350,12 @@ class Drawing:
                 return images, Strongest([table])
             return images, Signed(table, (layers[0].sigma, layers[1].sigma), layers[1].range.high)
         colours = [composite.layers[i].colour or UNPOLARIZED for i in shown]
-        # (the noise of a picture that fills its frame is not known: where
-        # nothing changed its colours add up to grey by themselves)
-        if composite.kind == "times" and all(image.radio for image in images):
-            tables = [_table(layers[i], colour, FADE) for i, colour in zip(shown, colours)]
+        # (the noise of a picture that fills its frame is not known)
+        noisy = composite.kind == "times" and all(image.radio for image in images)
+        tables = [_table(layers[i], colour, FADE if noisy else None) for i, colour in zip(shown, colours)]
+        if noisy and len(shown) > 1:
             return images, Changed(tables, max(layers[i].sigma for i in shown))
-        return images, Strongest([_table(layers[i], colour) for i, colour in zip(shown, colours)])
+        return images, Strongest(tables, grey=composite.kind != "frequencies" and len(shown) > 1)
 
     def _values(self, image, view, size):
         """The values of an ``image`` on a picture."""
