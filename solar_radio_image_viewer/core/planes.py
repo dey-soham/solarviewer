@@ -267,7 +267,7 @@ class PlanesMixin:
             self._planes = read.planes
         if self.plane_stepper is not None:
             self.plane_stepper.show_planes(self._planes, self.plane)
-        self.timeline.take_planes()
+        self.timeline.take_planes(read.signature if own else None)
 
     def show_plane(self, index, display=None):
         """Show the plane of the image with the number ``index`` (from 0), as

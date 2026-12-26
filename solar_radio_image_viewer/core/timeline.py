@@ -11,6 +11,7 @@ in turn for the order of the images and when they were taken.
 import logging
 import os
 import threading
+import time
 from textwrap import wrap
 
 import numpy as np
@@ -22,7 +23,7 @@ from PyQt5.QtWidgets import QActionGroup, QMenu
 from ..dialogs.form import readable_number
 from ..processing.fits_io import still_being_written
 from ..processing.series import QUANTITIES, RegionSpec, Settings
-from ..processing.series_frames import Series, read_frames
+from ..processing.series_frames import Series, read_frames, signatures
 from ..processing.series_pool import WORKERS
 from ..processing.stokes import uses_rms
 from ..ui.busy import is_busy
@@ -42,6 +43,10 @@ MEASURE_MS = 600  # the images are measured once nothing has moved for this long
 MANY = 200  # images: with so many, it says how far it is
 WHOLE, CAPTION_WIDTH = "whole image", 16  # what is said of the curve, in lines of so many letters
 GROWING_MS = 1000  # a file still being written is looked at again after this long
+# While images play, or their folder is followed, some may be written again
+# under their names: their files are looked at after so long (s), or after so
+# many times what a look takes, which a slow disk would do little else but answer
+LOOK_S, LOOK_REST = 5, 100
 # How long an image waits to be drawn for word of others beside it (s): drawing
 # it a second time, in less room, would take three times that
 BESIDE_S = 0.05
@@ -117,14 +122,26 @@ class PaneTimeline(QObject):
 
     changed = pyqtSignal()  # another image is on screen, or there are others along it
     measured = pyqtSignal()  # more of the curve is known
-    # (a file list, the Series of it, which of them are still being written), from a thread
-    _read = pyqtSignal(object, object, object)
+    # From threads: (which reading of the headers it is, their Series, which files are still
+    # being written, file -> its file_signature of those read), and (the files looked at, that
+    # of each, how many seconds it took)
+    _read = pyqtSignal(object, object, object, object)
+    _looked = pyqtSignal(object, object, float)
 
     def __init__(self, pane):
         super().__init__(pane)
         self._pane = pane
         self._files = []  # the pane's file list, as last seen
         self._series = None  # of those files, or those before them, None until read
+        self._signed = {}  # absolute path -> the file_signature of what was read of it
+        self._opened = None  # that of the image the pane has read
+        self._tried = None  # that of the last one shown because it was written again
+        self._found = set()  # files found to be written again since
+        self._anew = set()  # and those whose headers are to be read again
+        self._reading = self._look = None  # what stands for the reading of headers, and the look at the files, under way
+        self._look_took = 0.0  # seconds, the last
+        self._look_soon = QTimer(self, singleShot=True)
+        self._look_soon.timeout.connect(self._look_at_files)
         self._growing = set()  # those not all there yet
         self._growing_soon = QTimer(self, singleShot=True, interval=GROWING_MS)
         self._growing_soon.timeout.connect(self._read_series)
@@ -138,6 +155,7 @@ class PaneTimeline(QObject):
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
         self.written = 0  # how often its files were written anew
         self._read.connect(self._take_series, Qt.QueuedConnection)
+        self._looked.connect(self._take_look, Qt.QueuedConnection)
         settings = QSettings("SolarViewer", "SolarViewer")
         name = settings.value(*CURVE)
         self._quantity = name if name in CURVES else CURVE[1]
@@ -152,6 +170,7 @@ class PaneTimeline(QObject):
         self._measure_soon.timeout.connect(self._measure)
         self._watch = FolderWatch(self)
         self._watch.changed.connect(lambda: pane.refresh_file_list())
+        self._watch.changed.connect(lambda: self._look_in(LOOK_REST * self._look_took))
         self._to_follow = False  # (as a session has it, once there is a folder)
         self._newest_after = None  # the image on screen, while a newer one is to be shown after it
         self._newest_soon = QTimer(self, singleShot=True, interval=300)
@@ -254,8 +273,8 @@ class PaneTimeline(QObject):
 
     def close(self):
         """The pane is closed."""
-        self._files = []
-        for timer in (self._measure_soon, self._growing_soon, self._newest_soon):
+        self._files, self._reading = [], None
+        for timer in (self._measure_soon, self._growing_soon, self._newest_soon, self._look_soon):
             timer.stop()
         self._watch.stop()
         self._curve.forget()
@@ -299,8 +318,16 @@ class PaneTimeline(QObject):
         self.strip.set_current(self.place_on_screen())
         self.changed.emit()
 
-    def take_planes(self):
-        """The pane has read another image, or plane, and draws it next."""
+    def take_planes(self, signature):
+        """The pane has read another image, or plane, and draws it next. The
+        ``signature`` (file_signature) is that of its file, None for a copy
+        in another view of one read before."""
+        if signature is not None:
+            self._opened = signature
+            if self._signed.get(signature[0], signature) != signature:  # (it was written again)
+                self._signed[signature[0]] = signature
+                self._found.update(path for path in self._files if os.path.abspath(path) == signature[0])
+                self._look_in(0)  # (others were too, perhaps)
         if self._find_cube():
             self._arrange()
         elif self.along_planes:
@@ -340,8 +367,10 @@ class PaneTimeline(QObject):
             self._to_follow = False
             self._follow_it(True)
         others = self._find_cube()
+        self._reading = None
         if self._series is None or set(before).isdisjoint(self._files):
             self._series, self._lines, others = None, {}, True
+            self._signed, self._found, self._anew = {}, set(), set()
         if others:
             self._arrange()
         if len(self._files) > 1 and not pane._is_remote_mode:
@@ -349,35 +378,42 @@ class PaneTimeline(QObject):
 
     def _read_series(self):
         # (of the files known already nothing is asked again)
+        out = self._growing | self._anew
         known = {} if self._series is None else {
-            frame.path: frame for frame in self._series.frames if not frame.error and frame.path not in self._growing
+            frame.path: frame for frame in self._series.frames if not frame.error and frame.path not in out
         }
+        self._reading = object()
         threading.Thread(
-            target=self._read_headers, args=(self._files, known), name="read-series", daemon=True
+            target=self._read_headers, args=(self._reading, self._files, known), name="read-series", daemon=True
         ).start()
 
-    def _read_headers(self, files, known):
+    def _read_headers(self, reading, files, known):
         """On a thread: the Series of ``files``, ``known`` having the frames of
         some of them."""
         new = [path for path in files if path not in known]
         try:
+            signed = signatures(new)
             growing = {path for path in new if still_being_written(path)}
             # (a process stays free, for the pictures of the images)
-            frames = read_frames(new, max(1, WORKERS - 1), cancelled=lambda: self._files is not files)
+            frames = read_frames(
+                new, max(1, WORKERS - 1), cancelled=lambda: self._reading is not reading, signed=signed
+            )
             read = dict(zip(new, frames))
             series = Series([known.get(path) or read[path] for path in files])
         except Exception:
             logger.exception("The headers of the images could not be read")
             return
         if not sip.isdeleted(self):
-            self._read.emit(files, series, growing)
+            self._read.emit(reading, series, growing, dict(zip(new, signed)))
 
-    def _take_series(self, files, series, growing):
-        if files is not self._files:
+    def _take_series(self, reading, series, growing, signed):
+        if reading is not self._reading:
             return  # (others are being read by now)
         last = self._line is not None and self.place_on_screen() == len(self.steps) - 1
         self._series, self._growing, self._lines = series, growing, {}
-        self._pane.know_beside(files, series)
+        self._signed.update((one[0], one) for one in signed.values() if one is not None)
+        self._anew = (self._anew - set(signed)).intersection(self._files)
+        self._pane.know_beside(self._files, series)
         if growing:
             self._growing_soon.start()
         self._arrange()
@@ -390,6 +426,64 @@ class PaneTimeline(QObject):
     def growing(self):
         """The files, as the file list has them, that are not all there yet."""
         return self._growing
+
+    # -------------------------------------- files written again under their names
+    @property
+    def outdated(self):
+        """Whether the file of the pane's image was written again since the
+        pane has read it."""
+        opened = self._opened
+        return opened is not None and self._signed.get(opened[0], opened) != opened
+
+    def _plays(self):
+        """Whether its images are played."""
+        return self._player is not None and self._player.playing and self._pane in self._player.panes()
+
+    def _look_in(self, seconds):
+        """Look at the files in so long, unless that comes sooner."""
+        if not 0 <= self._look_soon.remainingTime() <= 1000 * seconds:
+            self._look_soon.start(round(1000 * seconds))
+
+    def _look_at_files(self):
+        """Whether the files still hold what was read of them is found out
+        on a thread."""
+        found, self._found = self._found, set()
+        if found:
+            self._take_anew(found)
+        if self._look is not None or self._series is None:
+            return
+        files = self._look = self._files
+
+        def look():
+            began = time.monotonic()
+            found = signatures(files)
+            if not sip.isdeleted(self):
+                self._looked.emit(files, found, time.monotonic() - began)
+
+        threading.Thread(target=look, name="look-at-files", daemon=True).start()
+
+    def _take_look(self, files, found, seconds):
+        self._look, self._look_took = None, seconds
+        others = {
+            path: now for path, now in zip(files, found)
+            if now is not None and self._signed.get(now[0], now) != now and path not in self._growing
+        }
+        if others and files is self._files:
+            self._signed.update((now[0], now) for now in others.values())
+            self._take_anew(set(others))
+        if self.following or self._plays():
+            self._show_newest()
+            self._look_in(max(LOOK_S, LOOK_REST * seconds))
+
+    def _take_anew(self, paths):
+        """The files ``paths`` hold others than they did: what was made of
+        them is made again."""
+        self._anew |= paths
+        self.written += 1
+        self._curve.forget(paths)
+        pictures.forget_files(paths)
+        self._player.steps_changed(self._pane)  # (the titles are of those before)
+        self._read_series()
 
     def _arrange(self):
         """Have the images at the frequency of the one on screen on the
@@ -482,20 +576,29 @@ class PaneTimeline(QObject):
         if on:
             self._watch.watch(self._pane._file_base_dir)
             self._pane.refresh_file_list()
+            self._look_at_files()
         else:
             self._watch.stop()
         self.strip.set_following(on)
 
     def _show_newest(self):
-        """The last image, if one came after that on screen: unless the user
-        has gone elsewhere since, and once nothing is under way."""
-        after = self._newest_after
-        if after is None or self._player.playing or self.steps[-1:] in ([], [after]):
+        """The last image, if one came after that on screen, or this one as
+        it was written again: unless the user has gone elsewhere since, and
+        once nothing is under way."""
+        after, to = self._newest_after, None
+        if after is not None and self.steps[-1:] not in ([], [after]):
+            to = self.steps[-1]
+        elif self.following and self.outdated and self._pane.passing is None:
+            now, here = self._signed[self._opened[0]], self._on_screen()
+            if now != self._tried and here not in self._anew and self.place(here) >= 0:  # (it is whole)
+                to = here
+        if to is None or self._player.playing:
             return
         if is_busy() or not hands_off():
             self._newest_soon.start()
         else:
-            self._player.go_to(self._pane, self.steps[-1])
+            self._tried = self._signed.get(self._opened[0]) if self._opened is not None else None
+            self._player.go_to(self._pane, to)
 
     # ------------------------------------------------------ the light curve
     def renew_curve(self):
@@ -546,13 +649,17 @@ class PaneTimeline(QObject):
         return nx / 2, ny / 2
 
     def files_written_anew(self):
-        """The files may hold others than they did: what was made of them is
-        made again."""
+        """The files may hold others than they did, and the pane reads its own
+        again: what was made of them is made again."""
         pictures.clear()
         self.written += 1
+        self._signed = {}
         self._curve.forget()
         self._of = None
         self.renew_curve()
+        if self._series is not None:
+            self._anew.update(self._files)
+            self._read_series()
 
     def _images_move(self, _pane):
         """While images go by, the processes make pictures of them."""
@@ -704,6 +811,7 @@ class PaneTimeline(QObject):
         playing = player.playing and self._pane in player.panes()
         if playing and not strip.playing:
             strip.track.look_away()  # (the bubble would be in front of the movie)
+            self._look_at_files()
         strip.set_playing(playing)
         strip.set_playable(player.why_not(self._pane))
         strip.set_fps(player.fps)

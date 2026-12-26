@@ -111,6 +111,7 @@ class PictureStore(QObject):
         self._bytes = 0
         self._wanted = {}  # who -> jobs, the most urgent first
         self._making = set()
+        self._outdated = set()  # those of _making whose file was written again meanwhile
         self._no_room = set()  # jobs wanted whose pictures had to go for more urgent ones
         self._lost = set()  # jobs that were in the processes when one of them ended
         self._rested = QTimer(self, singleShot=True, interval=RESTED_MS)
@@ -146,9 +147,19 @@ class PictureStore(QObject):
             self._bytes -= _size(picture)
 
     def clear(self):
-        """Forget them all (a file was written again under its name)."""
+        """Forget them all: any file may hold another image under its name."""
         self._pictures.clear()
         self._bytes = 0
+        self._outdated.update(self._making)
+        self.cleared.emit()
+
+    def forget_files(self, paths):
+        """The files ``paths`` (a set) were written again under their names:
+        what was made of them, by itself or with others, is made again."""
+        for job in [job for job in self._pictures if _is_of(job, paths)]:
+            self.forget(job)
+        self._outdated.update(job for job in self._making if _is_of(job, paths))
+        self._send()
         self.cleared.emit()
 
     def _send(self):
@@ -174,6 +185,10 @@ class PictureStore(QObject):
 
     def _take(self, job, future):
         self._making.discard(job)
+        if job in self._outdated:
+            self._outdated.discard(job)
+            self._send()
+            return
         try:
             picture = future.result()
         except CancelledError:
@@ -218,6 +233,13 @@ class PictureStore(QObject):
             self.forget(job)
             if job in wanted:
                 self._no_room.add(job)  # (or it would be made to be dropped, again and again)
+
+
+def _is_of(job, paths):
+    """Whether one of the files ``paths`` is anywhere in a ``job``."""
+    return any(
+        _is_of(part, paths) if isinstance(part, tuple) else isinstance(part, str) and part in paths for part in job
+    )
 
 
 def _size(picture):
@@ -330,8 +352,12 @@ class FolderPictures:
         """Nothing moves any more, and the pane has the image on its screen."""
 
     def shows(self, step, held):
-        """Whether the pane has the image of ``step`` itself, in ``held``."""
-        return held is not None and step == self.here() and held == self._pane._shown_display()
+        """Whether the pane has the image of ``step`` itself, in ``held``, as
+        its file is now."""
+        return (
+            held is not None and step == self.here() and held == self._pane._shown_display()
+            and not self._pane.timeline.outdated
+        )
 
     def kept_after(self, held):
         """What is kept from there on, the pane having gone over to an image

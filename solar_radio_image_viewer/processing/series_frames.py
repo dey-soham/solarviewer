@@ -153,7 +153,7 @@ def _origin(header):
     return said if any(said) else ()
 
 
-def read_frames(paths, workers=None, progress=None, cancelled=None):
+def read_frames(paths, workers=None, progress=None, cancelled=None, signed=None):
     """The :class:`Frame` of each of ``paths``, in their order.
 
     Frames are remembered by ``file_signature``, so that asking again after
@@ -162,10 +162,11 @@ def read_frames(paths, workers=None, progress=None, cancelled=None):
     in ``workers`` processes (None: as many as ``series_pool.WORKERS``).
     ``progress(done, total)`` is called as they come. ``cancelled()`` is asked
     often: the frames not read when it says True have NOT_READ for ``error``.
+    ``signed`` has their :func:`signatures`, if these are known already.
     """
     paths = [os.fspath(path) for path in paths]
     frames, unread = [None] * len(paths), []
-    for place, signature in enumerate(_signatures(paths)):
+    for place, signature in enumerate(signatures(paths) if signed is None else signed):
         frames[place] = _known_frame(signature, paths[place])
         if frames[place] is None:
             unread.append(place)
@@ -196,8 +197,8 @@ def read_frames(paths, workers=None, progress=None, cancelled=None):
     return [frame or Frame(path, error=NOT_READ) for path, frame in zip(paths, frames)]
 
 
-def _signatures(paths):
-    """The file_signature of each of ``paths``."""
+def signatures(paths):
+    """The file_signature of each of ``paths``, in their order."""
     first, rest = paths[:ASKING], paths[ASKING:]
     began = time.perf_counter()
     found = [file_signature(path) for path in first]
