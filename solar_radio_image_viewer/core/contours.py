@@ -37,6 +37,7 @@ from ..processing.image_data import default_rms_box, downsample_factor, read_ima
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
 from ..processing.layer_geometry import place_of
 from ..processing.stokes import get_available_stokes, missing_planes
+from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 
@@ -192,8 +193,8 @@ class ContoursMixin:
         the wait says. Where there is none, its ``why_not`` says why. Raises
         Cancelled if the user cancels."""
         forget_loaded(layer)
+        path = self.imagename if layer["source"] == "same" else layer["external_image"]
         try:
-            path = self.imagename if layer["source"] == "same" else layer["external_image"]
             if not path:
                 raise ValueError("no image is chosen for it")
             if not os.path.exists(path):
@@ -223,7 +224,7 @@ class ContoursMixin:
         except Cancelled:
             raise
         except Exception as e:
-            layer["why_not"] = str(e) or type(e).__name__
+            layer["why_not"] = reason(e, path or None)
 
     def _layer_rms_box(self, layer, path):
         """The box the noise of ``layer`` is measured in, in the pixels read

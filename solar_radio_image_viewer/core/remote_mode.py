@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QMessageBox,
 )
 
+from ..processing import fits_io
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ask, show_error, show_warning
@@ -88,6 +89,7 @@ _CACHES = {
     "noaa": ("Solar activity", "Events, active regions, conditions and spectrographs."),
     "helioviewer": ("Helioviewer frames", "Images of the Helioviewer browser, kept to 2 GB."),
     "previews": ("Previews", "The small pictures of the recent files on the start page."),
+    "unpacked": ("Unpacked images", "Copies of compressed images to read them from, kept to 2 GB."),
     "other": (
         "Other downloads",
         "Calibration tables for LASCO and SECCHI images, time tables, and answers of web services.",
@@ -122,6 +124,7 @@ def _cache_paths(key):
         "noaa": [root / "noaa_events"],
         "helioviewer": [_helioviewer_dir()],
         "previews": [previews_folder()],
+        "unpacked": [Path(fits_io.CACHE_DIR)],
         "sunpy": _sunpy_dirs(),
         "old": [_legacy_dir()],
     }[key]
@@ -549,7 +552,7 @@ class RemoteModeMixin:
         if set(keys) - {"masks", "sunpy"} and not ask(
             dialog,
             "Clear the selected caches?",
-            "What they hold is deleted from this computer. It is fetched again when it is needed.",
+            "What they hold is deleted from this computer. It is fetched or made again when it is needed.",
             "Clear",
         ):
             return []

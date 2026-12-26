@@ -26,12 +26,12 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import paramiko
 
+from ..processing.fits_io import FITS_SUFFIXES
 from .file_cache import RemoteFileCache, discard, partial_path, put_in_place, server_name
 from .ssh_manager import ConnectionLost, SSHConnectionError, image_date, plain_name
 
 logger = logging.getLogger(__name__)
 
-FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz")
 BLOCK = 2880  # FITS block size
 
 
