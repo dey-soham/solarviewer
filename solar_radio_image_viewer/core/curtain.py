@@ -33,6 +33,7 @@ from ..processing.pictures import (
     renderer_apart,
     whole_pixels,
 )
+from ..processing.sky_view import goes_with_the_sun, suns_middle
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 
@@ -51,6 +52,7 @@ class Curtain:
         self.picture = None  # the one shown, None for the pane's own image
         self.title = ""  # its title
         self.place = None
+        self._middle = None  # the Sun's, in the pixels of the pane's image in Solar XY: see _limits
         self._over = None  # what the drawing has over the image: see _drawn_over
         self._sun = None  # (a frequency, places, the Sun of a picture there): see _sun_over
         self._above = None  # the canvas above the image, without the title
@@ -134,17 +136,37 @@ class Curtain:
         if ax is None:
             return None
         frame, _unit = pane._view_kind()
+        box, xlim, ylim = (
+            tuple(float(side) for side in sides) for sides in (ax.get_position().extents, ax.get_xlim(), ax.get_ylim())
+        )
+        view = pane._view_shown()._replace(xlim=xlim, ylim=ylim)
+        self._middle, sun = suns_middle(view.wcs), goes_with_the_sun(view)
+        if sun:
+            # (without the last digits: it is the same place after a step, and the pictures made for it serve on)
+            box = tuple(round(side, 9) for side in box)
+            xlim, ylim = (
+                tuple(round(limit - at, 6) for limit in limits) for limits, at in zip((xlim, ylim), self._middle)
+            )
         return Place(
             size=tuple(float(side) for side in pane.figure.get_size_inches()),
             dpi=float(pane.figure.dpi),
             pixels=whole_pixels(pane.figure),
-            box=tuple(float(side) for side in ax.get_position().extents),
-            xlim=tuple(float(limit) for limit in ax.get_xlim()),
-            ylim=tuple(float(limit) for limit in ax.get_ylim()),
+            box=box,
+            xlim=xlim,
+            ylim=ylim,
             shape=tuple(pane.current_image_data.shape[:2]),
             frame=frame or "",
             turned=pane.converted_to()[0] is not None,
+            sun=sun,
         )
+
+    def _from(self, place):
+        """What the limits of ``place`` are counted from: a pixel of the pane's image."""
+        return self._middle if place.sun and self._middle else (0.0, 0.0)
+
+    def _limits(self, place):
+        """The limits of ``place``, along x and y, in the pixels of the pane's image."""
+        return [np.add(limits, at) for limits, at in zip((place.xlim, place.ylim), self._from(place))]
 
     def _moved(self, picture, shape):
         """The pixels of a ``picture`` made for another view, where they lie
@@ -156,10 +178,11 @@ class Curtain:
         pixels = np.empty(shape, dtype=np.uint8)
         pixels[...] = np.round(255 * np.array(to_rgba(self._pane.image_plot.axes.get_facecolor())))
         box, old_box = pixel_box(new), pixel_box(old)
+        (xlim, ylim), (old_xlim, old_ylim) = self._limits(new), self._limits(old)
         places = []
         for first, last, old_first, old_last, limits, old_limits in (
-            (*box[2:], *old_box[2:], new.ylim[::-1], old.ylim[::-1]),
-            (*box[:2], *old_box[:2], new.xlim, old.xlim),
+            (*box[2:], *old_box[2:], ylim[::-1], old_ylim[::-1]),
+            (*box[:2], *old_box[:2], xlim, old_xlim),
         ):
             at = (np.arange(last - first) + 0.5) / (last - first)
             at = limits[0] + at * (limits[1] - limits[0])
@@ -196,13 +219,13 @@ class Curtain:
         other = pane._build_display_wcs(csys, bool(picture.header), picture.header, csys, {"axisnames": csys.names()})
         if other is None:
             return False
-        place = self.place
-        left, right, _top, _bottom = pixel_box(place)
-        scale = (right - left) / abs(place.xlim[1] - place.xlim[0])
+        (left, right, _top, _bottom), (xlim, ylim) = pixel_box(self.place), self._limits(self.place)
+        scale = (right - left) / abs(xlim[1] - xlim[0])
         # (the corners of the view, and its middle)
-        xs = np.array([place.xlim[0], place.xlim[1], place.xlim[0], place.xlim[1], np.mean(place.xlim)])
-        ys = np.array([place.ylim[0], place.ylim[0], place.ylim[1], place.ylim[1], np.mean(place.ylim)])
-        sky = other.wcs_pix2world(xs + picture.shift[0], ys + picture.shift[1], 0)
+        xs = np.array([xlim[0], xlim[1], xlim[0], xlim[1], np.mean(xlim)])
+        ys = np.array([ylim[0], ylim[0], ylim[1], ylim[1], np.mean(ylim)])
+        dx, dy = np.subtract(picture.shift, self._from(self.place))
+        sky = other.wcs_pix2world(xs + dx, ys + dy, 0)
         there = wcs.wcs_world2pix(*sky, 0)
         off = scale * np.hypot(there[0] - xs, there[1] - ys)
         return bool(np.isfinite(off).any() and np.nanmax(off) <= 1)
@@ -237,7 +260,7 @@ class Curtain:
         screen, or the beam's box by more than the two pixels that the names
         keep clear of it."""
         pane = self._pane
-        sun = picture.sun and np.subtract(picture.sun, (*picture.shift, 0))
+        sun = picture.sun and np.subtract(picture.sun, (*np.subtract(picture.shift, self._from(self.place)), 0))
         disk = frequency = grid = None
         if pane.show_solar_disk_checkbox.isChecked():
             # (where the user has put it, or the pane for want of better)

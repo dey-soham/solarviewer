@@ -105,6 +105,9 @@ class Place(NamedTuple):
     # The view is of an image turned to another sky frame, whose size changes
     # a little from one to the next: they are shown about their middles
     turned: bool = False
+    # The limits are counted from the Sun's middle, with which the view goes
+    # from image to image (sky_view.goes_with_the_sun)
+    sun: bool = False
 
 
 class Picture(NamedTuple):
@@ -205,21 +208,27 @@ def image_at(place, path, shown, reading, look):
     if read.refused:
         return read, Picture(path, whole=True, refused=read.refused)
     facts, frame = _facts(path, shown, read, reading.sun or look.radial != "off", reading.grid)
-    shift = _shift(read.pix.shape, place)
-    if shift is None or (place.frame is not None and frame != place.frame):
+    shift = _shift(read, facts.header, place) if place.frame in (None, frame) else None
+    if shift is None:
         return read, facts._replace(whole=True)
     return read, facts._replace(place=place, shift=shift)
 
 
-def _shift(shape, place):
-    """How many pixels the view of ``place`` moves on an image of ``shape``
-    (as sky_view's limits_for has it, but for the Sun's way through images in
-    Solar XY: see Curtain.fits), or None if it is no view of it."""
-    if place.shape is None or tuple(shape) == tuple(place.shape):
+def _shift(read, header, place):
+    """How far the pixels of the image ``read`` with the ``header`` lie from
+    those of the limits of ``place`` (as sky_view's limits_for has it), or None
+    if it is no view of it."""
+    from .series_measure import _Sky
+
+    shape = read.pix.shape
+    if place.shape is None:
         return 0, 0
-    if place.turned and nearby_size(place, shape):
-        return tuple((new - old) / 2 for new, old in zip(shape, place.shape))
-    return None
+    if tuple(shape) != tuple(place.shape) and not (place.turned and nearby_size(place, shape)):
+        return None
+    if place.sun:
+        middle = _Sky(read.csys_record, header).pixel(0.0, 0.0)
+        return middle if all(map(math.isfinite, middle)) else None
+    return tuple((new - old) / 2 for new, old in zip(shape, place.shape))
 
 
 def _read(shown, reading, path):

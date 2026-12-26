@@ -327,6 +327,20 @@ def _same_sky(view, shape, wcs, header):
     return limits if _on_image(limits, shape) else None
 
 
+def suns_middle(wcs):
+    """The pixel (x, y) of the Sun's middle in the image of ``wcs``, None for
+    one that is not in Solar XY."""
+    if wcs_kind(wcs) != "solar":
+        return None
+    x, y = (float(value) for value in wcs.world_to_pixel_values(0, 0))
+    return (x, y) if math.isfinite(x) and math.isfinite(y) else None
+
+
+def goes_with_the_sun(view):
+    """Whether ``view`` moves with the Sun from image to image (limits_for)."""
+    return not _whole(view) and suns_middle(view.wcs) is not None
+
+
 def _on_image(limits, shape):
     """Whether any of an image of ``shape`` is within the axes ``limits``."""
     return all(min(ends) <= size - 0.5 and max(ends) >= -0.5 for ends, size in zip(limits, shape))
@@ -340,13 +354,11 @@ def _shift(view, shape, wcs):
     ``turned`` image is. None if the image is of another size."""
     if shape != tuple(view.shape) and not (view.turned and nearby_size(view, shape)):
         return None
-    shift = tuple((new - old) / 2 for new, old in zip(shape, view.shape))
-    if view.kind == wcs_kind(wcs) == "solar" and view.wcs is not None:
-        sun = np.subtract(wcs.world_to_pixel_values(0, 0), view.wcs.world_to_pixel_values(0, 0))
+    before, now = suns_middle(view.wcs), suns_middle(wcs)
+    if before and now:
         # (each step as it is, however small: many of them add up)
-        if np.isfinite(sun).all() and np.abs(sun - shift).max() > 1e-6:
-            return tuple(float(value) for value in sun)
-    return shift
+        return tuple(new - old if abs(new - old) > 1e-9 else 0 for new, old in zip(now, before))
+    return tuple((new - old) / 2 for new, old in zip(shape, view.shape))
 
 
 def limits_for(view, shape, wcs=None, header=None):
