@@ -60,6 +60,11 @@ except ImportError as e:
         "pip install casatools casatasks"
     )
 
+# Why the image shown has no place on the sky, within a sentence
+NO_COORDINATES = (
+    "the image has no sky coordinates" if CASA_AVAILABLE else "coordinates are read with CASA, which is not installed"
+)
+
 try:
     import astropy.units as u
 

@@ -22,6 +22,7 @@ import numpy as np
 
 from ..dialogs.form import readable_number, settings_applied
 from ..processing.casa_tasks import read_contour_stokes
+from ..processing.dependencies import CASA_AVAILABLE, NO_COORDINATES
 from ..processing.fits_io import is_fits
 from ..processing.contour_mapping import PixelToPixel, contour_artists, mapping_onto, view_kept
 from ..processing.contour_layers import (
@@ -335,7 +336,7 @@ class ContoursMixin:
             elif not is_same_image:
                 self._note_contours(
                     f"Contours of {contour_layer_name(layer)} are drawn pixel on pixel: "
-                    "the image shown has no sky coordinates to place them by"
+                    + ("the image shown has no sky coordinates to place them by" if CASA_AVAILABLE else NO_COORDINATES)
                 )
             if transform is None:
                 return self._draw_aligned_contours(ax, layer, contour_data, pos_levels, neg_levels)

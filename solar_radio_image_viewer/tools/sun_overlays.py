@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_frame, north_of
+from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import header_time, pixel_scales_deg
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import ScaleBar, SunGrid, remove_from
@@ -105,7 +106,7 @@ class SunOverlaysMixin:
         that cannot have what it shows."""
         remove_from(ax, SunGrid, ScaleBar)
         no_grid = self._no_sun_grid()
-        no_scale = "" if self.current_wcs and self._cached_wcs_obj is not None else "the image has no sky coordinates"
+        no_scale = "" if self.current_wcs and self._cached_wcs_obj is not None else NO_COORDINATES
         for switch, tip, why_not in (
             (self.show_sun_grid_checkbox, SUN_GRID_TIP, no_grid),
             (self.show_scale_bar_checkbox, SCALE_BAR_TIP, no_scale),
