@@ -303,7 +303,7 @@ class ContoursMixin:
         if composite is None:
             return "Current image"
         # (its Stokes follows in any case)
-        return self.own_name() if composite.facts.composite.kind == "polarization" else self.own_label()
+        return self.own_name() if composite.facts.composite.kind == "polarization" else self.own_label(product=False)
 
     def _draw_contour_layer(self, ax, layer, step=""):
         """Draw one layer; returns the signs ("pos"/"neg") it drew. ``step``

@@ -229,6 +229,7 @@ def _kept_look(pane, saved, files):
         saved["rule"],
         display,
         (_preset(opened[0]), opened[1]) if opened else (None, None),
+        bool(saved.get("by_hand")),
     )
 
 

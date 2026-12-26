@@ -456,12 +456,13 @@ class RenderingMixin:
         if not redraw or not changed or self.current_image_data is None:
             return
         with busy(self._draw_label(), self):
-            vmin, vmax = compute_range(self.display_data(), range_through(self.radial_filter))
+            rule = range_through(self.radial_filter)
+            vmin, vmax = compute_range(self.display_data(), rule)
             vmin, vmax = self.about_the_middle(vmin, vmax)
             # (the plot takes what the boxes show: the range clamped to the data)
             vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
             if hasattr(self, "show_range_preset"):
-                self.show_range_preset(None)
+                self.show_range_preset(rule)
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
@@ -506,13 +507,13 @@ class RenderingMixin:
             return
         with busy(self._draw_label(), self):
             # (a coronagraph image shown as it is needs its tails cut)
-            plain = mode == "off" and not self.is_coronagraph()
-            vmin, vmax = compute_range(self.display_data(), self.usual_range() if plain else range_through(mode))
+            rule = range_through(mode) if self.is_coronagraph() else self.usual_range()
+            vmin, vmax = compute_range(self.display_data(), rule)
             vmin, vmax = self.about_the_middle(vmin, vmax)
             # (the plot takes what the boxes show: the range clamped to the data)
             vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
             if hasattr(self, "show_range_preset"):
-                self.show_range_preset(None)
+                self.show_range_preset(rule)
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())

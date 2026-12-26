@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import QAction, QActionGroup
 from ..processing.differences import IS_BASE, WORDS, Against, Beside, Difference, NotAlike, in_words
 from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
+from ..processing.radial_filter import range_through
 from ..processing.ranges import about_no_change
 from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled, run_in_background, run_in_thread
@@ -53,6 +54,7 @@ class Look(NamedTuple):
     rule: Optional[str]  # how its range was found (range_rule), and
     display: Optional[tuple]  # the range (_shown_display)
     opened: tuple  # what Reset goes back to: _opened_display, _opened_product
+    by_hand: bool = False  # the user set the range (range_by_hand)
 
 
 class DifferenceMixin:
@@ -72,7 +74,7 @@ class DifferenceMixin:
     ``_opened_display``, ``_opened_product``, ``place_in_list``,
     ``_place_of``, ``plane``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
-    ``radial_filter``, ``range_key``, ``range_locked``, ``range_rule``,
+    ``radial_filter``, ``range_by_hand``, ``range_key``, ``range_locked``, ``range_rule``,
     ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
@@ -390,8 +392,10 @@ class DifferenceMixin:
         return look.controls if look is not None else None
 
     def usual_range(self):
-        """The rule for the range of an image that opens with nothing kept
-        and no preset."""
+        """The rule for the range of what is drawn, where nothing is kept
+        and no preset says it: numbers where the filter on has its own."""
+        if self.radial_filter != "off" or self.background_subtracted:
+            return range_through(self.radial_filter)
         return "minmax" if self.compared is None else DIFFERENCE_RANGE
 
     def range_unit(self, unit):
@@ -426,6 +430,7 @@ class DifferenceMixin:
             self.range_rule,
             self._shown_display(),
             (getattr(self, "_opened_display", None), getattr(self, "_opened_product", None)),
+            self.range_by_hand,
         )
         self._look_kind = kind
         look = self._looks.get(kind)
@@ -450,7 +455,7 @@ class DifferenceMixin:
             self.apply_auto_range(look.rule)
         elif kept is not None:
             self.show_range(*kept[1:])
-            self.show_range_preset(None)
+            self.show_range_preset(None, by_hand=same and look.by_hand)
             self.plot_from_controls()
         else:
             self._show_new_image(
