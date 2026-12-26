@@ -423,17 +423,6 @@ class _TallBar:
         return np.maximum(out, 0) / self.axes.figure.dpi
 
 
-def _fit_numbers(part, renderer):
-    """Choose the numbers at the colorbar of ``part``, a _Panel or a _TallBar,
-    for the height it has. (Some stretches have theirs chosen as it is made.)"""
-    drawing, colorbar = part.drawing, part.colorbar
-    if colorbar is None or drawing.compact_plot:
-        return
-    colorbar.ax.apply_aspect(colorbar.ax.get_axes_locator()(colorbar.ax, renderer))
-    vmin, vmax, stretch, _gamma = drawing._last_norm_params
-    drawing.scale_colorbar(colorbar, drawing.image_plot, stretch, vmin, vmax)
-
-
 def _share_colorbars(panels):
     """One colorbar for all the ``panels`` if theirs all say the same, or else
     one for each row if those of every row do. Beside the last of a single row
@@ -556,9 +545,6 @@ class _Layout:
         """Measure and place the images, until what stands round them (which
         depends a little on their size) has the room it takes. Returns that."""
         image = self._place(out)
-        for part in (*self.panels, *self.bars):
-            _fit_numbers(part, self.figure.canvas.get_renderer())
-        yield
         for again in range(5):
             before = image
             out = yield from self._measure()

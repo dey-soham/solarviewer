@@ -457,26 +457,29 @@ def drop_outside_ticks(cbar, vmin, vmax):
     round values bunch at one end, one label over the other."""
     axis = cbar.ax.xaxis if cbar.orientation == "horizontal" else cbar.ax.yaxis
     even = getattr(cbar.norm, "even_ticks", None)
-    ticks = even() if callable(even) else None
-    if not ticks or len(ticks) < 2:
-        low, high = min(vmin, vmax), max(vmin, vmax)
-        # (a logarithmic scale starts above a range that reaches below zero)
-        low, high = max(low, cbar.norm.vmin), min(high, cbar.norm.vmax)
-        ticks = [t for t in axis.get_ticklocs() if low <= t <= high]
-    if len(ticks) >= 2:
-        axis.set_major_locator(_ticks_apart(ticks))
+    low, high = min(vmin, vmax), max(vmin, vmax)
+    # (a logarithmic scale starts above a range that reaches below zero)
+    low, high = max(low, cbar.norm.vmin), min(high, cbar.norm.vmax)
+    axis.set_major_locator(_ticks_apart(axis.get_major_locator(), low, high, even() if callable(even) else None))
 
 
-def _ticks_apart(ticks):
-    """A locator for those of the ``ticks`` whose labels have room beside each
-    other on an upright colorbar, as tall as it is when it is drawn: a stretch
-    brings some of them close together, and so does a flat view of an image."""
+def _ticks_apart(usual, low, high, even=None):
+    """A locator for the ticks from ``low`` to ``high``, those of the locator
+    ``usual`` or else the ``even`` ones, whose labels have room beside each
+    other on an upright colorbar, as tall as it is and with letters as large
+    as they are when it is drawn: a stretch brings some of them close
+    together, and so does a flat view of an image."""
     import numpy as np
-    from matplotlib.ticker import FixedLocator
+    from matplotlib.ticker import Locator
 
-    class Apart(FixedLocator):
+    class Apart(Locator):
+        own = getattr(usual, "own", usual)  # (``usual`` may be one of these)
+
         def __call__(self):
-            ticks, axes = np.sort(super().__call__()), self.axis.axes
+            axes, found = self.axis.axes, self.own()
+            ticks = np.sort([tick for tick in (even or found) if low <= tick <= high])
+            if len(ticks) < 2:
+                return found
             if self.axis.axis_name == "x":
                 return ticks
             places = axes.transData.transform(np.column_stack([np.zeros(len(ticks)), ticks]))[:, 1]
@@ -490,4 +493,4 @@ def _ticks_apart(ticks):
                     break
             return ticks[kept[::-1]]
 
-    return Apart(ticks)
+    return Apart()
