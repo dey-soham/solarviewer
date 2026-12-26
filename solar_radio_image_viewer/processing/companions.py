@@ -190,7 +190,8 @@ class _Listing(NamedTuple):
 
     folder: Optional[str]  # where the others were to be looked for, None: beside the image
     folders: list  # (MHz, folder)
-    changes: object  # as files.changes() gave it
+    watched: tuple  # the one that has a folder for each frequency, in a list, and the list of these
+    changes: list  # what files.changes() gave for each of the two, before they were listed
     groups: list  # of _Group
 
 
@@ -198,19 +199,18 @@ def look(path, files=HERE, folder=None, cancelled=None):
     """What there is :class:`Around` the image ``path`` of ``files``; None once
     ``cancelled()``. ``folder``: where the others are, if not beside the image."""
     path = files.path.abspath(path)
-    beside, folders = files.path.dirname(path), []
+    beside, above = files.path.dirname(path), []
     if folder or name_frequency(beside) is not None:
-        folders = frequency_folders(folder or files.path.dirname(beside), files.listdir)
+        above = [folder or files.path.dirname(beside)]
+    changes = [files.changes(above)]
+    folders = [found for place in above for found in frequency_folders(place, files.listdir)]
     folders = folders or [(None, folder or beside)]
     if beside not in [place for _, place in folders]:  # (the images before and after it are still there)
         folders.append((name_frequency(beside), beside))
-    return _read(path, files, _list(path, files, folder, folders), cancelled)
-
-
-def _list(path, files, folder, folders):
-    """The :class:`_Listing` of the ``folders`` as they are now."""
-    changes = files.changes([place for _, place in folders])
-    return _Listing(folder, folders, changes, _groups(path, folders, files))
+    places = [place for _, place in folders]
+    changes.append(files.changes(places))
+    listing = _Listing(folder, folders, (above, places), changes, _groups(path, folders, files))
+    return _read(path, files, listing, cancelled)
 
 
 def _groups(path, folders, files):
@@ -306,7 +306,7 @@ class Around:
         the end of those that were; None once ``cancelled()``."""
         path, listing = self.files.path.abspath(path), self._listing
         if not self.up_to_date() or not any(path in group.paths for group in listing.groups):
-            return _read(path, self.files, _list(path, self.files, listing.folder, listing.folders), cancelled)
+            return look(path, self.files, listing.folder, cancelled)
         if self._ends_near(path):
             return _read(path, self.files, listing, cancelled)
         return Around(path, self.files, listing, self.series, self._part)
@@ -342,10 +342,16 @@ class Around:
         """Where the others were looked for, None if beside the image."""
         return self._listing.folder
 
+    @property
+    def watched(self):
+        """The folders where an image may come that belongs to these, or a
+        folder of images at another frequency."""
+        return list(dict.fromkeys(place for places in self._listing.watched for place in places))
+
     def up_to_date(self):
         """Whether its folders are as they were when they were listed (not asked
         of a server)."""
-        return self._listing.changes == self.files.changes([place for _, place in self._listing.folders])
+        return self._listing.changes == [self.files.changes(places) for places in self._listing.watched]
 
     @property
     def own(self):

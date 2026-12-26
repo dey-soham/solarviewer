@@ -412,7 +412,8 @@ def _of_frequencies(choice, shown, found, before):
         settings = {name: getattr(before, name) for name in ("contours", "floor", "levels", "scale")}
     if choice.kind == "contours":
         settings["contours"] = True
-    return new_composite("frequencies", layers, pictures, colour=choice.kind == "frequencies", **settings)
+    every = len(chosen) == len(found)
+    return new_composite("frequencies", layers, pictures, colour=choice.kind == "frequencies", every=every, **settings)
 
 
 def _of_stokes(shown, before):
@@ -451,15 +452,32 @@ def _with_radio(composite, option):
     """The ``composite`` with radio images over its pictures: those of an
     ``option`` that is open, or in a file. One of a frequency that is there
     already takes its place."""
-    from .composite import Layer, new_composite
+    from .composite import Layer
     from .image_meta import image_header, plane_frequency
 
     layers = option.layers or (Layer(option.path, frequency=plane_frequency(image_header(option.path))),)
-    layers = [layer._replace(like=layer.path) for layer in layers]
+    return _with_layers(composite, [layer._replace(like=layer.path) for layer in layers])
+
+
+def _with_layers(composite, layers):
+    """The ``composite`` with these ``layers`` besides: one of a frequency that
+    is there already takes its place."""
+    from .composite import new_composite
+
     taken = {hertz_of(layer) for layer in layers}
     others = [layer for layer in without_given_colours(composite).layers if hertz_of(layer) not in taken]
-    settings = {name: getattr(composite, name) for name in ("colour", "contours", "floor", "levels", "scale")}
+    settings = {name: getattr(composite, name) for name in ("colour", "contours", "floor", "levels", "scale", "every")}
     return new_composite("frequencies", [*others, *layers], composite.pictures, **settings)
+
+
+def with_frequencies(composite, found):
+    """The ``composite`` with the images ``found`` (companions.Found) at other
+    frequencies besides, as many as can be told apart."""
+    from .composite import MOST_COLOURS, MOST_LINES, Layer
+
+    room, stokes = (MOST_COLOURS if composite.colour else MOST_LINES) - len(composite.layers), composite.layers[0].stokes
+    layers = [Layer(one.path, stokes, one.plane, one.frequency) for one in found[: max(0, room)]]
+    return _with_layers(composite, layers) if layers else composite
 
 
 def _picture(option):

@@ -27,6 +27,7 @@ from ..processing.series_pool import WORKERS
 from ..processing.stokes import uses_rms
 from ..ui.busy import is_busy
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
+from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of
@@ -153,8 +154,10 @@ class PaneTimeline(QObject):
         self._watch.changed.connect(lambda: pane.refresh_file_list())
         self._to_follow = False  # (as a session has it, once there is a folder)
         self._newest_after = None  # the image on screen, while a newer one is to be shown after it
+        self._brought = None  # the newer one that the pane is on its way to
         self._newest_soon = QTimer(self, singleShot=True, interval=300)
-        self._newest_soon.timeout.connect(self._show_newest)
+        self._newest_soon.timeout.connect(self.show_newest)
+        self._composite = CompositeFollowing(self, pane)
 
         self.strip = strip = TimelineStrip(SPEEDS)
         strip.setProperty(APART, True)
@@ -232,6 +235,7 @@ class PaneTimeline(QObject):
         for timer in (self._measure_soon, self._growing_soon, self._newest_soon):
             timer.stop()
         self._watch.stop()
+        self._composite.close()
         self._curve.forget()
 
     def look_beside(self, path):
@@ -267,7 +271,11 @@ class PaneTimeline(QObject):
             self._take_files()
         step = self._on_screen()
         if step != self._newest_after:
-            self._newest_after = None
+            # (one that was brought is followed by what came while it was on its way)
+            self._newest_after = step if step is not None and step == self._brought else None
+            self._brought = None
+            if self.newer():
+                self._newest_soon.start()
         if self._line is not None and step is not None and step not in self._line.places:
             self._arrange()  # (it is at another frequency)
         self.strip.set_current(self.place_on_screen())
@@ -308,7 +316,7 @@ class PaneTimeline(QObject):
         went."""
         pane, self._beside = self._pane, None
         before, self._files = self._files, pane._file_list
-        if self.following and (pane._is_remote_mode or pane._file_base_dir != self._watch.folder):
+        if self.following and (pane._is_remote_mode or (pane._file_base_dir,) != self._watch.folders):
             self._follow_it(False)
         if self._to_follow and pane._can_look_again():
             self._to_follow = False
@@ -357,7 +365,7 @@ class PaneTimeline(QObject):
         self._arrange()
         if last and self.following:
             self._newest_after = self._on_screen()
-        self._show_newest()
+        self.show_newest()
         self._pane.content_changed.emit()
 
     @property
@@ -432,7 +440,7 @@ class PaneTimeline(QObject):
     # ------------------------------------------------- following the folder
     @property
     def following(self):
-        return self._watch.folder is not None
+        return bool(self._watch.folders)
 
     def follow(self, on):
         """Images written into the folder come onto the track as they are
@@ -447,26 +455,40 @@ class PaneTimeline(QObject):
         )
 
     def _follow_it(self, on):
-        self._newest_after = None
+        self._newest_after = self._brought = None
         if on:
             self._watch.watch(self._pane._file_base_dir)
             self._pane.refresh_file_list()
         else:
             self._watch.stop()
+        self._composite.renew()
         self.strip.set_following(on)
 
-    def _show_newest(self):
-        """The last image, if one came after that on screen: unless the user
-        has gone elsewhere since, and once nothing is under way."""
-        after = self._newest_after
-        if after is None or self._player.playing or self.steps[-1:] in ([], [after]):
+    def newer(self):
+        """The images that came after that on screen, and are to be shown after
+        it: none once the user has gone elsewhere, all if its file is gone."""
+        return [] if self._newest_after is None else self.steps[self.place(self._newest_after) + 1 :]
+
+    def show_newest(self):
+        """The last image, if one came after that on screen, once nothing is
+        under way; with a composite, the last whose other images are there."""
+        newer = self.newer()
+        if not newer or self._player.playing:
             return
         if is_busy() or not hands_off():
             self._newest_soon.start()
-        else:
-            self._player.go_to(self._pane, self.steps[-1])
+            return
+        step = self._composite.newest(newer)
+        if step is not None:
+            self._brought = step
+            self._player.go_to(self._pane, step)
 
     # ------------------------------------------------------ the light curve
+    def redrawn(self):
+        """The pane was drawn anew."""
+        self.renew_curve()
+        self._composite.renew()
+
     def renew_curve(self):
         """The curve may be of something else now: of other images, or of
         these shown another way (another Stokes), or of another region."""
@@ -790,6 +812,7 @@ class PaneTimeline(QObject):
         self._follow.setToolTip(
             "These are the planes of a cube: a folder of images can be followed" if cube
             else "Add images to the timeline as they are written, and show each new one while the last is on screen"
+            + (". What belongs to the composite joins it" if self._pane.composite is not None else "")
             if can else "These images are on a server, whose folder is not watched: "
             "Next file (]) at the end of it looks there for newer ones"
         )

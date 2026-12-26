@@ -133,6 +133,7 @@ class Composite(NamedTuple):
     # A Range for each layer, then for each picture, kept whatever the images
     # are: in a video, while playing (from Drawing.ranges)
     held: Optional[tuple] = None
+    every: bool = False  # it is of every frequency there is: one that is written later joins it
 
     def with_files(self, files):
         """The same composite of other images: ``files`` has a path for each

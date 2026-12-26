@@ -1052,7 +1052,7 @@ class Player(QObject):
                 self._held[pane] = None
                 if self.playing and not self._settling:
                     self._begin_again()
-        pane.timeline.renew_curve()
+        pane.timeline.redrawn()
         self.ask_again(pane)
 
     def ask_again(self, pane):

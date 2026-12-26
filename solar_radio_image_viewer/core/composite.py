@@ -13,8 +13,8 @@ Solar X/Y, and back when the composite is closed.
 
 The images are read, and what takes time is worked out, on a thread. The
 button and the card are in core/composite_controls.py, the list of the images in
-core/composite_layers.py, and what is fetched for it in
-core/composite_pictures.py.
+core/composite_layers.py, what is fetched for it in core/composite_pictures.py,
+and what is written while its folder is followed in core/composite_following.py.
 """
 
 import logging
@@ -223,10 +223,11 @@ class CompositeMixin:
         return self._composite_note
 
     # ------------------------------------------------------- changing it
-    def set_composite(self, composite, around=None):
+    def set_composite(self, composite, around=None, anew=False):
         """Show ``composite``; None: the image by itself again. ``around``: the
-        companions.Around of the image that it was made from, if it is new.
-        Returns whether it is shown: if the image has no coordinates, or the user
+        companions.Around of the image that it was made from, if it is new;
+        ``anew``: its images may have been written since they were read. Returns
+        whether it is shown: if the image has no coordinates, or the user
         cancels, all stays as it was, and the status bar says so."""
         if composite is None:
             self._close_composite()
@@ -245,7 +246,7 @@ class CompositeMixin:
                 return shown
         server = around is not None and around.files is not HERE  # (whose images have to be fetched)
         try:
-            made = None if server else self._made_again(composite)
+            made = None if server or anew else self._made_again(composite)
             if made is None:
                 following = _Following(around.files, around.folder, around) if server else None
                 made = self._worked_out(composite, following)

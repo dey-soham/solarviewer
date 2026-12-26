@@ -284,12 +284,12 @@ class CompositeLayersMixin:
         if not path and image.source:
             self.fetch_image(image.source)
         elif not path:
-            self.show_status_message(f"{self._name_of(number)}: no image at this time")
+            self.show_status_message(f"{self.layer_name(number)}: no image at this time")
         elif path == self.composite_files()[1]:  # (another channel of the cube, or V beside I)
             self._show_part_of(composite, image)
         elif self._is_remote_mode and not (of_layers and not image.like):
             self.show_status_message(
-                f"{self._name_of(number)} is on this computer, and the images of this tab on a server: "
+                f"{self.layer_name(number)} is on this computer, and the images of this tab on a server: "
                 "its menu opens it in a new tab"
             )
         else:
@@ -318,7 +318,7 @@ class CompositeLayersMixin:
         frame, unit = self._view_kind()
         return None if frame == sky_frame(path) else frame, unit if of_layers and unit == "k" else None
 
-    def _name_of(self, number):
+    def layer_name(self, number):
         return next((line.name for line in self._layer_lines() if line.number == number), "")
 
     def hide_layer(self, number, alone=False):
@@ -357,14 +357,16 @@ class CompositeLayersMixin:
         if why:
             self.show_status_message(f"{why}: hide it with its eye instead")
             return
-        name = self._name_of(number)
+        name = self.layer_name(number)
         images[number] = None
         layers = tuple(image for image in images[:count] if image)
         pictures = tuple(image for image in images[count:] if image)
         if len(layers) + len(pictures) < 2:
             self.set_composite(None)
             self.show_status_message(f"{name} taken out: one image is left")
-        elif self.set_composite(composite._replace(layers=layers, pictures=pictures)):
+        elif self.set_composite(
+            composite._replace(layers=layers, pictures=pictures, every=composite.every and number >= count)
+        ):
             self.show_status_message(f"{name} taken out")
 
     def _why_it_stays(self, number):
@@ -389,6 +391,7 @@ class CompositeLayersMixin:
             [picture._replace(shown=True, low=None, high=None) for picture in composite.pictures],
             colour=composite.colour,
             contours=composite.kind not in ("times", "channels"),  # (as composite_choices makes them)
+            every=composite.every,
         )
 
     def _draw_layers_otherwise(self, field, value):
@@ -433,7 +436,7 @@ class CompositeLayersMixin:
         themed(menu, swatches)
 
     def _other_colour(self, number, now):
-        colour = QColorDialog.getColor(QColor(now), self.window(), f"Colour of {self._name_of(number)}")
+        colour = QColorDialog.getColor(QColor(now), self.window(), f"Colour of {self.layer_name(number)}")
         if colour.isValid():
             self.colour_layer(number, colour.name())
 
