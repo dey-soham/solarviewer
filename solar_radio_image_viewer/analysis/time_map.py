@@ -173,10 +173,9 @@ def one_time(times, apart, steps):
     ``apart`` after the first of them. ``times`` has, for each frequency, those
     of its images, and ``steps`` from one to the next, as a rule. Returns (the
     times; [time, frequency]: which of the images there it is). A time is that of
-    the last of its images, when they were all being taken (they begin at theirs).
-    A frequency that has none of that time, as where they take turns, has there
-    the nearest it has to the mean of the others', which is the time then: -1 if
-    that is more than half a step away."""
+    the last of its images: by then all of them were being taken (they begin at
+    theirs). A frequency that has none of that time, as where they take turns, has
+    there the nearest it has, or -1 if that is more than half a step away."""
     seconds = np.concatenate(times)
     row = np.repeat(np.arange(len(times)), list(map(len, times)))
     number = np.concatenate([np.arange(len(some)) for some in times])
@@ -186,13 +185,12 @@ def one_time(times, apart, steps):
             first = seconds[at]
             groups.append({})
         groups[-1][row[at]] = number[at], seconds[at]
-    when = np.array([np.mean([time for _one, time in group.values()]) for group in groups])
+    when = np.array([max(time for _one, time in group.values()) for group in groups])
     # (a little more than half: a step can be longer than they are as a rule)
     images = np.array([_nearest(some, when, 0.55 * step) for some, step in zip(times, steps)]).T
     for line, group in zip(images, groups):
         line[list(group)] = [one for one, _time in group.values()]
-    last = [max(time for _one, time in group.values()) for group in groups]
-    return np.where([len(group) == len(times) for group in groups], last, when), images
+    return when, images
 
 
 def _nearest(x, wanted, within):
