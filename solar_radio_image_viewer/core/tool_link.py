@@ -37,7 +37,7 @@ from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
 from ..processing.companions import NAMED, frequency_folders, images_in, list_folder, name_frequency, usual_step
-from ..processing.image_meta import exposure_time, observation_time, plane_frequency
+from ..processing.image_meta import exposure_time, image_header, observation_time, plane_frequency
 from ..processing.series_frames import shared_frequencies
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
@@ -114,6 +114,20 @@ def _nearest(target, times, freqs, exposure, freq_mhz):
 
     image = best[min(filter(about_then, best), key=order)]
     return away(image)[1], image[1]
+
+
+def _header_of(path):
+    """The FITS header of the image ``path`` on this computer, read without
+    unpacking or exporting it; None if it cannot be read."""
+    from astropy.io import fits
+
+    from ..processing.fits_io import is_casa_image
+    from ..remote.remote_files import casa_header
+
+    try:
+        return fits.Header.fromstring(casa_header(path)) if is_casa_image(path) else image_header(path)
+    except Exception:
+        return None
 
 
 def _header_frequency(header):
@@ -465,10 +479,10 @@ class ToolLink(QObject):
             self._times = {**dict(list(self._times.items())[-7:]), key: known}
         times, freqs, exposure, named = known
         if named and not (remote and passing):  # (dragged along on a server: once it is let go)
-            times = self._times_of_headers(remote, images, times, freqs, exposure, target, freq_mhz)
+            times = self._times_of_headers(remote, images, times, freqs, exposure, target, freq_mhz, superseded)
         return folder, images, times, freqs, exposure
 
-    def _times_of_headers(self, remote, images, times, freqs, exposure, target, freq_mhz):
+    def _times_of_headers(self, remote, images, times, freqs, exposure, target, freq_mhz, superseded):
         """``times``, which are by the names of the ``images``, with those of the
         headers in their place for the image of the time ``target`` and the one
         before and after it. (A name may leave out the fraction of the second, or
@@ -477,7 +491,7 @@ class ToolLink(QObject):
         times, asked = list(times), set()
         for _ in range(MOST_LOOKS):  # (several can be of one second)
             found = _nearest(target, times, freqs, exposure, freq_mhz)
-            if found is None:
+            if found is None or superseded():
                 break
             at = found[1]
             of_it = [i for i, when in enumerate(times) if when is not None and freqs[i] == freqs[at]]
@@ -556,18 +570,11 @@ class ToolLink(QObject):
         not read yet stay None once ``cancelled()``."""
         if remote:
             return self._server_files().headers(files, progress=progress, cancelled=cancelled)
-        from astropy.io import fits
-
-        from ..processing.fits_io import fits_image_path
-
         headers = {}
         for n, path in enumerate(files, 1):
             if cancelled and cancelled():
                 break
-            try:
-                headers[path] = fits.getheader(fits_image_path(path))
-            except Exception:
-                headers[path] = None
+            headers[path] = _header_of(path)
             if progress and n % 50 == 0:
                 progress(n, len(files))
         return headers
