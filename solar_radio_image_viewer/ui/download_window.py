@@ -53,7 +53,7 @@ from .download_parts import (
     render_log,
 )
 from .geometry import available_size
-from .icons import launcher_icon
+from .icons import set_icon
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .widgets import ScrollPage, elided_path, foot_buttons, kicker, kicker_row, link_button, rule
 
@@ -72,7 +72,7 @@ IN_FUTURE = "This time range is in the future (the times are UTC)"
 def link(target, text):
     """``text`` as a link of a rich text label, never broken over two lines."""
     text = _escape(text).replace(" ", "&nbsp;")
-    return f"<a href='{target}' style='color:{theme_manager.palette['link']};text-decoration:none'>{text}</a>"
+    return f"<a href='{target}' style='color:{theme_manager.palette['accent_text']};text-decoration:none'>{text}</a>"
 
 
 def facts(text):
@@ -210,7 +210,7 @@ class FolderField(QFrame):
             base, added = shown[: -len(self._added)], self._added
         palette = theme_manager.palette
         # (as dim as the rest while the form is locked)
-        muted = palette["text_secondary" if self.isEnabled() else "disabled"]
+        muted = palette["text_3" if self.isEnabled() else "text_off"]
         self.label.setText(_escape(base) + _muted(added, muted))
 
     def resizeEvent(self, event):
@@ -380,7 +380,6 @@ class DownloadWindow(QDialog):
 
     def _restyle(self, _palette):
         """Rich text and the log hold the theme's colours: they are written again."""
-        self._show_options_chevron()
         self.update_summary()
         if self._phase != "form":
             self._render_progress()
@@ -437,7 +436,7 @@ class DownloadWindow(QDialog):
         self.options_row.setVisible(self._options_open)
 
     def _show_options_chevron(self):
-        self.options_link.setIcon(launcher_icon("spinbox_up.png" if self._options_open else "spinbox_down.png", 10))
+        set_icon(self.options_link, "chevron-up" if self._options_open else "chevron-down", 14, ink="accent_text")
         self.options_link.setToolTip("Hide the options" if self._options_open else "Show what is done to the files, to choose")
 
     # ---------------------------------------------------------- settings
@@ -471,7 +470,6 @@ class DownloadWindow(QDialog):
                  ("End", self.end_edit, self._end_edited, "Sets how long the range is"))
         for col, (name, edit, edited, tip) in enumerate(about):
             grid.addWidget(_label(name, "Meta"), 0, col)
-            set_mono(edit, small=True)
             edit.setPlaceholderText(TIME_HINT)
             edit.setToolTip(f"UTC, as {TIME_HINT} (Alt+Down: calendar)\n{tip}")
             edit.setAccessibleName(f"{name}, UTC")
@@ -514,7 +512,7 @@ class DownloadWindow(QDialog):
         self.options_link = link_button("Options", self.toggle_options)
         self.options_link.setAutoDefault(False)
         self.options_link.setLayoutDirection(Qt.RightToLeft)  # the chevron after the word
-        self.options_link.setIconSize(QSize(10, 10))
+        self._show_options_chevron()
         self.processing_desc = _label("", "Meta")
         self.processing_desc.setWordWrap(True)
         self.processing_desc.setAlignment(Qt.AlignLeft | Qt.AlignTop)
@@ -639,7 +637,7 @@ class DownloadWindow(QDialog):
         grid.setVerticalSpacing(SPACE_XS)
         self.summary_values = {}
         for i, key in enumerate((*self.SUMMARY_ROWS, "On disk")):
-            name, value = _label(key, "Hint"), LinkText()
+            name, value = _label(key, "Label"), LinkText()
             value.linkActivated.connect(self._summary_link)
             grid.addWidget(name, i, 0, Qt.AlignTop)
             grid.addWidget(value, i, 1)
@@ -670,8 +668,8 @@ class DownloadWindow(QDialog):
         self.timeline = Timeline()
         layout.addWidget(self.timeline)
         ends = QHBoxLayout()
-        self.timeline_start = _label("", "Meta", mono=True)
-        self.timeline_end = _label("", "Meta", mono=True)
+        self.timeline_start = _label("", "Meta")
+        self.timeline_end = _label("", "Meta")
         ends.addWidget(self.timeline_start)
         ends.addStretch()
         ends.addWidget(self.timeline_end)
@@ -698,8 +696,7 @@ class DownloadWindow(QDialog):
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         layout.setSpacing(SPACE_M)
         head, self.elapsed_label = kicker_row("Downloading", "0:00 elapsed")
-        self.progress_kicker = head.findChild(QLabel, "Kicker")
-        set_mono(self.elapsed_label)
+        self.progress_kicker = head.findChild(QLabel, "Heading")
         layout.addWidget(head)
         block = QVBoxLayout()
         block.setSpacing(SPACE_XS)
@@ -734,7 +731,7 @@ class DownloadWindow(QDialog):
             tile_layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
             tile_layout.setSpacing(0)
             tile_layout.addWidget(_label(name, "Meta"))
-            value = _label("—", "Mono")
+            value = _label("—")
             tile_layout.addWidget(value)
             self.tile_values[name] = value
             tiles.addWidget(tile, 1)
@@ -941,7 +938,7 @@ class DownloadWindow(QDialog):
         self.log_link.setToolTip(f"Open {_short_home(self._log_path)}")
         self.folder_button.setToolTip(f"Open {_short_home(folder)}")
         self._begin()
-        self.progress_kicker.setText("DOWNLOADING")
+        self.progress_kicker.setText("Downloading")
         self.outcome_label.hide()
         self._set_phase("running")
         self._set_form_locked(True)
@@ -971,12 +968,12 @@ class DownloadWindow(QDialog):
         if self.is_downloading() and not self._stopping:
             self._stopping = True
             self.download_worker.cancel()
-            self.progress_kicker.setText("STOPPING…")
+            self.progress_kicker.setText("Stopping…")
             self._set_phase("running")
             self._render_progress()
 
     def _render_progress(self):
-        secondary = theme_manager.palette["text_secondary"]
+        secondary = theme_manager.palette["text_3"]
         if self._phase == "ended":
             n = len(self.files)
             if n:
@@ -1049,7 +1046,7 @@ class DownloadWindow(QDialog):
                 pass
             self._log_file = None
 
-    def _finish(self, kicker_text, said="", tone=None, again="Try again"):
+    def _finish(self, heading, said="", tone=None, again="Try again"):
         """A download has ended: ``said`` is what became of it, ``again`` what
         the download button offers now."""
         self._timer.stop()
@@ -1061,7 +1058,7 @@ class DownloadWindow(QDialog):
         self._here_key = None  # the folder has changed
         self._ended_form = self._form()
         self._set_form_locked(False)
-        self.progress_kicker.setText(kicker_text.upper())
+        self.progress_kicker.setText(heading)
         set_tone(self.outcome_label, tone)
         self.outcome_label.setText(said)
         self.outcome_label.setVisible(bool(said))

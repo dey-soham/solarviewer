@@ -52,7 +52,7 @@ ALSO = {
     "Import…": "regions crtf reg ds9 casa open load",
     "Export all…": "regions crtf reg ds9 casa save",
     "Edit…": "region position size angle centre center",
-    "Clear all…": "regions delete remove",
+    "Clear all": "regions delete remove",
     "Copy picture": "clipboard image screenshot",
     "Copy as Python": "clipboard script code matplotlib",
     "Overview": "thumbnails gallery grid mosaic contact sheet all images",
@@ -430,12 +430,12 @@ def _is_there(widget, root):
 def _heading(widget, root):
     """The heading of the block of ``root`` that ``widget`` is in."""
     block = widget.parentWidget()
-    while block is not root and not isinstance(block, Section) and not block.findChild(QLabel, "Kicker"):
+    while block is not root and not isinstance(block, Section) and not block.findChild(QLabel, "Heading"):
         block = block.parentWidget()
     if isinstance(block, Section):
         return block.heading.text()
-    heading = block.findChild(QLabel, "Kicker")
-    return heading.text().capitalize() if heading is not None else ""
+    heading = block.findChild(QLabel, "Heading")
+    return heading.text() if heading is not None else ""
 
 
 # --------------------------------------------------------------- tabs and files

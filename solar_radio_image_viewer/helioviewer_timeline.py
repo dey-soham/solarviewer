@@ -18,13 +18,13 @@ import threading
 from datetime import datetime, time, timedelta, timezone
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QThread, QTimer, QVariantAnimation, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
 from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
 from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, TICK_ROOM, DayAxis, flare_size
-from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
+from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from .ui.time_ruler import clock, tick_step
 from .ui.widgets import link_button
 
@@ -480,13 +480,6 @@ class FrameBand(QWidget):
 
     # Painting
 
-    def _font(self, size, mono=False):
-        if mono:
-            return mono_font(size)
-        font = QFont(self.font())
-        font.setPointSizeF(size)
-        return font
-
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -496,10 +489,10 @@ class FrameBand(QWidget):
         self._paint_ruler(painter, palette, left, right, bottom)
         y = self.RULER
         for name in self.lanes():
-            painter.setFont(self._font(FONT_SMALL))
-            painter.setPen(QColor(palette["text_secondary"]))
+            painter.setFont(text_font(FONT_CAPTION))
+            painter.setPen(QColor(palette["text_3"]))
             painter.drawText(QRectF(self.inset, y, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, name)
-            painter.setPen(QColor(palette["plot_grid"]))
+            painter.setPen(QColor(palette["line"]))
             painter.drawLine(QPointF(left, y + self.LANE + 0.5), QPointF(right, y + self.LANE + 0.5))
             painter.save()
             painter.setClipRect(QRectF(left - 1, y, right - left + 2, self.LANE + 1))
@@ -524,7 +517,7 @@ class FrameBand(QWidget):
 
     def _paint_ruler(self, painter, palette, left, right, bottom):
         span = self.axis.end - self.axis.start
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         step = tick_step(span, right - left)
         cursor = self.axis.cursor
         cursor_x = self.axis.x_of(cursor, self) if cursor is not None and self.axis.start <= cursor <= self.axis.end else None
@@ -534,28 +527,28 @@ class FrameBand(QWidget):
         hour = math.ceil(self.axis.start / step - 1e-9) * step
         while hour <= self.axis.end + 1e-6:
             x = self.axis.x_of(hour, self)
-            painter.setPen(QColor(palette["plot_grid"]))
+            painter.setPen(QColor(palette["line"]))
             painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, bottom))
             if cursor_x is None or abs(x - cursor_x) > TICK_ROOM:  # its own label goes there
-                painter.setPen(QColor(palette["text_dim"]))
+                painter.setPen(QColor(palette["text_2"]))
                 painter.drawText(QRectF(x - 28, 2, 56, 15), Qt.AlignCenter, self._tick_label(hour))
             hour += step
-        painter.setFont(self._font(FONT_SMALL))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(self.inset, 2, 32, 15), Qt.AlignVCenter, "UTC")
         if self.hasFocus():
-            painter.setPen(QColor(palette["highlight"]))
+            painter.setPen(QColor(palette["accent_text"]))
             painter.drawLine(QPointF(left, self.RULER - 2), QPointF(right, self.RULER - 2))
 
     def _state_colour(self, palette, index):
         state = self.original(index).state
         if state == READY:
-            return QColor(palette["highlight"])
+            return QColor(palette["accent_text"])
         if state == FAILED:
             return QColor(palette["error"])
         if state == LOADING:
-            return QColor(palette["text_dim"])
-        return QColor(palette["text_faint"])
+            return QColor(palette["text_2"])
+        return QColor(palette["text_3"])
 
     def _paint_frames(self, painter, palette, y, left, right):
         if not self.frames:
@@ -587,7 +580,7 @@ class FrameBand(QWidget):
                 painter.setBrush(Qt.NoBrush)
                 painter.drawEllipse(QPointF(x, middle), radius - 0.5, radius - 0.5)
             if index == self.current:
-                painter.setPen(QPen(QColor(palette["text_strong"]), 1))
+                painter.setPen(QPen(QColor(palette["text"]), 1))
                 painter.setBrush(Qt.NoBrush)
                 painter.drawEllipse(QPointF(x, middle), radius + 1.5, radius + 1.5)
 
@@ -623,7 +616,7 @@ class FrameBand(QWidget):
     def _paint_mark(self, painter, palette, y, left, right):
         label, when, _tip = self.mark
         hours = self.axis.hours_of(when)
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         metrics = painter.fontMetrics()
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["text"]))
@@ -650,14 +643,14 @@ class FrameBand(QWidget):
             text = f"{when:%H:%M:%S} · {offset_text(gap)[1:]} {'earlier' if before else 'later'}"
             width = metrics.horizontalAdvance(text)
             box = QRectF(x + size + 4, y, width, self.LANE) if before else QRectF(x - size - 4 - width, y, width, self.LANE)
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(box, Qt.AlignVCenter, text)
 
     def _paint_flares(self, painter, palette, y, left, right):
         height = self.LANE
         if not self.flares:
-            painter.setFont(self._font(FONT_SMALL))
-            painter.setPen(QColor(palette["text_secondary"]))
+            painter.setFont(text_font(FONT_CAPTION))
+            painter.setPen(QColor(palette["text_3"]))
             text = painter.fontMetrics().elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
             painter.drawText(QRectF(left, y, right - left, height), Qt.AlignCenter, text)
             return
@@ -679,7 +672,7 @@ class FrameBand(QWidget):
     def _paint_labels(self, painter, palette, spots, y, height, left, right):
         """The largest flare is labelled first; then the rest, in time order,
         where the bars and the labels before leave room."""
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         metrics = painter.fontMetrics()
         taken = [(x0, x1) for x0, x1, _label in spots]
         for spot in sorted(spots, key=lambda spot: -flare_size(spot[2])):
@@ -710,14 +703,14 @@ class FrameBand(QWidget):
         if hours is None or not self.axis.start <= hours <= self.axis.end:
             return
         x = self.axis.x_of(hours, self)
-        painter.setPen(QPen(QColor(palette["text_strong"]), 1))
+        painter.setPen(QPen(QColor(palette["text"]), 1))
         painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, self.height()))
         # Over the tick labels, on a ground of its own
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         text = self._cursor_label()
         width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
         box = QRectF(min(max(x - width / 2, left - 20), right + 12 - width), 2, width, 15)
-        painter.fillRect(box, QColor(palette["highlight_soft"]))
+        painter.fillRect(box, QColor(palette["accent_soft"]))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(box, Qt.AlignCenter, text)
 
@@ -727,21 +720,21 @@ class FrameBand(QWidget):
         hours = self.axis.cursor
         if hours is None or self.axis.start <= hours <= self.axis.end:
             return None
-        width = QFontMetricsF(self._font(FONT_META, mono=True)).horizontalAdvance("00:00:00") + 2 * SPACE_S + EDGE_ARROW
+        width = QFontMetricsF(text_font(FONT_CAPTION)).horizontalAdvance("00:00:00") + 2 * SPACE_S + EDGE_ARROW
         if hours < self.axis.start:
             return QRectF(self.axis.x_of(self.axis.start, self) - EDGE_INSET, 2, width, 15)
         return QRectF(self.axis.x_of(self.axis.end, self) + EDGE_INSET - width, 2, width, 15)
 
     def _paint_edge_marker(self, painter, palette, box):
         before = self.axis.cursor < self.axis.start
-        painter.fillRect(box, QColor(palette["highlight_soft"]))
+        painter.fillRect(box, QColor(palette["accent_soft"]))
         tip = box.left() + SPACE_XS if before else box.right() - SPACE_XS
         back = tip + EDGE_ARROW if before else tip - EDGE_ARROW
         middle = box.center().y()
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["text"]))
         painter.drawPolygon(QPolygonF([QPointF(tip, middle), QPointF(back, middle - 4), QPointF(back, middle + 4)]))
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text"]))
         text = box.adjusted(EDGE_ARROW, 0, 0, 0) if before else box.adjusted(0, 0, -EDGE_ARROW, 0)
         painter.drawText(text, Qt.AlignCenter, self._cursor_label())
@@ -750,7 +743,7 @@ class FrameBand(QWidget):
         if self._drag is None:
             return
         x0, x1 = sorted((max(left, min(right, self._press)), max(left, min(right, self._drag))))
-        colour = QColor(palette["highlight"])
+        colour = QColor(palette["accent_text"])
         colour.setAlpha(60)
         painter.fillRect(QRectF(x0, self.RULER - 2, x1 - x0, bottom - self.RULER + 2), colour)
 

@@ -90,7 +90,7 @@ class ProfileMixin:
     Host attributes/methods used:
 
     ``canvas``, ``current_image_data``, ``current_wcs``, ``imagename``,
-    ``_measured_image``, ``profile_action``, ``region_mode``,
+    ``_measured_image``, ``profile_action``, ``refresh_tool_card``, ``region_mode``,
     ``region_tool_changed``, ``set_region_mode``, ``share_tool``,
     ``show_status_message``, ``shown_name``, ``shown_suffix``,
     ``shown_title``, ``stokes_combo``,
@@ -176,6 +176,14 @@ class ProfileMixin:
             else "Line profile: click its two ends (Shift: along a row or a column)"
         )
 
+    def profile_step(self):
+        """How far one is with a cut, for the line of the tool's card."""
+        if self._profile_start is not None:
+            return "end"
+        if self._profile_method == "radial":
+            return "round it" if self._profile_cut is not None else "centre"
+        return "there" if self._profile_cut is not None else "begin"
+
     def _disconnect_profile(self):
         for cid in self._profile_cids:
             self.canvas.mpl_disconnect(cid)
@@ -185,6 +193,7 @@ class ProfileMixin:
         """No cut on the image, whole or half drawn, and no dialog on one."""
         self._profile_start = self._profile_cut = None
         take_off(self._profile_marks)
+        self.refresh_tool_card()
         measure_preview(self).end()
         dialog, self._profile_dialog = self._profile_dialog, None
         if dialog is not None:
@@ -250,6 +259,7 @@ class ProfileMixin:
         """The first end of a cut, or the cut (dashed while its dialog is
         open; a radial one with a star at its centre), on the image."""
         take_off(self._profile_marks)
+        self.refresh_tool_card()
         if self._nav_axes() is None:
             return
         if self._profile_start is not None:
@@ -539,14 +549,14 @@ class ProfileMixin:
             )
 
         def colour(palette):
-            curve.set_color(palette["highlight"])
-            filled.set_facecolor(palette["highlight"])
+            curve.set_color(palette["accent_text"])
+            filled.set_facecolor(palette["accent_text"])
             for mark in half_marks:
                 mark.set_color(palette["warning"])
             if half_marks:
                 ax.legend(loc="best", fontsize=9)  # (it copies the colours)
             if note is not None:
-                note.set_color(palette["text_secondary"])
+                note.set_color(palette["text_3"])
 
         ax.set_xlim(distances[0], distances[-1])
         if wcs_available:

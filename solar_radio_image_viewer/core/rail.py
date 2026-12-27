@@ -30,6 +30,7 @@ from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_S, SPACE_XS, text_font, th
 from ..ui.widgets import rule
 from .composite_controls import BUTTON_TIP
 from .playback import APART
+from .tool_card import ToolCardMixin
 
 WIDTH = 88  # of the column, with the line at its right
 TOOL = QSize(80, 48)  # a button of it, 4 from both sides
@@ -122,8 +123,8 @@ class Rail(QFrame):
         """``part`` under those before it, there in these ``steps``: 0 where
         there is room for all, 2 where there is least."""
         self._parts.append((part, steps))
-        part.setVisible(0 in steps)
         self.layout().insertWidget(self.layout().count() - 1, part, 0, Qt.AlignHCenter)
+        part.setVisible(0 in steps)  # (not before it has its place: it would be a window of its own)
 
     def _need(self, step):
         """The height of what is there in this step."""
@@ -145,7 +146,7 @@ class Rail(QFrame):
                 part.setVisible(step in steps)
 
 
-class RailMixin:
+class RailMixin(ToolCardMixin):
     """Builds the tools of a pane, and goes to the places they show.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.

@@ -13,7 +13,6 @@ from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -23,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .controls import Switch
 from .icons import launcher_icon, themed_icon
 from .styles import SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import PercentEdit, as_typed, kicker, link_button, segmented
@@ -99,7 +99,7 @@ class LayersBlock(QWidget):
         self.image_button.clicked.connect(lambda: self.composite_wanted.emit(False))
         head.addWidget(kicker("Layers"))
         head.addStretch()
-        head.addWidget(self._choice(self.composite_button, self.image_button, role="HeaderSegmented"))
+        head.addWidget(self._choice(self.composite_button, self.image_button))
         layout.addLayout(head)
 
         self.fold_button = link_button("", self._fold, flush=True)
@@ -156,15 +156,14 @@ class LayersBlock(QWidget):
         line = QHBoxLayout(widget)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(SPACE_XS)
-        self.colour_switch = QCheckBox("Colour from")
+        self.colour_switch = Switch("Colour from")
         self.colour_entry = PercentEdit(0, 95)
-        self.contours_switch = QCheckBox("Contours at")
+        self.contours_switch = Switch("Contours at")
         self.contours_entry = PercentEdit(1, 99, 5, several=True)
         for switch, entry, field in (
             (self.colour_switch, self.colour_entry, "colour"),
             (self.contours_switch, self.contours_entry, "contours"),
         ):
-            switch.setObjectName("Switch")
             switch.clicked.connect(lambda on, field=field: self.changed.emit(field, on))
             line.addWidget(switch)
             line.addWidget(entry)
@@ -338,8 +337,7 @@ class LayerRow(QFrame):
             return
         self.name.setText(line.name)
         set_tone(self.offset, "warning" if line.far else None)
-        # (numbers stand in columns, words do not)
-        self.value.setObjectName("Mono" if line.drawn else "Meta")
+        self.value.setObjectName("" if line.drawn else "Meta")
         set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
         self.stop_button.setVisible(line.busy)
         self.setToolTip(as_typed(line.tip))
@@ -414,7 +412,7 @@ def _swatch(line, ratio):
         painter.setBrush(fill)
         painter.drawRoundedRect(QRectF(0, 0, SWATCH, SWATCH), 4, 4)
     else:
-        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_dim"]), 1.2))
+        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_2"]), 1.2))
         painter.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3.5, 3.5)
     painter.end()
     icon = QIcon(pixmap)

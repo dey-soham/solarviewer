@@ -81,7 +81,7 @@ class InputTabMixin:
             button.setCheckable(True)
             source_group.addButton(button)
         self.image_series_radio.setChecked(True)
-        form.addRow(hint("Show"), controls_row(segmented(sources, role="HeaderSegmented"), stretch=True))
+        form.addRow(hint("Show"), controls_row(segmented(sources), stretch=True))
         self.composite_label = QLabel()
         self.composite_label.setObjectName("SecondaryText")
         self.composite_label.setWordWrap(True)

@@ -29,7 +29,6 @@ import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, QSettings, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
-    QCheckBox,
     QFrame,
     QGraphicsRectItem,
     QGraphicsView,
@@ -44,7 +43,8 @@ from .helioviewer_api import RSUN_ARCSEC, earth_correction
 from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
 from .processing.figure_colours import figure_palette
-from .ui.styles import FONT_META, SPACE_S, mono_font, palette_for, themed
+from .ui.controls import Switch
+from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import kicker, link_button
 
 logger = logging.getLogger(__name__)
@@ -501,7 +501,7 @@ def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF,
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     painter.setClipRect(frame)
-    painter.setFont(mono_font(FONT_META))
+    painter.setFont(mono_font(FONT_CAPTION))
     show = scene.show
     labels = _Labels(painter, frame)
     if show.get("axes", True):  # (first: the other labels keep off its numbers)
@@ -524,14 +524,14 @@ def _draw_limb(painter, g, canvas, palette, labels):
     cx, cy, r = g.limb()
     centre = canvas.point(cx, cy)
     painter.setBrush(Qt.NoBrush)
-    painter.setPen(_pen(palette["text_faint"]))
+    painter.setPen(_pen(palette["text_3"]))
     painter.drawEllipse(centre, r * canvas.scale, r * canvas.scale)
     if g.fov_rsun > RINGS_FROM:
         for n in reversed(RINGS):  # (from the widest: on a tiny Sun only that one has room for its label)
             radius = n * r * canvas.scale
-            painter.setPen(_pen(palette["text_faint"], style=Qt.DashLine))
+            painter.setPen(_pen(palette["text_3"], style=Qt.DashLine))
             painter.drawEllipse(centre, radius, radius)
-            labels.draw(f"{n} R☉", palette["text_dim"], [QPointF(centre.x() + 4, centre.y() - radius - 3)])
+            labels.draw(f"{n} R☉", palette["text_2"], [QPointF(centre.x() + 4, centre.y() - radius - 3)])
 
 
 def _draw_events(painter, scene, canvas, palette, labels):
@@ -561,14 +561,14 @@ def _draw_events(painter, scene, canvas, palette, labels):
             labels.taken.append(QRectF(at.x() - ring, at.y() - ring, 2 * ring, 2 * ring))
             flares.append((at, marker.label))
         else:
-            for colour, width in ((edge, 3), (palette["text_faint"], 1)):
+            for colour, width in ((edge, 3), (palette["text_3"], 1)):
                 painter.setPen(_pen(colour, width))
                 painter.setBrush(QBrush(QColor(colour)))
                 painter.drawEllipse(at, 2, 2)
             regions.append((at, marker.label))
     # The labels once every ring is known: none is written over a flare
     for at, label in regions:
-        labels.draw(label, palette["text_strong"], labels.around(at, label, 5) + labels.around(at, label, 2 * ring + 4), needed=True)
+        labels.draw(label, palette["text"], labels.around(at, label, 5) + labels.around(at, label, 2 * ring + 4), needed=True)
     for at, label in flares:
         labels.draw(label, palette["warning"], labels.around(at, label, ring + 3), needed=True)
 
@@ -579,7 +579,7 @@ def _draw_radio_field(painter, scene, canvas, frame, palette, labels):
     right, bottom = scene.pixel_from_earth(max(x1, x2), min(y1, y2))
     box = canvas.rect(left, top, right - left, bottom - top)
     painter.setBrush(Qt.NoBrush)
-    painter.setPen(_pen(palette["highlight"], style=Qt.DashLine))
+    painter.setPen(_pen(palette["accent_text"], style=Qt.DashLine))
     painter.drawRect(box)
     seen = box.intersected(frame)
     if seen.isEmpty() or box.contains(frame):
@@ -590,7 +590,7 @@ def _draw_radio_field(painter, scene, canvas, frame, palette, labels):
     corners = [QPointF(x, y) for y in lines for x in (seen.left() + 2, seen.right() - width - 2)]
     middle = seen.center().y() + ascent / 2
     beside = [QPointF(seen.left() - width - 6, middle), QPointF(seen.right() + 6, middle)]
-    labels.draw(scene.radio_label, palette["highlight"], corners + beside)
+    labels.draw(scene.radio_label, palette["accent_text"], corners + beside)
 
 
 def _draw_ruler(painter, g, canvas, frame, palette, labels):
@@ -601,7 +601,7 @@ def _draw_ruler(painter, g, canvas, frame, palette, labels):
     x_right, y_bottom = g.true_of_pixel((frame.right() - canvas.dx) / canvas.scale, (frame.bottom() - canvas.dy) / canvas.scale)
     step = tick_step(x_right - x_left, frame.width())
     bar_room = _scale_bar_room(painter, g, canvas, frame)  # the scale bar's corner
-    tick, text = _pen(palette["text_faint"]), palette["text_dim"]
+    tick, text = _pen(palette["text_3"]), palette["text_2"]
     # Bottom edge: Solar X
     value = math.ceil(x_left / step) * step
     while value <= x_right:
@@ -650,22 +650,22 @@ def _draw_scale_bar(painter, g, canvas, frame, palette, labels):
     if px > frame.width() - 24:
         return
     x, y = frame.left() + 12, frame.bottom() - 14
-    painter.setPen(_pen(palette["text_strong"]))
+    painter.setPen(_pen(palette["text"]))
     painter.drawLine(QPointF(x, y), QPointF(x + px, y))
     painter.drawLine(QPointF(x, y - 3), QPointF(x, y + 3))
     painter.drawLine(QPointF(x + px, y - 3), QPointF(x + px, y + 3))
-    labels.draw(label, palette["text_dim"], [QPointF(x, y - 6)])
+    labels.draw(label, palette["text_2"], [QPointF(x, y - 6)])
 
 
 def _draw_north(painter, frame, palette, labels):
     """An arrow and N at the top centre: solar north is up."""
     x = frame.center().x()
     top = frame.top()
-    painter.setPen(_pen(palette["text_faint"]))
+    painter.setPen(_pen(palette["text_3"]))
     painter.drawLine(QPointF(x, top + 22), QPointF(x, top + 8))
     painter.drawLine(QPointF(x - 3, top + 12), QPointF(x, top + 8))
     painter.drawLine(QPointF(x + 3, top + 12), QPointF(x, top + 8))
-    labels.draw("N", palette["text_dim"], [QPointF(x + 5, top + 19)])
+    labels.draw("N", palette["text_2"], [QPointF(x + 5, top + 19)])
 
 
 # ---------------------------------------------------------------- the limb check
@@ -979,8 +979,8 @@ class FrameView(ImageZoomView):
     # -- Reframe mode
 
     def _style_box(self, palette):
-        self._box.setPen(_pen(palette["highlight"]))
-        fill = QColor(palette["highlight_soft"])
+        self._box.setPen(_pen(palette["accent_text"]))
+        fill = QColor(palette["accent_soft"])
         fill.setAlpha(90)
         self._box.setBrush(QBrush(fill))
 
@@ -1105,8 +1105,7 @@ class OverlayToggles(QWidget):
         grid.setVerticalSpacing(SPACE_S)
         self.switches = {}
         for i, name in enumerate(OVERLAYS):
-            switch = QCheckBox(OVERLAY_NAMES[name])
-            switch.setObjectName("Switch")
+            switch = Switch(OVERLAY_NAMES[name])
             switch.setCursor(Qt.PointingHandCursor)
             switch.setChecked(view.overlays.get(name, True))
             switch.toggled.connect(lambda on, name=name: view.set_overlay(name, on))
@@ -1141,7 +1140,7 @@ class OverlayToggles(QWidget):
 
 class Readout(QFrame):
     """The line under the well: Solar X/Y, distance from disk centre in solar
-    radii and the observer, in monospace; the frame's scale and width at the
+    radii and the observer; the frame's scale and width at the
     right, in true arcsec too. While reframing, the region's size and corners
     and the "Load this region" link; a note when the limb drawn misses the
     disk."""
@@ -1154,7 +1153,6 @@ class Readout(QFrame):
         layout.setContentsMargins(14, 2, 14, 2)
         layout.setSpacing(SPACE_S)
         self.coords = QLabel(NO_POINTER)
-        self.coords.setObjectName("Mono")
         self.coords.setMinimumWidth(self.coords.fontMetrics().horizontalAdvance("Solar X −0000″  Y −0000″ · 0.00 R☉"))
         layout.addWidget(self.coords)
         self.note = QLabel("")
@@ -1169,8 +1167,7 @@ class Readout(QFrame):
         layout.addWidget(self.load_region)
         layout.addStretch()
         self.aside = QLabel("")
-        self.aside.setObjectName("DetailMono")
-        self.aside.setProperty("muted", "true")
+        self.aside.setObjectName("SecondaryText")
         layout.addWidget(self.aside)
         view.pointer.connect(self.show_pointer)
         view.region_changed.connect(self.show_region)

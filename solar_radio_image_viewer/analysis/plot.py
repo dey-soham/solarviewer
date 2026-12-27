@@ -10,13 +10,13 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
 from ..pipeline.spectra_profile import line_in_view
 from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_ticks, tick_font
-from ..ui.styles import FONT_META, FONT_SMALL, RADIUS, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
+from ..ui.styles import FONT_CAPTION, RADIUS, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.value_axis import ValueAxis, raised_html
 from .time_map import spans
 
@@ -108,7 +108,7 @@ class _Values(ValueAxis):
     def labelString(self):
         """Its name in HTML, the power of ten large enough to be read."""
         style = "; ".join(f"{name}: {value}" for name, value in self.labelStyle.items())
-        return f"<span style='{style}'>{raised_html(self.labelText, FONT_META)}</span>"
+        return f"<span style='{style}'>{raised_html(self.labelText, FONT_CAPTION)}</span>"
 
     def tickSpacing(self, minVal, maxVal, size):
         least = abs(maxVal - minVal) * self.APART / max(size, 1)
@@ -271,24 +271,24 @@ class Marks(QWidget):
 
     def _paint_part(self, painter, palette, ground, part):
         left, right = (self._plot._screen(x).x() for x in part)
-        fill = QColor(palette["highlight"])
+        fill = QColor(palette["accent_text"])
         fill.setAlphaF(0.16 if part is self.chosen else 0.09)
         painter.fillRect(QRectF(left, ground.top(), right - left, ground.height()), fill)
-        painter.setPen(QPen(QColor(palette["highlight"]), 1))
+        painter.setPen(QPen(QColor(palette["accent_text"]), 1))
         for x in (left, right):
             painter.drawLine(QPointF(round(x) + 0.5, ground.top()), QPointF(round(x) + 0.5, ground.bottom()))
 
     def _paint_mark(self, painter, palette, ground):
         """As the timeline marks the image on screen."""
         x = round(self._plot._screen(self.mark).x()) + 0.5
-        painter.setPen(QPen(QColor(palette["text_strong"]), 1))
+        painter.setPen(QPen(QColor(palette["text"]), 1))
         painter.drawLine(QPointF(x, ground.top()), QPointF(x, ground.bottom()))
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(palette["slider_handle"]))
+        painter.setBrush(QColor(palette["knob"]))
         painter.drawEllipse(QPointF(x, ground.bottom()), self.KNOB, self.KNOB)
         if not self.mark_text:
             return
-        metrics = QFontMetricsF(mono_font(FONT_META))
+        metrics = QFontMetricsF(text_font(FONT_CAPTION))
         width, height = metrics.horizontalAdvance(self.mark_text) + 2 * SPACE_XS, metrics.height() + 2
         left = min(max(x - width / 2, 0), self.width() - width)
         box = QRectF(left, ground.bottom() + self.KNOB + 1, width, height)
@@ -296,9 +296,9 @@ class Marks(QWidget):
             label = QRectF(self._plot.mapFromScene(label).boundingRect()).adjusted(-1, 0, 1, 0)
             if label.intersects(box.adjusted(-SPACE_XS, 0, SPACE_XS, 0)):
                 painter.fillRect(label, QColor(palette["window"]))
-        painter.setBrush(QColor(palette["highlight_soft"]))
+        painter.setBrush(QColor(palette["accent_soft"]))
         painter.drawRoundedRect(box, 3, 3)
-        painter.setFont(mono_font(FONT_META))
+        painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(box, Qt.AlignCenter, self.mark_text)
 
@@ -325,24 +325,23 @@ class Marks(QWidget):
     def _paint_box(self, painter, palette, ground, x, title, rows):
         """What there is at ``x``: a ``title`` over ``rows`` of (the pen of the
         line that is a key to it, or None; a name; a text)."""
-        names, numbers = QFont(self.font()), mono_font(FONT_SMALL)
-        names.setPointSize(FONT_SMALL)
-        metrics = QFontMetricsF(names)
+        font = text_font(FONT_CAPTION)
+        metrics = QFontMetricsF(font)
         rows = [(pen, metrics.elidedText(name, Qt.ElideRight, self.NAME), text) for pen, name, text in rows]
         name_width = max((metrics.horizontalAdvance(name) for _pen, name, _text in rows), default=0)
-        text_width = max((QFontMetricsF(numbers).horizontalAdvance(text) for _pen, _name, text in rows), default=0)
+        text_width = max((metrics.horizontalAdvance(text) for _pen, _name, text in rows), default=0)
         key = 14 if any(pen is not None for pen, _name, _text in rows) else -SPACE_S
         inner = key + SPACE_S + name_width + 2 * SPACE_S + text_width
-        width = max(inner, QFontMetricsF(numbers).horizontalAdvance(title)) + 2 * SPACE_S
+        width = max(inner, metrics.horizontalAdvance(title)) + 2 * SPACE_S
         height = self.ROW * (1 + len(rows)) + 2 * SPACE_XS + 2
         left = x + 14 if x + 14 + width <= ground.right() else x - 14 - width
         top = min(max(self.pointer.y() - height / 2, ground.top() + SPACE_XS), ground.bottom() - height - SPACE_XS)
         box = QRectF(max(left, 0), max(top, 0), width, height)
-        painter.setPen(QPen(QColor(palette["border_light"]), 1))
-        painter.setBrush(QColor(palette["surface_elevated"]))
+        painter.setPen(QPen(QColor(palette["line"]), 1))
+        painter.setBrush(QColor(palette["overlay"]))
         painter.drawRoundedRect(box, RADIUS, RADIUS)
         row = QRectF(box.left() + SPACE_S, box.top() + SPACE_XS + 1, width - 2 * SPACE_S, self.ROW)
-        painter.setFont(numbers)
+        painter.setFont(font)
         painter.setPen(QColor(palette["text"]))
         painter.drawText(row, Qt.AlignLeft | Qt.AlignVCenter, title)
         for pen, name, text in rows:
@@ -350,10 +349,8 @@ class Marks(QWidget):
             if pen is not None:
                 painter.setPen(pen)
                 painter.drawLine(QPointF(row.left(), row.center().y()), QPointF(row.left() + key, row.center().y()))
-            painter.setFont(names)
-            painter.setPen(QColor(palette["text_secondary"]))
+            painter.setPen(QColor(palette["text_3"]))
             painter.drawText(row.adjusted(key + SPACE_S, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, name)
-            painter.setFont(numbers)
             painter.setPen(QColor(palette["text"]))
             painter.drawText(row, Qt.AlignRight | Qt.AlignVCenter, text)
 
@@ -645,7 +642,7 @@ class SeriesPlot(pg.PlotWidget):
     # -------------------------------------------------------- the look
     @staticmethod
     def _label_style():
-        return {"color": theme_manager.palette["text_secondary"], "font-size": f"{FONT_META}pt"}
+        return {"color": theme_manager.palette["text_3"], "font-size": f"{FONT_CAPTION}pt"}
 
     def _restyle(self, palette):
         """In the theme, as the dynamic spectrum viewer's profiles."""
@@ -653,13 +650,13 @@ class SeriesPlot(pg.PlotWidget):
         for side in ("left", "bottom"):
             axis = self.getAxis(side)
             axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
-            axis.setTickPen(pg.mkPen(palette["plot_grid"], width=1))
-            axis.setTextPen(palette["text_dim"])
+            axis.setTickPen(pg.mkPen(palette["line"], width=1))
+            axis.setTextPen(palette["text_2"])
             axis.setTickFont(tick_font())
             axis.setStyle(tickLength=0, tickTextOffset=8)
             axis.setLabel(axis.labelText, **self._label_style())
             axis.setGrid(130)
-        self.getViewBox().setBorder(pg.mkPen(palette["plot_grid"], width=1))
+        self.getViewBox().setBorder(pg.mkPen(palette["line"], width=1))
         self.marks.update()
 
     def resizeEvent(self, event):

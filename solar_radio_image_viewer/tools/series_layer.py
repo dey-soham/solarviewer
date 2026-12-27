@@ -3,12 +3,12 @@ What the Time series window (``analysis/``) shows on the image of a pane.
 """
 
 from PyQt5.QtCore import QEvent, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPen
+from PyQt5.QtGui import QColor, QPen
 
 from ..ui.styles import RADIUS, SPACE_S, theme_manager
 from .roi_stats import CanvasOverlay, RegionMode
 
-REGION_HINT = "Drag a box over the source, wide enough for all the places it goes to · Esc gives up"
+REGION_HINT = "Drag a box over the source, wide enough for all the places it goes to"
 
 
 class SeriesLayer(CanvasOverlay):
@@ -17,6 +17,7 @@ class SeriesLayer(CanvasOverlay):
     axes ``ax`` of one, where ``drawing`` stands in for the pane."""
 
     ended = pyqtSignal()  # what the user was to draw on the image is there, or given up
+    hint = ""  # what to do with the Region tool, for one that asks for a region: its card says it
 
     def __init__(self, pane):
         super().__init__(pane)
@@ -49,8 +50,8 @@ class SeriesLayer(CanvasOverlay):
         width = min(max(map(metrics.horizontalAdvance, lines)) + 2 * SPACE_S, clip.width() - 2 * SPACE_S)
         box = QRectF(0, clip.top() + SPACE_S, width, metrics.height() * len(lines) + SPACE_S)
         box.moveLeft(clip.center().x() - width / 2)
-        painter.setPen(QPen(QColor(palette["border_light"]), 1))
-        painter.setBrush(QColor(palette["surface_elevated"]))
+        painter.setPen(QPen(QColor(palette["line"]), 1))
+        painter.setBrush(QColor(palette["overlay"]))
         painter.drawRoundedRect(box, RADIUS, RADIUS)
         painter.setPen(QColor(palette["text"]))
         painter.drawText(box, Qt.AlignCenter, "\n".join(lines))
@@ -60,6 +61,8 @@ class RegionWanted(SeriesLayer):
     """Asks for a region: the next drag on the image draws it, with the pane's
     own Rectangle tool; the one there was is back then. ``ended`` when it is
     there, or when the user takes another tool or presses Esc."""
+
+    hint = REGION_HINT
 
     def __init__(self, pane):
         super().__init__(pane)
@@ -97,10 +100,3 @@ class RegionWanted(SeriesLayer):
             self.take_off()
             return True
         return False
-
-    def paintEvent(self, _event):
-        if self.pane._nav_axes() is not None:
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.Antialiasing)
-            self._paint_hint(painter, REGION_HINT)
-            painter.end()

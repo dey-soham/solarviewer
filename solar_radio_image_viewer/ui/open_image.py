@@ -7,7 +7,16 @@ Dynamic Spectrum Viewer.
 import os
 
 from PyQt5.QtCore import QUrl
-from PyQt5.QtWidgets import QDialog, QFileDialog, QHeaderView, QLabel, QListView, QToolButton, QTreeView
+from PyQt5.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QHeaderView,
+    QLabel,
+    QListView,
+    QToolButton,
+    QTreeView,
+)
 
 from ..processing.fits_io import is_casa_image
 from .busy import busy
@@ -27,6 +36,14 @@ def path_from_text(text):
     if text.startswith("file:"):
         return QUrl(text).toLocalFile()
     return os.path.expanduser(os.path.expandvars(text))
+
+
+def copied_paths():
+    """The paths on the clipboard: of the files copied in a file manager, or
+    each line of a text as one."""
+    copied = QApplication.clipboard().mimeData()
+    paths = [url.toLocalFile() for url in copied.urls() if url.isLocalFile()]
+    return paths or [path_from_text(line) for line in copied.text().splitlines() if line.strip()]
 
 
 class _ImageDialog(QFileDialog):

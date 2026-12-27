@@ -18,12 +18,11 @@ import threading
 import time
 from typing import List, Optional
 
-from PyQt5.QtCore import QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QIcon, QKeySequence
+from PyQt5.QtCore import QSettings, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -61,10 +60,8 @@ from .browser_parts import (
     fits_named,
     header_kind,
     header_rows,
-    icon,
     left_out_text,
     no_key,
-    pixmap,
     size_text,
     waited,
 )
@@ -72,8 +69,10 @@ from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache, server_name
 from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError, close_later
 from .transfer import TransferLine
+from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
+from ..ui.icons import as_search_field, set_icon
 from ..ui.styles import set_hand_cursor, theme_manager
 from ..ui.widgets import as_typed, foot_buttons, segmented
 
@@ -751,8 +750,7 @@ class RemoteFileBrowser(QDialog):
         fit_to_screen(self, 1040, 660)
         self._build()
         self._name_server()
-        self._apply_icons()
-        theme_manager.register_callback(self._on_theme_changed, self)
+        theme_manager.register_callback(lambda *_: self.view.viewport().update(), self)
         set_hand_cursor(self)
 
         self._auto_timer = QTimer(self)  # reads a header once the selection rests
@@ -814,21 +812,19 @@ class RemoteFileBrowser(QDialog):
         layout.addWidget(self.columns, 1)
         layout.addWidget(self._build_footer())
 
-    def _tool(self, name, tip, slot):
+    def _tool(self, icon, tip, slot):
         button = QToolButton()
         button.setAutoRaise(True)
         button.setFixedSize(28, 28)
-        button.setIconSize(QSize(15, 15))
+        set_icon(button, icon)
         button.setToolTip(tip)
         button.setAccessibleName(tip.split(" (")[0])
         button.setCursor(Qt.PointingHandCursor)
         button.setFocusPolicy(Qt.NoFocus)
         button.clicked.connect(slot)
-        self._icons.append((button, name))
         return button
 
     def _build_toolbar(self):
-        self._icons = []
         bar = QFrame()
         bar.setObjectName("TopBar")
         bar.setFixedHeight(48)
@@ -848,16 +844,16 @@ class RemoteFileBrowser(QDialog):
             button.clicked.connect(lambda _checked, s=source: self._set_source(s))
         self.remote_button.setChecked(True)
         self.local_button.setToolTip("Open an image on this computer instead")
-        self.source_switch = segmented([self.remote_button, self.local_button], role="HeaderSegmented")
+        self.source_switch = segmented([self.remote_button, self.local_button])
         # (picking a server path, there is nothing to take from here)
         self.source_switch.setVisible(self.pick is None)
         row.addWidget(self.source_switch)
 
         nav = QHBoxLayout()
         nav.setSpacing(2)
-        self.back_button = self._tool("back", "Back (Alt+Left)", self._go_back)
-        self.up_button = self._tool("up", "Up one level (Alt+Up)", self._go_up)
-        self.home_button = self._tool("home", "Home folder (Alt+Home)", self._go_home)
+        self.back_button = self._tool("arrow-left", "Back (Alt+Left)", self._go_back)
+        self.up_button = self._tool("arrow-up", "Up one level (Alt+Up)", self._go_up)
+        self.home_button = self._tool("house", "Home folder (Alt+Home)", self._go_home)
         for button in (self.back_button, self.up_button, self.home_button):
             nav.addWidget(button)
         row.addLayout(nav)
@@ -873,13 +869,11 @@ class RemoteFileBrowser(QDialog):
         self.filter_edit.setPlaceholderText("Filter this folder")
         self.filter_edit.setToolTip("Show only names that hold this text; * stands for anything (Ctrl+F)")
         self.filter_edit.setFixedWidth(170)
-        self.filter_edit.setClearButtonEnabled(True)
-        self._search_action = self.filter_edit.addAction(QIcon(), QLineEdit.LeadingPosition)
-        self._search_action.setText("Filter")
+        as_search_field(self.filter_edit)
         self.filter_edit.textChanged.connect(self._on_filter)
         self.filter_edit.installEventFilter(self)
         row.addWidget(self.filter_edit)
-        self.refresh_button = self._tool("refresh", "List the folder again (F5)", lambda: self._refresh(force=True))
+        self.refresh_button = self._tool("refresh-cw", "List the folder again (F5)", lambda: self._refresh(force=True))
         row.addWidget(self.refresh_button)
         self.toolbar = bar
 
@@ -918,14 +912,12 @@ class RemoteFileBrowser(QDialog):
         row = QHBoxLayout(strip)
         row.setContentsMargins(16, 8, 16, 8)
         row.setSpacing(16)
-        self.images_only = QCheckBox("Images only")
-        self.images_only.setObjectName("Switch")
+        self.images_only = Switch("Images only")
         self.images_only.setToolTip("Show only folders and the images SolarViewer opens: FITS files, CASA images and spectra")
         self.images_only.setChecked(True)
         self.images_only.toggled.connect(self._on_filter_switches)
         row.addWidget(self.images_only)
-        self.show_hidden = QCheckBox("Hidden files")
-        self.show_hidden.setObjectName("Switch")
+        self.show_hidden = Switch("Hidden files")
         self.show_hidden.setToolTip("Show files and folders whose names start with a dot")
         self.show_hidden.toggled.connect(self._on_filter_switches)
         row.addWidget(self.show_hidden)
@@ -983,20 +975,6 @@ class RemoteFileBrowser(QDialog):
         foot_buttons(self.stop_button)
         self.footer_pages.addWidget(page)
         return footer
-
-    def _apply_icons(self):
-        palette = theme_manager.palette
-        for button, name in self._icons:
-            button.setIcon(icon(name, palette))
-        search = QIcon()
-        for ratio in (1, 2):
-            search.addPixmap(pixmap("search", palette["text_secondary"], 13, ratio))
-        self._search_action.setIcon(search)
-
-    def _on_theme_changed(self, _theme=None):
-        self._apply_icons()
-        self._refresh_details()
-        self.view.viewport().update()
 
     def setVisible(self, visible):
         if visible:

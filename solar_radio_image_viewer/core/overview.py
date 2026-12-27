@@ -33,7 +33,6 @@ from PyQt5.QtWidgets import (
     QActionGroup,
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QLabel,
     QHBoxLayout,
     QMenu,
@@ -62,6 +61,7 @@ from ..processing.small_pictures import (
     small_picture,
     the_same_place,
 )
+from ..ui.controls import Switch
 from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, NOT_ON_SERVER
 from ..ui.picture_grid import Headings, PictureGrid
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
@@ -289,8 +289,7 @@ class Overview(QWidget):
         self._order_button.setMenu(menu)
         layout.addWidget(self._order_button)
 
-        self._one_range = QCheckBox("One range")
-        self._one_range.setObjectName("Switch")
+        self._one_range = Switch("One range")
         self._one_range.setFocusPolicy(Qt.TabFocus)
         self._one_range.setChecked(settings.value(*ONE_RANGE, type=bool))
         self._one_range.toggled.connect(self._choose_range)
