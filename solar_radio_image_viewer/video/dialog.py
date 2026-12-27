@@ -144,8 +144,8 @@ class VideoCreationDialog(
         self._preview_files = []
         self._preview_request = 0
         self._preview_shown = 0
-        # Of the frame drawn (creator.process_image), with the "image" it is of;
-        # of the one on its way, this
+        # Of the frame drawn (creator.process_image), with the "image" it is of
+        # and the region "asked" for (_region_asked); of the one on its way, these
         self._preview_geometry = None
         self._requested = {}
         # The images that the region and the line plot's box are in pixels of

@@ -537,6 +537,9 @@ class DisplayTabMixin:
         if not self._preview_files:
             self.show_status_message("There is no frame yet: choose the images on the Input tab")
             return None
+        drawn = self._preview_geometry
+        if drawn and (drawn["image"], drawn["asked"]) == (self.reference_image, self._region_asked()):
+            return self._reference_job(reference_range, mode, 0, drawn["shown"])  # (exactly what is seen)
         return self._reference_job(reference_range, mode)
 
     def _reference_job(self, job, *args, path=None, quiet=False):

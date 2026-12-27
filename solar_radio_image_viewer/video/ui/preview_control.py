@@ -123,7 +123,7 @@ class PreviewMixin:
 
         if panel.image_label.pixmap() is None:
             panel.show_message("")  # (that there was nothing to show: there is now, and it is on its way)
-        self._requested = {"image": files[index]}
+        self._requested = {"image": files[index], "asked": self._region_asked()}
         self._preview_request += 1
         self._preview_renderer.request(self._preview_request, files, index, options)
 
@@ -223,6 +223,12 @@ class PreviewMixin:
         """The image of the frame in the preview: while the slider has gone on
         and the next is on its way, still the one that is seen."""
         return self._preview_geometry["image"] if self._preview_geometry else self.reference_image or ""
+
+    def _region_asked(self):
+        """All that says which part of the images is shown."""
+        return (
+            self._current_region(), self._region_image, self._follows_rotation(), self.coordinates_combo.currentData()
+        )
 
     def _set_region(self, bounds, of=""):
         """Show ``bounds`` (x_min, x_max, y_min, y_max), in pixels of the image

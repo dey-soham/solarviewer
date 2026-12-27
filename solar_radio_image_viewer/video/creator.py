@@ -312,15 +312,18 @@ def _frame_contour_file(options, frame_idx):
     return None
 
 
-def reference_range(path, options, mode, i=0):
+def reference_range(path, options, mode, i=0, pixels=None):
     """(vmin, vmax) of what frame ``i``, of image ``path``, shows, for a range
-    mode of processing.ranges.compute_range. Raises ValueError for an image
-    without values. For a worker process: the image stays there."""
+    mode of processing.ranges.compute_range: the ``pixels`` (x_min, x_max, y_min,
+    y_max) if they are known, else those of the region. Raises ValueError for an
+    image without values. For a worker process: the image stays there."""
     options = dict(options)
     try:
         image, header = load_frame_data(path, options)
         shown = frame_values(i, path, options, image, header)[0]
-        if options.get("region_enabled"):
+        if pixels:
+            shown = cut_out(shown, pixels)[0]
+        elif options.get("region_enabled"):
             settle_chosen([path], options, (path, frame_file(path, options), header))
             shown = crop_region(shown, options, header)[0]
         if not np.isfinite(shown).any():
