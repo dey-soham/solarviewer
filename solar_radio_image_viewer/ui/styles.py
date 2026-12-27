@@ -179,6 +179,10 @@ ROLES = {
     "InspectorHeader": "the row at its top",
     "InspectorTabs": "the QTabWidget under it, whose tabs start where its blocks do",
     "SidePanel": "a QFrame column at a window's right, on the surface: what one will get",
+    "WindowHead": "the first line of a window that works on one thing (ui/work_window.py; bar=\"true\": "
+    "of a viewer, a line below)",
+    "WorkResult": "the large part of such a window, with what it makes",
+    "WorkFoot": "its last line: what is going to happen, and the main button (a line above)",
     "PanelSplitter": "a QSplitter between a window's columns, one of them dragged wider or narrower: its "
     "handle shows only under the pointer",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
@@ -496,14 +500,14 @@ def _grounds(p):
 
     /* Bars and columns: the window's ground, and one line towards what is beside them */
     QFrame#TopBar, QFrame#TabRow, QFrame#CanvasBar, QFrame#Timeline, QFrame#Pinned,
-    QFrame#Rail, QFrame#Sidebar, QFrame#Inspector, QFrame#InspectorHeader {{
+    QFrame#Rail, QFrame#Sidebar, QFrame#Inspector, QFrame#InspectorHeader, QFrame#WindowHead, QFrame#WorkFoot {{
         background-color: {p['window']};
         border: none;
     }}
-    QFrame#TopBar, QFrame#TabRow {{
+    QFrame#TopBar, QFrame#TabRow, QFrame#WindowHead[bar="true"] {{
         border-bottom: 1px solid {p['line']};
     }}
-    QFrame#CanvasBar, QFrame#Timeline, QFrame#Pinned {{
+    QFrame#CanvasBar, QFrame#Timeline, QFrame#Pinned, QFrame#WorkFoot {{
         border-top: 1px solid {p['line']};
     }}
     QFrame#Rail, QFrame#Sidebar {{
@@ -534,7 +538,7 @@ def _grounds(p):
         max-width: 1px;
     }}
 
-    QFrame#Card {{
+    QFrame#Card, QFrame#WorkResult {{
         background-color: {p['surface']};
         border: none;
         border-radius: {RADIUS_LG}px;
@@ -1022,6 +1026,9 @@ def _buttons(p):
         color: {p['text']};
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
+    }}
+    QToolButton#FoldHeading:disabled {{
+        color: {p['text_off']};
     }}
 
     /* One order everywhere: other actions, Cancel, then the main action. None narrower than 72 */
