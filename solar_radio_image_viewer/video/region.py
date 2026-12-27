@@ -16,6 +16,7 @@ are drawn in worker processes.
 import math
 import os
 import warnings
+from contextlib import suppress
 from functools import cache
 from typing import NamedTuple
 
@@ -100,19 +101,19 @@ def settle_chosen(files, options, first):
         ends = 0, header["NAXIS1"] - 1, 0, header["NAXIS2"] - 1
         box = [end if at is None else at for at, end in zip(box, ends)]
         one = Chosen((*sorted(box[:2]), *sorted(box[2:])), file, solar, rotates=follow, lost=lost)
-        if solar:
-            of, along = _going_along(frames, image, first[0])
+        of, along = _going_along(frames, image, first[0]) if solar else (image, ())
+        with suppress(FrameError):  # (that one does not show its place on the Sun: nor will the frames)
             if of != image:  # (it is where that one has it, and stays there)
                 near = frame_file(of, options)
                 box = placed({"chosen": {name: one}}, name, fits_header(near))
-                one = one._replace(box=box, file=near, own=file)
+                one, image = one._replace(box=box, file=near, own=file), of
             one = one._replace(along=along)
         if name == "region":
             header = fits_header(one.file)
             try:  # (a composite may show a corona round its image)
                 box = _even_box(one.box, header["NAXIS1"], header["NAXIS2"], beyond=painted)
             except FrameError as e:
-                raise FrameError(str(e), "The first image" if one.file == first[1] else file_name(path))
+                raise FrameError(str(e), "The first image" if one.file == first[1] else file_name(image))
             one = one._replace(box=box)
         chosen[name] = one
     if painted and "region" not in chosen:
@@ -171,11 +172,13 @@ def _going_along(frames, image, first):
             if frame.pointing and frame.time and frame.origin == one.origin and _alike(frame.grid, one.grid)
         ]
 
+    kin = like(own) if own.pointing else []
     # (one frame alone, or two of one minute, do not tell: they do together with that image)
-    if own.pointing and (turn_along(like(own)) or turn_along([own, *like(own)])):
+    if turn_along(kin) or turn_along([own, *kin]):
         return image, own.grid
-    if start.pointing and turn_along(like(start)):
-        near = min(like(start), key=lambda frame: abs(frame.time - (own.time or frame.time)))
+    kin = like(start) if start.pointing else []
+    if turn_along(kin):
+        near = min(kin, key=lambda frame: abs(frame.time - (own.time or frame.time)))
         return near.path, near.grid
     return image, ()
 
