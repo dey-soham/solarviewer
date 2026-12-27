@@ -283,6 +283,8 @@ class SessionsMixin:
 
     @staticmethod
     def _pane_state(pane, files):
+        if pane.state_before is not None:
+            return pane.state_before
         if pane.session_waiting is not None:
             return name_anew(pane.session_waiting, pane.session_files, files)
         if pane.current_image_data is None:
@@ -291,7 +293,11 @@ class SessionsMixin:
         if image is not None:
             named = {"server": image.account, "path": image.path}
         else:
-            named = files.name(pane.image_on_screen()[0])  # (one that is played is not the pane's own)
+            named = files.name(pane.image_on_screen()[0])
+        if pane.passing is not None:  # (one that is played is not the pane's own)
+            from .unopened import GoneOver
+
+            pane = GoneOver(pane)
         return {"file": named, **pane_state(pane, files)}
 
     # -------------------------------------------------------------- opening

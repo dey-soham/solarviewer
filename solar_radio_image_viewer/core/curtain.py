@@ -228,8 +228,7 @@ class Curtain:
             return True
         if two_places(getattr(pane, "current_header", None) or {}, picture.header) is not None:
             return False
-        csys = coordsys_from_record(picture.csys_record)
-        other = pane._build_display_wcs(csys, bool(picture.header), picture.header, csys, {"axisnames": csys.names()})
+        other = self.wcs_of(picture)
         if other is None:
             return False
         (left, right, _top, _bottom), (xlim, ylim) = pixel_box(self.place), self._limits(self.place)
@@ -242,6 +241,16 @@ class Curtain:
         there = wcs.wcs_world2pix(*sky, 0)
         off = scale * np.hypot(there[0] - xs, there[1] - ys)
         return bool(np.isfinite(off).any() and np.nanmax(off) <= 1)
+
+    def wcs_of(self, picture):
+        """The 2D WCS of the image of ``picture``, as the pane would have it of
+        that, or None."""
+        if picture.csys_record is None:
+            return None
+        csys = coordsys_from_record(picture.csys_record)
+        return self._pane._build_display_wcs(
+            csys, bool(picture.header), picture.header, csys, {"axisnames": csys.names()}
+        )
 
     # ------------------------------------------------- what is of the image
     def _own(self, artist):

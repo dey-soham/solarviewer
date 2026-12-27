@@ -1,5 +1,6 @@
 """
 Images that no pane has open, for a figure of them: each as a pane would show it.
+And a pane as it would be with the image that passes over its own (GoneOver).
 
 A worker process reads what the pane would read of the image it opens
 (processing/opened_image.py), and :class:`Unopened` takes the place of the pane
@@ -20,7 +21,7 @@ from ..processing.pictures import Look
 from ..processing.planes import record_of
 from ..processing.series_frames import why
 from ..processing.series_pool import series_pool
-from ..processing.sky_view import marks_map
+from ..processing.sky_view import limits_for, marks_map
 from ..processing.small_pictures import SmallPicture, View, grid_of
 from ..ui.background import Cancelled, one_wait, wait_for
 from .marks import those_back
@@ -223,11 +224,9 @@ class Unopened(Stead):
 
     def _take_marks(self, opened):
         """What is marked on the pane's image, where that is on this one."""
-        for name in MARKS:
-            setattr(self, name, copy.deepcopy(getattr(self, name)))
+        _own_marks(self)
         self._ruler_start = self._profile_start = self._profile_dialog = None  # (a line that is begun is not of it)
         self._measured_image, self._passing_image = self.imagename, False
-        self._annot_undo, self._annot_redo = [], []
         waiting = [mark for mark in self._all_marks() if mark.away]  # (from the pane's image, but this one may have it)
         if opened.move is not None:
             self._move_marks(opened.move)
@@ -235,6 +234,35 @@ class Unopened(Stead):
             header = self._cached_fits_header or {}
             wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
             those_back(waiting, partial(marks_map, shape=self.current_image_data.shape[:2], wcs=wcs, header=header))
+
+
+def _own_marks(stead):
+    """What is marked on the pane that ``stead`` takes the place of stays there:
+    these are copies, to go where they are on another image."""
+    regions, chosen = stead.regions, stead.selected_region
+    for name in MARKS:
+        setattr(stead, name, copy.deepcopy(getattr(stead, name)))
+    stead.selected_region = next((own for own, its in zip(stead.regions, regions) if its is chosen), None)
+    stead._annot_undo, stead._annot_redo = [], []
+
+
+class GoneOver(Stead):
+    """``pane`` as it will be once it has gone over to the image that passes over
+    its own, one of a movie: the view, and what is marked, are where a step to
+    that puts them."""
+
+    def __init__(self, pane):
+        super().__init__(pane)
+        _own_marks(self)
+        picture, view = pane.passing.picture, pane._view_shown(turned=pane.converted_to()[0] is not None)
+        there = picture.shape, pane.curtain.wcs_of(picture), picture.header
+        view = view._replace(another=True)
+        self._carry_marks(view, *there)
+        xlim, ylim = limits_for(view, *there) or [(-0.5, side - 0.5) for side in picture.shape]
+        self._view = view._replace(shape=picture.shape, xlim=xlim, ylim=ylim)
+
+    def _view_shown(self, turned=False):
+        return self._view
 
 
 def _on_globe(wcs, axes, points):

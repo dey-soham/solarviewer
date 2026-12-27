@@ -294,7 +294,7 @@ class CompositeMixin:
         if had is None or _files(composite) - _files(had) and self._untouched():
             self._begin_view()
         self.plot_from_controls()
-        return True
+        return self.composite is not None  # (the pane may have been closed while it was drawn)
 
     def _turn_with(self, composite, around):
         """The first picture comes under the colours of an image in RA/Dec: the

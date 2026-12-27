@@ -83,6 +83,27 @@ def process_pool_executor(max_workers, preload=()):
     )
 
 
+def stop_at_once(executor):
+    """End the processes of ``executor`` (:func:`process_pool_executor`) in the
+    middle of what they do; what was given to them is not done any more. Its
+    shutdown() lets the jobs that run end first, and Python waits for that
+    before the program itself can: for seconds, with the window long gone."""
+    results = getattr(executor, "_result_queue", None)
+    kill_workers = getattr(executor, "kill_workers", None)  # Python 3.14+
+    if kill_workers is not None:
+        kill_workers()
+    else:
+        # (before 3.14 there is no public way)
+        for process in list((executor._processes or {}).values()):
+            process.kill()
+        executor.shutdown(wait=False, cancel_futures=True)
+    # Killed in the middle of sending a large image, one leaves a part of that
+    # in the pipe. The pool would wait for the rest for ever, and with it who
+    # waits for the image, as long as there is an end to write into: ours
+    if results is not None:
+        results._writer.close()
+
+
 def jobs_started(jobs):
     """For ``jobs`` jobs of a pool, the id of the process that began each, by
     :func:`job_starts`; 0 for one that is still waiting."""

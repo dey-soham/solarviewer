@@ -23,6 +23,7 @@ from PyQt5.QtCore import QEvent, QProcess, QProcessEnvironment, QSettings, QTime
 from PyQt5.QtGui import QDesktopServices
 import os
 import re
+import signal
 
 from ..utils import update_checker as updates
 from ..version import __version__
@@ -357,7 +358,14 @@ class UpdateDialog(QDialog):
         process.errorOccurred.connect(self._on_update_error)
         self._pip = process
         logger.info(f"Executing: {' '.join(command)}")
-        process.start(command[0], command[1:])
+        # (Ctrl+C in the terminal goes to every program started from it: this
+        # one closes its window, which waits for the update, but pip would stop
+        # half-way, and what it had begun to replace could not be imported any more)
+        heard = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            process.start(command[0], command[1:])
+        finally:
+            signal.signal(signal.SIGINT, heard)
 
     def _show_pip_output(self):
         """pip's output, to the log window and the log file; its latest line

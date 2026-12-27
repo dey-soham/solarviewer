@@ -44,22 +44,37 @@ def end_on_interrupt():
         signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
+_interrupted = []  # the window that Ctrl+C was to close, once it has come
+AGAIN_MS = 3000  # so long after the window has stayed open another one ends the program
+
+
+def closed_by_interrupt():
+    """Whether Ctrl+C has closed its window: at once, or when what it asked was
+    answered and what it had to wait for (a video) had stopped."""
+    return any(sip.isdeleted(window) or not window.isVisible() for window in _interrupted)
+
+
 def close_on_interrupt(window):
     """Ctrl+C in the terminal that the program was started from closes
     ``window``, as its own button does. (Python raised a KeyboardInterrupt in
-    whatever ran next, and the program went on.) If the window asks something
-    then, another ends the program at once. Call it on the main thread."""
+    whatever ran next, and the program went on.) While the window asks something,
+    or waits for something to stop, another ends the program at once; once the
+    user has kept it open, that is a new one. Call it on the main thread."""
     if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
         return  # (a program that is started in the background is not to hear it)
 
     def close():
-        if not sip.isdeleted(window) and window.close():
-            from .background import end_waits
+        if not (sip.isdeleted(window) or window.close()):
+            QTimer.singleShot(AGAIN_MS, listen)
 
-            end_waits()  # (it may have come in the middle of something)
+    def listen():
+        # (not while it waits for something to stop, to close then)
+        if not (closed_by_interrupt() or getattr(window, "_closing_after", None)):
+            signal.signal(signal.SIGINT, interrupted)
 
     def interrupted(*_):
         signal.signal(signal.SIGINT, signal.SIG_DFL)
+        _interrupted[:] = [window]
         QTimer.singleShot(0, close)
 
     # Python calls it when it runs next: Qt, which waits for something to

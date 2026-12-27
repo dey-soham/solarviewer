@@ -17,7 +17,7 @@ from concurrent.futures.process import BrokenProcessPool
 from .image_data import read_image
 from .image_meta import known_signature
 from .stokes import SUN_RADIUS_ARCMIN, sun_limit
-from .workers import process_pool_executor
+from .workers import process_pool_executor, stop_at_once
 
 
 def _read_ahead(imagename, *inputs):
@@ -171,11 +171,12 @@ class ImagePrefetcher:
         return read
 
     def shutdown(self):
+        """Nothing is read any more, from now on."""
         with self._lock:
             self._jobs.clear()
             executor, self._executor = self._executor, None
         if executor is not None:
-            executor.shutdown(wait=False, cancel_futures=True)
+            stop_at_once(executor)
 
 
 image_prefetcher = ImagePrefetcher()

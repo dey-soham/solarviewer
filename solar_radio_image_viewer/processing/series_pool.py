@@ -21,7 +21,7 @@ from concurrent.futures import FIRST_COMPLETED, CancelledError, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 
-from .workers import process_pool_executor
+from .workers import process_pool_executor, stop_at_once
 
 logger = logging.getLogger(__name__)
 
@@ -219,13 +219,13 @@ class SeriesPool:
                 self._executor = None
 
     def shutdown(self):
-        """End the runs that go on, and the processes. A later run starts new
-        ones."""
+        """End the runs that go on, and the processes, at once. A later run
+        starts new ones."""
         with self._lock:
             self._shutdowns += 1
             executor, self._executor = self._executor, None
         if executor is not None:
-            executor.shutdown(wait=False, cancel_futures=True)
+            stop_at_once(executor)
 
 
 series_pool = SeriesPool()

@@ -133,6 +133,7 @@ class Picture(NamedTuple):
     # in Solar X/Y), and the longitude the grid has for Stonyhurst's 0
     globe: Optional[tuple] = None
     shift: tuple = (0, 0)  # how far its pixels lie from those of the place's limits
+    shape: tuple = ()  # how many the image has along x and y, as it was read
     # Of a composite (composite_pictures.py): how it is drawn, a composite_rules.Facts;
     # over the image its contours, and over all else there its names, its beams and
     # the key, as over_image has them; the key beside the image: (row, column, its
@@ -213,7 +214,7 @@ def image_at(place, path, shown, reading, look):
     shift = _shift(read, facts.header, place) if place.frame in (None, frame) else None
     if shift is None:
         return read, facts._replace(whole=True)
-    return read, facts._replace(place=place, shift=shift)
+    return read, facts._replace(place=place, shift=shift, shape=tuple(read.pix.shape))
 
 
 def _shift(read, header, place):

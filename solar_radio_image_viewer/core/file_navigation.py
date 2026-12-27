@@ -35,7 +35,7 @@ from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.widgets import as_typed
 from .region_commands import REGIONS, is_region_file
-from .session import SESSION, SUFFIX
+from .session import SESSION, SUFFIX, Files
 
 logger = logging.getLogger(__name__)
 
@@ -242,6 +242,7 @@ class FileNavigationMixin:
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
     _step_view = None  # what the pane showed when the step under way began (a sky_view.KeptView)
+    state_before = None  # ...and all of it, as a session has it, if that ends in a converted view
     _last_step_end = 0.0  # when the last step ended
     _step_settling = False  # ...with the keys pressed during it yet to come
     _folder_look = None  # the FolderLook under way (refresh_file_list)
@@ -1018,6 +1019,11 @@ class FileNavigationMixin:
         if held:
             self.canvas.setUpdatesEnabled(False)
         self.composite_waits = bool(frame or unit)
+        # Till it is converted the pane has the file as it is, with the marks of
+        # the image before: a session of what is open is of that one still
+        window = self.window()
+        if (frame or unit) and hasattr(window, "_pane_state"):
+            self.state_before = window._pane_state(self, Files())
         try:
             shown = self._open_from(new_path, server_image, keep_plane=True)
             self.composite_waits = False
@@ -1029,7 +1035,7 @@ class FileNavigationMixin:
                 # (the folder was looked at meanwhile: other places)
                 self._file_list_index = self._place_of(new_path if shown else self._shown_path())
         finally:
-            self.composite_waits = False
+            self.composite_waits, self.state_before = False, None
             view, self._step_view = self._step_view, None
             self._step_display = None
             self._marks_carried = None
