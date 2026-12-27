@@ -51,7 +51,7 @@ ALSO = {
     "Import…": "regions crtf reg ds9 casa open load",
     "Export all…": "regions crtf reg ds9 casa save",
     "Edit…": "region position size angle centre center",
-    "Clear all…": "regions delete remove",
+    "Clear all": "regions delete remove",
     "Copy picture": "clipboard image screenshot",
     "Copy as Python": "clipboard script code matplotlib",
     "Overview": "thumbnails gallery grid mosaic contact sheet all images",

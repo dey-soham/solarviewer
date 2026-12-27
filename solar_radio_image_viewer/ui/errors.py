@@ -16,7 +16,7 @@ from .widgets import as_typed
 IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
 REGION_NEEDED = "Draw a region first, with the tool Region (B) beside the image"
 REGIONS_NEEDED = "There are no regions on this image: draw one, or import a region file"
-SELECTION_NEEDED = "Select a region first: draw one, or click one with the Rectangle (B) or Ellipse (E) tool"
+SELECTION_NEEDED = "Select a region first: draw one, or click one on the picture"
 COMPOSITE_NEEDED = "Make a composite first: press C over the image, or choose one in Image > Composite"
 ONE_IMAGE_NEEDED = "The composite has its own colours: choose One image (C) to change those of the image"
 SERIES_NEEDED = "There is no other image to play"  # (the player says more: Player.why_not)

@@ -3,12 +3,12 @@ What the Time series window (``analysis/``) shows on the image of a pane.
 """
 
 from PyQt5.QtCore import QEvent, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPen
+from PyQt5.QtGui import QColor, QPen
 
 from ..ui.styles import RADIUS, SPACE_S, theme_manager
 from .roi_stats import CanvasOverlay, RegionMode
 
-REGION_HINT = "Drag a box over the source, wide enough for all the places it goes to · Esc gives up"
+REGION_HINT = "Drag a box over the source, wide enough for all the places it goes to"
 
 
 class SeriesLayer(CanvasOverlay):
@@ -17,6 +17,7 @@ class SeriesLayer(CanvasOverlay):
     axes ``ax`` of one, where ``drawing`` stands in for the pane."""
 
     ended = pyqtSignal()  # what the user was to draw on the image is there, or given up
+    hint = ""  # what to do with the Region tool, for one that asks for a region: its card says it
 
     def __init__(self, pane):
         super().__init__(pane)
@@ -61,6 +62,8 @@ class RegionWanted(SeriesLayer):
     own Rectangle tool; the one there was is back then. ``ended`` when it is
     there, or when the user takes another tool or presses Esc."""
 
+    hint = REGION_HINT
+
     def __init__(self, pane):
         super().__init__(pane)
         self._before, self._tool = {region.key for region in pane.regions}, pane.region_mode
@@ -97,10 +100,3 @@ class RegionWanted(SeriesLayer):
             self.take_off()
             return True
         return False
-
-    def paintEvent(self, _event):
-        if self.pane._nav_axes() is not None:
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.Antialiasing)
-            self._paint_hint(painter, REGION_HINT)
-            painter.end()
