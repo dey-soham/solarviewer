@@ -1330,7 +1330,8 @@ class ImagePage(QWidget):
         if self.sync_popover.isVisible():
             self.sync_popover.refresh()
         self.cursor_values.clear()
-        if self.layout_size > 1:
+        # (a page behind the one shown is drawn, too, and has no say then)
+        if self.layout_size > 1 and self.isVisibleTo(self.window()):
             count = len([pane for pane in self.panes if pane.current_image_data is not None])
             said = f"{count} image{'s' if count != 1 else ''}"
             said += "".join(f" · {what} synced on {letters}" for what, letters in shared)
