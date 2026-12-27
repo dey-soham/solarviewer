@@ -11,7 +11,9 @@ Shared UI building blocks for SolarViewer.
 - ``histogram``: the intensity histogram with the range draggable on it
 - ``stokes_picker``: Stokes I/Q/U/V as buttons, the rest in a dropdown
 - ``cursor_readout``: the readout pinned at the inspector's foot
-- ``empty_canvas``: the canvas before an image, with the recent files
+- ``empty_canvas``: the start page, in the place of an image: the ways in, the recent files
+- ``file_facts``: when a file was taken and at which frequency, for the lists of files
+- ``previews``: the small pictures of the recent files
 - ``item_delegates``: combo box item delegates
 - ``searchable_combobox``: colormap selector with search
 - ``free_dialogs``: modal dialogs that move apart from their window
