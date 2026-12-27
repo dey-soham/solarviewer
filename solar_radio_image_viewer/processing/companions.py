@@ -662,7 +662,7 @@ def files_of(composite, around, progress=None, cancelled=None):
     for number, image in enumerate((*composite.layers, *composite.pictures)):
         if number >= count or composite.kind == "channels":  # (which are pictures of instruments too)
             files[number] = nearest_like(image.path, when, cancelled, around.path if around.files is HERE else "")
-        elif image.like:
+        elif image.like and not (around.files is HERE and around.holds(image.like)):
             files[number] = _near(image, when, others, cancelled) if when else image.path
         elif files[number]:
             fetched.append(number)

@@ -927,8 +927,20 @@ def _restore_composite(pane, saved, files):
             if note not in files.notes:  # (that of another pane has it too)
                 files.notes.append(note)
     pane.composite, pane.composite_on, pane._composite_turned = from_saved(saved), bool(on), bool(turned)
-    pane._composite_at = own if remote else files.find(own)
+    pane._composite_at = _made_of(pane.composite, own if remote else files.find(own))
     pane.composite_folder = folder if remote or folder is None else files.find(folder)
+
+
+def _made_of(composite, path):
+    """The image that a ``composite`` out of a session is of: that of ``path``,
+    unless one of its layers is in the same folder and of the time that it is of.
+    (The sessions of 1.4 in the making had the image on screen here, also where
+    that was one of another time and the composite hidden.)"""
+    if path in [picture.path for picture in composite.pictures]:
+        return path
+    layers = [layer.path for layer in composite.layers if layer.path and not (layer.like or layer.offset)]
+    beside = [layer for layer in layers if _in_one_folder(HERE, layer, path)]
+    return beside[0] if len(beside) == 1 else path
 
 
 pane_entry("composite", _save_composite, _restore_composite)

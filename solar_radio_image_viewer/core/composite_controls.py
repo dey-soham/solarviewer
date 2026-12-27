@@ -371,10 +371,10 @@ class CompositeControlsMixin:
         remembered = to_remember(choice)
         if remembered is not None:
             self._picked[choice.kind] = remembered
-        around = self._around_known()
-        if around is None and self._is_remote_mode and self._look_now():  # (what is there has to be fetched)
+        around, looked = self._around_known(), self._is_remote_mode or choice.kind == "page"
+        if around is None and looked and self._look_now():  # (what is there has to be fetched, or may be of its series)
             around = self._around_known()
-        if around is None and (choice.most or self._is_remote_mode):
+        if around is None and (choice.most or looked):
             return  # (the pane went to another image in between)
         shown = self._shown_image()
         if choice.kind == "page":
@@ -391,6 +391,8 @@ class CompositeControlsMixin:
 
     def composite_with(self, paths):
         """Make what the image and those in these files are together."""
+        if self._around_known() is None and self.composite_files()[0] is HERE and not self._look_now():
+            return  # (that says which of them are of the image's series: these go along with it)
         shown, around = self._shown_image(), self._around_known()
         self._make("Composite", around, lambda: composite_of(in_files(paths), shown, around))
 
