@@ -35,7 +35,7 @@ OFF = -1e6
 # How far to either side of the middle of what is marked moved_boxes looks, in
 # pixels: near the limb the Sun's surface has another slant half a pixel away. But
 # at the limb itself it is seen edge on, and a hair of it is as long as can be from
-# elsewhere: there half a pixel tells
+# elsewhere: where that makes a mark more than twice as large, half a pixel tells
 HAIR, HALF = 1 / 256, 1 / 2
 
 
@@ -540,9 +540,25 @@ def snap(value, within=1e-3):
     return float(nearest) if abs(value - nearest) < within else value
 
 
-def _area(along, across):
-    """What a pixel with these two sides, (x, y) each, holds."""
-    return abs(along[0] * across[1] - along[1] * across[0])
+def _side(x, y, at, beside):
+    """The side (x, y) that a pixel in the middle of a mark, (x[0], y[0]), comes to have,
+    by the points ``beside`` that on either side, ``at`` and the next: by one of them
+    where the other has no place, NaN where neither has."""
+    low, high = (one if math.isfinite(x[one] + y[one]) else 0 for one in (at, at + 1))
+    apart = beside * ((low > 0) + (high > 0)) or math.nan
+    return (x[high] - x[low]) / apart, (y[high] - y[low]) / apart
+
+
+def _of_pixels(along, across, width, height, angle):
+    """The width, the height and the angle of a box, as moved_boxes has it, whose
+    pixels come to have the sides ``along`` and ``across``, (x, y) each."""
+    longer, higher = math.hypot(*along), math.hypot(*across)
+    if width:
+        angle = math.degrees(math.atan2(along[1], along[0]))
+        higher = abs(along[0] * across[1] - along[1] * across[0]) / longer if longer else 0.0
+    elif height:
+        angle = math.degrees(math.atan2(across[1], across[0])) - 90
+    return width * longer, height * higher, angle
 
 
 def moved_boxes(move, boxes):
@@ -565,24 +581,17 @@ def moved_boxes(move, boxes):
             ys += [cy - dy, cy + dy, cy - dx, cy + dx]
     xs, ys = move(xs, ys)
     moved = []
-    for index, (_cx, _cy, width, height, angle) in enumerate(boxes):
+    for index, (_cx, _cy, *box) in enumerate(boxes):
         x, y = ([float(value) for value in values[9 * index : 9 * index + 9]] for values in (xs, ys))
         if not all(map(math.isfinite, x[:5] + y[:5])):
             moved.append(None)
             continue
-        (along, across), by_half = (
-            [((x[at + 1] - x[at]) / (2 * beside), (y[at + 1] - y[at]) / (2 * beside)) for at in (first, first + 2)]
-            for first, beside in ((1, HAIR), (5, HALF))
+        by_hair, by_half = (
+            _of_pixels(_side(x, y, at, beside), _side(x, y, at + 2, beside), *box) for at, beside in ((1, HAIR), (5, HALF))
         )
-        if 2 * _area(*by_half) < _area(along, across):  # (NaN if what is half a pixel away has no place)
-            along, across = by_half
-        longer, higher = math.hypot(*along), math.hypot(*across)
-        if width:
-            angle = math.degrees(math.atan2(along[1], along[0]))
-            higher = _area(along, across) / longer if longer else 0.0
-        elif height:
-            angle = math.degrees(math.atan2(across[1], across[0])) - 90
-        moved.append((x[0], y[0], width * longer, height * higher, snap(angle)))
+        at_limb = math.hypot(*by_hair[:2]) > 2 * math.hypot(*by_half[:2])  # (not if half a pixel away has no place)
+        width, height, angle = by_half if at_limb else by_hair
+        moved.append((x[0], y[0], width, height, snap(angle)))
     return moved
 
 
