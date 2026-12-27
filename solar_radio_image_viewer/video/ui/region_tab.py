@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
 from ...ui.background import Cancelled
 from ...ui.widgets import ElidedLabel, as_typed
 from ..creator import reference_boxes, reference_shape
-from ..titles import file_name
+from ..titles import name_among
 from .helpers import controls_row, enable_with_reason, form_group, hint, tab_page
 
 
@@ -153,7 +153,7 @@ class RegionTabMixin:
         self._region_form.show_row(self.pixels_of_label, bool(of))
         text = tip = ""
         if of and of != self._image_drawn():
-            text = f"Pixels of {file_name(of)}"
+            text = f"Pixels of {name_among(of, self._preview_files)}"
             tip = as_typed(f"The region was chosen on this image; the others show the same part of the Sun\n{of}")
         self.pixels_of_label.setFullText(text)
         self.pixels_of_label.setToolTip(tip)

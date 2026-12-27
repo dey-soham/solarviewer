@@ -60,3 +60,15 @@ def fit_lines(lines, width, size):
 def file_name(path):
     """The name of an image, a file or a CASA folder."""
     return os.path.basename(os.path.normpath(path))
+
+
+def name_among(path, files):
+    """The name of the image ``path``, with as many of its folders as tell it
+    from the others of ``files``: 0800/image.fits, 0900/image.fits..."""
+    above, name = os.path.split(os.path.normpath(path))
+    while any(file.endswith(os.sep + name) for file in files if file != path):
+        above, folder = os.path.split(above)
+        if not folder:
+            break
+        name = os.path.join(folder, name)
+    return name

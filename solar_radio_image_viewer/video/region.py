@@ -29,7 +29,7 @@ from ..processing.sky_view import KeptView, limits_for, marks_map, moved_boxes, 
 from .composite import paints
 from .coordinates import FrameError, coordinate_type, frame_file, why_unreadable
 from .lightcurve import curves_of, line_plot_options
-from .titles import file_name
+from .titles import file_name, name_among
 
 NAMES = {"region": "The region", "box": "The line plot's box"}  # in what is said of them
 
@@ -70,12 +70,44 @@ def _annotated(options):
 def chosen_images(options, files=()):
     """The images that the region and the line plot's box were chosen on, and the
     annotations made on, where they are known: a video reads them, too, frames of
-    it or not. For one that is not here any more those of ``files`` with its name."""
+    it or not. One that is not here any more is taken from where it is now, if the
+    images of the video, ``files``, tell (moved_to)."""
     found = []
     for path in filter(None, [*(path for _, path in _asked_for(options).values()), _annotated(options)]):
-        gone = not os.path.exists(cube_of(path)[0])
-        found += gone and of_that_name(path, files) or [path]
+        found.append(path if _is_here(path) else moved_to(path, files) or path)
     return list(dict.fromkeys(found))
+
+
+def _is_here(path):
+    return os.path.exists(cube_of(path)[0])
+
+
+def moved_to(path, files, there=None):
+    """Where the image ``path`` is now that it cannot be read there: the images of a
+    video, ``files``, may be in another folder, or theirs may have another name. It
+    is the one among them or beside them whose path ends as its own does, with as
+    many of its folders as can be. None if there is none, or several: of images that
+    all have one name (0800/image.fits, 0900/image.fits...) only its folder says
+    which it was. ``there(image)`` tells whether an image is there, by default
+    whether it is on this computer."""
+    frames, path = set(files), os.path.normpath(path)
+    there = there or (lambda image: image in frames or _is_here(image))
+    # (a plane lies in its cube as in a folder)
+    images = {os.path.normpath(image) for file in files for image in (file, cube_of(file)[0])}
+    folders = {os.path.dirname(image) for image in images}
+    above, end = os.path.split(path)
+    alike = []  # what could be it: by its name, by its name and its folder's...
+    while True:
+        alike.append({os.path.join(folder, end) for folder in folders} - {path})
+        above, name = os.path.split(above)
+        if not name:
+            break
+        end, folders = os.path.join(name, end), {os.path.dirname(folder) for folder in folders}
+    for images in reversed(alike):
+        found = [image for image in images if there(image)]
+        if found:
+            return found[0] if len(found) == 1 else None
+    return None
 
 
 def settle_chosen(files, options, first):
@@ -97,7 +129,9 @@ def settle_chosen(files, options, first):
 
     for name, (box, path) in _asked_for(options).items():
         (image, file, header), why = own_image(path, files, options, first)
-        lost = why and f"{NAMES[name]} is counted from the first frame: its own image, {file_name(path)}, {why}"
+        lost = why and (
+            f"{NAMES[name]} is counted from the first frame: its own image, {name_among(path, files)}, {why}"
+        )
         ends = 0, header["NAXIS1"] - 1, 0, header["NAXIS2"] - 1
         box = [end if at is None else at for at, end in zip(box, ends)]
         one = Chosen((*sorted(box[:2]), *sorted(box[2:])), file, solar, rotates=follow, lost=lost)
@@ -130,12 +164,19 @@ def settle_chosen(files, options, first):
 def own_image(path, files, options, first):
     """((the image ``path`` that something was chosen on, its FITS file, its
     header), ""), or the ``first`` frame's for none. If it cannot be read, those of
-    the frame of its name (the images are in another folder now), else the first's,
-    too, and what is wrong with it, if that matters."""
+    where it was moved to, else the first's, too, and what is wrong with it, if that
+    matters."""
     if not path:
         return first, ""
     coordinates, why = coordinate_type(first[-1]), ""
-    for image in (path, *of_that_name(path, files)):
+
+    def places():
+        yield path
+        moved = moved_to(path, files)
+        if moved:
+            yield moved
+
+    for image in places():
         try:
             file = frame_file(image, options)
             header = fits_header(file)
@@ -148,11 +189,6 @@ def own_image(path, files, options, first):
             break
         return (image, file, header), ""
     return first, why
-
-
-def of_that_name(path, files):
-    """Those of ``files`` that have the name of the image ``path``."""
-    return [file for file in files if file_name(file) == file_name(path)]
 
 
 def _going_along(frames, image, first):
