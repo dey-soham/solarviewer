@@ -22,15 +22,15 @@ who knows one of them knows them all:
             self.set_result(self.preview)             # any widget, or a YouWillGet
             self.add_row("Speed", self.speed_combo)   # what most people set, at most MOST_ROWS
             block = self.add_block("Frame rate and size", "rate", says="10 fps, 1080p")
-            block.body.addWidget(...)                 # what few people set
+            block.add_row("Frames", self.fps_spin)    # what few people set
             self.will("59 frames, about 6 s, 1080 × 1080 pixels")
 
         def go(self):                                 # the main button, and Enter
             self.start_job("Saving the video", self.worker.stop)
 
 - Say what is going to happen with ``will()`` whenever a setting changes, and
-  what a closed block holds with its ``set_aside()``. ``cannot(why)`` greys the
-  main button and says there what is missing.
+  what a closed block holds with its ``set_aside()``, in a few words.
+  ``cannot(why)`` greys the main button and says beside it what is missing.
 - While it works: ``start_job(text, stop)``, ``progress(done, total)`` and
   ``job_says(text)``. The settings are locked meanwhile, and Stop stands where
   the main button was. Then one of three: ``finish("Video saved", path,
@@ -76,7 +76,7 @@ from .geometry import fit_to_screen
 from .icons import icon_pixmap, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
 from .widgets import ElidedLabel, ScrollPage, link_button
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
@@ -93,6 +93,58 @@ def set_role(button, role):
         button.setObjectName(role)
         button.style().unpolish(button)
         button.style().polish(button)
+
+
+class Rows(QGridLayout):
+    """Settings one under the other, each after its name, all fields in line."""
+
+    def __init__(self):
+        super().__init__()
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setHorizontalSpacing(SPACE_M)
+        self.setVerticalSpacing(SPACE_S)
+        self.setColumnMinimumWidth(0, NAMES)
+        self.setColumnStretch(1, 1)
+
+    def add(self, name, field, wide=False):
+        """``field`` (a widget or a layout) after its ``name``, or, if it is as
+        ``wide`` as all the rows, under it. Returns the name's label."""
+        label, row = QLabel(name), self.rowCount()
+        label.setObjectName("Label")
+        put = self.addLayout if isinstance(field, QLayout) else self.addWidget
+        if wide:
+            self.addWidget(label, row, 0, 1, 2)
+            put(field, row + 1, 0, 1, 2)
+        else:
+            self.addWidget(label, row, 0)
+            self.setRowMinimumHeight(row, CONTROL_HEIGHT)
+            put(field, row, 1)
+        if not isinstance(field, QLayout):
+            label.setBuddy(field)
+        return label
+
+
+class Block(Section):
+    """Settings under a heading, closed until somebody opens it, which ``says``
+    beside its title what is set in it."""
+
+    def __init__(self, title, says, fold):
+        said = ElidedLabel(says, role="Caption", mode=Qt.ElideRight)
+        said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        super().__init__(title, action=said, fold=fold)
+        self.aside = said
+        self._rows = None
+
+    def set_aside(self, text):
+        self.aside.setFullText(text)
+
+    def add_row(self, name, field, wide=False):
+        """As WorkWindow.add_row, in this block."""
+        if self._rows is None:
+            self._rows = Rows()
+            self.body.addLayout(self._rows)
+        return self._rows.add(name, field, wide)
 
 
 class WindowHead(QFrame):
@@ -335,17 +387,13 @@ class WorkWindow(_KeepsItsSize, QDialog):
         self._blocks = QVBoxLayout(self.column)
         self._blocks.setContentsMargins(0, 0, SPACE_L, 0)  # (the scroll bar stands in the margin)
         self._blocks.setSpacing(SPACE_L)
-        self._rows = QGridLayout()
-        self._rows.setHorizontalSpacing(SPACE_M)
-        self._rows.setVerticalSpacing(SPACE_S)
-        self._rows.setColumnMinimumWidth(0, NAMES)
-        self._rows.setColumnStretch(1, 1)
+        self._rows = Rows()
         self.rows = {}  # name -> (its label, its field)
         self.blocks = {}  # name -> its Section
         self._blocks.addLayout(self._rows)
         self._blocks.addStretch(1)
-        self.page = ScrollPage(self.column)
-        self.page.setFixedWidth(COLUMN + SPACE_L)
+        self.settings = ScrollPage(self.column)
+        self.settings.setFixedWidth(COLUMN + SPACE_L)
 
         self.foot = _Foot(verb)
         self.main_button, self.cancel_button = self.foot.main_button, self.foot.cancel_button
@@ -362,7 +410,7 @@ class WorkWindow(_KeepsItsSize, QDialog):
         middle.setContentsMargins(SPACE_L, 0, 0, SPACE_L)
         middle.setSpacing(SPACE_XL)
         middle.addWidget(self.result_area, 1)
-        middle.addWidget(self.page)
+        middle.addWidget(self.settings)
         whole.addLayout(_under(self.banner, middle), 1)
         whole.addWidget(self.foot)
         self.foot.ready()  # (in the dialog by now, which else does not know its default button)
@@ -382,27 +430,16 @@ class WorkWindow(_KeepsItsSize, QDialog):
         """One of the few things that most people set: ``field`` (a widget or
         a layout) after its ``name``, or, if it is as ``wide`` as the column,
         under it. Returns the name's label."""
-        label, row = QLabel(name), self._rows.rowCount()
-        label.setObjectName("Label")
-        put = self._rows.addLayout if isinstance(field, QLayout) else self._rows.addWidget
-        if wide:
-            self._rows.addWidget(label, row, 0, 1, 2)
-            put(field, row + 1, 0, 1, 2)
-        else:
-            self._rows.addWidget(label, row, 0)
-            self._rows.setRowMinimumHeight(row, 28)
-            put(field, row, 1)
-        if not isinstance(field, QLayout):
-            label.setBuddy(field)
+        label = self._rows.add(name, field, wide)
         self.rows[name] = label, field
         return label
 
     def add_block(self, title, name, says=""):
         """A block of what few people set, closed until somebody opens it, and
         then as it was left. ``says`` is what is set in it, which stands beside
-        its title: keep it so with ``set_aside()``. Returns the Section, whose
-        ``body`` is a layout to fill."""
-        block = self.blocks[name] = Section(title, aside=says, fold=f"{self._remembers}/{name}")
+        its title: keep it so with ``set_aside()``. Returns the Block: fill it
+        with ``add_row()``, or its ``body``, a layout."""
+        block = self.blocks[name] = Block(title, says, f"{self._remembers}/{name}")
         self._blocks.insertWidget(self._blocks.count() - 1, block)
         return block
 
@@ -439,7 +476,7 @@ class WorkWindow(_KeepsItsSize, QDialog):
         which the window says ``stopped()``."""
         self._job, self._stop = text, stop
         self.banner.hide()
-        self.page.setEnabled(False)
+        self.settings.setEnabled(False)
         self.head.change_button.setEnabled(False)
         self.foot.at_work(text, stop)
         self.setFocus()  # (not on Stop: a second Enter would press it)
@@ -454,7 +491,7 @@ class WorkWindow(_KeepsItsSize, QDialog):
 
     def _job_over(self):
         self._job, self._stop = "", None
-        self.page.setEnabled(True)
+        self.settings.setEnabled(True)
         self.head.change_button.setEnabled(True)
 
     def _not_done(self):
@@ -530,7 +567,7 @@ class WorkWindow(_KeepsItsSize, QDialog):
             if widget.focusPolicy() & Qt.TabFocus and widget.focusProxy() is None:
                 chain.append(widget)
             widget = widget.nextInFocusChain()
-        parts = (self.head, self.banner, self.result_area, self.page, self.foot)
+        parts = (self.head, self.banner, self.result_area, self.settings, self.foot)
         ordered = [widget for part in parts for widget in chain if part.isAncestorOf(widget)]
         for before, after in zip(ordered, ordered[1:]):
             QWidget.setTabOrder(before, after)
