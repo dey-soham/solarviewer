@@ -38,6 +38,7 @@ from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
 from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency, usual_step
 from ..processing.image_meta import exposure_time, observation_time, plane_frequency
+from ..processing.series_frames import shared_frequencies
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
@@ -51,6 +52,8 @@ TELL_S = 0.1  # the spectrum viewer is told of the images on screen that often a
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
 ROUNDED = 0.1  # s, as a header's time can be (WSClean writes tenths)
+NAMED = 60  # s: a time in a name is that of the image if its header has one so near
+MOST_LOOKS = 20  # how often the headers of the images about a time are asked, for the one of it
 REST_MS = 1000  # a time dragged along in a tool that has not moved for this long: its image is opened
 SERVER_LISTING_S = 60  # how long the listing of a server's folder serves (each takes a round trip or more)
 
@@ -84,13 +87,13 @@ class _Times(QThread):
 def _nearest(target, times, freqs, exposure, freq_mhz):
     """(seconds from its time to ``target``, index) of the image that was being
     taken then, or of the nearest to it: they begin at the ``times`` (None: not
-    known) and last ``exposure`` seconds. Of the frequencies ``freqs`` (MHz)
-    with an image about then it is of the one nearest ``freq_mhz``, if that is
-    given. None if no time is known."""
-    series = {}  # frequency (to 1 kHz) -> [(time, index)]
+    known) and last ``exposure`` seconds. Of the frequencies ``freqs`` (MHz, one
+    number for one channel) with an image about then it is of the one nearest
+    ``freq_mhz``, if that is given. None if no time is known."""
+    series = {}  # frequency -> [(time, index)]
     for index, (when, freq) in enumerate(zip(times, freqs)):
         if when is not None:
-            series.setdefault(round(freq, 3) if freq_mhz and freq else None, []).append((when, index))
+            series.setdefault(freq if freq_mhz and freq else None, []).append((when, index))
     if not series:
         return None
 
@@ -342,10 +345,13 @@ class ToolLink(QObject):
                 again = functools.partial(self._show_time_again, self._request, iso, freq_mhz, passing)
                 QTimer.singleShot(50, again)
                 return
-            if not self._drag(tab, plane, bool(passing)):
+            dragged = self._drag(tab, plane, bool(passing))
+            if not dragged:
                 tab.go_to_plane(plane)
-            shown = tab.planes()[plane]
-            self._say_shown(shown.label, abs((shown.time - target).total_seconds()), target, passing)
+            if tab.plane == plane or dragged and passing:  # (else it was said why not)
+                shown = tab.planes()[plane]
+                self._say_shown(shown.label, abs((shown.time - target).total_seconds()), target)
+            self._come_forward(passing)
             return
         if self._use_server_folder(tab, iso, freq_mhz, passing):
             return  # (asked again once the server's folder is listed)
@@ -367,7 +373,7 @@ class ToolLink(QObject):
         request = self._request
         job = _Times(
             lambda progress: self._candidates(
-                remote, files, reference, freq_mhz, progress, lambda: request != self._request
+                remote, files, reference, target, freq_mhz, passing, progress, lambda: request != self._request
             )
         )
         task = track_thread(job, "Finding the image…", self.main_window)
@@ -432,10 +438,11 @@ class ToolLink(QObject):
 
     # (These run in the background: listing and headers may be on a server.)
 
-    def _candidates(self, remote, files, reference, freq_mhz, progress, superseded):
-        """(folder, images, times, frequencies, exposure) to choose from: the
-        tab's folder, or the frequency folder beside it nearest ``freq_mhz``.
-        Reading stops early once ``superseded()``: a later click came in."""
+    def _candidates(self, remote, files, reference, target, freq_mhz, passing, progress, superseded):
+        """(folder, images, times, frequencies, exposure) to choose the one of
+        the time ``target`` from: the tab's folder, or the frequency folder
+        beside it nearest ``freq_mhz``. Reading stops early once
+        ``superseded()``: a later click came in."""
         path = posixpath if remote else os.path
         folder = path.dirname(reference)
         images = files
@@ -457,11 +464,36 @@ class ToolLink(QObject):
                 return folder, [], [], [], 0.0  # (some times unread: not to keep)
             # (a folder that is being written to is another with every image)
             self._times = {**dict(list(self._times.items())[-7:]), key: known}
-        times, freqs, exposure = known
-        # Images without a frequency of their own have their folder's
-        folder_freq = name_frequency(path.basename(folder))
-        freqs = [folder_freq if f is None else f for f in freqs]
+        times, freqs, exposure, named = known
+        if named and not (remote and passing):  # (dragged along on a server: once it is let go)
+            times = self._times_of_headers(remote, images, times, freqs, exposure, target, freq_mhz)
         return folder, images, times, freqs, exposure
+
+    def _times_of_headers(self, remote, images, times, freqs, exposure, target, freq_mhz):
+        """``times``, which are by the names of the ``images``, with those of the
+        headers in their place for the image of the time ``target`` and the one
+        before and after it. (A name may leave out the fraction of the second, or
+        have the middle of an exposure that is not always as long: by the names
+        the last second of one image was the next one's.)"""
+        times, asked = list(times), set()
+        for _ in range(MOST_LOOKS):  # (several can be of one second)
+            found = _nearest(target, times, freqs, exposure, freq_mhz)
+            if found is None:
+                break
+            at = found[1]
+            of_it = [i for i, when in enumerate(times) if when is not None and freqs[i] == freqs[at]]
+            of_it.sort(key=times.__getitem__)
+            place = of_it.index(at)
+            near = [i for i in of_it[max(place - 1, 0) : place + 2] if i not in asked]
+            if not near:
+                break
+            asked.update(near)
+            headers = self._headers(remote, [images[i] for i in near])
+            for i in near:
+                when = observation_time(headers.get(images[i]))
+                if when is not None and abs((when - times[i]).total_seconds()) <= NAMED:
+                    times[i] = when
+        return times
 
     def _frequency_folders(self, remote, parent):
         """[(MHz, folder)] of the folders in ``parent`` named for a frequency."""
@@ -483,24 +515,34 @@ class ToolLink(QObject):
         return found
 
     def _read_times(self, remote, files, reference, progress, superseded):
-        """(times, frequencies, exposure in s) of ``files``: from their names
-        when every name has a time that agrees with ``reference``'s header
-        (reading thousands of headers over SSH takes minutes), else their
-        headers."""
+        """(times, frequencies, exposure in s, whether the times are by the
+        names) of ``files``: from their names when every name has a time that
+        agrees with ``reference``'s header (reading thousands of headers over SSH
+        takes minutes), else their headers."""
+        path = posixpath if remote else os.path
         names = [observation_time(None, p) for p in files]
         freqs = [name_frequency(p) for p in files]
+
+        def shared(times, freqs):
+            """One number for one channel. Images without a frequency of their
+            own have their folder's."""
+            folders = (path.basename(path.dirname(p)) for p in files)
+            freqs = [name_frequency(folder) if f is None else f for f, folder in zip(freqs, folders)]
+            return [f and f / 1e6 for f in shared_frequencies(times, [f and f * 1e6 for f in freqs])]
+
         if all(names):
             header = self._headers(remote, [reference]).get(reference)
             real = observation_time(header, None) if header is not None else None
             late = 0.0 if real is None else (names[files.index(reference)] - real).total_seconds()
-            if abs(late) <= 60:
+            if abs(late) <= NAMED:
                 # (where the names say a later time than the headers, it is the middle of the exposure)
                 exposure = exposure_time(header) or max(2 * late, 0.0)
-                return [when - timedelta(seconds=late) for when in names], freqs, exposure
+                times = [when - timedelta(seconds=late) for when in names]
+                return times, shared(times, freqs), exposure, True
         headers = self._headers(remote, files, progress, superseded)
         times = [observation_time(headers.get(p), p) for p in files]
         freqs = [f if f is not None else _header_frequency(headers.get(p)) for p, f in zip(files, freqs)]
-        return times, freqs, exposure_time(headers.get(reference)) or 0.0
+        return times, shared(times, freqs), exposure_time(headers.get(reference)) or 0.0, False
 
     def _headers(self, remote, files, progress=None, cancelled=None):
         """{path: FITS header or None} of local or server ``files``; those
@@ -557,12 +599,17 @@ class ToolLink(QObject):
         gap, index = found
         freq = f", {freqs[index]:.2f} MHz" if freqs[index] is not None else ""
         self._showing = True
+        dragged = shown = False
         try:
             if images is not files:
                 tab.open_in_folder(folder, images, index)
-            elif not self._drag(tab, images[index], passing) and index != tab._file_list_index:
-                tab._load_file_index(index, stepping=passing is not None)
-            if passing is None and tab._file_list_index == index and tab.plane_count > 1:
+            else:
+                dragged = self._drag(tab, images[index], passing)
+                if not dragged and index != tab._file_list_index:
+                    tab._load_file_index(index, stepping=passing is not None)
+            place = tab._file_list_index  # (its folder may have been listed anew)
+            shown = 0 <= place < len(tab._file_list) and tab._file_list[place] == images[index]
+            if passing is None and shown and tab.plane_count > 1:
                 with suppress(ValueError):  # (it has no channels, or none near that)
                     channel = tab.planes().find(f"{freq_mhz} MHz", tab.plane)
                     if channel != tab.plane:
@@ -570,13 +617,17 @@ class ToolLink(QObject):
                     freq = f", {tab.planes()[channel].label}"
         finally:
             self._showing = False
-        self._say_shown(os.path.basename(images[index]), gap, target, passing, freq)
+        if shown or dragged and passing:  # (else it was said why not)
+            self._say_shown(os.path.basename(images[index]), gap, target, freq)
+        self._come_forward(passing)
 
-    def _say_shown(self, name, gap, target, passing, freq=""):
+    def _say_shown(self, name, gap, target, freq=""):
         """The image ``name`` is on screen, ``gap`` seconds from the time
-        asked for: said, and the window is in front unless one is dragged
-        along."""
+        asked for."""
         self._status(f"{name}: {gap:.0f} s from {target:%H:%M:%S}{freq}")
+
+    def _come_forward(self, passing):
+        """The window is in front, unless a time is dragged along in the tool."""
         if passing is None:
             window = self.main_window
             window.raise_()

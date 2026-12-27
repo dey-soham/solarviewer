@@ -308,8 +308,11 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             said.append(self.said_of(region))
         said.append(f"Unit: {self.unit or 1}")
         if self.model.timed:
-            said.append("Times: images less than half a step apart stand together, at the mean of their times")
-            said.append("A frequency without an image at that time has its nearest one, if that is no more than about half a step away")
+            said.append("Times: images less than half a step apart stand together, at the time of the last of them")
+            said.append(
+                "A frequency without an image of that time has its nearest one, if that is no more than about half a "
+                "step away; the time is the mean of the others' then"
+            )
         said += filter(None, [self.left_out()])
         places = set()
         for images in self.images:

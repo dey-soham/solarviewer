@@ -539,6 +539,14 @@ def _by_frequency(frames):
     return frequencies, [place.get(f) for f in given], near
 
 
+def shared_frequencies(times, given):
+    """The frequencies ``given`` of images of these ``times`` (either None where
+    it is not known), as a :class:`Series` has them: one number for all of one
+    channel, whose own shifts by some kHz over a day in the frame of the stars."""
+    found, group, _near = _by_frequency([Frame("", *each) for each in zip(times, given)])
+    return [None if at is None else found[at] for at in group]
+
+
 def _smallest_step(values, least):
     """The smallest difference between two of the sorted ``values`` that is
     more than the part ``least`` of them, infinity if there is none."""

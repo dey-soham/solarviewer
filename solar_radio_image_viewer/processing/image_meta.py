@@ -558,9 +558,12 @@ def observation_time(header, path="", plain_date=False):
     return when or _time_in_name(os.path.basename((path or "").rstrip("/")), plain_date)
 
 
-# Dates in file names, those with a time of day first
+# Dates in file names, those with a time of day first. A fraction of the second
+# stands after a point (after "_" there are numbers of other things, too)
+_FRACTION = r"(?P<part>\.\d{1,6}(?![0-9A-Ya-z]))?"
 _NAMED_TIMES = [re.compile(pattern) for pattern in (
-    r"\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2}", r"\d{8}[-_T]\d{6}", r"\d{4}[-_]\d{2}[-_]\d{2}", r"\d{8}",
+    r"\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2}" + _FRACTION, r"\d{8}[-_T]\d{6}" + _FRACTION,
+    r"\d{4}[-_]\d{2}[-_]\d{2}", r"\d{8}",
 )]
 
 
@@ -569,12 +572,15 @@ def _time_in_name(name, plain_date):
         found = pattern.search(name)
         if found is None:
             continue
-        digits = re.sub(r"\D", "", found[0])
+        part = found.groupdict().get("part") or ""
+        digits = re.sub(r"\D", "", found[0][: len(found[0]) - len(part)])
         timed = len(digits) == 14
         try:
             when = datetime.strptime(digits, "%Y%m%d%H%M%S" if timed else "%Y%m%d")
         except ValueError:
             continue
+        if part:
+            when += timedelta(microseconds=round(float(part) * 1e6))
         return when.date() if plain_date and not timed else when
     return None
 
