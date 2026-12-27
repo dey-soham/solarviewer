@@ -154,6 +154,7 @@ class VideoCreationDialog(
         self._notice = "", 0  # see show_status_message
         self._facts = []  # what kinds of images there are (frame_data.ImageFacts)
         self._grids = []  # what pixels they have (series_frames.Frame.grid)
+        self._moved_in = None  # the coordinates and images of a frame that has the region at others
         self._preview_renderer = PreviewRenderer()
         self._preview_renderer.rendered.connect(self._on_preview_rendered)
         self._preview_renderer.status.connect(self._on_preview_status)

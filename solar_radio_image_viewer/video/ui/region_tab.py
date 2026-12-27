@@ -149,10 +149,15 @@ class RegionTabMixin:
         """Under the boxes, which image their numbers are pixels of, where that
         is not the one seen and the region is at others in that: in Solar XY, and
         in RA/Dec where the images have pixels of several sizes. (Its row stays
-        there from frame to frame, or those below it would jump.)"""
+        there from frame to frame, or those below it would jump; where the plan does
+        not know these sizes, as of CASA images, from the first frame that has it.)"""
         of, lost = self._counted_from() if self.region_enabled.isChecked() else ("", "")
-        elsewhere = self._on_solar_xy() or self._at_other_pixels()
-        self._region_form.show_row(self.pixels_of_label, bool(of) and (elsewhere or len(self._grids) > 1))
+        moved = self._at_other_pixels()
+        if moved:
+            self._moved_in = self._preview_geometry["asked"][-2:]  # (the coordinates and the images)
+        elsewhere = self._on_solar_xy() or moved
+        several = len(self._grids) > 1 or self._moved_in == self._region_asked()[-2:]
+        self._region_form.show_row(self.pixels_of_label, bool(of) and (elsewhere or several))
         text = tip = ""
         if of and of != self._image_drawn() and elsewhere:
             text = f"Pixels of {name_among(of, self._preview_files)}"
@@ -163,12 +168,20 @@ class RegionTabMixin:
 
     def _at_other_pixels(self):
         """Whether the frame seen has the region at other pixels than the image
-        that it is counted from (one without sky coordinates has less of it)."""
+        that it is counted from (one without sky coordinates has less of it). Images
+        converted to RA/Dec differ by a few pixels in their size: in these it is at the
+        same ones if it is as far from the middle (sky_view.marks_map)."""
         drawn = self._preview_geometry
-        return bool(
-            drawn and drawn["region"] and drawn["shown"] != drawn["region"].box
-            and any(one.coordinates != "other" for one in self._facts)
-        )
+        if not drawn or not drawn["region"] or drawn["shown"] == drawn["region"].box:
+            return False
+        if all(one.coordinates == "other" for one in self._facts):
+            return False
+        (rows, columns), (high, wide) = drawn["region_image"]["image_shape"], drawn["image_shape"]
+        up, across = high - rows, wide - columns
+        if abs(up) > 0.02 * rows or abs(across) > 0.02 * columns:  # (as sky_view.nearby_size has it)
+            return True
+        ends = zip(drawn["region"].box, drawn["shown"], (across, across, up, up))
+        return any(abs(2 * (now - own) - more) > 1 for own, now, more in ends)
 
     def _counted_from(self):
         """(the image whose pixels the region's numbers are, ""): the one it was
