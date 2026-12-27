@@ -14,14 +14,17 @@ import sys
 from contextlib import contextmanager
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings, Qt, QTimer, QUrl
+from PyQt5.QtWidgets import QMessageBox
 
 # Import theme manager FIRST, before viewer
 from .ui.styles import theme_manager
 from .ui.app import create_app, apply_theme, start_again_at_exit
-from .ui.errors import ask, show_error
+from .ui.errors import ask, message_box, show_error
 from .ui.garbage import keep_what_is_loaded
 from .ui.qt_exit import close_on_interrupt, end_on_interrupt
+from .ui.widgets import as_typed
 from .utils.command_line import command
+from .utils.saved_settings import saved
 from . import __version__
 
 import warnings
@@ -366,6 +369,15 @@ def main():
             if headline:
                 logger.info(f"{headline}. {advice}")
                 win.statusBar().showMessage(f"{headline}. {casa_data.HOW_TO_STOP}", 30000)
+            # Tables of CASA's that were cut short: said once each time they were
+            which, advice = casa_data.cut_short()
+            if which and saved("casa/cut_short", "") != which:
+                settings.setValue("casa/cut_short", which)
+                logger.warning(advice)
+                box = message_box(
+                    win, QMessageBox.Warning, "CASA's tables are cut short", as_typed(advice), modality=Qt.NonModal
+                )
+                box.show()
 
             # What the command line named: with the window up and the splash
             # gone, so that what loading it says can be seen. What can wait

@@ -142,18 +142,47 @@ def why_no_start(error):
     if kind in ("NoReadme", "BadReadme", "BadLock"):
         # (what is left of a download that was ended half way; CASA goes
         # neither on with it nor over it, at this start or any later one)
-        return (
-            f"CASA cannot use the tables it computes with, in {folder}: a download of them seems to have been "
-            "broken off. Empty that folder and start SolarViewer again: CASA then downloads them anew, about 870 MB."
-        )
+        return _broken_off(folder, "start SolarViewer again")
     return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
+
+
+def _broken_off(folder, then):
+    return (
+        f"CASA cannot use the tables it computes with, in {folder}: a download of them seems to have been "
+        f"broken off. Empty that folder and {then}: CASA then downloads them anew, about 870 MB."
+    )
+
+
+def cut_short():
+    """``(which download was broken off, what to do)`` where CASA has loaded
+    with tables that were being replaced when their program was killed, or the
+    computer went off; ("", "") otherwise. CASA says in its lock who replaces
+    them, and takes a readme away before it writes: both stay so, and it neither
+    repairs such tables nor looks for newer ones any more."""
+    try:
+        import fcntl
+
+        from casaconfig import config
+
+        folder = os.path.expanduser(config.measurespath)
+        with open(os.path.join(folder, "data_update.lock")) as lock:
+            fcntl.lockf(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)  # (not while another program is at it)
+            which = lock.read()
+        if not which or all(os.path.exists(os.path.join(folder, of, "readme.txt")) for of in ("", "geodetic")):
+            return "", ""
+    except Exception:  # (no CASA, no lock yet, or another program's)
+        return "", ""
+    looks = config.measures_auto_update
+    return which, (
+        _broken_off(config.measurespath, "start SolarViewer again" if looks else "run python -m casaconfig --update-all")
+        + " SolarViewer shows and measures images without them; other work with CASA may fail."
+    )
 
 
 def until_replaced():
     """What Ctrl+C waits for while CASA replaces its tables ("SolarViewer ends
     when ..."), and the way out, as a server that takes a request and does not
-    answer puts it off for ever. What that costs is said here: the next start
-    does not say it, since CASA loads with tables cut short, too."""
+    answer puts it off for ever. What that costs is said here, before it is done."""
     from casaconfig import config
 
     return (
