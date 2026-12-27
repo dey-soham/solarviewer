@@ -369,7 +369,7 @@ class UpdateDialog(QDialog):
         logger.info(f"Executing: {' '.join(command)}")
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # (what is started now ignores it as well)
         process.start(command[0], command[1:])
-        if self._pip is not None and self._heard is not signal.SIG_IGN:
+        if self._pip is not None and self._heard is not signal.SIG_IGN:  # (None: it did not start)
             signal.signal(signal.SIGINT, _say_that_it_waits)
 
     def _show_pip_output(self):

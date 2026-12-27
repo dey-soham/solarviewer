@@ -64,8 +64,8 @@ class LoaderThread(QThread):
     # it no longer does (CASA looking for newer data of its own)
     waiting = pyqtSignal(str, str, str)
 
-    # What is written from now on that nothing could use cut short: Ctrl+C ends
-    # the program when it is done (qt_exit.end_on_interrupt), after "" at once
+    # What Ctrl+C has to wait for from now on, as nothing could use it cut short
+    # ("SolarViewer ends when ...", qt_exit.end_on_interrupt); "": nothing any more
     ends_when = pyqtSignal(str)
 
     def _step(self, message, percent):

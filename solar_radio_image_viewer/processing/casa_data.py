@@ -11,9 +11,10 @@ start-up for a minute or more, and CASA says nothing meanwhile.
 
 Inside ``told`` the slow steps of that (asking a server what it has, the
 download) are reported to a listener, the splash screen's; what they took is
-kept for a note after the start (``start_note``). So is that CASA begins to
-replace what it has: a program that ends in the middle of it leaves tables cut
-short, which no program can use and CASA neither repairs nor replaces again.
+kept for a note after the start (``start_note``). The listener is also told
+when CASA begins to replace what it has: a program that ends in the middle of
+that leaves tables cut short, which no program can use and which CASA neither
+repairs nor replaces again.
 
 Nothing of what CASA does is changed: its own functions run, wrapped. With a
 casaconfig laid out differently nothing is reported, and it runs as ever.

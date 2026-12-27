@@ -48,9 +48,9 @@ _to_end = False  # Ctrl+C came while the program could not end yet
 
 def end_on_interrupt(when=""):
     """Ctrl+C in the terminal ends the program, as long as it has no window up
-    for :func:`close_on_interrupt`: at once, or, after a call with ``when``, at
-    the next one without. A call with it goes before something is written that
-    nothing could use cut short; ``when`` that is done is what the terminal is
+    for :func:`close_on_interrupt`: at once; or, called with ``when``, as this
+    is next called without it: while something is written that nothing could use
+    cut short. ``when`` ("CASA has replaced its tables") is what the terminal is
     told then. Call it on the main thread."""
     global _to_end
     if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
