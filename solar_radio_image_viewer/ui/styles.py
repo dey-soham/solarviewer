@@ -105,7 +105,9 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   IconOnlyNBGButton  a square icon button with no background
 #   NavButton       a flat text/glyph button in a toolbar row (opens="true": a menu,
 #                   with an arrow after its text; opens="bare": without one, "…")
-#   PlayButton      the round button that plays a series, filled with the accent
+#   PlayButton      the round button that plays a series (playing="true": while it does)
+#   StripButton     a button of the strip under the image: words, or two lines of them
+#   StripArrow      a small icon button there
 #   Switch          a QCheckBox drawn as an on/off switch
 #   Kicker          a QLabel heading a block: small capitals in the accent
 #   SectionTitle    a QLabel heading a section
@@ -202,6 +204,8 @@ ROLES = (
     "IconOnlyNBGButton",
     "NavButton",
     "PlayButton",
+    "StripButton",
+    "StripArrow",
     "Switch",
     "Kicker",
     "SectionTitle",
@@ -1498,23 +1502,67 @@ def get_stylesheet(palette, is_dark=True):
         image: none;
         width: 0px;
     }}
+    /* The strip under the image (ui/timeline.py) */
     QPushButton#PlayButton {{
-        background-color: {p['highlight']};
-        border: 1px solid {p['highlight']};
-        border-radius: 15px;
+        background-color: {p['fill']};
+        border: none;
+        border-radius: 18px;
         padding: 0px;
-        min-width: 28px;
-        max-width: 28px;
-        min-height: 28px;
-        max-height: 28px;
+        min-width: 36px;
+        max-width: 36px;
+        min-height: 36px;
+        max-height: 36px;
     }}
     QPushButton#PlayButton:hover {{
-        background-color: {p['highlight_hover']};
-        border-color: {p['highlight_hover']};
+        background-color: {p['fill_hover']};
     }}
-    QPushButton#PlayButton:disabled {{
+    QPushButton#PlayButton:pressed {{
+        background-color: {p['fill_press']};
+    }}
+    QPushButton#PlayButton[playing="true"] {{
+        background-color: {p['accent_soft']};
+    }}
+    QPushButton#PlayButton[playing="true"]:hover {{
+        background-color: {p['accent_soft_over']};
+    }}
+    QPushButton#StripButton {{
         background-color: transparent;
-        border-color: {p['divider']};
+        color: {p['text']};
+        border: none;
+        border-radius: {RADIUS}px;
+        padding: 0px {SPACE_S}px;
+        min-width: 0px;
+        min-height: 0px;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QPushButton#StripButton::menu-indicator {{
+        image: none;
+        width: 0px;
+    }}
+    QPushButton#StripButton:hover, QToolButton#StripArrow:hover {{
+        background-color: {p['fill']};
+    }}
+    QPushButton#StripButton:pressed, QToolButton#StripArrow:pressed {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#StripButton:checked {{
+        background-color: {p['accent_soft']};
+    }}
+    QPushButton#StripButton:checked:hover {{
+        background-color: {p['accent_soft_over']};
+    }}
+    QPushButton#StripButton:disabled {{
+        background-color: transparent;
+        color: {p['text_off']};
+    }}
+    QToolButton#StripArrow {{
+        background-color: transparent;
+        border: none;
+        border-radius: {RADIUS_S}px;
+        padding: 0px;
+    }}
+    QToolButton#StripArrow:disabled {{
+        background-color: transparent;
     }}
     QPushButton#StatusButton {{
         background-color: transparent;

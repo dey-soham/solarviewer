@@ -444,7 +444,7 @@ class Page(QWidget):
         if re.fullmatch(r"\*(\.[^.*?[]+(\.[gf]z)?)?", pane._file_filter_pattern):
             return Missing(one, "Open image…", self._open_image)
         # (the filter asks for more than the kind of file: others may be left out)
-        return Missing(one, "File filter…", pane._show_filter_dialog)
+        return Missing(one, "Which files…", pane.which_files)
 
     def _one_frequency(self, what, channels):
         """Why there is no ``what`` ("spectrum") where the images chosen, and

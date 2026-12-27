@@ -27,6 +27,7 @@ from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
 from .light_curve import CURVES
 from .session import SUFFIX
+from .timeline import SCALINGS
 
 # The settings' name of what was used last, by the entries' keys, and how many
 LAST_USED = "palette/last_used"
@@ -107,7 +108,7 @@ ALSO = {
     "Max": "maximum highest",
 }
 # In the timeline's menu, but the menus of the window have them by other names
-ELSEWHERE = ("Create video from these images…", "Hide timeline")
+ELSEWHERE = ("Hide timeline",)
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py)
 WHILE_IT_PLAYS = ("Timeline", "Zoom", "Files of the folder", "Open tab", "Inspector", "View")
@@ -239,16 +240,19 @@ def _of_timeline(page, pane, in_menus):
     strip = pane.timeline.strip
     if not strip.isVisibleTo(page):
         return []
-    entries = _of_menu(strip.speed_button.menu(), "Timeline › Speed")
+    entries = _of_menu(strip.speed_menu, "Timeline › Speed")
     for entry in entries:
         entry.also = "faster slower"
     if strip.frequency_button.isVisibleTo(strip):
         entries += _of_menu(strip.frequency_menu, "Timeline › Frequency")
     # ("Mean" alone does not say of what)
-    curves = {QUANTITIES[name].label for name in CURVES} | {"Of the selected region"}
+    curves = {QUANTITIES[name].label for name in CURVES} | {"Of the whole image", "Of the selected region"}
+    scales = {text for _name, text, _tip in SCALINGS}
     for entry in _of_menu(strip.more_button.menu(), "Timeline"):
         if entry.text in curves:
             entry.place, entry.also = "Timeline › Curve", "light"
+        elif entry.text in scales:
+            entry.place = "Timeline › Scale of the curve"
         if entry.text not in ELSEWHERE and entry.text not in in_menus:
             entries.append(entry)
     return entries

@@ -15,7 +15,7 @@ from ..ui.icons import get_resource_path, launcher_icon, set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.widgets import rule
 from .composite_controls import BUTTON_TIP
-from .playback import APART
+from .playback import APART, ENDS_MOVIE
 
 
 class RailMixin:
@@ -172,6 +172,7 @@ class RailMixin:
         # A movie goes on while the view is changed
         for button in (whole, sun, closer, farther):
             button.setProperty(APART, True)
+        rail.setProperty(ENDS_MOVIE, True)  # (with a tool one begins something else)
         return rail
 
     def _hold_region_tool(self, action, icon):
