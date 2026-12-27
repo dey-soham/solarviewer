@@ -346,7 +346,8 @@ def reference_range(path, options, mode, i=0, pixels=None, files=()):
         if not np.isfinite(shown).any():
             raise FrameError(why_blank(options.get("stokes", "I"), options))
     except FrameError as e:
-        raise ValueError(f"{file_name(path)} {e}.")
+        # (a region can be off the image that it is counted from)
+        raise ValueError(f"{file_name(path) if e.image == 'its image' else e.image} {e}.")
     return tuple(float(v) for v in _about_no_change(*compute_range(shown, mode), options))
 
 
