@@ -92,12 +92,14 @@ def _on_its_side(header):
     if not header.get("CTYPE1") or "CD3_3" in header:
         return {}
     steps, turn = [_number(header, key) for key in ("CDELT1", "CDELT2")], _number(header, "CROTA2")
-    cd, pc = ([_number(header, key) or 0.0 for key in keys] for keys in (_CD, _PC))
+    cd, pc = ([_number(header, key) for key in keys] for keys in (_CD, _PC))
     if any(cd):
-        along, right, up, across = cd
+        along, right, up, across = (part or 0.0 for part in cd)
     elif not all(steps):
         return {}
-    elif any(pc):
+    elif pc != [None] * 4:
+        # (one that is left out is 1 on the diagonal, as astropy writes a turn that is next to none)
+        pc = [none if part is None else part for part, none in zip(pc, (1.0, 0.0, 0.0, 1.0))]
         if abs(pc[1]) == abs(pc[2]) == 1:
             return {}
         along, right, up, across = (step * part for step, part in zip((steps[0], steps[0], steps[1], steps[1]), pc))
