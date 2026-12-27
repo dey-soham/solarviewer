@@ -550,11 +550,7 @@ class NOAAEventsViewer(
 
         # Always there, whatever the tab: the date and the day it is about
         top = QFrame()
-        top.setObjectName("DayHeader")
-        themed(top, lambda palette: top.setStyleSheet(
-            f"QFrame#DayHeader {{ background-color: {palette['surface']}; border: none;"
-            f" border-bottom: 1px solid {palette['divider']}; }}"
-        ))
+        top.setObjectName("TopBar")
         top_layout = QVBoxLayout(top)
         top_layout.setContentsMargins(0, SPACE_M, 0, 0)
         top_layout.setSpacing(SPACE_S)
@@ -1215,9 +1211,9 @@ class NOAAEventsViewer(
                 page = cme.page
 
                 # Other days step back; what matters keeps its tone
-                tones = {col: "text_secondary" for col in range(PAGE_COLUMN + 1)} if cme.start_time.date() != day else {}
+                tones = {col: "text_3" for col in range(PAGE_COLUMN + 1)} if cme.start_time.date() != day else {}
                 if page:
-                    tones[PAGE_COLUMN] = "link"
+                    tones[PAGE_COLUMN] = "accent_text"
                 if cme.is_earth_directed:
                     tones[EARTH_COLUMN] = "error" if cme.speed >= 1000 else "warning"
                 category = cme.speed_category

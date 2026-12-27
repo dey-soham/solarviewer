@@ -9,7 +9,6 @@ import sys
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QHBoxLayout,
@@ -25,6 +24,7 @@ from PyQt5.QtWidgets import (
 from ..processing.casa_data import LOOK_FOR_NEWER, looks_by_itself
 from ..ui.app import LARGEST_UI_SCALE, SETTINGS, display_scale, saved_window_system, smallest_ui_scale
 from ..ui.busy import busy
+from ..ui.controls import Switch
 from ..ui.errors import ask
 from ..ui.geometry import available_size, fit_width_to_text, needed_height
 from ..ui.looks import (
@@ -368,8 +368,7 @@ class PreferencesDialog(QDialog):
     def _switch(self, layout, setting, text, hint, on=None):
         """A switch added to ``layout`` with what it does under it; ``on``: as
         the setting has it, if not given."""
-        switch = QCheckBox(text)
-        switch.setObjectName("Switch")
+        switch = Switch(text)
         switch.setToolTip(hint)
         switch.setChecked(self.settings.value(setting, True, type=bool) if on is None else on)
         self._keep(setting, switch.isChecked)

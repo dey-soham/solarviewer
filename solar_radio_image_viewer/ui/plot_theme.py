@@ -7,7 +7,7 @@ Matplotlib's rcParams only reach figures made after they are set, so a figure
 that lives through a theme change calls ``follow_theme``.
 """
 
-from .icons import launcher_icon
+from .icons import set_icon
 from .styles import theme_manager, themed
 
 FONT_SIZE = 9  # of the text of a plot in a tool window
@@ -16,24 +16,24 @@ FONT_SIZE = 9  # of the text of a plot in a tool window
 def style_axes(ax, palette=None, font_size=FONT_SIZE):
     """``ax``'s frame, ticks, labels, title, grid and legend in the theme."""
     p = palette or theme_manager.palette
-    ax.set_facecolor(p["plot_bg"])
-    ax.title.set_color(p["plot_text"])
+    ax.set_facecolor(p["canvas"])
+    ax.title.set_color(p["text_2"])
     ax.title.set_fontsize(font_size + 1)
     for axis in (ax.xaxis, ax.yaxis):
-        axis.label.set_color(p["text_secondary"])
+        axis.label.set_color(p["text_3"])
         axis.label.set_fontsize(font_size)
-    ax.tick_params(which="both", colors=p["text_dim"], labelsize=font_size - 1, width=0.6)
+    ax.tick_params(which="both", colors=p["text_2"], labelsize=font_size - 1, width=0.6)
     for spine in ax.spines.values():
-        spine.set_color(p["plot_grid"])
+        spine.set_color(p["line"])
         spine.set_linewidth(0.8)
     for line in ax.get_xgridlines() + ax.get_ygridlines():
-        line.set_color(p["plot_grid"])
+        line.set_color(p["line"])
     legend = ax.get_legend()
     if legend is not None:
-        legend.get_frame().set_facecolor(p["plot_bg"])
-        legend.get_frame().set_edgecolor(p["plot_grid"])
+        legend.get_frame().set_facecolor(p["canvas"])
+        legend.get_frame().set_edgecolor(p["line"])
         for text in legend.get_texts():
-            text.set_color(p["plot_text"])
+            text.set_color(p["text_2"])
 
 
 def style_figure(figure, palette=None, font_size=FONT_SIZE):
@@ -43,7 +43,7 @@ def style_figure(figure, palette=None, font_size=FONT_SIZE):
     for ax in figure.axes:
         style_axes(ax, p, font_size)
     if figure._suptitle is not None:
-        figure._suptitle.set_color(p["plot_text"])
+        figure._suptitle.set_color(p["text_2"])
         figure._suptitle.set_fontsize(font_size + 1)
 
 
@@ -61,14 +61,14 @@ def follow_theme(widget, figure, canvas, font_size=FONT_SIZE):
 # What the toolbar's buttons call, and the application's icon for each
 # (Matplotlib's own are much heavier)
 _TOOLBAR_ICONS = {
-    "home": "reset.png",
-    "back": "fd_back.svg",
-    "forward": "fd_forward.svg",
-    "pan": "pan.png",
-    "zoom": "zoom_in.png",
-    "configure_subplots": "sliders.svg",
-    "edit_parameters": "gear_on.svg",
-    "save_figure": "start_download.svg",
+    "home": "maximize",
+    "back": "undo-2",
+    "forward": "redo-2",
+    "pan": "hand",
+    "zoom": "zoom-in",
+    "configure_subplots": "frame",
+    "edit_parameters": "settings-2",
+    "save_figure": "save",
 }
 
 
@@ -82,9 +82,6 @@ def figure_toolbar(canvas, parent=None, coordinates=True):
     toolbar = NavigationToolbar2QT(canvas, parent, coordinates)
     toolbar.setIconSize(QSize(16, 16))
 
-    def set_icons(_palette):
-        for called, icon in _TOOLBAR_ICONS.items():
-            toolbar._actions[called].setIcon(launcher_icon(icon))
-
-    themed(toolbar, set_icons)
+    for called, name in _TOOLBAR_ICONS.items():
+        set_icon(toolbar._actions[called], name)
     return toolbar

@@ -104,8 +104,8 @@ class _Tile(QWidget):
 
     def _follow(self, palette):
         self._icon = launcher_icon(self._name, self.ICON)
-        self._ground = QColor(palette["highlight_soft" if self._accent else "surface"])
-        self._edge = QColor(palette["border"])
+        self._ground = QColor(palette["accent_soft" if self._accent else "surface"])
+        self._edge = QColor(palette["line"])
         self.update()
 
     def paintEvent(self, event):
@@ -422,7 +422,7 @@ class EmptyCanvas(QWidget):
         glow = QRadialGradient(
             rect.width() * 0.4, rect.height() * 0.5, max(rect.width(), rect.height()) * 0.6
         )
-        glow.setColorAt(0.0, QColor(palette["canvas_glow"]))
+        glow.setColorAt(0.0, QColor(palette["canvas"]))
         glow.setColorAt(1.0, QColor(palette["canvas"]))
         painter.fillRect(rect, glow)
         painter.end()

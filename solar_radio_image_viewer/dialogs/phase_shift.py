@@ -9,7 +9,6 @@ import traceback
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QCheckBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -26,6 +25,7 @@ from ..processing.temp_files import session_folder
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.batch import BatchWindow, _base, _escape, beside, how_many
+from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
 from ..ui.widgets import DecimalSpinBox, PathEdit, kicker
@@ -126,8 +126,7 @@ class PhaseShiftDialog(BatchWindow):
         centre_row = QHBoxLayout(centre)
         centre_row.setContentsMargins(10, 8, 10, 8)
         centre_row.setSpacing(8)
-        self.visual_center_check = QCheckBox()
-        self.visual_center_check.setObjectName("Switch")
+        self.visual_center_check = Switch()
         self.visual_center_check.setAccessibleName("Move the Sun to the image centre")
         self.visual_center_check.setToolTip("Off: only the coordinates change, every pixel stays")
         self.visual_center_check.setChecked(True)
