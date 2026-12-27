@@ -1498,9 +1498,10 @@ SECTIONS = (
         Heading("Calibration table visualizer"),
         Bullets((
             Item("{Apps → Calibration table visualizer} opens a window with three tabs, each with its "
-                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder), "
-                 "**Crossphase** a SIMPL crossphase file (.kcross or .npy). A table or file can also be "
-                 "dropped on the window. It needs python-casacore.",
+                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder) "
+                 "and show it in the one it belongs in, **Crossphase** takes a SIMPL crossphase file "
+                 "(.kcross or .npy). A table or file can also be dropped on the window. It needs "
+                 "python-casacore.",
                  "Apps → Calibration table visualizer"),
             "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
             "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
@@ -1514,8 +1515,8 @@ SECTIONS = (
             "solutions are left blank, or grey in a map with white in it.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` opens a table in the tab shown, and **Help** "
-            "(`F1`) lists the views and the keys.",
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` is **Open…**, and **Help** (`F1`) lists the "
+            "views and the keys.",
         )),
         Heading("Log viewer"),
         Bullets((
