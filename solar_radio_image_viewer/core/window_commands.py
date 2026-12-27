@@ -51,7 +51,7 @@ ALSO = {
     "Import…": "regions crtf reg ds9 casa open load",
     "Export all…": "regions crtf reg ds9 casa save",
     "Edit…": "region position size angle centre center",
-    "Clear all…": "regions delete remove",
+    "Clear all": "regions delete remove",
     "Copy picture": "clipboard image screenshot",
     "Copy as Python": "clipboard script code matplotlib",
     "Overview": "thumbnails gallery grid mosaic contact sheet all images",
@@ -63,8 +63,12 @@ ALSO = {
     "Keyboard shortcuts": "keys",
     "What's new": "whats changes release notes news",
     "About SolarViewer": "version bug report",
-    "Reset view": "zoom out fit home whole image",
-    "Zoom to 1° × 1°": "1 degree sky",
+    "Whole image": "zoom out fit home reset view",
+    "The Sun": "zoom solar disk full disk",
+    "1° × 1°": "zoom to 1 degree sky",
+    "Pixels one to one": "zoom 1:1 actual size",
+    "Back to the view before": "zoom undo previous",
+    "Move": "pan hand drag",
     "First file in the folder": "image start",
     "Last file in the folder": "image end",
     "Next file in the folder": "image",
@@ -255,12 +259,12 @@ def _of_timeline(page, pane, in_menus):
 
 
 def _of_tools(pane):
-    """The tools and the buttons of the bar under the image. Their tooltips
-    say it all: "Rectangle (B): drag to draw a region"."""
+    """The tools beside the image, the ways to zoom, and the buttons of the bar
+    under it. Their tooltips say it all: "Rectangle (B): drag to draw a region"."""
     entries = []
     for place, widgets in (
-        ("Tools under the image", (pane.pan_action, pane.rect_action, pane.ellipse_action, pane.ruler_action,
-                                   pane.profile_action, pane.annotate_action, pane.composite_action)),
+        ("Tools beside the image", (pane.pan_action, pane.rect_action, pane.ellipse_action, pane.ruler_action,
+                                    pane.profile_action, pane.annotate_action, pane.composite_action)),
         ("Zoom", tuple(pane._zoom_tips)),
         ("Files of the folder", (pane._first_file_btn, pane._prev_file_btn, pane._next_file_btn,
                                  pane._last_file_btn, pane._filter_btn, pane._playlist_btn)),
@@ -411,10 +415,10 @@ def _of_inspector(root, tab):
 def _heading(widget, root):
     """The heading of the block of ``root`` that ``widget`` is in."""
     block = widget.parentWidget()
-    while block is not root and not block.findChild(QLabel, "Kicker"):
+    while block is not root and not block.findChild(QLabel, "Heading"):
         block = block.parentWidget()
-    heading = block.findChild(QLabel, "Kicker")
-    return heading.text().capitalize() if heading is not None else ""
+    heading = block.findChild(QLabel, "Heading")
+    return heading.text() if heading is not None else ""
 
 
 # --------------------------------------------------------------- tabs and files

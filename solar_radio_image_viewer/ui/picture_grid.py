@@ -30,7 +30,7 @@ from PyQt5.QtGui import (
 )
 from PyQt5.QtWidgets import QAbstractScrollArea, QApplication, QFrame, QToolTip
 
-from .styles import FONT_META, MONO_FAMILY, SPACE_S, SPACE_XS, theme_manager, themed
+from .styles import FONT_CAPTION, MONO_FAMILY, SPACE_S, SPACE_XS, theme_manager, themed
 
 PAD = 5  # px round a picture: the ground its selection shows on
 CAPTION = 17  # px under it
@@ -398,7 +398,7 @@ class PictureGrid(QAbstractScrollArea):
     # ------------------------------------------------------------- painting
     def _font(self):
         font = QFont(self.font())
-        font.setPointSize(FONT_META)
+        font.setPointSize(FONT_CAPTION)
         return font
 
     def _clock_font(self):
@@ -431,7 +431,7 @@ class PictureGrid(QAbstractScrollArea):
         well = QRect(cell.topLeft() + QPoint(pad, pad), QSize(*self.picture_size))
         ground = None
         if number in self.selected:
-            ground = QColor(palette["highlight"])
+            ground = QColor(palette["accent_text"])
             ground.setAlpha(150 if table else 80)  # (in a table there is but a thin ring of it)
         elif number == self._under:
             ground = QColor(palette["text"])
@@ -444,13 +444,13 @@ class PictureGrid(QAbstractScrollArea):
         if isinstance(picture, QImage):
             painter.drawImage(well, picture)
         else:
-            painter.fillRect(well, QColor(palette["base"]))
+            painter.fillRect(well, QColor(palette["field"]))
             if picture:
                 self._paint_why(painter, palette, well, picture)
         if number == self.current:
-            self._outline(painter, well, palette["highlight"], 2)
+            self._outline(painter, well, palette["accent_text"], 2)
         if number == self.cursor_at and self._keyed and self.hasFocus():
-            self._outline(painter, cell.adjusted(1, 1, -1, -1), palette["text_strong"], 1)
+            self._outline(painter, cell.adjusted(1, 1, -1, -1), palette["text"], 1)
         if not table:
             self._paint_caption(painter, palette, number, QRect(cell.x(), well.bottom() + 2, cell.width(), CAPTION))
 
@@ -463,7 +463,7 @@ class PictureGrid(QAbstractScrollArea):
 
     def _paint_why(self, painter, palette, well, words):
         painter.setFont(self._font())
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setPen(QColor(palette["text_3"]))
         lines = QTextOption(Qt.AlignCenter)
         lines.setWrapMode(QTextOption.WordWrap)
         painter.drawText(QRectF(well).adjusted(SPACE_XS, 0, -SPACE_XS, 0), words, lines)
@@ -477,18 +477,18 @@ class PictureGrid(QAbstractScrollArea):
             text = metrics.elidedText(texts[-1], Qt.ElideMiddle, room)
         if number == self.current:  # (as the mark on the timeline has it)
             self._paint_tag(painter, palette, line, metrics.horizontalAdvance(text))
-        painter.setPen(QColor(palette["text" if number == self.current else "text_dim"]))
+        painter.setPen(QColor(palette["text" if number == self.current else "text_2"]))
         painter.drawText(line, Qt.AlignCenter, text)
 
     @staticmethod
     def _paint_tag(painter, palette, line, width):
         tag = QRect(0, 0, min(line.width(), width + SPACE_S), LINE - 2)
         tag.moveCenter(line.center())
-        painter.fillRect(tag, QColor(palette["highlight_soft"]))
+        painter.fillRect(tag, QColor(palette["accent_soft"]))
 
     def _paint_band(self, painter, palette):
         band = self._on_view(QRect(self._press, self._on_sheet(self._mouse_at)).normalized())
-        ground = QColor(palette["highlight"])
+        ground = QColor(palette["accent_text"])
         painter.setPen(QPen(ground, 1))
         ground.setAlpha(40)
         painter.setBrush(ground)
@@ -509,7 +509,7 @@ class PictureGrid(QAbstractScrollArea):
         for at, text in enumerate(self._headings.rows[rows], rows.start):
             box = self._on_view(QRect(0, at * cells.step[1], 1, cells.size[1]))
             line = QRect(0, box.y(), left - SPACE_S, box.height())
-            painter.setPen(QColor(palette["text" if at == row else "text_dim"]))
+            painter.setPen(QColor(palette["text" if at == row else "text_2"]))
             painter.drawText(line, Qt.AlignRight | Qt.AlignVCenter, text)
         painter.setClipRect(QRect(left, 0, view.width() - left, top))
         painter.setFont(self._clock_font())
@@ -523,7 +523,7 @@ class PictureGrid(QAbstractScrollArea):
                 continue
             if at == column:
                 self._paint_tag(painter, palette, line, width)
-            painter.setPen(QColor(palette["text" if at == column else "text_dim"]))
+            painter.setPen(QColor(palette["text" if at == column else "text_2"]))
             painter.drawText(line.adjusted(-width, 0, width, 0), Qt.AlignCenter, text)
             end = line.center().x() + width / 2
         self._paint_days(painter, palette, columns)
@@ -534,7 +534,7 @@ class PictureGrid(QAbstractScrollArea):
         before those in sight at the left."""
         left, step = self._head[0], self.cells.step[0]
         days = [(at, day) for at, day in enumerate(self._headings.days[: columns.stop]) if day]
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setPen(QColor(palette["text_3"]))
         metrics, end = painter.fontMetrics(), math.inf
         for at, day in reversed(days):
             x = max(left, self._on_view(QRect(at * step, 0, 1, 1)).x()) + TABLE_PAD

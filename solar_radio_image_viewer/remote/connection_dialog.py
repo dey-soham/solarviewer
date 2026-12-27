@@ -29,7 +29,6 @@ from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -46,9 +45,10 @@ from PyQt5.QtWidgets import (
 
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen
-from ..ui.styles import RADIUS, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import PathEdit, discard, empty_note, foot_buttons, kicker, rule, segmented
 from .browser_parts import ElidedLabel, PlaceRow, SmallLink, WrappedLabel, waited
 from .connection_parts import (
@@ -334,7 +334,6 @@ class ConnectionDialog(SnugDialog):
         self._load_profiles()
 
         self._build()
-        themed(self, self._apply_style)
         self._rebuild_sidebar()
         self._agent_answered.connect(self._on_agent_answered)
         self._keyring_answered.connect(self._on_keyring_answered)
@@ -387,7 +386,6 @@ class ConnectionDialog(SnugDialog):
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
         self.rows_layout.setSpacing(1)
         self.rows_scroll = QScrollArea()
-        self.rows_scroll.setObjectName("ConnRows")
         self.rows_scroll.setWidgetResizable(True)
         self.rows_scroll.setFrameShape(QFrame.NoFrame)
         self.rows_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -421,7 +419,7 @@ class ConnectionDialog(SnugDialog):
 
     def _label(self, text, width=FORM_LABEL_WIDTH, buddy=None):
         label = QLabel(text)
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         if width:
             label.setFixedWidth(width)
         label.setBuddy(buddy)
@@ -494,7 +492,7 @@ class ConnectionDialog(SnugDialog):
             self.auth_group.addButton(button)
             self.auth_buttons[key] = button
             buttons.append(button)
-        track = segmented(buttons, role="HeaderSegmented")
+        track = segmented(buttons)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(track)
@@ -519,8 +517,7 @@ class ConnectionDialog(SnugDialog):
         )
         row.addWidget(self._label("Name", buddy=self.name_edit))
         row.addWidget(self.name_edit, 1)
-        self.save_switch = QCheckBox("Save to list")
-        self.save_switch.setObjectName("Switch")
+        self.save_switch = Switch("Save to list")
         self.save_switch.setChecked(True)
         self.save_switch.setToolTip("Keep the server under Saved servers once it is connected")
         row.addWidget(self.save_switch)
@@ -626,8 +623,7 @@ class ConnectionDialog(SnugDialog):
         self.keyring_status.label.setObjectName("Meta")
         self.keyring_status.hide()
         box.addWidget(self.keyring_status)
-        self.remember_switch = QCheckBox("Remember in system keyring")
-        self.remember_switch.setObjectName("Switch")
+        self.remember_switch = Switch("Remember in system keyring")
         self.remember_switch.setEnabled(keyring is not None)
         self.remember_switch.setToolTip(
             "Keep the password in this computer's keyring once it has connected. Off: it is removed there"
@@ -676,32 +672,6 @@ class ConnectionDialog(SnugDialog):
         layout.addWidget(self.connect_btn)
         foot_buttons(self.test_btn, self.cancel_btn, self.connect_btn)
         return footer
-
-    def _apply_style(self, p):
-        """What the shared roles lack: a saved server is a QFrame of labels,
-        so it takes PlaceRow's look here."""
-        self.setStyleSheet(f"""
-            QScrollArea#ConnRows, QScrollArea#ConnRows > QWidget > QWidget {{
-                background: transparent;
-            }}
-            QFrame#ProfileRow {{
-                background: transparent;
-                border: 1px solid transparent;
-                border-left: 2px solid transparent;
-                border-radius: {RADIUS}px;
-            }}
-            QFrame#ProfileRow:hover {{
-                background-color: {p['hover']};
-            }}
-            QFrame#ProfileRow[selected="true"] {{
-                background-color: {p['window']};
-                border-left-color: {p['highlight']};
-            }}
-            QFrame#ProfileRow[focused="true"] {{
-                border: 1px solid {p['highlight']};
-                border-left-width: 2px;
-            }}
-        """)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1473,10 +1443,10 @@ class ConnectionDialog(SnugDialog):
         if state == "idle" or busy:
             self.result_mark.hide()
         elif state == "ok":
-            self.result_mark.set_state("status_on", check=True)
+            self.result_mark.set_state("success", check=True)
             self.result_mark.show()
         else:
-            self.result_mark.set_state("status_off")
+            self.result_mark.set_state("error")
             self.result_mark.show()
         self.result_label.setText(message)
         self.result_label.setToolTip(detail if detail != message else "")

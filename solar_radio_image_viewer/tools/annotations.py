@@ -32,6 +32,7 @@ from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QMenu, QMessageBox
 
 from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, say_image_needed
+from ..ui.messages import toast
 from .annotation_model import (
     ARROW,
     DEFAULT_COLOR,
@@ -136,7 +137,7 @@ class AnnotationsMixin:
     Host attributes/methods used:
 
     ``annotate_action``, ``arrow_annotations``, ``canvas``, ``_data_in_axes``,
-    ``figure``, ``_nav_axes``, ``_region_press_at``, ``region_tool_changed``,
+    ``figure``, ``_nav_axes``, ``page``, ``_region_press_at``, ``region_tool_changed``,
     ``restore_regions``, ``shape_annotations``, ``share_tool``,
     ``show_status_message``, ``text_annotations``
     """
@@ -290,9 +291,24 @@ class AnnotationsMixin:
     def remember_change(self, what, kept):
         """``what`` ("Annotation", "Region" or "Line") is about to be changed:
         ``kept``, how it is now, is what undoing goes back to."""
+        self._withdraw_undo()
         self._annot_undo.append(Change(next(_numbers), what, kept))
         del self._annot_undo[:-HISTORY]
         self._annot_redo.clear()
+
+    def say_undoable(self, text):
+        """What was done, over the foot of the picture, with Undo: the last
+        change there is."""
+        self.window().statusBar().clearMessage()  # (it may be about what is gone)
+        self.page.undo_offered = toast(self, text, link=("Undo", self.undo_annotation)), text
+
+    def _withdraw_undo(self):
+        """The notice with Undo goes: that would take back another change now."""
+        page = getattr(self, "page", None)
+        if page is not None and page.undo_offered is not None:
+            (notice, said), page.undo_offered = page.undo_offered, None
+            if notice.accessibleName().startswith(said):  # (it may say something else by now)
+                notice.hide()
 
     def annotation_checkpoint(self):
         """Remember the annotations as they are, before a change to them."""
@@ -357,6 +373,7 @@ class AnnotationsMixin:
         if change is None:
             self.show_status_message(f"Nothing to {do}")
             return
+        self._withdraw_undo()
         getattr(pane, history).remove(change)
         restore = {"Region": pane.restore_regions, "Line": pane.restore_line}.get(change.what, pane._annot_restore)
         getattr(pane, other).append(Change(next(_numbers), change.what, restore(change.kept)))
@@ -567,6 +584,22 @@ class AnnotationsMixin:
         window.show()
         window.raise_()
         window.activateWindow()
+
+    def annotation_step(self):
+        """How far one is with the tool, for the line of its card."""
+        return "chosen" if self.selected_annotation is not None else self.annotation_tool
+
+    def selected_annotation_outline(self):
+        """Points round the selected annotation, on the canvas; none without one."""
+        if self.selected_annotation is None or self._nav_axes() is None:
+            return []
+        (kind, annotation), layer = self.selected_annotation, self._annotation_layer
+        if kind == TEXT:
+            box = self.annotation_text_box(annotation)
+            return [] if box is None else [layer.from_display(x, y) for x in box[::2] for y in box[1::2]]
+        if kind == ARROW:
+            return layer.to_widget([(annotation["x1"], annotation["y1"]), (annotation["x2"], annotation["y2"])])
+        return layer.to_widget(shape_outline(annotation, self.pixels_per_arcsec()))
 
     # ------------------------------------------------------------------
     # Typing text on the image

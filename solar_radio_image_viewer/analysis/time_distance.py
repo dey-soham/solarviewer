@@ -5,16 +5,15 @@ them, against time, and the speed of what moves along it.
 
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QSize, Qt
-from PyQt5.QtGui import QIcon
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
 
 from ..core.exports import FileKind
 from ..processing.colormaps import DIVERGING
 from ..processing.stokes import product_title
 from ..tools.distance_line import LineLayer
-from ..ui.icons import themed_icon
-from ..ui.styles import SPACE_S, SPACE_XS, themed
+from ..ui.icons import set_icon
+from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.widgets import kicker, kicker_row
 from .along import TimeAxis
 from .map_page import MapPage, there_is
@@ -41,7 +40,6 @@ class SpeedList(QWidget):
         self._rows.setContentsMargins(0, 0, 0, 0)
         self._rows.setSpacing(SPACE_XS)
         self._made = []  # (the row, its name, the speed, the same in solar radii) of each row there is
-        themed(self, lambda _palette: self._icons())
 
     def show_speeds(self, entries):
         """``entries``: (name, speed, the same in other units) of each."""
@@ -60,11 +58,11 @@ class SpeedList(QWidget):
         name, speed, radii, button = QLabel(), QLabel(), QLabel(), QToolButton()
         name.setObjectName("Meta")
         name.setFixedWidth(12)
-        speed.setObjectName("Mono")
         radii.setObjectName("Meta")
         button.setObjectName("IconOnlyNBGButton")
-        button.setFixedSize(20, 20)
-        button.setIconSize(QSize(12, 12))
+        button.setFixedSize(24, 24)
+        set_icon(button, "x", 14)
+        button.setAccessibleName(f"Remove speed {number + 1}")
         button.setCursor(Qt.PointingHandCursor)
         button.setToolTip("Remove this speed and its line (Delete, when it is the one clicked last)")
         button.clicked.connect(lambda: self._removed(number))
@@ -80,12 +78,6 @@ class SpeedList(QWidget):
         layout.addWidget(button, 0, Qt.AlignTop)
         self._rows.addWidget(row)
         self._made.append((row, name, speed, radii, button))
-        self._icons()
-
-    def _icons(self):
-        for number, (*_row, button) in enumerate(self._made, 1):
-            button.setIcon(QIcon(themed_icon("pane_close.svg")))
-            button.setAccessibleName(f"Remove speed {number}")
 
 
 class TimeDistancePage(MapPage):

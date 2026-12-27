@@ -106,7 +106,7 @@ class AnnotationLayer(CanvasOverlay):
             self._dashed(painter, QPolygonF(self.to_widget(box_outline(corners, angle))), line, halo)
         even = shape.get("type") in EVEN
         self.draw_handles(
-            painter, corners, angle, line, halo,
+            painter, corners, angle, line,
             indexes=(0, 1, 2, 3) if even else None,
             knob=shape.get("type") in TURNS,
         )
@@ -249,7 +249,7 @@ class AnnotationBar(QFrame):
         def swatches(palette):
             for action in menu.actions():
                 if action.data():
-                    action.setIcon(swatch_icon(action.data(), palette["text_faint"]))
+                    action.setIcon(swatch_icon(action.data(), palette["text_3"]))
 
         themed(menu, swatches)
         return menu
@@ -283,7 +283,7 @@ class AnnotationBar(QFrame):
         return menu
 
     def _show_color(self, palette):
-        self.color_button.setIcon(swatch_icon(self._color, palette["text_faint"], ICON_PX))
+        self.color_button.setIcon(swatch_icon(self._color, palette["text_3"], ICON_PX))
 
     def set_tool(self, name):
         button = self.tool_buttons.get(name)
@@ -451,7 +451,7 @@ def _choose_color(combo, color):
 
         combo.addItem(str(color), color)
         index = combo.count() - 1
-        combo.setItemIcon(index, swatch_icon(color, theme_manager.palette["text_faint"]))
+        combo.setItemIcon(index, swatch_icon(color, theme_manager.palette["text_3"]))
     combo.setCurrentIndex(max(index, 0))
 
 

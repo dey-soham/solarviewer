@@ -22,7 +22,7 @@ class RulerMixin:
     Host attributes/methods used:
 
     ``canvas``, ``current_wcs``, ``imagename``, ``_measured_image``,
-    ``region_tool_changed``, ``share_tool``, ``show_status_message``, and
+    ``refresh_tool_card``, ``region_tool_changed``, ``share_tool``, ``show_status_message``, and
     MeasuringMixin
 
     A measurement is drawn as a right-angled triangle: the measured line is
@@ -56,10 +56,17 @@ class RulerMixin:
             "Ruler: click two points to measure between them (Shift: along a row or a column)"
         )
 
+    def ruler_step(self):
+        """How far one is with a line, for the line of the tool's card."""
+        if self._ruler_start is not None:
+            return "end"
+        return "there" if self._ruler_ends is not None else "begin"
+
     def _clear_ruler(self):
         """No line, whole or half drawn."""
         self._ruler_start = self._ruler_ends = None
         take_off(self._ruler_marks)
+        self.refresh_tool_card()
         measure_preview(self).end()
         self.canvas.draw_idle()
 
@@ -113,6 +120,7 @@ class RulerMixin:
     def _draw_ruler(self):
         """The first point of a line, or the line measured, on the image."""
         take_off(self._ruler_marks)
+        self.refresh_tool_card()
         if self._nav_axes() is None:
             return
         if self._ruler_start is not None:

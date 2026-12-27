@@ -31,7 +31,6 @@ from multiprocessing.reduction import ForkingPickler
 from PyQt5.QtCore import QCoreApplication, QEvent, QThread, QTimer, QUrl, Qt, pyqtSignal
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
-    QCheckBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -56,6 +55,7 @@ from ..processing.stokes import STANDARD_STOKES, get_available_stokes
 from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
+from .controls import Switch
 from .errors import show_error
 from .styles import SPACE_L, SPACE_M, theme_manager, themed
 from .widgets import PathEdit, ScrollPage, as_typed, foot_buttons
@@ -384,13 +384,13 @@ class BatchWindow(QDialog):
         self._scan_poll.setInterval(SCAN_POLL_MS)
         self._scan_poll.timeout.connect(self._check_scan)
 
-        self._quiet = theme_manager.palette["text_secondary"]  # of the lesser words in a text, as "59 images"
+        self._quiet = theme_manager.palette["text_3"]  # of the lesser words in a text, as "59 images"
         themed(self, self._colour_quiet_words)
 
     def _colour_quiet_words(self, palette):
         for label in (self.count_label, self.progress_count, self.files_list):
-            label.setText(label.text().replace(self._quiet, palette["text_secondary"]))
-        self._quiet = palette["text_secondary"]
+            label.setText(label.text().replace(self._quiet, palette["text_3"]))
+        self._quiet = palette["text_3"]
 
     # ------------------------------------------------------------ the form
     def _build_form(self):
@@ -465,7 +465,7 @@ class BatchWindow(QDialog):
     def row_label(self, text):
         """A row's name at its left, as the downloaders' Cadence and Source."""
         label = QLabel(text)
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         label.setMinimumWidth(label.fontMetrics().horizontalAdvance(self.WIDEST_LABEL) + 8)
         return label
 
@@ -510,7 +510,7 @@ class BatchWindow(QDialog):
 
         for button in buttons:
             button.clicked.connect(lambda _=False, b=button: pick(b))
-        return segmented(buttons, role="HeaderSegmented"), buttons
+        return segmented(buttons), buttons
 
     @staticmethod
     def chosen(buttons):
@@ -642,8 +642,7 @@ class BatchWindow(QDialog):
         row = QHBoxLayout(self.parallel_row)
         row.setContentsMargins(10, 8, 10, 8)
         row.setSpacing(8)
-        self.multiprocessing_check = QCheckBox()
-        self.multiprocessing_check.setObjectName("Switch")
+        self.multiprocessing_check = Switch()
         self.multiprocessing_check.setAccessibleName("Several images at once")
         self.multiprocessing_check.setToolTip("Off: one image after the other, which takes the least memory")
         self.multiprocessing_check.setChecked(True)
@@ -879,7 +878,7 @@ class BatchWindow(QDialog):
         grid.setVerticalSpacing(6)
         self.summary_values = {}
         for i, key in enumerate(self.SUMMARY_ROWS):
-            name = self._label(key, "Hint")
+            name = self._label(key, "Label")
             grid.addWidget(name, i, 0, Qt.AlignTop)
             value = self._label("", rich=True)
             value.setWordWrap(True)
@@ -891,9 +890,8 @@ class BatchWindow(QDialog):
         layout.addWidget(self.files_rule)
         self.files_head = self._label("", "Meta")
         layout.addWidget(self.files_head)
-        from .styles import set_mono
 
-        self.files_list = set_mono(self._label("", "Meta"))
+        self.files_list = self._label("", "Meta")
         self.files_list.setWordWrap(True)
         self.files_list.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.files_list.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -923,7 +921,7 @@ class BatchWindow(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(14)
         head, self.elapsed_label = kicker_row(self.RUNNING, "0:00 elapsed")
-        self.progress_kicker = head.findChild(QLabel, "Kicker")
+        self.progress_kicker = head.findChild(QLabel, "Heading")
         layout.addWidget(head)
         block = QVBoxLayout()
         block.setSpacing(6)
@@ -950,7 +948,7 @@ class BatchWindow(QDialog):
             tile_layout.setContentsMargins(9, 7, 9, 7)
             tile_layout.setSpacing(1)
             tile_layout.addWidget(self._label(name, "Meta"))
-            value = self._label("0", "Mono")
+            value = self._label("0")
             tile_layout.addWidget(value)
             self.tile_values[name] = value
             tiles.addWidget(tile, 1)
@@ -1276,7 +1274,7 @@ class BatchWindow(QDialog):
         self._worked = []
         self._total = len(tasks)
         self._started = time.time()
-        self.progress_kicker.setText(self.RUNNING.upper())
+        self.progress_kicker.setText(self.RUNNING)
         self.side_pages.setCurrentIndex(1)
         self.form.setEnabled(False)
         self.ok_button.setEnabled(False)
@@ -1347,7 +1345,7 @@ class BatchWindow(QDialog):
         if self._batch is not None and not self._batch.aborted:
             self._batch.abort()
             self.log("Stopping…")
-            self.progress_kicker.setText("STOPPING…")
+            self.progress_kicker.setText("Stopping…")
             self._render_progress()
             self.cancel_button.setEnabled(False)
 
@@ -1424,7 +1422,7 @@ class BatchWindow(QDialog):
             heading = f"Done · {self._failed:,} failed"
         else:
             heading = "Done"
-        self.progress_kicker.setText(heading.upper())
+        self.progress_kicker.setText(heading)
         self._render_progress(finished=True)
         self.folder_button.setVisible(bool(self._done and self.output_folder))
         self._offer_to_open([runner.tasks[index] for index in sorted(self._worked)])

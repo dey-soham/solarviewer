@@ -44,7 +44,6 @@ from ..processing.planes import Planes, plane_to_show
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.geometry import fit_to_screen
-from ..ui.item_delegates import DisabledItemDelegate
 from ..ui.open_image import choose_image
 from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone, theme_manager, themed
@@ -142,7 +141,7 @@ def _name(text):
     """A name inside a row, after a field: only as wide as itself (a row's
     first name has the width of the others)."""
     label = QLabel(text)
-    label.setObjectName("Hint")
+    label.setObjectName("Label")
     return label
 
 
@@ -263,7 +262,6 @@ class ContourSettingsDialog(QDialog):
 
         self.stokes_combo = QComboBox()
         self.stokes_combo.addItems(PRODUCTS)
-        self.stokes_combo.setItemDelegate(DisabledItemDelegate(self.stokes_combo))
         self.stokes_combo.setToolTip("The Stokes product to draw contours of; greyed: the image has no planes for it")
         self.threshold_label = _name("Threshold (σ)")
         self.threshold_spin = DecimalSpinBox()
@@ -739,7 +737,7 @@ class ContourSettingsDialog(QDialog):
         item.setText(name)
         item.setToolTip(as_typed(f"{name}\nTick to show its contours, untick to hide them"))
         item.setIcon(
-            swatch_icon(layer.get("pos_color", "white"), theme_manager.palette["text_faint"])
+            swatch_icon(layer.get("pos_color", "white"), theme_manager.palette["text_3"])
         )
         item.setCheckState(Qt.Checked if layer.get("enabled", True) else Qt.Unchecked)
         self.layer_list.blockSignals(False)
@@ -841,7 +839,7 @@ class ContourSettingsDialog(QDialog):
 
     @staticmethod
     def _add_color_item(combo, name, color):
-        combo.addItem(swatch_icon(color, theme_manager.palette["text_faint"]), name, color)
+        combo.addItem(swatch_icon(color, theme_manager.palette["text_3"]), name, color)
 
     def _set_color(self, combo, color):
         """Select ``color`` (a Matplotlib colour) in a colour combo, adding it

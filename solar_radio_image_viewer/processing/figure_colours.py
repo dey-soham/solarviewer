@@ -10,42 +10,37 @@ No Qt here, so that a script or a worker process can draw with them.
 
 from .plot_style import font_params
 
-# By the names that the application's palettes have as well: what paints on a
-# window and into a file takes the one or the other.
+# By the names of the tokens of the windows, as far as something is painted both
+# on a window and into a file: it takes the one or the other. ``border`` and
+# ``plot_…`` are of figures alone.
 LIGHT = {
     "window": "#f6f7fb",
-    "surface": "#eceef5",
-    "border": "#d6d7d9",
+    "line": "#d7d8de",
     "text": "#1d1f2b",
-    "text_strong": "#4a4e5e",
-    "text_dim": "#5b5f70",
-    "text_secondary": "#676a7c",
-    "text_faint": "#666a80",
-    "highlight": "#6a5fb8",
-    "highlight_soft": "#c9c3f0",
-    "link": "#5d5294",
+    "text_2": "#4a4e5e",
+    "text_3": "#676a7c",
+    "accent_text": "#5d5294",
+    "accent_soft": "#c9c3f0",
     "success": "#117b38",
     "warning": "#a15904",
     "error": "#d02222",
+    "border": "#d6d7d9",
     "plot_bg": "#ffffff",
     "plot_text": "#1d1f2b",
     "plot_grid": "#d7d8de",
 }
 DARK = {
     "window": "#161826",
-    "surface": "#232532",
-    "border": "#383a47",
-    "text": "#e9e9ed",
-    "text_strong": "#cfd3e5",
-    "text_dim": "#b2b6ca",
-    "text_secondary": "#9397ab",
-    "text_faint": "#9497a6",
-    "highlight": "#9b8fdc",
-    "highlight_soft": "#423a6a",
-    "link": "#d2cefd",
+    "line": "#3f424d",
+    "text": "#cfd3e5",
+    "text_2": "#b2b6ca",
+    "text_3": "#9497a6",
+    "accent_text": "#9b8fdc",
+    "accent_soft": "#423a6a",
     "success": "#4ade80",
     "warning": "#fbbf24",
     "error": "#f87171",
+    "border": "#383a47",
     "plot_bg": "#161826",
     "plot_text": "#e9e9ed",
     "plot_grid": "#3f424d",

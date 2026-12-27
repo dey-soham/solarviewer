@@ -34,8 +34,7 @@ from PyQt5.QtWidgets import (
 
 from .icons import transport_icon
 from .styles import (
-    FONT_META,
-    FONT_SMALL,
+    FONT_CAPTION,
     RADIUS,
     SPACE_M,
     SPACE_S,
@@ -284,7 +283,7 @@ class Track(QWidget):
         tag = self._paint_mark(painter, palette, shown) if 0 <= shown < self.count else None
         self._paint_labels(painter, palette, tag)
         if 0 <= self._under < self.count:
-            painter.setPen(QPen(QColor(palette["text_secondary"]), 1))
+            painter.setPen(QPen(QColor(palette["text_3"]), 1))
             x = round(self.x_of(self._under)) + 0.5
             painter.drawLine(QPointF(x, 0), QPointF(x, self._base()))
         painter.end()
@@ -309,10 +308,10 @@ class Track(QWidget):
         """The base line, broken where time is left out, and the ruler's
         lines through the curve."""
         base, scale = self._base(), self.scale
-        painter.setPen(QPen(QColor(palette["plot_grid"]), 1))
+        painter.setPen(QPen(QColor(palette["line"]), 1))
         for x, _text in scale.ticks():
             painter.drawLine(QPointF(round(self.INSET + x) + 0.5, 2), QPointF(round(self.INSET + x) + 0.5, base + 3))
-        painter.setPen(QPen(QColor(palette["outline"]), 1))
+        painter.setPen(QPen(QColor(palette["edge"]), 1))
         pieces = [(self.x_of(first), self.x_of(last)) for first, last in scale.pieces()]
         pieces[0] = 0, pieces[0][1]
         pieces[-1] = pieces[-1][0], self.width()
@@ -346,7 +345,7 @@ class Track(QWidget):
     def _paint_curve(self, painter, palette):
         x, y, base = self.INSET + self.scale.x, self.heights(), self._base()
         known = np.flatnonzero(~np.isnan(y))
-        accent = QColor(palette["highlight"])
+        accent = QColor(palette["accent_text"])
         ground = QLinearGradient(0, 0, 0, base)
         for at, alpha in ((0, 90), (1, 16)):
             colour = QColor(accent)
@@ -367,7 +366,7 @@ class Track(QWidget):
         if self.dotted():
             painter.setPen(Qt.NoPen)
             for at in range(self.count):
-                painter.setBrush(accent if not np.isnan(y[at]) else QColor(palette["text_faint"]))
+                painter.setBrush(accent if not np.isnan(y[at]) else QColor(palette["text_3"]))
                 painter.drawEllipse(QPointF(x[at], base if np.isnan(y[at]) else y[at]), MARK / 2, MARK / 2)
         elif len(known) and len(known) < 2:
             painter.setPen(Qt.NoPen)
@@ -381,8 +380,8 @@ class Track(QWidget):
     def _paint_labels(self, painter, palette, tag):
         """The ruler's labels, those left out that the mark's (at ``tag``)
         or the last one stands in the way of."""
-        painter.setFont(mono_font(FONT_META))
-        painter.setPen(QColor(palette["text_dim"]))
+        painter.setFont(mono_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_2"]))
         end = -math.inf
         for x, text in self.scale.ticks():
             width = painter.fontMetrics().horizontalAdvance(text)
@@ -399,16 +398,16 @@ class Track(QWidget):
         is."""
         x, base, y = self.x_of(index), self._base(), self.heights()[index]
         line = round(x) + 0.5
-        painter.setPen(QPen(QColor(palette["text_strong"]), 1))
+        painter.setPen(QPen(QColor(palette["text"]), 1))
         painter.drawLine(QPointF(line, 0), QPointF(line, base))
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(palette["slider_handle"]))
+        painter.setBrush(QColor(palette["knob"]))
         painter.drawEllipse(QPointF(line, base if np.isnan(y) else y), HANDLE, HANDLE)
-        painter.setFont(mono_font(FONT_META))
+        painter.setFont(mono_font(FONT_CAPTION))
         text = self.text_of(index)
         width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
         box = QRectF(min(max(0.0, x - width / 2), self.width() - width), base + self.LABEL - 7, width, 14)
-        painter.fillRect(box.adjusted(0, 1.5, 0, -1), QColor(palette["highlight_soft"]))
+        painter.fillRect(box.adjusted(0, 1.5, 0, -1), QColor(palette["accent_soft"]))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(box, Qt.AlignCenter, text)
         return box
@@ -419,7 +418,7 @@ class Track(QWidget):
             part = tuple(sorted((self.marking, self._under)))
         if part is None:
             return
-        ground = QColor(palette["highlight"])
+        ground = QColor(palette["accent_text"])
         ground.setAlpha(50)
         left, right = self.x_of(part[0]) - 2, self.x_of(part[1]) + 2
         painter.fillRect(QRectF(left, 0, right - left, self._base()), ground)
@@ -580,17 +579,17 @@ class Bubble(QWidget):
     def _font(self, line):
         """The first line is a time, the others are smaller."""
         if not line:
-            return mono_font(FONT_SMALL)
+            return mono_font(FONT_CAPTION)
         font = QFont(self.font())
-        font.setPointSize(FONT_META)
+        font.setPointSize(FONT_CAPTION)
         return font
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         palette = theme_manager.palette
-        painter.setPen(QPen(QColor(palette["border_light"]), 1))
-        painter.setBrush(QColor(palette["surface_elevated"]))
+        painter.setPen(QPen(QColor(palette["line"]), 1))
+        painter.setBrush(QColor(palette["overlay"]))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
         y = SPACE_S
         if self._pictured:
@@ -604,7 +603,7 @@ class Bubble(QWidget):
             painter.drawImage(box, self._image)
         for at, line in enumerate(self._lines):
             painter.setFont(self._font(at))
-            painter.setPen(QColor(palette["text" if not at else "text_secondary"]))
+            painter.setPen(QColor(palette["text" if not at else "text_3"]))
             painter.drawText(QRectF(0, y, self.width(), self.LINE), Qt.AlignCenter, line)
             y += self.LINE
         painter.end()
@@ -718,7 +717,7 @@ class TimelineStrip(QFrame):
 
     def _show_playing(self):
         self.play_button.setIcon(
-            transport_icon("pause" if self.playing else "play", theme_manager.palette, "highlight_text")
+            transport_icon("pause" if self.playing else "play", theme_manager.palette)
         )
         self.play_button.setAccessibleName("Pause" if self.playing else "Play")
         self.play_button.setToolTip(

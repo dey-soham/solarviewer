@@ -326,7 +326,7 @@ class ConditionsTabMixin:
                     f"AR{region_number(key, self.shown_date)}", flare[2][0] or "—", "—", "—", "—", count,
                     "—", "—", "—", NOT_IN_LIST,
                 ],
-                {9: "text_secondary"},
+                {9: "text_3"},
                 {5: tip},
                 {9: -1},
             ))
@@ -507,8 +507,8 @@ class ConditionsTabMixin:
 
             def recolour(palette):
                 for artist in levels:
-                    artist.set_color(palette["text_secondary"])
-                ax.tick_params(which="both", grid_color=palette["plot_grid"])
+                    artist.set_color(palette["text_3"])
+                ax.tick_params(which="both", grid_color=palette["line"])
 
             themed(window, recolour)
             follow_theme(window, fig, canvas)

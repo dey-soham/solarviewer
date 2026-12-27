@@ -26,9 +26,7 @@ from PyQt5.QtGui import (
     QBrush,
     QColor,
     QDesktopServices,
-    QFont,
     QFontMetrics,
-    QIcon,
     QImage,
     QImageReader,
     QImageWriter,
@@ -62,17 +60,16 @@ from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import themed_icon
+from ..ui.icons import set_icon
 from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import (
     CONTROL_HEIGHT,
-    FONT_META,
-    FONT_SMALL,
+    FONT_CAPTION,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
-    mono_font,
     set_hand_cursor,
+    text_font,
     theme_manager,
     themed,
 )
@@ -589,13 +586,6 @@ def save_hidden_lanes(keys):
     QSettings("SolarViewer", "SolarViewer").setValue("solar_activity/hidden_lanes", ",".join(sorted(keys)))
 
 
-def _font(size, bold=False, mono=False):
-    font = mono_font(size) if mono else QFont(QApplication.font())
-    font.setPointSize(size)
-    font.setBold(bold)
-    return font
-
-
 def _chip(painter, centre_x, centre_y, text, palette):
     """``text`` on the page's ground, for over the hatching."""
     width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S * 2
@@ -630,13 +620,13 @@ class TimeRow(QWidget):
         palette = theme_manager.palette
         self.paint_row(painter, self.width(), self.height(), left, right, self.axis.start, self.axis.end, palette)
         if self.hasFocus():
-            painter.setPen(QColor(palette["highlight"]))
+            painter.setPen(QColor(palette["accent_text"]))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(0, 0, int(left) - SPACE_S, self.height() - 1)
         if self.has_time() and self.axis.cursor is not None:
             paint_cursor(painter, self.axis.x_of(self.axis.cursor, self), self.height(), left, right, palette)
         if self._drag is not None:
-            shade = QColor(palette["highlight"])
+            shade = QColor(palette["accent_text"])
             shade.setAlpha(60)
             painter.fillRect(QRectF(self._press, 0, self._drag - self._press, self.height()), shade)
 
@@ -673,7 +663,7 @@ class TimeRow(QWidget):
 
 def paint_cursor(painter, x, height, left, right, palette):
     if left <= x <= right:
-        painter.setPen(QPen(QColor(palette["text_strong"]), 1))
+        painter.setPen(QPen(QColor(palette["text_2"]), 1))
         painter.drawLine(QPointF(x, 0), QPointF(x, height))
 
 
@@ -762,7 +752,7 @@ class SpectrumLane(TimeRow):
         self.activity.adjustSize()
         self.activity.move(int(left) + SPACE_S, int(middle - self.activity.height() / 2))
         self.action.adjustSize()
-        width = QFontMetrics(_font(FONT_SMALL)).horizontalAdvance(self.message)
+        width = QFontMetrics(text_font(FONT_CAPTION)).horizontalAdvance(self.message)
         self.action.move(int(left) + SPACE_S * 2 + width, int(middle - self.action.height() / 2))
 
     def resizeEvent(self, event):
@@ -786,40 +776,40 @@ class SpectrumLane(TimeRow):
     def paint_row(self, painter, width, height, left, right, start, end, palette):
         top = GROUND_RULE if self.rule_above else 0
         if self.rule_above:
-            painter.setPen(QColor(palette["plot_grid"]))
+            painter.setPen(QColor(palette["line"]))
             painter.drawLine(0, GROUND_RULE // 2, int(right), GROUND_RULE // 2)
         body = QRectF(left, top, right - left, height - top - LANE_GAP)
         self.paint_gutter(painter, QRectF(0, top, left - SPACE_S, body.height()), body.height() > THIN_LANE, palette)
-        painter.setFont(_font(FONT_SMALL))
+        painter.setFont(text_font(FONT_CAPTION))
         if self.has_time():
             self.paint_time(painter, body, start, end, palette)
         elif self.state != WAITING:
-            tone = "warning" if self.state == UNREACHABLE else "text_secondary"
+            tone = "warning" if self.state == UNREACHABLE else "text_3"
             painter.setPen(QColor(palette[tone]))
             painter.drawText(body.adjusted(SPACE_S, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.message)
 
     def paint_gutter(self, painter, rect, tall, palette):
         top, bottom, scale = self.band()
-        painter.setFont(_font(FONT_SMALL, bold=True))
+        painter.setFont(text_font(FONT_CAPTION, "medium"))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(rect, (Qt.AlignTop if tall else Qt.AlignVCenter) | Qt.AlignLeft, self.source.name)
         if not tall:
             return
-        painter.setFont(_font(FONT_META, mono=True))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(rect, Qt.AlignTop | Qt.AlignRight, top)
         painter.drawText(rect, Qt.AlignBottom | Qt.AlignRight, bottom)
         room = rect.width()
         if rect.height() < GUTTER_LINE * 3:  # the band's lower edge is on the same line
             room -= painter.fontMetrics().horizontalAdvance(bottom) + SPACE_S
-        painter.setFont(_font(FONT_META))
+        painter.setFont(text_font(FONT_CAPTION))
         painter.drawText(
             rect.adjusted(0, GUTTER_LINE, 0, 0), Qt.AlignTop | Qt.AlignLeft,
             painter.fontMetrics().elidedText(scale, Qt.ElideRight, int(room)),
         )
 
     def paint_time(self, painter, body, start, end, palette):
-        hatch = QColor(palette["plot_grid"])
+        hatch = QColor(palette["line"])
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(hatch, Qt.BDiagPattern))
         painter.drawRect(body)
@@ -847,8 +837,8 @@ class SpectrumLane(TimeRow):
         painter.setBrush(Qt.NoBrush)
         painter.setPen(hatch)
         painter.drawRect(body)
-        painter.setFont(_font(FONT_META, mono=True))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         for a, b in self.registration.gaps():
             shown_a, shown_b = max(a, start), min(b, end)
             text = f"No data {hhmm(a)}–{hhmm(b)}"
@@ -927,12 +917,12 @@ class CallistoLane(TimeRow):
 
     def paint_row(self, painter, width, height, left, right, start, end, palette):
         body = QRectF(left, 0, right - left, height - LANE_GAP)
-        painter.setFont(_font(FONT_SMALL, bold=True))
+        painter.setFont(text_font(FONT_CAPTION, "medium"))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(QRectF(0, 0, left, body.height()), Qt.AlignVCenter | Qt.AlignLeft, "e-CALLISTO")
-        painter.setFont(_font(FONT_SMALL))
+        painter.setFont(text_font(FONT_CAPTION))
         if not self.bursts:
-            painter.setPen(QColor(palette["warning" if self.message == BURSTS_FAILED else "text_secondary"]))
+            painter.setPen(QColor(palette["warning" if self.message == BURSTS_FAILED else "text_3"]))
             painter.drawText(body.adjusted(SPACE_S, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.message)
             return
         scale = body.width() / (end - start)
@@ -944,7 +934,7 @@ class CallistoLane(TimeRow):
             for first, last, _label, _stations in shown
         ]
         for mark in marks:
-            painter.fillRect(mark, QColor(palette["link"]))
+            painter.fillRect(mark, QColor(palette["accent_text"]))
         painter.setPen(QColor(palette["text"]))
         for words, label in label_places(marks, [burst[2] for burst in shown], body, painter.fontMetrics()):
             painter.drawText(words, Qt.AlignVCenter, label)
@@ -993,7 +983,7 @@ class SpectrumTile(QWidget):
         self.name = name = ElidedLabel(source.name)  # whole if it can be, and never clipped
         name.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)  # the band gives way first
         name.setMinimumWidth(1)
-        name.setFont(_font(FONT_SMALL, bold=True))
+        name.setFont(text_font(FONT_CAPTION, "medium"))
         name.setFixedHeight(CAPTION_HEIGHT)  # the sheet counts on this for the well's aspect
         caption.addWidget(name, 0)
         self.band = ElidedLabel()  # the name stays whole, the band gives way
@@ -1135,9 +1125,8 @@ class SpectrumViewer(QDialog):
         self.note.hide()
         layout.addWidget(self.note)
 
-        self.previous_btn = self._icon_button("Previous source", "Left", lambda: self.step(-1))
-        self.next_btn = self._icon_button("Next source", "Right", lambda: self.step(1))
-        themed(self, self._style_icons)
+        self.previous_btn = self._icon_button("chevron-left", "Previous source", "Left", lambda: self.step(-1))
+        self.next_btn = self._icon_button("chevron-right", "Next source", "Right", lambda: self.step(1))
         extras = [self.previous_btn, self.next_btn]
         fit_btn = QPushButton("Fit")
         fit_btn.setToolTip("See the whole image (F)")
@@ -1166,17 +1155,14 @@ class SpectrumViewer(QDialog):
             QShortcut(QKeySequence(key), self, activated=action)
         tab.day_axis.cursor_changed.connect(self.show_marker)
 
-    def _icon_button(self, name, key, slot):
+    def _icon_button(self, icon, name, key, slot):
         button = QToolButton()
+        set_icon(button, icon)
         button.setToolTip(f"{name} ({key})")
         button.setAccessibleName(name)
         button.clicked.connect(slot)
         set_hand_cursor(button)
         return button
-
-    def _style_icons(self, palette):
-        self.previous_btn.setIcon(QIcon(themed_icon("fd_back.svg")))
-        self.next_btn.setIcon(QIcon(themed_icon("fd_forward.svg")))
 
     def show_source(self, key):
         lane = self.tab.spectrum_lanes[key]
@@ -1936,7 +1922,7 @@ class RadioSpectraTabMixin:
         width = int(self.spectra_stack.width())
         head, foot, margin = 44, 20, STACK_MARGIN
         caveats = self.stack_caveats(kept)
-        meta = QFontMetrics(_font(FONT_META))
+        meta = QFontMetrics(text_font(FONT_CAPTION))
         said = meta.boundingRect(0, 0, width, 0, Qt.TextWordWrap, caveats).height() if caveats else 0
         foot += said + SPACE_XS if caveats else 0
         height = head + sum(row.height() for row in kept) + foot
@@ -1947,7 +1933,7 @@ class RadioSpectraTabMixin:
         painter.scale(2, 2)
         painter.translate(margin, margin)
         painter.setPen(QColor(palette["text"]))
-        painter.setFont(_font(FONT_SMALL, bold=True))
+        painter.setFont(text_font(FONT_CAPTION, "medium"))
         day = self._spectra_date
         title = f"{day:%Y-%m-%d} · {hhmm(axis.start)}–{hhmm(axis.end)} UTC · high frequency at the top of each lane"
         painter.drawText(QRectF(0, 0, width, 20), Qt.AlignVCenter | Qt.AlignLeft, title)
@@ -1962,8 +1948,8 @@ class RadioSpectraTabMixin:
                 paint_cursor(painter, x, row.height(), left, right, palette)
             painter.restore()
             y += row.height()
-        painter.setPen(QColor(palette["text_secondary"]))
-        painter.setFont(_font(FONT_META))
+        painter.setPen(QColor(palette["text_3"]))
+        painter.setFont(text_font(FONT_CAPTION))
         if caveats:
             painter.drawText(QRectF(0, height - foot + SPACE_XS, width, said), Qt.TextWordWrap, caveats)
         painter.drawText(
@@ -1978,8 +1964,8 @@ class RadioSpectraTabMixin:
         span = axis.end - axis.start
         per_hour = (right - left) / span
         step = next((s for s in (1 / 6, 0.25, 0.5, 1, 2, 3, 4, 6) if s * per_hour >= 64), 6)
-        painter.setFont(_font(FONT_META, mono=True))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         tick = np.ceil(axis.start / step) * step
         while tick <= axis.end + 1e-6:
             x = left + (tick - axis.start) * per_hour

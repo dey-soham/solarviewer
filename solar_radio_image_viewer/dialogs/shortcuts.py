@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.geometry import fit_to_screen
+from ..ui.icons import as_search_field
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts
 
@@ -43,7 +44,7 @@ class ShortcutsDialog(QDialog):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Find a key or what it does: zoom, region, Ctrl+S…")
         self.search.setToolTip("Keeps the shortcuts with all these words, or with this key. Esc empties it")
-        self.search.setClearButtonEnabled(True)
+        as_search_field(self.search)
         self.search.textChanged.connect(self.show_matching)
         layout.addWidget(self.search)
 

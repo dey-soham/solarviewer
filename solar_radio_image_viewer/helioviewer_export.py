@@ -22,7 +22,6 @@ from PyQt5.QtCore import QSettings, Qt, QRect
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PyQt5.QtWidgets import (
     QApplication,
-    QCheckBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -37,6 +36,7 @@ from .helioviewer_data import frame_before
 from .helioviewer_timeline import Playback
 from .ui.app import SETTINGS
 from .ui.busy import busy
+from .ui.controls import Switch
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
 from .ui.saving import ask_save_path, show_in_folder
@@ -531,8 +531,7 @@ def remember_settings(settings):
 
 
 def _switch(text, on, enabled=True, tip=""):
-    box = QCheckBox(text)
-    box.setObjectName("Switch")
+    box = Switch(text)
     box.setChecked(bool(on) and enabled)
     box.setEnabled(enabled)
     if tip:

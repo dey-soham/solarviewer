@@ -194,7 +194,7 @@ class DayRecordsMixin:
                         hhmm(row["peak"]), _span_text(row), row["list"], row["class"] or "—", row["flux"] or "—",
                         row["frequency"] or "—", "Open" if image else "—", row["detail"] or "—",
                     ],
-                    {3: tone, SPECTRUM_COLUMN: "link" if image else None},
+                    {3: tone, SPECTRUM_COLUMN: "accent_text" if image else None},
                     {SPECTRUM_COLUMN: SPECTRUM_TIP, 7: row["detail"]} if image else {7: row["detail"]},
                     {0: row["peak"], 3: flare_size(row["class"].lstrip("~")) or None},
                 )

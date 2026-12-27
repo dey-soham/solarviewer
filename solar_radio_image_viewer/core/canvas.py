@@ -228,10 +228,11 @@ class CanvasMixin:
     ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
-    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
-    ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``, ``_profile_method``,
+    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``, ``nudge_chosen``,
+    ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``,
+    ``place_tool_card``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
-    ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
+    ``show_beam_checkbox``, ``show_status_message``, ``takes_hold``, ``_toggle_ruler_mode``,
     ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
     ``_zoom_timer``
     """
@@ -362,16 +363,6 @@ class CanvasMixin:
 
         if everywhere:
             self.share_tool()
-            # Status feedback (after the other panes' own)
-            if mode_id == RegionMode.PAN:
-                self.show_status_message("Pan: drag to move the image, scroll to zoom")
-            else:
-                shape, even = ("rectangle", "square") if mode_id == RegionMode.RECTANGLE else ("ellipse", "circle")
-                self.show_status_message(
-                    f"{shape.capitalize()}: drag to draw a region (Shift: a {even}); "
-
-                    "click a region to select it, then drag it or its handles"
-                )
 
     def share_tool(self):
         """On a compare page the tool is the page's, whichever pane is
@@ -425,6 +416,7 @@ class CanvasMixin:
         """Move the view to have the place (``x``, ``y``) in its middle."""
         ax = self._nav_axes()
         if ax is not None:
+            self.remember_view()
             self._animate_view(
                 ax, *((at - (high - low) / 2, at + (high - low) / 2) for at, (low, high) in zip((x, y), self._view_target(ax)))
             )
@@ -444,6 +436,7 @@ class CanvasMixin:
         about = about or [sum(ends) / 2 for ends in self._view_target(ax)]
         for middle, scale in zip(about, pixel_scales_deg(self.current_wcs)):
             limits.append((middle - 0.5 / scale, middle + 0.5 / scale))
+        self.remember_view()
         self._animate_view(ax, *limits)
         self.show_status_message("Showing 1° × 1°")
 
@@ -459,6 +452,7 @@ class CanvasMixin:
         nx, ny = self.current_image_data.shape[:2]
         xlim, ylim = self.composite_field() or ((-0.5, nx - 0.5), (-0.5, ny - 0.5))
         if animate:
+            self.remember_view()
             self._animate_view(ax, xlim, ylim)
         else:
             self._stop_view_anim()
@@ -466,7 +460,7 @@ class CanvasMixin:
             self._settle_view()
 
         if show_status_message:
-            self.show_status_message("View reset")
+            self.show_status_message("Showing the whole image")
 
     def _plot_put_off(self):
         """Whether the last plot asked for waits: for what it needs, or for
@@ -481,11 +475,13 @@ class CanvasMixin:
         return timer is not None and timer.isActive()
 
     def handle_view_key(self, event):
-        """Act on a view key (R, 1, C, +/-, arrows) or a tool key (TOOL_KEYS).
-        True if it was one."""
+        """Act on a view key (R, 1, C, +/-, arrows, which move what is chosen
+        with its tool) or a tool key (TOOL_KEYS). True if it was one."""
         if event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
             return False
         key = event.key()
+        if self.nudge_chosen(event):
+            return True
         if key == Qt.Key_R:
             self.reset_view(animate=True)
         elif key == Qt.Key_1:
@@ -600,6 +596,7 @@ class CanvasMixin:
         # The same orientation as before (an axis may run backwards)
         half_x = (xlim[1] - xlim[0]) * factor / 2
         half_y = (ylim[1] - ylim[0]) * factor / 2
+        self.remember_view()
         self._animate_view(ax, (cx - half_x, cx + half_x), (cy - half_y, cy + half_y))
 
     def _limit_zoom_factor(self, xlim, ylim, factor):
@@ -643,6 +640,7 @@ class CanvasMixin:
         for layer in self.series_layers:
             layer.refresh()
         self._annot_refresh()
+        self.place_tool_card()
 
     def _preview_view(self, ax):
         """Show the new view as the last drawn picture, redrawing once it settles."""
@@ -966,6 +964,8 @@ class CanvasMixin:
             return
 
         pan_mode = self._in_pan_mode()
+        if event.button == 1 and pan_mode and self.takes_hold(event):
+            return  # (of something drawn, not of the picture)
         if event.button == 1 and pan_mode and event.dblclick:
             shift = "shift" in getattr(event, "modifiers", ())
             factor = DOUBLE_CLICK_ZOOM if shift else 1 / DOUBLE_CLICK_ZOOM

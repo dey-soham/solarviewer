@@ -46,7 +46,7 @@ class ConversionControl(QWidget):
             button.clicked.connect(lambda _=False, i=index: self._chosen(i))
             self._group.addButton(button)
             self._buttons.append(button)
-        layout.addWidget(segmented(self._buttons, role="HeaderSegmented"))
+        layout.addWidget(segmented(self._buttons))
 
     def _show(self, index):
         self._index = index
