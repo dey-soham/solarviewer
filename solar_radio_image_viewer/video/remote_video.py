@@ -8,10 +8,9 @@ copies in their place; the rest of the video code sees local files only.
 """
 
 import os
-from contextlib import suppress
 
 from ..processing.planes import cube_of
-from .region import chosen_images
+from .region import chosen_images, of_that_name
 
 
 def frame_paths(files, options, indices):
@@ -38,13 +37,16 @@ def frame_paths(files, options, indices):
     return list(dict.fromkeys(p for p in needed if p))
 
 
-def fetch_chosen(options, fetch):
+def fetch_chosen(files, options, fetch):
     """Have ``fetch(paths)`` bring the images that the region and the line plot's
-    box were chosen on: they need not be frames. One that is not on the server
-    any more stops nothing: the video says that it is not there."""
+    box were chosen on: they need not be frames. One that is not on the server any
+    more stops nothing: the frame of its name will do, or the video says that it
+    is not there (region.settle_chosen)."""
     for path in filter(_on_server, chosen_images(options)):
-        with suppress(OSError):
+        try:
             fetch([path])
+        except OSError:
+            fetch(of_that_name(path, files))
 
 
 def _on_server(path):

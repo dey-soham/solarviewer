@@ -94,7 +94,7 @@ from .lightcurve import (
     lightcurve_csv_path,
     sum_scale,
 )
-from .region import chosen_images, crop_region, cut_out, placed, say_what_is_off, settle_chosen
+from .region import at_its_pixels, chosen_images, crop_region, cut_out, placed, say_what_is_off, settle_chosen
 from .titles import file_name, fit_lines, has_tenths, image_title
 from .utils import FrameContours, frame_levels, layer_file, level_scale
 
@@ -903,7 +903,7 @@ def _frame_geometry(fig, ax, header, options, region_origin, shape):
         "origin": (x, y),
         "shown": (x, x + shape[1] - 1, y, y + shape[0] - 1),
         **_extent(header, options),
-        "region_image": _extent(fits_header(region.file), options) if region else None,
+        "region_image": _extent(fits_header(region.own or region.file), options) if region else None,
     }
 
 
@@ -962,8 +962,9 @@ def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
     if options.get("annotations"):
         from .annotations import draw_annotations
 
-        if options.get("annotated"):
-            header = fits_header(options["annotated"])
+        one = (options.get("chosen") or {}).get("annotations")
+        if one and at_its_pixels(one, header):
+            header = fits_header(one.file)
         draw_annotations(ax, options["annotations"], header, region_origin, report)
 
 
@@ -1679,7 +1680,8 @@ def _convert_frames(files, options, progress_callback=None, status_callback=None
     are left for process_image to report. Returns False if cancelled through
     ``progress_callback``."""
     target = options.get("coordinates") or "native"
-    paths = files_to_convert([*files, *chosen_images(options)], options.get("difference_files") or [], target)
+    chosen = chosen_images(options, files)
+    paths = files_to_convert([*files, *chosen], options.get("difference_files") or [], target)
     if not paths:
         return True
     cache_dir = options.get("coordinate_cache")

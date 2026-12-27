@@ -245,7 +245,7 @@ class PreviewRenderer(QObject):
                 )
 
         fetch(frame_paths(files, options, indices))
-        fetch_chosen(options, fetch)
+        fetch_chosen(files, options, fetch)
 
         def copy_of(path):
             return remote.cached(path, ask=False)
@@ -278,7 +278,7 @@ class PreviewRenderer(QObject):
             indices = sorted({0, index}.union(frames_to_scan(options) if scans else ()))
         others = options.get("difference_files") or []
         paths = files_to_convert(
-            [*(files[i] for i in indices), *chosen_images(options)],
+            [*(files[i] for i in indices), *chosen_images(options, files)],
             [others[i] for i in indices if i < len(others)], target,
         )
         cache_dir = options.get("coordinate_cache")

@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
 
 from ...ui.widgets import ElidedLabel, as_typed
 from ..creator import reference_shape
-from ..region import boxes_in_coordinates
+from ..region import boxes_in_coordinates, of_that_name
 from ..titles import file_name
 from .helpers import controls_row, enable_with_reason, form_group, hint, tab_page
 
@@ -183,18 +183,18 @@ class RegionTabMixin:
         self._preview_timer.stop()  # (no frame of the region where it was)
 
         def moved(bounds, image):
-            """[where these are now]; None if neither their image can be read
-            nor the first, which they are counted from then."""
-            for path in dict.fromkeys((image or files[0], files[0])) if bounds else ():
+            """(where these are now, of which image): of their own, or, if that
+            cannot be read, the one they are counted from then (region.py)."""
+            for path in dict.fromkeys((image or files[0], *of_that_name(image, files), files[0])) if bounds else ():
                 now = self._reference_job(boxes_in_coordinates, before, [bounds], path=path, quiet=True)
                 if now is not None:
-                    return now
+                    return now[0], path
 
         region, box = moved(region, self._region_image), moved(box, self._box_image)
         if region:
-            self._set_region(*region, of=self._region_image)
+            self._set_region(*region)
         if box:
-            self._set_curve_box(*box, of=self._box_image)
+            self._set_curve_box(*box)
         self.schedule_preview()
 
     def _on_solar_xy(self):

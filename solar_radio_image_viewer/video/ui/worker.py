@@ -95,7 +95,7 @@ class VideoWorker(QThread):
 
         self.status.emit(f"Checking the images on {remote.label}…", 0, 0)
         local = fetch(frame_paths(files, options, range(len(files))))
-        fetch_chosen(options, lambda paths: local.update(fetch(paths)))
+        fetch_chosen(files, options, lambda paths: local.update(fetch(paths)))
         return localize(files, options, lambda path: local.get(path, path))
 
     def cancel(self):

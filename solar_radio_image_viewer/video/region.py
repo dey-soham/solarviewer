@@ -14,15 +14,16 @@ are drawn in worker processes.
 """
 
 import math
+import os
 import warnings
-from contextlib import suppress
+from functools import cache
 from typing import NamedTuple
 
 import numpy as np
 
 from ..processing.image_meta import fits_header
 from ..processing.planes import cube_of
-from ..processing.series_frames import read_frames, same_places, turn_along
+from ..processing.series_frames import header_frame, read_frames, same_places, turn_along
 from ..processing.sky_view import KeptView, limits_for, marks_map, moved_boxes, wcs_kind
 from .composite import paints
 from .coordinates import FrameError, coordinate_type, frame_file, why_unreadable
@@ -33,13 +34,16 @@ NAMES = {"region": "The region", "box": "The line plot's box"}  # in what is sai
 
 
 class Chosen(NamedTuple):
-    """The region or the box of a video: options["chosen"] has them (settle_chosen)."""
+    """The region or the box of a video, or where its annotations are (these have
+    no box): options["chosen"] has them (settle_chosen)."""
 
-    box: tuple  # in pixels of the image it was chosen on
+    box: tuple  # in pixels of the image it is counted from
     file: str  # that image in the video's coordinates, a FITS file
     with_sun: bool = False  # it goes with the Sun's middle
+    along: tuple = ()  # but not in images with this Frame.grid: these go along with the rotation
     rotates: bool = False  # it follows the Sun's rotation, where it can
-    lost: str = ""  # what is said of it if it is counted from another image
+    own: str = ""  # the file of the image it was chosen on, if that is another
+    lost: str = ""  # what is said of it if that image cannot be used
 
 
 def _asked_for(options):
@@ -62,87 +66,127 @@ def _annotated(options):
     return (options.get("annotations") or {}).get("image")
 
 
-def chosen_images(options):
+def chosen_images(options, files=()):
     """The images that the region and the line plot's box were chosen on, and the
     annotations made on, where they are known: a video reads them, too, frames of
-    it or not."""
-    paths = [*(path for _, path in _asked_for(options).values()), _annotated(options)]
-    return list(dict.fromkeys(path for path in paths if path))
+    it or not. For one that is not here any more those of ``files`` with its name."""
+    found = []
+    for path in filter(None, [*(path for _, path in _asked_for(options).values()), _annotated(options)]):
+        gone = not os.path.exists(cube_of(path)[0])
+        found += gone and of_that_name(path, files) or [path]
+    return list(dict.fromkeys(found))
 
 
 def settle_chosen(files, options, first):
     """Put what is ``Chosen`` for the video of ``files`` into options["chosen"]:
-    the "region", inside its image and of an even size as H.264 needs it, and
-    the "box" of the line plot. ``first`` is the first frame that can be shown
-    (its path, its FITS file and header): what was chosen on no image that is
-    known, or on one that cannot be read, is counted from it. Raises FrameError
-    for a region that has nothing of its image. options["annotated"] is the image
-    in whose pixels the annotations stay (None: at their Solar X and Y)."""
-    path, *read = first
+    the "region", inside its image and of an even size as H.264 needs it, the
+    "box" of the line plot, and the "annotations" if they stay at their pixels in
+    some images. ``first`` is the first frame that can be shown (its path, its
+    FITS file and header): what was chosen on no image that is known, or on one
+    that cannot be read, is counted from it. Raises FrameError for a region that
+    has nothing of its image."""
     painted = paints(options)
     follow = bool(options.get("track_rotation") and options.get("region_enabled"))
+    solar = coordinate_type(first[-1]) == "hpc"
     chosen = {}
-    for name, (box, image) in _asked_for(options).items():
-        file, header, lost = _read_or_first(name, image, options, read)
+
+    @cache
+    def frames():
+        return read_frames(dict.fromkeys(cube_of(path)[0] for path in files))
+
+    for name, (box, path) in _asked_for(options).items():
+        (image, file, header), why = _own_image(path, files, options, first)
+        lost = why and f"{NAMES[name]} is counted from the first frame: its own image, {file_name(path)}, {why}"
         ends = 0, header["NAXIS1"] - 1, 0, header["NAXIS2"] - 1
         box = [end if at is None else at for at, end in zip(box, ends)]
-        one = Chosen((*sorted(box[:2]), *sorted(box[2:])), file, coordinate_type(header) == "hpc", follow, lost)
-        if one.with_sun:
-            along, like_them = _go_along(files, path if lost or not image else image, path)
-            if along and not like_them:  # (it is where the first frame has it, and stays there)
-                one = one._replace(box=placed({"chosen": {name: one}}, name, read[1]), file=read[0])
-            one = one._replace(with_sun=not along)
+        one = Chosen((*sorted(box[:2]), *sorted(box[2:])), file, solar, rotates=follow, lost=lost)
+        if solar:
+            of, along = _going_along(frames, image, first[0])
+            if of != image:  # (it is where that one has it, and stays there)
+                near = frame_file(of, options)
+                box = placed({"chosen": {name: one}}, name, fits_header(near))
+                one = one._replace(box=box, file=near, own=file)
+            one = one._replace(along=along)
         if name == "region":
             header = fits_header(one.file)
             try:  # (a composite may show a corona round its image)
                 box = _even_box(one.box, header["NAXIS1"], header["NAXIS2"], beyond=painted)
             except FrameError as e:
-                raise FrameError(str(e), "The first image" if one.file == read[0] else file_name(image))
+                raise FrameError(str(e), "The first image" if one.file == first[1] else file_name(path))
             one = one._replace(box=box)
         chosen[name] = one
     if painted and "region" not in chosen:
         # (all there is to see is more than the image, or can be)
-        chosen["region"] = Chosen(_even_box(options["composite_shared"]["whole"], 0, 0, beyond=True), read[0])
-    options["chosen"], options["annotated"] = chosen, None
-    if (image := _annotated(options)) and coordinate_type(read[1]) == "hpc":
-        with suppress(Exception):  # (it is gone)
-            file = frame_file(image, options)
-            options["annotated"] = file if all(_go_along(files, image, path)) else None
+        chosen["region"] = Chosen(_even_box(options["composite_shared"]["whole"], 0, 0, beyond=True), first[1])
+    if solar and _annotated(options):
+        (image, file, _header), why = _own_image(_annotated(options), files, options, first)
+        of, along = _going_along(frames, image, first[0])
+        if along and of == image and not why:
+            chosen["annotations"] = Chosen((), file, True, along)
+    options["chosen"] = chosen
 
 
-def _read_or_first(name, path, options, first):
-    """(FITS file, header, "") of the image ``path`` that the region or the box
-    ``name`` was chosen on, or those of the ``first`` frame for none; these, too,
-    if it cannot be used, and what is said of that."""
+def _own_image(path, files, options, first):
+    """((the image ``path`` that something was chosen on, its FITS file, its
+    header), ""), or the ``first`` frame's for none. If it cannot be read, those of
+    the frame of its name (the images are in another folder now), else the first's,
+    too, and what is wrong with it, if that matters."""
     if not path:
-        return *first, ""
-    try:
-        file = frame_file(path, options)
-        header = fits_header(file)
-        if coordinate_type(header) != coordinate_type(first[1]):  # (of other images, with settings gone on with)
-            raise FrameError("is in other coordinates")
-        return file, header, ""
-    except Exception as e:
-        why = e if isinstance(e, FrameError) else why_unreadable(path, e)
-        return *first, f"{NAMES[name]} is counted from the first frame: its own image, {file_name(path)}, {why}"
+        return first, ""
+    coordinates, why = coordinate_type(first[-1]), ""
+    for image in (path, *of_that_name(path, files)):
+        try:
+            file = frame_file(image, options)
+            header = fits_header(file)
+        except Exception as e:
+            if coordinates == "hpc":  # (else it is at the same pixels in all of them)
+                why = why or (str(e) if isinstance(e, FrameError) else why_unreadable(image, e))
+            continue
+        if coordinate_type(header) != coordinates:
+            why = "is in other coordinates"  # (the settings of other images)
+            break
+        return (image, file, header), ""
+    return first, why
 
 
-def _go_along(files, image, first):
-    """(Whether the frames ``files`` go along with the Sun's rotation themselves,
-    as cut-outs do that follow an active region; whether ``image`` is one like
-    them). One frame alone does not tell: it does together with that image.
-    ``first`` is a frame that can be read."""
-    first, image, *files = (cube_of(path)[0] for path in (first, image, *files))
-    start, one = read_frames([first, image])
-    if not start.pointing:
-        return False, True  # (in RA/Dec, or CASA's: the rest need not be read)
-    frames = read_frames(dict.fromkeys(files))
-    if image in files:
-        return turn_along(frames), True
-    # (cut-outs of one size on the Sun often have a pixel or two more)
-    alike = one.shape and all(abs(a - b) <= 2 for a, b in zip(one.shape, start.shape))
-    like_them = alike and same_places((*start.shape, *one.cell), start.grid) and turn_along([*frames, one])
-    return like_them or turn_along(frames), like_them
+def of_that_name(path, files):
+    """Those of ``files`` that have the name of the image ``path``."""
+    return [file for file in files if file_name(file) == file_name(path)]
+
+
+def _going_along(frames, image, first):
+    """(The image that what was chosen on ``image`` is counted from; the
+    Frame.grid of those in which it stays at its pixels). These are images that go
+    along with the Sun's rotation themselves, as cut-outs do that follow an active
+    region: those of ``frames()`` that are like ``image``, or else those like the
+    ``first``, counted from the one of them nearest to it in time. Without any,
+    ``image`` and (). The main window asks the same (Series.turns_along)."""
+    own, start = read_frames([cube_of(image)[0], cube_of(first)[0]])
+    if not (own.pointing or start.pointing):  # (in RA/Dec, or CASA's: the rest need not be read)
+        return image, ()
+
+    def like(one):
+        return [
+            frame for frame in frames()
+            if frame.pointing and frame.time and frame.origin == one.origin and _alike(frame.grid, one.grid)
+        ]
+
+    # (one frame alone, or two of one minute, do not tell: they do together with that image)
+    if own.pointing and (turn_along(like(own)) or turn_along([own, *like(own)])):
+        return image, own.grid
+    if start.pointing and turn_along(like(start)):
+        near = min(like(start), key=lambda frame: abs(frame.time - (own.time or frame.time)))
+        return near.path, near.grid
+    return image, ()
+
+
+def _alike(grid, other):
+    """Whether images with these Frame.grid may be cut-outs of one series: they are
+    of one size on the Sun, for which some often have a pixel or two more."""
+    return (
+        all(abs(one - another) <= 2 for one, another in zip(grid[:2], other[:2]))
+        and same_places((*other[:2], *grid[2:]), other)
+    )
 
 
 def _even_box(box, columns, rows, beyond):
@@ -186,15 +230,17 @@ def placed(options, name, header, report=None):
     if coordinate_type(header) != "hpc":
         if one.rotates:
             say("does not follow the Sun's rotation: the images are not in helioprojective coordinates")
+        if one.lost and report:
+            report(one.lost)
         return one.box
-    middle = None
+    still, middle = at_its_pixels(one, header), None
     if one.rotates:
         try:
             middle = _rotated(one, header)
         except Exception as e:
-            stays = "Solar X and Y" if one.with_sun else "pixels"
+            stays = "pixels" if still else "Solar X and Y"
             say(f"stays at its {stays} and does not follow the Sun's rotation: {e}")
-    if not (one.with_sun or middle):
+    if still and not middle:
         return one.box
     if one.lost and report:
         report(one.lost)
@@ -204,6 +250,13 @@ def placed(options, name, header, report=None):
     columns, rows = max(1, round(columns)), max(1, round(rows))
     left, bottom = (math.floor(at - (count - 1) / 2 + 0.5 + 1e-6) for at, count in ((x, columns), (y, rows)))
     return left, left + columns - 1, bottom, bottom + rows - 1
+
+
+def at_its_pixels(one, header):
+    """Whether ``one``, a Chosen, is at the same pixels in the image with ``header``
+    as in its own, unless it follows the Sun's rotation."""
+    grid = one.along and header_frame("", header).grid
+    return not one.with_sun or bool(grid) and _alike(grid, one.along)
 
 
 def _middle(box):
@@ -271,32 +324,27 @@ def cut_out(data, box, blank=False):
 
 def crop_region(data, options, header, report=None):
     """(what the region shows of ``data``, that of the image with ``header``; the
-    pixel (x, y) at its lower left corner): all of it without a region. One that
-    goes with the Sun is blank past the edge of the image, so that all frames are
-    of the same part of it. Raises FrameError; ``report``: see placed."""
+    pixel (x, y) at its lower left corner): all of it without a region. One in
+    Solar XY is blank past the edge of the image, so that all frames are of the
+    same part of the Sun. Raises FrameError; ``report``: see placed."""
     region = placed(options, "region", header, report)
     if region is None:
         return data, (0, 0)
-    one = options["chosen"]["region"]
-    return cut_out(data, region, blank=one.with_sun or one.rotates)
+    return cut_out(data, region, blank=options["chosen"]["region"].with_sun)
 
 
 def say_what_is_off(options, header, report):
     """Have ``report(message)`` hear if the image with ``header`` has not all of the
-    region or of the box that a curve of the line plot is of: the curve is of what
-    it has there."""
-    line_plot = line_plot_options(options)
-    for name, area in (("region", "shown"), ("box", "box")):
-        if not curves_of(line_plot, area) or (name == "region" and paints(options)):
-            continue  # (a composite may show more than its image)
-        try:
-            box = placed(options, name, header)
-            partly = "partly "
-            if box is None or _inside(box, header["NAXIS1"], header["NAXIS2"]) == box:
-                continue
-        except FrameError:
-            partly = ""
-        report(f"{NAMES[name]} is {partly}off the image")
+    line plot's box: its curves are of what there is of it. (Of the region that is
+    seen: it is blank there.)"""
+    partly = "partly "
+    try:
+        box = placed(options, "box", header)
+        if box is None or _inside(box, header["NAXIS1"], header["NAXIS2"]) == box:
+            return
+    except FrameError:
+        partly = ""
+    report(f"{NAMES['box']} is {partly}off the image")
 
 
 def pixels_in_view(limits, size):
@@ -315,7 +363,11 @@ def boxes_in_coordinates(path, options, before, boxes):
 
     images = []
     for coordinates in (before, options.get("coordinates")):
-        header = fits_header(frame_file(path, dict(options, coordinates=coordinates)))
+        file = frame_file(path, dict(options, coordinates=coordinates))
+        try:
+            header = fits_header(file)
+        except Exception as e:
+            raise FrameError(why_unreadable(path, e))
         wcs = WCS(header, naxis=2)
         images.append(((header["NAXIS1"], header["NAXIS2"]), wcs_kind(wcs), wcs, dict(header)))
     old, (shape, kind, wcs, header) = images

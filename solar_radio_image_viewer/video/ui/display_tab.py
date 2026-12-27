@@ -26,6 +26,7 @@ from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, segmented
 from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
 from ..frame_data import UNITS, why_no_unit
+from ..remote_video import localize
 from ..titles import file_name
 from .composite_source import OWN_COLOURS, OWN_RANGES, RANGE_MODES
 from .helpers import (
@@ -562,6 +563,8 @@ class DisplayTabMixin:
                 path, *subtracted = (local[p] for p in wanted)
                 if subtracted:
                     options["difference_files"] = subtracted
+                # (what the region was chosen on the preview has fetched)
+                options = localize([], options, lambda p: self.remote.cached(p, ask=False) or p)[1]
             return run_in_background(
                 self, f"Reading {file_name(path)}…", job, path, options, *args
             )
