@@ -33,7 +33,7 @@ PASSING = "passing"
 # it (core/marks.py): further off than any image is wide
 OFF = -1e6
 # How far to either side of the middle of what is marked moved_boxes looks, in
-# pixels: half a pixel away the Sun's surface is another one by the limb
+# pixels: near the limb the Sun's surface has another slant half a pixel away
 BESIDE = 1 / 256
 
 
