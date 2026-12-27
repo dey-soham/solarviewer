@@ -25,7 +25,7 @@ from ..processing.series_frames import read_frames, turn_along
 from ..processing.sky_view import KeptView, limits_for, marks_map, moved_boxes, wcs_kind
 from .composite import paints
 from .coordinates import FrameError, coordinate_type, frame_file, why_unreadable
-from .lightcurve import curves_of_box, line_plot_options
+from .lightcurve import curves_of, line_plot_options
 from .titles import file_name
 
 NAMES = {"region": "The region", "box": "The line plot's box"}  # in what is said of them
@@ -50,7 +50,7 @@ def _asked_for(options):
         ends = [options.get(end) for end in ("x_min", "x_max", "y_min", "y_max")]
         asked["region"] = ends, options.get("region_image")
     line_plot = line_plot_options(options)
-    if line_plot and line_plot["box"] and curves_of_box(line_plot):
+    if line_plot and line_plot["box"] and curves_of(line_plot, "box"):
         asked["box"] = line_plot["box"], line_plot["box_image"]
     return asked
 
@@ -253,6 +253,24 @@ def crop_region(data, options, header, report=None):
         return data, (0, 0)
     one = options["chosen"]["region"]
     return cut_out(data, region, blank=one.with_sun or one.rotates)
+
+
+def say_what_is_off(options, header, report):
+    """Have ``report(message)`` hear if the image with ``header`` has not all of the
+    region or of the box that a curve of the line plot is of: the curve is of what
+    it has there."""
+    line_plot = line_plot_options(options)
+    for name, area in (("region", "shown"), ("box", "box")):
+        if not curves_of(line_plot, area) or (name == "region" and paints(options)):
+            continue  # (a composite may show more than its image)
+        try:
+            box = placed(options, name, header)
+            partly = "partly "
+            if box is None or _inside(box, header["NAXIS1"], header["NAXIS2"]) == box:
+                continue
+        except FrameError:
+            partly = ""
+        report(f"{NAMES[name]} is {partly}off the image")
 
 
 def pixels_in_view(limits, size):

@@ -92,11 +92,12 @@ def line_plot_options(options):
     return dict(default_line_plot(), **settings)
 
 
-def curves_of_box(line_plot):
-    """Which of the curves drawn are of the line plot's box, by their places."""
+def curves_of(line_plot, area):
+    """Which of the curves drawn are of that ``area`` of the image (see
+    IMAGE_AREAS), by their places."""
     return [
         k for k, curve in enumerate(line_plot["curves"][:MAX_CURVES])
-        if curve.get("source", "image") == "image" and curve.get("area") == "box"
+        if curve.get("source", "image") == "image" and curve.get("area", "shown") == area
     ]
 
 

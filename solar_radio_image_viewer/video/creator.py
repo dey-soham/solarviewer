@@ -89,12 +89,12 @@ from .lightcurve import (
     curve_label,
     curve_unit,
     curve_value,
-    curves_of_box,
+    curves_of,
     line_plot_options,
     lightcurve_csv_path,
     sum_scale,
 )
-from .region import chosen_images, crop_region, cut_out, placed, settle_chosen
+from .region import chosen_images, crop_region, cut_out, placed, say_what_is_off, settle_chosen
 from .titles import file_name, fit_lines, has_tenths, image_title
 from .utils import FrameContours, frame_levels, layer_file, level_scale
 
@@ -541,7 +541,9 @@ def _draw_frame(
     overlays = dict(options, show_beam=False) if beams else options
     _draw_plot_overlays(ax, header, overlays, region_origin, report, file_path)
     if line_plot:
-        _draw_curve_box(ax, line_plot, placed(options, "box", header, report), region_origin)
+        say_what_is_off(options, header, report)
+        with suppress(FrameError):  # (nor does the image show its place on the Sun)
+            _draw_curve_box(ax, line_plot, placed(options, "box", header, report), region_origin)
 
     if show_axes:
         _label_axes(ax, header, frame_wcs, data.shape, region_origin)
@@ -975,7 +977,7 @@ def _draw_curve_box(ax, line_plot, box, region_origin):
         Rectangle(
             (x_min - region_origin[0] - 0.5, y_min - region_origin[1] - 0.5),
             x_max - x_min + 1, y_max - y_min + 1, fill=False,
-            edgecolor=COLORS[curves_of_box(line_plot)[0] % len(COLORS)], linewidth=1.5, linestyle="--",
+            edgecolor=COLORS[curves_of(line_plot, "box")[0] % len(COLORS)], linewidth=1.5, linestyle="--",
         )
     )
 
