@@ -42,7 +42,6 @@ from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAction,
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -71,12 +70,13 @@ from PyQt5.QtWidgets import (
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
+from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import themed_icon
 from ..ui.saving import ask_save_path
 from ..ui.styles import (
-    FONT_SMALL,
+    FONT_CAPTION,
     MONO_FAMILY,
     SPACE_L,
     SPACE_M,
@@ -114,11 +114,11 @@ HELP = (
                        "in their time too, if the text has a colon (10:20)"),
             ("Regex", "The text is a regular expression: SB0(12|13) finds both"),
             ("Last", "The newest of the lines that pass the other filters"),
-        ), "Hint"),
+        ), "Strong"),
         ("While the log grows", (
             ("Auto-scroll", "Goes to new lines as they come, until you scroll up"),
             ("Auto-refresh", "Shows new lines as they are written"),
-        ), "Hint"),
+        ), "Strong"),
     ),
     (
         ("Lines", (
@@ -503,7 +503,7 @@ class LogLevelDelegate(CellDelegate):
 
     # by rank: (text, ground, bold)
     LOOKS = (
-        ("text_secondary", None, False),
+        ("text_3", None, False),
         ("text", None, False),
         ("text", "warning_soft", False),
         ("text", "error_soft", False),
@@ -524,7 +524,7 @@ class LogLevelDelegate(CellDelegate):
             painter.fillRect(QRect(option.rect.left(), option.rect.top(), 4, option.rect.height()), QColor(palette[ground]))
 
         font = QFont(cell.font)
-        font.setBold(bold)
+        font.setWeight(QFont.DemiBold if bold else QFont.Normal)
         painter.setFont(font)
         painter.setPen(QColor(palette["text" if selected else text]))
         room = option.rect.adjusted(TEXT_LEFT, 0, 0, -1)  # (above the rule)
@@ -644,7 +644,7 @@ class MessageDelegate(CellDelegate):
         themed(self, self._update_colors)
 
     def _update_colors(self, palette):
-        self.colors = {"default": palette["text"], "value": palette["text_strong"]}
+        self.colors = {"default": palette["text"], "value": palette["text"]}
         self._html_cache.clear()
 
     def _text_to_html(self, text):
@@ -730,9 +730,9 @@ class LogRows(QAbstractTableModel):
         super().__init__()
         self.log_model = log_model
         names = QApplication.font()
-        names.setPointSize(FONT_SMALL)
+        names.setPointSize(FONT_CAPTION)
         # As logs are written: a traceback's marks stand under its code
-        fixed = QFont(MONO_FAMILY, FONT_SMALL)
+        fixed = QFont(MONO_FAMILY, FONT_CAPTION)
         fixed.setFamilies([MONO_FAMILY])  # (or the stylesheet's families win)
         fixed.setStyleHint(QFont.Monospace)
         self.fonts = (fixed, names, names, fixed)
@@ -894,9 +894,9 @@ class LogTableModel:
                 texts = [entry[key].expandtabs() for entry in entries]
                 others = (text for text in texts if not text.isascii())
                 texts = [max(texts, key=len), *nlargest(20, others, key=lambda t: len(t.encode("utf-8", "replace")))]
-            bold = QFont(font)
-            bold.setBold(key == "level")
-            widths.append(max(widest, cell_width(texts, bold)))
+            strong = QFont(font)
+            strong.setWeight(QFont.DemiBold if key == "level" else QFont.Normal)
+            widths.append(max(widest, cell_width(texts, strong)))
         if widths != self._widths:
             self._widths = widths
             self.table.fit_columns(widths)
@@ -1108,7 +1108,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.log_table.typed.connect(self._search_for)
 
         # In the table's place while it has no rows
-        self.empty_label = ElidedLabel(role="Hint")
+        self.empty_label = ElidedLabel(role="Label")
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.open_button = QPushButton("Open…")
         self.open_button.setToolTip("Choose a log file (Ctrl+O)")
@@ -1223,15 +1223,14 @@ class PipelineLoggerGUI(QMainWindow):
         layout.setSpacing(SPACE_S)
 
         def switch(text, tip):
-            box = QCheckBox(text)
-            box.setObjectName("Switch")
+            box = Switch(text)
             box.setToolTip(tip)
             layout.addWidget(box)
             return box
 
         # Log level filter
         level_label = QLabel("Minimum level")
-        level_label.setObjectName("Hint")
+        level_label.setObjectName("Label")
         self.level_combo = QComboBox()
         self.level_combo.addItems(LEVELS)
         self.level_combo.setCurrentText("INFO")  # Default to INFO

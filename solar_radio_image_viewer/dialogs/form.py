@@ -11,14 +11,14 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
 from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
 
-from ..ui.styles import FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
 from ..ui.widgets import DecimalSpinBox, kicker
 
 
 def field_label(text):
     """A row's name at its left, as BatchWindow.row_label."""
     label = QLabel(text)
-    label.setObjectName("Hint")
+    label.setObjectName("Label")
     metrics = label.fontMetrics()
     width = max(metrics.horizontalAdvance(text), metrics.horizontalAdvance("Reference"))
     label.setMinimumWidth(width + SPACE_S)
@@ -67,7 +67,7 @@ def follow_swatches(combo):
             color = combo.itemData(index)
             if color:
                 fill = palette["surface"] if color == "auto" else color
-                combo.setItemIcon(index, swatch_icon(fill, palette["text_faint"]))
+                combo.setItemIcon(index, swatch_icon(fill, palette["text_3"]))
 
     themed(combo, outline)
 
@@ -183,8 +183,8 @@ def name_in_title(widget, name, room=450):
 
 def stat_row(rows, layout):
     """``rows`` [(name, value), ...] added to ``layout`` as columns of a name
-    over a monospace value, as the inspector's Max and RMS. Returns the
-    value labels by name."""
+    over a value, as the inspector's Max and RMS. Returns the value labels
+    by name."""
     row = QHBoxLayout()
     row.setSpacing(SPACE_L)
     values = {}
@@ -195,8 +195,6 @@ def stat_row(rows, layout):
         key.setObjectName("Meta")
         column.addWidget(key)
         values[name] = QLabel(value)
-        values[name].setObjectName("Mono")
-        values[name].setStyleSheet(f"font-size: {FONT_SMALL}pt;")
         values[name].setTextInteractionFlags(Qt.TextSelectableByMouse)
         column.addWidget(values[name])
         row.addLayout(column)

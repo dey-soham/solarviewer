@@ -11,7 +11,8 @@ import threading
 
 from PyQt5.QtCore import QSettings
 
-from . import previews
+from ..processing.fits_io import is_casa_image
+from . import file_facts, previews
 
 MAX_RECENT = 30
 # The setting, true or false, that SolarViewer starts with what was open last
@@ -32,12 +33,14 @@ def _stored(key="recent_images"):
     return [str(path) for path in value or []]
 
 
-def ask_disk(what, paths):
+def ask_disk(what, paths, later=None, wait=None):
     """``what(path)`` for each of ``paths``, by path. A network folder out of
     reach does not answer, and the window would hang on it: what is not
-    known after LOOK_FOR is left out. Until the disk has answered nothing in
-    that folder is asked for again: every start page would wait for it."""
-    known = {}
+    known after LOOK_FOR (or ``wait`` s) is left out, and comes to
+    ``later(path, value)``, called on a thread, if it is known at last. Until
+    the disk has answered nothing in that folder is asked for again: every
+    start page would wait for it."""
+    known, waiting, lock = {}, [True], threading.Lock()
     asked = [(path, os.path.dirname(path)) for path in paths]
     asked = [(path, folder) for path, folder in asked if folder not in _unanswered]
 
@@ -45,14 +48,22 @@ def ask_disk(what, paths):
         for path, folder in asked:
             _unanswered.add(folder)
             try:
-                known[path] = what(path)
+                value = what(path)
             finally:
                 _unanswered.discard(folder)
+            with lock:
+                in_time = waiting[0]
+                if in_time:
+                    known[path] = value
+            if not in_time and later is not None:
+                later(path, value)
 
     asking = threading.Thread(target=ask, name="recent-files", daemon=True)
     asking.start()
-    asking.join(LOOK_FOR)
-    return dict(known)
+    asking.join(LOOK_FOR if wait is None else wait)
+    with lock:
+        waiting[0] = False
+    return known
 
 
 def _there(paths):
@@ -134,9 +145,14 @@ def _listed():
 
 def keep_picture(path, draw):
     """Keep the small picture of the file ``path`` that ``draw()`` makes (on a
-    thread; None: nothing to draw), for as long as it is in a list."""
+    thread; None: nothing to draw), for as long as it is in a list; and what a
+    CASA image says of itself, which cannot be read on a thread."""
     path = os.path.abspath(path.rstrip("/\\") or path)
-    if draw is not None and path in _listed():
+    if path not in _listed():
+        return
+    if is_casa_image(path):
+        file_facts.keep_facts(path)
+    if draw is not None:
         previews.keep_preview(path, draw, _listed)
 
 

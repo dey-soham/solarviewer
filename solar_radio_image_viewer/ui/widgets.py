@@ -3,16 +3,15 @@ Pieces every window is built from, so they all read the same way.
 
 - ``dialog_layout``: a dialog's outer layout, with the usual margins
 - ``button_bar``: the row of buttons at the bottom of a dialog, with the one
-  main action last and outlined in the accent
+  main action last, filled with the accent, and quiet ones beside it
 - ``foot_buttons``: the same width for the buttons of a window that lays them
   out itself, with something else between them
-- ``section``: a titled block inside a dialog or panel, lighter than a
-  group box (no border), for grouping within an already framed area
-- ``kicker``: a block's small-capitals heading in the accent
-- ``segmented``: a row of choices in one outlined group, one chosen
-- ``chips``: a row of choices each with its own outline, any number on
-- ``link_button``: a text button in the accent with no border
-- ``toggle_row``: a switch with its name and settings button on a surface
+- ``section``: a heading over a layout to fill
+- ``kicker``: a heading alone; ``kicker_row`` one with a fact at its right
+- ``segmented``: a row of choices on one track, one chosen
+- ``chips``: a row of choices each on a ground of its own, any number on
+- ``link_button``: a text button in the accent, for what goes somewhere
+- ``toggle_row``: a switch with its name, and its settings button
 - ``vrule``: a short vertical line between groups in a bar
 - ``empty_note``: what an area without content says, in the middle of it
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
@@ -34,7 +33,7 @@ import math
 import re
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QRegExp, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPalette, QPen, QRegExpValidator, QValidator
+from PyQt5.QtGui import QColor, QPainter, QPalette, QPen, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -59,7 +58,7 @@ from PyQt5.QtWidgets import (
 
 from .controls import Segments
 from .geometry import fit_width_to_text
-from .styles import RADIUS_LG, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
+from .styles import CONTROL_HEIGHT, RADIUS_LG, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
 
 
 def dialog_layout(dialog):
@@ -72,11 +71,12 @@ def dialog_layout(dialog):
 
 def button_bar(primary=None, secondary=None, extras=(), parent=None):
     """A dialog's buttons: ``primary`` ("Apply", slot) is the main action,
-    outlined in the accent and what Enter presses (but for a button that Tab
+    filled with the accent and what Enter presses (but for a button that Tab
     came to: ui.focus_ring); ``secondary`` ("Cancel", slot) closes or
-    cancels; ``extras`` [("Reset", slot), ...] are other actions, kept to the
-    left, with ``secondary`` then ``primary`` at the right (the stylesheet's
-    button-layout, the same on every platform).
+    cancels, quiet beside a main action; ``extras`` [("Reset", slot), ...] are
+    other actions, quiet and kept to the left, with ``secondary`` then
+    ``primary`` at the right (the stylesheet's button-layout, the same on
+    every platform).
 
     Returns (box, buttons) with ``buttons`` the created QPushButtons by
     their text, for enabling, hiding or renaming later.
@@ -85,12 +85,15 @@ def button_bar(primary=None, secondary=None, extras=(), parent=None):
     buttons = {}
     for text, slot in extras:
         button = box.addButton(text, QDialogButtonBox.ResetRole)
+        button.setObjectName("GhostButton")
         button.setAutoDefault(False)  # the accent stays on the main action
         button.clicked.connect(slot)
         buttons[text] = button
     if secondary is not None:
         text, slot = secondary
         button = box.addButton(text, QDialogButtonBox.RejectRole)
+        if primary is not None:  # (alone, it is the one thing to press here)
+            button.setObjectName("GhostButton")
         button.setAutoDefault(False)
         button.clicked.connect(slot)
         buttons[text] = button
@@ -115,53 +118,47 @@ def foot_buttons(*buttons):
 
 
 def section(title, parent=None):
-    """A titled block: a label in the SectionTitle role over a layout to
-    fill. Returns (widget, layout)."""
+    """A titled block: a heading over a layout to fill. Returns (widget,
+    layout)."""
     widget = QWidget(parent)
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(6)
-    label = QLabel(title)
-    label.setObjectName("SectionTitle")
-    layout.addWidget(label)
+    layout.setSpacing(SPACE_S)
+    layout.addWidget(kicker(title))
     return widget, layout
 
 
 def kicker(text, parent=None):
-    """A block's heading: ``text`` in small spaced capitals, in the accent
-    (the Kicker role; the stylesheet cannot space or capitalise letters,
-    so that is done here)."""
-    label = QLabel(text.upper(), parent)
-    label.setObjectName("Kicker")
-    font = QFont(label.font())
-    font.setLetterSpacing(QFont.PercentageSpacing, 110)
-    label.setFont(font)
+    """A block's heading."""
+    label = QLabel(text, parent)
+    label.setObjectName("Heading")
     return label
 
 
 def kicker_row(text, aside=None, parent=None):
-    """A kicker with, at the right end of its line, ``aside``: a label in
-    the Meta role, for a block's current state ("1–99%", "no image").
-    Returns (row widget, aside label)."""
+    """A heading with, at the right end of its line, ``aside``: a small label
+    for the block's present state ("1–99%", "no image"). Returns (row widget,
+    aside label)."""
     row = QWidget(parent)
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(8)
+    layout.setSpacing(SPACE_S)
     layout.addWidget(kicker(text))
     layout.addStretch()
     label = QLabel(aside or "")
-    label.setObjectName("Meta")
+    label.setObjectName("Caption")
     layout.addWidget(label)
     return row, label
 
 
-def segmented(buttons, parent=None, stretch=False, role="Segmented"):
+def segmented(buttons, parent=None, stretch=False):
     """``buttons`` (QPushButtons or QToolButtons, checkable ones for a
     choice) in one group: words on a track, a raised thumb under the one that
     is checked, which glides to the next. ``stretch`` gives each the same share
     of the width (the presets row). Returns the group widget."""
     group = Segments(parent)
     group.setObjectName("Segmented")
+    group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)  # (as high as a button, however high its bar)
     layout = QHBoxLayout(group)
     layout.setContentsMargins(2, 2, 2, 2)
     layout.setSpacing(0)
@@ -177,7 +174,7 @@ def segmented(buttons, parent=None, stretch=False, role="Segmented"):
 
 def chips(boxes, parent=None):
     """``boxes`` (QCheckBoxes, any number of them on) in a row, in the Chip
-    role: each has an outline and a tick of its own, so that the row does not
+    role: each has a ground and a tick of its own, so that the row does not
     read as ``segmented``'s one choice. Returns the row's widget."""
     row = QWidget(parent)
     layout = QHBoxLayout(row)
@@ -191,8 +188,8 @@ def chips(boxes, parent=None):
 
 
 def link_button(text, slot=None, parent=None, flush=False):
-    """A text button in the accent with no border, for a small action
-    beside a line ("RMS box…", "All recent files →"). ``flush``: it begins a
+    """A text button in the accent, for a small thing beside a line that goes
+    somewhere ("RMS box…", "All recent files →"). ``flush``: it begins a
     line, and its text lines up with the lines above and below."""
     button = QPushButton(text, parent)
     button.setObjectName("LinkButton")
@@ -204,21 +201,20 @@ def link_button(text, slot=None, parent=None, flush=False):
 
 
 def toggle_row(switch, settings_button=None, parent=None):
-    """A switch (a QCheckBox in the Switch role, its name its own text, so
-    that a click on the name switches it too) and, at the right, its
-    settings button. The name and the gear are brighter while it is on
-    (never the switch's hue alone)."""
+    """A ``switch`` (its name is its own text, so that a click on the name
+    switches it too) and, at the right, its settings button, whose icon is
+    brighter while it is on."""
     from .icons import launcher_icon
 
     row = QWidget(parent)
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(4)
+    layout.setSpacing(SPACE_XS)
     layout.addWidget(switch)
     layout.addStretch()
     if settings_button is not None:
         layout.addWidget(settings_button)
-    row.setMinimumHeight(26)
+    row.setMinimumHeight(CONTROL_HEIGHT)
 
     def follow(on):
         if settings_button is not None:
@@ -231,7 +227,7 @@ def toggle_row(switch, settings_button=None, parent=None):
 
 
 def rule(parent=None):
-    """A 1px horizontal line, fading at both ends (the Rule role)."""
+    """A 1px horizontal line (the Rule role)."""
     line = QFrame(parent)
     line.setObjectName("Rule")
     line.setFrameShape(QFrame.NoFrame)
@@ -248,10 +244,10 @@ def vrule(height=20, parent=None):
 
 
 def empty_note(text, parent=None):
-    """``text`` in muted type, centred: what an empty list or plot area says
-    ("No data loaded", "Choose a table to see its solutions")."""
+    """``text`` in the middle of an empty list or plot area, which says why
+    it is empty ("No data loaded", "Choose a table to see its solutions")."""
     label = QLabel(text, parent)
-    label.setObjectName("Hint")
+    label.setObjectName("Label")
     label.setAlignment(Qt.AlignCenter)
     label.setWordWrap(True)
     return label
@@ -696,7 +692,7 @@ def inline_unit(entry, unit):
     """Show ``unit`` (say "σ") in muted text inside the right end of the
     line edit ``entry``; what is typed stays clear of it. Returns the label."""
     label = QLabel(unit, entry)
-    label.setObjectName("Hint")
+    label.setObjectName("Caption")
     label.setAttribute(Qt.WA_TransparentForMouseEvents)  # clicks reach the entry
     margins = entry.textMargins()
     entry.setTextMargins(
@@ -716,10 +712,10 @@ class StatusDotButton(QPushButton):
         super().__init__(text, parent)
         self.setObjectName("StatusButton")
         self.setProperty("dot", "true")  # (the stylesheet leaves room for it)
-        self._colour = "text_faint"  # of the palette
+        self._colour = "text_3"  # of the palette
 
     def set_on(self, on, lost=False):
-        self._colour = "status_on" if on else "status_off" if lost else "text_faint"
+        self._colour = "success" if on else "error" if lost else "text_3"
         self.update()
 
     def paintEvent(self, event):
@@ -815,8 +811,8 @@ class Popover(QFrame):
         palette = theme_manager.palette
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QColor(palette["surface_elevated"]))
-        painter.setPen(QPen(QColor(palette["border_light"]), 1))
+        painter.setBrush(QColor(palette["overlay"]))
+        painter.setPen(QPen(QColor(palette["line"]), 1))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
         painter.end()
 
@@ -857,10 +853,10 @@ def key_caps(keys):
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(SPACE_XS)
             lines.addLayout(line)
-        for word, role in ([("or", "Hint")] if index else []) + [
+        for word, role in ([("or", "Caption")] if index else []) + [
             pair
             for i, part in enumerate(key_parts(key))
-            for pair in ([("+", "Hint")] if i else []) + [(part, "Key")]
+            for pair in ([("+", "Caption")] if i else []) + [(part, "Key")]
         ]:
             label = QLabel(word)
             label.setObjectName(role)

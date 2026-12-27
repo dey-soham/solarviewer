@@ -6,7 +6,7 @@ the file shown, in tabs, with a filter over them.
 import os
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor, QFont
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.geometry import fit_to_screen
-from ..ui.styles import FONT_SMALL, mono_font, theme_manager, themed
+from ..ui.styles import FONT_CAPTION, mono_font, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
 
 
@@ -59,23 +59,19 @@ class _HeaderTable(QTableWidget):
         self._share()
 
     def _fill(self, header):
-        mono = mono_font(FONT_SMALL)
-        bold = QFont(mono)
-        bold.setBold(True)
+        mono = mono_font(FONT_CAPTION)
         cards = header.cards
         self.setRowCount(len(cards))
         for row, card in enumerate(cards):
             value = "" if card.value is None else str(card.value)
-            for column, (text, font) in enumerate(
-                ((str(card.keyword), bold), (value, mono), (str(card.comment or ""), mono))
-            ):
+            for column, text in enumerate((str(card.keyword), value, str(card.comment or ""))):
                 item = QTableWidgetItem(text)
-                item.setFont(font)
+                item.setFont(mono)
                 self.setItem(row, column, item)
 
     def tint_comments(self, palette):
         for row in range(self.rowCount()):
-            self.item(row, 2).setForeground(QColor(palette["text_secondary"]))
+            self.item(row, 2).setForeground(QColor(palette["text_3"]))
 
     def show_matching(self, text):
         """Only the rows that hold ``text``."""

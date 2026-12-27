@@ -18,7 +18,6 @@ class _Value(QLabel):
 
     def __init__(self):
         super().__init__(BLANK)
-        self.setObjectName("Mono")
         self.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
     def event(self, event):
@@ -47,7 +46,7 @@ class CursorReadout(QFrame):
         self._rows = tuple(rows)
         for row, name in enumerate(self._rows, start=1):
             label = QLabel(name)
-            label.setObjectName("Hint")
+            label.setObjectName("Label")
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance("Solar XY"))
             self._labels[name] = label
             value = _Value()

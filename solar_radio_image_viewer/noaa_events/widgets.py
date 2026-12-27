@@ -54,7 +54,7 @@ def source_note(html):
 
 
 def _show_source_note(label, palette):
-    label.setText(label.property("html").replace("<a ", f"<a style='color:{palette['link']}' "))
+    label.setText(label.property("html").replace("<a ", f"<a style='color:{palette['accent_text']}' "))
 
 
 def set_source_note(label, html):
@@ -220,7 +220,7 @@ class ImageZoomView(QGraphicsView):
         return [self._marker, *self._marker_rest]
 
     def _style_marker(self, palette):
-        pen = QPen(QColor(palette["highlight"]), 1)
+        pen = QPen(QColor(palette["accent_text"]), 1)
         pen.setCosmetic(True)
         for line in self._lines():
             line.setPen(pen)

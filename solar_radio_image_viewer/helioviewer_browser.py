@@ -73,7 +73,7 @@ from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
-from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
+from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
 from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .utils.saved_settings import saved
 from .video.ui.progress import WorkDialog
@@ -483,8 +483,8 @@ class HelioBand(FrameBand):
         palette = theme_manager.palette
         left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
         top = self.height() - 2 - self.GOES
-        painter.setFont(self._font(FONT_SMALL))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(self._font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(self.inset, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, "GOES 1–8 Å")
         points = self._goes_points()
         values = [v for p in points if p is not None for v in (p[1],)]
@@ -496,17 +496,17 @@ class HelioBand(FrameBand):
         low = math.floor(math.log10(min(values)))
         high = max(math.ceil(math.log10(max(values))), low + 2)
         y_of = lambda value: top + self.GOES - 1 - (math.log10(value) - low) / (high - low) * (self.GOES - 2)
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         last_label_y = None
         for name, power in (("A", -8), ("B", -7), ("C", -6), ("M", -5), ("X", -4)):
             if low <= power <= high:
                 y = y_of(10.0 ** power)
-                painter.setPen(QPen(QColor(palette["plot_grid"]), 1, Qt.DotLine))
+                painter.setPen(QPen(QColor(palette["line"]), 1, Qt.DotLine))
                 painter.drawLine(QPointF(left, y), QPointF(right, y))
                 # The letter beside its line, kept inside the lane and clear of the one before
                 label_y = min(max(y, top + 6), top + self.GOES - 6)
                 if last_label_y is None or abs(label_y - last_label_y) >= 11:
-                    painter.setPen(QColor(palette["text_faint"]))
+                    painter.setPen(QColor(palette["text_3"]))
                     painter.drawText(QRectF(left - 14, label_y - 7, 11, 14), Qt.AlignRight | Qt.AlignVCenter, name)
                     last_label_y = label_y
         painter.save()
@@ -561,14 +561,14 @@ class SourceDelegate(QStyledItemDelegate):
         super().initStyleOption(option, index)
         palette = theme_manager.palette
         if index.data(GROUP_ROLE):
-            option.font.setBold(True)
-            option.palette.setColor(option.palette.Text, QColor(palette["text_strong"]))
+            option.font.setWeight(QFont.DemiBold)
+            option.palette.setColor(option.palette.Text, QColor(palette["text"]))
         elif index.data(DIM_ROLE):
-            option.palette.setColor(option.palette.Text, QColor(palette["disabled"]))
+            option.palette.setColor(option.palette.Text, QColor(palette["text_off"]))
         elif index.column() > 0:
-            option.palette.setColor(option.palette.Text, QColor(palette["text_secondary"]))
+            option.palette.setColor(option.palette.Text, QColor(palette["text_3"]))
         if index.column() == 2 and index.data(NOTE_ROLE):
-            option.font.setPointSizeF(FONT_META)
+            option.font.setPointSizeF(FONT_CAPTION)
 
 
 # ---------------------------------------------------------------- the window
@@ -693,14 +693,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _build_header(self):
         top = QFrame()
-        top.setObjectName("DayHeader")
+        top.setObjectName("TopBar")
         # The window may be dragged narrower than the row's full labels: the
         # labels shorten (_fit_labels) and the window stops where the short ones end
         top.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        themed(top, lambda palette: top.setStyleSheet(
-            f"QFrame#DayHeader {{ background-color: {palette['surface']}; border: none;"
-            f" border-bottom: 1px solid {palette['divider']}; }}"
-        ))
         column = QVBoxLayout(top)
         column.setContentsMargins(0, SPACE_M, 0, SPACE_S)
         column.setSpacing(SPACE_S)
@@ -714,7 +710,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             now=("Until now", "Moves the whole range, so that it ends now", self._until_now))
         row.addWidget(self.start_edit)
         self.to_label = QLabel("–")
-        self.to_label.setObjectName("Hint")
+        self.to_label.setObjectName("Label")
         row.addWidget(self.to_label)
         self.end_edit = self._time_field("End", "The images end here, UTC: YYYY-MM-DD HH:MM:SS")
         row.addWidget(self.end_edit)
@@ -726,7 +722,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row.addWidget(self.from_image_btn)
         row.addSpacing(SPACE_XS)
         self.span_label = QLabel("Span")
-        self.span_label.setObjectName("Hint")
+        self.span_label.setObjectName("Label")
         row.addWidget(self.span_label)
         self.span_group, self.span_buttons = self._choice(SPANS, "This far each side of the middle of the range, or of the time just typed")
         self.span_buttons[-2].setToolTip("The whole UTC day of the middle of the range, or of the time just typed")
@@ -736,7 +732,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row.addWidget(segmented(self.span_buttons))
         row.addSpacing(SPACE_XS)
         self.step_label = QLabel("Step")
-        self.step_label.setObjectName("Hint")
+        self.step_label.setObjectName("Label")
         row.addWidget(self.step_label)
         self.step_group, self.step_buttons = self._choice(STEPS, "One frame per step, the archive's image nearest each; Every image keeps them all")
         self.step_group.buttonClicked.connect(lambda button: self._ask_for_load(f"Step: {STEPS[self.step_group.id(button)][0]}"))
@@ -787,7 +783,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         field.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
         # Room for a whole time and the calendar button, and little more:
         # there are two of them
-        set_mono(field, small=True)
+        field.ensurePolished()
         room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + FIELD_ROOM
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)
@@ -898,7 +894,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.opacity_slider.valueChanged.connect(self._opacity_changed)
         chip.addWidget(self.opacity_slider, 1)
         self.opacity_label = QLabel(f"{OVERLAY_OPACITY}%")
-        self.opacity_label.setObjectName("DetailMono")
+        self.opacity_label.setObjectName("SecondaryText")
         chip.addWidget(self.opacity_label)
         self.overlay_remove = link_button("Remove", self.remove_overlay)
         self.overlay_remove.setToolTip("Load the instrument alone again")
@@ -959,17 +955,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.filter_edit.ensurePolished()
         caption.addStrut(self.filter_edit.sizeHint().height())  # (level with the filter; the image, with the list)
         self.caption_name = ElidedLabel("")
-        self.caption_name.setObjectName("SectionTitle")
+        self.caption_name.setObjectName("Heading")
         caption.addWidget(self.caption_name, 1)
         self.caption_time = QLabel("")
-        self.caption_time.setObjectName("Mono")
         caption.addWidget(self.caption_time)
         self.caption_offset = QLabel("")
-        self.caption_offset.setObjectName("DetailMono")
-        self.caption_offset.setProperty("muted", "true")
+        self.caption_offset.setObjectName("SecondaryText")
         caption.addWidget(self.caption_offset)
         self.diff_hint = QLabel("")
-        self.diff_hint.setObjectName("DetailMono")
+        self.diff_hint.setObjectName("SecondaryText")
         self.diff_hint.hide()
         caption.addWidget(self.diff_hint)
         self.set_base_link = link_button("Set base here", self.set_base_here)
@@ -1698,7 +1692,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         that much (a name or a text that is elided is whole in its tooltip)."""
         metrics = self.tree.fontMetrics()
         small = QFont(self.tree.font())
-        small.setPointSizeF(FONT_META)  # ("to 2011-01-11", in the cadence's place: SourceDelegate)
+        small.setPointSizeF(FONT_CAPTION)  # ("to 2011-01-11", in the cadence's place: SourceDelegate)
         small = QFontMetrics(small)
         header = self.tree.header()
         widest = max((metrics.horizontalAdvance(item.text(0)) for _group, item in self._items()), default=80)

@@ -15,7 +15,6 @@ from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -26,9 +25,10 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
+from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.styles import FONT_META, themed
+from ..ui.styles import FONT_CAPTION, themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import button_bar, dialog_layout, segmented
 from .spectra_common import clock, digits_apart, utc, value_texts, write_replacing
@@ -322,13 +322,13 @@ class ProfilePlot(pg.PlotWidget):
         for side in ("left", "bottom"):
             axis = self.getAxis(side)
             axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
-            axis.setTextPen(p["text_dim"])
+            axis.setTextPen(p["text_2"])
             axis.setTickFont(tick_font())
             axis.setStyle(tickLength=0, tickTextOffset=8)
-            axis.setLabel(axis.labelText, color=p["text_secondary"], **{"font-size": f"{FONT_META}pt"})
-        self.getViewBox().setBorder(pg.mkPen(p["plot_grid"], width=1))
-        self.curve.setPen(pg.mkPen(p["highlight"], width=1.6))
-        self.dot.setBrush(pg.mkBrush(p["highlight"]))
+            axis.setLabel(axis.labelText, color=p["text_3"], **{"font-size": f"{FONT_CAPTION}pt"})
+        self.getViewBox().setBorder(pg.mkPen(p["line"], width=1))
+        self.curve.setPen(pg.mkPen(p["accent_text"], width=1.6))
+        self.dot.setBrush(pg.mkBrush(p["accent_text"]))
         line = QColor(p["text"])
         line.setAlphaF(0.45)
         self.line.setPen(pg.mkPen(line, width=1))
@@ -369,7 +369,6 @@ class ProfileWindow(QWidget):
         head.addWidget(self.at_label)
         head.addStretch()
         self.readout = QLabel()
-        self.readout.setObjectName("Mono")
         self.readout.setToolTip("The sample under the cursor")
         head.addWidget(self.readout)
         self.wholeBtn = QToolButton()
@@ -386,8 +385,7 @@ class ProfileWindow(QWidget):
         layout.addWidget(self.stack, 1)
 
         foot = QHBoxLayout()
-        self.followSwitch = QCheckBox("Follow clicks")
-        self.followSwitch.setObjectName("Switch")
+        self.followSwitch = Switch("Follow clicks")
         self.followSwitch.setChecked(True)
         self.followSwitch.setToolTip(
             "The next click on the spectrum is shown here, and so is what cleaning changes.\n"

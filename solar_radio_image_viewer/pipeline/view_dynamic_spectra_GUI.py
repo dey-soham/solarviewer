@@ -46,21 +46,21 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QGridLayout,
     QButtonGroup,
-    QCheckBox,
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
-from PyQt5.QtGui import QCursor, QKeySequence
+from PyQt5.QtGui import QKeySequence
 
 from ..processing.plasma import drift_rate, speed_text
 from ..ui.app import apply_theme
 from ..ui.busy import busy
+from ..ui.controls import Switch
 from ..ui.styles import (
     CONTROL_HEIGHT,
-    FONT_META,
     SPACE_L,
     SPACE_M,
     palette_for as get_palette,
+    strong,
     theme_manager,
     themed,
 )
@@ -117,7 +117,6 @@ class _ControlScroll(ScrollPage):
     def __init__(self, blocks, least):
         self._least = least
         body = QWidget()
-        body.setObjectName("PanelBody")
         layout = QVBoxLayout(body)
         layout.setContentsMargins(self.SIDE, 16, self.SIDE, 16)
         layout.setSpacing(24)
@@ -724,19 +723,18 @@ class MainWindow(
         # No spectrum: how to open one, with those opened lately; else the
         # plot, the time bar and the overview
         starts = [
-            Start("start_spectrum.svg", "Open dynamic spectrum…", "A FITS file on this computer",
+            Start("folder-open", "Open…", "A dynamic spectrum on this computer",
                   lambda: self.openFile(), "Ctrl+O"),
-            Start("start_server.svg", "Open from server…", "A FITS file, of which only the part shown is fetched",
+            Start("server", "From a server…", "Only the part shown is fetched",
                   self.openRemote, "Ctrl+Shift+O"),
         ]
         self.emptyCanvas = EmptyCanvas(
-            lambda: starts, "Or drop a file anywhere",
-            recent=recent_spectra, icon_of=lambda path: "start_spectrum.svg",
+            lambda: starts, "Or drop a file anywhere", title="Dynamic spectra",
+            sentence="See how bright the Sun was at each frequency and time, and measure how fast a burst drifts.",
+            recent=recent_spectra,
         )
         self.emptyCanvas.pathRequested.connect(self.openFile)
-        self.emptyCanvas.allRecentRequested.connect(
-            lambda: self.recentMenu.exec_(QCursor.pos())
-        )
+        self.emptyCanvas.allRecentRequested.connect(lambda: self.emptyCanvas.open_menu(self.recentMenu))
         dataView = QWidget()
         columnLayout = QVBoxLayout(dataView)
         columnLayout.setContentsMargins(0, 0, 0, 0)
@@ -802,7 +800,6 @@ class MainWindow(
         """All | Pages | Range, the page length and the pager (or, in Range,
         the two times), the span shown, and Go to time at the right."""
         bar = _FittingBar()
-        bar.setObjectName("TimeBar")
         bar.setFixedHeight(44)
         layout = bar.layout()
         layout.setContentsMargins(inset, 0, 14, 0)
@@ -833,7 +830,7 @@ class MainWindow(
         # right: Go to
         left = QHBoxLayout()
         left.setSpacing(16)
-        left.addWidget(segmented(list(self._modeButtons.values()), role="HeaderSegmented"))
+        left.addWidget(segmented(list(self._modeButtons.values())))
         self.pagesWidget = QWidget()
         pagesLayout = QHBoxLayout(self.pagesWidget)
         pagesLayout.setContentsMargins(0, 0, 0, 0)
@@ -884,8 +881,7 @@ class MainWindow(
         self.pagerWidget.setLayout(self._pager())
         middle.addWidget(self.pagerWidget)
         self.pageSpanLabel = QLabel()
-        self.pageSpanLabel.setObjectName("Mono")
-        self.pageSpanLabel.setProperty("dim", "true")
+        self.pageSpanLabel.setObjectName("SecondaryText")
         middle.addWidget(self.pageSpanLabel)
         layout.addLayout(middle)
         layout.addStretch(1)
@@ -926,7 +922,7 @@ class MainWindow(
             (self.firstBtn, "first"), (self.prevBtn, "prev"), (self.nextBtn, "next"), (self.lastBtn, "last"),
         ):
             button.setAccessibleName(button.toolTip().split(" (")[0])
-            button.setObjectName("NavButton")
+            button.setObjectName("IconOnlyNBGButton")
             button.setIcon(spectra_icon(name, self._palette))
             self._icon_buttons.append((button, name))
         self.pageLabel = QLabel()
@@ -945,7 +941,7 @@ class MainWindow(
 
     def _set_page_label(self, page, pages):
         """"28 / 50": the page in the text colour, the count muted."""
-        muted = self._palette["text_secondary"]
+        muted = self._palette["text_3"]
         self.pageLabel.setText(f'&nbsp;{page} <span style="color:{muted}">/ {pages}</span>&nbsp;')
 
     def _tool_button(self, icon_name, text, tip, key="", checkable=True, kind=QPushButton):
@@ -961,7 +957,7 @@ class MainWindow(
             # begun meanwhile would go to the tool before)
             QShortcut(QKeySequence(key), self, button.click)
         button.setIcon(spectra_icon(icon_name, self._palette))
-        button.setIconSize(QSize(15, 15) if text else QSize(16, 16))
+        button.setIconSize(QSize(16, 16))
         self._icon_buttons.append((button, icon_name))
         return button
 
@@ -1076,10 +1072,9 @@ class MainWindow(
         }
         for row, name in enumerate(("Start", "End", "Δt", "Δf", "Drift", "Fundamental", "Harmonic"), start=1):
             label = QLabel(name)
-            label.setObjectName("Hint")
+            label.setObjectName("Label")
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance("Solar XY"))
             value = QLabel()
-            value.setObjectName("Mono")
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
             for part in (label, value):
                 part.setToolTip(tips.get(name, ""))
@@ -1096,8 +1091,8 @@ class MainWindow(
 
     def _field_label(self, text):
         label = QLabel(text)
-        label.setObjectName("FieldLabel")
-        label.setFixedWidth(64)
+        label.setObjectName("Label")
+        label.setFixedWidth(66)
         return label
 
     def _display_block(self):
@@ -1149,21 +1144,19 @@ class MainWindow(
             group.addButton(button)
             self._scaleButtons[mode] = button
         self._scaleButtons["Linear"].setChecked(True)
-        addRow("Scale", segmented(list(self._scaleButtons.values()), stretch=True, role="HeaderSegmented"))
+        addRow("Scale", segmented(list(self._scaleButtons.values()), stretch=True))
 
         # γ, indented under Scale (Gamma only)
         self.gammaLabel = QLabel("γ")
-        self.gammaLabel.setObjectName("Hint")
+        self.gammaLabel.setObjectName("Label")
         self.gammaLabel.setContentsMargins(8, 0, 0, 0)
         self.gammaSlider = QSlider(Qt.Horizontal)
-        self.gammaSlider.setObjectName("GammaSlider")
         self.gammaSlider.setRange(1, 300)
         self.gammaSlider.setValue(100)
         self.gammaSlider.setToolTip("The power: below 1 brings out faint emission, above 1 the bright")
         self.gammaSlider.valueChanged.connect(self.onGammaChanged)
         self.gammaSlider.sliderReleased.connect(self._apply_gamma_change)
         self.gammaValue = QLabel("1.00")
-        self.gammaValue.setObjectName("Mono")
         self.gammaValue.setFixedWidth(36)
         self.gammaValue.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.gammaRow = QWidget()
@@ -1204,7 +1197,7 @@ class MainWindow(
         self._limits_choice = "pct"
         self._limitsButtons["pct"].setText(self._dash(self._percentile))
         self._limitsButtons["pct"].setChecked(True)
-        addRow("Limits", segmented(list(self._limitsButtons.values()), stretch=True, role="HeaderSegmented"))
+        addRow("Limits", segmented(list(self._limitsButtons.values()), stretch=True))
 
         # The values' histogram with the range on it, its markers dragged
         # to set the range by eye (as in SolarViewer's inspector); the
@@ -1282,36 +1275,35 @@ class MainWindow(
     def _step_card(self, number, title):
         """A numbered step of Clean: (card, header layout, body layout)."""
         card = QFrame()
-        card.setObjectName("StepCard")
+        card.setObjectName("Card")
         layout = QVBoxLayout(card)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
         header = QHBoxLayout()
         header.setSpacing(8)
         dot = QLabel(str(number))
-        dot.setObjectName("StepDot")
+        dot.setObjectName("StepNumber")
+        dot.setProperty("small", "true")
         dot.setAlignment(Qt.AlignCenter)
-        dot.setFixedSize(18, 18)
         card.dot = dot
         name = QLabel(title)
-        name.setObjectName("StepName")
+        name.setObjectName("Strong")
         header.addWidget(dot)
         header.addWidget(name)
         header.addStretch()
         layout.addLayout(header)
         bodyLayout = QVBoxLayout()
-        bodyLayout.setContentsMargins(26, 0, 0, 0)
+        bodyLayout.setContentsMargins(28, 0, 0, 0)
         bodyLayout.setSpacing(10)
         layout.addLayout(bodyLayout)
         return card, header, bodyLayout
 
     @staticmethod
     def _set_on(card, on):
-        """A step that is on: a hairline round it, its number filled."""
-        for widget in (card, card.dot):
-            widget.setProperty("on", "true" if on else "false")
-            widget.style().unpolish(widget)
-            widget.style().polish(widget)
+        """A step that is on has its number filled."""
+        card.dot.setProperty("on", "true" if on else "false")
+        card.dot.style().unpolish(card.dot)
+        card.dot.style().polish(card.dot)
 
     def _clean_block(self):
         """Changes to the data, kept for the whole file and saved with it,
@@ -1328,7 +1320,7 @@ class MainWindow(
         self.maskSummary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         head.addWidget(self.maskSummary, 1)
         hint = QLabel(
-            'Draw with <span style="font-weight:600">Mask</span> in the toolbar to blank time or frequency ranges'
+            f"Draw with {strong('Mask')} in the toolbar to blank time or frequency ranges"
         )
         hint.setToolTip("Masks hold for the whole file, and come back when it is opened again")
         hint.setObjectName("Hint")
@@ -1346,7 +1338,6 @@ class MainWindow(
         extendMenu.addAction(self.extendSelectedAct)
         extendMenu.addAction(self.extendAllAct)
         self.extendMaskBtn = QToolButton()
-        self.extendMaskBtn.setObjectName("GhostTool")
         self.extendMaskBtn.setPopupMode(QToolButton.MenuButtonPopup)
         self.extendMaskBtn.setMenu(extendMenu)
         self.extendMaskBtn.setToolButtonStyle(Qt.ToolButtonTextOnly)
@@ -1369,8 +1360,7 @@ class MainWindow(
         self.rfiSettingsBtn = link_button("Settings…", self.openRfiSettings)
         self.rfiSettingsBtn.setToolTip("What counts as RFI, what flagged pixels become and how they show")
         head.addWidget(self.rfiSettingsBtn)
-        self.rfiBtn = QCheckBox()
-        self.rfiBtn.setObjectName("Switch")
+        self.rfiBtn = Switch()
         self.rfiBtn.setAccessibleName("RFI flagging")
         self.rfiBtn.setToolTip(
             "Flag interference by itself (spikes, narrow lines, sharp edges), in all that is shown and saved"
@@ -1407,8 +1397,7 @@ class MainWindow(
         # 3. Background: each channel's median over time, divided out or
         # subtracted (the switch replaces the old Normalise button)
         self.bgCard, head, body = self._step_card(3, "Background")
-        self.normBtn = QCheckBox()
-        self.normBtn.setObjectName("Switch")
+        self.normBtn = Switch()
         self.normBtn.setAccessibleName("Background")
         self.normBtn.setToolTip("Take out each channel's median over time: the receiver's response and the quiet Sun")
         self.normBtn.toggled.connect(self.onBandpassNorm)
@@ -1556,7 +1545,7 @@ class MainWindow(
         if not time_str and not freq_str:
             self.cursorReadout.set_state("off the spectrum" if self._original_data is not None else "no spectrum")
             return
-        muted = self._palette["text_secondary"]
+        muted = self._palette["text_3"]
         if val is None or np.isnan(val):
             why = self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
             value = f'none <span style="color:{muted}">· {why}</span>'
@@ -1612,7 +1601,7 @@ class MainWindow(
         self._show_image_time()
 
     def _show_image_time(self):
-        """The Image button: the time it asks for, in the accent when held."""
+        """The Image button: the time it asks for, as chosen while it is held."""
         button, held = self.imageAtTimeBtn, self._image_time_pinned
         when = clock(self._image_time[0], 0) if self._image_time and self.link.connected else ""
         button.setText(f"Image at {when}" if when else "Image at cursor")
@@ -1653,7 +1642,7 @@ class MainWindow(
         self.toolStatus.setContentsMargins(8, 0, 10, 0)
         # The file shown (the plot has no title); a long name leaves room for
         # what the bar says (resizeEvent)
-        self.fileLabel = ElidedLabel(role="FileName")
+        self.fileLabel = ElidedLabel(role="SecondaryText")
         self.fileLabel.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
         self.statusBar().addWidget(self.pageStatus)
         self.statusBar().addWidget(self.cleanStatus)
@@ -1773,96 +1762,6 @@ class MainWindow(
             none or ("" if self._selected_region else "With the Mask or Keep tool, click a mask or Keep box first"),
         )
 
-    def _viewer_style(self, p):
-        """What only this window has: the step cards, the field labels, the
-        file name, the chosen tool in the accent, the toolbar's type."""
-        # (a filled step's number: accent-100 on accent-700 in the dark,
-        # white on the lighter accent in the light theme)
-        dot_text = p["text_bright"] if self.current_theme == "dark" else p["highlight_text"]
-        return f"""
-            QLabel#FileName {{
-                color: {p["text_dim"]};
-                font-family: monospace;
-            }}
-            QLabel#FieldLabel {{ color: {p["text_dim"]}; font-size: 9pt; }}
-            QLabel#Mono[dim="true"] {{ color: {p["text_dim"]}; font-size: 9pt; }}
-            QWidget#TimeBar QLineEdit, QWidget#TimeBar QDoubleSpinBox {{
-                font-size: 9pt;
-                min-height: 22px;
-                padding: 2px 8px;
-            }}
-            QWidget#TimeBar QLabel {{ font-size: 9pt; }}
-            QWidget#TimeBar QPushButton#NavButton {{
-                min-width: 26px;
-                max-width: 26px;
-                min-height: 26px;
-                max-height: 26px;
-                padding: 0px;
-                border: none;
-                color: {p["text_strong"]};
-            }}
-            QWidget#TimeBar QPushButton#NavButton:disabled {{ color: {p["disabled"]}; }}
-            QFrame#HeaderSegmented QPushButton {{ font-size: 9pt; }}
-            QFrame#HeaderSegmented QPushButton:checked:disabled,
-            QFrame#CanvasBar QFrame#Segmented QPushButton:checked:disabled {{
-                color: {p["disabled"]};
-                border-color: {p["border"]};
-            }}
-            QFrame#CanvasBar QFrame#Segmented QPushButton {{
-                font-size: 9pt;
-                min-height: 20px;
-                padding: 0px 10px;
-            }}
-            QFrame#CanvasBar[tight="true"] QFrame#Segmented QPushButton {{ padding: 0px 6px; }}
-            QFrame#CanvasBar QFrame#Segmented QPushButton:checked:enabled {{
-                color: {p["highlight"]};
-                border-color: {p["highlight"]};
-            }}
-            QFrame#CanvasBar QPushButton {{ font-size: 9pt; }}
-            QFrame#CanvasBar QPushButton[held="true"] {{
-                color: {p["highlight"]};
-                border-color: {p["highlight"]};
-            }}
-            QWidget#PanelBody {{ background-color: {p["window"]}; }}
-            QSplitter#PanelSplitter::handle {{ background-color: transparent; }}
-            QSplitter#PanelSplitter::handle:hover {{ background-color: {p["highlight_soft"]}; }}
-            QFrame#StepCard {{
-                background-color: {p["surface"]};
-                border: 1px solid transparent;
-                border-radius: 6px;
-            }}
-            QFrame#StepCard[on="true"] {{ border-color: {p["border_light"]}; }}
-            QFrame#StepCard QLabel {{ background-color: transparent; }}
-            QLabel#StepName {{ color: {p["text"]}; font-size: 9pt; }}
-            QLabel#StepDot {{
-                color: {p["text_dim"]};
-                font-size: {FONT_META}pt;
-                border: 1px solid {p["disabled"]};
-                border-radius: 9px;
-            }}
-            QLabel#StepDot[on="true"] {{
-                color: {dot_text};
-                background-color: {p["highlight_deep"]};
-                border-color: {p["highlight_deep"]};
-            }}
-            QLabel#FieldLabel:disabled, QLabel#StepName:disabled, QLabel#StepDot:disabled {{
-                color: {p["disabled"]};
-            }}
-            QFrame#StepCard QPushButton {{ font-size: 9pt; }}
-            QToolButton#GhostTool {{
-                background-color: transparent;
-                color: {p["text_secondary"]};
-                border: 1px solid transparent;
-                border-radius: 6px;
-                padding: 4px 22px 4px 0px;
-                font-size: 9pt;
-                font-weight: 500;
-            }}
-            QToolButton#GhostTool:hover {{ background-color: {p["hover"]}; color: {p["text"]}; }}
-            QToolButton#GhostTool:disabled {{ color: {p["disabled"]}; }}
-            QToolButton#GhostTool::menu-button {{ border: none; width: 16px; }}
-        """
-
     def _applyStyle(self):
         """Apply the global application theme."""
         theme_manager.set_theme(self.current_theme)
@@ -1873,7 +1772,6 @@ class MainWindow(
         """The window's own colours, and the icons drawn in them."""
         self.current_theme = theme_manager.current_theme
         self._palette = palette
-        self.setStyleSheet(self._viewer_style(palette))
         for button, name in self._icon_buttons:
             button.setIcon(spectra_icon(name, self._palette))
         self._gotoIcon.setIcon(spectra_icon("clock", self._palette, 13))

@@ -2,20 +2,38 @@
 The page a pane shows before an image: what one can start with.
 """
 
+import logging
 import os
 from pathlib import Path
 
+from PyQt5.QtWidgets import QMenu
+
 from ..dialogs import whats_new
-from ..ui.empty_canvas import EmptyCanvas, Start
-from ..ui.recent_files import is_recent_spectrum
-from .session import SUFFIX
+from ..ui.empty_canvas import EmptyCanvas, Recent, Small, Start, about_file, picture_of
+from ..ui.file_facts import facts_of, folder_text, joined
+from .session import SUFFIX, SessionError, images_in, read_session, summary
+
+logger = logging.getLogger(__name__)
+
+SENTENCE = (
+    "Look at images of the Sun at radio and other wavelengths, measure them, "
+    "and go through a burst in time and frequency."
+)
 
 
-def _icon_of(path):
-    """The icon of the recent file ``path``, where there is no picture of it."""
-    if path.endswith(SUFFIX):
-        return "start_session.svg"
-    return "start_spectrum.svg" if is_recent_spectrum(path) else "start_image.svg"
+def _about(path):
+    """What the page says of the recent file ``path``, a saved session among them.
+    (On a thread.)"""
+    if not path.endswith(SUFFIX):
+        return about_file(path)
+    name, folder = os.path.basename(path)[: -len(SUFFIX)], folder_text(path)
+    try:
+        session = read_session(path)
+    except SessionError as e:  # (opening it says so)
+        logger.info(f"The session {path}: {e}")
+        return Recent(name, "Session", folder, icon="layers")
+    first = next((str(image.get("path", "")) for image in images_in(session) if not image.get("server")), "")
+    return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "layers", first)
 
 
 class StartPageMixin:
@@ -25,13 +43,17 @@ class StartPageMixin:
     """
 
     def create_empty_canvas(self):
-        """What the canvas shows before an image: the welcome page. Returns
-        the widget."""
+        """What the canvas shows before an image: the start page. Returns the
+        widget."""
         self.empty_canvas = EmptyCanvas(
             self._starts,
-            "Or drop files anywhere",
+            "Or drop a file or a folder anywhere",
+            title="SolarViewer",
+            sentence=SENTENCE,
+            about=_about,
             sessions=lambda: self.window().sessions_offered() if hasattr(self.window(), "sessions_offered") else (),
-            icon_of=_icon_of,
+            helps=self._helps,
+            small=self._one_thing,
         )
         self.empty_canvas.pathRequested.connect(self.open_path)
         self.empty_canvas.sessionRequested.connect(lambda path: self.window().reopen_session(Path(path)))
@@ -39,44 +61,76 @@ class StartPageMixin:
         return self.empty_canvas
 
     def _starts(self):
-        """What one can start with (the welcome page's rows)."""
-        window = self.window()
-        starts = []
-        connection = getattr(window, "remote_connection", None)
-        # (while it is connected, the dialog shows the server's files)
-        server = connection.connection_info if connection is not None and connection.is_connected() else ""
-        waiting = self.session_waiting
-        if waiting is not None:  # (an image of a session, on a server)
-            its = waiting["file"]["server"]
-            text, run = f"Connect to {its}…", window.show_remote_connection_dialog
-            if server == its:  # (it did not come: the user cancelled, or it could not be had)
-                text, run = f"Fetch it from {its}", lambda: window.open_waiting_images(self)
-            line = f"{os.path.basename(waiting['file']['path'])} opens then"
-            starts.append(Start("start_server.svg", text, line, run, accent=True))
-        starts.append(Start(
-            "start_image.svg", "Open image…", f"From {server}, or from this computer" if server
-            else "A FITS file or a CASA image", self.select_file_or_directory, "Ctrl+O"))
+        """The ways in (the page's cards)."""
+        window, server = self.window(), self._connected_to()
+        starts = [Start(
+            "folder-open", "Open…", f"From {server}, or from this computer" if server
+            else "Images, CASA images and dynamic spectra", self.select_file_or_directory, "Ctrl+O")]
         if not hasattr(window, "choose_session"):
             return starts  # (not in the application's window: only that)
-        starts += [
-            Start("start_spectrum.svg", "Open dynamic spectrum…", "A FITS file, in a viewer of its own",
-                  window.open_dynamic_spectrum),
-            Start("start_session.svg", "Open session…", "Tabs and images, as they were saved", window.choose_session),
+        return [
+            *starts,
+            Start("server", "From a server…", "Over SSH, without copying them first",
+                  window.show_remote_connection_dialog, "Ctrl+Shift+R"),
+            Start("cloud-download", "Get data…", "Images and spectra of a day, from public archives",
+                  self._choose_data),
         ]
-        if not server and waiting is None:
-            starts.append(Start("start_server.svg", "Connect to a server…", "Open images on it over SSH",
-                                window.show_remote_connection_dialog, "Ctrl+Shift+R"))
-        starts.append(Start("start_download.svg", "Download solar data…", "SDO, SOHO, STEREO, GOES, IRIS",
-                            window.launch_data_downloader_gui))
-        if whats_new.unread():
-            starts.append(Start("start_new.svg", f"What's new in {whats_new.VERSION}",
-                                "The main things, each with a link to try it", window.show_whats_new))
-        return starts
+
+    def _helps(self):
+        """The words under the recent files."""
+        window = self.window()
+        if not hasattr(window, "choose_session"):
+            return []
+        news = f"What's new in {whats_new.VERSION}" if whats_new.unread() else "What's new"
+        return [
+            Start("", "Keyboard shortcuts", "Every key and mouse gesture, with a field to find one (F1)",
+                  window.show_keyboard_shortcuts),
+            Start("", news, "The main things, each with a link to try it", window.show_whats_new),
+        ]
+
+    def _connected_to(self):
+        """The server the window is connected to, "" if to none."""
+        connection = getattr(self.window(), "remote_connection", None)
+        return connection.connection_info if connection is not None and connection.is_connected() else ""
+
+    def _one_thing(self):
+        """What the pane shows in place of the page: how to get the image it waits
+        for, or, as one of several, how to put an image here. None: the page."""
+        window, waiting, page = self.window(), self.session_waiting, getattr(self, "page", None)
+        if waiting is not None:  # (an image of a session, on a server)
+            its, name = waiting["file"]["server"], os.path.basename(waiting["file"]["path"])
+            if self._connected_to() == its:  # (it did not come: the user cancelled, or it could not be had)
+                start = Start("", "Fetch it", f"Get it from {its}", lambda: window.open_waiting_images(self))
+                return Small("server", name, f"It is on {its}, and has not been fetched.", start)
+            start = Start("", "Connect…", f"Connect to {its}", window.show_remote_connection_dialog)
+            return Small("server", name, f"It is on {its}, and opens once SolarViewer is connected to it.", start)
+        if page is None or page.layout_size < 2:
+            return None
+        start = Start("", "Open…", "An image to show here", self.select_file_or_directory, "Ctrl+O")
+        return Small("image", "No image here yet", "", start, "or drop an image here", tuple(self._images_elsewhere()))
+
+    def _images_elsewhere(self):
+        """(path, what it is) of each image that is open in another pane, but not of
+        a server's."""
+        seen, window = set(), self.window()
+        for pane in window.all_panes() if hasattr(window, "all_panes") else ():
+            path = pane.source_path() if pane is not self and pane.imagename else None
+            if not path or path in seen or pane._is_remote_mode:
+                continue
+            seen.add(path)
+            facts = facts_of(path)
+            yield path, joined(facts.clock, facts.source) or os.path.basename(path)
+
+    def _choose_data(self):
+        """Which data to get: images, or dynamic spectra."""
+        window, menu = self.window(), QMenu(self)
+        menu.addAction("Download solar images…", window.launch_data_downloader_gui)
+        menu.addAction("Download dynamic spectra…", window.launch_radio_data_downloader_gui)
+        self.empty_canvas.open_menu(menu)
+        menu.deleteLater()
 
     def _show_recent_menu(self):
-        """File > Open Recent, at the pointer."""
-        from PyQt5.QtGui import QCursor
-
+        """File > Open recent, at the page's button for it."""
         menu = getattr(self.window(), "recent_menu", None)
         if menu is not None:
-            menu.exec_(QCursor.pos())
+            self.empty_canvas.open_menu(menu)

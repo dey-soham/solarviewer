@@ -9,8 +9,9 @@ import math
 
 import numpy as np
 from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel
+from PyQt5.QtWidgets import QHBoxLayout, QLabel
 
+from ..ui.controls import Switch
 from ..ui.styles import SPACE_XS
 from ..ui.widgets import NumberEdit
 from ..utils.saved_settings import saved
@@ -61,8 +62,7 @@ class SpectrumPage(Page):
         )
         column.addWidget(scale)
         self.build_region_block(column)
-        self.law_switch = QCheckBox("Power law")
-        self.law_switch.setObjectName("Switch")
+        self.law_switch = Switch("Power law")
         self.law_switch.setChecked(saved(*POWER_LAW))
         self.law_switch.toggled.connect(self._law_switched)
         column.addWidget(self.law_switch)

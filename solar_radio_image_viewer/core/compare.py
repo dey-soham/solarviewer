@@ -40,7 +40,6 @@ from PyQt5.QtWidgets import (
     QAction,
     QActionGroup,
     QApplication,
-    QCheckBox,
     QFrame,
     QGraphicsOpacityEffect,
     QGridLayout,
@@ -64,6 +63,7 @@ from ..processing.regions import STATISTICS
 from ..tools.image_stats import IMAGE_STATISTICS
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
+from ..ui.controls import Switch
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
@@ -156,8 +156,8 @@ class _Veil(QWidget):
         self._picture = host.grab()
         self._colour = page.palette().color(QPalette.Window)
         colours = theme_manager.palette
-        self._accent = QColor(colours["highlight"])
-        self._track = QColor(colours["text_secondary"])
+        self._accent = QColor(colours["accent_text"])
+        self._track = QColor(colours["text_3"])
         self._track.setAlphaF(0.25)
         self.setGeometry(QRect(host.mapTo(page, QPoint(0, 0)), host.size()))
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -485,15 +485,13 @@ class ComparePanel(QWidget):
         block_layout.setSpacing(10)
         row, _aside = kicker_row("Display", "")
         block_layout.addWidget(row)
-        self.full_axes_switch = QCheckBox()
-        self.full_axes_switch.setObjectName("Switch")
+        self.full_axes_switch = Switch()
         self.full_axes_switch.setToolTip(
             "Show every pane's plot with its ticks and labels; off, each pane is "
             "the image alone"
         )
         self.full_axes_switch.toggled.connect(page.set_full_axes)
-        self.colorbar_switch = QCheckBox()
-        self.colorbar_switch.setObjectName("Switch")
+        self.colorbar_switch = Switch()
         self.colorbar_switch.setToolTip(
             "Show a colorbar under every pane's image, marked with the ends of its range"
         )
@@ -507,8 +505,7 @@ class ComparePanel(QWidget):
             ("sun_grid", "Draw the Sun's longitudes and latitudes on every pane"),
             ("scale_bar", "Draw a scale bar and a compass on every pane"),
         ):
-            switch = QCheckBox()
-            switch.setObjectName("Switch")
+            switch = Switch()
             switch.setToolTip(tip)
             switch.toggled.connect(
                 lambda on, name=name: self._following or page.set_overlay(name, on)
@@ -1098,7 +1095,7 @@ class ImagePage(QWidget):
         self._editing_badge.setObjectName("PaneBadge")
         layout.addWidget(self._editing_badge)
         editing = QLabel("Editing")
-        editing.setObjectName("Hint")
+        editing.setObjectName("Label")
         layout.addWidget(editing)
         self._editing_name = _Name()
         layout.addWidget(self._editing_name)
