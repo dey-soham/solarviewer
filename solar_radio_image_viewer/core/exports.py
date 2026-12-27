@@ -8,7 +8,9 @@ helioprojective FITS is of the product shown alone. Of a cube that is all its
 planes, but for what is of one sky frame made from another: the plane shown,
 which a command of its own saves alone too.
 Of a difference (core/difference.py) it is what is on screen, all its pixels.
-The dialogs start beside the file the user opened, with a name made from its.
+The dialogs start where something was saved last, or beside the file the user
+opened: a figure with a name that says when and at what frequency it was taken,
+an image with one made from that of its file.
 """
 
 import logging
@@ -33,6 +35,8 @@ from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, say_region_needed, show_error
 from ..ui.messages import notice_of
+from ..ui.saving import may_replace, remember_folder, save_folder, telling_name
+from ..ui.work_window import WorkWindow
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +222,17 @@ def _reproject(parent, label, task, source, output, **kwargs):
     wait_for_task(parent, label, CasaTask(task, None, kwargs, HPC_MODULE))
 
 
+def facts_of(pane):
+    """What the title of ``pane`` says of its image, one by one: when it was
+    taken, its frequency or what took it, its Stokes product..."""
+    if hasattr(pane, "facts"):  # (an image that is open in no pane)
+        return pane.facts()
+    title = pane.plot_title
+    if pane.shown_composite() is None:
+        title = pane._full_title(title, pane.stokes_combo.currentText())
+    return title.split(" · ")
+
+
 def _is_box(region):
     """Whether ``region`` (a pane's, None: only its ROI) is an upright box."""
     return region is None or (region.shape == "rect" and not region.angle)
@@ -297,6 +312,10 @@ def _export_failed(parent, tab, what, error):
         said += (
             "\n\nCheck that the folder exists, that you can write to it, and that the disk is not full."
         )
+    if isinstance(parent, WorkWindow):  # (it says so itself, and one goes on from there)
+        logger.error(f"Could not save {what}", exc_info=error)
+        parent.fail(f"Could not save {what}. {said}".replace("\n\n", " "), ("Save it elsewhere…", parent.go))
+        return
     show_error(
         parent,
         "Export failed",
@@ -351,23 +370,24 @@ class ExportsMixin:
         return self.ask_where_and_how(*asked, **more)[0]
 
     def ask_where_and_how(self, tab, title, name, *kinds, also=(), parent=None):
-        """Ask where to save an export of ``tab``'s image: beside its file and
-        called ``name``, unless the user says otherwise. Returns the path and
-        which of ``kinds`` was chosen, or (None, None). A name without an
-        extension of ``kinds`` (or ``also``), or with the one proposed when
-        another kind was chosen, gets that of the kind chosen; any other says
-        itself which it is. ``parent`` is the window that asks, if it is not
-        this one."""
+        """Ask where to save an export of ``tab``'s image: as ``name`` where
+        something was saved last, or beside its file if nothing was, unless the
+        user says otherwise. Returns the path and which of ``kinds`` was chosen,
+        or (None, None). A name without an extension of ``kinds`` (or ``also``),
+        or with the one proposed when another kind was chosen, gets that of the
+        kind chosen; any other says itself which it is. ``parent`` is the window
+        that asks, if it is not this one."""
         parent = parent or self
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         path, chosen = QFileDialog.getSaveFileName(
             parent,
             title,
-            os.path.join(tab.source_folder(), name),
+            os.path.join(save_folder(tab.source_folder()), name),
             ";;".join([*filters, "All files (*)"]),
         )
         if not path:
             return None, None
+        remember_folder(path)
         typed = path
         how = next(
             (kind for kind, text in zip(kinds, filters) if text == chosen),
@@ -393,16 +413,8 @@ class ExportsMixin:
             return None, None
         # The dialog has asked about a file of the name typed, not about a
         # CASA image, which is a folder
-        if os.path.lexists(path) and (path != typed or os.path.isdir(path)):
-            answer = QMessageBox.question(
-                parent,
-                "Replace it?",
-                f"{_name(path)} is there already. Replace it?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                return None, None
+        if os.path.lexists(path) and (path != typed or os.path.isdir(path)) and not may_replace(parent, path):
+            return None, None
         return path, how
 
     @contextmanager
@@ -428,18 +440,22 @@ class ExportsMixin:
 
     # ------------------------------------------------------------ the figure
     def export_data(self):
-        """File > Export figure…: the plot as a picture, for a paper, a slide
-        or as it is on the screen."""
+        """File > Save figure…: the plot as a picture, for a paper, a slide or
+        as it is on the screen; of the images chosen in the overview, while it
+        is there."""
         tab = self._tab_to_export()
         panes = self._drawn_panes(tab) if tab is not None else None
         if panes is None:
             return
         if tab.selected_in_overview():
             self.export_selection(tab)
-            return
+        else:
+            self._ask_for_figure(tab, panes)
+
+    def _ask_for_figure(self, pane, places, chosen=None):
         from ..dialogs.export_figure import ExportFigureDialog
 
-        dialog = ExportFigureDialog(self, tab, panes, self._save_figure)
+        dialog = ExportFigureDialog(self, pane, places, self._save_figure, chosen)
         dialog.exec_()
         dialog.deleteLater()
 
@@ -456,31 +472,30 @@ class ExportsMixin:
             return
         if not images:
             detail = "\n".join(f"{one.path}: {one.left_out}" for one in left_out)
-            show_error(self, "Export figure", "None of the images selected can be shown.", detail)
+            show_error(self, "No figure to save", "None of the images chosen can be shown.", detail)
             return
-        from ..dialogs.export_figure import ExportFigureDialog
-        from ..dialogs.export_selection import ExportSelectionDialog
+        if len(images) == 1:
+            self._ask_for_figure(images[0], {images[0]: (0, 0)})
+            return
+        from ..dialogs.export_selection import OfChosen
 
-        if len(images) > 1:
-            dialog = ExportSelectionDialog(self, images, cells, left_out, self._save_figure)
-        else:
-            dialog = ExportFigureDialog(self, images[0], {images[0]: (0, 0)}, self._save_figure)
-        dialog.exec_()
-        dialog.deleteLater()
+        self._ask_for_figure(tab, self._drawn_panes(tab), OfChosen(images, cells, left_out))
 
     def _save_figure(self, dialog):
-        """Save the figure drawn in the Export figure ``dialog``: asks for the
-        file, whose name says of which kind it is. Whether it is saved."""
+        """Save the figure drawn in the window ``dialog``: asks for the file,
+        whose name says of which kind it is. Whether it is saved."""
         panes, choices = list(dialog.panes()), dialog.choices
         tab = panes[0]
-        name = _export_name(tab, *tab.converted_to(), alone=True)
-        name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
-        if len(panes) > 1:
-            name += f"_{len(panes)}_images"
+        name = telling_name([facts_of(pane) for pane in panes])
+        if not name:  # (when it was taken is not known)
+            name = _export_name(tab, *tab.converted_to(), alone=True)
+            name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
+            if len(panes) > 1:
+                name += f"_{len(panes)}_images"
         kinds = figure_kinds(choices.kind)
         path = self._ask_where(
             tab,
-            "Export figure",
+            "Save figure",
             name + kinds[0].extensions[0],
             *kinds,
             also=tuple(end for ends in figure_files.ALSO.values() for end in ends),

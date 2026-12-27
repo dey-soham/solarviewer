@@ -190,6 +190,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #                   bar="true": of a viewer, a line below)
 #   WorkResult      the large part of such a window, with what it makes
 #   WorkFoot        its last line: what is going to happen, and the main button (a line above)
+#   SizeCard        a QToolButton: a size of a figure to choose, drawn over its name
 #   DangerButton    in a question, the button that deletes or stops something (ui/errors.py)
 #   PlainButton     in a question, the harmless one beside it, which Enter presses
 #   CommandPalette  the QFrame of the command palette: a field with no frame of its own
@@ -288,6 +289,7 @@ ROLES = (
     "WindowHead",
     "WorkResult",
     "WorkFoot",
+    "SizeCard",
     "DangerButton",
     "PlainButton",
     "CommandPalette",
@@ -998,6 +1000,26 @@ def get_stylesheet(palette, is_dark=True):
         background-color: {p['window']};
         border: none;
         border-top: 1px solid {p['line']};
+    }}
+    QToolButton#SizeCard {{
+        background-color: transparent;
+        border: 1px solid {p['line']};
+        border-radius: {RADIUS}px;
+        padding: {SPACE_S}px 0px {SPACE_XS}px 0px;
+        color: {p['text_2']};
+        font-size: {FONT_CAPTION}pt;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QToolButton#SizeCard:hover {{
+        background-color: {p['fill']};
+    }}
+    QToolButton#SizeCard:checked {{
+        background-color: {p['accent_soft']};
+        border-color: {p['accent_text']};
+        color: {p['text']};
+    }}
+    QToolButton#SizeCard:disabled {{
+        color: {p['text_off']};
     }}
     QProgressBar#JobBar {{
         border: none;
