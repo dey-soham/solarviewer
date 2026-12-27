@@ -18,7 +18,8 @@ casaconfig laid out differently nothing is reported, and it runs as ever.
 
 Preferences can turn the look off (``LOOK_FOR_NEWER``, heard as the
 application is made, before CASA loads; see the package's ``configure_casa``),
-for SolarViewer only: CASA's own configuration is left alone.
+for SolarViewer only: CASA's own configuration is left alone. The processes
+that a window starts do not look in any case.
 """
 
 import functools

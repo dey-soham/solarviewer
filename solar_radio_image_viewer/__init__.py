@@ -5,8 +5,9 @@ import os as _os
 _os.environ.setdefault("CASA_LOGLEVEL", "ERROR")
 
 
-# In the environment where CASA is not to look for newer data of its own
-# (a preference, read by ui.app; its processes hear of it this way)
+# In the environment where CASA is not to look for newer data of its own: in
+# every process that a window starts (one that is ended while CASA replaces its
+# tables leaves them of no use to any), and where Preferences turn it off
 NO_CASA_LOOK = "SOLARVIEWER_NO_CASA_LOOK"
 
 
@@ -17,7 +18,7 @@ def configure_casa():
 
     - No casa-<time>.log in the current folder: SolarViewer does not keep
       CASA's log (see processing.dependencies), so its path is the null device.
-    - No look for newer CASA data, where Preferences turn it off.
+    - No look for newer CASA data, where NO_CASA_LOOK is set.
     """
     import sys
 
