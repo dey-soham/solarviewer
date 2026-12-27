@@ -182,6 +182,16 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   NoticeText      its QLabel
 #   MessageBanner   a line that says what is wrong in a window, with the way out (ui/messages.py;
 #                   tone="info", "success", "warning" or "error")
+#   OverlayCard     a QFrame on the ground of what lies over the page, in a QDialog that is
+#                   Clear: what is being waited for (ui/background.py)
+#   PillButton      the button on the pill that says what goes on (ui/activity.py)
+#   JobBar          a QProgressBar, the thin line of how far some work is (ui/messages.py)
+#   WindowHead      the first line of a window that works on one thing (ui/work_window.py;
+#                   bar="true": of a viewer, a line below)
+#   WorkResult      the large part of such a window, with what it makes
+#   WorkFoot        its last line: what is going to happen, and the main button (a line above)
+#   DangerButton    in a question, the button that deletes or stops something (ui/errors.py)
+#   PlainButton     in a question, the harmless one beside it, which Enter presses
 #   CommandPalette  the QFrame of the command palette: a field with no frame of its own
 #                   over a list whose rows its delegate paints
 #   PanelSplitter   a QSplitter between a window's columns, one of them dragged wider or
@@ -271,6 +281,15 @@ ROLES = (
     "Notice",
     "NoticeText",
     "MessageBanner",
+    "OverlayCard",
+    "Clear",
+    "PillButton",
+    "JobBar",
+    "WindowHead",
+    "WorkResult",
+    "WorkFoot",
+    "DangerButton",
+    "PlainButton",
     "CommandPalette",
     "PanelSplitter",
     "FileList",
@@ -937,14 +956,59 @@ def get_stylesheet(palette, is_dark=True):
         padding: 4px 8px;
         border-radius: {RADIUS - 2}px;
     }}
-    QFrame#Notice {{
-        background-color: {p['surface_elevated']};
-        border: 1px solid {p['border_light']};
+    QFrame#Notice, QFrame#OverlayCard {{
+        background-color: {p['overlay']};
+        border: 1px solid {p['line']};
         border-radius: {RADIUS_LG}px;
     }}
+    QDialog#Clear {{
+        background-color: transparent;
+    }}
     QLabel#NoticeText {{
-        color: {p['text_strong']};
-        font-weight: 500;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QPushButton#PillButton {{
+        background-color: {p['fill_hover']};
+        color: {p['text']};
+        border: none;
+        border-radius: 12px;
+        padding: 0px;
+        min-width: 0px;
+        min-height: 0px;
+        font-size: {FONT_BODY}pt;
+        font-weight: 400;
+    }}
+    QPushButton#PillButton:hover {{
+        background-color: {p['fill_press']};
+    }}
+    /* (ui/work_window.py) */
+    QFrame#WindowHead {{
+        background-color: {p['window']};
+        border: none;
+    }}
+    QFrame#WindowHead[bar="true"] {{
+        border-bottom: 1px solid {p['line']};
+    }}
+    QFrame#WorkResult {{
+        background-color: {p['surface']};
+        border: none;
+        border-radius: {RADIUS_LG}px;
+    }}
+    QFrame#WorkFoot {{
+        background-color: {p['window']};
+        border: none;
+        border-top: 1px solid {p['line']};
+    }}
+    QProgressBar#JobBar {{
+        border: none;
+        border-radius: 2px;
+        background-color: {p['fill_hover']};
+        min-height: 4px;
+        max-height: 4px;
+    }}
+    QProgressBar#JobBar::chunk {{
+        background-color: {p['accent_text']};
+        border-radius: 2px;
     }}
     QFrame#CommandPalette {{
         background-color: {p['surface_elevated']};
@@ -1115,6 +1179,9 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QToolButton#FoldHeading:hover {{
         background-color: {p['fill']};
+    }}
+    QToolButton#FoldHeading:disabled {{
+        color: {p['text_off']};
     }}
     /* A main action with an arrow for what belongs to it: two buttons, one look */
     QPushButton#SplitMain, QToolButton#SplitArrow {{
@@ -1726,6 +1793,31 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QMessageBox QLabel#qt_msgbox_informativelabel {{
         min-width: 340px;
+    }}
+    /* (those of ui/errors.py, with what is asked as a heading) */
+    QMessageBox QTextEdit {{
+        font-family: {MONO_FAMILY};
+        font-size: {FONT_CAPTION}pt;
+    }}
+    QPushButton#DangerButton, QDialogButtonBox QPushButton#DangerButton {{
+        background-color: {p['error_fill']};
+        color: {p['on_accent']};
+        border: none;
+        min-height: {CONTROL_HEIGHT}px;
+    }}
+    QPushButton#PlainButton, QDialogButtonBox QPushButton#PlainButton {{
+        background-color: {p['fill']};
+        color: {p['text']};
+        border: 1px solid {p['fill']};
+    }}
+    QPushButton#PlainButton:default {{
+        border-color: {p['edge']};
+    }}
+    QPushButton#PlainButton:hover {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#PlainButton:pressed {{
+        background-color: {p['fill_press']};
     }}
     /* (the line over the details: a QFrame::HLine, white in the dark theme) */
     QMessageBox QFrame[frameShape="4"] {{

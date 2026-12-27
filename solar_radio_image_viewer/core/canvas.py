@@ -371,7 +371,7 @@ class CanvasMixin:
             self.share_tool()
             # Status feedback (after the other panes' own)
             if mode_id == RegionMode.PAN:
-                self.show_status_message("Pan: drag to move the image, scroll to zoom")
+                self.show_status_message("Move: drag to move the picture, scroll to zoom, double-click to go closer")
             else:
                 shape, even = ("rectangle", "square") if mode_id == RegionMode.RECTANGLE else ("ellipse", "circle")
                 self.show_status_message(
@@ -432,6 +432,7 @@ class CanvasMixin:
         """Move the view to have the place (``x``, ``y``) in its middle."""
         ax = self._nav_axes()
         if ax is not None:
+            self.remember_view()
             self._animate_view(
                 ax, *((at - (high - low) / 2, at + (high - low) / 2) for at, (low, high) in zip((x, y), self._view_target(ax)))
             )
@@ -451,6 +452,7 @@ class CanvasMixin:
         about = about or [sum(ends) / 2 for ends in self._view_target(ax)]
         for middle, scale in zip(about, pixel_scales_deg(self.current_wcs)):
             limits.append((middle - 0.5 / scale, middle + 0.5 / scale))
+        self.remember_view()
         self._animate_view(ax, *limits)
         self.show_status_message("Showing 1° × 1°")
 
@@ -466,6 +468,7 @@ class CanvasMixin:
         nx, ny = self.current_image_data.shape[:2]
         xlim, ylim = self.composite_field() or ((-0.5, nx - 0.5), (-0.5, ny - 0.5))
         if animate:
+            self.remember_view()
             self._animate_view(ax, xlim, ylim)
         else:
             self._stop_view_anim()
@@ -473,7 +476,7 @@ class CanvasMixin:
             self._settle_view()
 
         if show_status_message:
-            self.show_status_message("View reset")
+            self.show_status_message("Showing the whole image")
 
     def _plot_put_off(self):
         """Whether the last plot asked for waits: for what it needs, or for
@@ -607,6 +610,7 @@ class CanvasMixin:
         # The same orientation as before (an axis may run backwards)
         half_x = (xlim[1] - xlim[0]) * factor / 2
         half_y = (ylim[1] - ylim[0]) * factor / 2
+        self.remember_view()
         self._animate_view(ax, (cx - half_x, cx + half_x), (cy - half_y, cy + half_y))
 
     def _limit_zoom_factor(self, xlim, ylim, factor):
