@@ -378,7 +378,7 @@ class _Image:
         """How much its values are apart where there is nothing to see. (Of an
         image of light those in the RMS box are the quiet Sun's: that is no
         noise. See differences.pixels_compared.)"""
-        return calm_noise(self.pix) if self.frame.frequency is None else self.noise
+        return calm_noise(self.pix) if self.frame.of_light else self.noise
 
     @cached_property
     def beam_spread(self):

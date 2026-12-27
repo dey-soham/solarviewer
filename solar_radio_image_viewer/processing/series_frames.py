@@ -23,6 +23,7 @@ from .fits_io import is_casa_image
 from .image_meta import (
     casa_info,
     file_signature,
+    flux_scale,
     header_time,
     image_header,
     pixel_steps,
@@ -90,6 +91,12 @@ class Frame(NamedTuple):
         """What pixels it has: how many along x and along y, and how they lie on
         the sky if that is known. None if there is no image."""
         return self.shape and (*self.shape, *self.cell)
+
+    @property
+    def of_light(self):
+        """Whether it is an image of light (EUV, white light), not of radio waves:
+        it has no frequency, nor is it in Jy/beam or in K."""
+        return self.frequency is None and flux_scale(self.unit) is None
 
 
 def same_places(grid, other, along=False):
