@@ -16,7 +16,7 @@ from matplotlib.colors import LogNorm
 from matplotlib.patches import Ellipse
 
 from ..processing.norms import difference_norm, stretch_norm
-from ..processing.image_meta import beam_in_pixels, casa_info, fits_header
+from ..processing.image_meta import axis_units, beam_in_pixels, casa_info, fits_header
 from ..processing.image_meta import header_time, pixel_steps, pixel_turn, plane_frequency, record_time
 from ..processing.instruments import image_source
 from ..processing.planes import header_of, info_of
@@ -958,7 +958,7 @@ class RenderingMixin:
                 # The axis unit (arcsec, as a rule): a linear axis gets none
                 # by itself, and other panes need it to line up with this one
                 try:
-                    wcs_obj.wcs.cunit = [str(u) for u in csys_tool.units()[:2]]
+                    wcs_obj.wcs.cunit = axis_units(csys_tool)
                 except Exception:
                     pass
                 temp_flag = True

@@ -236,6 +236,15 @@ def coordsys_from_record(record):
     return csys
 
 
+def axis_units(csys):
+    """The units of the x and of the y axis of the CASA coordinate system
+    ``csys``: SOLAR-X and SOLAR-Y are in arcsec where the image does not say."""
+    return [
+        unit or ("arcsec" if name.upper().startswith("SOLAR") else "")
+        for name, unit in zip(csys.names()[:2], csys.units()[:2])
+    ]
+
+
 def axis_degrees(csys):
     """How many degrees one of the units of the x and of the y axis of the
     CASA coordinate system ``csys`` is. (One made by CASA from nothing but
@@ -243,7 +252,7 @@ def axis_degrees(csys):
     from astropy import units as u
 
     marks = {"'": u.arcmin, '"': u.arcsec}
-    return [(marks.get(unit) or u.Unit(unit)).to(u.deg) for unit in csys.units()[0:2]]
+    return [(marks.get(unit) or u.Unit(unit)).to(u.deg) for unit in axis_units(csys)]
 
 
 def pixel_steps(csys):
