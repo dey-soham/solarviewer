@@ -279,7 +279,8 @@ def placed(options, name, header, report=None):
         if one.rotates:
             say("does not follow the Sun's rotation: the images are not in helioprojective coordinates")
         if frame == coordinate_type(fits_header(one.file)) == "radec":
-            box = _by_whole_pixels(*_on_the_sun(one, header))
+            move = _way_in_radec(one, header, lambda why: say(f"stays at its pixels: {why}"))
+            box = _by_whole_pixels(*_on_the_sun(one, move))
         # (if its image is gone: at the same pixels in every one it does not matter which it was)
         if report and one.lost and (box != one.box or one.lost.endswith(OTHER_COORDINATES)):
             report(one.lost)
@@ -299,7 +300,7 @@ def placed(options, name, header, report=None):
         report(one.lost)
     # (with the rotation, as large as it was chosen: for another spacecraft the place it had then can be by the
     # limb, or behind the Sun)
-    x, y, columns, rows = _on_the_sun(one, header, on_surface=not middle)
+    x, y, columns, rows = _on_the_sun(one, _way(one, header, on_surface=not middle))
     return _by_whole_pixels(*(middle or (x, y)), columns, rows)
 
 
@@ -342,6 +343,27 @@ def _way(one, header, on_surface=True):
     return marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header, on_surface)
 
 
+def _way_in_radec(one, header, report):
+    """_way for two images in RA/Dec. None, too, if it is not known how one of them
+    lies on the sky: what is marked stays at its pixels then, as in the main window,
+    and ``report(why)`` hears that if the pixels of the two are not alike."""
+    from astropy.wcs import WcsError
+
+    both = fits_header(one.file), header
+    try:
+        if all("-" in image["CTYPE1"] for image in both):
+            return _way(one, header)
+        why = "The image has no sky coordinates"  # (its axes, RA and DEC, are plain numbers)
+    except WcsError:
+        why = "The image's coordinates could not be read"
+    except ValueError as e:
+        why = e
+    grids = [header_frame("", image).grid for image in both]
+    if not (all(grids) and same_places(*grids)):
+        report(why)
+    return None
+
+
 def way_of_annotations(options, header, report):
     """How the annotations of a video go to the image with ``header``: (the header
     of the one that they were made on; the function from its pixels to those of
@@ -351,7 +373,8 @@ def way_of_annotations(options, header, report):
     if one is None or coordinate_type(header) != ("hpc" if one.with_sun else "radec"):
         return None
     if not one.with_sun:
-        return fits_header(one.file), _way(one, header)
+        move = _way_in_radec(one, header, lambda why: report(f"The annotations stay at their pixels: {why}"))
+        return fits_header(one.file), move
     still = at_its_pixels(one, header)
     if one.lost:
         if still:
@@ -371,10 +394,9 @@ def way_of_annotations(options, header, report):
     return fits_header(one.own or one.file), go
 
 
-def _on_the_sun(one, header, on_surface=True):
-    """Where ``one``, a Chosen, is on another image with ``header`` (see _way): its
+def _on_the_sun(one, move):
+    """Where ``one``, a Chosen, is on the image that ``move`` (see _way) leads to: its
     middle x and y, and how many pixels it has across and up."""
-    move = _way(one, header, on_surface)
     x_min, x_max, y_min, y_max = one.box
     box = *_middle(one.box), x_max - x_min + 1, y_max - y_min + 1, 0.0
     if move is not None:
