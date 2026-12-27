@@ -15,12 +15,11 @@ import time
 from datetime import datetime
 
 from PyQt5.QtCore import (
-    QAbstractTableModel, QByteArray, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal,
+    QAbstractTableModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal,
 )
 from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QDialog,
     QFrame,
     QGridLayout,
@@ -48,87 +47,31 @@ from PyQt5.QtWidgets import (
 
 from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
-from ..ui.styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, STATUS_DOT, mono_font, theme_manager
+from ..ui.controls import Switch
+from ..ui.icons import icon as drawn_icon, icon_pixmap
+from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, STATUS_DOT, mono_font, theme_manager
 from ..ui.widgets import as_typed, kicker, kicker_row, rule
 
 _ROOT = QModelIndex()  # the one parent of a flat table model
 
 # ---------------------------------------------------------------- icons ----
 
-# The inside of each 24x24 SVG (the handoff's line icons) and its stroke width
-_SHAPES = {
-    "back": ('<path d="M15 6l-6 6 6 6"/>', 1.8),
-    "up": ('<path d="M12 19V5M6 11l6-6 6 6"/>', 1.8),
-    "home": ('<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', 1.6),
-    "search": ('<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>', 1.8),
-    "refresh": ('<path d="M20 12a8 8 0 11-2.3-5.7M20 4v4h-4"/>', 1.6),
-    "place": ('<path d="M3 7h6l2 2h10v10H3z"/>', 1.6),
-    "recent": ('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', 1.6),
-    "file": ('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>', 1.6),
-    "spectrum": ('<path d="M6 3h8l4 4v14H6z"/><path d="M3 15h4M3 18h6M3 12h2"/>', 1.6),
-    "check": ('<path d="M5 12l5 5 9-10"/>', 2.4),
-    "sort_down": ('<path d="M6 9l6 6 6-6"/>', 2.0),
-    "sort_up": ('<path d="M6 15l6-6 6 6"/>', 2.0),
-    "plus": ('<path d="M12 5v14M5 12h14"/>', 1.8),
-    "close": ('<path d="M6 6l12 12M18 6L6 18"/>', 1.8),
+# The names this window has for its icons (ui/icons.py), where the family has others
+_NAMES = {
+    "back": "arrow-left", "up": "arrow-up", "home": "house", "refresh": "refresh-cw", "place": "folder",
+    "recent": "history", "sort_down": "chevron-down", "sort_up": "chevron-up", "close": "x", "more": "ellipsis",
 }
-# Filled shapes
-_FILLED = {
-    "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
-    "play": '<path d="M7 4.5l13 7.5-13 7.5z"/>',
-    "pause": '<path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z"/>',
-    "more": '<circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/>',
-}
-
-_pixmaps = {}
-
-
-def _render(name, colour, pixels):
-    """The icon ``name`` in ``colour``, ``pixels`` square."""
-    key = (name, colour, pixels)
-    if key not in _pixmaps:
-        from PyQt5.QtSvg import QSvgRenderer
-
-        if name in _FILLED:
-            inside, paint = _FILLED[name], f'fill="{colour}" stroke="none"'
-        else:
-            inside, width = _SHAPES[name]
-            paint = (
-                f'fill="none" stroke="{colour}" stroke-width="{width}" '
-                'stroke-linecap="round" stroke-linejoin="round"'
-            )
-        markup = (
-            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
-            f'viewBox="0 0 24 24" {paint}>{inside}</svg>'
-        )
-        renderer = QSvgRenderer(QByteArray(markup.encode("utf-8")))
-        pixmap = QPixmap(pixels, pixels)
-        pixmap.fill(Qt.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.Antialiasing)
-        renderer.render(painter)
-        painter.end()
-        _pixmaps[key] = pixmap
-    return _pixmaps[key]
 
 
 def pixmap(name, colour, size, ratio=1.0):
     """The icon ``name`` in ``colour`` (a palette value), ``size`` px
     square, sharp on a display of device pixel ratio ``ratio``."""
-    result = QPixmap(_render(name, colour, max(1, round(size * ratio))))
-    result.setDevicePixelRatio(result.width() / size)
-    return result
+    return icon_pixmap(_NAMES.get(name, name), size, colour, ratio=ratio)
 
 
-def icon(name, palette, size=15):
-    """``name`` as a button's icon: in the values' colour, the text's when
-    hovered, greyed when disabled."""
-    result = QIcon()
-    for pixels in (size, size * 2):
-        result.addPixmap(_render(name, palette["text_strong"], pixels), QIcon.Normal)
-        result.addPixmap(_render(name, palette["text"], pixels), QIcon.Active)
-        result.addPixmap(_render(name, palette["disabled"], pixels), QIcon.Disabled)
-    return result
+def icon(name, palette, size=16):
+    """``name`` as a button's icon."""
+    return drawn_icon(_NAMES.get(name, name), size)
 
 
 def qcolor(value):
@@ -588,7 +531,7 @@ class StatusDot(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme_manager.palette["status_on" if self._on else "status_off"]))
+        painter.setBrush(QColor(theme_manager.palette["success" if self._on else "error"]))
         painter.drawEllipse(QRectF(0.5, 0.5, STATUS_DOT, STATUS_DOT))
 
 
@@ -1071,7 +1014,7 @@ class PlaceRow(QPushButton):
 
     def _small_font(self):
         font = QFont(self.font())
-        font.setPointSizeF(FONT_META)
+        font.setPointSizeF(FONT_CAPTION)
         return font
 
     def _lines(self):
@@ -1111,9 +1054,7 @@ class PlaceRow(QPushButton):
         option.icon = QIcon()
         painter.drawControl(QStyle.CE_PushButtonBevel, option)  # (its fill and accent bar)
         palette = theme_manager.palette
-        colour = palette["text"] if self.property("current") == "true" else palette["text_strong"]
-        if not self.isEnabled():
-            colour = palette["disabled"]
+        colour = palette["text" if self.isEnabled() else "text_off"]
         left, size = 6, 14
         name_height, under_height = self._lines()
         top = (self.height() - name_height - under_height) // 2
@@ -1127,7 +1068,7 @@ class PlaceRow(QPushButton):
         painter.drawText(QRect(text_left, top, room, name_height), Qt.AlignLeft | Qt.AlignVCenter, name)
         if under:
             painter.setFont(self._small_font())
-            painter.setPen(QColor(palette["text_secondary"] if self.isEnabled() else colour))
+            painter.setPen(QColor(palette["text_3"] if self.isEnabled() else colour))
             painter.drawText(
                 QRect(text_left, top + name_height, room, under_height), Qt.AlignLeft | Qt.AlignVCenter, under
             )
@@ -1177,7 +1118,7 @@ class PlacesPanel(QFrame):
         self.spinner = Spinner(STATUS_DOT + 3)
         names.addWidget(self.spinner, 0, 0, Qt.AlignCenter)
         self.host_label = ElidedLabel()
-        self.host_label.setObjectName("DetailValue")
+        self.host_label.setObjectName("Strong")
         names.addWidget(self.host_label, 0, 1)
         self.user_label = ElidedLabel()
         self.user_label.setObjectName("Meta")
@@ -1616,7 +1557,7 @@ class FileListHeader(QHeaderView):
 
     def _font(self):
         font = QFont(self.font())
-        font.setPointSizeF(FONT_META)
+        font.setPointSizeF(FONT_CAPTION)
         font.setWeight(QFont.Normal)
         return font
 
@@ -1630,7 +1571,7 @@ class FileListHeader(QHeaderView):
         painter.save()
         font = self._font()
         painter.setFont(font)
-        colour = palette["text_secondary" if self.isEnabled() else "disabled"]
+        colour = palette["text_3" if self.isEnabled() else "text_off"]
         painter.setPen(QColor(colour))
         content = _content(rect, logical)
         text = self.model().headerData(logical, Qt.Horizontal) if self.model() else ""
@@ -1650,7 +1591,7 @@ class FileListHeader(QHeaderView):
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = QPainter(self.viewport())
-        painter.setPen(QPen(qcolor(theme_manager.palette["divider"]), 1))
+        painter.setPen(QPen(qcolor(theme_manager.palette["line"]), 1))
         y = self.height() - 1
         painter.drawLine(0, y, self.width(), y)
 
@@ -1662,9 +1603,9 @@ class FileListDelegate(QStyledItemDelegate):
 
     def _fonts(self, option):
         body = QFont(option.font)
-        body.setPointSizeF(FONT_SMALL)
+        body.setPointSizeF(FONT_CAPTION)
         body.setWeight(QFont.Normal)
-        return body, mono_font(FONT_SMALL), mono_font(FONT_META)
+        return body, mono_font(FONT_CAPTION), mono_font(FONT_CAPTION)
 
     def sizeHint(self, option, index):
         body, mono, _small = self._fonts(option)
@@ -1675,7 +1616,7 @@ class FileListDelegate(QStyledItemDelegate):
         palette = theme_manager.palette
         if not option.state & QStyle.State_Enabled:
             # (held still, while a file is fetched)
-            palette = dict.fromkeys(palette, palette["disabled"])
+            palette = dict.fromkeys(palette, palette["text_off"])
         body, mono, small = self._fonts(option)
         selected = bool(option.state & QStyle.State_Selected)
         kind = index.data(KIND_ROLE)
@@ -1687,41 +1628,38 @@ class FileListDelegate(QStyledItemDelegate):
         if column == NAME:
             folder = kind in FOLDERS or kind == CASA
             name = "folder" if folder else ("spectrum" if kind == SPECTRUM else "file")
-            if selected:
-                tint = palette["link"]
-            else:
-                tint = palette["text_faint"] if folder else palette["text_secondary"]
+            tint = palette["accent_text" if selected else "text_3"]
             size = 15
             painter.drawPixmap(rect.left(), rect.center().y() - size // 2 + 1, pixmap(name, tint, size, ratio))
             rect = rect.adjusted(size + 8, 0, 0, 0)
             font = body if folder else mono
             painter.setFont(font)
-            painter.setPen(QColor(palette["text"] if selected else palette["text_strong"]))
+            painter.setPen(QColor(palette["text"]))
             shown = elide_name(text, QFontMetrics(font), rect.width())
             painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, shown)
         elif column == TYPE:
             painter.setFont(body)
-            painter.setPen(QColor(palette["text_strong"] if selected else palette["text_secondary"]))
+            painter.setPen(QColor(palette["text"] if selected else palette["text_3"]))
             painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(body).elidedText(text, Qt.ElideRight, rect.width()))
         elif column == SIZE:
             if text == "—":
                 painter.setFont(body)
-                painter.setPen(QColor(palette["text_faint"]))
+                painter.setPen(QColor(palette["text_3"]))
                 painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
             else:
                 painter.setFont(small)
-                painter.setPen(QColor(palette["text"] if selected else palette["text_strong"]))
+                painter.setPen(QColor(palette["text"]))
                 painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
                 if index.data(CACHED_ROLE):
                     check = 10
                     x = rect.right() - QFontMetrics(small).horizontalAdvance(text) - 4 - check
                     painter.drawPixmap(
                         x, rect.center().y() - check // 2 + 1,
-                        pixmap("check", palette["status_on"], check, ratio),
+                        pixmap("check", palette["success"], check, ratio),
                     )
         else:
             painter.setFont(small)
-            painter.setPen(QColor(palette["text_dim"] if selected else palette["text_secondary"]))
+            painter.setPen(QColor(palette["text_2"] if selected else palette["text_3"]))
             painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         painter.restore()
 
@@ -1802,10 +1740,10 @@ class FileListView(QTreeView):
         painter.setRenderHint(QPainter.Antialiasing)
         if self.selectionModel() is not None and self.selectionModel().isRowSelected(index.row(), index.parent()):
             painter.fillPath(path, QColor(palette["surface"]))
-            painter.setPen(QPen(QColor(palette["highlight" if self.isEnabled() else "disabled"]), 1))
+            painter.setPen(QPen(QColor(palette["accent_text" if self.isEnabled() else "text_off"]), 1))
             painter.drawPath(path)
         elif index.row() == self._hover_row:
-            painter.fillPath(path, qcolor(palette["hover"]))
+            painter.fillPath(path, qcolor(palette["fill"]))
         painter.restore()
         super().drawRow(painter, option, index)
 
@@ -1814,9 +1752,9 @@ class FileListView(QTreeView):
         if self.empty_text and (self.model() is None or self.model().rowCount() == 0):
             painter = QPainter(self.viewport())
             font = QFont(self.font())
-            font.setPointSizeF(FONT_SMALL)
+            font.setPointSizeF(FONT_CAPTION)
             painter.setFont(font)
-            painter.setPen(QColor(theme_manager.palette["text_secondary"]))
+            painter.setPen(QColor(theme_manager.palette["text_3"]))
             painter.drawText(
                 self.viewport().rect().adjusted(40, 0, -40, 0),
                 Qt.AlignCenter | Qt.TextWordWrap, self.empty_text,
@@ -1903,8 +1841,8 @@ class DetailsPanel(QFrame):
         grid.setColumnMinimumWidth(0, self.LABEL_WIDTH)
         grid.setColumnStretch(1, 1)
         self._rows = {}
-        self.size_value = self._add_row(grid, "Size", QLabel(), "DetailValue")
-        self.modified_value = self._add_row(grid, "Modified", QLabel(), "DetailMono")
+        self.size_value = self._add_row(grid, "Size", QLabel())
+        self.modified_value = self._add_row(grid, "Modified", QLabel())
         cache = QWidget()
         line = QHBoxLayout(cache)
         line.setContentsMargins(0, 0, 0, 0)
@@ -1912,9 +1850,8 @@ class DetailsPanel(QFrame):
         self.cache_check = QLabel()
         line.addWidget(self.cache_check)
         self.cache_text = QLabel()
-        self.cache_text.setObjectName("DetailValue")
         line.addWidget(self.cache_text, 1)
-        self._add_row(grid, "Cache", cache, None)
+        self._add_row(grid, "Cache", cache)
         self.path_value = self._add_row(grid, "Path", QLabel(), "DetailMono")
         self.path_value.setTextFormat(Qt.PlainText)
         self.path_value.setProperty("muted", "true")
@@ -1959,14 +1896,13 @@ class DetailsPanel(QFrame):
         layout.addWidget(self.header_block)
         layout.addStretch()
 
-        self.auto_switch = QCheckBox("Read headers automatically")
-        self.auto_switch.setObjectName("Switch")
+        self.auto_switch = Switch("Read headers automatically")
         self.auto_switch.setCursor(Qt.PointingHandCursor)
         self.auto_switch.setToolTip("Read the header of each FITS file as it is selected")
         panel.addWidget(self.auto_switch)
         self.show_nothing()
 
-    def _add_row(self, grid, name, value, role):
+    def _add_row(self, grid, name, value, role=None):
         row = grid.rowCount()
         label = QLabel(name)
         label.setObjectName("Hint")
@@ -2005,7 +1941,7 @@ class DetailsPanel(QFrame):
         if cached is not None:
             ratio = self.devicePixelRatioF()
             self.cache_check.setPixmap(
-                pixmap("check", theme_manager.palette["status_on"], 10, ratio) if cached else QPixmap()
+                pixmap("check", theme_manager.palette["success"], 10, ratio) if cached else QPixmap()
             )
             self.cache_check.setVisible(bool(cached))
             self.cache_text.setText("Cached" if cached else "Not cached")
@@ -2050,7 +1986,7 @@ class DetailsPanel(QFrame):
             label.setObjectName("Hint")
             self.header_grid.addWidget(label, n, 0, Qt.AlignLeft | Qt.AlignTop)
             shown = QLabel(breakable(value) if mono else value)
-            shown.setObjectName("DetailMono" if mono else "DetailValue")
+            shown.setObjectName("DetailMono" if mono else "")
             shown.setWordWrap(True)
             shown.setToolTip(value)
             self.header_grid.addWidget(shown, n, 1, Qt.AlignTop)

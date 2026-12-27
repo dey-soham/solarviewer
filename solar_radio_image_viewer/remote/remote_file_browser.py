@@ -23,7 +23,6 @@ from PyQt5.QtGui import QIcon, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -72,6 +71,7 @@ from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache, server_name
 from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError, close_later
 from .transfer import TransferLine
+from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
 from ..ui.styles import set_hand_cursor, theme_manager
@@ -848,7 +848,7 @@ class RemoteFileBrowser(QDialog):
             button.clicked.connect(lambda _checked, s=source: self._set_source(s))
         self.remote_button.setChecked(True)
         self.local_button.setToolTip("Open an image on this computer instead")
-        self.source_switch = segmented([self.remote_button, self.local_button], role="HeaderSegmented")
+        self.source_switch = segmented([self.remote_button, self.local_button])
         # (picking a server path, there is nothing to take from here)
         self.source_switch.setVisible(self.pick is None)
         row.addWidget(self.source_switch)
@@ -918,14 +918,12 @@ class RemoteFileBrowser(QDialog):
         row = QHBoxLayout(strip)
         row.setContentsMargins(16, 8, 16, 8)
         row.setSpacing(16)
-        self.images_only = QCheckBox("Images only")
-        self.images_only.setObjectName("Switch")
+        self.images_only = Switch("Images only")
         self.images_only.setToolTip("Show only folders and the images SolarViewer opens: FITS files, CASA images and spectra")
         self.images_only.setChecked(True)
         self.images_only.toggled.connect(self._on_filter_switches)
         row.addWidget(self.images_only)
-        self.show_hidden = QCheckBox("Hidden files")
-        self.show_hidden.setObjectName("Switch")
+        self.show_hidden = Switch("Hidden files")
         self.show_hidden.setToolTip("Show files and folders whose names start with a dot")
         self.show_hidden.toggled.connect(self._on_filter_switches)
         row.addWidget(self.show_hidden)
@@ -990,7 +988,7 @@ class RemoteFileBrowser(QDialog):
             button.setIcon(icon(name, palette))
         search = QIcon()
         for ratio in (1, 2):
-            search.addPixmap(pixmap("search", palette["text_secondary"], 13, ratio))
+            search.addPixmap(pixmap("search", palette["text_3"], 13, ratio))
         self._search_action.setIcon(search)
 
     def _on_theme_changed(self, _theme=None):

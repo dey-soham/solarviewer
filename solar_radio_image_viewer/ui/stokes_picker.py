@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.stokes import CORRELATIONS, missing_planes
+from .styles import SPACE_M
 from .widgets import segmented
 
 BASE = ("I", "Q", "U", "V")
@@ -144,7 +145,7 @@ class StokesPicker(QWidget):
         for name in BASE:
             button = QPushButton(name)
             button.setCheckable(True)
-            button.setFixedWidth(button.fontMetrics().horizontalAdvance("W") + 16)
+            button.setFixedWidth(button.fontMetrics().horizontalAdvance("W") + 2 * SPACE_M)
             button.clicked.connect(lambda _=False, n=name: self.combo.setCurrentText(n))
             self._group.addButton(button)
             self._buttons[name] = button

@@ -163,7 +163,7 @@ class WhatsNewDialog(TryIt, QDialog):
         head = QHBoxLayout()
         head.setSpacing(SPACE_S)
         name = QLabel(thing.name)
-        name.setObjectName("SectionTitle")
+        name.setObjectName("Heading")
         head.addWidget(name)
         keys = QLabel(thing.keys or (action.shortcut().toString() if hasattr(action, "shortcut") else ""))
         keys.setObjectName("Meta")

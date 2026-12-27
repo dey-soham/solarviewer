@@ -463,7 +463,7 @@ class GroupHeading(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
         self.name = QLabel(name)
-        self.name.setObjectName("SectionTitle")
+        self.name.setObjectName("Heading")
         layout.addWidget(self.name)
         self.hint = ElidedLabel(" · ".join(said))
         self.hint.setObjectName("Hint")

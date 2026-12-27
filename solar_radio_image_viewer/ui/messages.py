@@ -3,40 +3,62 @@ How the program says something, one way for each kind (none of them stops
 anybody):
 
 - ``toast``: something is done and its result is elsewhere (a file saved, a
-  region deleted that Undo brings back). Over the foot of the image.
+  region deleted that Undo brings back). Over the foot of the picture.
 - ``say``: what one sees anyway ("Zoomed to the Sun"). In the status line, for
   a few seconds.
 - ``Banner``: something is wrong or missing in this window, with the way out.
   It stays until that is dealt with, or closed.
+- ``JobLine``: something takes a while: what, how far it is, how long it still
+  takes, and Stop. In the foot of a window that works on one thing. Elsewhere
+  the pill of ui.activity says the same over the picture.
 
-What takes a while is a job (ui.busy, ui.activity), and a question
-(ui.errors.ask) is only for what would be lost.
+A question (ui.errors.ask) is only for what would be lost.
 """
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolButton
+import time
 
-from .icons import set_icon
-from .notice import Notice
-from .styles import SPACE_M, SPACE_S, set_tone
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .activity import Spinner
+from .icons import icon_pixmap, set_icon
+from .indicator import STOP, Pace, pill_text
+from .notice import TONE_ICONS, Notice
+from .styles import SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
+from .widgets import ElidedLabel, link_button
 
 SAID_MS = 6000
-_ICONS = {"info": "info", "success": "circle-check", "warning": "triangle-alert", "error": "circle-alert"}
 
 
-def toast(widget, text, *notes, path="", link=None):
-    """Say ``text`` over the foot of the window ``widget`` is in. ``path`` is
-    the file it is about, shown under it, with "Show in folder"; ``link`` is
-    (a verb, what it does) in the place of that. Returns the notice."""
+def notice_of(widget):
+    """The notice of the window ``widget`` is in: one for each window, so that
+    two never cover each other."""
     window = widget.window()
-    notice = getattr(window, "_notice", None)
-    if notice is None:
-        place = getattr(window, "_image_area", None) or (lambda: window)
-        notice = window._notice = Notice(window, place)
-    if path and link is None:
-        notice.saved(text, path, *notes)
-    else:
-        notice.say(text, *notes, path=path, link=link)
+    if getattr(window, "_toast", None) is None:
+        place = getattr(window, "_image_area", None) or getattr(window, "activity_area", None)
+        window._toast = Notice(window, lambda: (place and place()) or window)
+    return window._toast
+
+
+def toast(widget, text, *notes, path="", link=None, tone="success"):
+    """Say ``text`` over the foot of the picture of the window ``widget`` is
+    in, or of the window, for a few seconds. ``path`` is the file it is about,
+    shown under it, with "Show in folder"; ``link`` is (a verb, what it does),
+    such as ("Undo", self.undo), in the place of that. ``notes`` are lines
+    under it. ``tone`` is "success", "info", "warning" or "error", which stays
+    until it is closed. Returns the notice."""
+    notice = notice_of(widget)
+    notice.say(text, *notes, path=path, link=link, tone=tone)
     return notice
 
 
@@ -48,8 +70,8 @@ def say(widget, text, ms=SAID_MS):
 
 
 class Banner(QFrame):
-    """A line at the top of what it is about. ``say(text, tone, link)`` shows
-    it; ``link`` is (a verb, what it does)."""
+    """A line at the top of what it is about, which is not there until
+    ``say(text, tone, link)`` shows it; ``link`` is (a verb, what it does)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -58,33 +80,40 @@ class Banner(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_M, SPACE_S, SPACE_S, SPACE_S)
         row.setSpacing(SPACE_S)
+        self._tone = "info"
         self._icon = QLabel()
         self.text = QLabel()
+        self.text.setTextFormat(Qt.PlainText)  # (it names files)
         self.text.setWordWrap(True)
         self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.link = QPushButton()
-        self.link.setObjectName("LinkButton")
-        self.link.clicked.connect(self._go)
+        self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.link = link_button("", self._go)
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")
+        self.close_button.setFixedSize(24, 24)
         self.close_button.setToolTip("Close")
-        set_icon(self.close_button, "x", 14)
+        self.close_button.setAccessibleName("Close")
+        set_icon(self.close_button, "x", 16)
         self.close_button.clicked.connect(self.hide)
         for widget, stretch in ((self._icon, 0), (self.text, 1), (self.link, 0), (self.close_button, 0)):
             row.addWidget(widget, stretch)
         self._deed = None
         self.hide()
+        themed(self, self._style)
+
+    def _style(self, palette):
+        self._icon.setPixmap(icon_pixmap(TONE_ICONS[self._tone], 16, palette[self._tone]))
 
     def say(self, text, tone="warning", link=None):
-        from .icons import icon_pixmap
-        from .styles import theme_manager
-
+        """Say ``text`` until it is closed, or hidden by who said it."""
+        self._tone = tone
         set_tone(self, tone)
-        self._icon.setPixmap(icon_pixmap(_ICONS[tone], 16, theme_manager.palette[tone]))
+        self._style(theme_manager.palette)
         self.text.setText(text)
         name, self._deed = link or ("", None)
         self.link.setText(name)
         self.link.setVisible(link is not None)
+        self.setAccessibleName(text)
         self.show()
 
     def _go(self):
@@ -92,3 +121,90 @@ class Banner(QFrame):
         self.hide()
         if deed is not None:
             deed()
+
+
+def job_bar(parent=None):
+    """The thin line that shows how far some work is, not there while it is
+    not known."""
+    bar = QProgressBar(parent)
+    bar.setObjectName("JobBar")
+    bar.setTextVisible(False)
+    bar.hide()
+    return bar
+
+
+class JobLine(QWidget):
+    """What a window is working on, in its foot: ``start(text, stop)``, then
+    ``progress(done, total)`` as it goes on, and ``end()``. How far it is also
+    shows in ``bar``, one that the window has elsewhere, or else under the words."""
+
+    def __init__(self, parent=None, bar=None):
+        super().__init__(parent)
+        self.spinner = Spinner(16)
+        self.text = ElidedLabel(role="Strong", least=8)
+        self.text.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.far = QLabel()
+        self.far.setObjectName("Label")
+        self.stop_button = QPushButton(STOP)
+        self.stop_button.clicked.connect(self._ask_to_stop)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_S)
+        for widget in (self.spinner, self.text, self.far):
+            row.addWidget(widget)
+        row.addStretch(1)
+        row.addWidget(self.stop_button)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(SPACE_XS)
+        column.addLayout(row)
+        self.bar = bar
+        if bar is None:
+            self.bar = job_bar()
+            column.addWidget(self.bar)
+        self._stop = None
+        self._clock = QTimer(self, interval=1000, timeout=self._say_how_far)
+        self._begin("")
+
+    def _begin(self, text):
+        self._pace, self._done, self._total = Pace(), 0, 0
+        self.text.setFullText(text)
+        self._say_how_far()
+
+    def start(self, text, stop=None):
+        """``text`` ("Saving the video") is under way; ``stop()`` is what ends
+        it early, if that can be."""
+        self._stop = stop
+        self._begin(text)
+        self.stop_button.setVisible(stop is not None)
+        self.stop_button.setEnabled(True)
+        self.spinner.show()
+        self._clock.start()
+
+    def say(self, text):
+        """The work has come to ``text``."""
+        if self.stop_button.isEnabled():  # (else it is being stopped, and says that)
+            self.text.setFullText(text)
+
+    def progress(self, done, total):
+        """It is at ``done`` of ``total``."""
+        self._done, self._total = done, total
+        self._pace.note(done, time.monotonic())
+        self._say_how_far()
+
+    def end(self):
+        """The work is over: the window says how it went."""
+        self._stop = None
+        self._clock.stop()
+        self.spinner.hide()
+        self.bar.hide()
+
+    def _say_how_far(self):
+        self.far.setText(pill_text("", self._done, self._total, self._pace.left(self._total, time.monotonic())))
+        self.bar.setVisible(bool(self._total))
+        self.bar.setRange(0, self._total or 1)
+        self.bar.setValue(self._done)
+
+    def _ask_to_stop(self):
+        self.text.setFullText("Stopping…")
+        self.stop_button.setEnabled(False)
+        self._stop()

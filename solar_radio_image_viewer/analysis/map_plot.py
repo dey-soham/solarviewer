@@ -13,7 +13,7 @@ from PyQt5.QtCore import QPointF, QRectF, QSizeF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
 
 from ..tools.geometry import segment_distance
-from ..ui.styles import FONT_SMALL, SPACE_S, SPACE_XS
+from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS
 from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot
 
 GRIP = 34  # px from its foot, that the mark is dragged by where a drag draws a speed
@@ -96,7 +96,7 @@ class MapMarks(Marks):
         number, if it has one, is on a disc before that."""
         start, end = (self._plot._screen(*place) for place in streak.ends)
         font = QFont(self.font())
-        font.setPointSize(FONT_SMALL)
+        font.setPointSize(FONT_CAPTION)
         font.setWeight(QFont.DemiBold if selected else QFont.Medium)
         metrics = QFontMetricsF(font)
         height, disc = metrics.height(), QRectF()

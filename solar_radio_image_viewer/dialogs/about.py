@@ -61,7 +61,7 @@ def _links(text, links):
     label.setToolTip("\n".join(address.replace("mailto:", "Write to ") for _, address in links))
     # (a label keeps the link colour it first laid out with)
     themed(label, lambda palette: label.setText(text.format(*(
-        f'<a href="{address}" style="color: {palette["link"]}">{name}</a>' for name, address in links
+        f'<a href="{address}" style="color: {palette["accent_text"]}">{name}</a>' for name, address in links
     ))))
     return label
 

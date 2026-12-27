@@ -737,7 +737,7 @@ class ContourSettingsDialog(QDialog):
         item.setText(name)
         item.setToolTip(as_typed(f"{name}\nTick to show its contours, untick to hide them"))
         item.setIcon(
-            swatch_icon(layer.get("pos_color", "white"), theme_manager.palette["text_faint"])
+            swatch_icon(layer.get("pos_color", "white"), theme_manager.palette["text_3"])
         )
         item.setCheckState(Qt.Checked if layer.get("enabled", True) else Qt.Unchecked)
         self.layer_list.blockSignals(False)
@@ -839,7 +839,7 @@ class ContourSettingsDialog(QDialog):
 
     @staticmethod
     def _add_color_item(combo, name, color):
-        combo.addItem(swatch_icon(color, theme_manager.palette["text_faint"]), name, color)
+        combo.addItem(swatch_icon(color, theme_manager.palette["text_3"]), name, color)
 
     def _set_color(self, combo, color):
         """Select ``color`` (a Matplotlib colour) in a colour combo, adding it

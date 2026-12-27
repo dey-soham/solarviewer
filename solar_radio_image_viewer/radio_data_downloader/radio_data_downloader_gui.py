@@ -70,7 +70,7 @@ from ..ui.download_window import (
     show_downloader,
     window_text,
 )
-from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_mono, set_tone, theme_manager
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, set_mono, set_tone, text_font, theme_manager
 from ..ui.widgets import kicker, kicker_row, rule
 from ..utils.network import plain_reason
 
@@ -221,12 +221,10 @@ class RadioDataDownloaderGUI(DownloadWindow):
         for source in sources.SOURCES.values():
             if source.group != group:  # a heading, not to be chosen
                 group = source.group
-                self.source_combo.addItem(group.upper())
+                self.source_combo.addItem(group)
                 heading = self.source_combo.model().item(self.source_combo.count() - 1)
                 heading.setFlags(Qt.NoItemFlags)
-                font = heading.font()
-                font.setPointSizeF(font.pointSizeF() * 0.85)
-                heading.setFont(font)
+                heading.setFont(text_font(FONT_CAPTION, "medium"))
             self.source_combo.addItem(source.name, source.key)
             self.source_combo.setItemData(self.source_combo.count() - 1, source.tip, Qt.ToolTipRole)
         self.source_combo.setMaxVisibleItems(self.source_combo.count())
@@ -461,7 +459,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         self.processing_row.setVisible(source.switch is not None)
         under_title = self.process_switch.sizeHint().width() + SPACE_S if source.switch is not None else 0
         self.options_grid.setContentsMargins(under_title, 0, 0, 0)
-        self.processing_kicker.setText("PROCESSING" if source.switch is not None else "FILES")
+        self.processing_kicker.setText("Processing" if source.switch is not None else "Files")
         self._show_options()
         self.on_station_changed()
 
@@ -663,7 +661,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         when = days[0].strftime("%Y-%m-%d") + (f" to {days[-1]:%m-%d}" if len(days) > 1 else "")
         if self.whole_day() and self.day() is not None:
             when = f"{self.day():%Y-%m-%d}"
-        secondary, accent = theme_manager.palette["text_secondary"], theme_manager.palette["highlight"]
+        secondary, accent = theme_manager.palette["text_3"], theme_manager.palette["accent_text"]
         station = self.choice() if (rstn or chosen.listed) else ""
         if station == getattr(chosen, "every", None):
             station = ""
@@ -731,7 +729,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         if switch is None:
             return
         on, options = self.process_switch.isChecked(), self.options()
-        muted = theme_manager.palette["text_secondary" if self.form.isEnabled() else "disabled"]
+        muted = theme_manager.palette["text_3" if self.form.isEnabled() else "text_off"]
         self.processing_title.setText(switch.title + _muted(f" · {switch.aside}", muted))
         self.processing_desc.setText(facts((source.processing(options) if on else switch.off) + source.besides(options)))
         for key, (_text, tip, _default) in OPTION_TEXTS.items():
@@ -823,7 +821,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
 
     def _show_details(self, est, bad):
         source, start, end = self.source(), est["start"], est["end"]
-        secondary = theme_manager.palette["text_secondary"]
+        secondary = theme_manager.palette["text_3"]
         name, aside, row, text = source.describe(self.choice(), est)
         aside = _escape(aside).replace("-", "\u2011")  # (e-CALLISTO stays in one piece)
         self._put("Station", _escape(name) + (_muted(f" · {aside}", secondary) if aside else ""), "Source")

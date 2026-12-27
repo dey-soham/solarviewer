@@ -15,7 +15,7 @@ from PyQt5.QtCore import Qt, QRectF, QTimer, QPointF
 import os
 import math
 import time
-from .ui.styles import FONT_BODY, FONT_META, FONT_SMALL, theme_manager
+from .ui.styles import FONT_BODY, FONT_CAPTION, theme_manager
 
 
 FRAME_S = 0.03  # between frames of the animation
@@ -395,8 +395,8 @@ class ModernSplashScreen(QSplashScreen):
         room = QRectF(
             rect.left() + self.PAD_X, top, rect.width() - 2 * self.PAD_X, self._status_y(rect) - 5 - top
         )
-        font = QFont("Inter", FONT_META)
-        for size in (FONT_META, FONT_META - 1):
+        font = QFont("Inter", FONT_CAPTION)
+        for size in (FONT_CAPTION, FONT_CAPTION - 1):
             font = QFont("Inter", size)
             needed = QFontMetricsF(font).boundingRect(
                 QRectF(0, 0, room.width(), 1000),
@@ -433,7 +433,7 @@ class ModernSplashScreen(QSplashScreen):
         status_y = self._status_y(rect)
 
         painter.setPen(self.text_secondary)
-        status_font = QFont("Inter", FONT_SMALL)
+        status_font = QFont("Inter", FONT_CAPTION)
         painter.setFont(status_font)
 
         text_rect = QRectF(rect.left() + pad_x, status_y, rect.width() - 2 * pad_x, 18)

@@ -11,7 +11,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
 from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
 
-from ..ui.styles import FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
 from ..ui.widgets import DecimalSpinBox, kicker
 
 
@@ -67,7 +67,7 @@ def follow_swatches(combo):
             color = combo.itemData(index)
             if color:
                 fill = palette["surface"] if color == "auto" else color
-                combo.setItemIcon(index, swatch_icon(fill, palette["text_faint"]))
+                combo.setItemIcon(index, swatch_icon(fill, palette["text_3"]))
 
     themed(combo, outline)
 
@@ -196,7 +196,7 @@ def stat_row(rows, layout):
         column.addWidget(key)
         values[name] = QLabel(value)
         values[name].setObjectName("Mono")
-        values[name].setStyleSheet(f"font-size: {FONT_SMALL}pt;")
+        values[name].setStyleSheet(f"font-size: {FONT_CAPTION}pt;")
         values[name].setTextInteractionFlags(Qt.TextSelectableByMouse)
         column.addWidget(values[name])
         row.addLayout(column)

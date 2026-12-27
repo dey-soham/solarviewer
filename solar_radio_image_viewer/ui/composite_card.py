@@ -416,7 +416,7 @@ def small_picture(kind, live=True, ratio=1.0):
     painter.setClipping(False)
     painter.setOpacity(1)
     painter.setBrush(Qt.NoBrush)
-    painter.setPen(QPen(QColor(theme_manager.palette["border"]), 1))
+    painter.setPen(QPen(QColor(theme_manager.palette["line"]), 1))
     painter.drawPath(frame)
     painter.end()
     return pixmap
