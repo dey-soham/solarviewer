@@ -6,6 +6,7 @@ curve of its colours, and how it is read.
 import logging
 import math
 
+import matplotlib.pyplot as plt
 from PyQt5.QtCore import QSize, Qt, QTimer
 from PyQt5.QtWidgets import (
     QButtonGroup,
@@ -23,13 +24,17 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
+from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.image_stats import IMAGE_STATISTICS_TIPS
 from ..tools.sun_overlays import SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.icons import launcher_icon
-from ..ui.styles import set_tone
-from ..ui.widgets import kicker_row, link_button, segmented, take_comma, toggle_row
+from ..ui.looks import RADIO_COLORMAPS
+from ..ui.searchable_combobox import ColormapSelector
+from ..ui.stretch_combo import StretchCombo
+from ..ui.styles import SPACE_M, SPACE_S, set_tone
+from ..ui.widgets import inline_unit, kicker_row, link_button, segmented, take_comma, toggle_row
 from .loading import BEAM_TIP
 from .panels import STATS_TO_COME, titled_block
 from .presets import AUTO_RANGES
@@ -65,12 +70,105 @@ class DisplayPageMixin:
         # (all of it fits a 900 px high window that shows four panes)
         layout.setContentsMargins(14, 16, 14, 6)
         layout.setSpacing(20)
+        self.polarization_block = self._polarization_block()
+        layout.addWidget(self.polarization_block)
+        layout.addWidget(self._colours_block())
         layout.addWidget(self._overlays_block())
         self.intensity_block = self._intensity_block()
         layout.addWidget(self.intensity_block)
         layout.addWidget(self._image_block())
         layout.addStretch()
         return page
+
+    @staticmethod
+    def _rows(layout):
+        """A grid in ``layout`` for names and the fields after them."""
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(SPACE_M)
+        grid.setVerticalSpacing(SPACE_S)
+        grid.setColumnStretch(1, 1)
+        layout.addLayout(grid)
+        return grid
+
+    def _polarization_block(self):
+        """How much of a ratio or of the polarization angle is shown: in sight
+        only with one of those."""
+        block, layout, _ = titled_block("Polarization")
+        grid = self._rows(layout)
+        threshold_tip = (
+            "Threshold, in units of the RMS (σ) measured in the RMS box.\n"
+            "Lfrac, Vfrac, Q/I, U/I and U/V: pixels whose numerator is below "
+            "threshold × RMS are left blank.\n"
+            "PANG: pixels whose polarized intensity is below it are left blank.\n"
+            "All six are also blank further from the Sun than the limit "
+            "under this.\n"
+            "Blank pixels count for nothing in statistics, the display range "
+            "and contours.\n"
+            "I, Q, U, V and L are shown as they are."
+        )
+        self.threshold_entry = QLineEdit("10")
+        fit_width_to_text(self.threshold_entry, "000.0σ")
+        self.threshold_entry.setAccessibleName("Threshold")
+        self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
+        inline_unit(self.threshold_entry, "σ")
+        limit_tip = (
+            "How far from the Sun's centre Lfrac, Vfrac, Q/I, U/I, U/V and PANG "
+            "are shown, in arcminutes. Further out they are left blank.\n"
+            "0 shows them over the whole image: for emission far from the disk "
+            "(a CME, a moving source), or an image whose Sun is not where the "
+            "ephemeris puts it (no refraction correction).\n"
+            "The centre is the Sun's position at the time of the image, or the "
+            "middle of the image when the Sun is not in it.\n"
+            "I, Q, U, V and L are shown everywhere."
+        )
+        self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
+        fit_width_to_text(self.sun_limit_entry, "000.0′")
+        self.sun_limit_entry.setAccessibleName("Within")
+        self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
+        inline_unit(self.sun_limit_entry, "′")
+        self._threshold_controls = {}  # and what each says it does
+        for row, (words, field, tip) in enumerate((
+            ("Blank where weaker than", self.threshold_entry, threshold_tip),
+            ("Blank further from the Sun than", self.sun_limit_entry, limit_tip),
+        )):
+            label = QLabel(words)
+            label.setObjectName("Label")
+            for control in (label, field):
+                control.setToolTip(tip)
+                self._threshold_controls[control] = tip
+            grid.addWidget(label, row, 0)
+            grid.addWidget(field, row, 1, Qt.AlignRight)
+        take_comma(self.threshold_entry, self.sun_limit_entry)
+        self.stokes_picker.productShown.connect(self._follow_threshold_use)
+        return block
+
+    def _follow_threshold_use(self, stokes):
+        """The threshold and the limit round the Sun are there for the products
+        they act on (Lfrac, Vfrac, Q/I, U/I, U/V, PANG)."""
+        self.polarization_block.setVisible(self.current_image_data is not None and uses_rms(stokes))
+        for control, tip in self._threshold_controls.items():
+            control.setEnabled(True)  # (a composite has greyed them)
+            control.setToolTip(tip)
+
+    def _colours_block(self):
+        """The colormap and the stretch, as take_usual_look sets them."""
+        block, layout, _ = titled_block("Colours")
+        grid = self._rows(layout)
+        self.cmap_combo = ColormapSelector(
+            preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps())
+        )
+        self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
+        self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
+        self.cmap_combo.colormapSelected.connect(self.update_display)
+        self.stretch_combo = StretchCombo()
+        self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
+        for row, (words, field) in enumerate((("Colormap", self.cmap_combo), ("Stretch", self.stretch_combo))):
+            label = QLabel(words)
+            label.setObjectName("Label")
+            grid.addWidget(label, row, 0)
+            grid.addWidget(field, row, 1)
+        return block
 
     def _overlays_block(self):
         self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)

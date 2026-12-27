@@ -308,6 +308,13 @@ class CanvasMixin:
         stack = getattr(self, "_canvas_stack", None)
         if stack is not None and not (shown and self.overview_open()):
             stack.setCurrentIndex(1 if shown else 0)
+            if self.page is not None:
+                self.page.show_frame()  # (an image has more round it than the start page)
+
+    def canvas_shown(self):
+        """Whether an image (or the overview of its folder) is in the place of
+        the empty state."""
+        return self._canvas_stack.currentIndex() > 0
 
     def prepare_unseen(self):
         """An image is to be drawn in this pane before it is on screen (in a

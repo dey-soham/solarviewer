@@ -822,9 +822,12 @@ class Popover(QFrame):
 
     def place_over(self, button, height, right=False):
         """Stand over the ``button``, ``height`` high, with their left edges in
-        line, or the ``right`` ones."""
+        line, or the ``right`` ones; under it where there is no room over it."""
         corner = button.mapToGlobal(QPoint(button.width() if right else 0, 0))
-        self.move(corner.x() - (self.width() if right else 0), corner.y() - height - SPACE_S)
+        y = corner.y() - height - SPACE_S
+        if y < button.window().geometry().top():
+            y = corner.y() + button.height() + SPACE_S
+        self.move(corner.x() - (self.width() if right else 0), y)
 
 
 def key_parts(key):

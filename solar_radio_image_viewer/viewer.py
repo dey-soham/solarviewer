@@ -42,6 +42,7 @@ from .ui.icons import launcher_icon, themed_icon
 from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
+from .utils.saved_settings import saved
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
 from .version import __version__
 from .tools import (
@@ -72,7 +73,7 @@ from .core import (
     PresetMenuMixin,
     RemoteModeMixin,
 )
-from .core.compare import PAGES, ImagePage
+from .core.compare import INSPECTOR_SHOWN, PAGES, ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
 from .core.composite_layers import CompositeLayersMixin
@@ -91,6 +92,7 @@ from .core.navigation import NavigationMixin
 from .core.panels import PanelsMixin
 from .core.rail import RailMixin
 from .core.start_page import StartPageMixin
+from .core.status_line import StatusLine
 from .core.time_page import TimePageMixin
 from .core.planes import PlanesMixin
 from .core.difference import DifferenceMenuMixin, DifferenceMixin
@@ -100,7 +102,6 @@ from .core.timeline import PaneTimeline
 from .core.canvas_menu import CanvasMenuMixin
 from .core.region_commands import RegionCommandsMixin
 from .core.region_panel import RegionPanelMixin
-from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
 from .core.window_commands import CommandPaletteMixin
@@ -387,10 +388,10 @@ class SolarRadioImageTab(
     def setup_ui(self, on_stage):
         """The canvas (the empty state until an image is loaded) fills this
         widget. The controls around it are built here for the page that
-        holds the pane to place (core.compare.ImagePage): the top bar, the
-        canvas bar, and the inspector's header, Display and Statistics
-        pages and cursor readout. ``on_stage(text, percent)`` hears how far
-        it got (the splash screen, the first time)."""
+        holds the pane to place (core.compare.ImagePage): its part of the
+        header, the tools, the bar under the image and the pages of the
+        inspector. ``on_stage(text, percent)`` hears how far it got (the
+        splash screen, the first time)."""
         from PyQt5.QtWidgets import QStackedWidget
 
         layout = QVBoxLayout(self)
@@ -415,6 +416,7 @@ class SolarRadioImageTab(
         self.timeline = PaneTimeline(self)
         self.rail = self.setup_rail()
         self.canvas_bar = self.setup_figure_toolbar()
+        self.setup_composite_action()
         self.offer_tools(False)
         on_stage("Building the inspector…", 93)
         self.create_inspector()
@@ -429,9 +431,7 @@ class SolarRadioImageTab(
             self.rail,
             self.timeline.strip,
             self.canvas_bar,
-            self.inspector_header,
             *(getattr(self, attribute) for _name, attribute in PAGES),
-            self.cursor_readout,
         )
 
     def _name_icon_only_controls(self):
@@ -1304,6 +1304,7 @@ class SolarRadioImageViewerApp(
         self.tab_widget.moved.connect(lambda start, end: self.tabs.insert(end, self.tabs.pop(start)))
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
         self.tabs = []
+        self.inspector_shown = saved(INSPECTOR_SHOWN, True)
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
 
@@ -1315,13 +1316,15 @@ class SolarRadioImageViewerApp(
         self.remote_connection = None  # SSHConnection when connected
         self.remote_cache = None  # RemoteFileCache for downloaded files
 
-        # Remote connection status indicator in status bar (clickable),
-        # its dot green while connected and red while not
-        self.remote_status_btn = StatusDotButton("Not connected")
+        # What is under the pointer, what is said, and at the right end the
+        # server while there is one
+        self.status_line = StatusLine(self.tab_widget.currentWidget)
+        self.setStatusBar(self.status_line)
+        self.tab_widget.currentChanged.connect(lambda _index: self.status_line.refresh())
+        self.remote_status_btn = StatusDotButton()
         self.remote_status_btn.setCursor(Qt.PointingHandCursor)
-        self.remote_status_btn.setToolTip(NOT_CONNECTED)
         self.remote_status_btn.clicked.connect(self._on_remote_status_clicked)
-        self.statusBar().addPermanentWidget(self.remote_status_btn)
+        self.remote_status_btn.hide()
 
         # Update Notification Button (Hidden by default)
         self.update_btn = QPushButton("Update available")
@@ -1330,7 +1333,7 @@ class SolarRadioImageViewerApp(
         self.update_btn.setCursor(Qt.PointingHandCursor)
         self.update_btn.setVisible(False)
         self.update_btn.clicked.connect(self._on_update_clicked)
-        self.statusBar().addPermanentWidget(self.update_btn)
+        self.status_line.add(self.remote_status_btn, self.update_btn)
 
         # Start update check in background (unless turned off: Preferences,
         # or the switch in Help > Check for updates)
@@ -1354,7 +1357,6 @@ class SolarRadioImageViewerApp(
         # Enable drag and drop
         self.setAcceptDrops(True)
 
-        self.statusBar().showMessage("Ready")
         on_stage("Building the menus…", 75)
         self.create_menus()
         self._place_tab_strip()

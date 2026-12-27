@@ -1,6 +1,6 @@
 """
 A bar that gives way in steps where it is too narrow for all it holds, and the
-one under the image: the way through the files, the layout of the page.
+one under the image: the way through the files.
 """
 
 from PyQt5.QtCore import QEvent
@@ -133,26 +133,15 @@ class FigureToolbarMixin:
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(12, 6, 12, 6)
         layout.setSpacing(SPACE_S)
-        # Room for the page's controls (see core.compare.ImagePage, which
-        # moves them into the active pane's bar)
-        self.page_tools_slot, self.page_controls_slot = QHBoxLayout(), QHBoxLayout()
-        for slot in (self.page_tools_slot, self.page_controls_slot):
-            slot.setContentsMargins(0, 0, 0, 0)
-            slot.setSpacing(SPACE_S)
-        layout.addLayout(self.page_tools_slot)
         layout.addStretch()
         layout.addWidget(self.setup_navigation())
         layout.addStretch()
-        layout.addLayout(self.page_controls_slot)
-        composite = self.setup_composite_button()
-        layout.addWidget(composite)
-        # What goes first in a narrow window: the keys O, { } and C do the same,
-        # the File list has the filter, the title says what the number of the
-        # plane is of
+        # What goes first in a narrow window: the keys O and { } do the same, the
+        # File list has the filter, the title says what the number of the plane
+        # is of
         bar.optional = [
             [self._overview_btn],
             [self._first_file_btn, self._last_file_btn],
-            [composite],
             [self._filter_btn],
             [self.plane_stepper.word],
         ]

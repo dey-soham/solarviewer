@@ -1,17 +1,17 @@
 """
 The inspector of one image: its pages (each in a file of its own: Display in
 core/display_page.py, Measure in core/measure_page.py, Time in core/time_page.py,
-Info in core/info_page.py, a composite's Layers in core/composite_layers.py) and
-the readout of the cursor. What stands over the image is in core/header.py, the
-page before an image in core/start_page.py.
+Info in core/info_page.py, a composite's Layers in core/composite_layers.py).
+What stands over the image is in core/header.py, what is under the pointer in
+core/status_line.py, the page before an image in core/start_page.py.
 """
 
 from PyQt5.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ..ui.cursor_readout import CursorReadout
 from ..ui.styles import SPACE_L, SPACE_XL
 from ..ui.widgets import ScrollPage, kicker, kicker_row
 from .loading import BEAM_TIP
+from .status_line import PointerReadout
 
 STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
 NO_IMAGE = "Open an image first"  # why a control is greyed
@@ -79,16 +79,14 @@ class PanelsMixin:
 
     # ---------------------------------------------------------- inspector
     def create_inspector(self):
-        """This pane's parts of the inspector, for its page to stack (see
-        core.compare.ImagePage and its PAGES): the header, the pages, the
-        cursor readout pinned at the foot."""
-        self.inspector_header = self._inspector_header()
+        """This pane's pages of the inspector, for its page to stack (see
+        core.compare.ImagePage and its PAGES)."""
         self.display_page = ScrollPage(self._display_page())
         self.measure_page = ScrollPage(self._measure_page())
         self.time_page = ScrollPage(self._time_page())
         self.info_page = ScrollPage(self._info_page())
         self.layers_page = ScrollPage(self._layers_page())
-        self.cursor_readout = CursorReadout()
+        self.cursor_readout = PointerReadout(self)
         self.inspector_tabs = None  # the tabs of the inspector's pages
         # What does nothing without an image, and its tooltip
         self._image_button_tips = {
@@ -104,13 +102,14 @@ class PanelsMixin:
         self.show_image_context(None)
 
     def show_image_context(self, time):
-        """What the inspector says about the image shown: the header lit
-        (faded with none), the launchers' tooltips naming the observation
-        time, the range's unit, the readout's frame name, Reload offered."""
+        """What the header and the inspector say about the image shown: its
+        Stokes parameters, its unit and its coordinates, the time in the
+        launchers' tooltips, the range's unit, what can be done with it."""
         if not hasattr(self, "cursor_readout"):
             return  # (the inspector is still being built)
         loaded = self.current_image_data is not None
         self.show_header_context(time)
+        self.show_info_context(time)
         self.range_unit_label.setText(self.display_unit() if loaded else "")
         self.image_unit_label.setText(self.value_unit() if loaded else "")
         self.show_radial_row()
@@ -118,7 +117,6 @@ class PanelsMixin:
         for button, tip in self._image_button_tips.items():
             button.setEnabled(loaded)
             button.setToolTip(tip if loaded else without_image(tip))
-        self.stokes_label.setEnabled(loaded)
         if not loaded:
             # (and the loaders offer what an image has of these)
             self.stokes_picker.offer_none(NO_IMAGE)
@@ -127,7 +125,6 @@ class PanelsMixin:
         self._follow_threshold_use(self.stokes_combo.currentText())
         for label in self.display_page.findChildren(QLabel):
             label.setEnabled(loaded)
-        self.cursor_readout.setEnabled(loaded)
         self.update_gamma_slider_state()
         self.offer_tools(loaded)
         if not loaded:

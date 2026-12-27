@@ -1,208 +1,442 @@
 """
-What stands over the image: the file, Stokes, the threshold, the colormap and
-the stretch, and what the image is in (its unit, its coordinates).
+What stands over the image, in one row: the way to open one, what is shown, how
+it is (its Stokes parameter, its unit, its coordinates), several images in one,
+and the ways to save it.
+
+The row is the page's (:class:`PageHeader`): one for all of its panes, about the
+active one. What each pane has of its own in it (:class:`HeaderMixin`) are the
+controls that hold how its image is shown.
 """
 
 import os
+import re
+from typing import NamedTuple
 
-import matplotlib.pyplot as plt
-from PyQt5 import sip
-from PyQt5.QtCore import QSize, Qt
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton
+from PyQt5.QtCore import QRectF, QSize, Qt
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter
+from PyQt5.QtWidgets import (
+    QAbstractButton,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QSizePolicy,
+    QStackedWidget,
+    QToolButton,
+    QWidget,
+)
 
 from ..processing.dependencies import CASA_AVAILABLE, NO_CASA
-from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
+from ..processing.differences import SIGNS, WORDS, in_words
+from ..ui.controls import SplitButton
 from ..ui.conversion_control import ConversionControl
-from ..ui.geometry import fit_width_to_text
-from ..ui.icons import launcher_icon, themed_icon
-from ..ui.looks import RADIO_COLORMAPS
-from ..ui.open_image import path_from_text
-from ..ui.searchable_combobox import ColormapSelector
+from ..ui.icons import set_icon
+from ..ui.recent_files import recent_images, told_apart
 from ..ui.stokes_picker import StokesPicker
-from ..ui.stretch_combo import StretchCombo
-from ..ui.widgets import PathEdit, inline_unit, take_comma, vrule
+from ..ui.styles import (
+    FONT_BODY,
+    FONT_CAPTION,
+    RADIUS,
+    SPACE_L,
+    SPACE_M,
+    SPACE_S,
+    text_font,
+    theme_manager,
+)
+from ..ui.widgets import as_typed, with_widest_digits
 from .figure_toolbar import _CanvasBar
-from .panels import NO_IMAGE
+
+HEADER_HEIGHT = 48
+TITLE_HEIGHT = 40
+TITLE_LEAST = 320  # pixels that what is shown always has, if it needs them: a long name is shortened to it
+RECENT = 8  # files at the arrow of Open
+MONTHS = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)  # fmt: skip
+# What a difference is called under its times
+DIFFERENCES = {"running": "Running difference", "base": "Difference from the base", "ratio": "Ratio to the base"}
 
 
-def _clock(time):
-    """``time`` ("2023-03-10T13:24:07.3") as a clock reading ("13:24")."""
-    text = str(time)
-    if "T" in text:
-        text = text.split("T", 1)[1]
-    elif " " in text:
-        text = text.split(" ", 1)[1]
-    return text[:5] if len(text) >= 5 and text[2] == ":" else str(time)
+# ------------------------------------------------------------ what is shown
+class Shown(NamedTuple):
+    """What the header says of an image."""
+
+    first: str  # "13:26:41 UTC · 110.74 MHz"
+    second: str = ""  # "10 March 2023 · image 21 of 59"
+    short: str = ""  # the first in less room: "13:26:41 UTC · 111 MHz"
+    whole: str = ""  # where it is, for the tooltip
+
+
+def day_text(time):
+    """The day of ``time`` ("2023-03-10T13:26:41.2") in words, "10 March 2023"."""
+    found = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(time or ""))
+    if not found or not 1 <= int(found[2]) <= 12:
+        return ""
+    return f"{int(found[3])} {MONTHS[int(found[2]) - 1]} {found[1]}"
+
+
+def clock_text(time):
+    """The time of the day of ``time``, "13:26:41"."""
+    found = re.search(r"[T ](\d{2}:\d{2}:\d{2})", str(time or ""))
+    return found[1] if found else ""
+
+
+def shorter_frequency(text):
+    """"110.74 MHz" in less room, "111 MHz", as in all of ``text``."""
+    return re.sub(
+        r"(\d+\.\d+) (MHz|GHz|kHz)",
+        lambda found: f"{float(found[1]):.{1 if found[2] == 'GHz' else 0}f} {found[2]}", text,
+    )
+
+
+def _of_cube(part):
+    """"Channel 3 / 64", as a title has it, in the header's words, "channel 3 of
+    64"; "" of what is not of a cube."""
+    found = re.fullmatch(r"(Channel|Time|Plane) ([\d,]+) / ([\d,]+)", part)
+    return f"{found[1].lower()} {found[2]} of {found[3]}" if found else ""
+
+
+def what_is_shown(pane):
+    """The :class:`Shown` of the image on the screen of ``pane``."""
+    path, title, time = (what or "" for what in pane.image_on_screen())
+    name = os.path.basename(str(path).rstrip("/"))
+    if pane.current_image_data is None:
+        waiting = pane.session_waiting
+        if waiting is not None:  # (an image of a session, on a server)
+            place = waiting["file"]
+            return Shown(os.path.basename(place["path"]), f"Waits for {place['server']}", whole=place["path"])
+        return Shown(name, "Loading…", whole=str(path)) if name else Shown("No image", "Open one, or drop it here")
+    place, total = pane.place_on_screen(), len(pane._file_list)
+    at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
+    when = str(time).replace("T", " ", 1)
+    parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]
+    cube = [_of_cube(part) for part in parts]
+    of_what = [
+        part.removeprefix("SDO/").removeprefix("SOHO ") for part, plane in zip(parts, cube) if not plane
+    ]
+    cube, day, clock = " · ".join(filter(None, cube)), day_text(time), clock_text(time)
+    clock = f"{clock} UTC" if clock else ""
+    kind = ""
+    compared = pane.compared_on_screen()
+    if pane.shown_composite() is not None:
+        kind, cube = "Composite", ""
+        caption = pane.composite_caption().split(" · ")
+        of_what = [part for part in caption if not re.fullmatch(r"\d\d:\d\d:\d\d", part)]
+        clock = next((f"{part} UTC" for part in caption if part not in of_what), clock)
+        first = [*of_what, clock]
+    elif compared is not None:
+        kind, words = DIFFERENCES[compared.kind], in_words(compared)
+        sign = f" {SIGNS[compared.kind]} "
+        of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
+        first = [words.clocks or clock, *of_what]
+    elif clock:
+        first = [clock, *of_what]
+    else:
+        height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
+        return Shown(name, " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at])), whole=str(path))
+    first = " · ".join(filter(None, first)) or name
+    return Shown(first, " · ".join(filter(None, [kind, day, cube, at])), shorter_frequency(first), str(path))
+
+
+class ShownTitle(QAbstractButton):
+    """What is shown, in two lines: when and what, and under that the day and
+    which of the images of its folder it is. A press opens what else there is to
+    know of it. Too little room for all, the ``line`` under it goes, then its
+    frequency is ``rounded``, and last its middle: the bar it is in says when."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.setFixedHeight(TITLE_HEIGHT)
+        self._shown = Shown("")
+        self._line = self._whole = True
+
+    def show_image(self, shown):
+        if shown == self._shown:
+            return
+        widths = self._widths()
+        self._shown = shown
+        self.setText(shown.first)
+        self.setAccessibleName(". ".join(filter(None, shown[:2])))
+        self.setToolTip(as_typed(shown.whole or shown.first) + "\nClick for all that is known of it")
+        if self._widths() != widths:
+            self.updateGeometry()
+        self.update()
+
+    def show_line(self, shown):
+        self._line = shown
+        self._changed()
+
+    def show_whole(self, shown):
+        self._whole = shown
+        self._changed()
+
+    def _changed(self):
+        self.updateGeometry()
+        self.update()
+
+    def _lines(self):
+        """(text, its font, its colour) of what there is room for."""
+        shown = self._shown
+        lines = [(shown.first if self._whole else shown.short or shown.first, text_font(FONT_BODY, "medium"), "text")]
+        if shown.second and self._line:
+            lines.append((shown.second, text_font(FONT_CAPTION), "text_3"))
+        return lines
+
+    def _widths(self):
+        """What the lines need, with room for every number that may come in the
+        place of theirs while the images are gone through."""
+        widths = []
+        for text, font, _ink in self._lines():
+            metrics = QFontMetricsF(font)
+            text = re.sub(r"\b([\d,]+) of ([\d,]+)", r"\2 of \2", text)
+            widths.append(metrics.horizontalAdvance(with_widest_digits(metrics, text)))
+        return widths
+
+    def sizeHint(self):
+        return QSize(int(max(self._widths())) + 2 * SPACE_S + 1, TITLE_HEIGHT)
+
+    def minimumSizeHint(self):
+        return QSize(min(TITLE_LEAST, self.sizeHint().width()), TITLE_HEIGHT)
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        palette = theme_manager.palette
+        if self.underMouse() or self.isDown():
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(palette["fill_hover" if self.isDown() else "fill"]))
+            painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
+        lines = self._lines()
+        heights = [QFontMetricsF(font).height() for _text, font, _ink in lines]
+        y, room = (self.height() - sum(heights)) / 2, self.width() - 2 * SPACE_S
+        for (text, font, ink), height in zip(lines, heights):
+            painter.setFont(font)
+            painter.setPen(QColor(palette[ink]))
+            text = QFontMetricsF(font).elidedText(text, Qt.ElideMiddle, room)
+            painter.drawText(QRectF(SPACE_S, y, room + 1, height), Qt.AlignVCenter | Qt.AlignLeft, text)
+            y += height
+
+
+# ---------------------------------------------------------------- the row
+class ShownOnly(QStackedWidget):
+    """Several widgets in one place, which is as large as the one shown."""
+
+    def sizeHint(self):
+        shown = self.currentWidget()
+        return shown.sizeHint() if shown is not None else QSize(0, 0)
+
+    def minimumSizeHint(self):
+        shown = self.currentWidget()
+        return shown.minimumSizeHint() if shown is not None else QSize(0, 0)
+
+
+class _Step:
+    """A part of the header that gives way: ``show(bool)`` has it whole, or not."""
+
+    def __init__(self, show):
+        self.setVisible = show
+
+
+class PageHeader(_CanvasBar):
+    """The header of ``page`` (core.compare.ImagePage). ``panes`` is the place for
+    what each pane has of its own in it."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.setObjectName("TopBar")
+        self.setFixedHeight(HEADER_HEIGHT)
+        self._page = page
+        row = QHBoxLayout(self)
+        row.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
+        row.setSpacing(SPACE_S)
+        self.open_button = SplitButton("Open…", "folder-open", self._open, QMenu(self))
+        self.open_button.button.setToolTip("Open (Ctrl+O): images, CASA images and dynamic spectra")
+        self.open_button.arrow.setToolTip("Recent files, a server, downloads, sessions")
+        self.open_button.arrow.menu().aboutToShow.connect(self._fill_open_menu)
+        row.addWidget(self.open_button)
+        self.title = ShownTitle()
+        self.title.clicked.connect(lambda: page.show_page("Info"))
+        row.addWidget(self.title)
+        self.panes = ShownOnly()
+        self.panes.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        row.addWidget(self.panes)
+        row.addStretch(1)
+        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, QMenu(self), quiet=True)
+        self.combine_button.button.setCheckable(True)
+        self.combine_button.arrow.setToolTip("Side by side, differences")
+        self.combine_button.arrow.menu().aboutToShow.connect(self._fill_combine_menu)
+        self.alone_button = QToolButton()  # (while several images are combined)
+        self.alone_button.setObjectName("RowButton")
+        set_icon(self.alone_button, "x", 14)
+        self.alone_button.clicked.connect(self._show_alone)
+        self.alone_button.hide()
+        combine = QHBoxLayout()
+        combine.setSpacing(0)
+        combine.addWidget(self.combine_button)
+        combine.addWidget(self.alone_button)
+        row.addLayout(combine)
+        self.save_button = SplitButton("Save", "download", self._save, QMenu(self))
+        self.save_button.button.setToolTip("Save figure (Ctrl+S): for a paper, a slide or as it looks here")
+        self.save_button.arrow.setToolTip("Copy the picture, save the data, the regions, a video")
+        self.save_button.arrow.menu().aboutToShow.connect(self._fill_save_menu)
+        row.addWidget(self.save_button)
+        self.inspector_button = QToolButton()
+        self.inspector_button.setObjectName("RowButton")
+        self.inspector_button.setFixedSize(28, 28)
+        self.inspector_button.setCheckable(True)
+        self.inspector_button.setChecked(True)
+        set_icon(self.inspector_button, "panel-right", 16)
+        self.inspector_button.clicked.connect(lambda on: page.unfold_inspector(on))
+        row.addWidget(self.inspector_button)
+        self.optional = [
+            [_Step(self.combine_button.set_words_shown)],
+            [_Step(self.title.show_line)],
+            [_Step(self.title.show_whole)],
+            [_Step(self.save_button.set_words_shown)],
+            [_Step(self.open_button.set_words_shown)],
+        ]
+        self.refresh()
+
+    # --------------------------------------------------------- its state
+    def refresh(self):
+        """What is shown is another image, or it is shown in another way."""
+        page = self._page
+        pane = page.active_pane
+        if pane is None:
+            return
+        self.title.show_image(what_is_shown(pane))
+        state = page.combined()
+        word = state or "Combine"
+        button = self.combine_button.button
+        button.setChecked(bool(state))
+        if button.property("words") != word:
+            button.setProperty("words", word)
+            button.setAccessibleName(word)
+            if button.text():
+                button.setText(word)
+        button.setToolTip(
+            f"{state} (C): other images with this one, or in another way" if state
+            else "Combine (C): this image with others, in one picture, side by side or as a difference"
+        )
+        self.alone_button.setVisible(bool(state))
+        self.alone_button.setToolTip("Show this image alone")
+        self.inspector_button.setChecked(page.inspector_unfolded())
+        self.inspector_button.setToolTip(
+            "Fold the panel away (I)" if page.inspector_unfolded() else "Show the panel again (I)"
+        )
+
+    # ------------------------------------------------------------ its menus
+    def _window(self):
+        return self._page.window()
+
+    def _open(self):
+        self._page.active_pane.select_file_or_directory()
+
+    def _fill_open_menu(self):
+        menu, window = self.open_button.arrow.menu(), self._window()
+        menu.clear()
+        menu.setToolTipsVisible(True)
+        paths = recent_images()[:RECENT]
+        width = 48 * menu.fontMetrics().averageCharWidth()
+        for path, (name, folder) in zip(paths, told_apart(paths)):
+            text = menu.fontMetrics().elidedText(f"{name} — {folder}" if folder else name, Qt.ElideMiddle, width)
+            action = menu.addAction(text.replace("&", "&&"))
+            action.setToolTip(as_typed(path))
+            action.triggered.connect(lambda _=False, path=path: window.open_recent_image(path))
+        if paths:
+            menu.addSeparator()
+        connection = window.remote_connection
+        if connection is not None and connection.is_connected():
+            menu.addAction(f"From {connection.connection_info}…").triggered.connect(window.show_remote_file_browser)
+        else:
+            menu.addAction("From a server…").triggered.connect(window.show_remote_connection_dialog)
+        menu.addAction("Download solar images…").triggered.connect(window.launch_data_downloader_gui)
+        menu.addSeparator()
+        menu.addAction("Open session…").triggered.connect(window.choose_session)
+        window.offer_sessions()
+        again = menu.addAction("Reopen last session")
+        again.setEnabled(window.reopen_session_act.isEnabled())
+        again.setToolTip(window.reopen_session_act.toolTip())
+        again.triggered.connect(window.reopen_last_session)
+
+    def _save(self):
+        self._window().export_data()
+
+    def _fill_save_menu(self):
+        menu, window = self.save_button.arrow.menu(), self._window()
+        menu.clear()
+        menu.addAction("Save figure…\tCtrl+S").triggered.connect(window.export_data)
+        menu.addSeparator()
+        menu.addAction("Copy picture\tCtrl+C").triggered.connect(window.copy_picture)
+        menu.addAction("Copy as Python").triggered.connect(window.copy_as_python)
+        menu.addSeparator()
+        for text, commands in (("Save image data", window.image_data_menu), ("Save regions", window.region_data_menu)):
+            inner = menu.addMenu(text)
+            inner.setToolTipsVisible(True)
+            inner.addActions(commands.actions())
+            inner.menuAction().setEnabled(commands.menuAction().isEnabled())
+        menu.addAction("Save video…").triggered.connect(window.show_create_video_dialog)
+
+    # ----------------------------------------------- several images in one
+    def open_combine_card(self, button=None):
+        """The card with what can be made of this image and others, at
+        ``button``."""
+        self.refresh()  # (the press has turned it on)
+        self._page.player.stop()
+        self._page.active_pane.offer_composites()
+
+    def _fill_combine_menu(self):
+        page, menu, window = self._page, self.combine_button.arrow.menu(), self._window()
+        page.player.stop()
+        menu.clear()
+        menu.addAction("Composite…\tC").triggered.connect(lambda: self.open_combine_card())
+        menu.addSection("Side by side")
+        menu.addActions(list(page._layout_actions.values()))
+        menu.addSection("Difference")
+        window._check_difference_action()
+        menu.addActions(window.difference_menu.actions())
+
+    def _show_alone(self):
+        self._page.player.stop()
+        self._page.show_alone()
 
 
 class HeaderMixin:
-    """Builds what stands over the image of a pane, and keeps it in step.
+    """Builds what a pane has of its own in the header of its page: which Stokes
+    parameter, which unit and which coordinates its image is shown in.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
     """
 
-    # ------------------------------------------------------------ top bar
-    def _follow_threshold_use(self, stokes):
-        """The threshold and the limit round the Sun, enabled only for a
-        product they act on (Lfrac, Vfrac, Q/I, U/I, U/V, PANG)."""
-        loaded = self.current_image_data is not None
-        used = loaded and uses_rms(stokes)
-        note = f"Not used for {stokes}: it is shown as it is." if loaded else NO_IMAGE
-        for widget, tip in getattr(self, "_threshold_controls", {}).items():
-            widget.setEnabled(used)
-            widget.setToolTip(tip if used else f"{note}\n\n{tip}")
-
     def create_top_bar(self):
-        """The bar above the image: the file, Stokes, the threshold, the
-        colormap and the stretch. Returns the widget."""
-        bar = _CanvasBar()
-        bar.setObjectName("TopBar")
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(14, 7, 14, 7)
-        layout.setSpacing(14)
-        rules = vrule(), vrule()
+        """Returns the widget."""
+        bar = QWidget()
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(SPACE_S, 0, 0, 0)
+        row.setSpacing(SPACE_L)
 
-        # The file: typed or pasted and entered, or chosen with the icon
-        self.dir_entry = PathEdit()
-        self.dir_entry.setPlaceholderText("FITS file or CASA image")
-        self.dir_entry.setAccessibleName("Image shown")
-        self.dir_entry.setToolTip(
-            "The image shown. Type or paste a path and press Enter, or click "
-            "the icon to choose one (Ctrl+O)"
-        )
-        self.dir_entry.setClearButtonEnabled(False)
-        # (as wide as the bar's other controls leave at the window's least width)
-        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 22)
-        # (once the key is done with: it goes on to the window, which has the image
-        # drawn anew if that has the keyboard by then)
-        self.dir_entry.returnPressed.connect(self._open_entered_path, Qt.QueuedConnection)
-        self.browse_action = self.dir_entry.addAction(
-            QIcon(themed_icon("fd_folder.svg")), QLineEdit.LeadingPosition
-        )
-        self.browse_action.setToolTip("Open a FITS file or CASA image (Ctrl+O)")
-        self.browse_action.triggered.connect(self.select_file_or_directory)
-        layout.addWidget(self.dir_entry, 1)
-        layout.addWidget(rules[0])
-
-        # Stokes
+        # The word before the letters there are, or all there is to say of an
+        # image of one parameter
+        stokes = QHBoxLayout()
+        stokes.setSpacing(SPACE_S)
         self.stokes_label = QLabel("Stokes")
-        self.stokes_label.setObjectName("Hint")
+        self.stokes_label.setObjectName("Label")
         self.stokes_picker = StokesPicker()
         self.stokes_combo = self.stokes_picker.combo
         self.stokes_combo.currentTextChanged.connect(self.on_stokes_changed)
-        layout.addWidget(self.stokes_label)
-        layout.addWidget(self.stokes_picker)
-
-        # Threshold (sigma)
-        thresh_label = QLabel("Threshold")
-        thresh_label.setObjectName("Hint")
-        threshold_tip = (
-            "Threshold, in units of the RMS (σ) measured in the RMS box.\n"
-            "Lfrac, Vfrac, Q/I, U/I and U/V: pixels whose numerator is below "
-            "threshold × RMS are left blank.\n"
-            "PANG: pixels whose polarized intensity is below it are left blank.\n"
-            "All six are also blank further from the Sun than the limit "
-            "beside this (Within).\n"
-            "Blank pixels count for nothing in statistics, the display range "
-            "and contours.\n"
-            "I, Q, U, V and L are shown as they are."
-        )
-        thresh_label.setToolTip(threshold_tip)
-        self.threshold_entry = QLineEdit("10")
-        fit_width_to_text(self.threshold_entry, "000.0σ")
-        self.threshold_entry.setToolTip(threshold_tip)
-        self.threshold_entry.setAccessibleName("Threshold")
-        self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
-        inline_unit(self.threshold_entry, "σ")
-        layout.addWidget(thresh_label)
-        layout.addWidget(self.threshold_entry)
-
-        # How far from the Sun a ratio or the angle is shown
-        limit_label = QLabel("Within")
-        limit_label.setObjectName("Hint")
-        limit_tip = (
-            "How far from the Sun's centre Lfrac, Vfrac, Q/I, U/I, U/V and PANG "
-            "are shown, in arcminutes. Further out they are left blank.\n"
-            "0 shows them over the whole image: for emission far from the disk "
-            "(a CME, a moving source), or an image whose Sun is not where the "
-            "ephemeris puts it (no refraction correction).\n"
-            "The centre is the Sun's position at the time of the image, or the "
-            "middle of the image when the Sun is not in it.\n"
-            "I, Q, U, V and L are shown everywhere."
-        )
-        limit_label.setToolTip(limit_tip)
-        self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
-        fit_width_to_text(self.sun_limit_entry, "000.0′")
-        self.sun_limit_entry.setToolTip(limit_tip)
-        self.sun_limit_entry.setAccessibleName("Within")
-        self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
-        inline_unit(self.sun_limit_entry, "′")
-        layout.addWidget(limit_label)
-        layout.addWidget(self.sun_limit_entry)
-        take_comma(self.threshold_entry, self.sun_limit_entry)
-        layout.addWidget(rules[1])
-        # Where the window has no room for all of it (a laptop at 200%) the
-        # words go, which the buttons, the units and the tooltips say as well
-        bar.optional = [[*rules, self.stokes_label], [thresh_label, limit_label]]
-        # Both apply to the ratios and the angle only: greyed for the rest. (Hidden,
-        # they would move the Stokes buttons under the pointer as one picks.)
-        self._threshold_controls = {
-            thresh_label: threshold_tip, self.threshold_entry: threshold_tip,
-            limit_label: limit_tip, self.sun_limit_entry: limit_tip,
-        }
-        self.stokes_picker.productShown.connect(self._follow_threshold_use)
-        self._follow_threshold_use(self.stokes_combo.currentText())
-
-        # Colormap and stretch (as take_usual_look sets them)
-        self.cmap_combo = ColormapSelector(
-            preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps())
-        )
-        self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
-        self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
-        self.cmap_combo.colormapSelected.connect(self.update_display)
-        layout.addWidget(self.cmap_combo)
-
-        self.stretch_combo = StretchCombo()
-        self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
-        layout.addWidget(self.stretch_combo)
-        return bar
-
-    def _open_entered_path(self):
-        """Open the path typed or pasted into the file field."""
-        path = path_from_text(self.dir_entry.text())
-        if not path:
-            return
-        opened = False
-        try:
-            os.stat(path)
-        except (OSError, ValueError) as e:
-            if self.open_server_place(path):
-                return
-            closed = isinstance(e, PermissionError)  # (the folder it is in)
-            self.show_status_message(f"{e.strerror if closed else 'No such file or image'}: {path}")
-        else:
-            opened = self.open_path(os.path.abspath(path))
-        if sip.isdeleted(self) or path_from_text(self.dir_entry.text()) != path:
-            return  # (a session took its place, or the image shown is named again)
-        if opened is False:
-            self.dir_entry.refuse()
-        elif self.current_image_data is not None:
-            self.dir_entry.restore()  # (a spectrum has a window of its own, or it was cancelled)
-
-    def _inspector_header(self):
-        """One row at the top of the inspector: what the image is in (its
-        unit, its coordinate frame; the other segment converts it), and
-        the two windows about its observation time. Its controls are
-        disabled while there is no image, which greys them enough: a
-        graphics effect to fade the row as well drew it out of place after
-        the window was resized, and left it too faint to read in the dark
-        theme."""
-        header = QFrame()
-        header.setObjectName("InspectorHeader")
-        layout = QHBoxLayout(header)
-        layout.setContentsMargins(14, 0, 10, 0)
-        layout.setSpacing(8)
+        stokes.addWidget(self.stokes_label)
+        stokes.addWidget(self.stokes_picker)
+        row.addLayout(stokes)
 
         # The loaders set the action these offer ("TB" / "FLUX", "HPC" /
         # "RA/DEC"), which is the other state than the one on
@@ -215,8 +449,7 @@ class HeaderMixin:
         )
         self.tb_btn.setEnabled(False)  # enabled when the units are Jy/beam or K
         self.tb_btn.clicked.connect(self._toggle_tb_mode)
-        layout.addWidget(self.tb_btn)
-
+        row.addWidget(self.tb_btn)
         self.hpc_btn = ConversionControl(
             ("RA/Dec", "Solar XY"),
             {"HPC": 0, "RA/DEC": 1},
@@ -226,30 +459,16 @@ class HeaderMixin:
         )
         self.hpc_btn.setEnabled(False)  # enabled with an image (loading)
         self.hpc_btn.clicked.connect(self.launch_helioprojective_viewer)
-        layout.addWidget(self.hpc_btn)
-        layout.addStretch()
+        row.addWidget(self.hpc_btn)
+        return bar
 
-        # The observation's context, in windows of their own
-        launchers = QHBoxLayout()
-        launchers.setSpacing(4)
-        self.noaa_events_btn = QPushButton()
-        self.noaa_events_btn.setObjectName("LauncherButton")
-        self.noaa_events_btn.setIcon(launcher_icon("activity.svg"))
-        self.noaa_events_btn.setIconSize(QSize(15, 15))
-        self.noaa_events_btn.setAccessibleName("Solar activity")
-        self.noaa_events_btn.setEnabled(False)  # until an image is loaded
-        self.noaa_events_btn.clicked.connect(self.show_noaa_events_for_current_image)
-        self.helioviewer_btn = QPushButton()
-        self.helioviewer_btn.setObjectName("LauncherButton")
-        self.helioviewer_btn.setIcon(launcher_icon("sun.svg"))
-        self.helioviewer_btn.setIconSize(QSize(15, 15))
-        self.helioviewer_btn.setAccessibleName("Helioviewer")
-        self.helioviewer_btn.setEnabled(False)
-        self.helioviewer_btn.clicked.connect(self.open_helioviewer_with_time)
-        launchers.addWidget(self.noaa_events_btn)
-        launchers.addWidget(self.helioviewer_btn)
-        layout.addLayout(launchers)
-        return header
+    def _stokes_offered(self):
+        """The Stokes parameters and correlations of the file, () of an image
+        that has none (a picture of the Sun's disk or corona), and of a
+        composite, each of whose images has its own."""
+        if self.current_image_data is None or self.image_kind() != "radio" or self.painted_composite() is not None:
+            return ()
+        return tuple(self._available_stokes)
 
     def show_header_context(self, time):
         """What the header says of the image shown, at ``time``."""
@@ -257,10 +476,11 @@ class HeaderMixin:
         if not loaded:
             self.tb_btn.clear()
             self.hpc_btn.clear()
-            for button in (self.tb_btn, self.hpc_btn, self.noaa_events_btn, self.helioviewer_btn):
+            for button in (self.tb_btn, self.hpc_btn):
                 button.setEnabled(False)  # (loading an image enables them)
-        when = f" around {_clock(time)} UTC" if time else "" if loaded else " of an image, once one is open"
-        self.noaa_events_btn.setToolTip(
-            f"Solar activity{when} — NOAA events, active regions, CMEs"
-        )
-        self.helioviewer_btn.setToolTip(f"Helioviewer images{when} — SDO, SOHO, STEREO and more, with this image's field boxed")
+        offered = self._stokes_offered()
+        self.stokes_picker.setVisible(len(offered) > 1)
+        self.stokes_label.setText("Stokes" if len(offered) > 1 else f"Stokes {''.join(offered)}")
+        self.stokes_label.setVisible(bool(offered))
+        for control in (self.tb_btn, self.hpc_btn):
+            control.setVisible(control.isEnabledTo(self.top_bar))
