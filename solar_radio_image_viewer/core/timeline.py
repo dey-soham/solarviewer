@@ -9,6 +9,7 @@ in turn for the order of the images and when they were taken.
 """
 
 import logging
+import math
 import os
 import posixpath
 import threading
@@ -36,6 +37,7 @@ from ..processing.series_frames import (
     turn_along,
 )
 from ..processing.series_pool import WORKERS
+from ..processing.sky_view import suns_middle
 from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
@@ -45,6 +47,7 @@ from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of
+from .marks import before_it_left
 from .playback import APART, SPEEDS, hands_off, pictures
 
 logger = logging.getLogger(__name__)
@@ -125,6 +128,16 @@ class Line:
         return self.steps[min(near, key=lambda place: abs(self.times[place] - when))]
 
 
+def _much_the_same(what, was):
+    """Whether two Of have one region, but for a tenth of a pixel: the images of a
+    series can be turned, or scaled, by next to nothing against one another."""
+    if None in (what, was) or not (what.region and was.region) or not (what.turned and was.turned):
+        return False
+    (x1, y1, x2, y2), turn = was.region.corners, abs(what.region.angle - was.region.angle)
+    off = max(abs(one - other) for one, other in zip(what.region.corners, was.region.corners))
+    return what._replace(region=was.region) == was and off + math.hypot(x2 - x1, y2 - y1) / 2 * math.radians(turn) < 0.1
+
+
 class PaneTimeline(QObject):
     """The timeline of ``pane``: its ``strip``, and the ``steps`` along it,
     the images at the frequency of the one on screen by the time they were
@@ -150,6 +163,7 @@ class PaneTimeline(QObject):
         self._files = []  # the pane's file list, as last seen
         self._series = None  # of those files, or those before them, None until read
         self._along = None  # till then the Frame.grid of those that go along with the Sun's rotation
+        self._along_left = set()  # those of them that the pane has gone on from
         self._signed = {}  # absolute path -> the file_signature of what was read of it
         self._opened = None  # that of the image the pane has read
         self._tried = None  # that of the last one shown because it was written again
@@ -183,6 +197,7 @@ class PaneTimeline(QObject):
         self._quantity = name if name in CURVES else CURVE[1]
         self._by_region = settings.value(*OF_REGION, type=bool)
         self._of = None  # what the curve is of
+        self._region_was = None  # (its key, how often it was changed) of the region it is of
         self._peaks_asked = False  # they are wanted while the strip is hidden, too
         self._kelvin = False  # and whether it is in K, as the pane has its images turned to that
         self._unit = ""
@@ -753,7 +768,10 @@ class PaneTimeline(QObject):
     def renew_curve(self):
         """The curve may be of something else now: of other images, or of
         these shown another way (another Stokes), or of another region."""
-        what, kelvin = self._what_it_is_of(), self._pane.converted_to()[1] == "k"
+        what, kelvin, region = self._what_it_is_of(), self._pane.converted_to()[1] == "k", self._region()[0]
+        known, self._region_was = self._region_was, region and (region.key, region.changes)
+        if known == self._region_was and _much_the_same(what, self._of):
+            what = self._of
         if what != self._of or kelvin != self._kelvin or self.strip.track.values is None:
             self._of, self._kelvin = what, kelvin
             self._curve.rest()
@@ -777,11 +795,14 @@ class PaneTimeline(QObject):
             plane=self.steps[0] if self.along_planes else reading.plane,  # (of a cube each in its turn)
             of_planes=reading.of_planes,
         )
-        region, turned, grid = pane.selected_region if self._by_region else None, False, None
+        (region, file, view), turned, grid, along = self._region(), False, None, False
         if region is not None:
-            corners, angle, middle = region.corners, region.angle, self._middle()
+            corners, angle, middle, along = region.corners, region.angle, self._middle(), self.turns_along
+            if file is not None:
+                along = self.goes_along(file)
+                middle = None if along else suns_middle(view.wcs)
             if middle is None:
-                grid = self._grid_on_screen()
+                grid = self._grid_of(file or self._on_screen())
             else:  # (where it really is: put on the pixels of each image it is a part of one beside that)
                 turned, (x, y, width, height, angle) = True, region.exact_box
                 x, y = x - middle[0], y - middle[1]
@@ -789,8 +810,14 @@ class PaneTimeline(QObject):
                 corners, angle = tuple(round(value, 4) for value in corners), round(angle, 4)
             region = RegionSpec(region.shape, corners, angle, carried=() if turned else region.carried)
         cube = pane.source_path() if self.along_planes else ""
-        along = grid is not None and self.turns_along
-        return Of(settings, region, self._frequency or self._origin, turned, cube, grid, along)
+        return Of(settings, region, self._frequency or self._origin, turned, cube, grid, along and grid is not None)
+
+    def _region(self):
+        """The region the curve is of, or None. One that the image on screen has no
+        place for, as it was on the last that had one: with that image's file and
+        KeptView, else None and None."""
+        region = self._pane.selected_region if self._by_region else None
+        return region is not None and region.away and before_it_left(region) or (region, None, None)
 
     @property
     def turns_along(self):
@@ -805,14 +832,26 @@ class PaneTimeline(QObject):
         frame = self._frame_on_screen()
         return bool(frame.seen) and same_places(frame.grid, self._along, along=True)
 
+    def goes_along(self, path):
+        """Whether the image ``path`` is known to be such a one: by the headers of
+        these files, or since it was on screen."""
+        index = self._series.index_of(path) if self._series is not None and path else None
+        return path in self._along_left if index is None else self._series.turns_along(index)
+
+    def leaves_it(self):
+        """The pane goes on from the image on screen: from any other it is to come
+        back to it the way it went."""
+        if self.turns_along:
+            self._along_left.update({self._pane.source_path(), self._on_screen()} - {None, ""})
+
     def _frame_on_screen(self):
         """The Frame of the pane's image, an empty one for a CASA image."""
         path = self._pane.source_path() or ""
         return Frame(path) if not path or is_casa_image(path) else read_frame(path)
 
-    def _grid_on_screen(self):
-        """What pixels the file on screen has (Frame.grid), None if it is not known."""
-        step, frames = self._on_screen(), () if self._series is None else self._series.frames
+    def _grid_of(self, step):
+        """What pixels a file has (Frame.grid), None if it is not known."""
+        frames = () if self._series is None else self._series.frames
         return next((frame.grid for frame in frames if frame.path == step), None)
 
     def _middle(self):
@@ -869,12 +908,12 @@ class PaneTimeline(QObject):
         if is_busy() or self._player.playing or self._pane.passing is not None:
             self._measure_soon.start()
         else:
-            region, turned = self._pane.selected_region, None
+            (region, file, _view), turned = self._region(), None
             if self._of.turned and region is not None:
-                turned = self._pane.imagename, RegionSpec(
+                turned = file or self._pane.imagename, RegionSpec(
                     region.shape, region.corners, region.angle, carried=region.carried
                 )
-            self._curve.measure(self._of, self.steps, turned, self._on_screen())
+            self._curve.measure(self._of, self.steps, turned, file or self._on_screen(), self.goes_along)
 
     def _show_curve(self, grown=None):
         """The curve, as far as it is known, and what it is of."""

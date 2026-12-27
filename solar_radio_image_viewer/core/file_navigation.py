@@ -319,10 +319,10 @@ class FileNavigationMixin:
         # What is marked stays where it is if the new image is in the other
         # sky frame, as the file of an image shown in Solar XY can be
         arriving = path if self._arriving is None else self._arriving.path
-        view = self._view_left(beside=self._step_view is not None or arriving in self._file_list)
+        view = self._view_left(arriving, beside=self._step_view is not None or arriving in self._file_list)
         self._marks_from = view and view._replace(another=path != self.source_path())
         self._reset_hpc_state()
-        self.imagename = path
+        self.imagename, self._zoom_left = path, None
         self.session_waiting = None
         self.end_passing()
         if self.page is not None:
@@ -1016,7 +1016,7 @@ class FileNavigationMixin:
         # the file is and then converted)
         due = self._view_due
         frame, unit = view or (due[1:] if due and due[0] == self.imagename else self.converted_to())
-        self._step_view = self._view_left(turned=frame is not None)
+        self._step_view = self._view_left(listed_path, turned=frame is not None, beside=before[0] >= 0)
         self._step_display = display or (self._shown_display() if self.range_locked else None)
         # The file as it is stays unseen when a converted view follows it
         held = (frame or unit) and self.canvas.updatesEnabled()

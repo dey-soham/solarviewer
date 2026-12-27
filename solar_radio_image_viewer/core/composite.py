@@ -342,7 +342,7 @@ class CompositeMixin:
         if whole:
             view = self._view_shown()
             (wide, tall) = view.shape
-            self._step_view = view._replace(xlim=(-0.5, wide - 0.5), ylim=(-0.5, tall - 0.5))
+            self._step_view = view._replace(xlim=(-0.5, wide - 0.5), ylim=(-0.5, tall - 0.5), zoom=None)
         try:
             return self.show_view(frame=frame, quiet=True)
         finally:

@@ -11,7 +11,9 @@ or many in one range, and others at once, without an image being read again.
 
 A picture shows the part of the sky that is on the canvas, whatever pixels
 its own image has: another size, other coordinates (layer_geometry.py). So no
-file is converted for it, which takes ten times as long as all the rest.
+file is converted for it, which takes ten times as long as all the rest. An
+image that was taken from another place in space is shown as a step to it shows
+it: not as from here, which would leave half of it blank.
 
 No Qt here, and nothing of the window.
 """
@@ -26,7 +28,7 @@ import numpy as np
 from .fits_io import fits_image_path
 from .image_data import downsample_factor
 from .image_meta import fits_header
-from .layer_geometry import Place, observatory, place_of, source_pixels
+from .layer_geometry import Place, observatory, of_two_places, onto, place_of, source_pixels
 from .maps import in_unit, unit_factor
 from .norms import difference_norm, stretch_norm, zscale_samples
 from .pictures import _drawn, _facts, _is_ratio, _know, _read, unreadable
@@ -36,6 +38,7 @@ from .ranges import PERCENTILES, about_no_change, compute_range, display_range
 from .regions import statistics
 from .rms import noise_box
 from .series_frames import why
+from .sky_view import has_the_sun, pixel_scales
 from .stokes import product_unit, uses_rms
 from .temp_files import copies_for_now
 
@@ -165,19 +168,19 @@ def _small(path, reading, look, view):
     same = tuple(read.pix.shape) == view.shape and grid_of(header, read.csys_record) == view.grid
     if not same and view.sky is None:
         return SmallPicture(path, elsewhere=True)
-    onto = _same_pixels if same else _from_canvas(path, read, header, view)
+    move = _same_pixels if same else _from_canvas(path, read, header, view)
     read, unit = _in_its_unit(path, read, header, reading)
     data = read.pix
     if look.radial != "off" or look.subtract:
         facts, _frame = _facts(path, path, read, look.radial != "off", "")
-        if look.centre and onto is not None:
-            look = look._replace(centre=tuple(float(c) for c in onto(*look.centre)))
+        if look.centre and move is not None:
+            look = look._replace(centre=tuple(float(c) for c in move(*look.centre)))
         data = _drawn(path, read, look, facts)
         if look.radial != "off":
             unit = MODES[look.radial][1]
         elif data is not read.pix:
             unit = f"{unit} less background".strip()
-    values = _under(data, *(_whole(data.shape, view.size) if onto is None else onto(*_pixels(view))))
+    values = _under(data, *(_whole(data.shape, view.size) if move is None else move(*_pixels(view))))
     pixels, packing = _packed(values)
     sample, for_zscale, noise = _summed_up(data, read.rms_box or reading.rms_box)
     return SmallPicture(path, pixels, packing, sample, for_zscale, noise, read.stokes, unit, read.compared)
@@ -236,7 +239,31 @@ def _from_canvas(path, read, header, view):
     except ValueError as e:
         logger.info(f"All of {path} is shown: {e}")
         return None
+    # (a view turned to other coordinates turns its picture, too)
+    if view.grid and view.sky.kind == own.kind and of_two_places(view.sky, own):
+        return _as_a_step(view, own)
     return partial(source_pixels, view.sky, own)
+
+
+def _as_a_step(view, own):
+    """The same as a step to the image has it (sky_view.limits_for): the same place
+    on the Sun in the middle (or, of a view of all of that, the same Solar X and Y),
+    and as much of the sky round it. None, for all of it, of a view of a whole image,
+    and where it has none of that."""
+    limits, sides = (view.xlim, view.ylim), zip((view.xlim, view.ylim), view.shape)
+    if all(abs(min(ends) + 0.5) <= 0.01 and abs(max(ends) - size + 0.5) <= 0.01 for ends, size in sides):
+        return None
+    middle = [sum(ends) / 2 for ends in limits]
+    there = [float(at) for at in onto(view.sky, own, *middle, alike=has_the_sun(view.sky, limits))]
+    larger = np.divide(pixel_scales(view.sky.wcs), pixel_scales(own.wcs))
+    reach = [abs(ends[1] - ends[0]) / 2 * by for ends, by in zip(limits, larger)]
+    if not all(-0.5 - by <= at <= size - 0.5 + by for at, by, size in zip(there, reach, own.shape)):
+        return None  # (not a number, too)
+    return partial(_shifted, middle, there, larger)
+
+
+def _shifted(middle, there, larger, x, y):
+    return tuple(at + by * (np.asarray(value) - here) for value, here, at, by in zip((x, y), middle, there, larger))
 
 
 def _exported(path):

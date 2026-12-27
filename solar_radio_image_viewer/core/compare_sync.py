@@ -19,9 +19,12 @@ other frame keeps its own view):
 - the intensity range: a range given to one pane goes to the linked
   panes showing the same Stokes product in the same unit;
 - a region drawn in one pane is drawn at the same sky position in the
-  panes following it, each with its own statistics.
+  panes following it, each with its own statistics; in an image taken from
+  another place in space at the same place on the Sun, where a step to that
+  image has it too (core/marks.py).
 """
 
+import copy
 import logging
 import math
 from contextlib import contextmanager
@@ -44,6 +47,7 @@ from ..dialogs.form import readable_number
 from ..processing.fits_io import IMAGE
 from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
+from ..tools.roi_stats import Region
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
 from ..ui.styles import SPACE_L, SPACE_M
@@ -249,8 +253,6 @@ def region_in(leader, region, pane):
     """Where ``leader``'s ``region`` is in ``pane``, by way of the sky:
     (corners, angle) in ``pane``'s pixels, or None. It turns as the
     pixels do."""
-    if region.away:
-        return None
 
     def move(xs, ys):
         worlds = [to_world(leader, x, y) for x, y in zip(xs, ys)]
@@ -671,6 +673,19 @@ class PaneSync:
         return shown is None or [f"{end:.6g}" for end in shown[:2]] != [f"{end:.6g}" for end in (vmin, vmax)]
 
     # -------------------------------------------------------- regions
+    @staticmethod
+    def _give_region(leader, region, pane, select=False):
+        """``pane`` has ``leader``'s ``region`` where that is on its image. Where it
+        cannot have it on the sky its own copy, if it has one, stays."""
+        there = pane.region_from(leader, region)
+        if there is None:
+            place, there = region_in(leader, region, pane), copy.copy(pane.region_by_key(region.key))
+            if place is not None:
+                there = Region(region.shape, place[0], region.key, place[1], region.name)
+        if there is not None:
+            there.name = region.name
+            pane.put_region(there, select)
+
     def region_added(self, leader, region, select=True):
         """``region`` was drawn on ``leader``: the panes following it get a
         copy at the same sky position (sharing its key; with ``select``,
@@ -680,14 +695,8 @@ class PaneSync:
         self._busy = True
         try:
             for pane in self.followers(leader):
-                if pane.region_by_key(region.key) is not None:
-                    continue  # (it has its copy)
-                place = region_in(leader, region, pane)
-                if place is not None:
-                    corners, angle = place
-                    pane.add_region(
-                        region.shape, corners, key=region.key, angle=angle, follow=False, select=select, name=region.name
-                    )
+                if pane.region_by_key(region.key) is None:  # (else it has its copy)
+                    self._give_region(leader, region, pane, select)
         finally:
             self._busy = False
 
@@ -699,10 +708,8 @@ class PaneSync:
         self._busy = True
         try:
             for pane in self.followers(leader):
-                copy = pane.region_by_key(region.key)
-                if copy is not None:  # (where the pane cannot have it on the sky, it stays)
-                    place = region_in(leader, region, pane) or (copy.corners, copy.angle)
-                    pane.edit_region(copy, *place, follow=False, name=region.name)
+                if pane.region_by_key(region.key) is not None:
+                    self._give_region(leader, region, pane)
         finally:
             self._busy = False
 
@@ -716,17 +723,7 @@ class PaneSync:
         self._busy = True
         try:
             for region in source.regions:
-                place = region_in(source, region, pane)
-                if place is None:
-                    continue
-                corners, angle = place
-                copy = pane.region_by_key(region.key)
-                if copy is None:
-                    pane.add_region(
-                        region.shape, corners, key=region.key, angle=angle, follow=False, select=False, name=region.name
-                    )
-                else:
-                    pane.edit_region(copy, corners, angle, follow=False, name=region.name)
+                self._give_region(source, region, pane)
             chosen = source.selected_region
             pane.select_region(pane.region_by_key(chosen.key) if chosen else None, follow=False)
         finally:
@@ -768,9 +765,9 @@ class PaneSync:
         self._busy = True
         try:
             for pane in self.followers(leader):
-                copy = pane.region_by_key(key)
-                if copy is not None:
-                    pane.delete_region(copy, follow=False)
+                own = pane.region_by_key(key)
+                if own is not None:
+                    pane.delete_region(own, follow=False)
         finally:
             self._busy = False
 

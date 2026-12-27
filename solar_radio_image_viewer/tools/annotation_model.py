@@ -15,7 +15,8 @@ three lists of its pane:
   ``center_x``, ``center_y``, ``width``, ``height``, ``unit`` (of the two
   sizes: pixels or arcsec), ``angle`` (degrees anticlockwise), ``color``,
   ``linestyle``, ``linewidth``, ``alpha``, ``fill``, ``facecolor``,
-  ``label``.
+  ``label``; and ``was_square``, of a rectangle that a square became on an
+  image that is turned.
 
 They are drawn by ``shape_annotations.py``, carried to where they lie on
 the sky when the image changes by ``core/marks.py`` (one that the image has no

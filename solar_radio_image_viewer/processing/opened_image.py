@@ -3,26 +3,27 @@ An image as a pane has it that opened it, read in a worker process: for a
 figure of images that no pane has open (core/unopened.py).
 
 What the window reads of an image it opens, and what it works out from that
-before it draws or while it does (the view, the filter, the contours of the
-image itself, where the Sun is), is read and worked out here by the same
-functions. No Qt here, and nothing of the window.
+before it draws or while it does (the filter, the contours of the image itself,
+where the Sun is), is read and worked out here by the same functions. No Qt
+here, and nothing of the window.
 """
 
 import logging
 import math
-from functools import partial
-from typing import Callable, NamedTuple, Optional
+from typing import NamedTuple, Optional
 
 import numpy as np
 
 from .casa_tasks import read_contour_stokes
 from .image_data import ImageRead, default_rms_box, downsample_factor, read_image
 from .image_meta import own_view, sky_shape
+from .layer_geometry import Place
 from .pictures import _converted, _drawn, _facts, _observed, _read, unreadable
 from .planes import Planes, header_of, plane_to_show
 from .radial_filter import MODES
 from .series_frames import why
-from .small_pictures import SmallPicture, _from_canvas, _same_pixels, _summed_up, grid_of, place_shown
+from .sky_view import limits_for, marks_map
+from .small_pictures import SmallPicture, _exported, _summed_up
 from .stokes import missing_planes
 from .temp_files import copies_for_now
 
@@ -58,10 +59,6 @@ class Opened(NamedTuple):
     planes: Planes = Planes()  # what the file holds, and
     plane: int = 0  # which of them it is (a converted copy has no other)
     drawn: Optional[np.ndarray] = None  # what is drawn, where that is not the pixels read
-    # What takes the pixels (x, y) of the image on the canvas to its own; None
-    # where they are the same ones, or it has no place there
-    move: Optional[Callable] = None
-    limits: Optional[tuple] = None  # (xlim, ylim) of the part of the sky on the canvas; None: all of it
     sun: Optional[tuple] = None  # as a pictures.Picture has it, and
     globe: Optional[tuple] = None  # this too
     dated: bool = False  # whether it says when it was taken: else the Sun has its usual size
@@ -72,12 +69,11 @@ class Opened(NamedTuple):
         return self.values.left_out
 
 
-def opened_image(path, reading, size, look, view, canvas, lines=()):
+def opened_image(path, reading, size, look, view, lines=()):
     """The :class:`Opened` of ``path``, read as ``reading`` (a pictures.Reading)
     says, but for no more than ``size`` pixels a side, and filtered as ``look``
-    (a pictures.Look) does. ``view`` (a small_pictures.View) is what the canvas
-    shows of its own image, the file and the FITS header of which are
-    ``canvas``. It never raises."""
+    (a pictures.Look) does. ``view`` (a sky_view.KeptView) is what the pane goes
+    on with from its own image to this one. It never raises."""
     try:
         wrong = unreadable(path)
         if wrong:
@@ -86,22 +82,22 @@ def opened_image(path, reading, size, look, view, canvas, lines=()):
         reading = reading._replace(plane=plane, of_planes=len(planes))
         with copies_for_now(), _converted(path, reading) as (shown, _factor):
             fewer = reading._replace(target_size=min(reading.target_size or size, size))
-            opened = _opened(path, shown, fewer, look, view, canvas, lines)
+            opened = _opened(path, shown, fewer, look, view, lines)
             if opened.shape is not None and downsample_factor(opened.shape, size) > 1 and not reading.target_size:
-                opened = _by_all_pixels(path, shown, reading, size, look, view, canvas, opened)
+                opened = _by_all_pixels(path, shown, reading, size, look, view, opened)
             return opened._replace(planes=planes, plane=plane, native=own_view(path))
     except Exception as e:
         logger.info(f"{path} cannot be shown: {e}")
         return Opened(path, SmallPicture(path, error=why(e)))
 
 
-def _opened(path, shown, reading, look, view, canvas, lines):
+def _opened(path, shown, reading, look, view, lines):
     read = _read(shown, reading, path)
     if read.refused:
         return Opened(path, SmallPicture(path, refused=read.refused))
     header = header_of(dict(read.header), read.planes, read.plane) if read.header is not None else None
     facts, _frame = _facts(path, shown, read, reading.sun or look.radial != "off", reading.grid)
-    drawn, unit = _drawn(shown, read, look, facts), facts.unit
+    drawn, unit = _drawn(shown, read, _centred(look, view, shown, read), facts), facts.unit
     if look.radial != "off":
         unit = MODES[look.radial][1]
     elif drawn is not read.pix:
@@ -109,32 +105,25 @@ def _opened(path, shown, reading, look, view, canvas, lines):
     values = SmallPicture(
         path, None, (0.0, 1.0), *_summed_up(drawn, read.rms_box or reading.rms_box), read.stokes, unit, read.compared
     )
-    move, limits = _from_view(shown, read, header or {}, view, canvas)
     return Opened(
         path, values, shown, read, sky_shape(shown) if read.csys_record is not None else None,
         reading.target_size, header=header,
         drawn=None if drawn is read.pix else drawn,
-        move=move, limits=limits,
         sun=facts.sun, globe=facts.globe, dated=_observed(header or {}, read.csys_record) is not None,
         lines=tuple(_read_lines(shown, read, reading, layer) for layer in lines),
     )
 
 
-def _by_all_pixels(path, shown, reading, size, look, view, canvas, opened):
+def _by_all_pixels(path, shown, reading, size, look, view, opened):
     """``opened``, which has every n-th pixel of an image with more than ``size``
-    a side, with what goes by all of them: its ``values``, where it lies, and
-    what is ``closer``, if there are finer pixels among no more than ``size``."""
+    a side, with what goes by all of them: its ``values``, and what is ``closer``,
+    if there are finer pixels among no more than ``size``."""
     read = _read(shown, reading, path)
     facts, _frame = _facts(path, shown, read, look.radial != "off", "")
-    drawn = _drawn(shown, read, look, facts)
+    drawn = _drawn(shown, read, _centred(look, view, shown, read), facts)
     sample, for_zscale, noise = _summed_up(drawn, read.rms_box or reading.rms_box)
-    step = downsample_factor(opened.shape, size)
-    move, limits = _from_view(shown, read, opened.header or {}, view, canvas)
-    opened = opened._replace(
-        values=opened.values._replace(sample=sample, for_zscale=for_zscale, noise=noise),
-        move=partial(_in_every, step, move),
-        limits=limits and tuple(tuple(at / step for at in ends) for ends in limits),
-    )
+    step, limits = downsample_factor(opened.shape, size), limits_for(view, *_place(shown, read))
+    opened = opened._replace(values=opened.values._replace(sample=sample, for_zscale=for_zscale, noise=noise))
     if limits is None:
         return opened
     parts = [
@@ -151,37 +140,33 @@ def _by_all_pixels(path, shown, reading, size, look, view, canvas, opened):
     return opened._replace(closer=(pixels, tuple(extent)))
 
 
-def _in_every(step, move, x, y):
-    """Where ``move`` takes the pixels (x, y), None: nowhere else, among every
-    ``step``-th pixel."""
-    return tuple(np.divide(at, step) for at in (move(x, y) if move is not None else (x, y)))
+def _place(path, read):
+    """What limits_for and marks_map ask of the image ``read``: the shape of its
+    pixels, their 2D WCS (None without coordinates) and its header."""
+    from ..coordinates.sky_grid import sky_wcs
+
+    shape, header, wcs = tuple(read.pix.shape), dict(read.header or {}), None
+    if read.csys_record is not None:
+        try:
+            whole = Place(sky_wcs(header or _exported(path)), "", sky_shape(path))
+            wcs = whole.every(downsample_factor(whole.shape, max(shape))).wcs
+        except ValueError as e:
+            logger.info(f"No coordinates of {path}: {e}")
+    return shape, wcs, header
 
 
-def _from_view(path, read, header, view, canvas):
-    """The ``move`` and the ``limits`` of an Opened, which show of the image
-    what ``view`` shows of its own: the same point in the middle, and as much of
-    the sky round it."""
-    same = None, (view.xlim, view.ylim)
-    if tuple(read.pix.shape) == view.shape and grid_of(header, read.csys_record) == view.grid:
-        return same
-    if view.sky is None:
-        view = view._replace(sky=place_shown(*canvas, max(view.shape)))
-    move = _from_canvas(path, read, header, view)
-    if move is None:
-        return None, None
-    if move is _same_pixels:
-        return same
-    middle = [sum(limits) / 2 for limits in (view.xlim, view.ylim)]
-    x, y = move(middle[0] + np.array([0, 1, 0]), middle[1] + np.array([0, 0, 1]))
-    # (how many of its pixels are as long as one of the canvas's)
-    scale = math.sqrt(abs((x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])))
-    if not (math.isfinite(scale) and scale > 0):
-        return None, None
-    limits = [
-        tuple(float(at + scale * (limit - centre)) for limit in ends)
-        for at, centre, ends in zip((x[0], y[0]), middle, (view.xlim, view.ylim))
-    ]
-    return move, tuple(limits)
+def _centred(look, view, path, read):
+    """``look``, with the filter round the middle that the user gave the Sun on the
+    pane's image: at its Solar X and Y, as the pane goes on with it (core/marks.py)."""
+    if not look.centre:
+        return look
+    try:
+        move = marks_map(view._replace(still=False), *_place(path, read), on_surface=False)
+        there = look.centre if move is None else tuple(float(at[0]) for at in move(*([at] for at in look.centre)))
+    except ValueError as e:
+        logger.info(f"It is not known where the Sun is put on {path}: {e}")
+        return look
+    return look._replace(centre=there if all(map(math.isfinite, there)) else None)
 
 
 def _read_lines(path, read, reading, lines):

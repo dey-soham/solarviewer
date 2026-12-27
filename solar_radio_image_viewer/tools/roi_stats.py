@@ -2,6 +2,7 @@
 ROI statistics tool for SolarViewer.
 """
 
+import copy
 import itertools
 import logging
 import math
@@ -151,18 +152,26 @@ class Region:
         self.angle = angle
         self._carried = drawn, exact, self.box
 
+    @property
+    def place(self):
+        """All of where it is, for ``put``."""
+        return self.corners, self.angle, self._carried
+
+    def put(self, place, away=None):
+        """To the ``place`` of a region, one that is ``away`` or not."""
+        corners, angle, carried = place
+        self.corners, self.angle, self.away = _box(corners), float(angle), away
+        self._carried = tuple(tuple(map(float, box)) for box in carried) if carried else None
+
     def leave(self, away):
         """Off the image, which has no place for it, with what it takes to come
         back (``away``)."""
-        self.away = {**away, "was": (self.corners, self.angle, self._carried)}
         x1, y1, x2, y2 = self.corners
-        self._carried, self.corners = None, (OFF, OFF, OFF + x2 - x1, OFF + y2 - y1)
+        self.put(((OFF, OFF, OFF + x2 - x1, OFF + y2 - y1), self.angle, None), {**away, "was": self.place})
 
     def come_back(self):
         """To where it was before it left."""
-        (corners, angle, carried), self.away = self.away["was"], None
-        self.corners, self.angle = _box(corners), float(angle)
-        self._carried = tuple(tuple(map(float, box)) for box in carried) if carried else None
+        self.put(self.away["was"])
 
     def outline(self):
         """The outline as points (pixels of the image), not closed."""
@@ -815,39 +824,48 @@ class RoiStatsMixin:
         self.remember_change("Region", self._regions_as_they_are(keys))
 
     def _regions_as_they_are(self, keys):
-        """What restore_regions goes back to: where the regions with ``keys``
-        are, {key: (shape, corners, angle, name, away), or None for one there
-        is not}, and the key of the selected one."""
-        found = {key: self.region_by_key(key) for key in keys}
-        places = {
-            key: region and (region.shape, region.corners, region.angle, region.name, region.away)
-            for key, region in found.items()
-        }
-        return places, self.selected_region and self.selected_region.key
+        """What restore_regions goes back to: copies of the regions with
+        ``keys``, {key: Region, or None for one there is not}, and the key of
+        the selected one."""
+        kept = {key: copy.copy(self.region_by_key(key)) for key in keys}
+        return kept, self.selected_region and self.selected_region.key
 
     def restore_regions(self, kept):
         """The regions ``kept`` names are as it has them again, here and in
         the panes following this one. Returns how they were till now."""
-        places, selected = kept
-        till_now = self._regions_as_they_are(places)
-        for key, place in places.items():
+        regions, selected = kept
+        till_now = self._regions_as_they_are(regions)
+        for key, was in regions.items():
             region = self.region_by_key(key)
-            if place is None:
-                if region is not None:
-                    self._take_region_off(region)
-                    self._tell_followers("region_deleted", key)
-                continue
-            shape, corners, angle, name, away = place
-            if region is None:
-                region = self.add_region(shape, corners, key, angle, follow=False, select=False, name=name)
-                told = "region_added"
-            else:
-                self.edit_region(region, corners, angle, follow=False, name=name)
-                told = "region_changed"
-            region.away = away
-            self._tell_followers(told, region)
+            if was is not None:
+                self.put_region(was)
+                told = "region_added" if region is None else "region_changed"
+                self._tell_followers(told, self.region_by_key(key))
+            elif region is not None:
+                self._take_region_off(region)
+                self._tell_followers("region_deleted", key)
         self.select_region(self.region_by_key(selected))
         return till_now
+
+    def put_region(self, like, select=False):
+        """The region with the key of ``like`` (a Region) is as that is, away
+        too, in this pane alone; one that is not there is added."""
+        region = self.region_by_key(like.key)
+        if region is None:
+            region = copy.copy(like)
+            self.regions.append(region)
+            self.regions.sort(key=lambda one: one.key)
+        else:
+            region.changes += (like.box, like.away) != (region.box, region.away)
+            region.name = like.name
+            region.put(like.place, like.away)
+        if select:
+            self.selected_region = region
+        if region is self.selected_region:
+            self._measure_selected()
+        else:
+            self._refresh_region_controls()
+        self._region_layer.refresh()
 
     def _measure_selected(self):
         """The selected region's statistics, from the image as it is now."""

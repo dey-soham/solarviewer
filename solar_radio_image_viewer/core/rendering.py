@@ -30,7 +30,7 @@ from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
 from .canvas import READOUT_HINT
 from .loading import why_in_short
-from ..processing.sky_view import label_sky_axes, limits_for, wcs_kind
+from ..processing.sky_view import label_sky_axes, wcs_kind
 from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
@@ -164,7 +164,7 @@ class RenderingMixin:
     ``draw_composite_over``, ``draw_contours``,
     ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
     ``grid_style``, ``_image_filters``, ``imagename``,
-    ``init_region_editor``, ``is_ratio``, ``_labels_were_of``, ``limits_asked``,
+    ``init_region_editor``, ``is_ratio``, ``_labels_were_of``, ``limits_asked``, ``_limits_kept``,
     ``make_room_for_key``, ``mark_composite``, ``_marks_from``,
     ``paint_composite``, ``painted_composite``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
@@ -667,7 +667,7 @@ class RenderingMixin:
         # has it: sky_view's limits_for
         kept_view = getattr(self, "_step_view", None)
         if kept_view is not None and stored_xlim is None:
-            limits = self.limits_asked() or limits_for(kept_view, data.shape[:2], wcs_obj, header)
+            limits = self.limits_asked() or self._limits_kept(kept_view, data.shape[:2], wcs_obj, header)
             if limits is not None:
                 stored_xlim, stored_ylim = limits
         # ...and what is marked on it, where that lies on this one

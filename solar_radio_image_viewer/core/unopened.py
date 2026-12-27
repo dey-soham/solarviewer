@@ -21,10 +21,9 @@ from ..processing.pictures import Look
 from ..processing.planes import record_of
 from ..processing.series_frames import why
 from ..processing.series_pool import series_pool
-from ..processing.sky_view import limits_for, marks_map
-from ..processing.small_pictures import SmallPicture, View, grid_of
+from ..processing.sky_view import limits_for
+from ..processing.small_pictures import SmallPicture
 from ..ui.background import Cancelled, one_wait, wait_for
-from .marks import those_back
 from .pane_figure import Stead
 
 MARKS = (
@@ -66,12 +65,6 @@ def _how_to_open(pane, size):
     compared with."""
     look = pane.look(pane._shown_display())
     made = Look(radial=look.radial, centre=look.centre if look.radial != "off" else None, subtract=look.subtract)
-    ax, header = pane._nav_axes(), pane._cached_fits_header
-    turned = pane.converted_to()[0] is not None
-    view = View(
-        (1, 1), tuple(map(float, ax.get_xlim())), tuple(map(float, ax.get_ylim())), tuple(pane.current_image_data.shape[:2]),
-        () if turned else grid_of(header, pane._cached_csys_record),
-    )
     scale_bar, grid = pane.show_scale_bar_checkbox.isChecked(), pane.show_sun_grid_checkbox.isChecked()
     reading = pane.reading()
     reading = reading._replace(
@@ -83,10 +76,15 @@ def _how_to_open(pane, size):
     )
 
     def job(path, against):
-        asked = path, reading._replace(against=against), size, made, view, (pane.imagename, header or {}), lines
+        asked = path, reading._replace(against=against), size, made, _view_to(pane, path), lines
         return opened_image.__module__, opened_image.__name__, *asked
 
     return job
+
+
+def _view_to(pane, path):
+    """What ``pane`` goes on with from its image to that of the file ``path``."""
+    return pane.view_to(path, pane.converted_to()[0] is not None, pane.place_in_list(path) >= 0)
 
 
 def own_layers(pane):
@@ -124,11 +122,11 @@ class Unopened(Stead):
     def as_drawn(self):
         """(For draw_pane.) What draw_plot is told: see pane_figure._as_drawn."""
         vmin, vmax, stretch, _gamma = self._last_norm_params
-        return self._norm, self._look.cmap, stretch, vmin, vmax, self._limits
+        return self._norm, self._look.cmap, stretch, vmin, vmax, self.view_limits
 
     def shape(self):
         """How many times as tall as wide what it shows of the image is."""
-        (x0, x1), (y0, y1) = self._limits or ((0, side) for side in self.current_image_data.shape[:2])
+        (x0, x1), (y0, y1) = self.view_limits or ((0, side) for side in self.current_image_data.shape[:2])
         return abs((y1 - y0) / (x1 - x0))
 
     def scale(self):
@@ -178,7 +176,7 @@ class Unopened(Stead):
             self._full_image_shape = opened.shape
             self._downsample = downsample_factor(opened.shape, opened.target_size)
 
-        self._limits, self.closer = opened.limits, opened.closer
+        self.closer = opened.closer
         self._radial_filter = look.radial
         self._subtract_background = look.subtract and self.has_background()
         if self._subtract_background:  # (what it is does not matter any more, but that there was one)
@@ -223,17 +221,16 @@ class Unopened(Stead):
                 layer["contour_wcs"] = coordsys_from_record(record)
 
     def _take_marks(self, opened):
-        """What is marked on the pane's image, where that is on this one."""
+        """The view, and what is marked on the pane's image: where a step to this
+        one puts them."""
         _own_marks(self)
         self._ruler_start = self._profile_start = self._profile_dialog = None  # (a line that is begun is not of it)
-        self._measured_image, self._passing_image = self.imagename, False
-        waiting = [mark for mark in self._all_marks() if mark.away]  # (from the pane's image, but this one may have it)
-        if opened.move is not None:
-            self._move_marks(opened.move)
-        if waiting:
-            header = self._cached_fits_header or {}
-            wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
-            those_back(waiting, partial(marks_map, shape=self.current_image_data.shape[:2], wcs=wcs, header=header))
+        self._measured_image, view = self.imagename, _view_to(self.pane, opened.path)
+        header = self._cached_fits_header or {}
+        wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
+        there = self.current_image_data.shape[:2], wcs, header
+        self.view_limits = limits_for(view, *there)
+        self._carry_marks(view, *there)
 
 
 def _own_marks(stead):
@@ -254,9 +251,9 @@ class GoneOver(Stead):
     def __init__(self, pane):
         super().__init__(pane)
         _own_marks(self)
-        picture, view = pane.passing.picture, pane._view_shown(turned=pane.converted_to()[0] is not None)
+        picture = pane.passing.picture
+        view = _view_to(pane, picture.path)
         there = picture.shape, pane.curtain.wcs_of(picture), picture.header
-        view = view._replace(another=True)
         self._carry_marks(view, *there)
         xlim, ylim = limits_for(view, *there) or [(-0.5, side - 0.5) for side in picture.shape]
         self._view = view._replace(shape=picture.shape, xlim=xlim, ylim=ylim)

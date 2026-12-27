@@ -14,11 +14,14 @@ user has deleted it, or put it elsewhere, meanwhile. The history of the
 annotations and a session keep that with it.
 """
 
+import copy
 import logging
+import os
 from functools import partial
 
 import numpy as np
 
+from ..processing.layer_geometry import two_places
 from ..processing.sky_view import (
     OFF,
     PASSING,
@@ -29,6 +32,7 @@ from ..processing.sky_view import (
     place_of_shape,
     put_shape,
     wcs_kind,
+    zoom_left,
 )
 
 logger = logging.getLogger(__name__)
@@ -172,6 +176,7 @@ def _image_of(view):
     header = {key: value for key, value in view.header.items() if key and isinstance(value, (str, int, float))}
     return {
         "pixels": list(view.shape), "frame": view.kind, "wcs": dict(view.wcs.to_header(relax=True)), "header": header,
+        "path": view.path,
     }
 
 
@@ -185,6 +190,31 @@ def _view_of(image):
     )
 
 
+def before_it_left(region):
+    """The ``region``, one that is away, as it was on the last image that had it: (a
+    copy of it, the file of that image, its KeptView). None if that is not there, or
+    was converted to other coordinates."""
+    image = region.away.get("image") or {}
+    if not image.get("path") or not os.path.exists(image["path"]):
+        return None
+    there = copy.copy(region)
+    there.come_back()
+    return there, image["path"], _view_of(image)
+
+
+def _is_known(view, shape, wcs, header):
+    """Whether it can be told where the image of ``view`` is on that of ``shape``,
+    ``wcs`` and ``header``: not on one without a time, say, in other coordinates."""
+    try:
+        move = marks_map(view, shape, wcs, header)
+        if move is not None:
+            move([sum(view.xlim) / 2], [sum(view.ylim) / 2])
+    except ValueError as e:
+        logger.info("It is not known what is where on the image: %s", e)
+        return False
+    return True
+
+
 class MarksMixin:
     """Has what is marked go from image to image.
 
@@ -192,12 +222,13 @@ class MarksMixin:
 
     Host attributes/methods used:
 
-    ``arrow_annotations``, ``carry_annotation_history``, ``current_header``,
+    ``arrow_annotations``, ``carry_annotation_history``, ``converted_to``, ``current_header``,
     ``current_image_data``, ``distance_line``, ``forget_annotation_history``,
-    ``init_region_editor``, ``marks_asked``, ``_nav_axes``, ``_profile_cut``,
-    ``regions``, ``_ruler_ends``, ``schedule_plot``, ``selected_annotation``,
-    ``shape_annotations``, ``solar_disk_auto_compute``, ``solar_disk_center``,
-    ``text_annotations``, ``timeline``, ``_view_target``
+    ``imagename``, ``init_region_editor``, ``marks_asked``, ``_nav_axes``,
+    ``_profile_cut``, ``regions``, ``_ruler_ends``, ``schedule_plot``,
+    ``selected_annotation``, ``shape_annotations``, ``solar_disk_auto_compute``,
+    ``solar_disk_center``, ``source_path``, ``text_annotations``, ``timeline``,
+    ``_view_target``
     """
 
     marks_moved = 0  # how often: a region is the same one, in other pixels
@@ -205,6 +236,7 @@ class MarksMixin:
     _marks_carried = None  # the view they were carried on from last
     _sky_left = None  # the view of the last image gone on from that has coordinates
     _unplaced = None  # (the image shown, the view of the one before it), where nobody knows what is where on it
+    _zoom_left = None  # (the image shown whole, the view of the zoom that it has nothing of)
 
     # ------------------------------------------------- the image gone on from
     def _view_shown(self, turned=False):
@@ -226,25 +258,66 @@ class MarksMixin:
             dict(getattr(self, "current_header", None) or {}),
             turns=along,
             still=along,
+            zoom=self._zoom_left[1] if self._zoom_left is not None and self._zoom_left[0] == self.imagename else None,
+            path="" if self.converted_to()[0] is not None else self.source_path() or "",
         )
 
-    def _view_left(self, turned=False, beside=True):
-        """The same for another image, one ``beside`` it or of another folder. One
-        that has no coordinates lies as the image before it did, for all that is
-        known: what is marked, and the view, stay at their pixels on it, and go on
-        from there as from that one. So does one without a time, or the like, that
-        could not be converted as the others are: that is shown whole."""
-        view, before = self._view_shown(turned), self._sky_left
+    def _limits_kept(self, view, shape, wcs, header):
+        """The limits that keep ``view``, of the image before, on the one shown now,
+        of ``shape``, ``wcs`` and ``header``; None: all of it is shown. A zoom on what
+        it has nothing of is kept for the next image that has it."""
+        limits = limits_for(view, shape, wcs, header)
+        zoom = zoom_left(view, limits, wcs)
+        self._zoom_left = zoom and (self.imagename, zoom)
+        return limits
+
+    def view_to(self, path, turned=False, beside=True):
+        """The same for the image ``path``, one ``beside`` it or of another folder."""
+        view = self._view_shown(turned)
+        turns = view is not None and (view.turns or self.timeline.goes_along(path))
+        return view and view._replace(another=True, turns=turns, still=view.still and beside)
+
+    def _view_left(self, path, turned=False, beside=True):
+        """What the pane goes on with to the image ``path``. One that has no
+        coordinates lies as the image before it did, for all that is known: what is
+        marked, and the view, stay at their pixels on it, and go on from there as
+        from that one. One of another size, or one without a time, or the like,
+        that could not be converted as the others are, is shown whole, and all
+        goes on from the image before it."""
+        view, before = self.view_to(path, turned, beside), self._sky_left
         if view is not None:
-            view = view._replace(another=True, still=view.still and beside)
-            if view.kind is None and before is not None and before.shape == view.shape:
-                return before._replace(xlim=view.xlim, ylim=view.ylim, turned=turned)
+            self.timeline.leaves_it()
+            if view.kind is None and before is not None:
+                there = dict(xlim=view.xlim, ylim=view.ylim) if before.shape == view.shape else {}
+                return before._replace(**there, turned=turned)
             if turned and self._unplaced is not None and self._unplaced[0] == self.imagename:
                 return self._unplaced[1]
         self._sky_left = view
         return view
 
+    def _image_shown(self):
+        """The shape, the 2D WCS and the header of the image shown."""
+        wcs = getattr(self._nav_axes(), "wcs", None)
+        return self.current_image_data.shape[:2], wcs, getattr(self, "current_header", None) or {}
+
     # ------------------------------------------------------------ what is marked
+    def region_from(self, pane, region):
+        """The ``region`` of another ``pane`` as a step from its image to the one
+        here would have it, a copy that may be away: where the two were taken from
+        two places in space, or that image has no place for it. None for all others,
+        which are at the same place of the sky (compare_sync.region_in)."""
+        there, (shape, wcs, header) = copy.copy(region), self._image_shown()
+        onto = partial(marks_map, shape=shape, wcs=wcs, header=header)
+        if region.away:
+            those_back([_Area(there)], onto)
+            return there
+        view = pane._view_shown()._replace(another=True, turns=False, still=False)
+        if two_places(view.header, header) is None:
+            return None
+        if _go([_Area(there)], onto(view)):
+            there.leave(_away(view, onto))
+        return there
+
     def _all_marks(self):
         marks = [_Area(region) for region in self.regions]
         marks += [_Shape(shape) for shape in self.shape_annotations]
@@ -269,26 +342,23 @@ class MarksMixin:
     def _carry_marks(self, view, shape, wcs, header):
         """What is marked on the image the pane showed (that of ``view``) goes
         where it lies on the one drawn now, of ``shape``, ``wcs`` and ``header``.
-        Once for a view; an image only passed through leaves it for the next.
-        Returns whether it is known where that is."""
+        Once for a view; an image only passed through leaves it for the next."""
         self._passing_image = False
         if view is None or self._marks_carried is view:
-            return True
+            return
         onto = partial(marks_map, shape=shape, wcs=wcs, header=header)
         try:
             move = onto(view)
             if move is PASSING:
                 self._passing_image = True
-                return True
+                return
             self._marks_carried = view
             self._move_marks(self.marks_asked() or move, view, onto)
         except ValueError as e:  # (an image without a time, say)
             logger.info("The regions and annotations stay at their pixels: %s", e)
-            return False
         except Exception:
             logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
             self._marks_carried = view
-        return True
 
     def _settle_marks(self, view):
         """A step through converted images ended on the file as it is (its
@@ -298,13 +368,16 @@ class MarksMixin:
         ax = self._nav_axes()
         if ax is None or view is None:
             return
-        shown = self.current_image_data.shape[:2], getattr(ax, "wcs", None), getattr(self, "current_header", None) or {}
-        self._marks_carried = None
-        placed = self._carry_marks(view._replace(turned=False), *shown)
-        self._unplaced = None if placed else (self.imagename, view)
-        limits = limits_for(view._replace(turned=False), *shown) if placed else None
-        if limits is not None:
-            self._set_view(ax, *limits)
+        shown = self._image_shown()
+        self._marks_carried = self._unplaced = None
+        own = view._replace(turned=False)
+        if _is_known(own, *shown):
+            self._carry_marks(own, *shown)
+            limits = self._limits_kept(own, *shown)
+            if limits is not None:
+                self._set_view(ax, *limits)
+        else:
+            self._unplaced = self.imagename, view
         self.init_region_editor(ax)
         self.schedule_plot()
 
@@ -332,10 +405,12 @@ class MarksMixin:
         chosen = self.selected_annotation
         if chosen is not None and chosen[1].get("away"):
             self.selected_annotation = None  # (Delete would take it, unseen)
-        if move is not None and self.solar_disk_center is not None and not self.solar_disk_auto_compute:
+        if self.solar_disk_center is not None and not self.solar_disk_auto_compute:
             # (placed by the user. It goes with the middle of the Sun, not with what is before that)
             if onto is not None and self.marks_asked() is None:
-                move = onto(view, on_surface=False)
+                move = onto(view._replace(still=False), on_surface=False)
+            if move is None:
+                return
             x, y = (float(value[0]) for value in move([self.solar_disk_center[0]], [self.solar_disk_center[1]]))
             if np.isfinite([x, y]).all():
                 self.solar_disk_center = x, y
@@ -344,10 +419,6 @@ class MarksMixin:
 def _away(view, onto):
     """What something has with it that was marked on the image of ``view``, and
     is not on the one that ``onto`` is of."""
-    from ..processing.layer_geometry import two_places
-
-    if view is None:  # (in a figure of an image that is not open)
-        return {"why": "off this image"}
     behind = two_places(view.header, onto.keywords["header"] or {}) is not None
     return {"why": "behind the Sun on this image" if behind else "off the sky of this image", "image": _image_of(view)}
 

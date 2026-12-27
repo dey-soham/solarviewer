@@ -7,6 +7,7 @@ time-distance map.
 from typing import NamedTuple, Optional
 from weakref import WeakKeyDictionary
 
+from ..core.marks import before_it_left
 from ..processing.image_data import default_rms_box
 from ..processing.image_meta import file_signature
 from ..processing.planes import Plane
@@ -124,15 +125,19 @@ class Subjects:
         regions = []
         for region in pane.regions:
             outline = RegionSpec(region.shape, tuple(region.corners), region.angle)
-            known = before.get(region.key)
-            if region.away and known is None:
+            known, left = before.get(region.key), region.away and before_it_left(region)
+            if region.away and known is None and not left:
                 continue  # (it is on none of the images it could be measured by)
             same = known is not None and known.changes == region.changes
             if same and (known.outline == outline or known.carried != pane.marks_moved) and not _of_others(known.drawn, pane):
                 drawn, colour = known.drawn, known.colour
             else:
                 colour = known.colour if known else next(i for i in range(len(taken) + 1) if i not in taken)
-                drawn = _drawn(outline._replace(carried=region.carried), pane)
+                if left:
+                    was, image, _view = left
+                    drawn = Drawn(RegionSpec(was.shape, tuple(was.corners), was.angle, carried=was.carried), image)
+                else:
+                    drawn = _drawn(outline._replace(carried=region.carried), pane)
             taken.add(colour)
             seen[region.key] = _Seen(outline, pane.marks_moved, drawn, colour, region.changes)
             regions.append(Region(region.key, region.name, colour, drawn))

@@ -76,7 +76,7 @@ class Place:
     can be sent to another process, and is equal to another place of the same
     values."""
 
-    def __init__(self, wcs, kind, shape, observer=None, sun=None, equinox=None, why=""):
+    def __init__(self, wcs, kind, shape, observer=None, sun=None, equinox=None, why="", taken=("", False)):
         self.wcs = wcs  # of its two sky axes, in degrees
         self.kind = kind  # "radec" or "solar" (Solar X/Y)
         self.shape = int(shape[0]), int(shape[1])  # (nx, ny)
@@ -84,6 +84,7 @@ class Place:
         self.sun = sun  # observer.solar_axes, for an image in RA/Dec whose Sun is known
         self.equinox = equinox  # makes RA/Dec of 2000 of the image's own, None if they are that
         self.why = why  # why the Sun is not known, as the end of "The image ..."
+        self.taken = taken  # (by which observatory, whether the image says itself where that was)
         self._prepare()
 
     def _prepare(self):
@@ -232,7 +233,9 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if not header and when is not None:
         when = when.to_datetime()
     if axis.startswith("HPLN"):
-        return Place(wcs, "solar", shape, _named_observer(header) or _near_the_earth(header, when))
+        named = _named_observer(header)
+        taken = observatory(header), named is not None
+        return Place(wcs, "solar", shape, named or _near_the_earth(header, when), taken=taken)
 
     equinox = to_j2000(wcs, when)
     if when is None:
@@ -548,6 +551,14 @@ def two_places(header, other):
         for one, named in zip((header, other), observers)
     )
     return observers if _apart(*observers) > ELSEWHERE else None
+
+
+def of_two_places(place, other):
+    """Whether two images in Solar X/Y are such ones, by the :class:`Place` of each."""
+    (name, named), (other_name, other_named) = place.taken, other.taken
+    if not (named or other_named) or name == other_name != "":
+        return False
+    return _apart(place.observer, other.observer) > ELSEWHERE
 
 
 def observatory(header):

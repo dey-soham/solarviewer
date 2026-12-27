@@ -31,7 +31,7 @@ from .planes import image_planes
 from .regions import put_on_pixels, region_pixels, statistics
 from .rms import calm_noise, noise_box
 from .series import BEHIND, BEYOND, QUANTITIES, SOURCE_QUANTITIES, UNPLACED, Row
-from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
+from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, turned_between, why
 from .sky_view import OFF, moved_boxes, snap
 from .source_fit import (
     LEAST_PEAK,
@@ -81,6 +81,7 @@ class SunPlace(NamedTuple):
     solar: bool  # an image in Solar X/Y
     north: float  # position angle of the Sun's north pole (degrees), 0 in Solar X/Y
     header: dict = {}  # of the image, {} without one: it says who took it
+    frame: Optional[Frame] = None  # what else it says, of the image regions are drawn on
 
     @property
     def axes(self):
@@ -166,11 +167,15 @@ class _Move:
     same places on the Sun in another: ``start`` and ``end`` are the SunPlace
     of the two. As the viewer does with what is marked (sky_view.marks_map):
     those of the same Solar X and Y, or of the same place on its surface in an
-    image that was taken at another place in space."""
+    image that was taken at another place in space, or in the one with this
+    ``frame`` turned on with it (series_frames.turned_between)."""
 
-    def __init__(self, start, end):
+    def __init__(self, start, end, frame=None):
         self.start, self.end = np.array(start[:2]), np.array(end[:2])
         self.axes = start.axes, end.axes
+        if frame is not None:
+            before, after = map(np.linalg.solve, self.axes, turned_between(start.frame, frame))
+            self.start, self.end = self.start - before, self.end + after
         self.matrix = np.linalg.solve(end.axes, start.axes)
         self.observers = two_places(start.header, end.header)
 
@@ -213,6 +218,7 @@ class _Head(NamedTuple):
     signature: Optional[tuple]  # file_signature of what was read
     frame: Frame
     sun: Optional[tuple]  # SunSeen, where it was asked for and is known
+    turns: bool = False  # what is measured turns on with the Sun to it
 
 
 def _header(path):
@@ -221,13 +227,13 @@ def _header(path):
 
 def _heads(items, suns):
     """The _Head of each of ``items``: (path, what an earlier run found of its
-    Sun: (signature, SunSeen or None), or None). With ``suns`` the Sun is
-    worked out for all the others at once."""
+    Sun: (signature, SunSeen or None), or None, and if it ``turns``). With
+    ``suns`` the Sun is worked out for all the others at once."""
     heads, unseen = [], []
-    for at, (path, known) in enumerate(items):
+    for at, (path, known, *turns) in enumerate(items):
         signature, frame = file_signature(path), read_frame(path)
         seen = known is not None and known[0] == signature
-        heads.append(_Head(path, signature, frame, known[1] if seen else None))
+        heads.append(_Head(path, signature, frame, known[1] if seen else None, *turns))
         if suns and not seen and frame.time is not None:
             try:
                 header = _header(path)
@@ -539,7 +545,7 @@ def look_at(items, settings):
                 # (the workers get it: its comments are of no use there)
                 said = {key: value for key, value in header.items() if isinstance(value, (str, int, float))}
                 place = _sun_place(sky, head.sun, head.frame, who, said)
-                place = place._replace(x=place.x / factor, y=place.y / factor, sky=place.sky * factor)
+                place = place._replace(x=place.x / factor, y=place.y / factor, sky=place.sky * factor, frame=head.frame)
             except _NoPlace as e:
                 place = str(e)
         found.append((place, scales, _sun_radius(head, sky)))
@@ -556,7 +562,7 @@ def measure_images(items, settings, start, suns, job, arguments):
     for head in _heads(items, suns):
         row = _row(head, settings, start, suns, _JOBS[job], arguments)
         if file_signature(head.path) != head.signature:  # it was written meanwhile
-            (head,) = _heads([(head.path, None)], suns)
+            (head,) = _heads([(head.path, None, head.turns)], suns)
             row = _row(head, settings, start, suns, _JOBS[job], arguments)
             if file_signature(head.path) != head.signature:
                 row = Row(head.frame, None, error="The file is being written")
@@ -575,7 +581,7 @@ def _row(head, settings, start, suns, measure, arguments):
             try:
                 if isinstance(start, str):
                     raise _NoPlace(start)
-                move = _Move(start, image.sun)
+                move = _Move(start, image.sun, image.frame if head.turns else None)
             except _NoPlace as e:
                 image.notes.append(f"Not moved with the Sun: {e}")
         values, placed = measure(image, move, *arguments)

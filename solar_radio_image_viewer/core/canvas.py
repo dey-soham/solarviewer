@@ -453,6 +453,7 @@ class CanvasMixin:
         ax = self._nav_axes()
         if ax is None:
             return
+        self._zoom_left = None  # (of an image shown whole for want of the zoom before it: marks.py)
 
         # The image's pixels are centred on integers, so it spans N-1 + a pixel
         nx, ny = self.current_image_data.shape[:2]

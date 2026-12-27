@@ -51,6 +51,10 @@ class KeptView(NamedTuple):
     # (series_frames.turn_along): what it shows is on the Sun's surface...
     turns: bool = False
     still: bool = False  # ...and stays at its pixels, for the next is one of them too
+    # Of an image shown whole for want of what was zoomed in on (zoom_left): the
+    # KeptView of that, which the next image that has it shows again
+    zoom: object = None
+    path: str = ""  # the file of the image, "" if it was converted to other coordinates
 
 
 def wcs_kind(wcs):
@@ -71,7 +75,7 @@ def wcs_kind(wcs):
 def in_degrees(wcs):
     """Whether Solar X/Y of the image of ``wcs`` are written in degrees: in
     arcseconds those of a heliospheric imager have six digits."""
-    return bool(wcs.pixel_shape) and max(np.multiply(wcs.pixel_shape, _pixel_scales(wcs))) > WIDE_FIELD
+    return bool(wcs.pixel_shape) and max(np.multiply(wcs.pixel_shape, pixel_scales(wcs))) > WIDE_FIELD
 
 
 def axis_names(kind, unit="arcsec"):
@@ -127,7 +131,7 @@ def unit_scales(wcs):
     return scales
 
 
-def _pixel_scales(wcs):
+def pixel_scales(wcs):
     """Degrees per pixel along x and y."""
     from astropy.wcs.utils import proj_plane_pixel_scales
 
@@ -165,7 +169,7 @@ def position_text(wcs, x, y):
     )
     if not (math.isfinite(lon) and math.isfinite(lat)):
         return ""
-    kind, step = wcs_kind(wcs), min(_pixel_scales(wcs)) * 3600
+    kind, step = wcs_kind(wcs), min(pixel_scales(wcs)) * 3600
     if kind == "solar":
         lon, lat = ((value + 180) % 360 - 180 for value in (lon, lat))
         if not in_degrees(wcs):
@@ -271,8 +275,13 @@ def _sky_map(view, shape, wcs, header, on_surface=True):
     if wcs_kind(wcs) == view.kind or view.another:  # (on the Sun, which moves on)
         old, new = _place(view.shape, view.wcs, view.header), _place(shape, wcs, header)
         alike = not on_surface or two_places(view.header, header) is None
-        dx, dy = _turned_on(view, shape, wcs, header) if on_surface else (0, 0)
-        return lambda xs, ys: onto(old, new, np.asarray(xs, dtype=float) + dx, np.asarray(ys, dtype=float) + dy, alike)
+        before, after = _turned_on(view, wcs, header) if on_surface else ((0, 0), (0, 0))
+
+        def go(xs, ys):
+            xs, ys = (np.asarray(values, dtype=float) + by for values, by in zip((xs, ys), before))
+            return tuple(values + by for values, by in zip(onto(old, new, xs, ys, alike), after))
+
+        return go
 
     solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
     old_units, new_units = unit_scales(view.wcs), unit_scales(wcs)
@@ -293,28 +302,20 @@ def _sky_map(view, shape, wcs, header, on_surface=True):
     return move
 
 
-def _turned_on(view, shape, wcs, header):
-    """How many pixels of the image ``view`` was of its middle had turned on with
-    the Sun when the image of ``shape``, ``wcs`` and ``header`` was taken: as what
-    is marked does on images that go along with the rotation. (0, 0) for others,
-    and for an image of the whole Sun, where all has its place by Solar X and Y."""
-    from .image_meta import header_time, utc_time
-    from .rotation import seen_from, turned
+def _turned_on(view, wcs, header):
+    """How far what is marked on the image ``view`` was of turns on with the Sun
+    to that of ``wcs`` and ``header``, if one of the two goes along with it: so many
+    pixels along x and y in the image it leaves, and in the one it comes to
+    (series_frames.turned_between)."""
+    from .series_frames import header_frame, turned_between
 
     if not (view.turns and view.kind == wcs_kind(wcs) == "solar"):
-        return 0, 0
-    began, now = (utc_time(header_time(one)) if one else None for one in (view.header, header))
-    if began is None or now is None:
-        return 0, 0
-    units, middle = np.multiply(unit_scales(view.wcs), 3600), [(size - 1) / 2 for size in view.shape]
-    x, y = ((float(value) * unit + 648_000) % 1_296_000 - 648_000 for value, unit in zip(view.wcs.pixel_to_world_values(*middle), units))
-    seen = seen_from(view.header, began)
-    if min(np.multiply(shape, _pixel_scales(wcs))) * 3600 >= 2 * seen_from(header, now)[2]:
-        return 0, 0
-    there = turned(x, y, seen, (now - began).total_seconds(), seen)
-    there = view.wcs.world_to_pixel_values(*(float(value) / unit for value, unit in zip(there, units)))
-    dx, dy = (float(new) - old for new, old in zip(there, middle))
-    return (dx, dy) if math.isfinite(dx) and math.isfinite(dy) else (0, 0)
+        return (0, 0), (0, 0)
+    by = turned_between(*(header_frame("", one) for one in (view.header, header)))
+    return tuple(
+        tuple(np.linalg.solve(np.diag(unit_scales(one)) @ one.pixel_scale_matrix * 3600, arcsec))
+        for one, arcsec in zip((view.wcs, wcs), by)
+    )
 
 
 def nearby_size(view, shape):
@@ -367,11 +368,15 @@ def _same_sky(view, shape, wcs, header):
     frame than ``view``'s, or with other pixels), the part of the sky
     ``view`` shows: about the same position, as wide and as high on the
     sky. None if that cannot be found, or none of the image is there."""
+    from .layer_geometry import two_places
+
     try:
         centre = ((view.xlim[0] + view.xlim[1]) / 2, (view.ylim[0] + view.ylim[1]) / 2)
-        x, y = _sky_map(view, shape, wcs, header)([centre[0]], [centre[1]])
+        # (all of the Sun in view stays all of the Sun, wherever it is seen from)
+        on_surface = two_places(view.header, header) is None or not _has_the_sun(view)
+        x, y = _sky_map(view, shape, wcs, header, on_surface)([centre[0]], [centre[1]])
         x, y = float(x[0]), float(y[0])
-        old, new = _pixel_scales(view.wcs), _pixel_scales(wcs)
+        old, new = pixel_scales(view.wcs), pixel_scales(wcs)
         half_w = (view.xlim[1] - view.xlim[0]) / 2 * old[0] / new[0]
         half_h = (view.ylim[1] - view.ylim[0]) / 2 * old[1] / new[1]
     except Exception:
@@ -381,6 +386,25 @@ def _same_sky(view, shape, wcs, header):
         return None
     limits = (x - half_w, x + half_w), (y - half_h, y + half_h)
     return limits if _on_image(limits, shape) else None
+
+
+def _has_the_sun(view):
+    """Whether all of the Sun's disk is in ``view``, of an image in Solar XY."""
+    if wcs_kind(view.wcs) != "solar":
+        return False
+    sun = _place(view.shape, view.wcs, view.header)
+    return has_the_sun(sun, (view.xlim, view.ylim))
+
+
+def has_the_sun(place, limits):
+    """Whether all of the Sun's disk is within the ``limits``, along x and y, of
+    the image in Solar XY of the layer_geometry.Place ``place``."""
+    if place.observer is None:
+        return False
+    reach = (math.degrees(place.sun_angle) / scale for scale in pixel_scales(place.wcs))
+    return all(
+        min(ends) <= at - by and max(ends) >= at + by for ends, at, by in zip(limits, place.sun_centre(), reach)
+    )
 
 
 def suns_middle(wcs):
@@ -419,6 +443,22 @@ def _shift(view, shape, wcs):
     return tuple((new - old) / 2 for new, old in zip(shape, view.shape))
 
 
+def zoom_of(view):
+    """``view``, or the one whose zoom goes on from it (KeptView.zoom): unless the
+    user has zoomed in on the image that did not have that."""
+    if view.zoom is None or not _whole(view):
+        return view
+    return view.zoom._replace(turned=view.turned, another=view.another, still=view.still, zoom=None)
+
+
+def zoom_left(view, limits, wcs):
+    """The zoom of ``view`` for a later image, None if there is none to keep: the
+    one of ``wcs``, whose ``limits`` limits_for gave, has none of what it shows."""
+    zoom = zoom_of(view)
+    lost = limits is None and zoom.kind and zoom.kind == wcs_kind(wcs) and not _whole(zoom)
+    return zoom if lost else None
+
+
 def limits_for(view, shape, wcs=None, header=None):
     """The axes limits (xlim, ylim) that show, in an image of ``shape``
     (its 2D ``wcs`` and FITS ``header``), what ``view`` showed of the image
@@ -432,10 +472,10 @@ def limits_for(view, shape, wcs=None, header=None):
       Solar XY with the Sun;
     - an image with other pixels, or in the other sky frame (the same one,
       converted), or of a Sun that is turned or was seen from another place in
-      space: the same part of the sky, on the Sun of its surface, unless the
-      view was of the whole image.
+      space: the same part of the sky, on the Sun of its surface but where all
+      of that is in view, unless the view was of the whole image.
     """
-    shape, kind = tuple(shape), wcs_kind(wcs)
+    view, shape, kind = zoom_of(view), tuple(shape), wcs_kind(wcs)
     if view.kind and kind and kind != view.kind:
         # (the file a step through converted images passes, as it is and
         # unseen, on the way to its own conversion: nobody's view)
@@ -524,34 +564,39 @@ def moved_boxes(move, boxes):
 
 # The shape annotations with both sides always the same, and those that can be turned
 EVEN, TURNS = ("circle", "square"), ("ellipse", "rectangle")
+# What was a square is one again with its sides so near to the axes (degrees), and so alike
+UPRIGHT, ALIKE = 0.05, 0.005
 
 
 def place_of_shape(shape):
     """The box of a ``shape`` annotation (tools/annotation_model.py), as
     ``moved_boxes`` takes it."""
     # (a size in arcsec stays: only how it lies changes)
-    sized, turns = shape.get("unit", "pixels") != "arcsec", shape["type"] in TURNS
+    sized, even = shape.get("unit", "pixels") != "arcsec", shape["type"] in EVEN
     width = shape["width"] if sized else 10.0
     height = shape.get("height", shape["width"]) if sized else 10.0
-    return (
-        shape["center_x"], shape["center_y"], width, height if turns else width,
-        shape.get("angle", 0.0) if turns else 0.0,
-    )
+    # (a square is drawn upright, but may be turned by next to nothing: put_shape)
+    angle = 0.0 if shape["type"] == "circle" else shape.get("angle", 0.0) or 0.0
+    return shape["center_x"], shape["center_y"], width, width if even else height, angle
 
 
 def put_shape(shape, box):
-    """The ``shape`` annotation goes to ``box``, one that ``moved_boxes`` gave."""
+    """The ``shape`` annotation goes to ``box``, one that ``moved_boxes`` gave.
+    A square is drawn upright: turned, it is a rectangle, till it is back."""
     shape["center_x"], shape["center_y"], width, height, angle = box
-    if shape["type"] == "square" and abs(angle) % 90 > 1e-6:
-        # A square is drawn upright: turned, it is a rectangle
-        shape["type"], shape["height"] = "rectangle", shape["width"]
-    elif shape["type"] in EVEN:  # (it holds as much as before, there and back)
+    upright = abs((angle + 45) % 90 - 45) <= UPRIGHT
+    if shape["type"] == "square" and not upright:
+        shape.update(type="rectangle", height=shape["width"], was_square=True)
+    elif shape.get("was_square") and upright and abs(width - height) <= ALIKE * max(width, height):
+        shape["type"] = "square"
+        del shape["was_square"]
+    if shape["type"] in EVEN:  # (it holds as much as before, there and back)
         width = height = math.sqrt(width * height)
     if shape.get("unit", "pixels") != "arcsec":
         shape["width"] = width
         if "height" in shape:
             shape["height"] = height
-    if shape["type"] in TURNS:
+    if shape["type"] != "circle":
         shape["angle"] = angle
 
 

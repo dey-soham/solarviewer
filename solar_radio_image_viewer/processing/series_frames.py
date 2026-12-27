@@ -35,7 +35,7 @@ from .image_meta import (
     utc_time,
 )
 from .planes import casa_planes, header_planes
-from .rotation import go_along, seen_from
+from .rotation import go_along, seen_from, turned
 from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
 from .workers import DAMAGED, is_damaged
@@ -131,6 +131,27 @@ def turn_along(frames):
     frames = [frame for frame in frames if frame.seen]
     seconds = [(frame.time - frames[0].time).total_seconds() for frame in frames]
     return go_along([frame.pointing for frame in frames], [frame.seen for frame in frames], seconds)
+
+
+def turned_between(one, other):
+    """How far what is marked on cut-outs that go along with the Sun's rotation
+    turns on with it from the image of ``one`` to that of ``other``, two Frames: in
+    arcsec along Solar X and Y, (so far in the image it leaves, so far in the one it
+    comes to). It is as far as the middle of the earlier of the two turns: there and
+    back leads to where it was. Nowhere on an image of the whole Sun, where all has
+    its place by Solar X and Y, or without a time."""
+    nowhere = (0.0, 0.0), (0.0, 0.0)
+    if not (one.seen and other.seen):
+        return nowhere
+    for frame in (one, other):
+        if min(np.multiply(frame.shape, pixel_sizes(frame.grid))) >= 2 * frame.seen[2]:
+            return nowhere
+    first, last = (one, other) if one.time <= other.time else (other, one)
+    there = turned(*first.pointing, first.seen, (last.time - first.time).total_seconds(), first.seen)
+    by = tuple(float(new) - old for new, old in zip(there, first.pointing))
+    if not all(map(math.isfinite, by)):  # (it looks past the Sun)
+        return nowhere
+    return (by, nowhere[1]) if first is one else (nowhere[0], (-by[0], -by[1]))
 
 
 def why(error):

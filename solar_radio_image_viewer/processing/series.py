@@ -234,7 +234,7 @@ _lock = threading.Lock()
 
 
 def measure_series(
-    paths, settings, regions, quantities, *, reference=None, reference_plane=None, follow_sun=False,
+    paths, settings, regions, quantities, *, reference=None, reference_plane=None, follow_sun=False, turning=(),
     workers=None, on_result=None, cancelled=None,
 ):
     """Measure ``quantities`` (names in QUANTITIES) of ``regions`` in every
@@ -249,8 +249,9 @@ def measure_series(
     so that it holds as many of them in each image. Where the pixels are of
     another size or the other way round, its outline is scaled and turned with
     them. In an image without coordinates or a time it stays at the same
-    pixels, and the row's ``note`` says so. The Sun's own rotation is not
-    followed.
+    pixels, and the row's ``note`` says so. The Sun's own rotation is followed
+    to those of ``paths`` that are ``turning`` alone: as on images that go along
+    with it (series_frames.turned_between).
 
     ``on_result(index, row)`` is called with each :class:`Row` as it comes, in
     any order, with the index in ``paths``; ``cancelled()`` is asked often, and
@@ -276,7 +277,7 @@ def measure_series(
     unknown = [name for name in quantities if name not in QUANTITIES]
     if unknown:
         raise ValueError(f"Unknown quantities: {', '.join(map(str, unknown))}")
-    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled)
+    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled, turning=turning)
     rows = run.rows(
         "regions", (regions, quantities), lambda: tuple(dict.fromkeys(quantities) for _ in regions), on_result
     )
@@ -399,8 +400,10 @@ class _Run:
     have it. ``place``: it is looked at even if the Sun is not followed;
     ``suns``: the Sun is looked for in each image even then."""
 
-    def __init__(self, paths, settings, reference, follow_sun, workers, cancelled, place=False, suns=False):
-        self.paths = [os.fspath(path) for path in paths]
+    def __init__(
+        self, paths, settings, reference, follow_sun, workers, cancelled, place=False, suns=False, turning=()
+    ):
+        self.paths, self.turning = [os.fspath(path) for path in paths], set(map(os.fspath, turning))
         self.settings = Settings(*settings)
         planes_needed(self.settings.stokes)  # (raises ValueError for no product)
         self.how = {"workers": workers, "cancelled": cancelled, "since": series_pool.shutdowns}
@@ -447,7 +450,7 @@ class _Run:
         """The rows of all images, given to ``on_result`` as they come;
         ``nothing()`` is the values of an image that was not measured."""
         rows = [Row(Frame(path, error=NOT_READ), nothing(), error=NOT_READ) for path in self.paths]
-        items = [(path, self._sun(path) if self.suns else None) for path in self.paths]
+        items = [(path, self._sun(path) if self.suns else None, path in self.turning) for path in self.paths]
         for at, found in self._run("measure_images", items, self.settings, self.start, self.suns, job, arguments):
             if found is None:
                 rows[at] = Row(Frame(self.paths[at], error=LOST), nothing(), error=LOST)
