@@ -26,6 +26,11 @@
 
 **SolarViewer** is a desktop application for people who image the Sun at radio wavelengths. It opens FITS and CASA images, puts radio and EUV images of one moment together, measures sources through hundreds of images, and makes the figures and videos.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dey-soham/solarviewer/master/resources/main_window.png" width="860"
+       alt="The main window with a composite image: a radio burst at eight frequencies, each in a colour of its own, over the quiet Sun">
+</p>
+
 ### 📊 Images
 
 - **Composite images** — Two to eight frequencies in one picture, a colour each; radio over an EUV image with the noise transparent; an EUV disk inside a coronagraph image; three channels or three times as red, green and blue; Stokes I with V coloured by its sign. Or the contours of every frequency, in the same colours
@@ -46,6 +51,13 @@
 - **Source fitting** — 2D Gaussian fit with the size deconvolved from the beam
 - **Ruler and profiles** — Distances, and cuts saved as CSV with pixel and sky positions
 - **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dey-soham/solarviewer/master/resources/light_curves.png" width="720"
+       alt="The Time series window: light curves of the burst at the eight frequencies, the lower ones later">
+</p>
+
+<sub>Both pictures show simulated images (`python resources/pictures.py` draws them).</sub>
 
 ### 🖼️ Figures and Videos
 
