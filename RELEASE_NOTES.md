@@ -145,6 +145,7 @@
 ### Servers
 *   **Stepping Through a Server's Folder**: `[` and `]` step through a server's images as through those of this computer, `.fits.gz` and CASA images too. Each image is fetched once, and again only if it has changed there.
 *   **Lost Connections**: The status bar says "Connection lost" and a click connects again at once. Create video and the spectrum window go on after a reconnection.
+*   **Composites**: The images at the other frequencies are found by their names, within seconds on a slow connection too, and only those in the composite are fetched.
 *   **Gateways and ~/.ssh/config**: A server's port, user, keys, ProxyJump, ProxyCommand, Include and Match are followed as ssh does. A code or a second password the server asks for is typed in a window.
 *   **Passwords**: Turning "Remember" off removes the saved password at once, and testing a connection stores nothing.
 *   **Path Field**: Shows a server's image as me@server:/folder/image.fits, and such a path can be typed or pasted.

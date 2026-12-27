@@ -1,7 +1,8 @@
 """
 Images on an SSH server, used on this computer.
 
-The server needs nothing but SSH (SFTP): its folders are listed and
+The server needs nothing but SSH (SFTP), though several folders are listed
+sooner by a command, if it runs one: its folders are listed and
 matched against patterns, FITS headers (for observation times and
 coordinates) are read from the start of the files without fetching the
 images, and images are fetched into the RemoteFileCache when they are
@@ -20,6 +21,7 @@ import logging
 import os
 import posixpath
 import queue
+import shlex
 import stat
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -33,6 +35,17 @@ from .ssh_manager import ConnectionLost, SSHConnectionError, image_date, plain_n
 logger = logging.getLogger(__name__)
 
 BLOCK = 2880  # FITS block size
+
+# What is in each of the folders given to it, for sh: a "/", and then the names, each
+# after its type ("d": a folder, or a link to one); after the last of all "//". A zero
+# byte ends each, and what a login says before.
+_NAMES = r"""printf '\0'
+for folder do
+  printf '/\0'
+  find "$folder/" -mindepth 1 -maxdepth 1 -printf '%Y%f\0' || exit 1
+done
+printf '//\0'"""
+SAID_WITHIN = 30  # s: a command that says nothing for so long is given up
 
 
 class Cancelled(Exception):
@@ -237,9 +250,33 @@ class RemoteFiles:
         return sorted(entries)
 
     def listdirs(self, directories):
-        """[listdir(directory)] of the ``directories``, several at a time: each
-        takes a few trips to the server."""
-        return self._map(self.listdir, directories)
+        """[listdir(directory)] of the ``directories``: by one command for all of
+        them, or where the server runs none one by one, which takes several
+        trips for each."""
+        return (directories and self._listed_by_command(directories)) or self._map(self.listdir, directories)
+
+    def _listed_by_command(self, directories):
+        """The same by the names that _NAMES says, None if it does not come to
+        its end: no commands there, no such find, a folder that cannot be read."""
+        command = " ".join(["sh", "-c", shlex.quote(_NAMES), "sh", *map(shlex.quote, directories)])
+        try:
+            _, stdout, _ = self.connection.exec_command(command, timeout=SAID_WITHIN)
+            with contextlib.closing(stdout.channel):  # (here, not on the thread that would collect it)
+                said = stdout.read().split(b"\0")
+        except (SSHConnectionError, paramiko.SSHException, EOFError, OSError) as e:
+            logger.debug(f"Folders not listed by a command: {e}")
+            return None
+        if b"//" not in said:
+            return None
+        listed = []
+        for word in said[said.index(b"/") : said.index(b"//")]:
+            if word == b"/":
+                listed.append([])
+                continue
+            with contextlib.suppress(UnicodeDecodeError):  # (SFTP has text alone, too)
+                name = word[1:].decode()
+                listed[-1].append((name, posixpath.join(directories[len(listed) - 1], name), word[:1] == b"d"))
+        return [sorted(entries) for entries in listed]
 
     def is_dir(self, path):
         try:
