@@ -64,9 +64,11 @@ def _asked_for(options):
 
 
 def _annotated(options):
-    """The image that the annotations of a video at Solar X and Y were made on,
-    None for none or if it is not known."""
-    return (options.get("annotations") or {}).get("image")
+    """The image that the annotations of a video were made on, None for none, if it
+    is not known, or if the video is in other coordinates (they are not drawn then)."""
+    annotations = options.get("annotations") or {}
+    if options.get("coordinates") in (None, "native", annotations.get("frame")):
+        return annotations.get("image")
 
 
 def chosen_images(options, files=()):
@@ -118,8 +120,8 @@ def moved_to(path, files, there=None):
 def settle_chosen(files, options, first):
     """Put what is ``Chosen`` for the video of ``files`` into options["chosen"]:
     the "region", inside its image and of an even size as H.264 needs it, the
-    "box" of the line plot, and the "annotations" if they stay at their pixels in
-    some images. ``first`` is the first frame that can be shown (its path, its
+    "box" of the line plot, and the image of the "annotations", where that tells how
+    they go on. ``first`` is the first frame that can be shown (its path, its
     FITS file and header): what was chosen on no image that is known, or on one
     that cannot be read, is counted from it. Raises FrameError for a region that
     has nothing of its image."""
@@ -159,15 +161,15 @@ def settle_chosen(files, options, first):
     if painted and "region" not in chosen:
         # (all there is to see is more than the image, or can be)
         chosen["region"] = Chosen(_even_box(options["composite_shared"]["whole"], 0, 0, beyond=True), first[1])
-    path = solar and _annotated(options)
+    path = _annotated(options)
     if path:
         (image, file, _header), why = own_image(path, files, options, first)
-        of, along = _going_along(frames, image, first[0])
+        of, along = _going_along(frames, image, first[0]) if solar else (image, ())
         lost = why and (
             "The annotations stay at their Solar X and Y and do not follow the Sun's rotation: "
             f"their own image, {name_among(path, files)}, {why}"
         )
-        one = Chosen((), file, True, along, lost=lost)
+        one = Chosen((), file, solar, along, lost=lost)
         with suppress(FrameError):
             if of != image:
                 one = one._replace(file=frame_file(of, options), own=file)
@@ -314,18 +316,21 @@ def _middle(box):
 
 
 def _way(one, header, on_surface=True):
-    """How what is marked goes from the image of ``one``, a Chosen in Solar XY, to
-    another with ``header``, as in the main window: with the Sun, and where the
-    pixels are of another size, or it was seen from elsewhere, to the same place on
-    its surface or, if not ``on_surface``, to the same Solar X and Y. A function of
-    arrays of pixels xs and ys, or None (sky_view.marks_map)."""
+    """How what is marked goes from the image of ``one``, a Chosen, to another with
+    ``header`` in the same coordinates, as in the main window: with the Sun in Solar
+    XY, at its pixels in RA/Dec; and where these are of another size, or the Sun was
+    seen from elsewhere, to the same place on its surface or, if not ``on_surface``,
+    to the same Solar X and Y. A function of arrays of pixels xs and ys, or None
+    (sky_view.marks_map)."""
+    from ..coordinates.observer import names_its_observer
     from ..coordinates.sky_grid import sky_wcs
 
     own = fits_header(one.file)
     before, now = sky_wcs(own), sky_wcs(header)
-    # (turned: two that were converted can differ by a pixel or two in their size)
+    # (two that were converted can differ by a pixel or two in their size)
+    turned = one.with_sun or names_its_observer(own)
     view = KeptView(
-        (own["NAXIS1"], own["NAXIS2"]), None, None, True, wcs_kind(before), before, own, turns=bool(one.along)
+        (own["NAXIS1"], own["NAXIS2"]), None, None, turned, wcs_kind(before), before, own, turns=bool(one.along)
     )
     return marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header, on_surface)
 
@@ -333,10 +338,13 @@ def _way(one, header, on_surface=True):
 def way_of_annotations(options, header, report):
     """How the annotations of a video go to the image with ``header``: (the header
     of the one that they were made on; the function from its pixels to those of
-    that, see _way). None if they are at their Solar X and Y, or in RA/Dec."""
+    that, or None if they are the same, see _way). None if they are at their
+    coordinates."""
     one = (options.get("chosen") or {}).get("annotations")
-    if one is None or coordinate_type(header) != "hpc":
+    if one is None or coordinate_type(header) != ("hpc" if one.with_sun else "radec"):
         return None
+    if not one.with_sun:
+        return fits_header(one.file), _way(one, header)
     still = at_its_pixels(one, header)
     if one.lost:
         if still:
