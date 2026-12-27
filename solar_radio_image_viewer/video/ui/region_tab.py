@@ -137,7 +137,8 @@ class RegionTabMixin:
             self.track_rotation_check,
             region and self._on_solar_xy(),
             "Move the region with the Sun's differential rotation, so that a\n"
-            "feature on the disk stays in view. Off, it stays at its Solar X and Y",
+            "feature on the disk stays in view. Off, it stays at its Solar X and Y,\n"
+            "or at its pixels in cut-outs that follow the rotation themselves",
             "Needs Solar X and Y: choose Helioprojective coordinates on the Display tab"
             if region
             else "Moves a region: show only a part of the image first",

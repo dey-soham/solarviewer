@@ -962,6 +962,8 @@ def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
     if options.get("annotations"):
         from .annotations import draw_annotations
 
+        if options.get("annotated"):
+            header = fits_header(options["annotated"])
         draw_annotations(ax, options["annotations"], header, region_origin, report)
 
 

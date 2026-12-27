@@ -68,6 +68,8 @@ def _opened(state):
     time that was on screen, the ranges, the files and the field of a composite,
     and from the plane of a cube."""
     state, taken = {**state, "plane": None, "region_image": "", "box_image": ""}, state.get("composite")
+    if state["annotations"]:
+        state["annotations"] = {**state["annotations"], "image": ""}
     if taken:
         images = {
             name: [{**image, "path": ""} for image in taken["composite"][name]] for name in ("layers", "pictures")

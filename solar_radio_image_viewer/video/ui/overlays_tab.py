@@ -158,7 +158,8 @@ class OverlaysTabMixin:
             self.show_annotations_check,
             self.annotations is not None,
             "Shapes, text and arrows drawn in the main window, at the same\n"
-            "sky positions (and sizes in arcsec) in every frame",
+            "sky positions (and sizes in arcsec) in every frame, or at the same\n"
+            "pixels in cut-outs that follow the Sun's rotation",
             "Draw shapes, text or arrows in the main window, then press\n"
             "Copy from main window (Plot style)",
         )

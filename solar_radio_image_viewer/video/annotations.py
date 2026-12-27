@@ -5,7 +5,8 @@ When copied from the main window they are tied to the sky: positions become
 coordinates (helioprojective or RA/Dec, through the main window image's
 WCS) and sizes arcseconds, so each frame draws them where they belong in
 its own image, whatever its grid, region or pointing. An image without sky
-coordinates keeps pixel positions.
+coordinates keeps pixel positions, and so do cut-outs that follow the Sun's
+rotation, as in the main window: those of the image they were made on.
 
 No Qt here (frames are drawn in worker processes).
 """
@@ -55,6 +56,8 @@ def annotations_from_viewer(tab):
         return float(value) if unit == "arcsec" else float(value) * arcsec_per_pixel
 
     converted = {"frame": frame, "shapes": [], "texts": [], "arrows": []}
+    if frame == "hpc":
+        converted["image"] = tab.source_path()  # (see region.settle_chosen)
     for s in shapes:
         width = s["width"]
         converted["shapes"].append(
@@ -92,8 +95,9 @@ def annotation_counts(annotations):
 
 def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None):
     """Draw ``annotations`` (see annotations_from_viewer) on frame axes
-    ``ax``, whose image has ``header`` (``region_origin``: the lower left
-    corner of the region shown)."""
+    ``ax``, where the image with ``header`` has them: the frame's own, or that
+    whose pixels they keep to (``region_origin``: the lower left corner of the
+    region shown)."""
     from matplotlib.patches import Circle, Ellipse, Rectangle
 
     frame = annotations.get("frame", "pixel")
