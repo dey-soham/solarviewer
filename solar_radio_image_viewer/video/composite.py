@@ -153,25 +153,29 @@ def shared_by_all(found, options, shape):
     """Of what :func:`scan` ``found`` in each frame, the "composite_shared" of
     their video: "held", a Range for each image (Composite.held); "room", that of
     the key, and "beside", how many points it takes beside the image; "whole",
-    the first and the last pixels, across and up, of all there is to see in one
-    frame, of its image and of the others; and "whole_of", that image, whose pixels
-    these are. (If nothing is to be seen: None for the first one, of ``shape``, rows
-    and columns.)
+    the first and the last pixels, across and up, of all there is to see in the
+    frame with the most images, of its own and of the others; and "whole_of", that
+    image, whose pixels these are. (If nothing is to be seen: None for the first
+    one, of ``shape``, rows and columns.)
 
     With one range a radio image is full at its highest peak of all frames: at
     other times it is as faint as it is beside that. One that fills its frame, of
     the EUV or of the corona, has the middle one of its ranges, as a flare, or one
     bad image, would darken all the others."""
+
+    def images_in(one):
+        return len(one["facts"].shown) + sum(not drawn.error for drawn in one["facts"].pictures)
+
     whole, image = (0, shape[1] - 1, 0, shape[0] - 1), None
-    for one in found[:1]:
-        if one["whole"]:
-            (rows, columns), image = one["shape"], one["image"]
-            whole = 0, columns - 1, 0, rows - 1
-            ends = [round(edge + side) for edge, side in zip(one["whole"], (0.5, -0.5, 0.5, -0.5))]
-            # (a pixel or two is nothing: the same field, turned to solar north)
-            whole = tuple(end if (end - own) * way > 2 else own for own, end, way in zip(whole, ends, (-1, 1, -1, 1)))
     if not found:
         return {"held": None, "room": (), "beside": 0.0, "whole": whole, "whole_of": image}
+    fullest = max(found, key=images_in)  # (the first of these)
+    if fullest["whole"]:
+        (rows, columns), image = fullest["shape"], fullest["image"]
+        whole = 0, columns - 1, 0, rows - 1
+        ends = [round(edge + side) for edge, side in zip(fullest["whole"], (0.5, -0.5, 0.5, -0.5))]
+        # (a pixel or two is nothing: the same field, turned to solar north)
+        whole = tuple(end if (end - own) * way > 2 else own for own, end, way in zip(whole, ends, (-1, 1, -1, 1)))
     options = {**options, "composite_shared": None}
     composite, held = from_saved(options["composite"]), []
     for number, ranges in enumerate(zip(*(one["ranges"] for one in found))):
