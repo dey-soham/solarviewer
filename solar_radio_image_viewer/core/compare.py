@@ -932,7 +932,13 @@ class ImagePage(QWidget):
         splitter.setHandleWidth(1)
         splitter.setChildrenCollapsible(False)
 
-        # The panes, with the active pane's canvas bar under them
+        # The tools of the active pane, then the panes with its bar under them
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self._rails = QStackedWidget()
+        self._rails.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        body.addWidget(self._rails)
         column = QWidget()
         column_layout = QVBoxLayout(column)
         column_layout.setContentsMargins(0, 0, 0, 0)
@@ -958,7 +964,8 @@ class ImagePage(QWidget):
         splitter.setStretchFactor(1, 0)
         width = inspector.fontMetrics().averageCharWidth() * 48
         splitter.setSizes([max(800, 1400 - width), width])
-        layout.addWidget(splitter, 1)
+        body.addWidget(splitter, 1)
+        layout.addLayout(body, 1)
 
         self._layout_actions = {}
         self._layout_group = self._build_layout_group()
@@ -1099,6 +1106,7 @@ class ImagePage(QWidget):
         """(stack, the pane's widget for it) for each piece of chrome."""
         return (
             (self._top_bars, pane.top_bar),
+            (self._rails, pane.rail),
             (self._timelines, pane.timeline.strip),
             (self._canvas_bars, pane.canvas_bar),
             (self._headers, pane.inspector_header),

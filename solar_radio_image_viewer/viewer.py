@@ -87,7 +87,9 @@ from .core.header import HeaderMixin
 from .core.display_page import DisplayPageMixin
 from .core.info_page import InfoPageMixin
 from .core.measure_page import MeasurePageMixin
+from .core.navigation import NavigationMixin
 from .core.panels import PanelsMixin
+from .core.rail import RailMixin
 from .core.start_page import StartPageMixin
 from .core.time_page import TimePageMixin
 from .core.planes import PlanesMixin
@@ -173,6 +175,8 @@ class SolarRadioImageTab(
     TimePageMixin,
     InfoPageMixin,
     StartPageMixin,
+    RailMixin,
+    NavigationMixin,
     FigureToolbarMixin,
     LoadingMixin,
     PlanesMixin,
@@ -409,7 +413,9 @@ class SolarRadioImageTab(
 
         on_stage("Building the toolbar…", 90)
         self.timeline = PaneTimeline(self)
+        self.rail = self.setup_rail()
         self.canvas_bar = self.setup_figure_toolbar()
+        self.offer_tools(False)
         on_stage("Building the inspector…", 93)
         self.create_inspector()
         self.take_usual_look()
@@ -420,6 +426,7 @@ class SolarRadioImageTab(
         return (
             self,
             self.top_bar,
+            self.rail,
             self.timeline.strip,
             self.canvas_bar,
             self.inspector_header,

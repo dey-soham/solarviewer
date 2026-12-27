@@ -130,6 +130,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   VRule           a QFrame drawn as a 1px vertical line
 #   TabRow          the row holding the image tabs on macOS (a line below)
 #   TopBar          the main window's control bar (a line below)
+#   Rail            the column of the tools at the image's left (a line on its right)
 #   CanvasBar       the toolbar under the image (a line above)
 #   Timeline        the strip over it with the images of the folder (a line above)
 #   CanvasTools     a QFrame of icon buttons lying over the image (the Annotate
@@ -225,6 +226,7 @@ ROLES = (
     "VRule",
     "TabRow",
     "TopBar",
+    "Rail",
     "CanvasBar",
     "Timeline",
     "CanvasTools",
@@ -1063,6 +1065,11 @@ def get_stylesheet(palette, is_dark=True):
     }}
 
     /* ===== The words of 2.0 ===== */
+    QFrame#Rail {{
+        background-color: {p['window']};
+        border: none;
+        border-right: 1px solid {p['line']};
+    }}
     QFrame#MessageBanner {{
         background-color: {p['info_soft']};
         border: none;
