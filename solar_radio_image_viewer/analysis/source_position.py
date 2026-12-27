@@ -220,6 +220,10 @@ class SourcePositionPage(CurvesPage):
     def channels(self):
         return None if self.against_time or not self._axes[False].channels else "on screen"
 
+    @property
+    def of_one_time(self):
+        return not self.against_time
+
     def _name(self, quantity, region):
         """That of the ``quantity`` in SOURCE_QUANTITIES."""
         if quantity == "peak":
@@ -499,7 +503,7 @@ class SourcePositionPage(CurvesPage):
         axis = self.axis
         if not self.against_time and axis.time_drawn != axis.time_shown():
             axis.time_drawn = axis.time_shown()
-            self.renew()
+            self.show_anew()
             return
         axis.mark_on_screen()
         if self._why_not() != self._not_there:  # (that image has no coordinates, or has them again)

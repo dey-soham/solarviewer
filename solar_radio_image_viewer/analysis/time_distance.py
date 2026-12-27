@@ -123,6 +123,7 @@ class TimeDistancePage(MapPage):
         self.map = None  # the one shown (a TimeMap): its places in ``length_unit``
         self.length_unit, self.unit = "arcsec", ""  # and its values
         self._mapped = None  # the Track of the images on it
+        self._drawn_for = None  # the one that was on screen then
         self._selected = None  # the Speed whose line was clicked last
         self._drags_speed = True  # what the user has a drag over the map do: a speed, else a part of the time
         super().__init__(model, MapPlot())
@@ -298,7 +299,7 @@ class TimeDistancePage(MapPage):
         model, plot, line = self.model, self.plot, self._line
         model.put_line()
         self._find_map()
-        track = self._track
+        track = self._drawn_for = self._track
         self.quantity_label.setText(track.name if track is not None and len(model.chosen) > 1 else "")
         plot.step = usual_step(track.x, track.gaps) if track is not None else 0.0
         plot.drags_speed = model.timed and self._drags_speed
@@ -322,6 +323,11 @@ class TimeDistancePage(MapPage):
         return f"{value:,.{3 if self.length_unit == RSUN else 0}f} {self.length_unit}"
 
     def move(self):
+        """Another image is on screen: with it its line and, if it is of another
+        frequency, the map of that."""
+        if self._track is not self._drawn_for:
+            self.show_anew()
+            return
         self.model.put_line()
         self.axis.mark_on_screen()
 

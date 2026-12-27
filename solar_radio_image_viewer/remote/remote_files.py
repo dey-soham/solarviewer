@@ -29,6 +29,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import paramiko
 
 from ..processing.fits_io import FITS_SUFFIXES, named_as_fits
+from ..processing.image_meta import casa_header
 from . import at_once
 from .file_cache import RemoteFileCache, discard, partial_path, put_in_place, server_name
 from .ssh_manager import ConnectionLost, SSHConnectionError, image_date, plain_name
@@ -84,14 +85,6 @@ def read_header(raw, gzipped=False):
         ):
             image.append(card)
     return image.tostring()
-
-
-def casa_header(folder):
-    """Header text of the CASA image in ``folder``, read in a worker process
-    (CASA's tools may not be used on two threads at once)."""
-    from ..processing.series_pool import series_pool
-
-    return series_pool.submit("solar_radio_image_viewer.processing.metadata", "casa_header_text", folder).result()
 
 
 class RemoteFiles:

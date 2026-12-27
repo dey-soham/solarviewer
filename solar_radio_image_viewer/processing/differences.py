@@ -529,7 +529,7 @@ def _compared(read, kind, imagename, shown, compared_with, inputs):
     reference, laid = _read_like(path, plane, (imagename, read.plane), source, sun_moved(*sides), stokes, *inputs)
     if reference.shape != read.pix.shape:
         raise NotAlike(f"{name} is read in other pixels than this image")
-    pix = pixels_compared(read.pix, reference, kind, stokes, of_light=own.frequency is None)
+    pix = pixels_compared(read.pix, reference, kind, stokes, of_light=own.of_light)
     return read._replace(pix=pix, compared=Compared(kind, *sides, laid))
 
 

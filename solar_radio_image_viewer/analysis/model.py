@@ -16,7 +16,7 @@ from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 
 from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
-from ..processing.image_meta import file_signature, flux_scale
+from ..processing.image_meta import file_signature, flux_scale, unit_of_most
 from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, pixel_sizes, read_frame
 from ..processing.temp_files import session_folder
 from ..tools.roi_stats import RegionMark
@@ -109,6 +109,7 @@ class Model(QObject):
         self._unread = False  # and that while the headers of the images were read
         self.follow = saved(*FOLLOW_SUN)
         self.finds = NUMBERS  # what the page on screen shows, of measuring.NUMBERS, SOURCE and LINE
+        self._of_one_time = False  # and whether it is of the time on screen alone
         self._channels_wanted = None  # (want)
         self._asked = (), 0  # the images whose headers were asked for last (_wanted_files)
         self._beside_of = ""  # the folder that was looked beside
@@ -374,11 +375,13 @@ class Model(QObject):
         self._measure_soon.start()
         self.renewed.emit()
 
-    def want(self, finds, channels=None):
-        """The page on screen shows what a job ``finds``. All channels of a
+    def want(self, finds, channels=None, of_one_time=False):
+        """The page on screen shows what a job ``finds``, in the images chosen
+        or, ``of_one_time``, in those of the time on screen. All channels of a
         cube are measured too, while there is a spectrum of them to look at:
         ``channels`` is "on screen" for those of the image on screen, "mean"
         for those of all images chosen, None for none."""
+        self._of_one_time = of_one_time
         if (finds, channels) != (self.finds, self._channels_wanted):
             self.finds, self._channels_wanted = finds, channels
             self._subjects.takes_cuts = finds == LINE
@@ -444,21 +447,28 @@ class Model(QObject):
         job = self.line_job() if self.series is not None else None
         return self.measurer.table(job) if job else None
 
-    @property
     def _measured_regions(self):
         """The regions the page on screen is of, None for the whole image."""
-        placed = [region for region in self.subject.regions if self.job(region)]
-        if self.finds == SOURCE:  # (the brightest source of all, while there is no region)
-            return placed if self.subject.regions else [None]
-        return [None, *placed]
+        if self.finds != SOURCE or not self.subject.regions:  # (the brightest source of all, while there is no region)
+            yield None
+        yield from filter(self.job, self.subject.regions)
 
     def tables(self):
         """(whose it is, a Table) of all that the page on screen shows."""
+        return list(self._each_table())
+
+    def _each_table(self):
+        """The same one after the other: with many regions it takes a while to
+        have them all."""
         if self.series is None:
-            return []
+            return
         if self.finds == LINE:
-            return [(THE_LINE, self.cut)] if self.cut is not None else []
-        return [(region.name if region else "the whole image", self.table(region)) for region in self._measured_regions]
+            cut = self.cut
+            if cut is not None:
+                yield THE_LINE, cut
+            return
+        for region in self._measured_regions():
+            yield region.name if region else "the whole image", self.table(region)
 
     def values(self, region, quantity, plane=None):
         """(``quantity`` of ``region`` in each image, its unit): in the unit
@@ -474,28 +484,60 @@ class Model(QObject):
             values = np.where(table.units == other, np.nan, values)
         return values, unit
 
-    def unit_of(self, table):
+    def unit_of(self, table=None):
         """The unit of the images that what is shown of ``table`` is in: that of
-        most of those chosen, as the first table of the page has them, so that all
-        of the page is in one. Where as many are in K as in Jy/beam it is the
-        latter: a map in K is made of an image, and saved beside it."""
-        first = next((some for _name, some in self.tables() if some.common), table)
-        units = list(first.common)
-        if len(units) > 1 and self.chosen:
-            of = Counter(first.units[np.concatenate([track.places for track in self.chosen])].tolist())
-            units = [max(units, key=lambda unit: (of[unit], flux_scale(unit) == "jy", unit))]
-        return units[0] if units else ""
+        most of those the page is of, as its first table has them, so that all of
+        the page is in one."""
+        first = self._first_table() or table
+        counts = dict(first.common) if first is not None else {}
+        if len(counts) > 1:
+            of = Counter(first.units[self._on_page()].tolist())
+            counts = {unit: of[unit] for unit in counts}
+        return unit_of_most(counts)
 
-    def shown_for(self, track, place):
+    def _first_table(self):
+        """The first of the ``tables`` that has a value of an image, or None."""
+        return next((table for _name, table in self._each_table() if table.common), None)
+
+    def _on_page(self):
+        """Whether each image of ``series`` is one of those that the page on
+        screen is of: those of the time on screen, if it is of one time; else of
+        those chosen, along a line the ones at the frequency on screen."""
+        of_that_time = self._of_time_on_screen() if self._of_one_time and self.on_screen is not None else []
+        if of_that_time:
+            there = np.zeros(len(self.series), bool)
+            there[of_that_time] = True
+            return there
+        there = self.wanted
+        if self.finds == LINE and self.track_on_screen() is not None:
+            there &= np.isin(np.arange(len(there)), self.track_on_screen().places)
+        return there
+
+    def _of_time_on_screen(self):
+        """The images of the time on screen, chosen or not: at each frequency all
+        that there are (a map in K is beside the image it was made of). Of the
+        channels of a cube it is the one on screen."""
+        if self._channels_wanted is not None:
+            return [self.on_screen]
+        there = {self.series.frequency_of(place): place for place in self.series.spectrum(self.on_screen)}
+        tracks = [track for track in self.tracks if track.frequency is not None and track.frequency in there]
+        return [place for track in tracks for place in self._beside(track, there[track.frequency]).tolist()]
+
+    def shown_for(self, track, place, unit):
         """Which image of ``track`` stands for the one at ``place``: itself, but
-        where that is in another unit than what is shown the one of the same time
-        that is not, if there is one."""
-        table = next((some for _name, some in self.tables() if some.common), None)
-        unit, at = self.unit_of(table) if table is not None else None, np.flatnonzero(track.places == place)
-        if unit is None or not at.size or table.units[place] in (None, unit) or self.in_kelvin(unit):
+        where that is in another unit than what is shown, which is in ``unit``
+        (``unit_of``), the one of the same time that is not, if there is one."""
+        table = self._first_table()
+        if table is None or table.units[place] in (None, unit) or self.in_kelvin(unit):
             return place
-        there = np.abs(track.x - track.x[at[0]]) < 1e-3  # (as Track.one_a_time)
-        return next((other for other in track.places[there].tolist() if table.units[other] == unit), place)
+        return next((other for other in self._beside(track, place).tolist() if table.units[other] == unit), place)
+
+    @staticmethod
+    def _beside(track, place):
+        """The images on ``track`` of the time of the one at ``place``: itself
+        and, say, a map in K made of it. None where it is on another."""
+        at = np.flatnonzero(track.places == place)
+        return track.places[np.abs(track.x - track.x[at[0]]) < 1e-3] if at.size else at  # (as Track.one_a_time)
 
     def _other_units(self, table, quantity):
         """The units of images of ``table`` whose ``quantity`` cannot be shown
@@ -529,7 +571,7 @@ class Model(QObject):
         if self.finds == LINE:
             parts = [([job], order) for job in [self.line_job()] if job]
         else:
-            regions = self._measured_regions
+            regions = list(self._measured_regions())
             jobs = [self.job(region) for region in regions]
             # (the numbers of all regions are found at once, sources one by one)
             parts = [(jobs, order)] if self.finds == NUMBERS else [([job], order) for job in jobs]
@@ -630,14 +672,13 @@ class Model(QObject):
     def _in_other_units(self, table, quantity, but):
         """The same of the images whose ``quantity`` is in another unit than
         that of most, ``but`` some."""
-        others = self._other_units(table, quantity)
+        there = self._on_page()
+        there[list(but)] = False
+        having = Counter(table.units[there].tolist())
+        others = [unit for unit in self._other_units(table, quantity) if having[unit]]
         if not others:
             return "", ""
-        wanted = self.wanted
-        wanted[list(but)] = False
-        count = sum(np.count_nonzero(wanted & (table.units == unit)) for unit in others)
-        if not count:
-            return "", ""
+        count = sum(having[unit] for unit in others)
         own = "in other units" if len(others) > 1 else f"in {others[0]}" if others[0] else "without a unit"
         unit = self.unit_of(table)
         in_k = "k" in map(flux_scale, others) and flux_scale(unit) == "jy"

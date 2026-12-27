@@ -136,6 +136,14 @@ def flux_scale(unit):
     return "k" if is_kelvin(unit) else None if jansky_per_beam(unit) is None else "jy"
 
 
+def unit_of_most(counts):
+    """The unit that the values of several images are shown in, "" without any:
+    ``counts`` says how many are in which, and it is that of most. Where as many
+    are in K as in Jy/beam it is the latter: a map in K is made of an image, and
+    saved beside it."""
+    return max(counts, key=lambda unit: (counts[unit], flux_scale(unit) == "jy", unit), default="")
+
+
 def own_view(path):
     """(sky frame, flux_scale) that the image ``path`` is in itself."""
     return sky_frame(path), flux_scale(brightness_unit(path))
@@ -497,6 +505,14 @@ def image_header(imagename):
         header = file_header(imagename)
         _cache_put(_extension_headers if "XTENSION" in header else _fits_headers, signature, header)
     return header.copy()
+
+
+def casa_header(folder):
+    """Header text of the CASA image in ``folder``, read in a worker process
+    (CASA's tools may not be used on two threads at once)."""
+    from .series_pool import series_pool
+
+    return series_pool.submit(f"{__package__}.metadata", "casa_header_text", folder).result()
 
 
 # Where headers say when an image was taken: the first that gives a whole time

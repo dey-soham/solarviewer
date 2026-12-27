@@ -23,6 +23,7 @@ from .fits_io import is_casa_image
 from .image_meta import (
     casa_info,
     file_signature,
+    flux_scale,
     header_time,
     image_header,
     pixel_steps,
@@ -84,12 +85,21 @@ class Frame(NamedTuple):
     # says when it was taken, from where it was seen (rotation.seen_from)
     pointing: tuple = ()
     seen: tuple = ()
+    beam: bool = False  # it says how large its beam is
 
     @property
     def grid(self):
         """What pixels it has: how many along x and along y, and how they lie on
         the sky if that is known. None if there is no image."""
         return self.shape and (*self.shape, *self.cell)
+
+    @property
+    def of_light(self):
+        """Whether it is an image of light (EUV, white light), not of radio waves:
+        it has no frequency, nor is it in Jy/beam, or in K with a beam. (In K
+        without one it is a map of the corona's temperature, made of EUV images.)"""
+        scale = flux_scale(self.unit)
+        return self.frequency is None and (scale is None or scale == "k" and not self.beam)
 
 
 def same_places(grid, other, along=False):
@@ -205,8 +215,8 @@ def read_frame(path):
             cell = _cell(3600 * pixel_steps(info.coordsys())) if sky_frame(path) else ()
         else:
             return header_frame(path, image_header(path))
-        channels = _channels(casa_planes(info))
-        return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes), channels=channels, cell=cell)
+        channels, beam = _channels(casa_planes(info)), bool(info.beam)
+        return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes), channels=channels, cell=cell, beam=beam)
     except Exception as e:
         return Frame(path, error=why(e))
 
@@ -235,6 +245,7 @@ def header_frame(path, header):
             cell=_cell(sky_steps(header)),
             pointing=middle,
             seen=seen_from(header, when) if middle and when is not None else (),
+            beam=bool(header.get("BMAJ")),
         )
     except Exception as e:
         return Frame(path, error=why(e))

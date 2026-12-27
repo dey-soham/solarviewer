@@ -150,6 +150,10 @@ class SpectrumPage(Page):
     def channels(self):
         return ("mean" if self.mean else "on screen") if self.axis.channels else None
 
+    @property
+    def of_one_time(self):
+        return not self.mean
+
     def values(self, region, quantity):
         """(what ``region`` measures at each frequency, the unit)."""
         axis, value_of = self.axis, self.model.values
@@ -250,7 +254,7 @@ class SpectrumPage(Page):
         marked."""
         if not self.mean and self.axis.time_drawn != self.axis.time_shown():
             self.axis.time_drawn = self.axis.time_shown()
-            self.renew()
+            self.show_anew()
         else:
             self.axis.mark_on_screen()
 

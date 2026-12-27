@@ -168,8 +168,7 @@ def compare(path, data, header, other, options, report=None):
             its = f"{file_name(of)} "
             why = why[len(its):] if why.startswith(its) else f"cannot be: {why}"
         raise FrameError(why, "the image it is divided by" if kind == "ratio" else "the image subtracted from it")
-    light = own.frequency is None
-    values = pixels_compared(data.T, seen.T, kind, options.get("stokes", "I"), light).T  # (there x is first)
+    values = pixels_compared(data.T, seen.T, kind, options.get("stokes", "I"), own.of_light).T  # (there x is first)
     return values, Compared(kind, *sides, laid)
 
 
