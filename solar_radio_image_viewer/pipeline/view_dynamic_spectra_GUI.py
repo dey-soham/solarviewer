@@ -2455,7 +2455,7 @@ class MainWindow(
 
     def _on_link_message(self, message):
         """Do as SolarViewer says: open a spectrum, come to the front, mark
-        its images, take its theme, or close with it."""
+        its images, say why it shows none, take its theme, or close with it."""
         if self._working and ("open" in message or message.get("close")):
             # (work is waited for in an event loop: this comes after it)
             QTimer.singleShot(100, lambda: self._on_link_message(message))
@@ -2464,6 +2464,8 @@ class MainWindow(
             self.openFile(message["open"])
         if "images" in message:
             self._on_images(message["images"])
+        if "no_image" in message:  # (of the time it was asked for)
+            self.statusBar().showMessage(str(message["no_image"]), 10000)
         if message.get("raise"):
             if self.isMinimized():
                 self.showNormal()

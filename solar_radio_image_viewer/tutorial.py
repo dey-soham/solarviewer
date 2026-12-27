@@ -1304,7 +1304,8 @@ SECTIONS = (
             "current tab, the image that was being taken then, or the nearest to it, at the frequency "
             "nearest to that of the cursor: of that tab's folder, or of the FREQ_…MHz folders beside it, "
             "and of a cube the channel. It needs the viewer opened from SolarViewer and an image of "
-            "the series open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "the series open there; where none of that series is of about then, the status line says of when they "
+            "are. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
             "SolarViewer's images pass as you go. The viewer's {ds:View → Follow the image} moves the "
