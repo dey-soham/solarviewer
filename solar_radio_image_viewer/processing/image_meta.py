@@ -239,9 +239,11 @@ def coordsys_from_record(record):
 def axis_units(csys):
     """The units of the x and of the y axis of the CASA coordinate system
     ``csys``: SOLAR-X and SOLAR-Y are in arcsec where the image does not say."""
+    units = list(csys.units()[:2])
+    if all(units):
+        return units
     return [
-        unit or ("arcsec" if name.upper().startswith("SOLAR") else "")
-        for name, unit in zip(csys.names()[:2], csys.units()[:2])
+        unit or ("arcsec" if name.upper().startswith("SOLAR") else "") for name, unit in zip(csys.names()[:2], units)
     ]
 
 
