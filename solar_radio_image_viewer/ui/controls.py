@@ -39,7 +39,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .icons import icon_pixmap, set_icon
+from .icons import draw_icon, set_icon
 from ..utils.saved_settings import saved
 from .styles import FONT_BODY, FONT_CAPTION, RADIUS, RADIUS_S, SPACE_S, reduce_motion, text_font, theme_manager
 
@@ -259,9 +259,7 @@ class ToolButton(QToolButton):
             painter.setBrush(_colour(ground))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
         ink = "text_off" if not offered else "accent_text" if on else "text_2"
-        pixmap = icon_pixmap(self._icon, 20, theme_manager.palette[ink], ratio=max(1, round(self.devicePixelRatioF() + 0.49)))
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        painter.drawPixmap(QRectF((self.width() - 20) / 2, 6, 20, 20), pixmap, QRectF(pixmap.rect()))
+        draw_icon(painter, self._icon, QRectF((self.width() - 20) / 2, 6, 20, 20), theme_manager.palette[ink])
         painter.setFont(text_font(FONT_CAPTION, "medium"))
         painter.setPen(_colour("text_off" if not offered else "text" if on or over else "text_2"))
         painter.drawText(QRectF(0, 28, self.width(), 16), Qt.AlignCenter, self._word)
@@ -326,10 +324,9 @@ class Choice(QToolButton):
         painter.setPen(_colour("text_off" if not offered else "text" if offers else "text_2"))
         painter.drawText(QRectF(SPACE_S, 0, self.width(), self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         if offers:
-            pixmap = icon_pixmap("chevron-down", 14, theme_manager.palette["text_3" if offered else "text_off"], ratio=3)
-            painter.setRenderHint(QPainter.SmoothPixmapTransform)
-            painter.drawPixmap(
-                QRectF(self.width() - SPACE_S - 14, (self.height() - 14) / 2, 14, 14), pixmap, QRectF(pixmap.rect())
+            draw_icon(
+                painter, "chevron-down", QRectF(self.width() - SPACE_S - 14, (self.height() - 14) / 2, 14, 14),
+                theme_manager.palette["text_3" if offered else "text_off"],
             )
 
 

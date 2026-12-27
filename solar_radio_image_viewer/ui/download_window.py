@@ -436,7 +436,7 @@ class DownloadWindow(QDialog):
         self.options_row.setVisible(self._options_open)
 
     def _show_options_chevron(self):
-        set_icon(self.options_link, "chevron-up" if self._options_open else "chevron-down", 14, ink="accent_text")
+        set_icon(self.options_link, "chevron-down" if self._options_open else "chevron-right", 14, ink="accent_text")
         self.options_link.setToolTip("Hide the options" if self._options_open else "Show what is done to the files, to choose")
 
     # ---------------------------------------------------------- settings
@@ -511,7 +511,6 @@ class DownloadWindow(QDialog):
         self.processing_title.setWordWrap(True)
         self.options_link = link_button("Options", self.toggle_options)
         self.options_link.setAutoDefault(False)
-        self.options_link.setLayoutDirection(Qt.RightToLeft)  # the chevron after the word
         self._show_options_chevron()
         self.processing_desc = _label("", "Meta")
         self.processing_desc.setWordWrap(True)

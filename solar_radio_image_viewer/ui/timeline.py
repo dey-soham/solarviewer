@@ -32,7 +32,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .icons import transport_icon
+from .icons import set_icon
 from .styles import (
     FONT_CAPTION,
     RADIUS,
@@ -629,10 +629,9 @@ class TimelineStrip(QFrame):
         self.play_button = QPushButton()
         self.play_button.setObjectName("PlayButton")
         self.play_button.setFocusPolicy(Qt.NoFocus)  # (the image keeps the keys)
-        self.play_button.setIconSize(QSize(14, 14))
         self.play_button.clicked.connect(self.play_asked)
         self.playing = False
-        themed(self.play_button, lambda _palette: self._show_playing())
+        self._show_playing()
         layout.addWidget(self.play_button)
 
         self.speed_button = self._menu_button("Speed", "How many images a second it plays")
@@ -716,9 +715,7 @@ class TimelineStrip(QFrame):
             self._show_playing()
 
     def _show_playing(self):
-        self.play_button.setIcon(
-            transport_icon("pause" if self.playing else "play", theme_manager.palette)
-        )
+        set_icon(self.play_button, "pause" if self.playing else "play", 14, ink="text")
         self.play_button.setAccessibleName("Pause" if self.playing else "Play")
         self.play_button.setToolTip(
             self._why_not or ("Pause (Space)" if self.playing else "Play the images one after another (Space)")

@@ -25,7 +25,7 @@ from ..shape_annotations import pixel_scales_deg
 from ..tools import RegionMode
 from ..ui.controls import ToolButton, _colour
 from ..ui.errors import ITSELF_NEEDED
-from ..ui.icons import icon_pixmap
+from ..ui.icons import draw_icon
 from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_S, SPACE_XS, text_font, theme_manager
 from ..ui.widgets import rule
 from .composite_controls import BUTTON_TIP
@@ -56,10 +56,8 @@ class _SmallTool(ToolButton):
             painter.setBrush(_colour("fill_hover" if self.isDown() else "fill"))
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
         ink = "text_off" if not offered else "text" if self.underMouse() else "text_2"
-        pixmap = icon_pixmap(self._icon, 14, theme_manager.palette[ink], ratio=3)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
         at = QRectF((self.width() - 14) / 2, (self.height() - 14) / 2, 14, 14)
-        painter.drawPixmap(at, pixmap, QRectF(pixmap.rect()))
+        draw_icon(painter, self._icon, at, theme_manager.palette[ink])
 
 
 class ZoomButton(QToolButton):

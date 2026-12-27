@@ -952,6 +952,9 @@ def _buttons(p):
         width: 14px;
         height: 14px;
     }}
+    QToolButton::menu-arrow:disabled {{
+        image: {arrow_off};
+    }}
     QToolBar {{
         background-color: {p['window']};
         border: none;
@@ -1879,6 +1882,10 @@ def _bars_of_progress(p):
         font-size: {FONT_CAPTION}pt;
     }}
     QStatusBar::item {{
+        border: none;
+    }}
+    /* (the corner that sizes a window stays, without Qt's dots) */
+    QSizeGrip {{
         border: none;
     }}
 """

@@ -8,7 +8,7 @@ core/composite_layers.py fills it and does what is asked for.
 
 from typing import NamedTuple
 
-from PyQt5.QtCore import QPoint, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QPoint, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .controls import Switch
-from .icons import launcher_icon, themed_icon
+from .icons import set_icon
 from .styles import SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import PercentEdit, as_typed, kicker, link_button, segmented
 
@@ -103,7 +103,6 @@ class LayersBlock(QWidget):
         layout.addLayout(head)
 
         self.fold_button = link_button("", self._fold, flush=True)
-        self.fold_button.setIconSize(QSize(10, 10))
         layout.addWidget(self.fold_button, 0, Qt.AlignLeft)
         self._body = QWidget()
         body = QVBoxLayout(self._body)
@@ -139,7 +138,7 @@ class LayersBlock(QWidget):
         self._scales = self._choice(self.own_button, self.one_button, stretch=True)
         body.addWidget(self._scales)
         self.fold_button.hide()
-        themed(self.fold_button, lambda _palette: self._show_fold())
+        self._show_fold()
 
     def _choice(self, *buttons, **look):
         """Two ``buttons`` of which one is on, side by side."""
@@ -259,7 +258,7 @@ class LayersBlock(QWidget):
     def _show_fold(self):
         self.fold_button.setVisible(self._on and self._folds)
         self._body.setVisible(self._on and (self._unfolded or not self._folds))
-        self.fold_button.setIcon(QIcon(themed_icon("spinbox_up.png" if self._unfolded else "spinbox_down.png")))
+        set_icon(self.fold_button, "chevron-down" if self._unfolded else "chevron-right", 14, ink="accent_text")
         self.fold_button.setToolTip(
             "Hide the images" if self._unfolded else "Show the images, a row for each, and how they are drawn"
         )
@@ -304,7 +303,6 @@ class LayerRow(QFrame):
         ):
             button.setObjectName("RowButton")
             button.setFixedSize(size, 20)
-            button.setIconSize(QSize(SWATCH + 1, SWATCH + 1) if button is self.eye else QSize(SWATCH, SWATCH))
             button.setFocusPolicy(Qt.NoFocus)  # (Space and the menu key do the same)
             button.clicked.connect(slot)
             layout.addWidget(button)
@@ -317,7 +315,7 @@ class LayerRow(QFrame):
         self.stop_button = QToolButton()
         self.stop_button.setObjectName("RowButton")
         self.stop_button.setFixedSize(18, 18)
-        self.stop_button.setIconSize(QSize(10, 10))
+        set_icon(self.stop_button, "x", 14)
         self.stop_button.setFocusPolicy(Qt.NoFocus)  # (so does its menu)
         self.stop_button.setAccessibleName("Stop fetching")
         self.stop_button.setToolTip("Do not wait for it")
@@ -358,8 +356,7 @@ class LayerRow(QFrame):
         if self.line is None:
             return
         shown = self.line.shown
-        self.stop_button.setIcon(launcher_icon("pane_close.svg", 10))
-        self.eye.setIcon(launcher_icon("eye.svg" if shown else "eye_off.svg", SWATCH + 1))
+        set_icon(self.eye, "eye" if shown else "eye-off")
         self.eye.setToolTip(f"{'Hide' if shown else 'Show'} it (Alt+click: it alone, or all again)")
         self.swatch.setIcon(_swatch(self.line, self.devicePixelRatioF()))
         self.swatch.setEnabled(bool(self.line.colour))
