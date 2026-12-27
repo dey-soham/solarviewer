@@ -370,13 +370,15 @@ class ToolLink(QObject):
         if timeline is None or not timeline.along_planes or not tab.planes().in_time:
             return None
         planes, plane = tab.planes(), None
-        # The time of a plane is that at which its exposure begins, and the one asked for is nearest to
-        # the middle of that. (It is as long as a step, where the header has that of all together.)
-        step = next(np.median(np.abs(np.diff(axis.values))) for axis in planes.axes if axis.epoch is not None)
-        lasts = min(exposure_time(getattr(tab, "current_header", None)) or 0.0, float(step))
-        begun = target - timedelta(seconds=max(lasts - ROUNDED, 0.0) / 2)
+        axis = next(axis for axis in planes.axes if axis.epoch is not None)
+        if (target - axis.epoch).total_seconds() > axis.values.min():
+            # The time of a plane is that at which its exposure begins, and the one asked for is nearest to
+            # the middle of that. (It is as long as a step, where the header has that of all together.)
+            step = float(np.median(np.abs(np.diff(axis.values))))
+            lasts = min(exposure_time(getattr(tab, "current_header", None)) or 0.0, step)
+            target -= timedelta(seconds=max(lasts - ROUNDED, 0.0) / 2)
         with suppress(ValueError):
-            plane = planes.find(begun.isoformat(), tab.plane)
+            plane = planes.find(target.isoformat(), tab.plane)
             plane = planes.find(f"{freq_mhz} MHz", plane)  # (raises where there is one frequency)
         return plane
 
