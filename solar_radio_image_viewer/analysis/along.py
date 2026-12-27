@@ -233,11 +233,11 @@ class FrequencyAxis(Axis):
     def images(self):
         """The image at the time on screen for each of the frequencies, -1
         where there is none."""
-        model, tracks = self.model, self.tracks
+        model, tracks, unit = self.model, self.tracks, self.model.unit_of()
         spectrum = model.series.spectrum(model.on_screen) if model.on_screen is not None else ()
         found = {model.series.frequency_of(place): place for place in spectrum}
         return np.array([
-            model.shown_for(track, found[track.frequency]) if track.frequency in found else -1 for track in tracks
+            model.shown_for(track, found[track.frequency], unit) if track.frequency in found else -1 for track in tracks
         ], int)
 
     def values(self, of_plane):
