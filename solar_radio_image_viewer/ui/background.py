@@ -1,13 +1,13 @@
 """
 Reading and converting images in a worker process, the window still drawing,
-with a Cancel button.
+with a Stop button.
 
 Reads and conversions can take seconds (a large cube, a compressed file, a
 reprojection), and CASA tools are not thread-safe, so they run in a separate
 process (as the prefetcher's reads do, see processing/prefetch.py). Meanwhile
 the calling code waits in a local event loop: the window keeps repainting,
 and input to it is held back as while the work blocked it. If the work takes
-more than a moment, a dialog says what is happening, and its Cancel stops the
+more than a moment, a dialog says what is happening, and its Stop stops the
 worker at once.
 
 Jobs are module-level functions without Qt (from ``processing`` or
@@ -29,27 +29,23 @@ from contextlib import contextmanager
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
-from PyQt5.QtWidgets import (
-    QApplication,
-    QDialog,
-    QDialogButtonBox,
-    QHBoxLayout,
-    QLabel,
-    QProgressBar,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt5.QtWidgets import QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..processing.workers import import_modules, process_pool_executor, stop_at_once
-from .activity import Spinner, begin_activity, pills_held
+from .activity import Spinner, begin_activity, foot_of, pills_held
 from .busy import waiting
+from .geometry import needed_height
+from .indicator import STOP, Pace, pill_count
+from .messages import job_bar
 from .qt_exit import closed_by_interrupt
+from .styles import SPACE_L, SPACE_M, SPACE_S
 
 logger = logging.getLogger(__name__)
 
 # How long work runs before its dialog shows: shorter work shows only the
-# wait cursor
+# wait cursor, and the pill
 SHOW_AFTER_MS = 1000
+WIDE = 360  # the dialog, in pixels
 # What a new worker imports straight away, so that the first job does not
 # wait for it
 WARM_MODULES = (
@@ -72,7 +68,7 @@ def run_in_background(parent, label, fn, *args, **kwargs):
     result, or raise its exception, the window drawing meanwhile.
 
     ``label`` (e.g. "Loading sun.fits…") is shown if the work takes a while;
-    Cancel stops the worker and raises :class:`Cancelled`.
+    Stop stops the worker and raises :class:`Cancelled`.
     """
     global _in_process
     _stop_if_over()
@@ -109,7 +105,7 @@ def run_in_thread(parent, label, fn, *args, **kwargs):
     its exception, the window drawing meanwhile, as :func:`run_in_background`.
 
     For work that waits rather than computes, which the worker process cannot
-    take: it must not touch Qt or CASA tools. Cancel cannot stop a thread, so
+    take: it must not touch Qt or CASA tools. Stop cannot end a thread, so
     ``fn`` runs on to its end with nobody waiting for it (give the call a
     timeout) and :class:`Cancelled` is raised at once.
     """
@@ -137,7 +133,7 @@ def wait_for(parent, label, future, on_cancel=None):
     result, keeping the window drawing.
 
     If it takes longer than SHOW_AFTER_MS, a dialog shows ``label`` with a
-    Cancel button, which calls ``on_cancel()`` (if given) and raises
+    Stop button, which calls ``on_cancel()`` (if given) and raises
     :class:`Cancelled`.
     """
     _stop_if_over()
@@ -194,33 +190,72 @@ def shutdown():
 
 
 class _WaitDialog(QDialog):
-    """What is being worked on, a spinner and Cancel."""
+    """What is being worked on, how far it is, and Stop: a card over the foot
+    of the picture, where the pill was that said the same."""
 
     def __init__(self, parent, label):
-        super().__init__(parent.window() if parent is not None else None)
-        self.setWindowTitle("Please wait")
+        super().__init__(parent.window() if parent is not None else None, Qt.Dialog | Qt.FramelessWindowHint)
+        self.setObjectName("Clear")
+        self.setAttribute(Qt.WA_TranslucentBackground)  # (round corners, not on a square)
+        self.setWindowTitle(label)
         self.setWindowModality(Qt.ApplicationModal)
-        self.setMinimumWidth(340)
-        layout = QVBoxLayout(self)
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        spinner = Spinner(22, self)
-        spinner.show()
-        row.addWidget(spinner, 0, Qt.AlignTop)
-        self.text = QLabel(label)
+        self.setFixedWidth(WIDE)
+        self.spinner = Spinner(16, self)
+        self.spinner.show()
+        self.text = QLabel()
+        self.text.setObjectName("Strong")
         self.text.setTextFormat(Qt.PlainText)  # (it names files)
         self.text.setWordWrap(True)
-        row.addWidget(self.text, 1)
-        layout.addLayout(row)
-        self.progress = QProgressBar()  # for work in several parts (one_wait)
-        self.progress.setObjectName("ThinProgress")
-        self.progress.setTextVisible(False)
-        self.progress.hide()
+        self.stop_button = QPushButton(STOP)
+        self.stop_button.setAutoDefault(False)  # (Esc stops it, not Enter)
+        self.stop_button.clicked.connect(self.reject)
+        self.progress = job_bar()  # for work in several parts (one_wait), with
+        self.far, self.left = QLabel(), QLabel()
+        for note in (self.far, self.left):
+            note.setObjectName("SecondaryText")
+            note.hide()
+        self._pace = Pace()
+
+        head = QHBoxLayout()
+        head.setSpacing(SPACE_S)
+        head.addWidget(self.spinner)
+        head.addWidget(self.text, 1)
+        head.addWidget(self.stop_button, 0, Qt.AlignTop)
+        foot = QHBoxLayout()
+        foot.addWidget(self.far)
+        foot.addStretch()
+        foot.addWidget(self.left)
+        self._card = QFrame()
+        self._card.setObjectName("OverlayCard")
+        layout = QVBoxLayout(self._card)
+        layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_M, SPACE_M)
+        layout.setSpacing(SPACE_S)
+        layout.addLayout(head)
         layout.addWidget(self.progress)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Cancel).setAutoDefault(False)  # (no accent on it)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        layout.addLayout(foot)
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.addWidget(self._card)
+        self.say(label)
+
+    def say(self, label, done=0, total=0):
+        """The work has come to ``label``, ``done`` of ``total`` before it."""
+        self.text.setText(label)
+        self._pace.note(done, time.monotonic())
+        left = self._pace.left(total, time.monotonic())
+        for note, text in ((self.far, pill_count(done, total)), (self.left, left)):
+            note.setText(text)
+            note.setVisible(bool(text))
+        self.progress.setVisible(bool(total))
+        self.progress.setRange(0, total or 1)
+        self.progress.setValue(done)
+        self.setFixedHeight(needed_height(self._card, WIDE))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        window = self.parentWidget()
+        if window is not None:
+            self.move(window.mapToGlobal(foot_of(window, self.size())))
 
 
 class _KeysOf(QObject):
@@ -259,14 +294,14 @@ def _wait_with_dialog(parent, label, future, on_cancel):
 
     Not with QEventLoop.exec_(): once the application has been told to quit
     (its last window closing, say) that returns at once and handles nothing,
-    so Cancel would not work and the window would not draw."""
+    so Stop would not work and the window would not draw."""
     before = QApplication.activeWindow()
     loop = QEventLoop()
     poll = QTimer()  # wakes the waiting below to look at the future
     poll.start(10)
     dialog = _WaitDialog(parent, label)
     cancelled = []
-    # Cancel, Escape and closing the dialog all reject it
+    # Stop, Escape and closing the dialog all reject it
     dialog.rejected.connect(lambda: cancelled.append(True))
     try:
         with only_dialog(dialog):
@@ -293,7 +328,7 @@ _whole = None  # the work in several parts under way, if any
 def one_wait(parent):
     """The waits in the ``with`` block are for parts of one piece of work (the
     images of a session): one dialog, once it has taken a while, says which
-    part it is at and how far that is, and its Cancel stops them all. The
+    part it is at and how far that is, and its Stop stops them all. The
     block is given the work: call its ``part`` before each."""
     global _whole
     _whole = _WholeWork(parent)
@@ -337,14 +372,11 @@ class _WholeWork:
         if self._dialog is None and time.monotonic() >= self._shows_at:
             self._dialog = _WaitDialog(self._parent, self._label)
             self._dialog.rejected.connect(self._cancel)
-            self._dialog.progress.show()
             self._held = only_dialog(self._dialog)
             self._held.__enter__()
             self._dialog.show()
         if self._dialog is not None and not self._cancelled:
-            self._dialog.text.setText(self._label)
-            self._dialog.progress.setRange(0, self._total)
-            self._dialog.progress.setValue(self._done)
+            self._dialog.say(self._label, self._done, self._total)
         shown = self._dialog is not None and self._dialog.isVisible()
         QApplication.processEvents(QEventLoop.AllEvents if shown else QEventLoop.ExcludeUserInputEvents)
 
@@ -391,7 +423,7 @@ def _note_finished(future):
 
 
 def _restart_worker():
-    """Stop the worker at once (Cancel), and start a fresh one for later jobs."""
+    """Stop the worker at once, and start a fresh one for later jobs."""
     _discard_worker()
     if not closed_by_interrupt():
         warm_up()

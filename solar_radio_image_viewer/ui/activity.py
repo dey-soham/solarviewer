@@ -7,9 +7,13 @@ outlasts a moment, a pill low in the window says what it is, with a spinner:
     with activity("Reprojecting sun.fits…", parent=self):
         convert(...)
 
-    task = begin_activity("Fetching images…", parent=self, blocking=False)
+    task = begin_activity("Fetching images…", parent=self, blocking=False, stop=self._stop)
     task.update(done=3, total=12)   # any thread
     task.finish()
+
+With ``done`` and ``total`` it says how far the work is, and, once it can be
+told, how long it still takes. ``stop`` is what ends it early, for work that
+leaves the window usable: the pill has a Stop for it.
 
 ``over`` is the part of the window that the work is about, such as a preview
 that is being drawn: the pill lies low in that part instead. A window can name
@@ -54,14 +58,15 @@ from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QSplashScreen,
     QWidget,
 )
 
 from . import indicator
-from .indicator import paint_pill, paint_ring, pill_rect, pill_text, spin_now
+from .indicator import Pace, PillWords, paint_ring, pill_text, spin_now
 from .qt_exit import before_qt_exit
-from .styles import theme_manager
+from .styles import SPACE_S, theme_manager
 
 logger = logging.getLogger(__name__)
 
@@ -148,10 +153,13 @@ class Activity:
     be called from any thread; ``finish`` from the GUI thread, more than once
     if need be."""
 
-    def __init__(self, label, window=None, blocking=False, over=None):
+    def __init__(self, label, window=None, blocking=False, over=None, stop=None):
         self.label = label or DEFAULT_LABEL
         self.done = None
         self.total = None
+        self.pace = Pace()
+        self.stop = stop  # what ends it early, until that is asked for
+        self.stopping = False
         self.blocking = blocking
         self.finished = False
         self.begun = time.monotonic()
@@ -172,7 +180,12 @@ class Activity:
 
     @property
     def text(self):
-        return pill_text(self.label, self.done, self.total)
+        return pill_text(self.label, self.done, self.total, self.left)
+
+    @property
+    def left(self):
+        """About how long it still takes, in words, once that can be told."""
+        return self.pace.left(self.total, time.monotonic())
 
     @property
     def fraction(self):
@@ -181,13 +194,25 @@ class Activity:
     def update(self, label=None, done=None, total=None):
         """Change what the pill says: ``label``, and how far along (``done``
         of ``total``) if that is known."""
+        if self.stopping:
+            label = None
         if label is not None:
             self.label = label
         if done is not None:
             self.done = done
+            self.pace.note(done, time.monotonic())
         if total is not None:
             self.total = total
-        _hub().updated(self, label, done, total)
+        _hub().updated(self, label=label, done=done, total=total)
+
+    def ask_to_stop(self):
+        """Its Stop was pressed: it says so until the work has ended."""
+        stop, self.stop = self.stop, None
+        if stop is not None:
+            self.update(label="Stopping…")
+            self.stopping = True
+            _hub().updated(self, stops=False)
+            stop()
 
     def finish(self):
         if not self.finished:
@@ -252,25 +277,50 @@ def _room(window, over):
     return room, above
 
 
+def foot_of(window, size):
+    """Where in ``window`` a card of ``size`` lies in the place of its pill,
+    their feet at one height."""
+    room, above = _room(window, _part_of(window))
+    left = room.center().x() - size.width() // 2
+    return QPoint(left, max(room.top(), room.bottom() + 1 - above - size.height()))
+
+
 class _Pill(QWidget):
-    """The pill itself, over a window's contents or a part of them."""
+    """The pill itself, over a window's contents or a part of them. The mouse
+    goes through it, but for what can be stopped."""
 
     def __init__(self, window):
         super().__init__(window)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setFocusPolicy(Qt.NoFocus)
-        self.setAccessibleName("Working")
-        self.text = ""
-        self.fraction = None
+        self.words = PillWords()
+        self.stop_button = QPushButton(indicator.STOP, self)
+        self.stop_button.setObjectName("PillButton")
+        self.stop_button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys where they are)
+        self.stop_button.clicked.connect(self._stop)
+        self._shown = None  # the activity it is about
         self.shown_at = 0.0
         self._over = None
         self.hide()
 
-    def present(self, text, fraction, over):
-        """Say ``text``, low in the middle of ``over``: the window, or a widget in it."""
-        self.text = text
-        self.fraction = fraction
+    @property
+    def text(self):
+        return self.words.text
+
+    @property
+    def fraction(self):
+        return self.words.fraction
+
+    def present(self, activity, counted):
+        """Say what ``activity`` is and how far ``counted``, it or what it is a
+        step of, has come; low in the middle of the part of the window it is about."""
+        self._shown = activity
+        stops = activity.stop is not None
+        self.words.say(activity.label, counted.done, counted.total, counted.left, stops)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, not stops)
+        self.stop_button.setVisible(stops)
+        self.setAccessibleName(self.words.text)
+        over = activity.over
         if self._over is None or self._over() is not over:
             self._over = weakref.ref(over)
             over.installEventFilter(self)
@@ -286,8 +336,14 @@ class _Pill(QWidget):
         over = self._over()
         if not _alive(over):
             return
+        self.ensurePolished()  # (its font is the style sheet's)
         room, above = _room(self.window(), over)
-        self.setGeometry(pill_rect((room.width(), room.height()), self.text, self.font(), above).translated(room.topLeft()))
+        self.setGeometry(self.words.place((room.width(), room.height()), self.font(), above).translated(room.topLeft()))
+        self.stop_button.setGeometry(indicator.stop_rect(self.width(), self.font()))
+
+    def _stop(self):
+        if self._shown is not None:
+            self._shown.ask_to_stop()
 
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Resize, QEvent.Move) and self.isVisible() and watched is self._over():
@@ -297,28 +353,14 @@ class _Pill(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         opacity = min((time.monotonic() - self.shown_at) / indicator.FADE_S, 1.0)
-        paint_pill(
-            painter,
-            self.width(),
-            self.text,
-            self.font(),
-            spin_now(),
-            _colours(),
-            self.fraction,
-            opacity,
-        )
+        self.words.paint(painter, self.width(), self.font(), _colours(), "room" if self.words.stops else "", opacity)
         painter.end()
 
 
 def _colours():
     palette = theme_manager.palette
-    return {
-        "fill": palette["overlay"],
-        "line": palette["line"],
-        "text": palette["text"],
-        "accent": palette["accent_text"],
-        "track": palette["text_3"],
-    }
+    tokens = {"ground": "overlay", "accent": "accent_text", "track": "fill_hover", "button": "fill_hover"}
+    return {part: palette[tokens.get(part, part)] for part in indicator.DEFAULT_COLOURS}
 
 
 class _Hub(QObject):
@@ -332,6 +374,7 @@ class _Hub(QObject):
         self.spinners = set()
         self.pipe = _Pipe()
         self.next_id = 1
+        self.said_at = 0.0  # when the pills last said how things are
         self.ids = {}  # Activity -> the id the indicator process knows it by
         self._changed.connect(self._refresh, Qt.QueuedConnection)
         self.frames = QTimer(self)
@@ -402,11 +445,11 @@ class _Hub(QObject):
 
     # Activities
 
-    def begin(self, label, parent, blocking, over=None):
+    def begin(self, label, parent, blocking, over=None, stop=None):
         if not label and self.activities:
             return _Part(self.activities[-1])
         window = _window_of(parent)
-        activity = Activity(label, window, blocking, over)
+        activity = Activity(label, window, blocking, over, stop)
         self.activities.append(activity)
         self.ids[activity] = self.next_id
         self.pipe.send(
@@ -414,6 +457,7 @@ class _Hub(QObject):
                 "t": "begin",
                 "id": self.next_id,
                 "label": activity.label,
+                "stops": stop is not None,
                 "anchor": self._anchor(activity),
             }
         )
@@ -431,10 +475,10 @@ class _Hub(QObject):
             self.reveal.start(SHOW_AFTER_MS)
         return activity
 
-    def updated(self, activity, label, done, total):
+    def updated(self, activity, **news):
         number = self.ids.get(activity)
         if number is not None:
-            self.pipe.send({"t": "update", "id": number, "label": label, "done": done, "total": total})
+            self.pipe.send({"t": "update", "id": number, **news})
         self._changed.emit(activity)
 
     def finish(self, activity):
@@ -451,7 +495,7 @@ class _Hub(QObject):
     def _refresh(self, *_):
         """Each window's pill says its latest activity that has been going
         for more than a moment; the others are hidden."""
-        now = time.monotonic()
+        now = self.said_at = time.monotonic()
         latest = {}
         for activity in self.activities if not self.held else ():
             window = activity.place
@@ -473,14 +517,14 @@ class _Hub(QObject):
         pill = self.pills.get(window)
         if pill is None or not _alive(pill):
             pill = self.pills[window] = _Pill(window)
-        count = activity
+        counted = activity
         if not activity.total:
             # A step of a batch: the count of the batch stays in view
             for outer in reversed(self.activities[: self.activities.index(activity)]):
                 if outer.total:
-                    count = outer
+                    counted = outer
                     break
-        pill.present(pill_text(activity.label, count.done, count.total), count.fraction, activity.over)
+        pill.present(activity, counted)
 
     # Frames
 
@@ -508,7 +552,10 @@ class _Hub(QObject):
         for pill in self.pills.values():
             if _alive(pill) and pill.isVisible():
                 pill.update()
-        self._run_frames()
+        if time.monotonic() - self.said_at > 1:
+            self._refresh()  # (how long it still takes)
+        else:
+            self._run_frames()
 
     def shutdown(self):
         self.heart.stop()
@@ -596,27 +643,29 @@ def stop_indicator():
         _the_hub.heart.stop()
 
 
-def begin_activity(label=None, parent=None, blocking=True, over=None):
+def begin_activity(label=None, parent=None, blocking=True, over=None, stop=None):
     """Announce work until the returned :class:`Activity` is finished.
 
     ``parent`` is any widget of the window it belongs to (by default the one
     in front); ``blocking`` is whether it holds up that window, in which case
     :func:`ui.busy.begin_busy` is the usual way in, for the cursor. ``over``
     is the widget in that window to show it over, if not the whole window.
+    ``stop()`` is what its Stop does, if it can be ended early: the work still
+    says itself when it has finished.
     """
     if not _gui_thread() or _closed:
         return _NoActivity(label)
-    return _hub().begin(label, parent, blocking, over)
+    return _hub().begin(label, parent, blocking, over, stop)
 
 
-def activity(label=None, parent=None, blocking=True):
+def activity(label=None, parent=None, blocking=True, stop=None):
     """As :func:`begin_activity`, for a ``with`` block. With ``blocking``, the
     wait cursor is on for the block too."""
     if blocking:
         from .busy import busy
 
         return busy(label, parent)
-    return begin_activity(label, parent, blocking=False)
+    return begin_activity(label, parent, blocking=False, stop=stop)
 
 
 def settle_pills():
@@ -640,10 +689,10 @@ def pills_held():
         hub.refresh()
 
 
-def track_thread(thread, label, parent=None):
-    """Show ``label`` until the QThread ``thread`` has finished; returns the
-    :class:`Activity`, for the thread's progress."""
-    task = begin_activity(label, parent, blocking=False)
+def track_thread(thread, label, parent=None, stop=None):
+    """Show ``label`` until the QThread ``thread`` has finished, with a Stop
+    if it can be ``stop``ped; returns the :class:`Activity`, for its progress."""
+    task = begin_activity(label, parent, blocking=False, stop=stop)
     thread.finished.connect(task.finish)
     return task
 
@@ -678,13 +727,11 @@ class Spinner(QWidget):
 
     def paintEvent(self, _event):
         palette = theme_manager.palette
-        track = QColor(palette["text_3"])
-        track.setAlphaF(0.25)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(2, 2, self.diameter, self.diameter)
         width = max(2.0, self.diameter / 9.0)
-        paint_ring(painter, rect, spin_now(), QColor(palette["accent_text"]), track, width)
+        paint_ring(painter, rect, spin_now(), QColor(palette["accent_text"]), QColor(palette["fill_hover"]), width)
         painter.end()
 
 
@@ -698,7 +745,7 @@ class ActivityLabel(QWidget):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setSpacing(SPACE_S)
         self.spinner = Spinner(diameter, self)
         self.label = label if label is not None else QLabel(text, self)
         layout.addWidget(self.spinner)

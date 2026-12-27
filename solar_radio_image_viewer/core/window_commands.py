@@ -63,8 +63,12 @@ ALSO = {
     "Keyboard shortcuts": "keys",
     "What's new": "whats changes release notes news",
     "About SolarViewer": "version bug report",
-    "Reset view": "zoom out fit home whole image",
-    "Zoom to 1° × 1°": "1 degree sky",
+    "Whole image": "zoom out fit home reset view",
+    "The Sun": "zoom solar disk full disk",
+    "1° × 1°": "zoom to 1 degree sky",
+    "Pixels one to one": "zoom 1:1 actual size",
+    "Back to the view before": "zoom undo previous",
+    "Move": "pan hand drag",
     "First file in the folder": "image start",
     "Last file in the folder": "image end",
     "Next file in the folder": "image",
@@ -255,12 +259,12 @@ def _of_timeline(page, pane, in_menus):
 
 
 def _of_tools(pane):
-    """The tools and the buttons of the bar under the image. Their tooltips
-    say it all: "Rectangle (B): drag to draw a region"."""
+    """The tools beside the image, the ways to zoom, and the buttons of the bar
+    under it. Their tooltips say it all: "Rectangle (B): drag to draw a region"."""
     entries = []
     for place, widgets in (
-        ("Tools under the image", (pane.pan_action, pane.rect_action, pane.ellipse_action, pane.ruler_action,
-                                   pane.profile_action, pane.annotate_action, pane.composite_action)),
+        ("Tools beside the image", (pane.pan_action, pane.rect_action, pane.ellipse_action, pane.ruler_action,
+                                    pane.profile_action, pane.annotate_action, pane.composite_action)),
         ("Zoom", tuple(pane._zoom_tips)),
         ("Files of the folder", (pane._first_file_btn, pane._prev_file_btn, pane._next_file_btn,
                                  pane._last_file_btn, pane._filter_btn, pane._playlist_btn)),

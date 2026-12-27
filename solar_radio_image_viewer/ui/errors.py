@@ -1,20 +1,33 @@
 """
 Telling the user, in plain words, that something went wrong or is missing: the
-subject on a line of its own, what happened and what to do under it, and the
-technical detail (the exception, a traceback) behind "Show details…".
+subject as a heading, what happened and what to do under it, and the technical
+detail (the exception, a traceback) behind "Show details…". And asking, before
+something would be lost. What needs no answer and stops nobody is said another
+way (ui/messages.py).
 
 A command that needs an image or a region while there is none says so with
 ``say_image_needed`` or ``say_region_needed``, so that it reads the same
 everywhere. (The menus grey such commands, with the same words: core/menus.py.)
 """
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QLabel, QMessageBox
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtWidgets import QDialogButtonBox, QFrame, QGridLayout, QLabel, QMessageBox, QTextEdit
 
+from .icons import icon_pixmap
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, themed
 from .widgets import as_typed
 
+WIDE = 400  # a box, in pixels, and
+WIDE_WITH_DETAILS = 640
+_SIGNS = {
+    QMessageBox.Critical: ("circle-alert", "error"),
+    QMessageBox.Warning: ("triangle-alert", "warning"),
+    QMessageBox.Information: ("info", "info"),
+}
+
 IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
-REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool under the image"
+REGION_NEEDED = "Draw a region first, with the tool Region (B) beside the image"
 REGIONS_NEEDED = "There are no regions on this image: draw one, or import a region file"
 SELECTION_NEEDED = "Select a region first: draw one, or click one with the Rectangle (B) or Ellipse (E) tool"
 COMPOSITE_NEEDED = "Make a composite first: press C over the image, or choose one in Image > Composite"
@@ -32,6 +45,69 @@ IN_KELVIN = "Of a difference: show it in K, then export it as FITS"
 OPEN_FAILED = "The window could not be opened. Try again; the details say what went wrong."
 
 
+def dress(box):
+    """Give the message box ``box``, about to show, the look of the program's:
+    its subject as a heading, what it says under it, a small sign of what kind
+    it is unless it asks, and its buttons, all in a width of its own. A box
+    with one text (``QMessageBox.warning``, or one of Qt's own) has its title
+    for a subject. ``box.text()`` and the like stay as they are."""
+    box.ensurePolished()  # (with its style Qt lays it out anew)
+    if box.layout().objectName() == "BoxLayout":
+        return
+    for name in ("qt_msgbox_label", "qt_msgbox_informativelabel", "qt_msgboxex_icon_label"):
+        label = box.findChild(QLabel, name)
+        if label is not None:
+            label.hide()
+    subject, said = box.text(), box.informativeText()
+    if not said:
+        subject, said = box.windowTitle(), box.text()
+
+    sip.delete(box.layout())
+    grid = QGridLayout(box)
+    grid.setObjectName("BoxLayout")
+    grid.setContentsMargins(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_L)
+    grid.setSpacing(0)
+    grid.setColumnStretch(1, 1)
+    grid.setRowMinimumHeight(0, 20)
+    beside = 0
+    sign = _SIGNS.get(box.icon())
+    if sign is not None:
+        picture = QLabel(box)
+        picture.setObjectName("BoxSign")
+        themed(picture, lambda palette: picture.setPixmap(icon_pixmap(sign[0], 20, palette[sign[1]])))
+        picture.show()
+        grid.addWidget(picture, 0, 0, Qt.AlignTop)
+        beside = 20 + SPACE_M
+    grid.setColumnMinimumWidth(0, beside)
+    grid.setColumnMinimumWidth(1, WIDE - 2 * SPACE_XL - beside)
+    for row, (text, role) in enumerate(((subject, "Heading"), (said, "BoxText"))):
+        label = QLabel(text, box)
+        label.setObjectName(role)
+        label.setTextFormat(box.textFormat())
+        label.setWordWrap(True)
+        # A path or a command in it is there to be copied
+        label.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        label.setFocusPolicy(Qt.NoFocus)  # (the keys are for the buttons)
+        label.setOpenExternalLinks(True)
+        label.setContentsMargins(0, SPACE_S if row else 0, 0, 0)
+        label.setVisible(bool(text))
+        grid.addWidget(label, row, 1)
+    if box.checkBox() is not None:
+        grid.addWidget(box.checkBox(), 2, 1)
+    details = next((part for part in box.children() if part.metaObject().className() == "QMessageBoxDetailsText"), None)
+    if details is not None:
+        text = details.findChild(QTextEdit)
+        text.ensurePolished()
+        lines = text.toPlainText().count("\n") + 1
+        text.setFixedHeight(min(max(lines, 4), 14) * text.fontMetrics().lineSpacing() + 2 * SPACE_S)
+        details.layout().setContentsMargins(0, SPACE_L, 0, 0)
+        details.findChild(QFrame, options=Qt.FindDirectChildrenOnly).setVisible(False)  # (a line over it)
+        details.setMinimumWidth(WIDE_WITH_DETAILS - 2 * SPACE_XL)
+        grid.addWidget(details, 3, 0, 1, 2)
+    grid.setRowMinimumHeight(4, SPACE_XL)
+    grid.addWidget(box.findChild(QDialogButtonBox), 5, 0, 1, 2)
+
+
 def word_details_button(box):
     """Sentence case on the details button of ``box``, after its
     setDetailedText and setWindowModality: Qt writes "Show Details..." back
@@ -40,6 +116,7 @@ def word_details_button(box):
     # Qt made this button: held by its own handler alone, both would go in
     # Python's next garbage collection, and a press then crash
     box.details_button = button
+    button.setObjectName("GhostButton")
     button.setText("Show details…")
     button.clicked.connect(
         lambda: button.setText("Hide details…" if button.text().startswith("Hide") else "Show details…"),
@@ -47,19 +124,30 @@ def word_details_button(box):
     )
 
 
+class _Box(QMessageBox):
+    def setVisible(self, visible):
+        if visible:
+            dress(self)
+        super().setVisible(visible)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.StyleChange and self.layout().objectName() == "BoxLayout":
+            self.updateGeometry()  # (the theme was changed: QMessageBox would lay itself out in its own way)
+        else:
+            super().changeEvent(event)
+
+
 def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.Ok, modality=None):
-    """A box saying ``title`` (what it is about, which stands out) over
+    """A box saying ``title`` (what it is about, as a heading) over
     ``message``, with ``detail`` (an exception or text) for a bug report. The
     title is in the box as well as on its title bar, which some desktops do
     not show. To wait for it, ``exec_()`` it; to show it and go on, give its
     ``modality``. (``message`` may hold formatting: names in it go through
     ``widgets.as_typed``, as the functions below see to themselves.)"""
-    box = QMessageBox(icon, title, title, buttons, parent)
+    box = _Box(icon, title, title, buttons, parent)
     if modality is not None:
         box.setWindowModality(modality)
     box.setInformativeText(message)
-    # A path or a command in it is there to be copied
-    box.findChild(QLabel, "qt_msgbox_informativelabel").setTextInteractionFlags(Qt.TextBrowserInteraction)
     if detail:
         box.setDetailedText(str(detail))
         word_details_button(box)
@@ -78,13 +166,20 @@ def show_warning(parent, title, message, detail=None):
     message_box(parent, QMessageBox.Warning, title, as_typed(message), detail).exec_()
 
 
-def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, harmless=False):
-    """Whether to go on, with buttons that say what they do. ``no`` is what
-    Enter and Esc press: what cannot be undone takes a click. Enter presses
-    ``yes`` where that is ``harmless``."""
+def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, harmless=False, loses=True):
+    """Whether to go on, before something would be lost: ``title`` is the
+    question ("Delete 3 regions?"), ``message`` what would be lost, and the
+    buttons say what they do ("Delete them", "Keep them"). ``no`` is what Enter
+    and Esc press: what cannot be undone takes a click, on a red button (not
+    where it ``loses`` nothing). Enter presses ``yes`` where that is
+    ``harmless``."""
     box = message_box(parent, icon, title, as_typed(message), buttons=QMessageBox.NoButton)
     go_on = box.addButton(yes, QMessageBox.AcceptRole)
     stop = box.addButton(no, QMessageBox.RejectRole)
+    if not harmless:
+        stop.setObjectName("PlainButton")
+        if loses:
+            go_on.setObjectName("DangerButton")
     box.setDefaultButton(go_on if harmless else stop)
     box.setEscapeButton(stop)
     box.exec_()

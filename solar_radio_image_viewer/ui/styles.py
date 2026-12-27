@@ -144,6 +144,9 @@ ROLES = {
     "StatusButton": "a quiet button in the status line (with a dot before its text: ui.widgets.StatusDotButton)",
     "ToolButton": "ui.controls.ToolButton, a tool with its name under its icon (it paints itself)",
     "Choice": "ui.controls.Choice, words with an arrow that open what they can be (it paints itself)",
+    "DangerButton": "in a question, the button that deletes or stops something (ui/errors.py)",
+    "PlainButton": "in a question, the harmless one beside it, which Enter presses",
+    "PillButton": "the button on the pill that says what goes on (ui/activity.py)",
     "SplitMain": "the main half of ui.controls.SplitButton",
     "SplitArrow": "its arrow",
     "SplitQuiet": "the main half of a quiet one",
@@ -183,6 +186,8 @@ ROLES = {
     # What lies over the page
     "CanvasTools": "a QFrame of icon buttons over the image (the Annotate tool's strip)",
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
+    "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
+    "Clear": "nothing but what is in it",
     "Popover": "ui.widgets.Popover, a small window over the page (it paints its ground)",
     "PickerRule": "the line over the date picker's time",
     "CommandPalette": "the QFrame of the command palette: a field over a list its delegate paints",
@@ -194,6 +199,7 @@ ROLES = {
     "Console": "a QPlainTextEdit of log text, monospace",
     "QuietLog": "a QTextEdit of small log lines, no frame or ground",
     "ThinProgress": "a QProgressBar (every one is a bar of 4px)",
+    "JobBar": "the same: how far some work is (ui/messages.py)",
     "DocumentTabs": "the QTabBar of the main window's image tabs",
     "StartRow": "a QFrame row of the welcome page: something to start with",
     "RecentRow": "one of its recent files, or a session to reopen",
@@ -712,6 +718,7 @@ _QUIET = (
 )
 # The main action: by its role, and in Qt's own boxes the button that Enter presses
 _MAIN = "QPushButton#PrimaryButton, QDialogButtonBox QPushButton:default"
+_DANGER = 'QPushButton#DangerButton, QPushButton[tone="error"]'
 _LINKS = "QPushButton#LinkButton, QPushButton#SmallLink"
 
 
@@ -774,20 +781,51 @@ def _buttons(p):
         background-color: {p['accent_soft']};
         color: {p['text_3']};
     }}
-    /* What deletes: in the box that asks, or beside what it is about */
-    QPushButton[tone="error"] {{
+    /* What deletes, in the box that asks. Beside it Enter presses the harmless
+       one, which has the line that says so */
+    {_DANGER} {{
         background-color: {p['error_fill']};
         color: {p['on_accent']};
     }}
-    QPushButton[tone="error"]:hover {{
+    {_of(_DANGER, ":hover")} {{
         background-color: {p['error_fill_over']};
     }}
-    QPushButton[tone="error"]:pressed {{
+    {_of(_DANGER, ":pressed")} {{
         background-color: {p['error_fill_press']};
     }}
-    QPushButton[tone="error"]:disabled {{
+    {_of(_DANGER, ":disabled")} {{
         background-color: {p['fill']};
         color: {p['text_off']};
+    }}
+    QPushButton#PlainButton {{
+        background-color: {p['fill']};
+        color: {p['text']};
+        border: 1px solid {p['fill']};
+        min-height: {CONTROL_HEIGHT - 2}px;
+    }}
+    QPushButton#PlainButton:default {{
+        border-color: {p['edge']};
+    }}
+    QPushButton#PlainButton:hover {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#PlainButton:pressed {{
+        background-color: {p['fill_press']};
+    }}
+    /* (24 high, its ends round: ui/activity.py) */
+    QPushButton#PillButton {{
+        background-color: {p['fill_hover']};
+        border-radius: 12px;
+        padding: 0px;
+        min-width: 0px;
+        min-height: 0px;
+        font-weight: {WEIGHT_REGULAR};
+    }}
+    QPushButton#PillButton:hover {{
+        background-color: {p['fill_press']};
+    }}
+    QPushButton#PillButton:pressed {{
+        background-color: {p['line']};
     }}
 
     {_QUIET} {{
@@ -1670,12 +1708,12 @@ def _popups(p):
     """What lies over the page: menus, lists that drop down, tooltips, notices."""
     return f"""
     /* ===== What lies over the page ===== */
-    QFrame#CanvasTools, QFrame#Notice, QFrame#CommandPalette, QFrame#PathSuggestions {{
+    QFrame#CanvasTools, QFrame#Notice, QFrame#OverlayCard, QFrame#CommandPalette, QFrame#PathSuggestions {{
         background-color: {p['overlay']};
         border: 1px solid {p['line']};
         border-radius: {RADIUS_LG}px;
     }}
-    QFrame#Popover {{
+    QFrame#Popover, QDialog#Clear {{
         background-color: transparent;
         border: none;
     }}
@@ -1759,14 +1797,14 @@ def _bars_of_progress(p):
     """How far something is, and the line at the window's foot."""
     return f"""
     /* ===== Progress, status ===== */
-    QProgressBar, QProgressBar#ThinProgress {{
+    QProgressBar, QProgressBar#ThinProgress, QProgressBar#JobBar {{
         background-color: {p['fill_hover']};
         border: none;
         border-radius: 2px;
         min-height: 4px;
         max-height: 4px;
     }}
-    QProgressBar::chunk, QProgressBar#ThinProgress::chunk {{
+    QProgressBar::chunk, QProgressBar#ThinProgress::chunk, QProgressBar#JobBar::chunk {{
         background-color: {p['accent_text']};
         border-radius: 2px;
     }}
@@ -1842,6 +1880,11 @@ def _qt_dialogs(p):
     }}
     QMessageBox QLabel#qt_msgbox_informativelabel {{
         min-width: 340px;
+    }}
+    /* (the technical detail) */
+    QMessageBox QTextEdit {{
+        font-family: {MONO_FAMILY};
+        font-size: {FONT_CAPTION}pt;
     }}
     /* (the line over the details: a QFrame::HLine, white in the dark theme) */
     QMessageBox QFrame[frameShape="4"] {{
