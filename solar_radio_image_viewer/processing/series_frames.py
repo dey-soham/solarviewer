@@ -35,6 +35,7 @@ from .image_meta import (
     utc_time,
 )
 from .planes import casa_planes, header_planes
+from .rotation import go_along, seen_from
 from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
 from .workers import DAMAGED, is_damaged
@@ -79,7 +80,10 @@ class Frame(NamedTuple):
     # How far in arcsec one pixel along x and one along y go along the first axis
     # of the sky, and then the same along the second; () if it does not say
     cell: tuple = ()
-    pointing: tuple = ()  # Solar X and Y of its middle in arcsec, of a FITS image in these
+    # Of a FITS image in Solar XY: Solar X and Y of its middle in arcsec and, if it
+    # says when it was taken, from where it was seen (rotation.seen_from)
+    pointing: tuple = ()
+    seen: tuple = ()
 
     @property
     def grid(self):
@@ -121,30 +125,12 @@ def same_size(grid, other):
     )
 
 
-# How fast the Sun turns, as it is seen from the Earth, in radians a second
-_TURNS = math.radians(13.2) / 86400
-_RADIUS = 960  # of the Sun, in arcsec
-
-
 def turn_along(frames):
     """Whether the images of ``frames`` (one size of pixels given) go along with
-    the Sun's rotation, as cut-outs do that follow an active region: what was at
-    a pixel of the first is nearer to that pixel in the others than to the Solar
-    X and Y at which it was. Whole images do not, nor those of one place in the
-    sky, through which the Sun moves fifteen times as fast."""
-    frames = [frame for frame in frames if frame.pointing and frame.time is not None]
-    if len(frames) < 2:
-        return False
-    (x, y), began = frames[0].pointing, frames[0].time
-    across = math.sqrt(max(_RADIUS**2 - y**2, 0))
-    if abs(x) >= across:  # (it looks past the Sun)
-        return False
-    from_pixels = from_place = 0
-    for frame in frames[1:]:
-        turned = across * math.sin(math.asin(x / across) + _TURNS * (frame.time - began).total_seconds()) - x
-        from_pixels += math.hypot(frame.pointing[0] - x - turned, frame.pointing[1] - y)
-        from_place += abs(turned)
-    return from_pixels < from_place / 2
+    the Sun's rotation: see rotation.go_along."""
+    frames = [frame for frame in frames if frame.seen]
+    seconds = [(frame.time - frames[0].time).total_seconds() for frame in frames]
+    return go_along([frame.pointing for frame in frames], [frame.seen for frame in frames], seconds)
 
 
 def why(error):
@@ -211,10 +197,11 @@ def header_frame(path, header):
             raise ValueError("There is no image in it")
         if any("TIME" in kind for kind in kinds) and any("FREQ" in kind for kind in kinds):
             raise ValueError("It is a dynamic spectrum, not an image")
-        frequency = plane_frequency(header)
+        frequency, when = plane_frequency(header), utc_time(header_time(header))
+        middle = pointing(header)
         return Frame(
             path,
-            utc_time(header_time(header)),
+            when,
             frequency,
             (int(header["NAXIS1"]), int(header["NAXIS2"])),
             unit_name(header.get("BUNIT")),
@@ -222,7 +209,8 @@ def header_frame(path, header):
             origin=_origin(header) if frequency is None else (),
             channels=_channels(header_planes(header)),
             cell=_cell(sky_steps(header)),
-            pointing=pointing(header),
+            pointing=middle,
+            seen=seen_from(header, when) if middle and when is not None else (),
         )
     except Exception as e:
         return Frame(path, error=why(e))

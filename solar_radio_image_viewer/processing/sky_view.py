@@ -47,9 +47,10 @@ class KeptView(NamedTuple):
     wcs: object  # its 2D WCS, or None
     header: dict  # its FITS header, {} without one
     another: bool = False  # whether a file of another time may replace it
-    # The images go along with the Sun's rotation (series_frames.turn_along):
-    # it stays at its pixels, which are of one place on the Sun's surface
-    still: bool = False
+    # It is one of images that go along with the Sun's rotation
+    # (series_frames.turn_along): what it shows is on the Sun's surface...
+    turns: bool = False
+    still: bool = False  # ...and stays at its pixels, for the next is one of them too
 
 
 def wcs_kind(wcs):
@@ -270,7 +271,8 @@ def _sky_map(view, shape, wcs, header, on_surface=True):
     if wcs_kind(wcs) == view.kind or view.another:  # (on the Sun, which moves on)
         old, new = _place(view.shape, view.wcs, view.header), _place(shape, wcs, header)
         alike = not on_surface or two_places(view.header, header) is None
-        return lambda xs, ys: onto(old, new, xs, ys, alike)
+        dx, dy = _turned_on(view, shape, wcs, header) if on_surface else (0, 0)
+        return lambda xs, ys: onto(old, new, np.asarray(xs, dtype=float) + dx, np.asarray(ys, dtype=float) + dy, alike)
 
     solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
     old_units, new_units = unit_scales(view.wcs), unit_scales(wcs)
@@ -289,6 +291,30 @@ def _sky_map(view, shape, wcs, header, on_surface=True):
         return np.asarray(x, dtype=float), np.asarray(y, dtype=float)
 
     return move
+
+
+def _turned_on(view, shape, wcs, header):
+    """How many pixels of the image ``view`` was of its middle had turned on with
+    the Sun when the image of ``shape``, ``wcs`` and ``header`` was taken: as what
+    is marked does on images that go along with the rotation. (0, 0) for others,
+    and for an image of the whole Sun, where all has its place by Solar X and Y."""
+    from .image_meta import header_time, utc_time
+    from .rotation import seen_from, turned
+
+    if not (view.turns and view.kind == wcs_kind(wcs) == "solar"):
+        return 0, 0
+    began, now = (utc_time(header_time(one)) if one else None for one in (view.header, header))
+    if began is None or now is None:
+        return 0, 0
+    units, middle = np.multiply(unit_scales(view.wcs), 3600), [(size - 1) / 2 for size in view.shape]
+    x, y = ((float(value) * unit + 648_000) % 1_296_000 - 648_000 for value, unit in zip(view.wcs.pixel_to_world_values(*middle), units))
+    seen = seen_from(view.header, began)
+    if min(np.multiply(shape, _pixel_scales(wcs))) * 3600 >= 2 * seen_from(header, now)[2]:
+        return 0, 0
+    there = turned(x, y, seen, (now - began).total_seconds(), seen)
+    there = view.wcs.world_to_pixel_values(*(float(value) / unit for value, unit in zip(there, units)))
+    dx, dy = (float(new) - old for new, old in zip(there, middle))
+    return (dx, dy) if math.isfinite(dx) and math.isfinite(dy) else (0, 0)
 
 
 def nearby_size(view, shape):
@@ -328,12 +354,12 @@ def _other_sun(view, wcs, header):
     """Whether the Sun lies otherwise in the image of ``wcs`` and ``header`` than
     in that ``view`` was of, both in Solar XY, but for where its middle is: it is
     turned, or of another size, by however little (from image to image that adds
-    up), or was seen from another place in space."""
+    up), or was seen from another place in space, or it turned on under ``view``."""
     from .layer_geometry import two_places
 
     if view.still or not (view.kind == wcs_kind(wcs) == "solar") or view.wcs is None:
         return False
-    return _pixels_apart(view.wcs, wcs) > 1e-9 or two_places(view.header, header) is not None
+    return view.turns or _pixels_apart(view.wcs, wcs) > 1e-9 or two_places(view.header, header) is not None
 
 
 def _same_sky(view, shape, wcs, header):

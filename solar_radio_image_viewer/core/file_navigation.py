@@ -241,6 +241,7 @@ class FileNavigationMixin:
     _ending_download = None
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
+    _step_view = None  # what the pane showed when the step under way began (a sky_view.KeptView)
     _last_step_end = 0.0  # when the last step ended
     _step_settling = False  # ...with the keys pressed during it yet to come
     _folder_look = None  # the FolderLook under way (refresh_file_list)
@@ -314,7 +315,8 @@ class FileNavigationMixin:
         the one before. Its pixels and header follow at once (load_data)."""
         # What is marked stays where it is if the new image is in the other
         # sky frame, as the file of an image shown in Solar XY can be
-        view = self._view_left()
+        arriving = path if self._arriving is None else self._arriving.path
+        view = self._view_left(beside=self._step_view is not None or arriving in self._file_list)
         self._marks_from = view and view._replace(another=path != self.source_path())
         self._reset_hpc_state()
         self.imagename = path

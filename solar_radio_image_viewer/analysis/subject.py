@@ -80,6 +80,7 @@ class _Seen(NamedTuple):
     carried: int  # how often the pane had moved its marks to other pixels
     drawn: Drawn
     colour: int
+    changes: int  # how often the user had changed it
 
 
 class Subjects:
@@ -126,13 +127,14 @@ class Subjects:
             known = before.get(region.key)
             if region.away and known is None:
                 continue  # (it is on none of the images it could be measured by)
-            if known is not None and (known.outline == outline or known.carried != pane.marks_moved):
+            same = known is not None and known.changes == region.changes
+            if same and (known.outline == outline or known.carried != pane.marks_moved) and not _of_others(known.drawn, pane):
                 drawn, colour = known.drawn, known.colour
             else:
                 colour = known.colour if known else next(i for i in range(len(taken) + 1) if i not in taken)
                 drawn = _drawn(outline._replace(carried=region.carried), pane)
             taken.add(colour)
-            seen[region.key] = _Seen(outline, pane.marks_moved, drawn, colour)
+            seen[region.key] = _Seen(outline, pane.marks_moved, drawn, colour, region.changes)
             regions.append(Region(region.key, region.name, colour, drawn))
         self._seen[pane] = seen
         return tuple(regions)
@@ -154,7 +156,10 @@ class Subjects:
         if line.away and line.drawn is None:
             return None
         seen, size = line.points, pane.reading().target_size
-        if line.drawn is None or line.seen[1] != size or line.seen[0] != seen and line.seen[2] == pane.marks_moved:
+        if (
+            line.drawn is None or line.seen[1] != size or line.seen[0] != seen and line.seen[2] == pane.marks_moved
+            or _of_others(line.drawn, pane) and not line.away
+        ):
             line.drawn = _drawn(seen, pane)
         line.seen = seen, size, pane.marks_moved
         return Traced(line.drawn, line.width)
@@ -166,6 +171,13 @@ class Subjects:
         line = pane.distance_line
         line.points = points
         line.seen = line.points, *line.seen[1:]
+
+
+def _of_others(drawn, pane):
+    """Whether it was ``drawn`` on none of the images of ``pane``, which go along
+    with the Sun's rotation: at one place in their pixels it is one place on the
+    Sun, that where it is on the image on screen."""
+    return pane.timeline.turns_along and drawn.image != pane.source_path() and drawn.image not in pane._file_list
 
 
 def _drawn(spec, pane):

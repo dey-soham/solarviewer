@@ -98,7 +98,7 @@ class Region:
     copies in linked panes share its ``key`` and its ``name``. One that the
     image has no place for is ``away``: core/marks.py."""
 
-    __slots__ = ("shape", "corners", "key", "angle", "name", "away", "_carried")
+    __slots__ = ("shape", "corners", "key", "angle", "name", "away", "changes", "_carried")
 
     def __init__(self, shape, corners, key=None, angle=0.0, name="", carried=()):
         self.shape = shape
@@ -107,6 +107,7 @@ class Region:
         self.angle = float(angle)
         self.name = name
         self.away = None
+        self.changes = 0  # how often it was put elsewhere, or made another, but by carry()
         # (the box it was drawn with, where that is now, the box it has for that)
         self._carried = (*carried, self.box) if carried else None
 
@@ -710,6 +711,7 @@ class RoiStatsMixin:
             self._region_checkpoint(region.key)
         if now[0] != region.corners:
             region.away = None  # (it was put on the image)
+        region.changes += now[:2] != (region.corners, region.angle)
         region.corners, region.angle, region.name = now
         if region is self.selected_region:
             self._measure_selected()

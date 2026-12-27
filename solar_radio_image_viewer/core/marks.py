@@ -229,6 +229,7 @@ class MarksMixin:
         wcs = getattr(ax, "wcs", None)
         if wcs is not None and getattr(wcs, "naxis", 0) < 2:
             wcs = None
+        along = self.timeline.turns_along
         return KeptView(
             self.current_image_data.shape[:2],
             *self._view_target(ax),
@@ -236,16 +237,18 @@ class MarksMixin:
             wcs_kind(wcs),
             wcs,
             dict(getattr(self, "current_header", None) or {}),
-            still=self.timeline.turns_along,
+            turns=along,
+            still=along,
         )
 
-    def _view_left(self, turned=False):
-        """The same for another image. One that has no coordinates lies as the
-        image before it did, for all that is known: what is marked, and the view,
-        stay at their pixels on it, and go on from there as from that one."""
+    def _view_left(self, turned=False, beside=True):
+        """The same for another image, one ``beside`` it or of another folder. One
+        that has no coordinates lies as the image before it did, for all that is
+        known: what is marked, and the view, stay at their pixels on it, and go on
+        from there as from that one."""
         view, before = self._view_shown(turned), self._sky_left
         if view is not None:
-            view = view._replace(another=True)
+            view = view._replace(another=True, still=view.still and beside)
             if view.kind is None and before is not None and before.shape == view.shape:
                 return before._replace(xlim=view.xlim, ylim=view.ylim, turned=turned)
         self._sky_left = view

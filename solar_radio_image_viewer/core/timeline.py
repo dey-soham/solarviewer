@@ -23,9 +23,18 @@ from PyQt5.QtWidgets import QActionGroup, QMenu
 
 from ..dialogs.form import readable_number
 from ..processing.companions import HERE, folders_beside, of_that_time
-from ..processing.fits_io import still_being_written
+from ..processing.fits_io import is_casa_image, still_being_written
 from ..processing.series import QUANTITIES, RegionSpec, Settings
-from ..processing.series_frames import Series, read_frames, signatures
+from ..processing.series_frames import (
+    Frame,
+    Series,
+    header_frame,
+    read_frame,
+    read_frames,
+    same_places,
+    signatures,
+    turn_along,
+)
 from ..processing.series_pool import WORKERS
 from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
@@ -133,6 +142,7 @@ class PaneTimeline(QObject):
     # being written, file -> its file_signature of those read), and (the files looked at, that
     # of each, how many seconds it took)
     _read = pyqtSignal(object, object, object, object)
+    _few_read = pyqtSignal(object, object)  # (which reading it is, what _read_few found)
     _looked = pyqtSignal(object, object, float)
     _folders_found = pyqtSignal(object, object)  # (what they were asked for as, companions.folders_beside)
 
@@ -141,6 +151,7 @@ class PaneTimeline(QObject):
         self._pane = pane
         self._files = []  # the pane's file list, as last seen
         self._series = None  # of those files, or those before them, None until read
+        self._along = None  # till then the Frame.grid of those that go along with the Sun's rotation
         self._signed = {}  # absolute path -> the file_signature of what was read of it
         self._opened = None  # that of the image the pane has read
         self._tried = None  # that of the last one shown because it was written again
@@ -166,6 +177,7 @@ class PaneTimeline(QObject):
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
         self.written = 0  # how often its files were written anew
         self._read.connect(self._take_series, Qt.QueuedConnection)
+        self._few_read.connect(self._take_few, Qt.QueuedConnection)
         self._looked.connect(self._take_look, Qt.QueuedConnection)
         self._folders_found.connect(self._take_folders, Qt.QueuedConnection)
         settings = QSettings("SolarViewer", "SolarViewer")
@@ -433,13 +445,57 @@ class PaneTimeline(QObject):
         others = self._find_cube()
         self._reading = None
         if self._series is None or set(before).isdisjoint(self._files):
-            self._series, self._lines, others = None, {}, True
+            self._series, self._along, self._lines, others = None, None, {}, True
             self._signed, self._found, self._anew = {}, set(), set()
         self._look_for_folders()
         if others:
             self._arrange()
-        if len(self._files) > 1 and not pane._is_remote_mode:
-            self._read_series()
+        if len(self._files) > 1:
+            if pane._is_remote_mode:
+                self._ask_for_few()
+            else:
+                self._read_series()
+
+    def _ask_for_few(self):
+        """Of images on a server no more headers are read than it takes to know
+        whether they go along with the Sun's rotation."""
+        from ..remote.remote_files import RemoteFiles
+
+        window, at = self._pane.window(), self._pane.place_on_screen()
+        connection = getattr(window, "remote_connection", None)
+        if self._along is not None or at < 0 or connection is None or not self._frame_on_screen().seen:
+            return
+        remote = RemoteFiles(connection, window.remote_cache)
+        self._reading = object()
+
+        def frames(paths):
+            return [header_frame(path, header) for path, header in remote.headers(paths).items() if header]
+
+        threading.Thread(
+            target=self._read_few, args=(self._reading, self._files, at, frames), name="read-few-headers", daemon=True
+        ).start()
+
+    def _read_few(self, reading, files, at, frames):
+        """On a thread: whether the images go along with the Sun's rotation, by
+        that at the place ``at`` of the ``files``, those beside it, and the first,
+        the middle and the last. ``frames`` gives the Frames of some."""
+        try:
+            few = {at - 1, at, at + 1, 0, len(files) // 2, len(files) - 1}
+            found = frames([files[place] for place in sorted(few) if 0 <= place < len(files)])
+            own = next((frame for frame in found if frame.path == files[at]), None)
+            if own is None or not own.seen:
+                return
+            along = turn_along([frame for frame in found if same_places(frame.grid, own.grid, along=True)])
+        except Exception as e:  # (the server is gone, say)
+            logger.info(f"It is not known whether the images follow the Sun's rotation: {e}")
+            return
+        if along and not sip.isdeleted(self):
+            self._few_read.emit(reading, own.grid)
+
+    def _take_few(self, reading, grid):
+        if reading is self._reading:
+            self._along = grid
+            self._pane.curtain.series_known()
 
     def _read_series(self):
         # (of the files known already nothing is asked again)
@@ -447,14 +503,18 @@ class PaneTimeline(QObject):
         known = {} if self._series is None else {
             frame.path: frame for frame in self._series.frames if not frame.error and frame.path not in out
         }
-        self._reading = object()
+        self._reading, at = object(), -1 if known else self._pane.place_on_screen()
         threading.Thread(
-            target=self._read_headers, args=(self._reading, self._files, known), name="read-series", daemon=True
+            target=self._read_headers, args=(self._reading, self._files, known, at), name="read-series", daemon=True
         ).start()
 
-    def _read_headers(self, reading, files, known):
+    def _read_headers(self, reading, files, known, at):
         """On a thread: the Series of ``files``, ``known`` having the frames of
-        some of them."""
+        some of them. That of the place ``at`` is on screen (-1: none is)."""
+        if 0 <= at < len(files) and not is_casa_image(files[at]):  # (all of them can take a while)
+            self._read_few(
+                reading, files, at, lambda paths: [read_frame(path) for path in paths if not is_casa_image(path)]
+            )
         new = [path for path in files if path not in known]
         try:
             signed = signatures(new)
@@ -739,8 +799,18 @@ class PaneTimeline(QObject):
         """Whether the image on screen is one of several that go along with the
         Sun's rotation (series_frames.turn_along): the view, and what is marked
         on it, stay at their pixels."""
-        index = None if self._series is None else self._series.index_of(self._pane.source_path() or "")
-        return index is not None and self._series.turns_along(index)
+        if self._series is not None:
+            index = self._series.index_of(self._pane.source_path() or "")
+            return index is not None and self._series.turns_along(index)
+        if self._along is None:
+            return False
+        frame = self._frame_on_screen()
+        return bool(frame.seen) and same_places(frame.grid, self._along, along=True)
+
+    def _frame_on_screen(self):
+        """The Frame of the pane's image, an empty one for a CASA image."""
+        path = self._pane.source_path() or ""
+        return Frame(path) if not path or is_casa_image(path) else read_frame(path)
 
     def _grid_on_screen(self):
         """What pixels the file on screen has (Frame.grid), None if it is not known."""
