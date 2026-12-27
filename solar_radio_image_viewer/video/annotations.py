@@ -16,6 +16,7 @@ import logging
 
 import numpy as np
 
+from ..processing.planes import plane_path
 from ..processing.sky_view import moved_boxes, place_of_shape, put_shape
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,8 @@ def annotations_from_viewer(tab):
 
     converted = {"frame": frame, "shapes": [], "texts": [], "arrows": []}
     if frame == "hpc":
-        converted["image"] = tab.source_path()  # (see region.settle_chosen)
+        image = tab.source_path()  # (see region.settle_chosen; of a cube its plane alone, for a video may convert it)
+        converted["image"] = plane_path(image, tab.plane, tab.planes().kind) if tab.plane_count > 1 else image
     for s in shapes:
         width = s["width"]
         converted["shapes"].append(
