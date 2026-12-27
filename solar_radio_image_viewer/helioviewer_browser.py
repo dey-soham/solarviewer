@@ -29,8 +29,8 @@ from time import monotonic
 from typing import List, Optional, Tuple
 
 from PyQt5 import sip
-from PyQt5.QtCore import QPointF, QRectF, QSettings, QSize, QThread, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
+from PyQt5.QtCore import QPointF, QRectF, QSettings, QThread, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -72,7 +72,7 @@ from .ui.activity import ActivityLabel
 from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
-from .ui.icons import launcher_icon, themed_icon, transport_icon
+from .ui.icons import as_search_field, set_icon
 from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .utils.saved_settings import saved
@@ -133,7 +133,7 @@ NO_DIFFERENCE = (
 NO_REGION = "Not for OVRO-LWA: its frames come whole, with no coordinates to pick a region by"
 NO_LINK = "Not from Helioviewer: the movie's frames have no view there"
 NARROW_WIDTH = 1100  # under this the band does without its flare lane
-ICON_BUTTON_LEAST = 18 + 2 * SPACE_XS + 4  # px: an icon button never squeezed under its icon
+ICON_BUTTON_LEAST = 16 + 2 * SPACE_XS + 4  # px: an icon button never squeezed under its icon
 
 # Threads that outlive the window (a request cannot be interrupted), kept until they end
 _active_threads: List[QThread] = []
@@ -708,7 +708,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row = QHBoxLayout()
         row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         row.setSpacing(SPACE_S)
-        row.addWidget(self._step_button("fd_back.svg", "Earlier by the length of the range (Alt+Left)", -1))
+        row.addWidget(self._step_button("chevron-left", "Earlier by the length of the range (Alt+Left)", -1))
         self.start_edit = self._time_field(
             "Start", "The images start here, UTC: YYYY-MM-DD HH:MM:SS",
             now=("Until now", "Moves the whole range, so that it ends now", self._until_now))
@@ -718,7 +718,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row.addWidget(self.to_label)
         self.end_edit = self._time_field("End", "The images end here, UTC: YYYY-MM-DD HH:MM:SS")
         row.addWidget(self.end_edit)
-        row.addWidget(self._step_button("fd_forward.svg", "Later by the length of the range (Alt+Right)", 1))
+        row.addWidget(self._step_button("chevron-right", "Later by the length of the range (Alt+Right)", 1))
         self.from_image_btn = QPushButton("From image")
         self.from_image_btn.setToolTip("Centre the range on the time of the image open in SolarViewer")
         self.from_image_btn.clicked.connect(self.from_image)
@@ -798,12 +798,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return field
 
     def _step_button(self, icon, tip, direction):
-        button = QPushButton()
-        button.setObjectName("IconOnlyNBGButton")
-        button.setIconSize(QSize(18, 18))
-        button.setMinimumWidth(ICON_BUTTON_LEAST)
-        self._explain(button, tip)
-        themed(button, lambda palette: button.setIcon(QIcon(themed_icon(icon))))
+        button = self._icon_button(icon, tip)
         button.clicked.connect(lambda: self.step_range(direction))
         return button
 
@@ -831,7 +826,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Filter instruments (Ctrl+F)")
         self.filter_edit.setToolTip("Words of the name, the observatory or what it shows: 171, stereo, corona (Enter loads the first one listed)")
-        self.filter_edit.setClearButtonEnabled(True)
+        as_search_field(self.filter_edit)
         self.filter_edit.textChanged.connect(self._filter_typed)
         self.filter_edit.returnPressed.connect(self._filter_entered)
         layout.addWidget(self.filter_edit)
@@ -1053,24 +1048,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         layout.setSpacing(SPACE_S)
 
         self.transport_buttons = []
-        buttons = []
-        for attribute, kind, tip, slot in (
-            ("first_btn", "first", "First frame (Shift+[, Home)", self.first_frame),
-            ("prev_btn", "previous", "Previous frame ([, or Left on the image)", self.prev_frame),
+        for attribute, icon, tip, slot in (
+            ("first_btn", "chevron-first", "First frame (Shift+[, Home)", self.first_frame),
+            ("prev_btn", "chevron-left", "Previous frame ([, or Left on the image)", self.prev_frame),
             ("play_btn", "play", "Play (P, Space)", self.toggle_play),
-            ("next_btn", "next", "Next frame (], or Right on the image)", self.next_frame),
-            ("last_btn", "last", "Last frame (Shift+], End)", self.last_frame),
+            ("next_btn", "chevron-right", "Next frame (], or Right on the image)", self.next_frame),
+            ("last_btn", "chevron-last", "Last frame (Shift+], End)", self.last_frame),
         ):
-            button = QPushButton()
-            button.setObjectName("IconOnlyNBGButton")
-            button.setIconSize(QSize(16, 16))
-            button.setMinimumWidth(ICON_BUTTON_LEAST)
-            self._explain(button, tip)
+            button = self._icon_button(icon, tip)
             button.clicked.connect(slot)
             setattr(self, attribute, button)
-            self.transport_buttons.append((button, kind))
-            buttons.append(button)
-        layout.addWidget(segmented(buttons))
+            self.transport_buttons.append(button)
+        layout.addWidget(segmented(self.transport_buttons))
         self.playback = Playback(self.band)
         self.playback.changed.connect(self._playing_changed)
         self.playback.fps_changed.connect(self._fps_changed)
@@ -1117,17 +1106,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         layout.addStretch()
 
         self.zoom_buttons = []
-        cluster = []
-        for icon, tip, slot in (("zoom_in.png", "Zoom in (+)", self.zoom_in),):
-            cluster.append(self._zoom_button(icon, tip, slot))
+        cluster = [self._zoom_button("zoom-in", "Zoom in (+)", self.zoom_in)]
         self.zoom_label = QLabel("")
         self.zoom_label.setObjectName("Meta")
         self.zoom_label.setAlignment(Qt.AlignCenter)
         self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("0000%"))
         self.zoom_label.setToolTip("Image pixels to screen pixels")
         cluster.append(self.zoom_label)
-        cluster.append(self._zoom_button("zoom_out.png", "Zoom out (-)", self.zoom_out))
-        cluster.append(self._zoom_button("reset.png", "Fit the frame to the window (R)", self.fit))
+        cluster.append(self._zoom_button("zoom-out", "Zoom out (-)", self.zoom_out))
+        cluster.append(self._zoom_button("maximize", "Fit the frame to the window (R)", self.fit))
         self.zoom_row = segmented(cluster)
         keep = self.zoom_row.sizePolicy()
         keep.setRetainSizeWhenHidden(True)  # (its place is counted from the start: _fit_labels)
@@ -1161,13 +1148,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return bar
 
     def _zoom_button(self, icon, tip, slot):
+        button = self._icon_button(icon, tip)
+        button.clicked.connect(slot)
+        self.zoom_buttons.append(button)
+        return button
+
+    def _icon_button(self, icon, tip):
         button = QPushButton()
         button.setObjectName("IconOnlyNBGButton")
-        button.setIconSize(QSize(18, 18))
+        set_icon(button, icon)
         button.setMinimumWidth(ICON_BUTTON_LEAST)
         self._explain(button, tip)
-        button.clicked.connect(slot)
-        self.zoom_buttons.append((button, icon))
         return button
 
     @staticmethod
@@ -1227,12 +1218,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             super().keyPressEvent(event)
 
     def _restyle(self, palette):
-        """What holds a colour of its own: the icons."""
-        for button, kind in self.transport_buttons:
-            button.setIcon(transport_icon(kind, palette))
-        self.play_btn.setIcon(transport_icon("pause" if self.playback.playing else "play", palette))
-        for button, icon in self.zoom_buttons:
-            button.setIcon(launcher_icon(icon, button.iconSize().width()))
+        """The rows of the tree paint themselves in the colours of the theme."""
         self.tree.viewport().update()
 
     def _restore_settings(self):
@@ -2636,7 +2622,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         reframed or linked to. A control that is off says why."""
         nothing = "" if self.frames else "Load images first"
         movie = self.lwa_mode and not nothing
-        for button, _kind in self.transport_buttons:
+        for button in self.transport_buttons:
             self._offer(button, nothing)
         for button in (self.save_btn, self.export_btn, self.use_btn):
             self._offer(button, nothing)
@@ -2744,7 +2730,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.playback.toggle()
 
     def _playing_changed(self, playing):
-        self.play_btn.setIcon(transport_icon("pause" if playing else "play", theme_manager.palette))
+        set_icon(self.play_btn, "pause" if playing else "play")
         self._explain(self.play_btn, "Pause (P, Space)" if playing else "Play (P, Space)")
 
     def _check_fps(self, fps):

@@ -19,6 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.geometry import fit_to_screen
+from ..ui.icons import as_search_field
 from ..ui.styles import FONT_SMALL, mono_font, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
 
@@ -116,7 +117,7 @@ class MetadataWindow(QDialog):
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Filter keywords, values and comments…")
         self.filter_edit.setToolTip("Only the rows that hold this text, in every tab")
-        self.filter_edit.setClearButtonEnabled(True)
+        as_search_field(self.filter_edit)
         self.filter_edit.textChanged.connect(self._filter)
         layout.addWidget(self.filter_edit)
         self.tabs = QTabWidget()

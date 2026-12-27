@@ -17,7 +17,7 @@ from datetime import datetime
 from PyQt5.QtCore import (
     QAbstractTableModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -48,31 +48,11 @@ from PyQt5.QtWidgets import (
 
 from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
-from ..ui.icons import icon as drawn_icon, icon_pixmap
+from ..ui.icons import IconLabel, draw_icon
 from ..ui.styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, STATUS_DOT, mono_font, theme_manager
 from ..ui.widgets import as_typed, kicker, kicker_row, rule
 
 _ROOT = QModelIndex()  # the one parent of a flat table model
-
-# ---------------------------------------------------------------- icons ----
-
-# The names this window has for its icons (ui/icons.py), where the family has others
-_NAMES = {
-    "back": "arrow-left", "up": "arrow-up", "home": "house", "refresh": "refresh-cw", "place": "folder",
-    "recent": "history", "sort_down": "chevron-down", "sort_up": "chevron-up", "close": "x", "more": "ellipsis",
-}
-
-
-def pixmap(name, colour, size, ratio=1.0):
-    """The icon ``name`` in ``colour`` (a palette value), ``size`` px
-    square, sharp on a display of device pixel ratio ``ratio``."""
-    return icon_pixmap(_NAMES.get(name, name), size, colour, ratio=ratio)
-
-
-def icon(name, palette, size=16):
-    """``name`` as a button's icon."""
-    return drawn_icon(_NAMES.get(name, name), size)
-
 
 def qcolor(value):
     """A palette value ("#rrggbb" or "rgba(r, g, b, a)") as a QColor."""
@@ -130,6 +110,7 @@ def elide_name(text, metrics, room):
 FOLDER, CASA, TABLE, FITS, SPECTRUM, OTHER = "folder", "casa", "table", "fits", "spectrum", "other"
 IMAGES = (CASA, FITS, SPECTRUM)  # what the main window opens
 FOLDERS = (FOLDER, TABLE)  # what opening goes into
+KIND_ICONS = {FOLDER: "folder", TABLE: "table", CASA: "image", FITS: "image", SPECTRUM: "spectrum", OTHER: "file"}
 
 _FITS_ENDINGS = (".fits", ".fts", ".fit")
 _SPECTRUM_NAME = re.compile(r"dyn_?spec|dspec|spectr", re.IGNORECASE)
@@ -989,6 +970,9 @@ class PathBar(QFrame):
 # ---------------------------------------------------------------- places ----
 
 
+PLACE_ICON = 16  # of a row of the places, in pixels
+
+
 class PlaceRow(QPushButton):
     """A row of the places column (the PlaceRow role): an icon and a name,
     cut short in the middle if long; the folder it goes to in its tooltip.
@@ -1019,12 +1003,12 @@ class PlaceRow(QPushButton):
 
     def _lines(self):
         """The heights of the name's line and of the line under it (0 if none)."""
-        name = max(self.fontMetrics().height(), 14)
+        name = max(self.fontMetrics().height(), PLACE_ICON)
         return name, QFontMetrics(self._small_font()).height() if self.where else 0
 
     def shown_lines(self):
         """The name and the line under it as drawn: cut short to the row's width."""
-        room = self.width() - 34
+        room = self.width() - PLACE_ICON - 20
         name = self.fontMetrics().elidedText(self.label, Qt.ElideMiddle, room)
         if not self.where:
             return name, ""
@@ -1054,15 +1038,15 @@ class PlaceRow(QPushButton):
         option.icon = QIcon()
         painter.drawControl(QStyle.CE_PushButtonBevel, option)  # (its fill and accent bar)
         palette = theme_manager.palette
-        colour = palette["text"] if self.property("current") == "true" else palette["text_strong"]
+        current = self.property("current") == "true"
+        colour = palette["text"] if current else palette["text_strong"]
+        ink = palette["accent_text" if current else "text_2"]
         if not self.isEnabled():
-            colour = palette["disabled"]
-        left, size = 6, 14
+            colour = ink = palette["text_off"]
+        left, size = 6, PLACE_ICON
         name_height, under_height = self._lines()
         top = (self.height() - name_height - under_height) // 2
-        painter.drawPixmap(
-            left, top + (name_height - size) // 2, pixmap(self.icon_name, colour, size, self.devicePixelRatioF())
-        )
+        draw_icon(painter, self.icon_name, QRect(left, top + (name_height - size) // 2, size, size), ink)
         text_left = left + size + 8
         room = self.width() - text_left - 6
         name, under = self.shown_lines()
@@ -1206,8 +1190,8 @@ class PlacesPanel(QFrame):
 
     def set_places(self, home, pinned, current=None):
         """Home (``home``, or no row if None) and the ``pinned`` folders."""
-        rows = [self._row("home", "Home", home, home == current)] if home else []
-        for path, row in zip(pinned, self._folder_rows("place", pinned, current)):
+        rows = [self._row("house", "Home", home, home == current)] if home else []
+        for path, row in zip(pinned, self._folder_rows("folder", pinned, current)):
             self._give_menu(row, lambda p=path, r=row: self.pinned_menu(p, r))
             rows.append(row)
         self._fill(self._places, rows)
@@ -1235,7 +1219,7 @@ class PlacesPanel(QFrame):
     def set_recent(self, paths, current=None):
         """The folders images were last opened from, ``current`` marked."""
         paths = list(paths)
-        rows = self._folder_rows("recent", paths, current)
+        rows = self._folder_rows("folder", paths, current)
         for path, row in zip(paths, rows):
             self._give_menu(row, lambda p=path, r=row: self.recent_menu(p, r))
         self._fill(self._recent, rows, "Folders you open images from show here.")
@@ -1581,13 +1565,10 @@ class FileListHeader(QHeaderView):
         width = QFontMetrics(font).horizontalAdvance(text)
         painter.drawText(content, (Qt.AlignRight if right_aligned else Qt.AlignLeft) | Qt.AlignVCenter, text)
         if self.isSortIndicatorShown() and self.sortIndicatorSection() == logical:
-            name = "sort_down" if self.sortIndicatorOrder() == Qt.DescendingOrder else "sort_up"
-            caret = 10
-            x = content.right() - width - 4 - caret if right_aligned else content.left() + width + 4
-            painter.drawPixmap(
-                x, content.center().y() - caret // 2 + 1,
-                pixmap(name, colour, caret, self.devicePixelRatioF()),
-            )
+            name = "chevron-down" if self.sortIndicatorOrder() == Qt.DescendingOrder else "chevron-up"
+            caret = 14
+            x = content.right() - width - 2 - caret if right_aligned else content.left() + width + 2
+            draw_icon(painter, name, QRect(x, content.center().y() - caret // 2 + 1, caret, caret), colour)
         painter.restore()
 
     def paintEvent(self, event):
@@ -1624,18 +1605,15 @@ class FileListDelegate(QStyledItemDelegate):
         kind = index.data(KIND_ROLE)
         column = index.column()
         rect = _content(option.rect, column)
-        ratio = painter.device().devicePixelRatioF()
         text = index.data(Qt.DisplayRole) or ""
         painter.save()
         if column == NAME:
             folder = kind in FOLDERS or kind == CASA
-            name = "folder" if folder else ("spectrum" if kind == SPECTRUM else "file")
-            if selected:
-                tint = palette["link"]
-            else:
-                tint = palette["text_faint"] if folder else palette["text_secondary"]
-            size = 15
-            painter.drawPixmap(rect.left(), rect.center().y() - size // 2 + 1, pixmap(name, tint, size, ratio))
+            size = 16
+            draw_icon(
+                painter, KIND_ICONS[kind], QRect(rect.left(), rect.center().y() - size // 2 + 1, size, size),
+                palette["accent_text" if selected else "text_2"],
+            )
             rect = rect.adjusted(size + 8, 0, 0, 0)
             font = body if folder else mono
             painter.setFont(font)
@@ -1656,11 +1634,10 @@ class FileListDelegate(QStyledItemDelegate):
                 painter.setPen(QColor(palette["text"] if selected else palette["text_strong"]))
                 painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
                 if index.data(CACHED_ROLE):
-                    check = 10
-                    x = rect.right() - QFontMetrics(small).horizontalAdvance(text) - 4 - check
-                    painter.drawPixmap(
-                        x, rect.center().y() - check // 2 + 1,
-                        pixmap("check", palette["status_on"], check, ratio),
+                    check = 14
+                    x = rect.right() - QFontMetrics(small).horizontalAdvance(text) - 2 - check
+                    draw_icon(
+                        painter, "check", QRect(x, rect.center().y() - check // 2 + 1, check, check), palette["success"]
                     )
         else:
             painter.setFont(small)
@@ -1852,7 +1829,7 @@ class DetailsPanel(QFrame):
         line = QHBoxLayout(cache)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(5)
-        self.cache_check = QLabel()
+        self.cache_check = IconLabel("check", 14, "success")
         line.addWidget(self.cache_check)
         self.cache_text = QLabel()
         self.cache_text.setObjectName("DetailValue")
@@ -1946,10 +1923,6 @@ class DetailsPanel(QFrame):
         self.modified_value.setText(full_time(entry.mtime))
         self._show_row("Cache", cached is not None)
         if cached is not None:
-            ratio = self.devicePixelRatioF()
-            self.cache_check.setPixmap(
-                pixmap("check", theme_manager.palette["status_on"], 10, ratio) if cached else QPixmap()
-            )
             self.cache_check.setVisible(bool(cached))
             self.cache_text.setText("Cached" if cached else "Not cached")
             tip = "Its copy on this computer is up to date: it opens at once" if cached else "Opening it fetches it from the server"

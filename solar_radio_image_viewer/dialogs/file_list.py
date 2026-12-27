@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.geometry import fit_to_screen, needed_height
+from ..ui.icons import as_search_field
 from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor
 from ..ui.widgets import ElidedLabel, as_typed, button_bar, dialog_layout, empty_note
 
@@ -48,7 +49,7 @@ class FileListWindow(QDialog):
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search files…")
-        self.search.setClearButtonEnabled(True)
+        as_search_field(self.search)
         self.search.setToolTip("The files whose names have all these words. Enter opens the one selected")
         self.search.textChanged.connect(self._search)
         self.search.installEventFilter(self)

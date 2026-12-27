@@ -28,7 +28,6 @@ from PyQt5.QtGui import (
     QDesktopServices,
     QFont,
     QFontMetrics,
-    QIcon,
     QImage,
     QImageReader,
     QImageWriter,
@@ -61,7 +60,7 @@ from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import themed_icon
+from ..ui.icons import set_icon
 from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import (
     CONTROL_HEIGHT,
@@ -1135,9 +1134,8 @@ class SpectrumViewer(QDialog):
         self.note.hide()
         layout.addWidget(self.note)
 
-        self.previous_btn = self._icon_button("Previous source", "Left", lambda: self.step(-1))
-        self.next_btn = self._icon_button("Next source", "Right", lambda: self.step(1))
-        themed(self, self._style_icons)
+        self.previous_btn = self._icon_button("chevron-left", "Previous source", "Left", lambda: self.step(-1))
+        self.next_btn = self._icon_button("chevron-right", "Next source", "Right", lambda: self.step(1))
         extras = [self.previous_btn, self.next_btn]
         fit_btn = QPushButton("Fit")
         fit_btn.setToolTip("See the whole image (F)")
@@ -1166,17 +1164,14 @@ class SpectrumViewer(QDialog):
             QShortcut(QKeySequence(key), self, activated=action)
         tab.day_axis.cursor_changed.connect(self.show_marker)
 
-    def _icon_button(self, name, key, slot):
+    def _icon_button(self, icon, name, key, slot):
         button = QToolButton()
+        set_icon(button, icon)
         button.setToolTip(f"{name} ({key})")
         button.setAccessibleName(name)
         button.clicked.connect(slot)
         set_hand_cursor(button)
         return button
-
-    def _style_icons(self, palette):
-        self.previous_btn.setIcon(QIcon(themed_icon("fd_back.svg")))
-        self.next_btn.setIcon(QIcon(themed_icon("fd_forward.svg")))
 
     def show_source(self, key):
         lane = self.tab.spectrum_lanes[key]

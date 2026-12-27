@@ -8,7 +8,7 @@ to add.
 import re
 import time
 
-from PyQt5.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PyQt5.QtWidgets import (
     QCheckBox,
@@ -26,9 +26,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..ui.styles import SPACE_S, SPACE_XS, set_tone, theme_manager, themed
+from ..ui.icons import set_icon
+from ..ui.styles import SPACE_S, SPACE_XS, set_tone, theme_manager
 from ..ui.widgets import button_bar, dialog_layout
-from .browser_parts import ElidedLabel, SmallLink, WrappedLabel, icon
+from .browser_parts import ElidedLabel, SmallLink, WrappedLabel
 
 try:
     import paramiko
@@ -134,9 +135,8 @@ class ServerRow(QFrame):
         self.more.setAutoRaise(True)
         self.more.setCursor(Qt.PointingHandCursor)
         self.more.setFixedSize(24, 24)
-        self.more.setIconSize(QSize(14, 14))
+        set_icon(self.more, "ellipsis")
         self.more.setFocusPolicy(Qt.NoFocus)  # (the menu key opens the same menu)
-        themed(self.more, lambda palette: self.more.setIcon(icon("more", palette, 14)))
         self.more.setToolTip("Rename, duplicate or delete this server")
         self.more.setAccessibleName(f"More about {profile.name}")
         policy = self.more.sizePolicy()

@@ -11,7 +11,7 @@ import os
 import re
 from datetime import datetime, timezone
 
-from PyQt5.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -43,14 +43,14 @@ from ..ui.busy import busy
 from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import launcher_icon
-from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_mono, set_tone, themed
+from ..ui.icons import set_icon
+from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_mono, set_tone
 from ..ui.widgets import ElidedLabel, NumberEdit, button_bar, dialog_layout, inline_unit, segmented
 from .form import field_label, form_block, readable_number
 from .solar_disk_style import density_model_combo, density_times_spin
 
 LONGEST = "Brightness temperature"  # of the rows' names: their fields line up on all tabs
-COPY_ICON, COPY_WIDTH = 15, 30  # a copy button's icon, and its own width
+COPY_WIDTH = 30  # of a copy button
 DAY_FORMAT = "%Y-%m-%d"
 # The sums take values from here to here: far more than there are in radio
 # astronomy, and none of their results is too large for a number
@@ -219,11 +219,10 @@ class _Page(QWidget):
         button = QPushButton()
         button.setObjectName("IconOnlyNBGButton")
         button.setAutoDefault(False)
-        button.setIconSize(QSize(COPY_ICON, COPY_ICON))
+        set_icon(button, "copy")
         button.setFixedWidth(COPY_WIDTH)
         button.setAccessibleName(f"Copy: {name}")
         button.clicked.connect(lambda: self._copy(text()))
-        themed(button, lambda _palette: button.setIcon(launcher_icon("copy.svg", COPY_ICON)))
         self._grid.addWidget(button, row, 2)
         self._copiers[shown] = button
 
