@@ -656,6 +656,7 @@ class ToolLink(QObject):
             self._rests.start()
         else:
             player.let_go(tab, step)
+            player.settle()  # (its picture may have been there: then it passes, and is the pane's image a moment later)
         return True
 
     def _let_go(self):

@@ -44,12 +44,13 @@ class Of(NamedTuple):
     turned: bool = False
     cube: str = ""  # the file they are planes of, if they are
     grid: Optional[tuple] = None  # Frame.grid of the file it is drawn on, if it is on one
-    along: bool = False  # that goes along with the Sun's rotation (series_frames.turn_along)
+    along: bool = False  # that goes along with the Sun's rotation (series_frames.turn_along)...
+    elsewhere: frozenset = frozenset()  # ...as others do round another place (Series.centred_elsewhere)
 
-    def is_there(self, grid):
+    def is_there(self, frame):
         """Whether the region, drawn on a file, is at the same pixels of an image
-        with this Frame.grid."""
-        return same_places(self.grid, grid, self.along)
+        with this Frame."""
+        return frame.origin not in self.elsewhere and same_places(self.grid, frame.grid, self.along)
 
 
 class Curve:
@@ -159,7 +160,7 @@ class LightCurve(QObject):
         def took(index, row):
             nonlocal told
             place = order[index]
-            if drawn_on is None and row.values is not None and not what.is_there(row.frame.grid):
+            if drawn_on is None and row.values is not None and not what.is_there(row.frame):
                 others.append(place)
                 return
             if drawn_on is not None and row.note.startswith("Not moved"):

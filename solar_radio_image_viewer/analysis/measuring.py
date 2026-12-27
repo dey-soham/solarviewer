@@ -40,6 +40,7 @@ NUMBERS, SOURCE, LINE = "numbers", "source", "line"  # what a job finds
 NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
 OFF = "Off the image"  # and the one of a region that has no pixel there
 OTHER_SIZE = "The image is of another size than the one it was drawn on: the same pixels are another place"
+ELSEWHERE = "The image is cut out round another place than the one it was drawn on"
 FOUND = {NUMBERS: MEASURED, SOURCE: tuple(SOURCE_QUANTITIES), LINE: ()}  # and which of them have one value an image
 TELL_S = 0.2  # how often it is said that more is known
 PARTS = (64, 512, 4096)  # images asked of the engine at a time: few at first, to have a curve soon
@@ -63,11 +64,21 @@ class Job(NamedTuple):
     follows: bool = False  # it keeps its place on the Sun
     reference_plane: Optional[int] = None  # the plane of ``reference``, of a cube of times
     grid: Optional[tuple] = None  # Frame.grid of the image it was drawn on, if that is known
-    along: bool = False  # that goes along with the Sun's rotation (series_frames.turn_along)
+    along: bool = False  # that goes along with the Sun's rotation (series_frames.turn_along)...
+    elsewhere: frozenset = frozenset()  # ...as others do round another place (Series.centred_elsewhere)
 
-    def is_there(self, grid):
-        """Whether the same pixels are meant in an image with this Frame.grid."""
-        return same_places(self.grid, grid, along=True) if self.along else same_size(self.grid, grid)
+    @property
+    def others(self):
+        """What images are where other pixels are meant than in that one."""
+        return "of another size or place" if self.elsewhere else "of another size"
+
+    def why_not_there(self, frame):
+        """Why the same pixels of an image with this Frame are not what is meant;
+        "" if they are."""
+        if self.along and frame.origin in self.elsewhere:
+            return ELSEWHERE
+        there = same_places(self.grid, frame.grid, along=True) if self.along else same_size(self.grid, frame.grid)
+        return "" if there else OTHER_SIZE
 
 
 class Table:
@@ -85,7 +96,7 @@ class Table:
         self.common = Counter()  # how many images have which unit
         self.sun = np.full((count, 2), np.nan)  # the pixel of the Sun's centre, where that was looked for
         self.placed = np.full((count, 5), np.nan)  # where the region was: its corners and its angle
-        self.apart = np.zeros(count, bool)  # it was left out for its size (OTHER_SIZE)
+        self.apart = np.zeros(count, bool)  # it was left out for that (Job.why_not_there)
         self.notes = {}  # place in paths -> what is to be said of the region in this image, a list
         self.said = Counter()  # in how many images each of them is
         self.errors = {}  # place -> why the image cannot be measured
@@ -101,8 +112,9 @@ class Table:
         notes = [note for note in map(partial(_own, which=which), row.note.split(" · ")) if note]
         unmoved = [note for note in notes if note.startswith(NOT_MOVED)]
         stays = unmoved or not self.job.follows
-        if stays and row.values is not None and not self.job.is_there(row.frame.grid):
-            self.apart[place], notes = True, [*unmoved, OTHER_SIZE]
+        elsewhere = self.job.why_not_there(row.frame) if stays and row.values is not None else ""
+        if elsewhere:
+            self.apart[place], notes = True, [*unmoved, elsewhere]
         elif row.values is not None:
             self._take_values(place, row, which)
             self.units[place] = row.unit

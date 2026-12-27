@@ -593,7 +593,8 @@ class Page(QWidget):
     def another_size(self, what, draw):
         """What to say where all images are of another size than the one that
         ``what`` ("region") was drawn on; ``draw`` has it drawn again."""
-        note = f"These images are of another size than the one the {what} is drawn on: the same pixels are another place there."
+        others = max((table.job.others for _name, table in self.model.tables()), key=len)
+        note = f"These images are {others} than the one the {what} is drawn on: the same pixels are another place there."
         if self.model.follow:  # (they cannot: _show_follow says why)
             return Missing(note, f"Draw another {what}", draw)
         return Missing(note, "Follow the Sun", lambda: self.model.choose_follow(True))

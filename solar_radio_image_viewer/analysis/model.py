@@ -402,7 +402,8 @@ class Model(QObject):
         # (by the image it was drawn on, whichever is on screen now)
         grid, along = self._grid_of(drawn.image), self._turns_along(drawn.image)
         if along or not self.follow:
-            return Job(settings, spec, finds=finds, grid=grid, along=along)
+            elsewhere = self.series.centred_elsewhere(drawn.image) if along else frozenset()
+            return Job(settings, spec, finds=finds, grid=grid, along=along, elsewhere=elsewhere)
         return Job(settings, spec, drawn.image, finds, follows=True, reference_plane=drawn.plane, grid=grid)
 
     def _spec_of(self, drawn):
@@ -434,6 +435,7 @@ class Model(QObject):
         return Job(
             self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow and not along,
             line.drawn.plane, self._grid_of(line.drawn.image), along,
+            self.series.centred_elsewhere(line.drawn.image) if along else frozenset(),
         )
 
     @property
@@ -608,17 +610,17 @@ class Model(QObject):
         texts += [f"{name} cannot be placed in the images' own pixels" for name in lost]
         if len(said) > NAMED:
             said[NAMED:] = [f"and {len(said) - NAMED:,} more"]
-        apart = [(f"{name[0].upper()}{name[1:]}", table.job.grid, self._apart(table)) for name, table in tables]
-        apart = [(name, grid, count) for name, grid, count in apart if count]
+        apart = [(f"{name[0].upper()}{name[1:]}", table.job, self._apart(table)) for name, table in tables]
+        apart = [(name, job, count) for name, job, count in apart if count]
         if apart:
-            name, _grid, count = apart[0]
+            name, job, count = apart[0]
             texts.append(
-                f"{name} is not measured in {images(count)} of another size" if len(apart) == 1
-                else f"{len(apart)} regions are not measured in images of another size"
+                f"{name} is not measured in {images(count)} {job.others}" if len(apart) == 1
+                else f"{len(apart)} regions are not measured in images {max((job.others for _, job, _ in apart), key=len)}"
             )
             said += [
-                f"{name} was drawn on an image of {_pixels(grid)}: in {images(count)} of another size "
-                "the same pixels are another place" for name, grid, count in apart
+                f"{name} was drawn on an image of {_pixels(job.grid)}: in {images(count)} {job.others} "
+                "the same pixels are another place" for name, job, count in apart
             ]
             if not self.follow:
                 said.append("What follows the Sun is measured there, too")
@@ -646,7 +648,7 @@ class Model(QObject):
 
     def _apart(self, table):
         """In how many of the images chosen what ``table`` is of was left out
-        for their size."""
+        for their size (Job.why_not_there)."""
         return int(np.count_nonzero(table.apart & self.wanted)) if table.apart.any() else 0
 
     @property

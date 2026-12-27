@@ -6,6 +6,8 @@ The regions, the shapes, texts and arrows, the lines of the Ruler, of the Profil
 and of a time-distance map, and the Sun's disk where the user has put it are
 placed in pixels of the image shown. When the pane shows another image, or its
 own in other coordinates, each goes where it lies on that (processing/sky_view.py).
+In Solar XY it goes straight from the image it was put on, however many steps ago
+that was (``_Home``), and so does the zoom: round and round a series nothing adds up.
 
 What has no place there, as the far side of the Sun for another spacecraft, is
 taken off the image, and has with it from then on where it was on the last image
@@ -18,9 +20,12 @@ import copy
 import logging
 import os
 from functools import partial
+from types import MappingProxyType
+from typing import NamedTuple
 
 import numpy as np
 
+from ..processing.image_meta import header_of_record
 from ..processing.layer_geometry import two_places
 from ..processing.sky_view import (
     OFF,
@@ -54,6 +59,14 @@ class _Area:
         self.of.carry(box)
 
     @property
+    def place(self):
+        """All of where it is, for ``put``."""
+        return self.of.place
+
+    def put(self, place):
+        self.of.put(place)
+
+    @property
     def away(self):
         """What leave() was told, and as ``was`` how it was then; None for what
         is on the image."""
@@ -73,24 +86,30 @@ class _Named:
     dictionary, with where it is under ``NAMES``."""
 
     @property
+    def place(self):
+        return {name: self.of[name] for name in self.names if name in self.of}
+
+    def put(self, place):
+        for name in self.names:
+            self.of.pop(name, None)
+        self.of.update(place)
+
+    @property
     def away(self):
         return self.of.get("away")
 
     def leave(self, away):
-        self.of["away"] = {**away, "was": {name: self.of[name] for name in self.names if name in self.of}}
+        self.of["away"] = {**away, "was": self.place}
         self.of.update((name, OFF) for name in self.places)
 
     def come_back(self):
-        was = self.of.pop("away")["was"]
-        for name in self.names:
-            self.of.pop(name, None)
-        self.of.update(was)
+        self.put(self.of.pop("away")["was"])
 
 
 class _Shape(_Named):
     """The shape annotation ``of``."""
 
-    names = "type", "center_x", "center_y", "width", "height", "angle"
+    names = "type", "center_x", "center_y", "width", "height", "angle", "was_square"
     places = "center_x", "center_y"
 
     def __init__(self, of):
@@ -133,6 +152,13 @@ class _Line:
         self.of.points = points
 
     @property
+    def place(self):
+        return self.of.points
+
+    def put(self, place):
+        self.of.points = place
+
+    @property
     def away(self):
         return self.of.away
 
@@ -170,13 +196,21 @@ def _go(marks, move):
 
 
 # ------------------------------------------------------- the image it was on
+class _Home(NamedTuple):
+    """Where something was put by the user that steps have carried on since."""
+
+    view: KeptView  # of the image it was put on
+    place: object  # where on that
+    here: object = None  # where that has put it on the image shown: if it is elsewhere, somebody moved it
+
+
 def _image_of(view):
     """What there is to know of the image of ``view`` (a KeptView) to have back
     from it what was marked there, as a session can keep it."""
     header = {key: value for key, value in view.header.items() if key and isinstance(value, (str, int, float))}
     return {
         "pixels": list(view.shape), "frame": view.kind, "wcs": dict(view.wcs.to_header(relax=True)), "header": header,
-        "path": view.path,
+        "path": view.path, "along": bool(view.along),
     }
 
 
@@ -186,7 +220,8 @@ def _view_of(image):
 
     limits = (0.0, 1.0), (0.0, 1.0)
     return KeptView(
-        tuple(image["pixels"]), *limits, False, image["frame"], WCS(image["wcs"], naxis=2), image["header"], another=True
+        tuple(image["pixels"]), *limits, False, image["frame"], WCS(image["wcs"], naxis=2), image["header"], another=True,
+        path=image.get("path") or "", along=bool(image.get("along")),
     )
 
 
@@ -234,9 +269,12 @@ class MarksMixin:
     marks_moved = 0  # how often: a region is the same one, in other pixels
     _marks_from = None  # the view of the image that a file just opened replaces
     _marks_carried = None  # the view they were carried on from last
+    _homes = MappingProxyType({})  # id of what is marked -> its _Home, if that is another image
+    # (The image shown, the view that its limits come from (zoom_left), these limits;
+    # None: it is shown whole, for it has nothing of that)
+    _zoomed = None
     _sky_left = None  # the view of the last image gone on from that has coordinates
     _unplaced = None  # (the image shown, the view of the one before it), where nobody knows what is where on it
-    _zoom_left = None  # (the image shown whole, the view of the zoom that it has nothing of)
 
     # ------------------------------------------------- the image gone on from
     def _view_shown(self, turned=False):
@@ -248,48 +286,69 @@ class MarksMixin:
         wcs = getattr(ax, "wcs", None)
         if wcs is not None and getattr(wcs, "naxis", 0) < 2:
             wcs = None
-        along = self.timeline.turns_along
+        shape, along, limits = self.current_image_data.shape[:2], self.timeline.turns_along, self._view_target(ax)
+        image, zoom, given = self._zoomed or (None, None, None)
+        whole = [(-0.5, side - 0.5) for side in shape]
+        if image != self.imagename or not np.allclose(given or whole, limits, rtol=0, atol=1e-3):
+            zoom = None
+        elif given and along and not zoom.along:
+            zoom = None  # (on this one, and those it goes along with, what is in view has its place in the pixels)
         return KeptView(
-            self.current_image_data.shape[:2],
-            *self._view_target(ax),
+            shape,
+            *limits,
             turned,
             wcs_kind(wcs),
             wcs,
-            dict(getattr(self, "current_header", None) or {}),
+            self._sky_header(),
             turns=along,
             still=along,
-            zoom=self._zoom_left[1] if self._zoom_left is not None and self._zoom_left[0] == self.imagename else None,
+            zoom=zoom,
             path="" if self.converted_to()[0] is not None else self.source_path() or "",
+            along=along,
         )
 
     def _limits_kept(self, view, shape, wcs, header):
         """The limits that keep ``view``, of the image before, on the one shown now,
         of ``shape``, ``wcs`` and ``header``; None: all of it is shown. A zoom on what
         it has nothing of is kept for the next image that has it."""
+        view = self._on_to(view)
         limits = limits_for(view, shape, wcs, header)
         zoom = zoom_left(view, limits, wcs)
-        self._zoom_left = zoom and (self.imagename, zoom)
+        self._zoomed = zoom and (self.imagename, zoom, limits)
         return limits
 
-    def view_to(self, path, turned=False, beside=True):
-        """The same for the image ``path``, one ``beside`` it or of another folder."""
+    def view_to(self, path, turned=False):
+        """The same for the image ``path``."""
         view = self._view_shown(turned)
-        turns = view is not None and (view.turns or self.timeline.goes_along(path))
-        return view and view._replace(another=True, turns=turns, still=view.still and beside)
+        return view and self._on_to(view._replace(another=True), path)
 
-    def _view_left(self, path, turned=False, beside=True):
+    def _on_to(self, view, path=None):
+        """``view``, of an image gone on from, as the image ``path`` goes on with it
+        (None: the one shown now), by what is known by now of whether the two go
+        along with the Sun's rotation."""
+        path = self.source_path() or "" if path is None else path
+        if view.zoom is not None:
+            view = view._replace(zoom=self._on_to(view.zoom._replace(another=True, turned=view.turned), path))
+        if not view.another:
+            return view
+        turns, still = self.timeline.go_on(view.path, path)
+        return view._replace(turns=view.along or turns, still=still)
+
+    def _view_left(self, path, turned=False):
         """What the pane goes on with to the image ``path``. One that has no
         coordinates lies as the image before it did, for all that is known: what is
         marked, and the view, stay at their pixels on it, and go on from there as
         from that one. One of another size, or one without a time, or the like,
         that could not be converted as the others are, is shown whole, and all
         goes on from the image before it."""
-        view, before = self.view_to(path, turned, beside), self._sky_left
+        view, before = self.view_to(path, turned), self._sky_left
         if view is not None:
             self.timeline.leaves_it()
             if view.kind is None and before is not None:
-                there = dict(xlim=view.xlim, ylim=view.ylim) if before.shape == view.shape else {}
-                return before._replace(**there, turned=turned)
+                limits = view.xlim, view.ylim
+                if before.shape == view.shape and limits != (before.xlim, before.ylim):
+                    before = before._replace(xlim=limits[0], ylim=limits[1], zoom=None)
+                return before._replace(turned=turned)
             if turned and self._unplaced is not None and self._unplaced[0] == self.imagename:
                 return self._unplaced[1]
         self._sky_left = view
@@ -297,8 +356,15 @@ class MarksMixin:
 
     def _image_shown(self):
         """The shape, the 2D WCS and the header of the image shown."""
-        wcs = getattr(self._nav_axes(), "wcs", None)
-        return self.current_image_data.shape[:2], wcs, getattr(self, "current_header", None) or {}
+        return self.current_image_data.shape[:2], getattr(self._nav_axes(), "wcs", None), self._sky_header()
+
+    def _sky_header(self):
+        """The header of the image shown; of a CASA image what tells where the Sun is
+        in it: when it was taken, and by which telescope."""
+        header = getattr(self, "current_header", None) or {}
+        if header.get("CTYPE1"):
+            return dict(header)
+        return header_of_record(getattr(self, "_cached_csys_record", None))
 
     # ------------------------------------------------------------ what is marked
     def region_from(self, pane, region):
@@ -309,7 +375,7 @@ class MarksMixin:
         there, (shape, wcs, header) = copy.copy(region), self._image_shown()
         onto = partial(marks_map, shape=shape, wcs=wcs, header=header)
         if region.away:
-            those_back([_Area(there)], onto)
+            self._those_back([_Area(there)], onto)
             return there
         view = pane._view_shown()._replace(another=True, turns=False, still=False)
         if two_places(view.header, header) is None:
@@ -346,14 +412,14 @@ class MarksMixin:
         self._passing_image = False
         if view is None or self._marks_carried is view:
             return
-        onto = partial(marks_map, shape=shape, wcs=wcs, header=header)
+        onto, before = partial(marks_map, shape=shape, wcs=wcs, header=header), self._on_to(view)
         try:
-            move = onto(view)
+            move = onto(before)
             if move is PASSING:
                 self._passing_image = True
                 return
             self._marks_carried = view
-            self._move_marks(self.marks_asked() or move, view, onto)
+            self._move_marks(self.marks_asked() or move, before, onto)
         except ValueError as e:  # (an image without a time, say)
             logger.info("The regions and annotations stay at their pixels: %s", e)
         except Exception:
@@ -389,12 +455,8 @@ class MarksMixin:
         ``move`` is that from the image of ``view``."""
         marks = self._all_marks()
         waiting = [mark for mark in marks if mark.away]
-        lost = _go([mark for mark in marks if not mark.away], move)
-        if lost:
-            away = _away(view, onto)
-            for mark in lost:
-                mark.leave(away)
-        back = those_back(waiting, onto)
+        lost = self._go_from_home([mark for mark in marks if not mark.away], move, view, onto)
+        back = self._those_back(waiting, onto)
 
         if move is not None or back:
             self.marks_moved += 1
@@ -415,33 +477,70 @@ class MarksMixin:
             if np.isfinite([x, y]).all():
                 self.solar_disk_center = x, y
 
+    def _go_from_home(self, marks, move, view, onto):
+        """The ``marks`` go to the image that ``onto`` is of, by ``move`` from that
+        of ``view``, the one before. In Solar XY what was put on an image before that,
+        and only steps have moved since, goes from there: from image to image a
+        little would add up, round and round a series. (In RA/Dec the pixels stay
+        the same, wherever the Sun is.) What has no place there leaves the image;
+        returns that."""
+        if move is None:
+            return []
+        homes, self._homes, lost, groups = self._homes, {}, [], {}
+        solar = view is not None and onto is not None and view.kind == wcs_kind(onto.keywords["wcs"]) == "solar"
+        solar = solar and view.another and self.marks_asked() is None
+        for mark in marks:
+            home = homes.get(id(mark.of)) if solar else None
+            if home is None or home.here != mark.place or view.along and not home.view.along:
+                home = _Home(view, mark.place)
+            groups.setdefault(id(home.view), []).append((mark, home))
+        moves = {}  # (all are known before the first mark goes: one may not be)
+        for key, ((_mark, home), *_others) in groups.items():
+            first = home.view
+            moves[key] = move if first is view else onto(self._on_to(first._replace(another=True, turned=view.turned)))
+        for key, group in groups.items():
+            for mark, home in group:
+                mark.put(home.place)
+            gone = _go([mark for mark, _home in group], moves[key])
+            away = _away(group[0][1].view, onto) if gone else None
+            for mark in gone:
+                mark.leave(away)
+            if solar:
+                self._homes.update((id(mark.of), home._replace(here=mark.place)) for mark, home in group if not mark.away)
+            lost += gone
+        return lost
+
+    def _those_back(self, waiting, onto):
+        """The marks ``waiting`` go where they are on the image that ``onto`` is of,
+        from those that had them. Returns those that are there."""
+        if not waiting or onto is None or wcs_kind(onto.keywords["wcs"]) is None:
+            return []  # (of one without coordinates nothing is known)
+        back, moves = [], {}
+        for mark in waiting:
+            away = mark.away
+            try:
+                image = away["image"]
+                if id(image) not in moves:
+                    view = _view_of(image)
+                    moves[id(image)] = view, onto(self._on_to(view))
+                view, move = moves[id(image)]
+                if move is PASSING:
+                    continue
+                mark.come_back()
+                home = _Home(view, mark.place)
+                if _go([mark], move):
+                    mark.leave({name: value for name, value in away.items() if name != "was"})
+                    continue
+                back.append(mark)
+                if view.kind == wcs_kind(onto.keywords["wcs"]) == "solar":
+                    self._homes = {**self._homes, id(mark.of): home._replace(here=mark.place)}
+            except (KeyError, TypeError, ValueError) as e:  # (it says no time, or a session has it wrong)
+                logger.info("%s stays off the image: %s", mark.name, e)
+        return back
+
 
 def _away(view, onto):
     """What something has with it that was marked on the image of ``view``, and
     is not on the one that ``onto`` is of."""
     behind = two_places(view.header, onto.keywords["header"] or {}) is not None
     return {"why": "behind the Sun on this image" if behind else "off the sky of this image", "image": _image_of(view)}
-
-
-def those_back(waiting, onto):
-    """The marks ``waiting`` go where they are on the image that ``onto`` is of,
-    from those that had them. Returns those that are there."""
-    if not waiting or onto is None or wcs_kind(onto.keywords["wcs"]) is None:
-        return []  # (of one without coordinates nothing is known)
-    back, moves = [], {}
-    for mark in waiting:
-        away = mark.away
-        try:
-            image = away["image"]
-            if id(image) not in moves:
-                moves[id(image)] = onto(_view_of(image))
-            if moves[id(image)] is PASSING:
-                continue
-            mark.come_back()
-            if _go([mark], moves[id(image)]):
-                mark.leave({name: value for name, value in away.items() if name != "was"})
-            else:
-                back.append(mark)
-        except (KeyError, TypeError, ValueError) as e:  # (it says no time, or a session has it wrong)
-            logger.info("%s stays off the image: %s", mark.name, e)
-    return back

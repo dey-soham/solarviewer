@@ -137,21 +137,24 @@ def turned_between(one, other):
     """How far what is marked on cut-outs that go along with the Sun's rotation
     turns on with it from the image of ``one`` to that of ``other``, two Frames: in
     arcsec along Solar X and Y, (so far in the image it leaves, so far in the one it
-    comes to). It is as far as the middle of the earlier of the two turns: there and
-    back leads to where it was. Nowhere on an image of the whole Sun, where all has
-    its place by Solar X and Y, or without a time."""
+    comes to). It is as far as the middle of the earlier of the two turns, or that of
+    the one if the other shows the whole Sun: there and back leads to where it was.
+    Nowhere between two images of the whole Sun, or without a time."""
     nowhere = (0.0, 0.0), (0.0, 0.0)
     if not (one.seen and other.seen):
         return nowhere
-    for frame in (one, other):
-        if min(np.multiply(frame.shape, pixel_sizes(frame.grid))) >= 2 * frame.seen[2]:
-            return nowhere
-    first, last = (one, other) if one.time <= other.time else (other, one)
-    there = turned(*first.pointing, first.seen, (last.time - first.time).total_seconds(), first.seen)
-    by = tuple(float(new) - old for new, old in zip(there, first.pointing))
+    cut_outs = [
+        frame for frame in (one, other) if min(np.multiply(frame.shape, pixel_sizes(frame.grid))) < 2 * frame.seen[2]
+    ]
+    if not cut_outs:
+        return nowhere
+    own = min(cut_outs, key=lambda frame: frame.time)
+    seconds = ((other if own is one else one).time - own.time).total_seconds()
+    there = turned(*own.pointing, own.seen, seconds, own.seen)
+    by = tuple(float(new) - old for new, old in zip(there, own.pointing))
     if not all(map(math.isfinite, by)):  # (it looks past the Sun)
         return nowhere
-    return (by, nowhere[1]) if first is one else (nowhere[0], (-by[0], -by[1]))
+    return (by, nowhere[1]) if own is one else (nowhere[0], (-by[0], -by[1]))
 
 
 def why(error):
@@ -388,7 +391,8 @@ class Series:
         self._at = {}  # which of the frequencies -> its images, in time order
         for index in self._order:
             self._at.setdefault(self._group[index], []).append(index)
-        self._along = {}  # what turns_along says of some of them
+        self._along = {}  # what turns_along says of some of them...
+        self._beside = {}  # ...and side_by_side of two rows of them
         self._timed = {}  # the same with a time alone: (seconds, indices)
         for group, found in self._at.items():
             timed = [i for i in found if self._seconds[i] is not None]
@@ -415,6 +419,11 @@ class Series:
         or None. Paths are compared as absolute ones, links not followed."""
         return self._index.get(os.path.abspath(path))
 
+    def frame_of(self, path):
+        """The Frame of one of its files, None of any other."""
+        index = self.index_of(path)
+        return None if index is None else self._frames[index]
+
     def turns_along(self, index):
         """Whether the image ``index`` is one of several that go along with the
         Sun's rotation (turn_along)."""
@@ -428,6 +437,56 @@ class Series:
                 [frame for frame in others if frame.origin == own.origin and same_places(frame.grid, own.grid, along=True)]
             )
         return self._along[like]
+
+    def side_by_side(self, path, other):
+        """Whether one place on the Sun is at the same pixels of two of its files,
+        which go along with the rotation. Those of two instruments may have as many
+        pixels of one size, and have been cut out round two places."""
+        indices = self.index_of(path), self.index_of(other)
+        if None in indices:
+            return False
+        grid, others = (self._frames[index].grid for index in indices)
+        if not same_places(grid, others, along=True):
+            return False
+        rows = frozenset((self._frames[index].origin, self._group[index]) for index in indices)
+        if len(rows) > 1 and (rows, grid) not in self._beside:
+            self._beside[rows, grid] = self._of_one_place(*rows, grid)
+        return len(rows) == 1 or self._beside[rows, grid]
+
+    def centred_elsewhere(self, path):
+        """The origins (Frame.origin) of those of its files that have as many pixels
+        of one size as the file ``path``, which goes along with the Sun's rotation, but
+        other places on the Sun at them."""
+        index = self.index_of(path)
+        if index is None or not self.turns_along(index):
+            return frozenset()
+        own, others = self._frames[index], {}
+        for i in self._at[self._group[index]]:
+            origin = self._frames[i].origin
+            if origin != own.origin and origin not in others and same_places(own.grid, self._frames[i].grid, along=True):
+                others[origin] = i
+        return frozenset(
+            origin for origin, i in others.items()
+            if not (self.turns_along(i) and self.side_by_side(path, self._frames[i].path))
+        )
+
+    def _of_one_place(self, row, other, grid):
+        """Whether the images of two rows, (origin, frequency) each, with this
+        ``grid``, which go along with the Sun's rotation, are cut out round one place
+        on it, to two pixels: by the two that were taken nearest to each other."""
+        ones, others = (
+            [
+                i for i in self._timed[group][1]
+                if self._frames[i].origin == origin and self._frames[i].seen and same_places(grid, self._frames[i].grid, along=True)
+            ]
+            for origin, group in (row, other)
+        )
+        times = np.array([self._seconds[i] for i in others])
+        nearest = [int(np.abs(times - self._seconds[i]).argmin()) for i in ones]
+        at = min(range(len(ones)), key=lambda k: abs(times[nearest[k]] - self._seconds[ones[k]]))
+        one, another = self._frames[ones[at]], self._frames[others[nearest[at]]]
+        apart = np.subtract(another.pointing, one.pointing) - np.add(*turned_between(one, another))
+        return bool(np.hypot(*apart) <= 2 * max(pixel_sizes(grid)))
 
     def frequency_of(self, index):
         """Which of ``frequencies`` the image ``index`` is at, or None."""

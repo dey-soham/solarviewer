@@ -30,6 +30,7 @@ from ..processing.series_frames import (
     Frame,
     Series,
     header_frame,
+    pixel_sizes,
     read_frame,
     read_frames,
     same_places,
@@ -809,8 +810,11 @@ class PaneTimeline(QObject):
                 corners = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
                 corners, angle = tuple(round(value, 4) for value in corners), round(angle, 4)
             region = RegionSpec(region.shape, corners, angle, carried=() if turned else region.carried)
-        cube = pane.source_path() if self.along_planes else ""
-        return Of(settings, region, self._frequency or self._origin, turned, cube, grid, along and grid is not None)
+        cube, along = pane.source_path() if self.along_planes else "", along and grid is not None
+        elsewhere = frozenset()
+        if along and self._series is not None:
+            elsewhere = self._series.centred_elsewhere(file or self._on_screen())
+        return Of(settings, region, self._frequency or self._origin, turned, cube, grid, along, elsewhere)
 
     def _region(self):
         """The region the curve is of, or None. One that the image on screen has no
@@ -836,7 +840,25 @@ class PaneTimeline(QObject):
         """Whether the image ``path`` is known to be such a one: by the headers of
         these files, or since it was on screen."""
         index = self._series.index_of(path) if self._series is not None and path else None
-        return path in self._along_left if index is None else self._series.turns_along(index)
+        if index is not None:
+            return self._series.turns_along(index)
+        return path in self._along_left or path == self._pane.source_path() and self.turns_along
+
+    def go_on(self, path, other):
+        """How what is marked on the image ``path`` goes on to the ``other``: (whether
+        it turns on with the Sun, for one of the two goes along with that; whether
+        it stays at its pixels, for both do, side by side)."""
+        turns = self.goes_along(path), self.goes_along(other)
+        beside = all(turns) and (self._series is None or self._series.side_by_side(path, other))
+        return any(turns), bool(path) and (path == other or beside)
+
+    def points_elsewhere(self, path, other):
+        """Whether two images in Solar XY are known to have their middles at two
+        places, further than a pixel from each other."""
+        frames = [self._series.frame_of(one) for one in (path, other)] if self._series is not None else [None]
+        if any(frame is None or not frame.pointing for frame in frames):
+            return False
+        return math.dist(*(frame.pointing for frame in frames)) > min(pixel_sizes(frames[0].grid))
 
     def leaves_it(self):
         """The pane goes on from the image on screen: from any other it is to come

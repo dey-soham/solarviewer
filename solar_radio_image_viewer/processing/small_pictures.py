@@ -37,8 +37,8 @@ from .radial_filter import MODES
 from .ranges import PERCENTILES, about_no_change, compute_range, display_range
 from .regions import statistics
 from .rms import noise_box
-from .series_frames import why
-from .sky_view import has_the_sun, pixel_scales
+from .series_frames import Frame, header_frame, why
+from .sky_view import has_the_sun, pixel_scales, pixels_turned
 from .stokes import product_unit, uses_rms
 from .temp_files import copies_for_now
 
@@ -73,6 +73,12 @@ class View(NamedTuple):
     # Where its pixels are (place_shown), for the images of another grid:
     # without it their pictures come back with nothing but ``elsewhere``
     sky: Union[None, Place, str] = None
+    # What its header says, for an image to which what is seen turns on with the Sun
+    # from that one, as from one cut-out that goes along with it to another...
+    frame: Optional[Frame] = None
+    # ...and whether it is seen at the same pixels there, whatever the grid is
+    # (sky_view.KeptView has both)
+    still: bool = False
 
 
 class SmallPicture(NamedTuple):
@@ -130,17 +136,17 @@ def grid_of(header, record=None):
 
 
 def place_shown(path, header, most):
-    """The ``sky`` of a View: the layer_geometry.Place of the image on the
-    canvas, "" if its coordinates cannot be read. It is of the file ``path``
-    with this FITS ``header`` ({}: a CASA image), and has ``most`` pixels along
-    its longer side as it is drawn. (The Sun in it takes the first time half a
-    second to find: this is for a worker process, too.)"""
+    """The ``sky`` of a View, the layer_geometry.Place of the image on the canvas,
+    "" if its coordinates cannot be read, and its ``frame``. It is of the file
+    ``path`` with this FITS ``header`` ({}: a CASA image), and has ``most`` pixels
+    along its longer side as it is drawn. (The Sun in it takes the first time half
+    a second to find: this is for a worker process, too.)"""
     try:
         place = place_of(header or _exported(path), path=path)
     except ValueError as e:
         logger.info(f"Nothing can be put on {path}: {e}")
-        return ""
-    return place.every(downsample_factor(place.shape, most))
+        return "", None
+    return place.every(downsample_factor(place.shape, most)), header_frame(path, header) if header else None
 
 
 def small_picture(path, reading, look, view):
@@ -166,6 +172,7 @@ def _small(path, reading, look, view):
         return SmallPicture(path, refused=read.refused)
     header = header_of(dict(read.header), read.planes, read.plane) if read.header is not None else {}
     same = tuple(read.pix.shape) == view.shape and grid_of(header, read.csys_record) == view.grid
+    same = same or view.still and all(abs(new - old) <= 2 for new, old in zip(read.pix.shape, view.shape))
     if not same and view.sky is None:
         return SmallPicture(path, elsewhere=True)
     move = _same_pixels if same else _from_canvas(path, read, header, view)
@@ -174,7 +181,9 @@ def _small(path, reading, look, view):
     if look.radial != "off" or look.subtract:
         facts, _frame = _facts(path, path, read, look.radial != "off", "")
         if look.centre and move is not None:
-            look = look._replace(centre=tuple(float(c) for c in move(*look.centre)))
+            # (it goes with the middle of the Sun, not with what is before that)
+            by_sky = move if view.frame is None else _from_canvas(path, read, header, view._replace(frame=None))
+            look = look._replace(centre=tuple(float(c) for c in by_sky(*look.centre)))
         data = _drawn(path, read, look, facts)
         if look.radial != "off":
             unit = MODES[look.radial][1]
@@ -239,13 +248,28 @@ def _from_canvas(path, read, header, view):
     except ValueError as e:
         logger.info(f"All of {path} is shown: {e}")
         return None
+    turned_on = _turned_on(view, own, header_frame(path, header) if header else None)
     # (a view turned to other coordinates turns its picture, too)
     if view.grid and view.sky.kind == own.kind and of_two_places(view.sky, own):
-        return _as_a_step(view, own)
-    return partial(source_pixels, view.sky, own)
+        return _as_a_step(view, own, *turned_on)
+    return partial(_on_the_sun, view.sky, own, *turned_on)
 
 
-def _as_a_step(view, own):
+def _turned_on(view, own, frame):
+    """How many pixels what is on the canvas turns on with the Sun to the image of the
+    Place ``own`` and its ``frame``: in those of the canvas, and in its own."""
+    if view.frame is None or frame is None:
+        return (0, 0), (0, 0)
+    return pixels_turned(view.frame, view.sky.wcs, frame, own.wcs)
+
+
+def _on_the_sun(base, own, first, then, x, y):
+    """layer_geometry.source_pixels, with _turned_on."""
+    there = source_pixels(base, own, np.add(x, first[0]), np.add(y, first[1]))
+    return tuple(at + by for at, by in zip(there, then))
+
+
+def _as_a_step(view, own, first, then):
     """The same as a step to the image has it (sky_view.limits_for): the same place
     on the Sun in the middle (or, of a view of all of that, the same Solar X and Y),
     and as much of the sky round it. None, for all of it, of a view of a whole image,
@@ -254,7 +278,8 @@ def _as_a_step(view, own):
     if all(abs(min(ends) + 0.5) <= 0.01 and abs(max(ends) - size + 0.5) <= 0.01 for ends, size in sides):
         return None
     middle = [sum(ends) / 2 for ends in limits]
-    there = [float(at) for at in onto(view.sky, own, *middle, alike=has_the_sun(view.sky, limits))]
+    there = onto(view.sky, own, *np.add(middle, first), alike=has_the_sun(view.sky, limits))
+    there = [float(at) + by for at, by in zip(there, then)]
     larger = np.divide(pixel_scales(view.sky.wcs), pixel_scales(own.wcs))
     reach = [abs(ends[1] - ends[0]) / 2 * by for ends, by in zip(limits, larger)]
     if not all(-0.5 - by <= at <= size - 0.5 + by for at, by, size in zip(there, reach, own.shape)):
@@ -264,6 +289,19 @@ def _as_a_step(view, own):
 
 def _shifted(middle, there, larger, x, y):
     return tuple(at + by * (np.asarray(value) - here) for value, here, at, by in zip((x, y), middle, there, larger))
+
+
+def the_same_place(old, new):
+    """Whether two views, each with its ``sky``, show the same place of the Sun, or of
+    the sky, to half a pixel of the pictures."""
+    x, y = np.meshgrid(old.xlim, old.ylim)
+    try:
+        there = _on_the_sun(new.sky, old.sky, *_turned_on(new, old.sky, old.frame), *np.meshgrid(new.xlim, new.ylim))
+    except ValueError:
+        return False
+    pixel = max(old.xlim[1] - old.xlim[0], old.ylim[1] - old.ylim[0]) / max(old.size)
+    away = np.hypot(there[0] - x, there[1] - y)
+    return bool((away < 0.6 * pixel).all())  # (a NaN is nowhere)
 
 
 def _exported(path):

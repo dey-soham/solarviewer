@@ -84,7 +84,7 @@ def _how_to_open(pane, size):
 
 def _view_to(pane, path):
     """What ``pane`` goes on with from its image to that of the file ``path``."""
-    return pane.view_to(path, pane.converted_to()[0] is not None, pane.place_in_list(path) >= 0)
+    return pane.view_to(path, pane.converted_to()[0] is not None)
 
 
 def own_layers(pane):
@@ -228,7 +228,7 @@ class Unopened(Stead):
         self._measured_image, view = self.imagename, _view_to(self.pane, opened.path)
         header = self._cached_fits_header or {}
         wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
-        there = self.current_image_data.shape[:2], wcs, header
+        there = self.current_image_data.shape[:2], wcs, self._sky_header()
         self.view_limits = limits_for(view, *there)
         self._carry_marks(view, *there)
 
@@ -236,9 +236,12 @@ class Unopened(Stead):
 def _own_marks(stead):
     """What is marked on the pane that ``stead`` takes the place of stays there:
     these are copies, to go where they are on another image."""
-    regions, chosen = stead.regions, stead.selected_region
+    regions, chosen, marks, homes = stead.regions, stead.selected_region, stead._all_marks(), stead._homes
     for name in MARKS:
         setattr(stead, name, copy.deepcopy(getattr(stead, name)))
+    stead._homes = {
+        id(own.of): homes[id(its.of)] for own, its in zip(stead._all_marks(), marks) if id(its.of) in homes
+    }
     stead.selected_region = next((own for own, its in zip(stead.regions, regions) if its is chosen), None)
     stead._annot_undo, stead._annot_redo = [], []
 
@@ -251,15 +254,18 @@ class GoneOver(Stead):
     def __init__(self, pane):
         super().__init__(pane)
         _own_marks(self)
-        picture = pane.passing.picture
+        picture = self._gone_to = pane.passing.picture
         view = _view_to(pane, picture.path)
         there = picture.shape, pane.curtain.wcs_of(picture), picture.header
         self._carry_marks(view, *there)
         xlim, ylim = limits_for(view, *there) or [(-0.5, side - 0.5) for side in picture.shape]
-        self._view = view._replace(shape=picture.shape, xlim=xlim, ylim=ylim)
+        self._view = view._replace(shape=picture.shape, xlim=xlim, ylim=ylim, zoom=None)
 
     def _view_shown(self, turned=False):
         return self._view
+
+    def source_path(self, path=None):
+        return self.pane.source_path(path) if path else self._gone_to.path
 
 
 def _on_globe(wcs, axes, points):

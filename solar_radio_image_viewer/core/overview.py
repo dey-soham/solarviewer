@@ -49,7 +49,6 @@ from ..processing.companions import Here, look
 from ..processing.composite_sorting import THREE
 from ..processing.differences import Against, Beside, NotAlike
 from ..processing.image_meta import file_signature
-from ..processing.layer_geometry import source_pixels
 from ..processing.pictures import Look
 from ..processing.radial_filter import range_through
 from ..processing.series_pool import series_pool
@@ -61,6 +60,7 @@ from ..processing.small_pictures import (
     norm_of,
     place_shown,
     small_picture,
+    the_same_place,
 )
 from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, NOT_ON_SERVER
 from ..ui.picture_grid import Headings, PictureGrid
@@ -678,7 +678,7 @@ class Overview(QWidget):
         )
         # (turned to another frame no two images have quite the same pixels,
         # and which part of the sky they show its place alone can say)
-        if not turned and (self._view is None or view != self._view._replace(sky=None)):
+        if not turned and (self._view is None or view != self._view._replace(sky=None, frame=None)):
             self._take_view(view)
         if turned or self._elsewhere:
             self._seek_sky(view)
@@ -706,12 +706,13 @@ class Overview(QWidget):
         if asked != self._sky_asked:
             return  # (another image is on the canvas, or another part of it)
         try:
-            sky = done.result()
+            sky, frame = done.result()
         except Exception as e:  # (its process ended, say)
             logger.warning(f"The place of {asked[0]} on the sky was not found: {e}")
-            sky = ""
-        view = asked[1]._replace(sky=sky)
-        if self._view is None or not _the_same(self._view, view):
+            sky, frame = "", None
+        old, view = self._view, asked[1]._replace(sky=sky, frame=frame)
+        turns = old is not None and old.frame and frame and self._goes_on(frame.path, old.frame.path)[0]
+        if old is None or not _the_same(old, view, turns):
             self._take_view(view)
             self._want()
             self.grid.refresh()
@@ -763,10 +764,17 @@ class Overview(QWidget):
         job = self._jobs.get(number)
         if job is None and self._view is not None:
             path, reading, view = self._paths[number], self._reading, self._view
-            if view.grid and self._shares_pixels(path) not in self._elsewhere:
-                view = view._replace(sky=None)
+            own, stands_for = self._pane.source_path(), self._shares_pixels(path)
+            turns, still = self._goes_on(own, path)
+            if view.grid and not still and stands_for not in self._elsewhere:
+                if self._pane.timeline.points_elsewhere(own, path):
+                    self._note_elsewhere(path)
+            if still or view.grid and stands_for not in self._elsewhere:
+                view = view._replace(sky=None, frame=None, still=still)
             elif view.sky is None:
                 return None
+            elif not turns:
+                view = view._replace(frame=None)
             if self._difference is not None:
                 known, against = self._compared_with(path)
                 if not known:
@@ -779,6 +787,14 @@ class Overview(QWidget):
                 return self._job(number)
             self._jobs[number] = job
         return job
+
+    def _goes_on(self, path, other):
+        """How what is seen of the image ``path`` goes on to the ``other``: (whether it
+        turns on with the Sun, whether it stays at its pixels for that)."""
+        if not self._view.grid:  # (as cut-outs do that are shown in their own coordinates)
+            return False, False
+        turns, still = self._pane.timeline.go_on(path, other)
+        return turns, turns and still
 
     def _note_elsewhere(self, path):
         """An image has other pixels than the one on the canvas: which part of
@@ -1254,20 +1270,14 @@ def _moved(before, norm):
     return max(abs(before.vmin - norm.vmin), abs(before.vmax - norm.vmax)) / span
 
 
-def _the_same(old, new):
+def _the_same(old, new, turns):
     """Whether two views (small_pictures.View) give the same pictures: an image
     a step on in the series is not of quite the same sky, nor, turned to
-    another frame, of the same size."""
+    another frame, of the same size. ``turns``: from one to the other what is seen
+    turns on with the Sun."""
     if old.size != new.size or old.grid != new.grid or not (old.sky and new.sky):
-        return old == new
-    x, y = np.meshgrid(old.xlim, old.ylim)
-    try:
-        there = source_pixels(new.sky, old.sky, *np.meshgrid(new.xlim, new.ylim))
-    except ValueError:
-        return False
-    pixel = max(old.xlim[1] - old.xlim[0], old.ylim[1] - old.ylim[0]) / max(old.size)
-    away = np.hypot(there[0] - x, there[1] - y)
-    return bool((away < 0.6 * pixel).all())  # (a NaN is nowhere)
+        return old._replace(frame=None) == new._replace(frame=None)
+    return the_same_place(old, new if turns else new._replace(frame=None))
 
 
 def _where_days_change(times):

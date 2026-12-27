@@ -694,6 +694,23 @@ def record_time(csys_record):
     return None if when is None else to_ten_microseconds(when.to_datetime())
 
 
+def header_of_record(csys_record):
+    """What a FITS header would say of when a CASA image was taken, by which telescope
+    and where that is, by the coordsys record of the image."""
+    record, said = csys_record or {}, {}
+    when = record_time(record)
+    if when is not None:
+        said["DATE-OBS"] = when.isoformat()
+    if record.get("telescope"):
+        said["TELESCOP"] = str(record["telescope"])
+    place = record.get("telescopeposition") or {}
+    lon, lat, radius = (float((place.get(part) or {}).get("value", 0)) for part in ("m0", "m1", "m2"))
+    if radius > 6e6:  # (from the middle of the Earth: else it says no place)
+        towards = math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)
+        said.update((f"OBSGEO-{axis}", radius * along) for axis, along in zip("XYZ", towards))
+    return said
+
+
 def to_ten_microseconds(when):
     """The datetime ``when`` made of a day number or of a large number of
     seconds: in floating point these are good to some microseconds, and

@@ -16,7 +16,7 @@ import numpy as np
 
 from .casa_tasks import read_contour_stokes
 from .image_data import ImageRead, default_rms_box, downsample_factor, read_image
-from .image_meta import own_view, sky_shape
+from .image_meta import header_of_record, own_view, sky_shape
 from .layer_geometry import Place
 from .pictures import _converted, _drawn, _facts, _observed, _read, unreadable
 from .planes import Planes, header_of, plane_to_show
@@ -152,7 +152,7 @@ def _place(path, read):
             wcs = whole.every(downsample_factor(whole.shape, max(shape))).wcs
         except ValueError as e:
             logger.info(f"No coordinates of {path}: {e}")
-    return shape, wcs, header
+    return shape, wcs, header or header_of_record(read.csys_record)
 
 
 def _centred(look, view, path, read):

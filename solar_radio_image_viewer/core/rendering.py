@@ -665,13 +665,13 @@ class RenderingMixin:
         # The view of the image this one replaces (the file before it in
         # a series, or itself before it was converted), where this one
         # has it: sky_view's limits_for
-        kept_view = getattr(self, "_step_view", None)
+        kept_view, there = getattr(self, "_step_view", None), (data.shape[:2], wcs_obj, self._sky_header())
         if kept_view is not None and stored_xlim is None:
-            limits = self.limits_asked() or self._limits_kept(kept_view, data.shape[:2], wcs_obj, header)
+            limits = self.limits_asked() or self._limits_kept(kept_view, *there)
             if limits is not None:
                 stored_xlim, stored_ylim = limits
         # ...and what is marked on it, where that lies on this one
-        self._carry_marks(kept_view or self._marks_from, data.shape[:2], wcs_obj, header)
+        self._carry_marks(kept_view or self._marks_from, *there)
         self._marks_from = None
 
         limits = None if stored_xlim is None or stored_ylim is None else (stored_xlim, stored_ylim)

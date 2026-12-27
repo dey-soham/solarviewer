@@ -47,14 +47,16 @@ class KeptView(NamedTuple):
     wcs: object  # its 2D WCS, or None
     header: dict  # its FITS header, {} without one
     another: bool = False  # whether a file of another time may replace it
-    # It is one of images that go along with the Sun's rotation
-    # (series_frames.turn_along): what it shows is on the Sun's surface...
+    # It, or the image that replaces it, is one of those that go along with the Sun's
+    # rotation (series_frames.turn_along): what it shows is on the Sun's surface...
     turns: bool = False
-    still: bool = False  # ...and stays at its pixels, for the next is one of them too
-    # Of an image shown whole for want of what was zoomed in on (zoom_left): the
-    # KeptView of that, which the next image that has it shows again
+    still: bool = False  # ...and stays at its pixels, for both go along side by side
+    # As long as nobody moves it: the KeptView of the image that was zoomed in on,
+    # from which it goes on to the next (zoom_left). The image itself may be shown
+    # whole, for want of what that shows
     zoom: object = None
     path: str = ""  # the file of the image, "" if it was converted to other coordinates
+    along: bool = False  # whether that itself goes along with the rotation
 
 
 def wcs_kind(wcs):
@@ -257,8 +259,8 @@ def _place(shape, wcs, header):
     from .image_meta import header_frame
     from .layer_geometry import place_of
 
-    if header_frame(header) is None:  # (a CASA image: by RA/Dec alone, for no time is known here)
-        return place_of({}, shape, wcs)
+    if header_frame(header) is None:  # (a CASA image, by image_meta.header_of_record)
+        return place_of(header, shape, wcs)
     # (its axes are drawn without the equinox in its header; Fast load has every so many of its pixels)
     return place_of(header).every(max(1, round(header["NAXIS1"] / shape[0])))
 
@@ -307,14 +309,20 @@ def _turned_on(view, wcs, header):
     to that of ``wcs`` and ``header``, if one of the two goes along with it: so many
     pixels along x and y in the image it leaves, and in the one it comes to
     (series_frames.turned_between)."""
-    from .series_frames import header_frame, turned_between
+    from .series_frames import header_frame
 
     if not (view.turns and view.kind == wcs_kind(wcs) == "solar"):
         return (0, 0), (0, 0)
-    by = turned_between(*(header_frame("", one) for one in (view.header, header)))
+    return pixels_turned(header_frame("", view.header), view.wcs, header_frame("", header), wcs)
+
+
+def pixels_turned(one, wcs, other, other_wcs):
+    """The same between two images in Solar XY, the Frame of each and its 2D WCS."""
+    from .series_frames import turned_between
+
     return tuple(
-        tuple(np.linalg.solve(np.diag(unit_scales(one)) @ one.pixel_scale_matrix * 3600, arcsec))
-        for one, arcsec in zip((view.wcs, wcs), by)
+        tuple(np.linalg.solve(np.diag(unit_scales(its)) @ its.pixel_scale_matrix * 3600, arcsec))
+        for its, arcsec in zip((wcs, other_wcs), turned_between(one, other))
     )
 
 
@@ -443,20 +451,16 @@ def _shift(view, shape, wcs):
     return tuple((new - old) / 2 for new, old in zip(shape, view.shape))
 
 
-def zoom_of(view):
-    """``view``, or the one whose zoom goes on from it (KeptView.zoom): unless the
-    user has zoomed in on the image that did not have that."""
-    if view.zoom is None or not _whole(view):
-        return view
-    return view.zoom._replace(turned=view.turned, another=view.another, still=view.still, zoom=None)
-
-
 def zoom_left(view, limits, wcs):
-    """The zoom of ``view`` for a later image, None if there is none to keep: the
-    one of ``wcs``, whose ``limits`` limits_for gave, has none of what it shows."""
-    zoom = zoom_of(view)
-    lost = limits is None and zoom.kind and zoom.kind == wcs_kind(wcs) and not _whole(zoom)
-    return zoom if lost else None
+    """The KeptView that a later image goes on from, as that of ``wcs`` does from
+    ``view`` with the ``limits`` that limits_for gave; None if that is this image.
+    In Solar XY it is the one that was zoomed in on: from image to image a little
+    would add up, round and round a series. In RA/Dec, where the pixels stay the
+    same wherever the Sun is, only if this image has none of that."""
+    first = view.zoom or view
+    if not first.another or _whole(first) or not first.kind or first.kind != wcs_kind(wcs):
+        return None
+    return first._replace(zoom=None) if limits is None or first.kind == "solar" else None
 
 
 def limits_for(view, shape, wcs=None, header=None):
@@ -475,7 +479,10 @@ def limits_for(view, shape, wcs=None, header=None):
       space: the same part of the sky, on the Sun of its surface but where all
       of that is in view, unless the view was of the whole image.
     """
-    view, shape, kind = zoom_of(view), tuple(shape), wcs_kind(wcs)
+    shape, kind = tuple(shape), wcs_kind(wcs)
+    same = view.still and not _resized(view, shape)  # (the pixels are shown that the last image has there)
+    if view.zoom is not None and (_whole(view) or view.another and kind == view.kind == "solar" and not same):
+        view = view.zoom
     if view.kind and kind and kind != view.kind:
         # (the file a step through converted images passes, as it is and
         # unseen, on the way to its own conversion: nobody's view)
