@@ -28,19 +28,20 @@ import os
 import posixpath
 import time
 from contextlib import suppress
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
+import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
 from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency
-from ..processing.image_meta import image_header
+from ..processing.image_meta import exposure_time, image_header
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
-from .image_of_time import by_headers, by_names
+from .image_of_time import ROUNDED, by_headers, by_names
 from .on_screen import images_on_screen
 
 ENV = "SOLARVIEWER_LINK"
@@ -361,15 +362,21 @@ class ToolLink(QObject):
 
     @staticmethod
     def _plane_about(tab, target, freq_mhz):
-        """The plane nearest the time ``target``, and of those nearest
-        ``freq_mhz``, of the cube of times ``tab`` shows; None without one, or
-        where it ends before that, or begins after it."""
+        """The plane that was being taken at the time ``target``, or the
+        nearest to it, and of those nearest ``freq_mhz``, of the cube of times
+        ``tab`` shows; None without one, or where it ends before that, or
+        begins after it."""
         timeline = getattr(tab, "timeline", None)
-        if timeline is None or not timeline.along_planes:
+        if timeline is None or not timeline.along_planes or not tab.planes().in_time:
             return None
         planes, plane = tab.planes(), None
+        # The time of a plane is that at which its exposure begins, and the one asked for is nearest to
+        # the middle of that. (It is as long as a step, where the header has that of all together.)
+        step = next(np.median(np.abs(np.diff(axis.values))) for axis in planes.axes if axis.epoch is not None)
+        lasts = min(exposure_time(getattr(tab, "current_header", None)) or 0.0, float(step))
+        begun = target - timedelta(seconds=max(lasts - ROUNDED, 0.0) / 2)
         with suppress(ValueError):
-            plane = planes.find(target.isoformat(), tab.plane)
+            plane = planes.find(begun.isoformat(), tab.plane)
             plane = planes.find(f"{freq_mhz} MHz", plane)  # (raises where there is one frequency)
         return plane
 
