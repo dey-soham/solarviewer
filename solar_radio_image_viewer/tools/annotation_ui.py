@@ -9,8 +9,8 @@ The annotations themselves are drawn by Matplotlib with the image
 ``tools/annotations.py``.
 """
 
-from PyQt5.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from PyQt5.QtCore import QEvent, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
     QBoxLayout,
     QCheckBox,
@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import color_combo, field_label, form_block, line_style_combo, swatch_icon
+from ..ui.icons import icon
 from ..ui.styles import SPACE_XS, set_hand_cursor, themed
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, empty_note, vrule
 from .annotation_model import (
@@ -51,66 +52,16 @@ from .roi_stats import CanvasOverlay
 ICON_PX = 16
 # The round handles at an arrow's ends (screen pixels)
 END_RADIUS = 4.5
-# The icons, as lines on a 16 px grid: ("line", points), ("closed", points),
-# ("ellipse", cx, cy, rx, ry) or ("dot", cx, cy, radius)
-ICONS = {
-    "annotate": (
-        ("closed", ((2.6, 13.4), (3.4, 10.2), (10.6, 3.0), (13.0, 5.4), (5.8, 12.6))),
-        ("line", ((9.0, 4.6), (11.4, 7.0))),
-    ),
-    "text": (
-        ("line", ((3.5, 5.0), (3.5, 3.5), (12.5, 3.5), (12.5, 5.0))),
-        ("line", ((8.0, 3.5), (8.0, 12.5))),
-        ("line", ((6.2, 12.5), (9.8, 12.5))),
-    ),
-    "arrow": (
-        ("line", ((3.0, 13.0), (12.5, 3.5))),
-        ("line", ((7.2, 3.5), (12.5, 3.5), (12.5, 8.8))),
-    ),
-    "rectangle": (("closed", ((2.5, 4.0), (13.5, 4.0), (13.5, 12.0), (2.5, 12.0))),),
-    "ellipse": (("ellipse", 8.0, 8.0, 5.7, 4.3),),
-    "properties": (
-        ("line", ((2.5, 5.0), (13.5, 5.0))),
-        ("dot", 6.0, 5.0, 1.9),
-        ("line", ((2.5, 11.0), (13.5, 11.0))),
-        ("dot", 10.5, 11.0, 1.9),
-    ),
-    "delete": (
-        ("line", ((3.0, 4.6), (13.0, 4.6))),
-        ("line", ((6.3, 4.6), (6.3, 2.8), (9.7, 2.8), (9.7, 4.6))),
-        ("line", ((4.3, 4.6), (5.0, 13.2), (11.0, 13.2), (11.7, 4.6))),
-    ),
-    "more": (("dot", 3.5, 8.0, 1.2), ("dot", 8.0, 8.0, 1.2), ("dot", 12.5, 8.0, 1.2)),
+# The names its buttons have for their icons (ui/icons.py), where the family has others
+_ICONS = {
+    "annotate": "pencil", "text": "type", "arrow": "arrow-up-right", "ellipse": "oval", "properties": "settings-2",
+    "delete": "trash-2", "more": "ellipsis",
 }
 
 
 def tool_icon(name, palette, size=ICON_PX):
-    """The icon ``name`` of ICONS in the theme's colours, greyed while its
-    button is disabled."""
-    icon = QIcon()
-    for mode, colour in ((QIcon.Normal, "text_strong"), (QIcon.Disabled, "disabled")):
-        for scale in (1, 2):
-            pixmap = QPixmap(size * scale, size * scale)
-            pixmap.fill(Qt.transparent)
-            painter = QPainter(pixmap)
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.scale(pixmap.width() / 16, pixmap.height() / 16)
-            ink = QColor(palette[colour])
-            painter.setPen(QPen(ink, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            for mark in ICONS[name]:
-                painter.setBrush(Qt.NoBrush)
-                if mark[0] == "line":
-                    painter.drawPolyline(QPolygonF([QPointF(x, y) for x, y in mark[1]]))
-                elif mark[0] == "closed":
-                    painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in mark[1]]))
-                elif mark[0] == "ellipse":
-                    painter.drawEllipse(QPointF(mark[1], mark[2]), mark[3], mark[4])
-                else:
-                    painter.setBrush(ink)
-                    painter.drawEllipse(QPointF(mark[1], mark[2]), mark[3] - 0.7, mark[3] - 0.7)
-            painter.end()
-            icon.addPixmap(pixmap, mode)
-    return icon
+    """The icon ``name`` of a button of the Annotate tool."""
+    return icon(_ICONS.get(name, name), size)
 
 
 def radii_label(multiplier):
