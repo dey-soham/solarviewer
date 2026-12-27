@@ -474,6 +474,12 @@ class Page(QWidget):
         (Model.want)."""
         return None
 
+    @property
+    def of_one_time(self):
+        """Whether it shows the images of the time on screen, not all those
+        chosen (Model.want)."""
+        return False
+
     def has_numbers(self):
         """Whether there is anything to take along."""
         return not self._missing and any(np.isfinite(curve.values).any() for curve in self.plot.curves)
@@ -555,7 +561,7 @@ class Page(QWidget):
         self._put_layer()
         self._missing = self.missing()
         self.controls.setEnabled(not self._missing)
-        self.model.want(self.finds, self.channels())
+        self.model.want(self.finds, self.channels(), self.of_one_time)
         self.grow()
 
     def grow(self):
