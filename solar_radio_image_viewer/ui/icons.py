@@ -228,9 +228,15 @@ def icon_url(name, colour, size=16, stroke=None):
     ("#rrggbb"): ``image: url({icon_url("check", palette["on_accent"])})``. It
     is one of Qt's resources, in memory: no file of its own for each colour."""
     stroke = stroke or _stroke(size)
-    address = f":/icon-{name}-{colour.lstrip('#')}-{stroke:g}.svg"
+    return svg_url(f"icon-{name}-{colour.lstrip('#')}-{stroke:g}", _drawing(name, colour, stroke))
+
+
+def svg_url(name, markup):
+    """The address a style sheet has the drawing ``markup`` (an SVG) from,
+    known by ``name``: for what is no icon, as the handle of a slider."""
+    address = f":/{name}.svg"
     if address not in _resources:
-        _resources[address] = _as_resource(address[2:], _drawing(name, colour, stroke).encode("utf-8"))
+        _resources[address] = _as_resource(address[2:], markup.encode("utf-8"))
     return address
 
 

@@ -2,6 +2,7 @@ import logging
 from ..ui.activity import ActivityLabel
 from ..ui.app import SETTINGS
 from ..ui.busy import begin_busy, end_busy
+from ..ui.controls import Switch
 from ..ui.errors import ask, message_box, show_error
 from ..ui.geometry import needed_height
 from ..ui.qt_exit import say_in_terminal
@@ -9,7 +10,6 @@ from ..ui.widgets import button_bar, dialog_layout, kicker, link_button
 from .form import field_label, form_block
 from ..ui.styles import SPACE_S, set_tone
 from PyQt5.QtWidgets import (
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -156,8 +156,7 @@ class UpdateDialog(QDialog):
 
         layout.addStretch()
 
-        self.startup_switch = QCheckBox("Check for updates when SolarViewer starts")
-        self.startup_switch.setObjectName("Switch")
+        self.startup_switch = Switch("Check for updates when SolarViewer starts")
         self.startup_switch.setToolTip(
             "Off: SolarViewer asks nothing at startup. Help > Check for updates… still looks when you open it."
         )

@@ -16,11 +16,11 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont
+from PyQt5.QtGui import QColor
 import matplotlib.pyplot as plt
 from ..dialogs.form import readable_number
 from ..ui.busy import busy
-from ..ui.styles import FONT_META, mono_font, palette_for as get_palette
+from ..ui.styles import FONT_CAPTION, mono_font, palette_for as get_palette, text_font
 from ..ui.value_axis import ValueAxis, value_width
 import pyqtgraph as pg
 
@@ -47,7 +47,7 @@ def mark_colour(light):
 
 def tick_font():
     """A plot's tick values: monospace, in the meta size."""
-    return mono_font(FONT_META)
+    return mono_font(FONT_CAPTION)
 
 
 def frequency_text(mhz, places=3):
@@ -931,7 +931,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             heights = np.log10(np.clip(heights, 1e-300, None))
         plot.plot(
             share[order] * 100, heights,
-            pen=pg.mkPen(get_palette(getattr(self.main_window, "current_theme", "dark"))["highlight"], width=1.5),
+            pen=pg.mkPen(get_palette(getattr(self.main_window, "current_theme", "dark"))["accent_text"], width=1.5),
         )
         plot.setMaximumWidth(90)
         plot.show()
@@ -1602,7 +1602,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         return get_palette(getattr(parent, "current_theme", "dark"))
 
     def _style_label(self, label, text):
-        label.setText(text, color=self._theme_palette()["text_secondary"], size=f"{FONT_META}pt")
+        label.setText(text, color=self._theme_palette()["text_3"], size=f"{FONT_CAPTION}pt")
 
     def _style_date_label(self):
         self._style_label(self.date_label, getattr(self, "_date_text", ""))
@@ -1614,7 +1614,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.graphics_widget.setBackground(p["window"])
 
         ticks = tick_font()
-        edge = p["plot_grid"]
+        edge = p["line"]
         for axis in (
             self.plot_item.getAxis("left"),
             self.plot_item.getAxis("bottom"),
@@ -1622,12 +1622,12 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.flag_plot.getAxis("bottom"),
         ):
             axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
-            axis.setTextPen(p["text_dim"])
+            axis.setTextPen(p["text_2"])
             axis.setTickFont(ticks)
             axis.setStyle(tickLength=0, tickTextOffset=8)
         self.colorbar_plot.getAxis("bottom").setPen(pg.mkPen(QColor(0, 0, 0, 0)))
         left = self.plot_item.getAxis("left")
-        left.setLabel(text=self._freq_unit, color=p["text_secondary"], **{"font-size": f"{FONT_META}pt"})
+        left.setLabel(text=self._freq_unit, color=p["text_3"], **{"font-size": f"{FONT_CAPTION}pt"})
         self.plot_item.vb.setBorder(pg.mkPen(edge, width=1))
         self.flag_plot.vb.setBorder(pg.mkPen(edge, width=1))
         self._style_date_label()
@@ -1641,7 +1641,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         # a surface of the image's own lightness, so that on a dark image
         # they are dark in the light theme too, never a white box
         self.plot_item.vb.setBackgroundColor(over["surface"] if self._data is not None else None)
-        ink, ground = over["text"], over["plot_bg"]
+        ink, ground = over["text"], over["canvas"]
         line = QColor(ink)
         line.setAlphaF(0.55)
         for item in (self.cross_v, self.cross_h):
@@ -1691,7 +1691,7 @@ class OverviewStrip(QWidget):
         return get_palette(getattr(parent, "current_theme", "dark"))
 
     def set_span(self, seconds):
-        """The file's length, for the kicker ("WHOLE FILE · 12.5 h")."""
+        """The file's length, for the words over it ("Whole file · 12.5 h")."""
         self._span = ""
         if seconds is not None and np.isfinite(seconds) and seconds > 0:
             for unit, length in (("days", 86400), ("h", 3600), ("min", 60), ("s", 1)):
@@ -1797,7 +1797,7 @@ class OverviewStrip(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(rect, 4, 4)
         painter.setClipPath(clip)
-        painter.fillRect(rect, QColor(p["plot_bg"]))
+        painter.fillRect(rect, QColor(p["canvas"]))
         if self._image is not None:
             painter.drawImage(rect, self._image)
 
@@ -1818,7 +1818,7 @@ class OverviewStrip(QWidget):
             if x1 - x0 < 4:
                 x0, x1 = (x0 + x1) / 2 - 2, (x0 + x1) / 2 + 2
             painter.setClipping(False)
-            painter.setPen(QPen(QColor(over_image["highlight_knob"]), 2))
+            painter.setPen(QPen(QColor(over_image["knob"]), 2))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(QRectF(x0 + 1, rect.top() + 1, x1 - x0 - 2, rect.height() - 2))
             painter.setClipPath(clip)
@@ -1829,27 +1829,24 @@ class OverviewStrip(QWidget):
             colour.setAlphaF(1.0 if active else 0.5)
             painter.fillRect(QRectF(round(rect.left() + place * rect.width()), rect.top(), 1, rect.height()), colour)
 
-        # The kicker
+        # What it is
         if self._image is not None:
-            font = QFont(self.font().family(), FONT_META)
-            font.setLetterSpacing(QFont.PercentageSpacing, 110)
-            painter.setFont(font)
-            text = "WHOLE FILE" + (f" · {self._span}" if self._span else "")
+            painter.setFont(text_font(FONT_CAPTION))
+            text = "Whole file" + (f" · {self._span}" if self._span else "")
             box = painter.fontMetrics().boundingRect(text)
             backing = QColor(Qt.black)
             backing.setAlphaF(self.VEIL)
             painter.setPen(Qt.NoPen)
             painter.setBrush(backing)
-            # (the advance counts the letter spacing; the bounding box does not)
             advance = painter.fontMetrics().horizontalAdvance(text)
             painter.drawRoundedRect(QRectF(rect.left() + 3, rect.top() + 3, advance + 10, box.height() + 2), 3, 3)
-            painter.setPen(QColor(over_image["text_strong"]))
+            painter.setPen(QColor(over_image["text"]))
             painter.drawText(QRectF(rect.left() + 7, rect.top() + 4, rect.width() - 12, box.height()),
                              Qt.AlignLeft | Qt.AlignVCenter, text)
 
         # The edge
         painter.setClipping(False)
-        painter.setPen(QPen(QColor(p["plot_grid"]), 1))
+        painter.setPen(QPen(QColor(p["line"]), 1))
         painter.setBrush(Qt.NoBrush)
         painter.drawRoundedRect(rect, 4, 4)
         painter.end()

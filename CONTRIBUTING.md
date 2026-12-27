@@ -194,6 +194,12 @@ says so in `core/menus.py` (`needs`), and is then greyed without one, with the
 reason in its tooltip and in the status bar when its key is pressed. The
 window of keyboard shortcuts is read from the menus.
 
+**A window that works on one thing** (writes files, gets data, shows a plot of
+its own) is a `ui/work_window.WorkWindow`: what it works on in the head, its
+result at the left, at most seven rows and closed blocks at the right, and a
+foot with what is going to happen and one main button. The module says how to
+fill it. A viewer, which makes nothing, is a `ViewWindow`.
+
 **Other windows** open once and come back when they are asked for again
 (`core/window_dialogs.py`); a tab's settings windows through
 `settings_window(name, make)`, which go with their tab. One with work under
