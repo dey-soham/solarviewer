@@ -16,7 +16,6 @@ they follow the theme.
 """
 
 from PyQt5.QtCore import (
-    QAbstractAnimation,
     QEasingCurve,
     QEvent,
     QPointF,
@@ -51,21 +50,30 @@ def _colour(token):
     return QColor(theme_manager.palette[token])
 
 
-def glide(owner, start, end, each, duration=GLIDE_MS):
-    """Call ``each`` with the values from ``start`` to ``end`` on the way there
-    (at once with the end where nothing is to move, or ``owner`` is not in
-    sight). Returns the animation, or None."""
-    if not owner.isVisible() or reduce_motion():
-        each(end)
-        return None
-    tween = QVariantAnimation(owner)
-    tween.setDuration(duration)
-    tween.setStartValue(float(start))
-    tween.setEndValue(float(end))
-    tween.setEasingCurve(QEasingCurve.OutCubic)
-    tween.valueChanged.connect(each)
-    tween.start(QAbstractAnimation.DeleteWhenStopped)
-    return tween
+class Glide(QVariantAnimation):
+    """What moves a part of the widget ``owner``: ``go(start, end)`` calls
+    ``each``, a method of it, with the values on the way there, or at once with
+    the end where nothing is to move or the widget is not in sight.
+
+    One for each thing that moves, made with its widget and as long there. (One
+    made for each move, with a function of its own to call, ended the program
+    now and then: Python took the function away while Qt was still calling it.)"""
+
+    def __init__(self, owner, each, duration=GLIDE_MS):
+        super().__init__(owner)
+        self._each = each.__name__
+        self.setDuration(duration)
+        self.setEasingCurve(QEasingCurve.OutCubic)
+        self.valueChanged.connect(each)
+
+    def go(self, start, end):
+        self.stop()
+        if not self.parent().isVisible() or reduce_motion():
+            getattr(self.parent(), self._each)(float(end))
+            return
+        self.setStartValue(float(start))
+        self.setEndValue(float(end))
+        self.start()
 
 
 class Switch(QCheckBox):
@@ -78,10 +86,11 @@ class Switch(QCheckBox):
         super().__init__(text, parent)
         self.setObjectName("Switch")
         self._knob = 0.0  # where the knob is: 0 off, 1 on
+        self._glide = Glide(self, self._move)
         self.toggled.connect(self._turn)
 
     def _turn(self, on):
-        glide(self, self._knob, 1.0 if on else 0.0, self._move)
+        self._glide.go(self._knob, 1.0 if on else 0.0)
 
     def _move(self, value):
         self._knob = value
@@ -133,7 +142,8 @@ class Segments(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._thumb = None  # the QRectF it is drawn at
-        self._from = None
+        self._from = self._to = None  # on its way
+        self._glide = Glide(self, self._move)
         self._buttons = []
 
     def take(self, button):
@@ -160,19 +170,22 @@ class Segments(QFrame):
             return
         if target == self._thumb:
             return
-        start = QRectF(self._thumb)
+        self._from, self._to = QRectF(self._thumb), target
+        self._glide.go(0.0, 1.0)
 
-        def step(value):
-            self._thumb = QRectF(
-                start.x() + (target.x() - start.x()) * value, start.y() + (target.y() - start.y()) * value,
-                start.width() + (target.width() - start.width()) * value, start.height() + (target.height() - start.height()) * value,
-            )
-            self.update()
-
-        glide(self, 0.0, 1.0, step)
+    def _move(self, value):
+        start, end = self._from, self._to
+        if start is None or end is None:
+            return
+        self._thumb = QRectF(*(
+            a + (b - a) * value
+            for a, b in zip((start.x(), start.y(), start.width(), start.height()), (end.x(), end.y(), end.width(), end.height()))
+        ))
+        self.update()
 
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Move, QEvent.Resize, QEvent.Show, QEvent.Hide):
+            self._glide.stop()
             self._thumb = self._target()  # (laid out anew: the thumb is where its button is)
             self.update()
         return super().eventFilter(watched, event)
