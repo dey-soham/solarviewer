@@ -146,8 +146,8 @@ class _Veil(QWidget):
         self._picture = host.grab()
         self._colour = page.palette().color(QPalette.Window)
         colours = theme_manager.palette
-        self._accent = QColor(colours["highlight"])
-        self._track = QColor(colours["text_secondary"])
+        self._accent = QColor(colours["accent_text"])
+        self._track = QColor(colours["text_3"])
         self._track.setAlphaF(0.25)
         self.setGeometry(QRect(host.mapTo(page, QPoint(0, 0)), host.size()))
         self.setAttribute(Qt.WA_TransparentForMouseEvents)

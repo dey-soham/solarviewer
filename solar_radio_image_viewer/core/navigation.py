@@ -27,7 +27,7 @@ NAV_MARKS = {
 def _nav_icon(marks, palette):
     """An icon of ``marks`` in the theme, greyed while its button is disabled."""
     icon = QIcon()
-    for mode, colour in ((QIcon.Normal, "text_strong"), (QIcon.Disabled, "disabled")):
+    for mode, colour in ((QIcon.Normal, "text"), (QIcon.Disabled, "text_off")):
         for scale in (1, 2):
             pixmap = QPixmap(NAV_ICON * scale, NAV_ICON * scale)
             pixmap.fill(Qt.transparent)

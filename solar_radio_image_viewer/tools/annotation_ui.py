@@ -88,7 +88,7 @@ def tool_icon(name, palette, size=ICON_PX):
     """The icon ``name`` of ICONS in the theme's colours, greyed while its
     button is disabled."""
     icon = QIcon()
-    for mode, colour in ((QIcon.Normal, "text_strong"), (QIcon.Disabled, "disabled")):
+    for mode, colour in ((QIcon.Normal, "text"), (QIcon.Disabled, "text_off")):
         for scale in (1, 2):
             pixmap = QPixmap(size * scale, size * scale)
             pixmap.fill(Qt.transparent)
@@ -298,7 +298,7 @@ class AnnotationBar(QFrame):
         def swatches(palette):
             for action in menu.actions():
                 if action.data():
-                    action.setIcon(swatch_icon(action.data(), palette["text_faint"]))
+                    action.setIcon(swatch_icon(action.data(), palette["text_3"]))
 
         themed(menu, swatches)
         return menu
@@ -332,7 +332,7 @@ class AnnotationBar(QFrame):
         return menu
 
     def _show_color(self, palette):
-        self.color_button.setIcon(swatch_icon(self._color, palette["text_faint"], ICON_PX))
+        self.color_button.setIcon(swatch_icon(self._color, palette["text_3"], ICON_PX))
 
     def set_tool(self, name):
         button = self.tool_buttons.get(name)
@@ -500,7 +500,7 @@ def _choose_color(combo, color):
 
         combo.addItem(str(color), color)
         index = combo.count() - 1
-        combo.setItemIcon(index, swatch_icon(color, theme_manager.palette["text_faint"]))
+        combo.setItemIcon(index, swatch_icon(color, theme_manager.palette["text_3"]))
     combo.setCurrentIndex(max(index, 0))
 
 

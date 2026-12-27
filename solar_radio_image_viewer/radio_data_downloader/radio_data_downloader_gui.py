@@ -663,7 +663,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         when = days[0].strftime("%Y-%m-%d") + (f" to {days[-1]:%m-%d}" if len(days) > 1 else "")
         if self.whole_day() and self.day() is not None:
             when = f"{self.day():%Y-%m-%d}"
-        secondary, accent = theme_manager.palette["text_secondary"], theme_manager.palette["highlight"]
+        secondary, accent = theme_manager.palette["text_3"], theme_manager.palette["accent_text"]
         station = self.choice() if (rstn or chosen.listed) else ""
         if station == getattr(chosen, "every", None):
             station = ""
@@ -731,7 +731,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         if switch is None:
             return
         on, options = self.process_switch.isChecked(), self.options()
-        muted = theme_manager.palette["text_secondary" if self.form.isEnabled() else "disabled"]
+        muted = theme_manager.palette["text_3" if self.form.isEnabled() else "text_off"]
         self.processing_title.setText(switch.title + _muted(f" · {switch.aside}", muted))
         self.processing_desc.setText(facts((source.processing(options) if on else switch.off) + source.besides(options)))
         for key, (_text, tip, _default) in OPTION_TEXTS.items():
@@ -823,7 +823,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
 
     def _show_details(self, est, bad):
         source, start, end = self.source(), est["start"], est["end"]
-        secondary = theme_manager.palette["text_secondary"]
+        secondary = theme_manager.palette["text_3"]
         name, aside, row, text = source.describe(self.choice(), est)
         aside = _escape(aside).replace("-", "\u2011")  # (e-CALLISTO stays in one piece)
         self._put("Station", _escape(name) + (_muted(f" · {aside}", secondary) if aside else ""), "Source")

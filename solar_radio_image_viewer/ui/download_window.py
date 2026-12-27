@@ -72,7 +72,7 @@ IN_FUTURE = "This time range is in the future (the times are UTC)"
 def link(target, text):
     """``text`` as a link of a rich text label, never broken over two lines."""
     text = _escape(text).replace(" ", "&nbsp;")
-    return f"<a href='{target}' style='color:{theme_manager.palette['link']};text-decoration:none'>{text}</a>"
+    return f"<a href='{target}' style='color:{theme_manager.palette['accent_text']};text-decoration:none'>{text}</a>"
 
 
 def facts(text):
@@ -210,7 +210,7 @@ class FolderField(QFrame):
             base, added = shown[: -len(self._added)], self._added
         palette = theme_manager.palette
         # (as dim as the rest while the form is locked)
-        muted = palette["text_secondary" if self.isEnabled() else "disabled"]
+        muted = palette["text_3" if self.isEnabled() else "text_off"]
         self.label.setText(_escape(base) + _muted(added, muted))
 
     def resizeEvent(self, event):
@@ -976,7 +976,7 @@ class DownloadWindow(QDialog):
             self._render_progress()
 
     def _render_progress(self):
-        secondary = theme_manager.palette["text_secondary"]
+        secondary = theme_manager.palette["text_3"]
         if self._phase == "ended":
             n = len(self.files)
             if n:

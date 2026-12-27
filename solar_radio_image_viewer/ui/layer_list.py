@@ -413,7 +413,7 @@ def _swatch(line, ratio):
         painter.setBrush(fill)
         painter.drawRoundedRect(QRectF(0, 0, SWATCH, SWATCH), 4, 4)
     else:
-        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_dim"]), 1.2))
+        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_2"]), 1.2))
         painter.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3.5, 3.5)
     painter.end()
     icon = QIcon(pixmap)

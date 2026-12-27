@@ -262,7 +262,7 @@ class Timeline(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme_manager.palette["highlight_deep"]))
+        painter.setBrush(QColor(theme_manager.palette["accent"]))
         width, y, h, gap = self.width(), 3, 6, 3
         if self.positions is not None:
             for p in self.positions:
@@ -318,8 +318,8 @@ def _write_log_line(view, cursor, line):
     stamp, message, status = line
     palette = theme_manager.palette
     muted, plain = QTextCharFormat(), QTextCharFormat()
-    muted.setForeground(QColor(palette["text_secondary"]))
-    plain.setForeground(QColor(palette["text_strong"]))
+    muted.setForeground(QColor(palette["text_3"]))
+    plain.setForeground(QColor(palette["text"]))
     indent = view.fontMetrics().horizontalAdvance("00:00  ")
     block = QTextBlockFormat()
     block.setLeftMargin(indent)

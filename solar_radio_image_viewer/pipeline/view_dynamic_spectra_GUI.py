@@ -57,7 +57,7 @@ from ..ui.busy import busy
 from ..ui.controls import Switch
 from ..ui.styles import (
     CONTROL_HEIGHT,
-    FONT_META,
+    FONT_CAPTION,
     SPACE_L,
     SPACE_M,
     palette_for as get_palette,
@@ -945,7 +945,7 @@ class MainWindow(
 
     def _set_page_label(self, page, pages):
         """"28 / 50": the page in the text colour, the count muted."""
-        muted = self._palette["text_secondary"]
+        muted = self._palette["text_3"]
         self.pageLabel.setText(f'&nbsp;{page} <span style="color:{muted}">/ {pages}</span>&nbsp;')
 
     def _tool_button(self, icon_name, text, tip, key="", checkable=True, kind=QPushButton):
@@ -1554,7 +1554,7 @@ class MainWindow(
         if not time_str and not freq_str:
             self.cursorReadout.set_state("off the spectrum" if self._original_data is not None else "no spectrum")
             return
-        muted = self._palette["text_secondary"]
+        muted = self._palette["text_3"]
         if val is None or np.isnan(val):
             why = self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
             value = f'none <span style="color:{muted}">· {why}</span>'
@@ -1774,16 +1774,13 @@ class MainWindow(
     def _viewer_style(self, p):
         """What only this window has: the step cards, the field labels, the
         file name, the chosen tool in the accent, the toolbar's type."""
-        # (a filled step's number: accent-100 on accent-700 in the dark,
-        # white on the lighter accent in the light theme)
-        dot_text = p["text_bright"] if self.current_theme == "dark" else p["highlight_text"]
         return f"""
             QLabel#FileName {{
-                color: {p["text_dim"]};
+                color: {p["text_2"]};
                 font-family: monospace;
             }}
-            QLabel#FieldLabel {{ color: {p["text_dim"]}; font-size: 9pt; }}
-            QLabel#Mono[dim="true"] {{ color: {p["text_dim"]}; font-size: 9pt; }}
+            QLabel#FieldLabel {{ color: {p["text_2"]}; font-size: 9pt; }}
+            QLabel#Mono[dim="true"] {{ color: {p["text_2"]}; font-size: 9pt; }}
             QWidget#TimeBar QLineEdit, QWidget#TimeBar QDoubleSpinBox {{
                 font-size: 9pt;
                 min-height: 22px;
@@ -1797,14 +1794,14 @@ class MainWindow(
                 max-height: 26px;
                 padding: 0px;
                 border: none;
-                color: {p["text_strong"]};
+                color: {p["text"]};
             }}
-            QWidget#TimeBar QPushButton#NavButton:disabled {{ color: {p["disabled"]}; }}
+            QWidget#TimeBar QPushButton#NavButton:disabled {{ color: {p["text_off"]}; }}
             QFrame#HeaderSegmented QPushButton {{ font-size: 9pt; }}
             QFrame#HeaderSegmented QPushButton:checked:disabled,
             QFrame#CanvasBar QFrame#Segmented QPushButton:checked:disabled {{
-                color: {p["disabled"]};
-                border-color: {p["border"]};
+                color: {p["text_off"]};
+                border-color: {p["line"]};
             }}
             QFrame#CanvasBar QFrame#Segmented QPushButton {{
                 font-size: 9pt;
@@ -1813,51 +1810,51 @@ class MainWindow(
             }}
             QFrame#CanvasBar[tight="true"] QFrame#Segmented QPushButton {{ padding: 0px 6px; }}
             QFrame#CanvasBar QFrame#Segmented QPushButton:checked:enabled {{
-                color: {p["highlight"]};
-                border-color: {p["highlight"]};
+                color: {p["accent_text"]};
+                border-color: {p["accent_text"]};
             }}
             QFrame#CanvasBar QPushButton {{ font-size: 9pt; }}
             QFrame#CanvasBar QPushButton[held="true"] {{
-                color: {p["highlight"]};
-                border-color: {p["highlight"]};
+                color: {p["accent_text"]};
+                border-color: {p["accent_text"]};
             }}
             QWidget#PanelBody {{ background-color: {p["window"]}; }}
             QSplitter#PanelSplitter::handle {{ background-color: transparent; }}
-            QSplitter#PanelSplitter::handle:hover {{ background-color: {p["highlight_soft"]}; }}
+            QSplitter#PanelSplitter::handle:hover {{ background-color: {p["accent_soft"]}; }}
             QFrame#StepCard {{
                 background-color: {p["surface"]};
                 border: 1px solid transparent;
                 border-radius: 6px;
             }}
-            QFrame#StepCard[on="true"] {{ border-color: {p["border_light"]}; }}
+            QFrame#StepCard[on="true"] {{ border-color: {p["line"]}; }}
             QFrame#StepCard QLabel {{ background-color: transparent; }}
             QLabel#StepName {{ color: {p["text"]}; font-size: 9pt; }}
             QLabel#StepDot {{
-                color: {p["text_dim"]};
-                font-size: {FONT_META}pt;
-                border: 1px solid {p["disabled"]};
+                color: {p["text_2"]};
+                font-size: {FONT_CAPTION}pt;
+                border: 1px solid {p["text_off"]};
                 border-radius: 9px;
             }}
             QLabel#StepDot[on="true"] {{
-                color: {dot_text};
-                background-color: {p["highlight_deep"]};
-                border-color: {p["highlight_deep"]};
+                color: {p["on_accent"]};
+                background-color: {p["accent"]};
+                border-color: {p["accent"]};
             }}
             QLabel#FieldLabel:disabled, QLabel#StepName:disabled, QLabel#StepDot:disabled {{
-                color: {p["disabled"]};
+                color: {p["text_off"]};
             }}
             QFrame#StepCard QPushButton {{ font-size: 9pt; }}
             QToolButton#GhostTool {{
                 background-color: transparent;
-                color: {p["text_secondary"]};
+                color: {p["text_3"]};
                 border: 1px solid transparent;
                 border-radius: 6px;
                 padding: 4px 22px 4px 0px;
                 font-size: 9pt;
                 font-weight: 500;
             }}
-            QToolButton#GhostTool:hover {{ background-color: {p["hover"]}; color: {p["text"]}; }}
-            QToolButton#GhostTool:disabled {{ color: {p["disabled"]}; }}
+            QToolButton#GhostTool:hover {{ background-color: {p["fill"]}; color: {p["text"]}; }}
+            QToolButton#GhostTool:disabled {{ color: {p["text_off"]}; }}
             QToolButton#GhostTool::menu-button {{ border: none; width: 16px; }}
         """
 

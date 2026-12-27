@@ -632,7 +632,7 @@ class FigurePreview(QLabel):
     def paintEvent(self, event):
         palette = theme_manager.palette
         painter = QPainter(self)
-        painter.setPen(QColor(palette["border"]))
+        painter.setPen(QColor(palette["line"]))
         painter.setBrush(QColor(palette["surface"]))
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         if self._picture is not None:
@@ -647,7 +647,7 @@ class FigurePreview(QLabel):
                 self._paint_chequers(painter, shown)
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
             painter.drawPixmap(shown, self._picture, QRectF(self._picture.rect()))
-            painter.setPen(QColor(palette["border"]))
+            painter.setPen(QColor(palette["line"]))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(shown.toRect().adjusted(-1, -1, 0, 0))
         painter.end()
@@ -657,7 +657,7 @@ class FigurePreview(QLabel):
         painter.save()
         painter.setClipRect(shown)
         painter.fillRect(shown, QColor(self._chequers["surface"]))
-        other = QColor(self._chequers["border"])
+        other = QColor(self._chequers["line"])
         for row in range(int(shown.height() // CHEQUERS) + 1):
             for column in range(row % 2, int(shown.width() // CHEQUERS) + 1, 2):
                 painter.fillRect(

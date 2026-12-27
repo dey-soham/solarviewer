@@ -214,7 +214,7 @@ class PlotCustomizationDialog(QDialog):
                     combo.setItemIcon(index, QIcon(blank))
                     continue
                 fill = palette["surface"] if color in ("auto", "transparent") else color
-                combo.setItemIcon(index, swatch_icon(fill, palette["text_faint"], SWATCH_SIZE))
+                combo.setItemIcon(index, swatch_icon(fill, palette["text_3"], SWATCH_SIZE))
 
     def _pick_color(self, color, title):
         """The colour chosen starting from ``color``, or None."""
@@ -224,7 +224,7 @@ class PlotCustomizationDialog(QDialog):
         initial = (
             QColor(color)
             if color not in ("auto", "transparent")
-            else QColor(theme_manager.palette["plot_bg"])
+            else QColor(theme_manager.palette["canvas"])
         )
         dialog = QColorDialog(initial, self)
         dialog.setWindowTitle(title)

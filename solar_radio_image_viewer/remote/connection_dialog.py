@@ -689,14 +689,14 @@ class ConnectionDialog(SnugDialog):
                 border-radius: {RADIUS}px;
             }}
             QFrame#ProfileRow:hover {{
-                background-color: {p['hover']};
+                background-color: {p['fill']};
             }}
             QFrame#ProfileRow[selected="true"] {{
                 background-color: {p['window']};
-                border-left-color: {p['highlight']};
+                border-left-color: {p['accent_text']};
             }}
             QFrame#ProfileRow[focused="true"] {{
-                border: 1px solid {p['highlight']};
+                border: 1px solid {p['accent_text']};
                 border-left-width: 2px;
             }}
         """)
@@ -1471,10 +1471,10 @@ class ConnectionDialog(SnugDialog):
         if state == "idle" or busy:
             self.result_mark.hide()
         elif state == "ok":
-            self.result_mark.set_state("status_on", check=True)
+            self.result_mark.set_state("success", check=True)
             self.result_mark.show()
         else:
-            self.result_mark.set_state("status_off")
+            self.result_mark.set_state("error")
             self.result_mark.show()
         self.result_label.setText(message)
         self.result_label.setToolTip(detail if detail != message else "")

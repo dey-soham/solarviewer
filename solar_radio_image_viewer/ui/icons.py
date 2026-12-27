@@ -180,7 +180,7 @@ def _greyed(pixmap, colour=None):
 def _disabled_colour():
     from .styles import theme_manager
 
-    return theme_manager.palette["disabled"]
+    return theme_manager.palette["text_off"]
 
 
 def _svg_pixmap(path, size, colour=None):
@@ -226,7 +226,7 @@ TRANSPORT_SHAPES = {
 }
 
 
-def transport_icon(kind, palette, ink="text_strong"):
+def transport_icon(kind, palette, ink="text"):
     """The icon of a playback button (``first``, ``previous``, ``play``,
     ``pause``, ``next``, ``last``) in the theme's colours (``ink`` of its
     palette), greyed when its button is disabled. Painted, so it follows a
@@ -235,7 +235,7 @@ def transport_icon(kind, palette, ink="text_strong"):
     from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap, QPolygonF
 
     icon = QIcon()
-    for mode, key in ((QIcon.Normal, ink), (QIcon.Disabled, "disabled")):
+    for mode, key in ((QIcon.Normal, ink), (QIcon.Disabled, "text_off")):
         for scale in (1, 2):
             pixmap = QPixmap(16 * scale, 16 * scale)
             pixmap.fill(Qt.transparent)

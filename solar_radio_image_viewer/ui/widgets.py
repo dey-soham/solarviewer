@@ -716,10 +716,10 @@ class StatusDotButton(QPushButton):
         super().__init__(text, parent)
         self.setObjectName("StatusButton")
         self.setProperty("dot", "true")  # (the stylesheet leaves room for it)
-        self._colour = "text_faint"  # of the palette
+        self._colour = "text_3"  # of the palette
 
     def set_on(self, on, lost=False):
-        self._colour = "status_on" if on else "status_off" if lost else "text_faint"
+        self._colour = "success" if on else "error" if lost else "text_3"
         self.update()
 
     def paintEvent(self, event):
@@ -815,8 +815,8 @@ class Popover(QFrame):
         palette = theme_manager.palette
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QColor(palette["surface_elevated"]))
-        painter.setPen(QPen(QColor(palette["border_light"]), 1))
+        painter.setBrush(QColor(palette["overlay"]))
+        painter.setPen(QPen(QColor(palette["line"]), 1))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
         painter.end()
 

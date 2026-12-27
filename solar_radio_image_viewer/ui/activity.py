@@ -313,11 +313,11 @@ class _Pill(QWidget):
 def _colours():
     palette = theme_manager.palette
     return {
-        "fill": palette["surface_elevated"],
-        "line": palette["border"],
+        "fill": palette["overlay"],
+        "line": palette["line"],
         "text": palette["text"],
-        "accent": palette["highlight"],
-        "track": palette["text_secondary"],
+        "accent": palette["accent_text"],
+        "track": palette["text_3"],
     }
 
 
@@ -678,13 +678,13 @@ class Spinner(QWidget):
 
     def paintEvent(self, _event):
         palette = theme_manager.palette
-        track = QColor(palette["text_secondary"])
+        track = QColor(palette["text_3"])
         track.setAlphaF(0.25)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(2, 2, self.diameter, self.diameter)
         width = max(2.0, self.diameter / 9.0)
-        paint_ring(painter, rect, spin_now(), QColor(palette["highlight"]), track, width)
+        paint_ring(painter, rect, spin_now(), QColor(palette["accent_text"]), track, width)
         painter.end()
 
 

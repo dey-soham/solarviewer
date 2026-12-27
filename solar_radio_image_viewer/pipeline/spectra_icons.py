@@ -56,11 +56,11 @@ def icon(name, palette, size=16):
     disabled."""
     result = QIcon()
     for pixels in (size, size * 2):
-        result.addPixmap(_pixmap(name, palette["text_secondary"], pixels), QIcon.Normal, QIcon.Off)
+        result.addPixmap(_pixmap(name, palette["text_3"], pixels), QIcon.Normal, QIcon.Off)
         result.addPixmap(_pixmap(name, palette["text"], pixels), QIcon.Active, QIcon.Off)
-        result.addPixmap(_pixmap(name, palette["highlight"], pixels), QIcon.Normal, QIcon.On)
-        result.addPixmap(_pixmap(name, palette["highlight"], pixels), QIcon.Active, QIcon.On)
-        result.addPixmap(_pixmap(name, palette["disabled"], pixels), QIcon.Disabled, QIcon.Off)
+        result.addPixmap(_pixmap(name, palette["accent_text"], pixels), QIcon.Normal, QIcon.On)
+        result.addPixmap(_pixmap(name, palette["accent_text"], pixels), QIcon.Active, QIcon.On)
+        result.addPixmap(_pixmap(name, palette["text_off"], pixels), QIcon.Disabled, QIcon.Off)
     return result
 
 

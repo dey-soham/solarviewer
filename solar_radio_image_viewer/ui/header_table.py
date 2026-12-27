@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem,
 )
 
-from .styles import FONT_SMALL, SPACE_S, SPACE_XS, mono_font, themed
+from .styles import FONT_CAPTION, SPACE_S, SPACE_XS, mono_font, themed
 
 _TEXT_MARGIN = 3  # px that Qt keeps on each side of a text, within the padding
 
@@ -111,7 +111,7 @@ class HeaderTable(_WrappingTable):
         themed(self, self._tint)
 
     def _fill(self, header):
-        mono = mono_font(FONT_SMALL)
+        mono = mono_font(FONT_CAPTION)
         bold = QFont(mono)
         bold.setBold(True)
         for row, card in enumerate(header.cards):
@@ -128,7 +128,7 @@ class HeaderTable(_WrappingTable):
 
     def _tint(self, palette):
         for row in range(self.rowCount()):
-            self.item(row, 2).setForeground(QColor(palette["text_secondary"]))
+            self.item(row, 2).setForeground(QColor(palette["text_3"]))
 
     def show_matching(self, text):
         """Only the rows that hold ``text``; returns how many those are."""

@@ -179,8 +179,8 @@ class LevelsHistogram(QWidget):
         ax = self.ax
         self.figure.set_facecolor(palette["window"])
         ax.set_facecolor(palette["window"])
-        self._ground.set_color(palette["outline"])
-        self._note.set_color(palette["text_secondary"])
+        self._ground.set_color(palette["edge"])
+        self._note.set_color(palette["text_3"])
         empty = self._counts is None
         self._note.set_text(self._nothing if empty else "")
         self._ground.set_ydata([0.02, 0.02] if empty else [0, 0])
@@ -210,7 +210,7 @@ class LevelsHistogram(QWidget):
         corners[:, 1:3, 1] = heights[:, None]
         self._bars.set_verts(corners)
         for marker in self._markers:
-            marker.set_color(palette["slider_handle"])
+            marker.set_color(palette["knob"])
         self._place_markers()
 
     def _place_markers(self):
@@ -229,7 +229,7 @@ class LevelsHistogram(QWidget):
             marker.set_visible(self.isEnabled())
         inside = (self._centres >= self._vmin) & (self._centres <= self._vmax)
         inside &= self.isEnabled()
-        self._bars.set_facecolor([palette["highlight_soft" if within else "hist_out"] for within in inside])
+        self._bars.set_facecolor([palette["accent_soft" if within else "fill"] for within in inside])
         self.canvas.draw_idle()
 
     def changeEvent(self, event):

@@ -988,7 +988,7 @@ class RemoteFileBrowser(QDialog):
             button.setIcon(icon(name, palette))
         search = QIcon()
         for ratio in (1, 2):
-            search.addPixmap(pixmap("search", palette["text_secondary"], 13, ratio))
+            search.addPixmap(pixmap("search", palette["text_3"], 13, ratio))
         self._search_action.setIcon(search)
 
     def _on_theme_changed(self, _theme=None):

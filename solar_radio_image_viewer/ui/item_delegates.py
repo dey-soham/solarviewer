@@ -14,7 +14,7 @@ class DisabledItemDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
         # Check if item is disabled
         if not (index.flags() & Qt.ItemIsEnabled):
-            disabled_color = QColor(theme_manager.palette["disabled"])
+            disabled_color = QColor(theme_manager.palette["text_off"])
 
             # Modify the palette to use disabled color for text
             option.palette.setColor(QPalette.Text, disabled_color)

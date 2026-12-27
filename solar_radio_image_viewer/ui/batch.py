@@ -384,13 +384,13 @@ class BatchWindow(QDialog):
         self._scan_poll.setInterval(SCAN_POLL_MS)
         self._scan_poll.timeout.connect(self._check_scan)
 
-        self._quiet = theme_manager.palette["text_secondary"]  # of the lesser words in a text, as "59 images"
+        self._quiet = theme_manager.palette["text_3"]  # of the lesser words in a text, as "59 images"
         themed(self, self._colour_quiet_words)
 
     def _colour_quiet_words(self, palette):
         for label in (self.count_label, self.progress_count, self.files_list):
-            label.setText(label.text().replace(self._quiet, palette["text_secondary"]))
-        self._quiet = palette["text_secondary"]
+            label.setText(label.text().replace(self._quiet, palette["text_3"]))
+        self._quiet = palette["text_3"]
 
     # ------------------------------------------------------------ the form
     def _build_form(self):

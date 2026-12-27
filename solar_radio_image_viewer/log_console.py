@@ -76,7 +76,7 @@ class _Highlighter(QSyntaxHighlighter):
 
     def highlightBlock(self, text):
         palette = theme_manager.palette
-        self._paint(0, len(_NO_TIME), palette["text_secondary"])
+        self._paint(0, len(_NO_TIME), palette["text_3"])
         problem = _PROBLEM.search(text[len(_NO_TIME):])
         if problem:
             self._paint(len(_NO_TIME), len(text), palette[problem.lastgroup])

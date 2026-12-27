@@ -73,7 +73,7 @@ from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
-from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
+from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .utils.saved_settings import saved
 from .video.ui.progress import WorkDialog
@@ -483,8 +483,8 @@ class HelioBand(FrameBand):
         palette = theme_manager.palette
         left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
         top = self.height() - 2 - self.GOES
-        painter.setFont(self._font(FONT_SMALL))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(self._font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(self.inset, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, "GOES 1–8 Å")
         points = self._goes_points()
         values = [v for p in points if p is not None for v in (p[1],)]
@@ -496,17 +496,17 @@ class HelioBand(FrameBand):
         low = math.floor(math.log10(min(values)))
         high = max(math.ceil(math.log10(max(values))), low + 2)
         y_of = lambda value: top + self.GOES - 1 - (math.log10(value) - low) / (high - low) * (self.GOES - 2)
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         last_label_y = None
         for name, power in (("A", -8), ("B", -7), ("C", -6), ("M", -5), ("X", -4)):
             if low <= power <= high:
                 y = y_of(10.0 ** power)
-                painter.setPen(QPen(QColor(palette["plot_grid"]), 1, Qt.DotLine))
+                painter.setPen(QPen(QColor(palette["line"]), 1, Qt.DotLine))
                 painter.drawLine(QPointF(left, y), QPointF(right, y))
                 # The letter beside its line, kept inside the lane and clear of the one before
                 label_y = min(max(y, top + 6), top + self.GOES - 6)
                 if last_label_y is None or abs(label_y - last_label_y) >= 11:
-                    painter.setPen(QColor(palette["text_faint"]))
+                    painter.setPen(QColor(palette["text_3"]))
                     painter.drawText(QRectF(left - 14, label_y - 7, 11, 14), Qt.AlignRight | Qt.AlignVCenter, name)
                     last_label_y = label_y
         painter.save()
@@ -562,13 +562,13 @@ class SourceDelegate(QStyledItemDelegate):
         palette = theme_manager.palette
         if index.data(GROUP_ROLE):
             option.font.setBold(True)
-            option.palette.setColor(option.palette.Text, QColor(palette["text_strong"]))
+            option.palette.setColor(option.palette.Text, QColor(palette["text"]))
         elif index.data(DIM_ROLE):
-            option.palette.setColor(option.palette.Text, QColor(palette["disabled"]))
+            option.palette.setColor(option.palette.Text, QColor(palette["text_off"]))
         elif index.column() > 0:
-            option.palette.setColor(option.palette.Text, QColor(palette["text_secondary"]))
+            option.palette.setColor(option.palette.Text, QColor(palette["text_3"]))
         if index.column() == 2 and index.data(NOTE_ROLE):
-            option.font.setPointSizeF(FONT_META)
+            option.font.setPointSizeF(FONT_CAPTION)
 
 
 # ---------------------------------------------------------------- the window
@@ -699,7 +699,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         top.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         themed(top, lambda palette: top.setStyleSheet(
             f"QFrame#DayHeader {{ background-color: {palette['surface']}; border: none;"
-            f" border-bottom: 1px solid {palette['divider']}; }}"
+            f" border-bottom: 1px solid {palette['line']}; }}"
         ))
         column = QVBoxLayout(top)
         column.setContentsMargins(0, SPACE_M, 0, SPACE_S)
@@ -1698,7 +1698,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         that much (a name or a text that is elided is whole in its tooltip)."""
         metrics = self.tree.fontMetrics()
         small = QFont(self.tree.font())
-        small.setPointSizeF(FONT_META)  # ("to 2011-01-11", in the cadence's place: SourceDelegate)
+        small.setPointSizeF(FONT_CAPTION)  # ("to 2011-01-11", in the cadence's place: SourceDelegate)
         small = QFontMetrics(small)
         header = self.tree.header()
         widest = max((metrics.horizontalAdvance(item.text(0)) for _group, item in self._items()), default=80)

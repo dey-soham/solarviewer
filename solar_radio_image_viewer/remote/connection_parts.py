@@ -64,7 +64,7 @@ class Mark(QWidget):
     """A 7px dot, or a check, in one palette colour (a profile's state, a
     result's), read when painted so that it follows the theme."""
 
-    def __init__(self, colour="border_light", check=False, size=7, parent=None):
+    def __init__(self, colour="edge", check=False, size=7, parent=None):
         super().__init__(parent)
         self._colour = colour
         self._check = check
@@ -114,7 +114,7 @@ class ServerRow(QFrame):
         layout.setVerticalSpacing(1)
         layout.setColumnStretch(1, 1)
 
-        mark = Mark({"connected": "status_on", "failed": "status_off"}.get(state, "border_light"))
+        mark = Mark({"connected": "success", "failed": "error"}.get(state, "edge"))
         layout.addWidget(mark, 0, 0)
 
         self._where = account(profile.host, profile.port, profile.username)
