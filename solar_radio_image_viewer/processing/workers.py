@@ -16,6 +16,7 @@ import re
 import signal
 import sys
 import threading
+import time
 from concurrent.futures import ProcessPoolExecutor
 
 logger = logging.getLogger(__name__)
@@ -89,12 +90,13 @@ def stop_at_once(executor):
     shutdown() lets the jobs that run end first, and Python waits for that
     before the program itself can: for seconds, with the window long gone."""
     results = getattr(executor, "_result_queue", None)
+    processes = list((getattr(executor, "_processes", None) or {}).values())
     kill_workers = getattr(executor, "kill_workers", None)  # Python 3.14+
     if kill_workers is not None:
         kill_workers()
     else:
         # (before 3.14 there is no public way)
-        for process in list((executor._processes or {}).values()):
+        for process in processes:
             process.kill()
         executor.shutdown(wait=False, cancel_futures=True)
     # Killed in the middle of sending a large image, one leaves a part of that
@@ -102,6 +104,14 @@ def stop_at_once(executor):
     # waits for the image, as long as there is an end to write into: ours
     if results is not None:
         results._writer.close()
+    # Nor did they remove what they had on the disk for a while: of compressed
+    # images copies of hundreds of MB
+    from .temp_files import remove_files_of
+
+    end = time.monotonic() + 1
+    for process in processes:
+        process.join(max(0, end - time.monotonic()))
+    remove_files_of({process.pid for process in processes}.__contains__)
 
 
 def jobs_started(jobs):

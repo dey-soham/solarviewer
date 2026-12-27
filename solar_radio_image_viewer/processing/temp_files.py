@@ -10,6 +10,7 @@ SolarViewer processes that are no longer running, and keeps the cache
 within an age and a size.
 
 Session file names carry the process id ("p<pid>-"), see session_id. So do
+the copies for the cache that are not whole yet (fits_io), and
 the hidden folders beside the user's own files, in which an export or a video
 is written until it is complete (folder_beside): what is left of one goes when
 a file of that name is next written there (remove_abandoned).
@@ -40,6 +41,8 @@ _SESSION_ITEM = re.compile(
     r"|^temp_hpc(?:_all)?.*_(?P<pid2>\d+)\.fits$"
     r"|^solarviewer_radec_export_(?P<pid3>\d+)\.fits$"
 )
+# What fits_io has written of a copy for the cache, and the process
+_PART = re.compile(r"\.(\d+)\.part(?:\.fits)?$")
 # The same, named before they carried a process id
 _OLD_SESSION_ITEM = re.compile(
     r"^(?:sv_contour_transformed_|solarviewer_(?:hpc|radec|tb|flux)_temp_)[0-9a-f]{8}[_.]"
@@ -153,6 +156,42 @@ def _remove(path):
         return 0
 
 
+def _names_in(folder):
+    try:
+        return os.listdir(folder)
+    except OSError:
+        return []
+
+
+def remove_files_of(gone, temp_dir=None, cache_dir=None):
+    """Remove the temporary files of the processes that are ``gone(pid)``, and what
+    they had written of copies for the cache. Returns (items removed, bytes
+    freed)."""
+    from .fits_io import CACHE_DIR
+
+    temp_dir, cache_dir = temp_dir or tempfile.gettempdir(), cache_dir or CACHE_DIR
+    left = []
+    for name in _names_in(temp_dir):
+        match = _SESSION_ITEM.match(name)
+        if match and gone(int(next(filter(None, match.groups())))):
+            left.append(os.path.join(temp_dir, name))
+    for entry in _names_in(cache_dir):
+        folder = os.path.join(cache_dir, entry)
+        parts = [(_PART.search(name), name) for name in _names_in(folder)]
+        left += [os.path.join(folder, name) for part, name in parts if part and gone(int(part[1]))]
+    return _remove_all(left)
+
+
+def _remove_all(paths):
+    """Remove files and folders; (how many went, the bytes they had)."""
+    removed = freed = 0
+    for path in paths:
+        size = _remove(path)
+        if size or not os.path.exists(path):
+            removed, freed = removed + 1, freed + size
+    return removed, freed
+
+
 def clean_temp_files(
     temp_dir=None,
     cache_dir=None,
@@ -169,34 +208,20 @@ def clean_temp_files(
     temp_dir = temp_dir or tempfile.gettempdir()
     cache_dir = cache_dir or CACHE_DIR
     now = time.time() if now is None else now
-    removed = freed = 0
 
-    try:
-        names = os.listdir(temp_dir)
-    except OSError:
-        names = []
-    for name in names:
-        path = os.path.join(temp_dir, name)
-        match = _SESSION_ITEM.match(name)
-        if match:
-            pid = int(match.group("pid") or match.group("pid2") or match.group("pid3"))
-            if pid == os.getpid() or _running(pid):
-                continue
-        elif _OLD_SESSION_ITEM.match(name):
-            try:
-                if now - os.path.getmtime(path) < OLD_SESSION_FILES_AGE_HOURS * 3600:
-                    continue
-            except OSError:
-                continue
-        else:
-            continue
-        size = _remove(path)
-        if size or not os.path.exists(path):
-            removed += 1
-            freed += size
+    def is_old(path):
+        try:
+            return now - os.path.getmtime(path) >= OLD_SESSION_FILES_AGE_HOURS * 3600
+        except OSError:
+            return False
 
-    copies, unpacked = trim_cache(cache_dir, cache_max_age_days, cache_max_bytes, now)
-    removed, freed = removed + copies, freed + unpacked
+    old = [os.path.join(temp_dir, name) for name in _names_in(temp_dir) if _OLD_SESSION_ITEM.match(name)]
+    went = [
+        remove_files_of(lambda pid: pid != os.getpid() and not _running(pid), temp_dir, cache_dir),
+        _remove_all(filter(is_old, old)),
+        trim_cache(cache_dir, cache_max_age_days, cache_max_bytes, now),
+    ]
+    removed, freed = map(sum, zip(*went))
     if removed:
         logger.info(f"Removed {removed} leftover temporary files ({freed / 1024**2:.0f} MB)")
     return removed, freed

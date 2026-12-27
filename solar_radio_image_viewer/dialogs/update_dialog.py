@@ -337,6 +337,10 @@ class UpdateDialog(QDialog):
         QApplication.instance().aboutToQuit.connect(self._wait_for_pip)
         if self.parent() is not None:
             self.parent().installEventFilter(self)
+        # (nor Ctrl+C in the terminal, which goes to every program started from it.
+        # pip would stop half-way, itself or as this program ends that hears what
+        # it says, and what it had begun to replace could not be imported any more)
+        self._heard = signal.signal(signal.SIGINT, signal.SIG_IGN)
         self._run_next_step()
 
     def _run_next_step(self):
@@ -358,14 +362,7 @@ class UpdateDialog(QDialog):
         process.errorOccurred.connect(self._on_update_error)
         self._pip = process
         logger.info(f"Executing: {' '.join(command)}")
-        # (Ctrl+C in the terminal goes to every program started from it: this
-        # one closes its window, which waits for the update, but pip would stop
-        # half-way, and what it had begun to replace could not be imported any more)
-        heard = signal.signal(signal.SIGINT, signal.SIG_IGN)
-        try:
-            process.start(command[0], command[1:])
-        finally:
-            signal.signal(signal.SIGINT, heard)
+        process.start(command[0], command[1:])
 
     def _show_pip_output(self):
         """pip's output, to the log window and the log file; its latest line
@@ -426,17 +423,22 @@ class UpdateDialog(QDialog):
             end_busy()
         return was
 
+    def _end_of_pip(self):
+        """No command runs any more, nor is there one to come. Returns whether that
+        was waited for, to quit."""
+        signal.signal(signal.SIGINT, self._heard)
+        self._pip, self._steps = None, []
+        self.close_btn.setEnabled(True)
+        return self._stop_finishing()
+
     def _on_update_finished(self, exit_code, exit_status):
         self._show_pip_output()
         worked = exit_status == QProcess.NormalExit and exit_code == 0
         if worked and self._steps:
             self._run_next_step()
             return
-        quitting = self._stop_finishing()
-        self._pip = None
-        self._steps = []
+        quitting = self._end_of_pip()
         self.pip_line.hide()
-        self.close_btn.setEnabled(True)
         output = "".join(self._output)
         if not worked:
             self._update_failed(updates.failure_reason(output, exit_code))
@@ -467,10 +469,7 @@ class UpdateDialog(QDialog):
     def _on_update_error(self, error):
         if error == QProcess.FailedToStart and self._pip is not None:
             program = self._pip.program()
-            self._stop_finishing()
-            self._pip = None
-            self._steps = []
-            self.close_btn.setEnabled(True)
+            self._end_of_pip()
             self._update_failed(f"Could not start {program}.")
 
     def _update_failed(self, reason):
