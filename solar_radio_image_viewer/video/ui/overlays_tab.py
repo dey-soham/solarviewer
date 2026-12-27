@@ -2,7 +2,7 @@
 Overlays tab: text, solar disk, beam, grids, scale bar, annotations, plot appearance and the line plot.
 """
 
-from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ...processing.contour_layers import contour_layer_name
-from ...ui.styles import themed
+from ...ui.icons import set_icon
 from ...ui.widgets import discard
 from ..lightcurve import (
     IMAGE_AREAS,
@@ -316,8 +316,6 @@ class OverlaysTabMixin:
 
     def _show_curves(self):
         """One row per curve: source, quantity, area and a remove button."""
-        from ...remote.browser_parts import icon
-
         # (rows are made anew also from one of them: the keyboard stays there)
         focused = self._curve_grid.indexOf(self.focusWidget())
         place = self._curve_grid.getItemPosition(focused)[:2] if focused >= 0 else None
@@ -357,10 +355,9 @@ class OverlaysTabMixin:
             remove.setAutoRaise(True)
             remove.setCursor(Qt.PointingHandCursor)
             remove.setFixedSize(28, 28)
-            remove.setIconSize(QSize(15, 15))
+            set_icon(remove, "x")
             remove.setToolTip("Remove this curve")
             remove.setAccessibleName("Remove this curve")
-            themed(remove, lambda palette, button=remove: button.setIcon(icon("close", palette)))
 
             def changed(*_, row=row, source=source, quantity=quantity, area=area):
                 curve = self.line_plot_curves[row]
