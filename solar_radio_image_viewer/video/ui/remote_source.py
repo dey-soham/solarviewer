@@ -208,20 +208,28 @@ class RemoteSourceMixin:
         browser.exec_()
         return picked[0] if picked else None
 
-    def _fetch_now(self, paths, what="images"):
+    def _fetch_now(self, paths, what="images", needed=True):
         """{path: local copy} of server ``paths``, fetched now (with a
-        progress dialog); None if cancelled or failed."""
+        progress dialog); None if cancelled or failed. If they are not ``needed``,
+        {} where one is not there any more, and Cancelled is raised for None."""
         remote = self.remote
+
+        def ended(why=""):
+            if why:
+                QMessageBox.warning(self, "Could not fetch", why)
+            else:
+                self.preview_panel.show_idle("Cancelled")
+            if not needed:
+                raise Cancelled()
+
         try:
             copies = run_in_thread(
                 self, f"Looking for {what} on {remote.label}…", _cached_copies, remote, paths
             )
         except Cancelled:
-            self.preview_panel.show_idle("Cancelled")
-            return None
+            return ended()
         except Exception as e:
-            QMessageBox.warning(self, "Could not fetch", str(e))
-            return None
+            return ended(str(e))
         if all(copies.values()):
             return copies
 
@@ -234,21 +242,23 @@ class RemoteSourceMixin:
                     int(total / 1e6),
                 )
 
-            return remote.fetch(
-                paths,
-                progress=report,
-                cancelled=cancelled,
-                checking=lambda done, total: progress(
-                    f"Checking {what} on {remote.label}: {done:,} of {total:,}", done, total
-                ),
-            )
+            try:
+                return remote.fetch(
+                    paths,
+                    progress=report,
+                    cancelled=cancelled,
+                    checking=lambda done, total: progress(
+                        f"Checking {what} on {remote.label}: {done:,} of {total:,}", done, total
+                    ),
+                )
+            except OSError:  # (not there: a lost connection is no OSError)
+                if needed:
+                    raise
+                return {}
 
         outcome = run_with_dialog(
             self, "Fetching from the server", f"Fetching {what} from {remote.label}…", work
         )
-        if outcome.cancelled:
-            self.preview_panel.show_idle("Cancelled")
-            return None
-        if outcome.error:
-            QMessageBox.warning(self, "Could not fetch", outcome.error)
+        if outcome.cancelled or outcome.error:
+            return ended("" if outcome.cancelled else outcome.error)
         return outcome.result

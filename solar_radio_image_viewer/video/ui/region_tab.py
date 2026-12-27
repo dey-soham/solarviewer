@@ -9,9 +9,9 @@ from PyQt5.QtWidgets import (
     QSpinBox,
 )
 
+from ...ui.background import Cancelled
 from ...ui.widgets import ElidedLabel, as_typed
-from ..creator import reference_shape
-from ..region import boxes_in_coordinates, of_that_name
+from ..creator import reference_boxes, reference_shape
 from ..titles import file_name
 from .helpers import controls_row, enable_with_reason, form_group, hint, tab_page
 
@@ -175,22 +175,32 @@ class RegionTabMixin:
 
     def _keep_boxes_on_sky(self, *_):
         """Other coordinates were chosen: the region and the line plot's box,
-        in pixels of their images as these were, go where they are on the sky."""
+        in pixels of their images as these were, go where they are on the sky.
+        Cancelled, all is as it was, the coordinates too."""
         before, self._boxes_are_in = self._boxes_are_in, self.coordinates_combo.currentData()
-        region, box, files = self._current_region(), self.curve_box, self._preview_files
-        if before == self._boxes_are_in or not files or not (region or box):
+        region, box = self._current_region(), self.curve_box
+        if before == self._boxes_are_in or not self._preview_files or not (region or box):
             return
         self._preview_timer.stop()  # (no frame of the region where it was)
 
         def moved(bounds, image):
             """(where these are now, of which image): of their own, or, if that
             cannot be read, the one they are counted from then (region.py)."""
-            for path in dict.fromkeys((image or files[0], *of_that_name(image, files), files[0])) if bounds else ():
-                now = self._reference_job(boxes_in_coordinates, before, [bounds], path=path, quiet=True)
-                if now is not None:
-                    return now[0], path
+            found = bounds and files and self._reference_job(
+                reference_boxes, before, [bounds], path=image or files[0], frames=True, quiet=True
+            )
+            if found:
+                (now,), place = found
+                return now, image if place is None else files[place]
 
-        region, box = moved(region, self._region_image), moved(box, self._box_image)
+        try:
+            files, _ = self._video_files(self._video_options())
+            region, box = moved(region, self._region_image), moved(box, self._box_image)
+        except Cancelled:
+            self._boxes_are_in = before
+            self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(before))
+            self.show_status_message("Cancelled")
+            return
         if region:
             self._set_region(*region)
         if box:

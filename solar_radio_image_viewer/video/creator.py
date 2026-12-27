@@ -94,7 +94,17 @@ from .lightcurve import (
     lightcurve_csv_path,
     sum_scale,
 )
-from .region import at_its_pixels, chosen_images, crop_region, cut_out, placed, say_what_is_off, settle_chosen
+from .region import (
+    at_its_pixels,
+    boxes_in_coordinates,
+    chosen_images,
+    crop_region,
+    cut_out,
+    own_image,
+    placed,
+    say_what_is_off,
+    settle_chosen,
+)
 from .titles import file_name, fit_lines, has_tenths, image_title
 from .utils import FrameContours, frame_levels, layer_file, level_scale
 
@@ -343,6 +353,23 @@ def reference_shape(path, options):
         raise ValueError(f"{file_name(path)} {e}.")
     except Exception as e:
         raise ValueError(f"{file_name(path)} {why_unreadable(path, e)}.")
+
+
+def reference_boxes(path, options, before, boxes, files):
+    """(where ``boxes`` of the image ``path`` in the coordinates ``before`` are in
+    those of ``options``: region.boxes_in_coordinates; the place in the video's
+    ``files`` of the image that they are in pixels of then, None if that is no
+    frame). If ``path`` cannot be read it is the first, as in the video. For a worker
+    process. Raises ValueError if no image can be read."""
+    asked = dict(options, coordinates=before)
+    first, problem = _first_frame(files, asked), None
+    own = own_image(path, files, asked, first)[0]
+    for image in dict.fromkeys((own[0], first[0])):
+        try:
+            return boxes_in_coordinates(image, options, before, boxes), files.index(image) if image in files else None
+        except FrameError as e:
+            problem = problem or e
+    raise problem
 
 
 def frame_values(i, path, options, image, header, report=None):

@@ -96,7 +96,7 @@ def settle_chosen(files, options, first):
         return read_frames(dict.fromkeys(cube_of(path)[0] for path in files))
 
     for name, (box, path) in _asked_for(options).items():
-        (image, file, header), why = _own_image(path, files, options, first)
+        (image, file, header), why = own_image(path, files, options, first)
         lost = why and f"{NAMES[name]} is counted from the first frame: its own image, {file_name(path)}, {why}"
         ends = 0, header["NAXIS1"] - 1, 0, header["NAXIS2"] - 1
         box = [end if at is None else at for at, end in zip(box, ends)]
@@ -120,14 +120,14 @@ def settle_chosen(files, options, first):
         # (all there is to see is more than the image, or can be)
         chosen["region"] = Chosen(_even_box(options["composite_shared"]["whole"], 0, 0, beyond=True), first[1])
     if solar and _annotated(options):
-        (image, file, _header), why = _own_image(_annotated(options), files, options, first)
+        (image, file, _header), why = own_image(_annotated(options), files, options, first)
         of, along = _going_along(frames, image, first[0])
         if along and of == image and not why:
             chosen["annotations"] = Chosen((), file, True, along)
     options["chosen"] = chosen
 
 
-def _own_image(path, files, options, first):
+def own_image(path, files, options, first):
     """((the image ``path`` that something was chosen on, its FITS file, its
     header), ""), or the ``first`` frame's for none. If it cannot be read, those of
     the frame of its name (the images are in another folder now), else the first's,
