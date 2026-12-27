@@ -43,6 +43,7 @@ from PyQt5.QtWidgets import (
 from .helioviewer_api import RSUN_ARCSEC, earth_correction
 from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
+from .processing.figure_colours import figure_palette
 from .ui.styles import FONT_META, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import kicker, link_button
 
@@ -1248,12 +1249,13 @@ class Readout(QFrame):
 
 def overlay_painter(view: FrameView) -> Callable[[QPainter, QRectF], None]:
     """A painter for an exported frame at the image's own size: draws the
-    overlays as the view shows them (``draw_overlays`` with a unit canvas).
-    Call it with a painter on the frame's QImage and that image's rect."""
+    overlays as the view shows them (``draw_overlays`` with a unit canvas), in
+    the colours that all files have. Call it with a painter on the frame's
+    QImage and that image's rect."""
 
     def paint(painter: QPainter, rect: QRectF, scene: Optional[Scene] = None):
         scene = scene or view.overlay_scene()
         if scene is not None:
-            draw_overlays(painter, scene, Canvas(), rect)
+            draw_overlays(painter, scene, Canvas(), rect, figure_palette(dark=True))
 
     return paint

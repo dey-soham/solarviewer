@@ -14,7 +14,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from ..utils.saved_settings import saved
-from .icons import PACKAGE_DIR, get_resource_path
+from .icons import PACKAGE_DIR, get_resource_path, icon_url
 
 # Global flag to track if fonts are loaded
 _fonts_loaded = False
@@ -490,19 +490,17 @@ def get_stylesheet(palette, is_dark=True):
         f'QLabel#PaneBadge[letter="{letter}"] {{ background-color: {bg}; color: {fg}; }}'
         for letter, (bg, fg) in zip("ABCDEF", palette["pane_colors"])
     )
-    arrow_up = f"{assets}/spinbox_up{suffix}.png"
-    arrow_down = f"{assets}/spinbox_down{suffix}.png"
-    arrow_up_off = f"{assets}/spinbox_up_off{suffix}.png"
-    arrow_down_off = f"{assets}/spinbox_down_off{suffix}.png"
+    p = palette
+    arrow_up, arrow_down = icon_url("chevron-up", p["text_2"], 14), icon_url("chevron-down", p["text_2"], 14)
+    arrow_up_off, arrow_down_off = icon_url("chevron-up", p["text_off"], 14), icon_url("chevron-down", p["text_off"], 14)
     switch_on = f"{assets}/switch_on{suffix}.svg"
     switch_off = f"{assets}/switch_off{suffix}.svg"
-    check_on = f"{assets}/check_on{suffix}.svg"
-    radio_on = f"{assets}/radio_on{suffix}.svg"
+    check_on = icon_url("check", p["on_accent"], stroke=3.5)
+    radio_on = icon_url("dot", p["on_accent"])
 
-    def icon(name):
-        return f"url({assets}/{name}{suffix}.svg)"
+    def icon(name, ink="text_2", size=16):
+        return f"url({icon_url(name, p[ink], size)})"
 
-    p = palette
     # Nocturne's freestanding rules fade to transparent at both ends
     fading_rule = (
         "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 transparent, "
@@ -1381,8 +1379,8 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QPushButton::menu-indicator {{
         image: url({arrow_down});
-        width: 10px;
-        height: 6px;
+        width: 14px;
+        height: 14px;
         subcontrol-position: right center;
         subcontrol-origin: padding;
         right: {SPACE_S}px;
@@ -1642,8 +1640,8 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QComboBox::down-arrow {{
         image: url({arrow_down});
-        width: 10px;
-        height: 6px;
+        width: 14px;
+        height: 14px;
     }}
     QComboBox::down-arrow:disabled {{
         image: url({arrow_down_off});
@@ -1676,14 +1674,14 @@ def get_stylesheet(palette, is_dark=True):
     QSpinBox::up-arrow, QDoubleSpinBox::up-arrow,
     QDateEdit::up-arrow, QTimeEdit::up-arrow, QDateTimeEdit::up-arrow {{
         image: url({arrow_up});
-        width: 10px;
-        height: 6px;
+        width: 12px;
+        height: 12px;
     }}
     QSpinBox::down-arrow, QDoubleSpinBox::down-arrow,
     QDateEdit::down-arrow, QTimeEdit::down-arrow, QDateTimeEdit::down-arrow {{
         image: url({arrow_down});
-        width: 10px;
-        height: 6px;
+        width: 12px;
+        height: 12px;
     }}
     QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled,
     QDateEdit::up-arrow:disabled, QTimeEdit::up-arrow:disabled, QDateTimeEdit::up-arrow:disabled {{
@@ -1736,20 +1734,20 @@ def get_stylesheet(palette, is_dark=True):
         max-height: 1px;
     }}
     QMessageBox {{
-        messagebox-critical-icon: {icon('msg_error')};
-        messagebox-warning-icon: {icon('msg_warning')};
-        messagebox-information-icon: {icon('msg_info')};
-        messagebox-question-icon: {icon('msg_question')};
+        messagebox-critical-icon: {icon('circle-alert', 'error', 32)};
+        messagebox-warning-icon: {icon('triangle-alert', 'warning', 32)};
+        messagebox-information-icon: {icon('info', 'info', 32)};
+        messagebox-question-icon: {icon('circle-help', 'accent_text', 32)};
     }}
     QFileDialog {{
-        backward-icon: {icon('fd_back')};
-        forward-icon: {icon('fd_forward')};
-        filedialog-parent-directory-icon: {icon('fd_parent')};
-        filedialog-new-directory-icon: {icon('fd_new_folder')};
-        filedialog-listview-icon: {icon('fd_list')};
-        filedialog-detailedview-icon: {icon('fd_detail')};
-        directory-icon: {icon('fd_folder')};
-        file-icon: {icon('fd_file')};
+        backward-icon: {icon('arrow-left')};
+        forward-icon: {icon('arrow-right')};
+        filedialog-parent-directory-icon: {icon('arrow-up')};
+        filedialog-new-directory-icon: {icon('folder-plus')};
+        filedialog-listview-icon: {icon('list')};
+        filedialog-detailedview-icon: {icon('table')};
+        directory-icon: {icon('folder')};
+        file-icon: {icon('file')};
     }}
 
     /* ===== Check boxes, radio buttons, switches ===== */
@@ -1770,8 +1768,8 @@ def get_stylesheet(palette, is_dark=True):
         border-radius: 8px;
     }}
     QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
-        background-color: {p['highlight']};
-        border-color: {p['highlight']};
+        background-color: {p['accent']};
+        border-color: {p['accent']};
     }}
     QCheckBox::indicator:checked {{
         image: url({check_on});
@@ -1784,8 +1782,8 @@ def get_stylesheet(palette, is_dark=True):
         background-color: transparent;
     }}
     QAbstractItemView::indicator:checked {{
-        background-color: {p['highlight']};
-        border-color: {p['highlight']};
+        background-color: {p['accent']};
+        border-color: {p['accent']};
         image: url({check_on});
     }}
     QRadioButton::indicator:checked {{
@@ -1929,7 +1927,7 @@ def get_stylesheet(palette, is_dark=True):
         background: {p['hover']};
     }}
     QTabBar#DocumentTabs::close-button {{
-        image: url({assets}/pane_close{suffix}.svg);
+        image: {icon('x', size=14)};
         subcontrol-position: right;
         subcontrol-origin: padding;
         margin-left: 2px;
@@ -2058,7 +2056,7 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QMenu::indicator:checked {{
         image: url({check_on});
-        background-color: {p['highlight']};
+        background-color: {p['accent']};
         border-radius: 3px;
     }}
     QMenu::separator {{
