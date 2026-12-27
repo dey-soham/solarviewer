@@ -24,6 +24,7 @@ from typing import NamedTuple, Optional
 import numpy as np
 
 from ..processing.image_meta import fits_header, header_time, utc_time
+from ..processing.layer_geometry import place_of, two_places
 from ..processing.planes import cube_of
 from ..processing.series_frames import header_frame, read_frames, same_places, turn_along
 from ..processing.sky_view import KeptView, limits_for, marks_map, moved_boxes, wcs_kind
@@ -37,8 +38,9 @@ OTHER_COORDINATES = "is in other coordinates"
 
 
 class Chosen(NamedTuple):
-    """The region or the box of a video, or where its annotations are (these have
-    no box): options["chosen"] has them (settle_chosen)."""
+    """The region or the box of a video, all there is to see of a composite, or where
+    its annotations are (these have no box): options["chosen"] has them
+    (settle_chosen)."""
 
     box: tuple  # in pixels of the image it is counted from
     file: str  # that image in the video's coordinates, a FITS file
@@ -48,6 +50,7 @@ class Chosen(NamedTuple):
     own: str = ""  # the file of the image it was chosen on, if that is another
     lost: str = ""  # what is said of it if that image cannot be used
     frame: Optional[int] = None  # the place among the video's images of the one whose pixels its numbers are
+    everything: bool = False  # it is all there is to see, no part that somebody chose
 
 
 def _asked_for(options):
@@ -121,11 +124,12 @@ def moved_to(path, files, there=None):
 def settle_chosen(files, options, first):
     """Put what is ``Chosen`` for the video of ``files`` into options["chosen"]:
     the "region", inside its image and of an even size as H.264 needs it, the
-    "box" of the line plot, and the image of the "annotations", where that tells how
-    they go on. ``first`` is the first frame that can be shown (its path, its
-    FITS file and header): what was chosen on no image that is known, or on one
-    that cannot be read, is counted from it. Raises FrameError for a region that
-    has nothing of its image."""
+    "box" of the line plot, the image of the "annotations", where that tells how
+    they go on, and the "whole" of a composite, all there is to see, which is its
+    region if none is chosen. ``first`` is the first frame that can be shown (its
+    path, its FITS file and header): what was chosen on no image that is known, or
+    on one that cannot be read, is counted from it. Raises FrameError for a region
+    that has nothing of its image."""
     painted = paints(options)
     follow = bool(options.get("track_rotation") and options.get("region_enabled"))
     solar = coordinate_type(first[-1]) == "hpc"
@@ -144,13 +148,8 @@ def settle_chosen(files, options, first):
         box = [end if at is None else at for at, end in zip(box, ends)]
         place = files.index(image) if image in files else None
         one = Chosen((*sorted(box[:2]), *sorted(box[2:])), file, solar, rotates=follow, lost=lost, frame=place)
-        of, along = _going_along(frames, image, first[0]) if solar else (image, ())
-        with suppress(FrameError):  # (that one does not show its place on the Sun: nor will the frames)
-            if of != image:  # (it is where that one has it, and stays there)
-                near = frame_file(of, options)
-                box = placed({"chosen": {name: one}}, name, fits_header(near))
-                one, image = one._replace(box=box, file=near, own=file), of
-            one = one._replace(along=along)
+        if solar:
+            one, image = _along_with(frames, one, image, options, first)
         if name == "region":
             header = fits_header(one.file)
             try:  # (a composite may show a corona round its image)
@@ -159,12 +158,15 @@ def settle_chosen(files, options, first):
                 raise FrameError(str(e), "The first image" if one.file == first[1] else file_name(image))
             one = one._replace(box=box)
         chosen[name] = one
-    if painted and "region" not in chosen:
-        # (all there is to see is more than the image, or can be: what lies round it is round the Sun)
-        whole = options["composite_shared"]["whole"]
-        round_it = solar and tuple(whole) != (0, first[-1]["NAXIS1"] - 1, 0, first[-1]["NAXIS2"] - 1)
-        along = _going_along(frames, first[0], first[0])[1] if round_it else ()
-        chosen["region"] = Chosen(_even_box(whole, 0, 0, beyond=True), first[1], round_it, along)
+    if painted and "composite_shared" in options:  # (one image is read for its range without it)
+        # (that is more than the image, or can be: what lies round it is round the Sun)
+        shared = options["composite_shared"]
+        (image, file, header), _why = own_image(shared["whole_of"], files, options, first)
+        whole = Chosen(tuple(shared["whole"]), file, everything=True)
+        if solar and whole.box != (0, header["NAXIS1"] - 1, 0, header["NAXIS2"] - 1):
+            whole, _image = _along_with(frames, whole._replace(with_sun=True), image, options, first)
+        chosen["whole"] = whole
+        chosen.setdefault("region", whole._replace(box=_even_box(whole.box, 0, 0, beyond=True)))
     path = _annotated(options)
     if path:
         (image, file, _header), why = own_image(path, files, options, first)
@@ -208,6 +210,20 @@ def own_image(path, files, options, first):
             break
         return (image, file, header), ""
     return first, why
+
+
+def _along_with(frames, one, image, options, first):
+    """``one``, a Chosen of the ``image`` in Solar XY, as it is counted if there are
+    images that go along with the Sun's rotation (_going_along); and the image that it
+    is counted from then."""
+    of, along = _going_along(frames, image, first[0])
+    with suppress(FrameError):  # (that one does not show its place on the Sun: nor will the frames)
+        if of != image:  # (it is where that one has it, and stays there)
+            near = frame_file(of, options)
+            box = placed({"chosen": {"region": one}}, "region", fits_header(near))
+            one, image = one._replace(box=box, file=near, own=one.file), of
+        one = one._replace(along=along)
+    return one, image
 
 
 def _going_along(frames, image, first):
@@ -265,9 +281,9 @@ def _inside(box, columns, rows):
 
 
 def placed(options, name, header, report=None):
-    """The "region", or the "box" of the line plot, in pixels of the image with
-    ``header``, over whose edge it can go; None if there is none.
-    ``report(message)`` hears what of it is not as it was asked for. Raises
+    """The "region", the "box" of the line plot, or the "whole" of a composite, in
+    pixels of the image with ``header``, over whose edge it can go; None if there is
+    none. ``report(message)`` hears what of it is not as it was asked for. Raises
     FrameError for an image that does not show its place on the Sun."""
     one = (options.get("chosen") or {}).get(name)
     if one is None:
@@ -307,8 +323,9 @@ def placed(options, name, header, report=None):
     if one.lost and report:
         report(one.lost)
     # (with the rotation, as large as it was chosen: for another spacecraft the place it had then can be by the
-    # limb, or behind the Sun)
-    x, y, columns, rows = _on_the_sun(one, _way(one, header, on_surface=not middle))
+    # limb, or behind the Sun. All there is to see is round the Sun wherever that is seen from)
+    on_surface = not middle and not (one.everything and two_places(fits_header(one.file), header))
+    x, y, columns, rows = _on_the_sun(one, _way(one, header, on_surface))
     return _by_whole_pixels(*(middle or (x, y)), columns, rows)
 
 
@@ -443,8 +460,6 @@ def _as_seen(header):
     an image that names no observer, which was taken from the Earth
     (layer_geometry.place_of)."""
     from astropy.wcs import WCS
-
-    from ..processing.layer_geometry import place_of
 
     when = utc_time(header_time(header))
     units = {str(header.get(f"CUNIT{axis}")).strip() for axis in (1, 2)}
