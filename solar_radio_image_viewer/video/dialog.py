@@ -153,6 +153,7 @@ class VideoCreationDialog(
         self._last_preview_frame = None
         self._notice = "", 0  # see show_status_message
         self._facts = []  # what kinds of images there are (frame_data.ImageFacts)
+        self._grids = []  # what pixels they have (series_frames.Frame.grid)
         self._preview_renderer = PreviewRenderer()
         self._preview_renderer.rendered.connect(self._on_preview_rendered)
         self._preview_renderer.status.connect(self._on_preview_status)

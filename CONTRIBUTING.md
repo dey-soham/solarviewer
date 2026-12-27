@@ -82,12 +82,13 @@ pane's own: whatever is new on an image has to be drawn in both, or
 **What is marked on an image** (the view, regions, annotations) goes to the
 next one as `processing/sky_view.py` has it: at the same pixels in RA/Dec, with
 the Sun's middle in Solar XY, and at the same pixels in images that follow the
-Sun's rotation themselves (`series_frames.turn_along()`). Between images taken
-from two places in space (`layer_geometry.two_places()`) it goes over the Sun's
-surface. What an image has no place for is `away` (`core/marks.py`): neither
-drawn nor measured, and back on the first image that has one. The curve under
-the image, the pictures that pass, the Time series window and Create video
-(`video/region.py`) ask the same functions.
+Sun's rotation themselves (`series_frames.turn_along()`). Where the pixels are of
+another size, as at another frequency, it is at the same place on the Sun.
+Between images taken from two places in space (`layer_geometry.two_places()`) it
+goes over the Sun's surface. What an image has no place for is `away`
+(`core/marks.py`): neither drawn nor measured, and back on the first image that
+has one. The curve under the image, the pictures that pass, the Time series
+window and Create video (`video/region.py`) ask the same functions.
 
 **Large images** of 4096 × 4096 pixels are why some things are done in one way
 only. An image's plane, `[x, y]`, lies in memory column after column: go through

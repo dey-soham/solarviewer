@@ -84,8 +84,9 @@ class PlanResult:
     of cubes among them the frames are, in words. ``apart`` has the images of
     the ``plan`` that a difference is only made with, or cannot be made of:
     {their place in it: what they are}. ``facts`` are the ImageFacts
-    of the images, one for each kind of image there is, and ``instrument`` is
-    that of the first as processing.instruments.detect_instrument tells it."""
+    of the images, one for each kind of image there is, ``grids`` what pixels
+    they have (Frame.grid, each once), and ``instrument`` is that of the first
+    as processing.instruments.detect_instrument tells it."""
 
     def __init__(self, problem=None, input_problem=None):
         self.problem = problem
@@ -100,6 +101,7 @@ class PlanResult:
         self.planes = ""
         self.apart = {}
         self.facts = []
+        self.grids = []
         self.instrument = None
 
 
@@ -622,6 +624,7 @@ class FramePlanner(QObject):
                 read[paths[0]] = _Read(facts=self._facts_of_casa(job, paths[0]))
         found = [read.get(path) or _Read() for path in paths]
         result.facts = list(dict.fromkeys(one.facts for one in found if one.facts is not None))
+        result.grids = list(dict.fromkeys(one.frame.grid for one in found if one.frame and one.frame.grid))
         result.instrument = found[0].instrument
 
     @staticmethod

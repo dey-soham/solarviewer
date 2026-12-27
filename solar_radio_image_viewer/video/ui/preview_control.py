@@ -69,7 +69,7 @@ class PreviewMixin:
     def _offer_for_images(self, plan):
         """Offer what the images of ``plan`` can be shown as, and grey what
         none of them can."""
-        self._facts = plan.facts
+        self._facts, self._grids = plan.facts, plan.grids
         self._offer_products(plan.facts)
         self._offer_conversions(plan.facts)
         self._offer_for_instrument(plan.instrument, any(one.background for one in plan.facts))

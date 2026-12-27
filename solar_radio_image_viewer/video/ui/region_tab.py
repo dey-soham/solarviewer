@@ -147,17 +147,28 @@ class RegionTabMixin:
 
     def _say_whose_pixels(self):
         """Under the boxes, which image their numbers are pixels of, where that
-        is not the one seen: in Solar XY the region is at others in that. (Its
-        row stays there from frame to frame, or those below it would jump.)"""
-        of, lost = self._counted_from() if self.region_enabled.isChecked() and self._on_solar_xy() else ("", "")
-        self._region_form.show_row(self.pixels_of_label, bool(of))
+        is not the one seen and the region is at others in that: in Solar XY, and
+        in RA/Dec where the images have pixels of several sizes. (Its row stays
+        there from frame to frame, or those below it would jump.)"""
+        of, lost = self._counted_from() if self.region_enabled.isChecked() else ("", "")
+        elsewhere = self._on_solar_xy() or self._at_other_pixels()
+        self._region_form.show_row(self.pixels_of_label, bool(of) and (elsewhere or len(self._grids) > 1))
         text = tip = ""
-        if of and of != self._image_drawn():
+        if of and of != self._image_drawn() and elsewhere:
             text = f"Pixels of {name_among(of, self._preview_files)}"
             why = lost or "The region was chosen on this image; the others show the same part of the Sun"
             tip = as_typed(f"{why}\n{of}")
         self.pixels_of_label.setFullText(text)
         self.pixels_of_label.setToolTip(tip)
+
+    def _at_other_pixels(self):
+        """Whether the frame seen has the region at other pixels than the image
+        that it is counted from (one without sky coordinates has less of it)."""
+        drawn = self._preview_geometry
+        return bool(
+            drawn and drawn["region"] and drawn["shown"] != drawn["region"].box
+            and any(one.coordinates != "other" for one in self._facts)
+        )
 
     def _counted_from(self):
         """(the image whose pixels the region's numbers are, ""): the one it was

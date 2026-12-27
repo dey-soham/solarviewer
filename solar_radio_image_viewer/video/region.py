@@ -7,7 +7,8 @@ frame of the video. In Solar XY they are a part of the Sun: as what is marked in
 the main window does (processing/sky_view.py), they go with it through images
 that are all of one place in the sky, or follow its rotation if that is asked
 for. In RA/Dec, and in cut-outs that follow the rotation themselves, they stay at
-their pixels.
+their pixels; where these are of another size, as at another frequency, they are
+at the same place on the Sun.
 
 A box is (x_min, x_max, y_min, y_max), the last pixels included. No Qt: frames
 are drawn in worker processes.
@@ -181,8 +182,7 @@ def settle_chosen(files, options, first):
 def own_image(path, files, options, first):
     """((the image ``path`` that something was chosen on, its FITS file, its
     header), ""), or the ``first`` frame's for none. If it cannot be read, those of
-    where it was moved to, else the first's, too, and what is wrong with it, if that
-    matters."""
+    where it was moved to, else the first's, too, and what is wrong with it."""
     if not path:
         return first, ""
     coordinates, why = coordinate_type(first[-1]), ""
@@ -198,8 +198,7 @@ def own_image(path, files, options, first):
             file = frame_file(image, options)
             header = fits_header(file)
         except Exception as e:
-            if coordinates == "hpc":  # (else it is at the same pixels in all of them)
-                why = why or (str(e) if isinstance(e, FrameError) else why_unreadable(image, e))
+            why = why or (str(e) if isinstance(e, FrameError) else why_unreadable(image, e))
             continue
         if coordinate_type(header) != coordinates:
             why = OTHER_COORDINATES  # (the settings of other images)
@@ -275,12 +274,16 @@ def placed(options, name, header, report=None):
         if report:
             report(f"{NAMES[name]} {message}")
 
-    if coordinate_type(header) != "hpc":
+    frame, box = coordinate_type(header), one.box
+    if frame != "hpc":
         if one.rotates:
             say("does not follow the Sun's rotation: the images are not in helioprojective coordinates")
-        if one.lost and report:
+        if frame == coordinate_type(fits_header(one.file)) == "radec":
+            box = _by_whole_pixels(*_on_the_sun(one, header))
+        # (if its image is gone: at the same pixels in every one it does not matter which it was)
+        if report and one.lost and (box != one.box or one.lost.endswith(OTHER_COORDINATES)):
             report(one.lost)
-        return one.box
+        return box
     still, middle = at_its_pixels(one, header), None
     if one.rotates:
         try:
@@ -291,14 +294,18 @@ def placed(options, name, header, report=None):
             stays = "pixels" if still else "Solar X and Y"
             say(f"stays at its {stays} and does not follow the Sun's rotation: {e}")
     if still and not middle:
-        return one.box
+        return box
     if one.lost and report:
         report(one.lost)
     # (with the rotation, as large as it was chosen: for another spacecraft the place it had then can be by the
     # limb, or behind the Sun)
     x, y, columns, rows = _on_the_sun(one, header, on_surface=not middle)
-    x, y = middle or (x, y)
-    # By whole pixels, half of one always the same way: a region and a box keep their distance
+    return _by_whole_pixels(*(middle or (x, y)), columns, rows)
+
+
+def _by_whole_pixels(x, y, columns, rows):
+    """The box of so many ``columns`` and ``rows`` round the middle ``x`` and ``y``.
+    Half a pixel goes always the same way: a region and a box keep their distance."""
     columns, rows = max(1, round(columns)), max(1, round(rows))
     left, bottom = (math.floor(at - (count - 1) / 2 + 0.5 + 1e-6) for at, count in ((x, columns), (y, rows)))
     return left, left + columns - 1, bottom, bottom + rows - 1
@@ -365,8 +372,8 @@ def way_of_annotations(options, header, report):
 
 
 def _on_the_sun(one, header, on_surface=True):
-    """Where ``one``, a Chosen of an image in Solar XY, is on another with
-    ``header`` (see _way): its middle x and y, and how many pixels it has across and up."""
+    """Where ``one``, a Chosen, is on another image with ``header`` (see _way): its
+    middle x and y, and how many pixels it has across and up."""
     move = _way(one, header, on_surface)
     x_min, x_max, y_min, y_max = one.box
     box = *_middle(one.box), x_max - x_min + 1, y_max - y_min + 1, 0.0
@@ -419,13 +426,13 @@ def cut_out(data, box, blank=False):
 
 def crop_region(data, options, header, report=None):
     """(what the region shows of ``data``, that of the image with ``header``; the
-    pixel (x, y) at its lower left corner): all of it without a region. One in
-    Solar XY is blank past the edge of the image, so that all frames are of the
+    pixel (x, y) at its lower left corner): all of it without a region. Past the
+    edge of an image with sky coordinates it is blank, so that all frames are of the
     same part of the Sun. Raises FrameError; ``report``: see placed."""
     region = placed(options, "region", header, report)
     if region is None:
         return data, (0, 0)
-    return cut_out(data, region, blank=options["chosen"]["region"].with_sun)
+    return cut_out(data, region, blank=options["chosen"]["region"].with_sun or coordinate_type(header) == "radec")
 
 
 def say_what_is_off(options, header, report):
