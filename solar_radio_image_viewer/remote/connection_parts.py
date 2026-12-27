@@ -309,7 +309,7 @@ class AskDialog(SnugDialog):
                 edit.setEchoMode(QLineEdit.Password)
             edit.textEdited.connect(self._say_nothing)
             if name:
-                label = WrappedLabel(name, "Hint")
+                label = WrappedLabel(name, "Label")
                 label.setBuddy(edit)
                 layout.addWidget(label)
             edit.setAccessibleName(name or title)

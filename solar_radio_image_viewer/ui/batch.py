@@ -465,7 +465,7 @@ class BatchWindow(QDialog):
     def row_label(self, text):
         """A row's name at its left, as the downloaders' Cadence and Source."""
         label = QLabel(text)
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         label.setMinimumWidth(label.fontMetrics().horizontalAdvance(self.WIDEST_LABEL) + 8)
         return label
 
@@ -878,7 +878,7 @@ class BatchWindow(QDialog):
         grid.setVerticalSpacing(6)
         self.summary_values = {}
         for i, key in enumerate(self.SUMMARY_ROWS):
-            name = self._label(key, "Hint")
+            name = self._label(key, "Label")
             grid.addWidget(name, i, 0, Qt.AlignTop)
             value = self._label("", rich=True)
             value.setWordWrap(True)
@@ -890,9 +890,8 @@ class BatchWindow(QDialog):
         layout.addWidget(self.files_rule)
         self.files_head = self._label("", "Meta")
         layout.addWidget(self.files_head)
-        from .styles import set_mono
 
-        self.files_list = set_mono(self._label("", "Meta"))
+        self.files_list = self._label("", "Meta")
         self.files_list.setWordWrap(True)
         self.files_list.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.files_list.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -949,7 +948,7 @@ class BatchWindow(QDialog):
             tile_layout.setContentsMargins(9, 7, 9, 7)
             tile_layout.setSpacing(1)
             tile_layout.addWidget(self._label(name, "Meta"))
-            value = self._label("0", "Mono")
+            value = self._label("0")
             tile_layout.addWidget(value)
             self.tile_values[name] = value
             tiles.addWidget(tile, 1)

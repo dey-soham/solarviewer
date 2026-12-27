@@ -822,7 +822,7 @@ class SyncPopover(Popover):
         foot.setContentsMargins(0, 0, 0, 0)
         foot.setSpacing(6)
         in_sync = QLabel("In sync")
-        in_sync.setObjectName("Hint")
+        in_sync.setObjectName("Label")
         foot.addWidget(in_sync)
         self._badges = QHBoxLayout()
         self._badges.setSpacing(4)
@@ -906,7 +906,6 @@ class CursorValues(QFrame):
             cell_layout.addWidget(caption)
             cell_layout.addStretch()
             value = QLabel("—")
-            value.setObjectName("Mono")
             cell_layout.addWidget(value)
             self._grid.addWidget(cell, index // 2, index % 2)
             self._cells[pane] = value

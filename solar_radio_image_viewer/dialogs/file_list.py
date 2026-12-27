@@ -8,7 +8,7 @@ import os
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt
-from PyQt5.QtGui import QFontMetrics
+from PyQt5.QtGui import QFont, QFontMetrics
 from PyQt5.QtWidgets import (
     QApplication,
     QDialog,
@@ -93,7 +93,7 @@ class FileListWindow(QDialog):
         # Wide enough for the names, which often differ in their middle only
         longest = max((self.list.item(row).text() for row in range(self.list.count())), key=len, default="")
         font = self.list.font()
-        font.setBold(True)
+        font.setWeight(QFont.DemiBold)
         around = self.width() - self.list.viewport().width() + 60  # (margins, scroll bar)
         name = QFontMetrics(font).horizontalAdvance(longest)
         fit_to_screen(self, min(max(550, name + around), 1000), 700)
@@ -146,11 +146,11 @@ class FileListWindow(QDialog):
         self._search()
 
     def _mark(self, place, shown):
-        """The image shown is ``shown``, in row ``place``: bold, and selected."""
+        """The image shown is ``shown``, in row ``place``: stronger, and selected."""
         font = self.list.font()
         for row, path in enumerate(self._listed):
             if path in (shown, self._shown):
-                font.setBold(path == shown)
+                font.setWeight(QFont.DemiBold if path == shown else QFont.Normal)
                 self.list.item(row).setFont(font)
         self._shown = shown
         if place >= 0 and not self.list.item(place).isHidden():
