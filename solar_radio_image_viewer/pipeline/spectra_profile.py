@@ -369,7 +369,6 @@ class ProfileWindow(QWidget):
         head.addWidget(self.at_label)
         head.addStretch()
         self.readout = QLabel()
-        self.readout.setObjectName("Mono")
         self.readout.setToolTip("The sample under the cursor")
         head.addWidget(self.readout)
         self.wholeBtn = QToolButton()

@@ -1140,7 +1140,7 @@ class OverlayToggles(QWidget):
 
 class Readout(QFrame):
     """The line under the well: Solar X/Y, distance from disk centre in solar
-    radii and the observer, in monospace; the frame's scale and width at the
+    radii and the observer; the frame's scale and width at the
     right, in true arcsec too. While reframing, the region's size and corners
     and the "Load this region" link; a note when the limb drawn misses the
     disk."""
@@ -1153,7 +1153,6 @@ class Readout(QFrame):
         layout.setContentsMargins(14, 2, 14, 2)
         layout.setSpacing(SPACE_S)
         self.coords = QLabel(NO_POINTER)
-        self.coords.setObjectName("Mono")
         self.coords.setMinimumWidth(self.coords.fontMetrics().horizontalAdvance("Solar X −0000″  Y −0000″ · 0.00 R☉"))
         layout.addWidget(self.coords)
         self.note = QLabel("")
@@ -1168,8 +1167,7 @@ class Readout(QFrame):
         layout.addWidget(self.load_region)
         layout.addStretch()
         self.aside = QLabel("")
-        self.aside.setObjectName("DetailMono")
-        self.aside.setProperty("muted", "true")
+        self.aside.setObjectName("SecondaryText")
         layout.addWidget(self.aside)
         view.pointer.connect(self.show_pointer)
         view.region_changed.connect(self.show_region)

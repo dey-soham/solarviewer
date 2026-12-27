@@ -49,7 +49,18 @@ from PyQt5.QtWidgets import (
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
 from .ui.icons import as_search_field
-from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, text_font, theme_manager
+from .ui.styles import (
+    FONT_CAPTION,
+    SPACE_L,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XS,
+    WEIGHT_MEDIUM,
+    set_hand_cursor,
+    strong,
+    text_font,
+    theme_manager,
+)
 from .ui.widgets import empty_note, foot_buttons, key_caps, kicker, rule
 
 # ---------------------------------------------------------------------------
@@ -1669,7 +1680,7 @@ def key_html(key, palette):
     borders, so the cap is a filled box)."""
     text = html.escape(key).replace(" ", "&nbsp;")
     return (
-        f'<span style="font-weight:600; background-color:{palette["line"]}; '
+        f'<span style="font-weight:{WEIGHT_MEDIUM}; background-color:{palette["fill"]}; '
         f'color:{palette["text"]};">&nbsp;{text}&nbsp;</span>'
     )
 
@@ -1686,16 +1697,16 @@ _MODIFIER_GESTURE = re.compile(r"^(Shift|Ctrl|Alt)\+(.+)$")
 
 def gesture_html(gestures, palette):
     """Mouse gestures ("Scroll", "Shift+Drag"), or a tuple of alternatives,
-    as bold words, a modifier before them drawn as a key."""
+    as strong words, a modifier before them drawn as a key."""
     if isinstance(gestures, str):
         gestures = (gestures,)
     shown = []
     for gesture in gestures:
         modifier = _MODIFIER_GESTURE.match(gesture)
         if modifier:
-            shown.append(key_html(modifier.group(1), palette) + f"<b>{unbroken('+' + modifier.group(2))}</b>")
+            shown.append(key_html(modifier.group(1), palette) + strong(unbroken("+" + modifier.group(2))))
         else:
-            shown.append(f"<b>{unbroken(html.escape(gesture, quote=False))}</b>")
+            shown.append(strong(unbroken(html.escape(gesture, quote=False))))
     return " or ".join(shown)
 
 
@@ -1719,7 +1730,7 @@ def to_html(text, palette):
         parts.append(_plain(text[last:match.start()]))
         last = match.end()
         if match.group("bold"):
-            parts.append(f"<b>{unbroken(html.escape(match.group('bold'), quote=False))}</b>")
+            parts.append(strong(unbroken(html.escape(match.group("bold"), quote=False))))
         elif match.group("key"):
             parts.append(key_html(match.group("key"), palette))
         elif match.group("code"):
@@ -1734,7 +1745,7 @@ def to_html(text, palette):
                 unbroken(html.escape(name, quote=False)).replace(" ", " " if len(name) > 18 else "&nbsp;")
                 for name in map(str.strip, match.group("menu").split(ARROW))
             ]
-            parts.append("<b>" + f"&nbsp;{ARROW} ".join(names) + "</b>")
+            parts.append(strong(f"&nbsp;{ARROW} ".join(names)))
             if match.group("keys"):
                 caps = keys_html(tuple(k.strip() for k in match.group("keys").split("|")), palette)
                 parts.append(f" ({caps})")
@@ -1880,7 +1891,7 @@ class MainWindowFigure(QWidget):
             size = max(size, self.KEPT / scale)
         font = QFont(self.font())
         font.setPixelSize(max(1, round(size)))
-        font.setBold(bold)
+        font.setWeight(QFont.DemiBold if bold else QFont.Normal)
         return font, size
 
     def _width(self, painter, scale, text, size=13, bold=False, kept=False):
@@ -2071,7 +2082,7 @@ class MainWindowFigure(QWidget):
     def _draw_markers(self, painter, p, scale):
         font = QFont(self.font())
         font.setPixelSize(12)
-        font.setBold(True)
+        font.setWeight(QFont.DemiBold)
         painter.setFont(font)
         r = self.MARKER
         for number, (x, y) in enumerate(self._marks, start=1):

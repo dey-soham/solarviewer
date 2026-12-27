@@ -60,7 +60,7 @@ from ..ui.download_window import (
     window_text,
 )
 from ..ui.icons import painted_icon
-from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, mono_font, set_tone, theme_manager
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, set_tone, text_font, theme_manager
 from ..ui.widgets import kicker, kicker_row
 from ..utils.whole_files import UNFINISHED
 
@@ -790,7 +790,7 @@ class TimesFound(QWidget):
         super().__init__(parent)
         self.times = []
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self._font = mono_font(FONT_CAPTION)
+        self._font = text_font(FONT_CAPTION)
 
     def show_times(self, times):
         self.times = list(times)
@@ -967,7 +967,7 @@ class SolarDataViewerGUI(DownloadWindow):
 
     @staticmethod
     def _row_name(text):
-        label = _label(text, "Hint")
+        label = _label(text, "Label")
         label.setFixedWidth(60)
         return label
 

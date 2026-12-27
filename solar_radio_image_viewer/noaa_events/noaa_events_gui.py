@@ -39,7 +39,7 @@ except ImportError:
 from ..solar_context.active_regions import region_number
 from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..solar_context.cme_alerts import DONKI_FIRST
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_mono, theme_manager
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager
 from . import noaa_events as ne
 from .cache import _noaa_cache
 from .conditions_tab import ConditionsTabMixin
@@ -609,7 +609,7 @@ class NOAAEventsViewer(
         before = self._day_button("chevron-left", "Day before", "Alt+Left", -1)
         bar.addWidget(before)
 
-        self.date_edit = set_mono(QLineEdit(), small=True)
+        self.date_edit = QLineEdit()
         self.date_edit.setAccessibleName("Date, UTC")
         self.date_edit.setToolTip("The day to show, as 2023-03-10. One fetched before shows at once, a new one after Fetch")
         self.date_edit.setMinimumWidth(130)

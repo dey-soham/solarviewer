@@ -44,7 +44,7 @@ from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_mono, set_tone
+from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_tone
 from ..ui.widgets import ElidedLabel, NumberEdit, button_bar, dialog_layout, inline_unit, segmented
 from .form import field_label, form_block, readable_number
 from .solar_disk_style import density_model_combo, density_times_spin
@@ -209,7 +209,6 @@ class _Page(QWidget):
     def result(self, name, tip):
         """A row that says a value, and a button to copy it."""
         label = QLabel()
-        label.setObjectName("Mono")
         label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         label.setToolTip(tip)
         self._copier(self.add(name, label, tip), name, label, label.text)
@@ -503,7 +502,7 @@ class _Sun(_Page):
     def __init__(self):
         super().__init__()
         self.heading("Date", copied=False)
-        self.date = set_mono(QLineEdit(datetime.now(timezone.utc).strftime(TIME_FORMAT)), small=True)
+        self.date = QLineEdit(datetime.now(timezone.utc).strftime(TIME_FORMAT))
         self.date.setAccessibleName("Date and time")
         self.date.setToolTip("UTC, as YYYY-MM-DD HH:MM[:SS], or the day alone (Alt+Down: calendar)")
         self.date.textEdited.connect(self._work_out)

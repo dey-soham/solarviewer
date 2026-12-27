@@ -2107,10 +2107,10 @@ class DynamicSpectraDialog(QDialog):
             if button is not self.run_btn:
                 button.setAutoDefault(False)  # Enter in a field is for the main button
 
-        # The form's labels, as on every kicker form
+        # The form's labels, as on every form
         for label in self.tabs.findChildren(QLabel):
             if not label.objectName():
-                label.setObjectName("Hint")
+                label.setObjectName("Label")
                 set_tone(label, None)  # (sized by the rows, so polished already)
 
         # fields may shrink with the window (a spin box or combo box keeps its widest text by default)
@@ -2883,7 +2883,7 @@ class DynamicSpectraDialog(QDialog):
                 rows.append(("Run time", run_time))
         while len(self._summary_rows) < len(rows):
             name = QLabel()
-            name.setObjectName("Hint")
+            name.setObjectName("Label")
             name.setAlignment(Qt.AlignTop | Qt.AlignLeft)
             value = QLabel()
             value.setWordWrap(True)

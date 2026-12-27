@@ -268,7 +268,6 @@ class CurveList(QWidget):
         box.setIconSize(QSize(18, 14))
         box.toggled.connect(lambda _on: self._toggled(box.key))
         value, note = QLabel(), QLabel()
-        value.setObjectName("Mono")
         value.setToolTip("Its value in the image on screen")
         note.setObjectName("Meta")
         note.setAlignment(Qt.AlignRight)

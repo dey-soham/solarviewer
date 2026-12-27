@@ -470,7 +470,6 @@ class DownloadWindow(QDialog):
                  ("End", self.end_edit, self._end_edited, "Sets how long the range is"))
         for col, (name, edit, edited, tip) in enumerate(about):
             grid.addWidget(_label(name, "Meta"), 0, col)
-            set_mono(edit, small=True)
             edit.setPlaceholderText(TIME_HINT)
             edit.setToolTip(f"UTC, as {TIME_HINT} (Alt+Down: calendar)\n{tip}")
             edit.setAccessibleName(f"{name}, UTC")
@@ -638,7 +637,7 @@ class DownloadWindow(QDialog):
         grid.setVerticalSpacing(SPACE_XS)
         self.summary_values = {}
         for i, key in enumerate((*self.SUMMARY_ROWS, "On disk")):
-            name, value = _label(key, "Hint"), LinkText()
+            name, value = _label(key, "Label"), LinkText()
             value.linkActivated.connect(self._summary_link)
             grid.addWidget(name, i, 0, Qt.AlignTop)
             grid.addWidget(value, i, 1)
@@ -669,8 +668,8 @@ class DownloadWindow(QDialog):
         self.timeline = Timeline()
         layout.addWidget(self.timeline)
         ends = QHBoxLayout()
-        self.timeline_start = _label("", "Meta", mono=True)
-        self.timeline_end = _label("", "Meta", mono=True)
+        self.timeline_start = _label("", "Meta")
+        self.timeline_end = _label("", "Meta")
         ends.addWidget(self.timeline_start)
         ends.addStretch()
         ends.addWidget(self.timeline_end)
@@ -698,7 +697,6 @@ class DownloadWindow(QDialog):
         layout.setSpacing(SPACE_M)
         head, self.elapsed_label = kicker_row("Downloading", "0:00 elapsed")
         self.progress_kicker = head.findChild(QLabel, "Heading")
-        set_mono(self.elapsed_label)
         layout.addWidget(head)
         block = QVBoxLayout()
         block.setSpacing(SPACE_XS)
@@ -733,7 +731,7 @@ class DownloadWindow(QDialog):
             tile_layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
             tile_layout.setSpacing(0)
             tile_layout.addWidget(_label(name, "Meta"))
-            value = _label("—", "Mono")
+            value = _label("—")
             tile_layout.addWidget(value)
             self.tile_values[name] = value
             tiles.addWidget(tile, 1)

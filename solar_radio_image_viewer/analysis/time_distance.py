@@ -58,7 +58,6 @@ class SpeedList(QWidget):
         name, speed, radii, button = QLabel(), QLabel(), QLabel(), QToolButton()
         name.setObjectName("Meta")
         name.setFixedWidth(12)
-        speed.setObjectName("Mono")
         radii.setObjectName("Meta")
         button.setObjectName("IconOnlyNBGButton")
         button.setFixedSize(24, 24)

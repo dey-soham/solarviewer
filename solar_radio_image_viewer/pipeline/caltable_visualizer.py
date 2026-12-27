@@ -87,9 +87,9 @@ HELP = (
             ("Bandpass", "Gains over frequency: tables of bandpass"),
             ("Crossphase", "Phase between X and Y, with a quadratic fit"),
             ("Selfcal", "Gains per antenna and over time: tables of gaincal"),
-        ), "Hint"),
-        ("Views of a bandpass", tuple((v.name, v.tip) for v in BANDPASS_VIEWS), "Hint"),
-        ("Views of selfcal gains", tuple((v.name, v.tip) for v in SELFCAL_VIEWS), "Hint"),
+        ), "Strong"),
+        ("Views of a bandpass", tuple((v.name, v.tip) for v in BANDPASS_VIEWS), "Strong"),
+        ("Views of selfcal gains", tuple((v.name, v.tip) for v in SELFCAL_VIEWS), "Strong"),
     ),
     (
         ("Pages of antennas", (
@@ -294,7 +294,7 @@ class SolutionsTab(PlotTab):
         self.view_combo.currentTextChanged.connect(lambda name: self.redraw(f"Drawing {name}…"))
         for text, combo in (("Plots per page", self.grid_combo), ("View", self.view_combo)):
             label = QLabel(text)
-            label.setObjectName("Hint")
+            label.setObjectName("Label")
             self.controls.addWidget(label)
             self.controls.addWidget(combo)
         self._update_controls()
@@ -302,7 +302,7 @@ class SolutionsTab(PlotTab):
     def _chooser(self, name, tip):
         """A menu beside Open…, there when a table has several of ``name``."""
         label = QLabel(name)
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         combo = QComboBox()
         combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # (the next table's can be longer)
         combo.setToolTip(tip)

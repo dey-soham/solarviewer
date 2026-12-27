@@ -692,7 +692,7 @@ def inline_unit(entry, unit):
     """Show ``unit`` (say "σ") in muted text inside the right end of the
     line edit ``entry``; what is typed stays clear of it. Returns the label."""
     label = QLabel(unit, entry)
-    label.setObjectName("Hint")
+    label.setObjectName("Caption")
     label.setAttribute(Qt.WA_TransparentForMouseEvents)  # clicks reach the entry
     margins = entry.textMargins()
     entry.setTextMargins(
@@ -850,10 +850,10 @@ def key_caps(keys):
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(SPACE_XS)
             lines.addLayout(line)
-        for word, role in ([("or", "Hint")] if index else []) + [
+        for word, role in ([("or", "Caption")] if index else []) + [
             pair
             for i, part in enumerate(key_parts(key))
-            for pair in ([("+", "Hint")] if i else []) + [(part, "Key")]
+            for pair in ([("+", "Caption")] if i else []) + [(part, "Key")]
         ]:
             label = QLabel(word)
             label.setObjectName(role)

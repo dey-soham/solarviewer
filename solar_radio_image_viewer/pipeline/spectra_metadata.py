@@ -6,7 +6,7 @@ the file shown, in tabs, with a filter over them.
 import os
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor, QFont
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -61,17 +61,13 @@ class _HeaderTable(QTableWidget):
 
     def _fill(self, header):
         mono = mono_font(FONT_CAPTION)
-        bold = QFont(mono)
-        bold.setBold(True)
         cards = header.cards
         self.setRowCount(len(cards))
         for row, card in enumerate(cards):
             value = "" if card.value is None else str(card.value)
-            for column, (text, font) in enumerate(
-                ((str(card.keyword), bold), (value, mono), (str(card.comment or ""), mono))
-            ):
+            for column, text in enumerate((str(card.keyword), value, str(card.comment or ""))):
                 item = QTableWidgetItem(text)
-                item.setFont(font)
+                item.setFont(mono)
                 self.setItem(row, column, item)
 
     def tint_comments(self, palette):
