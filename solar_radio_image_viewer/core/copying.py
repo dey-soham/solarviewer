@@ -11,6 +11,7 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import IMAGE_NEEDED, show_error, show_warning
+from ..ui.messages import toast
 from ..ui.styles import theme_manager
 
 SHARPER = 2  # times the pixels a picture has on the screen
@@ -50,8 +51,8 @@ class CopyingMixin:
             dpi = SHARPER * pane.figure.dpi
             picture = as_image(page.pixels(dpi), dpi)
         QApplication.clipboard().setImage(picture)
-        what = f"the picture of {pane.shown_name()}" if pane.overview_open() else "the picture"  # (it is not in sight)
-        self.statusBar().showMessage(f"Copied {what} · {picture.width():,} × {picture.height():,} px", 8000)
+        what = f"Picture of {pane.shown_name()}" if pane.overview_open() else "Picture"  # (it is not in sight)
+        toast(self, f"{what} copied, {picture.width():,} × {picture.height():,} pixels")
 
     def copy_as_python(self):
         """Image > Copy as Python: a script that draws the figure of the
@@ -74,7 +75,7 @@ class CopyingMixin:
             show_error(self, "Copy as Python", f"The file of the image could not be read: {reason(e)}")
         else:
             QApplication.clipboard().setText(script)
-            self.statusBar().showMessage(f"Copied a script of {len(script.splitlines())} lines", 8000)
+            toast(self, f"Python script copied, {len(script.splitlines())} lines", "Paste it into a file or a notebook: it draws this figure.")
 
     def _check_copy_as_python(self):
         """Grey Copy as Python, saying why, where a script cannot draw what
