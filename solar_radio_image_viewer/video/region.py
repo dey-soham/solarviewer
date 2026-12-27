@@ -160,8 +160,11 @@ def settle_chosen(files, options, first):
             one = one._replace(box=box)
         chosen[name] = one
     if painted and "region" not in chosen:
-        # (all there is to see is more than the image, or can be)
-        chosen["region"] = Chosen(_even_box(options["composite_shared"]["whole"], 0, 0, beyond=True), first[1])
+        # (all there is to see is more than the image, or can be: what lies round it is round the Sun)
+        whole = options["composite_shared"]["whole"]
+        round_it = solar and tuple(whole) != (0, first[-1]["NAXIS1"] - 1, 0, first[-1]["NAXIS2"] - 1)
+        along = _going_along(frames, first[0], first[0])[1] if round_it else ()
+        chosen["region"] = Chosen(_even_box(whole, 0, 0, beyond=True), first[1], round_it, along)
     path = _annotated(options)
     if path:
         (image, file, _header), why = own_image(path, files, options, first)
@@ -295,7 +298,10 @@ def placed(options, name, header, report=None):
             stays = "pixels" if still else "Solar X and Y"
             say(f"stays at its {stays} and does not follow the Sun's rotation: {e}")
     if still and not middle:
-        return box
+        last = header["NAXIS1"] - 1, header["NAXIS2"] - 1
+        if one.with_sun or max(abs(box[1] - last[0]), abs(box[3] - last[1])) <= 2:
+            return box
+        return 0, last[0], 0, last[1]  # (all of the image, of a composite, is all of one of another size)
     if one.lost and report:
         report(one.lost)
     # (with the rotation, as large as it was chosen: for another spacecraft the place it had then can be by the
