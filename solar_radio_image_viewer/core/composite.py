@@ -907,7 +907,8 @@ def _save_composite(pane, files):
     for picture in saved["pictures"]:
         picture["path"] = picture["path"] and files.name(picture["path"])
     folder = pane.composite_folder and named(pane.composite_folder)
-    of = named(pane.composite_files()[1])
+    # (shown alone, the image may have been stepped away from the one that its layers are of the time of)
+    of = named(pane._composite_at or pane.composite_files()[1])
     return {**saved, "on": pane.composite_on, "of": of, "folder": folder, "turned": pane._composite_turned}
 
 
