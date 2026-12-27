@@ -241,15 +241,30 @@ def _downloading(original, report, state):
 
 def _replacing(original, report, _state):
     """``original`` (casaconfig's ``get_data_lock``, with which it begins to
-    replace what it has), reported before it runs. Not where nothing was there
-    to replace: after a first download that was broken off CASA does not load,
-    and ``why_no_start`` says what to do."""
+    replace what it has), reported once the lock is its own, before it writes
+    into it. Until then it looks for a network, and waits for another program
+    that has the lock: nothing is cut short by an end there. Not where nothing
+    was there to replace: after a first download that was broken off CASA does
+    not load, and ``why_no_start`` says what to do."""
+
+    def opens(*args, **kwargs):
+        import fcntl  # (not on Windows, where CASA is not either)
+
+        lock = open(*args, **kwargs)
+        fcntl.lockf(lock, fcntl.LOCK_EX)  # (as ``original`` does next: it has it then)
+        report(REPLACE)
+        return lock
 
     @functools.wraps(original)
     def wrapper(*args, **kwargs):
-        if "pull_data" not in (*args, *kwargs.values()):  # (which of its functions asks)
-            report(REPLACE)
-        return original(*args, **kwargs)
+        if "pull_data" in (*args, *kwargs.values()):  # (which of its functions asks)
+            return original(*args, **kwargs)
+        module = importlib.import_module("casaconfig.private.get_data_lock")
+        module.open = opens  # (goes before Python's own there; the lock is all it opens)
+        try:
+            return original(*args, **kwargs)
+        finally:
+            del module.open
 
     return wrapper
 
