@@ -24,6 +24,7 @@ from ..ui.recent_files import recent_images, told_apart
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
+from .compare import PAGES, PANES
 from .light_curve import CURVES
 from .session import SUFFIX
 
@@ -163,10 +164,11 @@ def window_entries(window):
     entries += _of_choices(pane)
     entries += _of_fields(page, pane)
     entries += _of_inspector_tabs(page)
-    entries += _of_inspector(pane.display_page, "Display")
-    entries += _of_inspector(pane.statistics_page, "Statistics")
+    for index, (name, attribute) in enumerate(PAGES):
+        if page.inspector_tabs.isTabVisible(index):
+            entries += _of_inspector(getattr(pane, attribute), name)
     if page.layout_size > 1:
-        entries += _of_inspector(page._compare_panel, "Compare")
+        entries += _of_inspector(page._compare_panel, PANES)
         entries += _of_synced(page)
     entries += [
         Entry(action.text(), "Layout", action.trigger, tip="Of this tab's images",
@@ -333,7 +335,7 @@ def _of_fields(page, pane):
 
     def type_in(field):
         if field in (pane.vmin_entry, pane.vmax_entry, pane.gamma_entry):
-            page.inspector_tabs.setCurrentIndex(0)
+            page.show_page("Display")
         field.setFocus()
         field.selectAll()
 

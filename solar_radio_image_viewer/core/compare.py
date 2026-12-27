@@ -113,6 +113,17 @@ VEIL_HOLD_MS = 900
 SPINNER_SIZE = 36  # the spinner's diameter, in points
 
 
+# The pages of the inspector for one image, and the pane's attribute with each
+PAGES = (
+    ("Display", "display_page"),
+    ("Measure", "measure_page"),
+    ("Time", "time_page"),
+    ("Info", "info_page"),
+    ("Layers", "layers_page"),
+)
+PANES = "Panes"  # the one of all of them, with more than one slot
+
+
 def _positions(size):
     """(row, column) of each slot of a layout of ``size``."""
     if size == 1:
@@ -983,13 +994,13 @@ class ImagePage(QWidget):
         self.inspector_tabs = QTabWidget()
         self.inspector_tabs.setObjectName("InspectorTabs")
         self.inspector_tabs.tabBar().setFocusPolicy(Qt.NoFocus)
-        self._display_pages = QStackedWidget()
-        self._statistics_pages = QStackedWidget()
-        self.inspector_tabs.addTab(self._display_pages, "Display")
-        self.inspector_tabs.addTab(self._statistics_pages, "Statistics")
+        self._page_stacks = {name: QStackedWidget() for name, _attribute in PAGES}
+        for name, stack in self._page_stacks.items():
+            self.inspector_tabs.addTab(stack, name)
         self._compare_panel = ComparePanel(self)
-        self.inspector_tabs.addTab(ScrollPage(self._compare_panel), "Compare")
-        self.inspector_tabs.setTabVisible(2, False)  # with more than one slot
+        self.inspector_tabs.addTab(ScrollPage(self._compare_panel), PANES)
+        for name in ("Time", "Layers", PANES):
+            self.offer_page(name, False)  # (until there are several images, a composite, several panes)
         layout.addWidget(self.inspector_tabs, 1)
 
         self._readouts = QStackedWidget()
@@ -997,6 +1008,33 @@ class ImagePage(QWidget):
         self.cursor_values = CursorValues(self)
         layout.addWidget(self.cursor_values)
         return inspector
+
+    def _page_index(self, name):
+        """The tab of the inspector's page ``name``, or None."""
+        tabs = self.inspector_tabs
+        return next((index for index in range(tabs.count()) if tabs.tabText(index) == name), None)
+
+    def offer_page(self, name, offered):
+        """The inspector has its page ``name`` among the tabs, or not. The one
+        shown gives way to the first when it goes."""
+        index = self._page_index(name)
+        if not offered and self.inspector_tabs.currentIndex() == index:
+            self.inspector_tabs.setCurrentIndex(0)
+        self.inspector_tabs.setTabVisible(index, offered)
+
+    def show_page(self, name):
+        """The inspector shows its page ``name`` ("Measure"), if it has it."""
+        index = self._page_index(name)
+        if index is not None and self.inspector_tabs.isTabVisible(index):
+            self.inspector_tabs.setCurrentIndex(index)
+
+    def refresh_pages(self):
+        """The inspector has the pages the active pane needs: Time with images
+        to go through, Layers with a composite."""
+        pane = self._active
+        if pane is not None:
+            self.offer_page("Time", pane.timeline.wanted)
+            self.offer_page("Layers", pane.composite is not None)
 
     def _build_layout_group(self):
         """The layout buttons for the canvas bar: one, two, four or six
@@ -1064,8 +1102,7 @@ class ImagePage(QWidget):
             (self._timelines, pane.timeline.strip),
             (self._canvas_bars, pane.canvas_bar),
             (self._headers, pane.inspector_header),
-            (self._display_pages, pane.display_page),
-            (self._statistics_pages, pane.statistics_page),
+            *((self._page_stacks[name], getattr(pane, attribute)) for name, attribute in PAGES),
             (self._readouts, pane.cursor_readout),
         )
 
@@ -1158,6 +1195,7 @@ class ImagePage(QWidget):
         """The timeline under the images is in sight while there are images to
         go through in any pane (so that it does not come and go with the
         active one), and View > Timeline is on."""
+        self.refresh_pages()
         wanted = timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
         if wanted != self._timelines.isVisibleTo(self):
             self._timelines.setVisible(wanted)
@@ -1261,6 +1299,7 @@ class ImagePage(QWidget):
         for other in self.panes:
             other.refresh_annotation_bar()  # (the Annotate tool's strip: on this pane)
         self._show_editing()
+        self.refresh_pages()
         for other, frame in self.frames.items():
             frame.set_active(other is pane)
         self._compare_panel.refresh()
@@ -1607,7 +1646,7 @@ class ImagePage(QWidget):
         for column in range(3):
             self._grid.setColumnStretch(column, 1 if column < columns else 0)
         self.setAcceptDrops(not single)
-        self.inspector_tabs.setTabVisible(2, not single)
+        self.offer_page(PANES, not single)
         self._editing_row.setVisible(not single)
         self._sync_button.setVisible(not single)
         self.cursor_values.setVisible(not single)

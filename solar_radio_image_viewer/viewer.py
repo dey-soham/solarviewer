@@ -72,7 +72,7 @@ from .core import (
     PresetMenuMixin,
     RemoteModeMixin,
 )
-from .core.compare import ImagePage
+from .core.compare import PAGES, ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
 from .core.composite_layers import CompositeLayersMixin
@@ -83,6 +83,7 @@ from .core.help import HelpMixin
 from .core.loading import LoadingMixin, why_not_shown
 from .core.marks import MarksMixin
 from .core.menus import MenusMixin
+from .core.header import HeaderMixin
 from .core.panels import PanelsMixin
 from .core.planes import PlanesMixin
 from .core.difference import DifferenceMenuMixin, DifferenceMixin
@@ -160,6 +161,7 @@ mplstyle.use("fast")
 
 
 class SolarRadioImageTab(
+    HeaderMixin,
     PanelsMixin,
     FigureToolbarMixin,
     LoadingMixin,
@@ -411,8 +413,7 @@ class SolarRadioImageTab(
             self.timeline.strip,
             self.canvas_bar,
             self.inspector_header,
-            self.display_page,
-            self.statistics_page,
+            *(getattr(self, attribute) for _name, attribute in PAGES),
             self.cursor_readout,
         )
 

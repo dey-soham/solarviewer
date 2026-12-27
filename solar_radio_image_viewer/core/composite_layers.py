@@ -85,7 +85,12 @@ class CompositeLayersMixin:
             self._show_drawing(drawing)
         state = self.composite is not None, drawing is not None, painted
         if state != self._composite_state:
+            begun = state[0] and not self._composite_state[0]
             self._composite_state = state
+            if self.page.active_pane is self:
+                self.page.refresh_pages()
+                if begun:
+                    self.page.show_page("Layers")
             self.window().refresh_commands()
             self.page.player.changed.emit()  # (which leaves a composite alone)
 

@@ -26,7 +26,7 @@ from ..ui.errors import IMAGE_NEEDED, show_error
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path
 from ..version import __version__
-from .compare import MAX_PANES
+from .compare import MAX_PANES, PANES
 from .session import (
     FORMAT,
     SUFFIX,
@@ -52,6 +52,9 @@ STARTED_AGAIN = "SOLARVIEWER_STARTED_AGAIN"
 # where that came in the middle of something
 KEEP_EVERY_MS, KEEP_SOON_MS = 60_000, 2_000
 NAMED = 8  # how many of a session's files are named in a tooltip
+
+# What 1.4 called the pages of the inspector, in the sessions it saved
+PAGES_OF_14 = {"Statistics": "Measure", "Compare": PANES}
 
 LAST_SESSION = "the last session"
 NO_LAST_SESSION = "There is no last session yet: it is kept when SolarViewer is closed with an image open"
@@ -504,9 +507,8 @@ class SessionsMixin:
         page.set_active_pane(active)
         name = tab.get("name")
         self.tab_widget.tabBar().rename(self.tabs.index(page), name if isinstance(name, str) else "")
-        for index in range(page.inspector_tabs.count()):
-            if page.inspector_tabs.tabText(index) == tab.get("inspector") and page.inspector_tabs.isTabVisible(index):
-                page.inspector_tabs.setCurrentIndex(index)
+        shown = tab.get("inspector")
+        page.show_page(PAGES_OF_14.get(shown, shown))
         # The panes follow each other from here on
         ways = tab.get("linked_by") or {}
         page.sync.on.update({way: bool(ways[way]) for way in page.sync.on if way in ways})

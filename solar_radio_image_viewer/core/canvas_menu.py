@@ -22,8 +22,6 @@ from ..tools.roi_stats import CLICK_PX
 
 logger = logging.getLogger(__name__)
 
-STATISTICS_TAB = 1  # of the inspector
-
 
 class CanvasMenuMixin:
     """The right-click menu of the image.
@@ -90,7 +88,7 @@ class CanvasMenuMixin:
 
         if region is not None:
             self.select_region(region)
-            entry("Show statistics", lambda: self.inspector_tabs.setCurrentIndex(STATISTICS_TAB))
+            entry("Show statistics", lambda: self.page.show_page("Measure"))
             entry("Edit region…", window.show_region_editor)
             entry("Copy numbers", window.copy_region_numbers)
             entry("Delete region", self.delete_region, "Del" if self._region_tool() else "")

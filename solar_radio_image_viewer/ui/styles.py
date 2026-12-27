@@ -87,7 +87,7 @@ FONT_TITLE = 18  # a window's or page's one title
 # SemiBold, 600 Bold. These are Medium, for what is pressed, and SemiBold, for headings)
 WEIGHT_MEDIUM, WEIGHT_SEMIBOLD = 456, 504
 # Spacing steps, in pixels (scaled by Qt with the display)
-SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
+SPACE_XS, SPACE_S, SPACE_M, SPACE_L, SPACE_XL, SPACE_XXL = 4, 8, 12, 16, 24, 32
 CONTROL_HEIGHT = 28  # of a button or input, border included, in pixels
 STATUS_DOT = 7  # the diameter of a status bar button's dot, in pixels
 TAB_APART = 18  # between a tab's word and the next one's, in pixels
