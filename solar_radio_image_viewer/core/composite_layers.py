@@ -482,7 +482,7 @@ class CompositeLayersMixin:
         def swatches(theme):
             for action in menu.actions():
                 if action.data():
-                    action.setIcon(swatch_icon(action.data(), theme["text_faint"]))
+                    action.setIcon(swatch_icon(action.data(), theme["text_3"]))
 
         themed(menu, swatches)
 

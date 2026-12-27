@@ -3,8 +3,8 @@ The intensity histogram of the inspector: the distribution of the image's
 values with the display range on it, to set the range by eye.
 
 A short, wide Matplotlib canvas: the histogram of a sample of the image
-(log counts) as bars, those inside the display range in the accent and
-the rest neutral, and the two range markers, which drag. Dragging emits
+(log counts) as bars, those outside the display range fainter, and the two
+range markers, which drag. Dragging emits
 ``rangeEdited``. The strip spans the bulk of the values and the range,
 and no more: it widens as a marker is pushed past its edge, and narrows
 again once the range comes back. A double click asks for the range of
@@ -179,8 +179,8 @@ class LevelsHistogram(QWidget):
         ax = self.ax
         self.figure.set_facecolor(palette["window"])
         ax.set_facecolor(palette["window"])
-        self._ground.set_color(palette["outline"])
-        self._note.set_color(palette["text_secondary"])
+        self._ground.set_color(palette["edge"])
+        self._note.set_color(palette["text_3"])
         empty = self._counts is None
         self._note.set_text(self._nothing if empty else "")
         self._ground.set_ydata([0.02, 0.02] if empty else [0, 0])
@@ -210,13 +210,13 @@ class LevelsHistogram(QWidget):
         corners[:, 1:3, 1] = heights[:, None]
         self._bars.set_verts(corners)
         for marker in self._markers:
-            marker.set_color(palette["slider_handle"])
+            marker.set_color(palette["text"])
         self._place_markers()
 
     def _place_markers(self):
-        """Move the range markers and recolour the bars (those inside the
-        range in the accent), without drawing the rest again: a drag
-        moves them on every mouse event."""
+        """Move the range markers and recolour the bars (those outside the
+        range fainter), without drawing the rest again: a drag moves them on
+        every mouse event."""
         if self._counts is None:
             return
         palette = theme_manager.palette
@@ -229,7 +229,7 @@ class LevelsHistogram(QWidget):
             marker.set_visible(self.isEnabled())
         inside = (self._centres >= self._vmin) & (self._centres <= self._vmax)
         inside &= self.isEnabled()
-        self._bars.set_facecolor([palette["highlight_soft" if within else "hist_out"] for within in inside])
+        self._bars.set_facecolor([palette["edge" if within else "fill_hover"] for within in inside])
         self.canvas.draw_idle()
 
     def changeEvent(self, event):

@@ -15,12 +15,13 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton
 
+from ..processing.figure_colours import colour_figure
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.saving import ask_save_path, save_image
-from ..ui.styles import SPACE_S
+from ..ui.styles import SPACE_S, theme_manager
 from ..ui.widgets import button_bar, dialog_layout, link_button
 
 from .cache import _noaa_cache
@@ -84,8 +85,9 @@ def time_labels(axes, seconds):
         axes.xaxis.set_major_formatter(DateFormatter("%H:%M:%S"))
 
 
-def spectrum_figure(times, freqs, data, title):
-    """A QImage of a spectrum with its axes, each channel against its median."""
+def spectrum_figure(times, freqs, data, title, dark=False):
+    """A QImage of a spectrum with its axes, each channel against its median:
+    as it is seen, and as it is saved."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.dates import date2num
     from matplotlib.figure import Figure
@@ -114,6 +116,7 @@ def spectrum_figure(times, freqs, data, title):
     axes.set_xlabel("Time (UTC)")
     axes.set_ylabel("Frequency (MHz)")
     axes.set_title(title)
+    colour_figure(figure, dark)
     figure.tight_layout()
     canvas.draw()
     width, height = canvas.get_width_height()
@@ -209,7 +212,7 @@ class CallistoSpectrumWorker(StoppableThread):
             f"{self.station}, focus code {focus}: {str(times[0])[11:19]}–{str(times[-1])[11:19]} UTC, "
             f"{freqs[0]:.0f}–{freqs[-1]:.0f} MHz, uncalibrated"
         )
-        return spectrum_figure(times, freqs, data, title), text
+        return spectrum_figure(times, freqs, data, title, theme_manager.is_dark), text
 
 
 class CallistoView(QDialog):
