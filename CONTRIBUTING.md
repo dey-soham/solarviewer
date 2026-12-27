@@ -82,9 +82,12 @@ pane's own: whatever is new on an image has to be drawn in both, or
 **What is marked on an image** (the view, regions, annotations) goes to the
 next one as `processing/sky_view.py` has it: at the same pixels in RA/Dec, with
 the Sun's middle in Solar XY, and at the same pixels in images that follow the
-Sun's rotation themselves (`series_frames.turn_along()`). The curve under the
-image, the pictures that pass, the Time series window and Create video ask the
-same functions.
+Sun's rotation themselves (`series_frames.turn_along()`). Between images taken
+from two places in space (`layer_geometry.two_places()`) it goes over the Sun's
+surface. What an image has no place for is `away` (`core/marks.py`): neither
+drawn nor measured, and back on the first image that has one. The curve under
+the image, the pictures that pass, the Time series window and Create video ask
+the same functions.
 
 **Large images** of 4096 × 4096 pixels are why some things are done in one way
 only. An image's plane, `[x, y]`, lies in memory column after column: go through
@@ -153,6 +156,10 @@ not until its own signal that the work is done: Qt aborts the application when
 the object is deleted while the thread still runs. Garbage is collected on the
 GUI thread alone (`ui/garbage.py`): do not call `gc.collect()` on another one,
 where PyQt5 can crash over it.
+A pool of worker processes is ended with `processing/workers.stop_at_once()`:
+Python otherwise waits for its running job before the program can end. What
+waits in an event loop of its own asks `ui/qt_exit.closed_by_interrupt()`, for
+Ctrl+C in the terminal.
 Batch work over many files runs in worker processes with
 `ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
 the window stays responsive and Stop works at once.

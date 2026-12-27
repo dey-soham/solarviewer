@@ -817,9 +817,10 @@ SECTIONS = (
             "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
-             "one box follows a source through a series; annotations stay too. A region that is off "
-             "the new image has no numbers there, and has them again on the next that reaches it. The "
-             "[[time-series|Time series window]] measures all the images at once."),
+             "one box follows a source through a series; annotations stay too. On an image that another "
+             "spacecraft took they lie on the same part of the Sun's surface. A region that is off "
+             "the new image, or behind the Sun there, has no numbers, and has them again on the next image "
+             "that reaches it. The [[time-series|Time series window]] measures all the images at once."),
         Heading("The whole image"),
         Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
              "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "

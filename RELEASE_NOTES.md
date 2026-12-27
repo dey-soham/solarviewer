@@ -10,7 +10,7 @@
 *   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar XY as if north were up, up to 1,900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off.
 *   **Brightness Temperature**: Images in mJy/beam were 1,000 times too hot in K.
 *   **Regions**: A region holds the pixels whose middles it holds. Upright rectangles took in up to a pixel more on each side, and the position under the cursor was up to one pixel beside the value shown.
-*   **Regions in Solar XY**: A region stays at its place on the Sun when you step through images that are all of one place in RA/Dec, and so do annotations and a zoomed view. They kept their pixels, through which the Sun moves 2.5′ an hour. In EUV cut-outs that follow the Sun's rotation they stay on the active region, as before.
+*   **Regions in Solar XY**: A region stays at its place on the Sun when you step through images that are all of one place in RA/Dec, and so do annotations and a zoomed view. They kept their pixels, through which the Sun moves 2.5′ an hour. In EUV cut-outs that follow the Sun's rotation they stay on the active region, as before. On an image that another spacecraft took they lie on the same part of the Sun's surface; a region that is behind the Sun there comes back on the next image that shows its place.
 *   **Contours of Another Image**: Contours of a STEREO or Solar Orbiter image over one taken from Earth lay beside their source, some 140″ for STEREO-A in March 2023 and more the farther apart the two are. They lie on it now, as SunPy has it. Between two RA/Dec images of different times they follow the Sun; they stayed at their place among the stars.
 *   **Colorbars**: With the stretches Square root and Arcsinh, and with a gamma other than 1, each colour of the colorbar stood beside the number of another value. The images themselves were right.
 *   **Times**: Times in TAI, TT or GPS are given in UTC: an HMI image was 37 s late. The date a file was written is never taken for that of the image.
@@ -104,7 +104,7 @@
 *   **Gaussian Fit**: Gives the size as FWHM, the position in Solar XY too, and says in plain words why a fit failed.
 
 ### Solar XY, K and Exports
-*   **Views, Not Copies**: Solar XY and K are views of the file you opened. Going back shows the file itself, and Compare, Create video and the metadata take the file, where they took a temporary copy. The range, the RMS box and the contour levels go along into the new unit.
+*   **Views, Not Copies**: Solar XY and K are views of the file you opened. Going back shows the file itself, and Compare, Create video and the metadata take the file, where they took a temporary copy. The range, the RMS box and the contour levels go along into the new unit. An image that cannot be converted, because it has no time or no beam, is shown as it is, and the next ones of its folder are in Solar XY or K again.
 *   **Exports**: Start in the image's folder, under a name made from its (`sun_hpc.fits`, `sun_TB.fits`, `sun_region.fits`). Regions of an ellipse or a turned box are blank outside it.
 *   **Nothing to Close After an Export**: What was saved, and where, is said over the image for a few seconds, with a link to its folder, instead of in a box.
 *   **Batch Tools**: Solar phase centre shift, Transform coordinates, Convert units and Convert image format share one window. It asks once whether to replace the files that are there; no image is ever written over by its own result, and Stop leaves none half written. Images in a folder with square brackets in its name were not found.
@@ -126,7 +126,7 @@
 *   **Numbers**: A comma works as the decimal sign, too, and is written as a point. On a computer set to a language that writes 12,5, typing 12.5 gave 125.
 *   **Scaled Displays**: The name of the axis under the image is no longer cut off where the display is scaled to 150% or more.
 *   **Your Own Matplotlib Settings** (a matplotlibrc file) no longer change SolarViewer's plots. With LaTeX switched on there, no image appeared at all.
-*   **Closing**: SolarViewer asks once before it stops a download or a video. Ctrl+C in the terminal it was started from closes it, too.
+*   **Closing**: SolarViewer asks once before it stops a download or a video. Ctrl+C in the terminal it was started from closes it, too, at once also while it reads or converts an image; pressed twice, it ends without a question.
 *   **Crashes**: SolarViewer no longer ends without a word when an image is drawn in a pane that has no height yet, when **Show details…** of an error is pressed, when several times are asked for in quick succession in the dynamic spectrum, or, rarely, when a tab, a dialog or a tool opens while something is read in the background.
 *   **Keyboard Shortcuts** (F1): The field finds a key ("Ctrl+S"), several words in any order, and what a command's tip says of it.
 *   **Commands**: `heliobrowser 2023-03-10T13:25` and `viewsolaractivity 2023-03-10` open on that time, `--theme light` or `dark` starts any of them in that theme, and `--help` reads alike for every command.
@@ -198,7 +198,7 @@
 *   **Crossphase Files**: Only the numbers in one are read. A prepared file could run a program as it was opened.
 
 ### Installation
-*   **First Start**: Without CASA's data folder, `~/.casa/data`, SolarViewer did not start and told you to check the dependencies. It offers to make the folder now, and says how far CASA's download is.
+*   **First Start**: Without CASA's data folder, `~/.casa/data`, SolarViewer did not start and told you to check the dependencies. It offers to make the folder now, and says how far CASA's download is. After one that was broken off CASA does not start any more: SolarViewer says so, and which folder to empty.
 *   **Requirements**: Matplotlib 3.10 or later, which pip installs with the update. seaborn is no longer needed.
 
 ## Version 1.3.0
