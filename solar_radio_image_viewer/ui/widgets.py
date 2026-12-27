@@ -158,6 +158,7 @@ def segmented(buttons, parent=None, stretch=False):
     of the width (the presets row). Returns the group widget."""
     group = Segments(parent)
     group.setObjectName("Segmented")
+    group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)  # (as high as a button, however high its bar)
     layout = QHBoxLayout(group)
     layout.setContentsMargins(2, 2, 2, 2)
     layout.setSpacing(0)

@@ -736,6 +736,7 @@ def _buttons(p):
         padding: 0px 14px;
         min-height: {CONTROL_HEIGHT}px;
         font-weight: {WEIGHT_MEDIUM};
+        text-align: center;  /* (said, Qt keeps an icon 4 px from its word; else there is no gap) */
     }}
     {_of("QPushButton, QToolButton#SplitArrow", ":hover")} {{
         background-color: {p['fill_hover']};
