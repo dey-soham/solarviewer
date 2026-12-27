@@ -541,7 +541,7 @@ class DisplayTabMixin:
         drawn = self._preview_geometry
         if drawn and (drawn["image"], drawn["asked"]) == (self.reference_image, self._region_asked()):
             return self._reference_job(reference_range, mode, 0, drawn["shown"])  # (exactly what is seen)
-        return self._reference_job(reference_range, mode)
+        return self._reference_job(reference_range, mode, frames=True)
 
     def _reference_job(self, job, *args, path=None, frames=False, quiet=False):
         """``job(path, options, *args)`` (a function of creator) on the image

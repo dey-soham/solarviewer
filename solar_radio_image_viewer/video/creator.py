@@ -322,11 +322,12 @@ def _frame_contour_file(options, frame_idx):
     return None
 
 
-def reference_range(path, options, mode, i=0, pixels=None):
+def reference_range(path, options, mode, i=0, pixels=None, files=()):
     """(vmin, vmax) of what frame ``i``, of image ``path``, shows, for a range
     mode of processing.ranges.compute_range: the ``pixels`` (x_min, x_max, y_min,
-    y_max) if they are known, else those of the region. Raises ValueError for an
-    image without values. For a worker process: the image stays there."""
+    y_max) if they are known, else those of the region in a video of ``files``.
+    Raises ValueError for an image without values. For a worker process: the
+    image stays there."""
     options = dict(options)
     try:
         image, header = load_frame_data(path, options)
@@ -334,7 +335,13 @@ def reference_range(path, options, mode, i=0, pixels=None):
         if pixels:
             shown = cut_out(shown, pixels)[0]
         elif options.get("region_enabled"):
-            settle_chosen([path], options, (path, frame_file(path, options), header))
+            files = files or [path]
+            first = _first_frame(files, options)
+            # (three frames tell where it is, and to read the headers of all takes a while; but one of an
+            # image of another kind is counted from the nearest in time)
+            settle_chosen([first[0], path, files[-1]], options, first)
+            if options["chosen"]["region"].own:
+                settle_chosen(files, options, first)
             shown = crop_region(shown, options, header)[0]
         if not np.isfinite(shown).any():
             raise FrameError(why_blank(options.get("stokes", "I"), options))
