@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
 
 from ..core.exports import figure_kinds
 from ..pipeline.spectra_common import file_stem, utc, write_replacing
+from ..core.places import menu_path
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error, show_warning
@@ -340,7 +341,7 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         elif model.stopped:
             text = f"Stopped: {done:,} of {total:,} measured" if model.series is not None else "Stopped"
         elif measurer.failed:
-            text = "The images could not be measured: the log (View > Log console) says why"
+            text = f"The images could not be measured: the log ({menu_path('messages')}) says why"
         elif model.placing:
             names = " and ".join(model.placing)
             text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"

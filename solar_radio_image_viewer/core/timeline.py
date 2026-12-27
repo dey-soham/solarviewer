@@ -49,6 +49,7 @@ from .file_navigation import more_beside
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of
 from .marks import before_it_left
+from .places import menu_path
 from .playback import APART, SPEEDS, hands_off, pictures
 
 logger = logging.getLogger(__name__)
@@ -971,7 +972,7 @@ class PaneTimeline(QObject):
         if told and pane.converted_to()[0] is not None:
             tip += (
                 "\nIt is measured in the files' own pixels: turned to this view, as the "
-                "Statistics tab measures this image, the values differ a little"
+                "page Measure has this image, the values differ a little"
             )
         lines = [*wrap(QUANTITIES[self._quantity].label, CAPTION_WIDTH), of]
         if pane.compared is not None:
@@ -1299,7 +1300,7 @@ class PaneTimeline(QObject):
         menu.addSeparator()
         self._command(
             menu, "Hide timeline", lambda: self._pane.window().switches[TIMELINE].setChecked(False),
-            "View > Timeline shows it again",
+            f"{menu_path('timeline')} shows it again",
         )
         menu.aboutToShow.connect(self._refresh_menu)
         return menu

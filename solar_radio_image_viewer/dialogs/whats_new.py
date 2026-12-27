@@ -12,6 +12,7 @@ from PyQt5.QtCore import QEvent, QSettings, Qt, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ..core.places import COMMANDS
 from ..ui.app import SETTINGS
 from ..ui.geometry import fit_to_screen
 from ..ui.recent_files import recent_images
@@ -27,47 +28,47 @@ READ = "whats_new/read"  # the setting: the version whose page was opened last
 class Thing(NamedTuple):
     name: str
     line: str
-    command: Union[str, tuple]  # what "Try it" does (see try_it.find_target)
-    keys: str = ""  # its keys, where the menu does not have them
+    command: Union[str, tuple]  # what "Try it" does: a command of core.places, or see try_it.find_target
+    keys: str = ""  # its keys, if not those of the command
 
 
 NEW = (
     ("Several images", (
         Thing("Composite image", "Several images in one picture, each at its place on the Sun: every frequency in a "
               "colour of its own, radio over EUV, three channels as red, green and blue.",
-              ("tool", "Composite"), "C"),
+              "composite"),
         Thing("Overview", "All images of a folder at a glance, small, by time and frequency. Select some to compare "
-              "them, or for a composite, a figure or a video.", "View → Overview"),
+              "them, or for a composite, a figure or a video.", "all images"),
         Thing("Difference images", "The image minus the one before it, or minus a base; the next image brings the "
-              "next difference.", "Image → Difference → Running"),
+              "next difference.", "running difference"),
     )),
     ("Through a folder", (
         Thing("Play", "The images one after another in one range of values. The strip under the image has them all "
               "in time, with their light curve: click in it, or drag along.",
-              "Image → Play the timeline", "Space"),
+              "play"),
         Thing("Time series", "How the flux, peak, size and place of a source change through a folder, at every "
-              "frequency, with spectra, fits and speeds, and the dynamic spectrum of a region.", "Tools → Time series…"),
+              "frequency, with spectra, fits and speeds, and the dynamic spectrum of a region.", "light curves"),
         Thing("Planes of a cube", "The channels or times of a cube, with a control under the image. One of them "
               "alone can be saved, or all be made a video.",
-              "Image → Plane of the cube → Go to plane…", ",  and  ."),
+              "go to channel", ",  and  ."),
     )),
     ("On the image", (
         Thing("Sun grid", "Longitudes and latitudes on the disk, as the image's observer saw them. Beside it: a scale "
               "bar, and the heights where the corona's plasma frequency is the image's.", ("switch", "Sun grid")),
         Thing("Regions", "They have names, stand in a table with their numbers, and go to files for CASA and DS9 and "
-              "back. A right-click on the image has what can be done there.", ("tool", "Rectangle")),
+              "back. A right-click on the image has what can be done there.", "region"),
         Thing("Image in the dynamic spectrum", "The spectrum shows the time and frequency of the image. Drag the "
-              "line there, and the images pass.", "Apps → Dynamic spectrum viewer"),
+              "line there, and the images pass.", "spectrum viewer"),
         Thing("Solar radio calculator", "Plasma frequency, density and height, drift speeds, Jy/beam and K, the Sun's "
-              "angles on a date: filled in from the image shown.", "Tools → Solar radio calculator…"),
+              "angles on a date: filled in from the image shown.", "calculator"),
     )),
     ("To keep and to publish", (
         Thing("Export figure", "The file as it will be, before it is written: one or two columns or a slide, for "
-              "paper or screen, as PDF, PNG, SVG or TIFF.", "File → Export figure…"),
+              "paper or screen, as PDF, PNG, SVG or TIFF.", "save figure"),
         Thing("Sessions", "Tabs, panes, colours, contours and regions as you left them, in a file to open again or "
-              "to give to others. After a crash, the next start offers what was open.", "File → Save session…"),
+              "to give to others. After a crash, the next start offers what was open.", "save session"),
         Thing("Command palette", "A few letters find any command, switch, colormap, open tab or image of the folder.",
-              "View → Command palette…"),
+              "find a command"),
     )),
 )
 
@@ -157,7 +158,6 @@ class WhatsNewDialog(TryIt, QDialog):
 
     def _row(self, thing):
         """A thing: its name with its keys, and under it what it does; at the right, its link."""
-        action = find_target(self._main, thing.command)
         words = QVBoxLayout()
         words.setSpacing(SPACE_XS)
         head = QHBoxLayout()
@@ -165,7 +165,8 @@ class WhatsNewDialog(TryIt, QDialog):
         name = QLabel(thing.name)
         name.setObjectName("Heading")
         head.addWidget(name)
-        keys = QLabel(thing.keys or (action.shortcut().toString() if hasattr(action, "shortcut") else ""))
+        command = COMMANDS.get(thing.command)
+        keys = QLabel(thing.keys or (command.keys[0] if command is not None and command.keys else ""))
         keys.setObjectName("Meta")
         head.addWidget(keys)
         head.addStretch()

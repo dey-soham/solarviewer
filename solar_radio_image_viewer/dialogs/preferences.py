@@ -1,5 +1,5 @@
 """
-The preferences window (File > Preferences…): how the windows look, how
+The preferences window (Edit > Preferences…): how the windows look, how
 images open, and what is looked for at the start.
 """
 
@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.places import menu_path
 from ..processing.casa_data import LOOK_FOR_NEWER, looks_by_itself
 from ..ui.app import LARGEST_UI_SCALE, SETTINGS, display_scale, saved_window_system, smallest_ui_scale
 from ..ui.busy import busy
@@ -345,7 +346,7 @@ class PreferencesDialog(QDialog):
             CHECK_AT_STARTUP,
             "Check for updates when SolarViewer starts",
             "One short question to PyPI (or, for a copy from git, to its remote) at each start. "
-            "Off: nothing is asked; Help > Check for updates… still looks.",
+            f"Off: nothing is asked; {menu_path('updates')} still looks.",
         )
         itself = looks_by_itself()
         self.look_for_casa_data = self._switch(

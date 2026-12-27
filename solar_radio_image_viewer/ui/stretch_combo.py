@@ -13,7 +13,7 @@ STRETCHES = {
     "sqrt": ("Square root", "Their square root: brings out faint features"),
     "log": ("Log", "Their logarithm: brings out very faint features"),
     "arcsinh": ("Arcsinh", "Like the logarithm for large values, and right for small and negative ones"),
-    "power": ("Power", "A power of them, the gamma of the Display tab: below 1 brings out faint features"),
+    "power": ("Power", "A power of them, the gamma: below 1 brings out faint features"),
     "zscale": ("ZScale", "The values as they are, in a range found in the image's background: Min and Max are not used"),
     "histeq": ("Histogram eq.", "Histogram equalization: every colour covers as many pixels"),
 }

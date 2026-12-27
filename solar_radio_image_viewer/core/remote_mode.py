@@ -19,6 +19,7 @@ from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
 from ..ui.previews import previews_folder
+from .places import menu_path
 
 logger = logging.getLogger(__name__)
 
@@ -447,10 +448,10 @@ class RemoteModeMixin:
         server = self.remote_connection.connection_info if state else ""
         connected, away = state == "connected", state not in ("", "connected")
 
-        self.connect_remote_act.setText(f"Connected: {server}" if connected else "Connect…")
-        self.connect_remote_act.setEnabled(not connected)
-        self.browse_remote_act.setVisible(bool(state))
-        self.disconnect_remote_act.setVisible(bool(state))
+        # (while there is a server, what can be done with it stands in the place of Connect)
+        self.connect_remote_act.setVisible(not state)
+        self.server_menu.setTitle(f"Server ({server})" if state else "Server")
+        self.server_menu.menuAction().setVisible(bool(state))
         self.reconnect_remote_act.setVisible(away)
         self.reconnect_remote_act.setEnabled(state != "reconnecting")
         self.reconnect_remote_act.setText(
@@ -470,7 +471,7 @@ class RemoteModeMixin:
             "refused": ("Login refused", f"{server} refused the login. Click to sign in again"),
             "reconnecting": (
                 "Reconnecting…",
-                f"Connecting to {server} again. File > Remote server > Disconnect gives up",
+                f"Connecting to {server} again. {menu_path('disconnect')} gives up",
             ),
         }[state]
         button.setText(text)
@@ -623,7 +624,7 @@ class RemoteModeMixin:
                 self,
                 "Not everything could be cleared",
                 f"Some of it is left: {', '.join(left)}. Close the windows that use it and try again. "
-                "View > Log console says what stood in the way.",
+                f"{menu_path('messages')} says what stood in the way.",
             )
 
     def _format_size(self, size_bytes: int) -> str:

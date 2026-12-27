@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.places import menu_path
 from ..processing.contour_layers import (
     CONTOUR_COLOR_NAMES,
     CONTOUR_LAYER_COLORS,
@@ -485,7 +486,7 @@ class ContourSettingsDialog(QDialog):
         used = uses_rms(self.stokes_combo.currentText())
         tip = (
             "Pixels whose signal is below this many σ (the noise in the layer's RMS box) have no contours."
-            + ("" if self.for_video else "\nNor have those further from the Sun than Within, in the main window's top bar.")
+            + ("" if self.for_video else "\nNor have those further from the Sun than the page Display says.")
             if used
             else "Only Lfrac, Vfrac, Q/I, U/I, U/V and PANG are cut at a multiple of the noise"
         )
@@ -544,7 +545,7 @@ class ContourSettingsDialog(QDialog):
             hint = "σ is measured where the image's Box RMS is"
             if box:
                 hint += f": X {box[0]} to {box[1]}, Y {box[2]} to {box[3]}"
-            hint += ". RMS box… in the inspector changes it."
+            hint += f". {menu_path('noise box')} changes it."
         else:
             hint = "σ is measured in a band along the bottom of the contour image."
         self._rms_hint_text = hint

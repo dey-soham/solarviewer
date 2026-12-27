@@ -333,7 +333,7 @@ Options:
 - **, and .** — Previous / next plane of a cube
 - **O** — Overview: the folder as small pictures; a double-click goes to an image
 - **C** — Composite image: choose what to put into one picture; then C shows the one image, and the composite again
-- **Image > Difference** — Running, base and ratio difference images
+- **Combine > Less the image before** (D) — Running difference images; base differences and ratios are beside it
 
 #### Navigating the Image
 - **Scroll or pinch** — Zoom about the pointer
@@ -354,7 +354,7 @@ Options:
 
 #### Measuring
 - **Rectangle and ellipse** — Select a region: its statistics, histogram and Gaussian fit are in the Statistics tab
-- **Image > Regions** — Region files of CASA and DS9 opened and saved, a region's place typed in, the names on the image; all regions stand in a table in the Statistics tab
+- **Measure > Regions from a file…** and **File > Save regions** — Region files of CASA and DS9; all regions of an image stand in a table with their numbers
 - **Time series…** (Ctrl+Shift+T) — Light curves, spectra, dynamic spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
 - **Ruler and Profile** — A distance, a cut through the image; Esc gives up
 - **Ctrl+Z / Ctrl+Shift+Z** — Undo and redo, for regions and annotations

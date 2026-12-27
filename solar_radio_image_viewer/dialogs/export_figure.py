@@ -1,5 +1,5 @@
 """
-File > Export figure…: how the figure of an image, or of all the images of a
+File > Save figure…: how the figure of an image, or of all the images of a
 compare page, is to look in a file, with the file itself as the preview. That
 of images selected in the overview is dialogs/export_selection.py.
 """

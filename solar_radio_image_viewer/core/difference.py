@@ -1,6 +1,6 @@
 """
-The image of a pane less another one (processing/differences.py), as Image >
-Difference asks for it: which image it is compared with, what is said of it,
+The image of a pane less another one (processing/differences.py), as the menu
+Combine asks for it: which image it is compared with, what is said of it,
 and its look.
 
 What the pane reads is the difference itself, so that everything is of what is
@@ -15,7 +15,6 @@ from contextlib import contextmanager
 from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QSettings, QTimer
-from PyQt5.QtWidgets import QAction, QActionGroup
 
 from ..processing.differences import IS_BASE, WORDS, Against, Beside, Difference, NotAlike, in_words
 from ..processing.image_meta import file_signature
@@ -25,7 +24,7 @@ from ..processing.ranges import about_no_change
 from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import IMAGE_NEEDED, say_image_needed
+from ..ui.errors import say_image_needed
 from ..ui.looks import (
     DIFFERENCE_CMAP,
     DIFFERENCE_COLORMAPS,
@@ -119,13 +118,13 @@ class DifferenceMixin:
         return True
 
     def show_difference(self, kind):
-        """As Image > Difference asks: ``kind`` is that of a Difference, or
+        """As the menu Combine asks: ``kind`` is that of a Difference, or
         "" for the image itself."""
         base, plane = self.base_chosen() if kind != "running" else ("", 0)
         return self.set_difference(Difference(kind, base=base, plane=plane) if kind else None)
 
     def ask_running_over(self):
-        """Image > Difference > Running over…: ask over how many images or
+        """Combine > Less the image some time before…: ask over how many images or
         seconds, and show that."""
         from ..dialogs.running_difference import RunningDifferenceDialog
 
@@ -508,45 +507,15 @@ class DifferenceMixin:
 
 
 class DifferenceMenuMixin:
-    """The main window's menu Image > Difference.
+    """What the differences in the menu Combine do.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via
     ``self``.
 
     Host attributes/methods used:
 
-    ``needs``, ``tab_widget``
+    ``tab_widget``
     """
-
-    def _add_difference_menu(self, image_menu):
-        menu = image_menu.addMenu("Difference")
-        self.needs(menu.menuAction(), IMAGE_NEEDED)
-        group = QActionGroup(self)
-        self.difference_actions = {}
-        for kind, text, tip in (
-            ("", "Off", "Show the image itself"),
-            ("running", "Running", "Show each image minus the one before it in time, at the same frequency"),
-            (OVER, "Running over…", "Show each image minus the one so many images, or seconds, before it"),
-            ("base", "Base", "Show each image minus the base: {}"),
-            ("ratio", "Ratio to base", "Show each image divided by the base: {} (blank where the base is only noise)"),
-        ):
-            action = QAction(text, self, checkable=True)
-            action.setStatusTip(tip)
-            action.triggered.connect(lambda _=False, k=kind: self._show_difference(k))
-            group.addAction(action)
-            menu.addAction(action)
-            self.difference_actions[kind] = action
-        menu.addSeparator()
-        for text, choose, tip in (
-            ("Use this image as the base", "use_as_base", "Show the other images minus the one shown now"),
-            ("Choose the base…", "choose_base", "Show the images minus one you pick, such as a mean of quiet times"),
-        ):
-            action = QAction(text, self)
-            action.setStatusTip(tip)
-            action.triggered.connect(lambda _=False, c=choose: getattr(self._pane_to_compare(), c)())
-            menu.addAction(action)
-        self._base_tips = {kind: self.difference_actions[kind].statusTip() for kind in ("base", "ratio")}
-        menu.aboutToShow.connect(self._check_difference_action)
 
     def _pane_to_compare(self):
         """The active pane, gone over to the image on its screen (a movie
@@ -561,16 +530,3 @@ class DifferenceMenuMixin:
             pane.ask_running_over()
         else:
             pane.show_difference(kind)
-
-    def _check_difference_action(self):
-        """The Difference menu marks what the current tab shows, and says
-        which image is the base."""
-        pane = self.tab_widget.currentWidget()
-        difference = getattr(pane, "difference", None)
-        kind = difference.kind if difference is not None else ""
-        if kind == "running" and difference != Difference("running"):
-            kind = OVER
-        self.difference_actions[kind].setChecked(True)
-        base = pane.base_in_words() if pane is not None else FIRST
-        for kind, tip in self._base_tips.items():
-            self.difference_actions[kind].setStatusTip(tip.format(base))

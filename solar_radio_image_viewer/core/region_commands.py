@@ -1,6 +1,6 @@
 """
-Image > Regions ›, and the region files of File > Export region as ›: the
-regions of the active pane as a whole, and as files of CASA and SAOImage DS9.
+The regions of the active pane as a whole, and as files of CASA and SAOImage
+DS9: File > Save regions, and the regions in the menu Measure.
 
 What is in a file is the business of processing/region_files.py. Here it is
 asked for, put on the image as one step that Ctrl+Z takes back, and what could
@@ -21,8 +21,6 @@ from ..processing.series import RegionSpec
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import (
-    IMAGE_NEEDED,
-    REGION_NEEDED,
     REGIONS_NEEDED,
     SELECTION_NEEDED,
     message_box,
@@ -157,32 +155,6 @@ class RegionCommandsMixin:
     ``tab_widget``, ``tabs``
     """
 
-    def create_region_commands(self, menu):
-        """Image > Regions, the submenu ``menu``."""
-        self.needs(menu.menuAction(), IMAGE_NEEDED)
-        self._action(menu, "Import…", lambda: self.choose_regions(),
-                     "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image", needs=IMAGE_NEEDED)
-        self._action(menu, "Export all…", self.export_all_regions,
-                     "Save all the regions on this image in one file, for CASA or DS9", needs=REGIONS_NEEDED)
-        menu.addSeparator()
-        self._action(menu, "Edit…", self.show_region_editor,
-                     "Type the name of the selected region, where it is, its size and its angle",
-                     needs=SELECTION_NEEDED)
-        self._action(menu, "Clear all…", self.clear_regions,
-                     "Delete every region on this image", needs=REGIONS_NEEDED)
-        menu.addSeparator()
-        self.region_names_action = self._switch(
-            menu, "Names on the image", REGION_NAMES,
-            "Write the names of the regions beside them where there are several, on the image and in its figures")
-        self.region_names_action.toggled.connect(self._show_region_names)
-
-    def create_region_file_commands(self, menu):
-        """The region files of File > Export region as, in ``menu``."""
-        self._action(menu, "CASA region file…", self.export_casa_region,
-                     "Save the outline of the selected region, for CASA's tasks", "Ctrl+R", REGION_NEEDED)
-        self._action(menu, "DS9 region file…", self.export_ds9_region,
-                     "Save the outline of the selected region, for SAOImage DS9", needs=REGION_NEEDED)
-
     def _show_region_names(self):
         for page in self.tabs:
             for pane in page.panes:
@@ -207,11 +179,11 @@ class RegionCommandsMixin:
 
     # ---------------------------------------------------------- into a file
     def export_casa_region(self):
-        """File > Export region as > CASA region file…"""
+        """File > Save regions > The selected one, for CASA…"""
         self._export_one_region(CASA)
 
     def export_ds9_region(self):
-        """File > Export region as > DS9 region file…"""
+        """File > Save regions > The selected one, for DS9…"""
         self._export_one_region(DS9)
 
     def _export_one_region(self, program):
@@ -229,7 +201,7 @@ class RegionCommandsMixin:
         )
 
     def export_all_regions(self):
-        """Image > Regions > Export all…"""
+        """File > Save regions > All regions…"""
         pane = self._pane_with_regions()
         if pane is None:
             return
@@ -274,7 +246,7 @@ class RegionCommandsMixin:
 
     # -------------------------------------------------------- out of a file
     def choose_regions(self):
-        """Image > Regions > Import…: choose a file, and put what is in it on
+        """Measure > Regions from a file…: choose a file, and put what is in it on
         the image."""
         pane = self._tab_to_export()
         if pane is None:
@@ -373,7 +345,7 @@ class RegionCommandsMixin:
 
     # ------------------------------------------------------------ on the image
     def show_region_editor(self):
-        """Image > Regions > Edit…"""
+        """Type the name of the selected region, its place, its size and its angle."""
         pane = self._pane_with_selection()
         if pane is None:
             return
@@ -388,7 +360,7 @@ class RegionCommandsMixin:
         dialog.deleteLater()
 
     def clear_regions(self):
-        """Image > Regions > Clear all…"""
+        """Measure > Delete all regions…"""
         pane = self._pane_with_regions()
         if pane is not None:
             pane.confirm_clear_regions()

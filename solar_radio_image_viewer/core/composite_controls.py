@@ -27,11 +27,12 @@ from ..processing.composite_choices import (
 from ..processing.composite_sorting import composite_of, in_files, kind_of
 from ..processing.instruments import short_name
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import COMPOSITE_NEEDED, ITSELF_NEEDED, say_image_needed
+from ..ui.errors import ITSELF_NEEDED, say_image_needed
 from ..ui.icons import launcher_icon
 from ..ui.open_image import choose_image, choose_images
 from ..ui.styles import themed
 from ..ui.widgets import segmented
+from .places import menu_path
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ _MADE_OF = {
 }
 NOT_OF_THIS = {
     **{kind: f"Not of this image: show {what} first" for kind, what in _MADE_OF.items()},
-    "page": "Show several images side by side on this page first, with the layout buttons under the image",
+    "page": f"Show several images side by side on this page first ({menu_path('two images')})",
 }
 BUTTON_TIP = "Composite (C): several images in one picture"
 
@@ -447,21 +448,6 @@ class CompositeCommandsMixin:
 
     ``_action``, ``tab_widget``
     """
-
-    def setup_composite_menu(self, menu):
-        """Fill Image > Composite."""
-        for kind in COMMANDS:
-            self._action(
-                menu, f"{TITLES[kind]}…" if kind in ASK else TITLES[kind],
-                lambda _on=False, kind=kind: self.tab_widget.currentWidget().make_composite(kind),
-                COMMANDS[kind], needs=(ITSELF_NEEDED, NOT_OF_THIS.get(kind, ITSELF_NEEDED)))
-        menu.addSeparator()
-        self._action(
-            menu, "Composite or one image", lambda: self.tab_widget.currentWidget().composite_or_image(),
-            "Show the image of the tab alone, or the composite again (the C key)", needs=COMPOSITE_NEEDED)
-        self._action(
-            menu, "Close composite", self._close_composite,
-            "The image of the tab alone from now on, as it was before the composite", needs=COMPOSITE_NEEDED)
 
     def _close_composite(self):
         pane = self.tab_widget.currentWidget()

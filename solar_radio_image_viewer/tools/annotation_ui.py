@@ -266,7 +266,7 @@ class AnnotationBar(QFrame):
             action = radii.addAction(radii_label(multiplier))
             action.triggered.connect(lambda _on, m=multiplier: self.radius_asked.emit(float(m)))
         menu.addSeparator()
-        # The keys are the window's own (Image > Annotate): these only name
+        # The keys are the window's own (core/menus.py): these only name
         # them. Two live actions with one key would both be refused
         self.undo_action = menu.addAction("Undo")
         self.redo_action = menu.addAction("Redo")

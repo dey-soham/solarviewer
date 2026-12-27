@@ -8,6 +8,7 @@ from datetime import datetime, time
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import casa_info, fits_header, observation_time, record_time
 from ..ui.busy import busy
+from ..core.places import menu_path
 from ..ui.errors import say_image_needed
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ class SolarEventsMixin:
                     self,
                     "Date not found",
                     "This image has no date in its header or in its file name.\n\n"
-                    "Open Apps > Solar activity and choose the date there.",
+                    f"Open {menu_path('solar activity')} and choose the date there.",
                 )
                 return
 

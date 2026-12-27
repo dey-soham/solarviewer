@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.places import menu_path
 from .icons import launcher_icon
 from .open_image import path_from_text
 from .previews import preview_of
@@ -300,7 +301,7 @@ class EmptyCanvas(QWidget):
         note.addWidget(self.paste_button)
         self.start = _Column("Start", foot=drop_note)
         self.all_button = link_button("All recent files →", self.allRecentRequested)
-        self.all_button.setToolTip("The whole list, as in File > Open recent")
+        self.all_button.setToolTip(f"The whole list, as in {menu_path('recent files')}")
         self.recent = _Column("Recent", aside=self.all_button)
 
         outer = QVBoxLayout(self)

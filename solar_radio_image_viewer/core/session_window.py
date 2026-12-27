@@ -232,19 +232,6 @@ class SessionsMixin:
             action.setStatusTip(self._session_tips[action] if offered else why)
             action.setToolTip("" if offered else why)
 
-    def create_session_commands(self, menu):
-        """The commands, in the File ``menu``."""
-        self.save_session_act = self._action(
-            menu, "Save session…", self.save_session,
-            "Save everything that is open, and how it is shown, to come back to")
-        self._action(menu, "Open session…", self.choose_session,
-                     "Open a saved session: its tabs and images, as they were")
-        self.reopen_session_act = self._action(
-            menu, "Reopen last session", self.reopen_last_session,
-            "Open what was open when SolarViewer was last closed")
-        self._session_tips = {act: act.statusTip() for act in (self.save_session_act, self.reopen_session_act)}
-        menu.setToolTipsVisible(True)  # (a greyed command's says why)
-
     # --------------------------------------------------------------- saving
     def session_state(self, files):
         """What is open in the window, as a session names files (``files``), or

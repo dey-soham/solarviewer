@@ -34,6 +34,7 @@ from ..ui.open_image import choose_image
 from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.widgets import as_typed
+from .places import menu_path
 from .region_commands import REGIONS, is_region_file
 from .session import SESSION, SUFFIX, Files
 
@@ -90,9 +91,9 @@ def _find_images(folder, pattern, known=()):
 
 # What opens the CASA tables that hold no image, by their type
 _TABLE_USE = {
-    "Measurement Set": "a Measurement Set, not an image. Apps > Create dynamic spectra… "
+    "Measurement Set": f"a Measurement Set, not an image. {menu_path('create spectra')} "
     "makes a dynamic spectrum of it.",
-    "Calibration": "a calibration table, not an image. Apps > Calibration table visualizer "
+    "Calibration": f"a calibration table, not an image. {menu_path('calibration tables')} "
     "shows it.",
 }
 

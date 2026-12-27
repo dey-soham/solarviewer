@@ -136,9 +136,9 @@ degrees; SolarSoft's ROLL option does that turn).
 
 The background goes into an ImageHDU named `BACKGROUND`, with the image
 header's cards and BUNIT `MSB`; the primary header's `BKGEXT` names it.
-The viewer's Display tab shows a "Background" switch for such files, which
-is Image > Radial filter > Subtract background in the menu; the file keeps
-the total brightness.
+The viewer's page Display has the switch "Subtract background" for such
+files, which is Image > Even out the fall-off with distance > Subtract
+background in the menu; the file keeps the total brightness.
 
 ## Files
 

@@ -40,6 +40,7 @@ from ..processing.image_data import (
 from ..processing.stokes import StokesUnavailable, missing_planes, product_title, uses_rms
 from ..ui.errors import show_error
 from ..ui.stokes_picker import offer_products
+from .places import menu_path
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ def why_not_shown(name, error):
         return f"{name} could not be read. {error}", ""
     return (
         f"Something went wrong loading or drawing {name}: {error}",
-        "The details below, and the log (View > Log console), say more.",
+        f"The details below, and the log ({menu_path('messages')}), say more.",
     )
 
 

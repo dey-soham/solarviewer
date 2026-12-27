@@ -1329,7 +1329,7 @@ class SolarRadioImageViewerApp(
         self.statusBar().addPermanentWidget(self.update_btn)
 
         # Start update check in background (unless turned off: Preferences,
-        # or the switch in Help > Check for updates)
+        # or the switch in the window of Help > Check for updates…)
         self._update_thread = CheckUpdateThread()
         self._update_thread.update_available.connect(self._on_update_available)
         if self.settings.value(CHECK_AT_STARTUP, True, type=bool):
@@ -1563,9 +1563,6 @@ class SolarRadioImageViewerApp(
         # Update Qt application palette BEFORE refreshing icons
         self._update_application_palette()
 
-        # Update theme action text
-        self._update_theme_action_text()
-
         # Icons are pictures of the theme
         for page in self.tabs:
             page.refresh_icons()
@@ -1584,13 +1581,6 @@ class SolarRadioImageViewerApp(
         """Recursively set PointingHandCursor for all buttons and interactive widgets."""
         set_hand_cursor(widget)
 
-
-    def _update_theme_action_text(self):
-        """Update theme toggle action text based on current theme."""
-        if theme_manager.is_dark:
-            self.theme_action.setText("Switch to light mode")
-        else:
-            self.theme_action.setText("Switch to dark mode")
 
     def activity_area(self):
         """Where the window says what is going on (ui.activity): over the

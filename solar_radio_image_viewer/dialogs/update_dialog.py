@@ -26,6 +26,7 @@ import os
 import re
 import signal
 
+from ..core.places import menu_path
 from ..utils import update_checker as updates
 from ..version import __version__
 
@@ -158,7 +159,7 @@ class UpdateDialog(QDialog):
 
         self.startup_switch = Switch("Check for updates when SolarViewer starts")
         self.startup_switch.setToolTip(
-            "Off: SolarViewer asks nothing at startup. Help > Check for updates… still looks when you open it."
+            f"Off: SolarViewer asks nothing at startup. {menu_path('updates')} still looks when you open it."
         )
         self.startup_switch.setChecked(self.settings.value(updates.CHECK_AT_STARTUP, True, type=bool))
         self.startup_switch.toggled.connect(lambda on: self.settings.setValue(updates.CHECK_AT_STARTUP, on))

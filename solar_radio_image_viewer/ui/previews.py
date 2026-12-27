@@ -22,7 +22,7 @@ SUFFIX = ".png"
 
 
 def previews_folder():
-    """Where they are kept (a cache of its own in File > Manage cache…)."""
+    """Where they are kept (a cache of its own in Preferences, Storage)."""
     return Path.home() / ".cache" / "solarviewer" / "previews"
 
 
