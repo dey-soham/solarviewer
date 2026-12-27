@@ -17,6 +17,7 @@ from PyQt5.QtCore import QObject, pyqtSignal
 
 from ..processing.image_meta import file_signature
 from ..processing.series import (
+    BEHIND,
     SOURCE_QUANTITIES,
     RegionSpec,
     Series,
@@ -194,9 +195,9 @@ def _own(note, which):
     """``note``, one of a Row's, as it goes for region ``which`` of the run, or
     "" if it is said of another (they are named by their numbers)."""
     whose, is_, rest = note.partition(" is ")
-    if not rest.endswith("off the image"):
+    if not rest.endswith(("off the image", BEHIND)) or whose == "The line":
         return note
-    return rest.capitalize() if whose in ("The region", str(which)) else ""
+    return rest[0].upper() + rest[1:] if whose in ("The region", str(which)) else ""
 
 
 def _runs(jobs):

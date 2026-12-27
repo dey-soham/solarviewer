@@ -198,6 +198,8 @@ def _draw_regions(drawing):
         ))
 
     for region in drawing.regions:
+        if region.away:
+            continue
         mark = marks.get(region.key)
         if mark is not None and mark.placed is not None:
             draw(region, line)

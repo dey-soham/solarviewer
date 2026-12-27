@@ -53,7 +53,7 @@ class MeasuringMixin:
 
     A tool keeps its points, in pixels of the image, and draws its marks
     from them: a figure drawn afresh has them again, and they go with the
-    sky under them as the regions do (RenderingMixin._move_marks).
+    sky under them as the regions do (core/marks.py).
     """
 
     distance_line = None  # that of a time-distance map (tools/distance_line.py)

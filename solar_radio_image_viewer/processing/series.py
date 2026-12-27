@@ -199,6 +199,8 @@ SOURCE_QUANTITIES = {
 }
 
 
+# How a Row's note ends of a region, or a line, that another spacecraft cannot see
+BEHIND = "behind the Sun, as seen from there"
 # A Row's note of a source whose half-peak pixels are not all in its region
 BEYOND = "The source goes on beyond the region: its centroid is that of the part inside"
 # Of a place on the Sun in an image in RA/Dec. (Its horizontal parallax is 8.8 arcsec)
@@ -213,8 +215,8 @@ class Row(NamedTuple):
     frame: Frame  # its header, as it was when the image was read; of a cube, for the plane measured
     values: object  # what the function that made the row says
     unit: str = ""  # of the image's values: stokes.product_unit
-    # Where it was measured, in pixels of this image: the RegionSpecs (None
-    # for the whole image), or the points of the line
+    # Where it was measured, in pixels of this image: the RegionSpecs (None for
+    # the whole image, and for one BEHIND the Sun), or the points of the line
     placed: tuple = ()
     sun: Optional[tuple] = None  # the pixel (x, y) of the Sun's centre, where it was needed and is known
     kelvin: Optional[float] = None  # the brightness temperature (K) of 1 of its ``unit``, where that is known

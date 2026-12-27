@@ -66,13 +66,18 @@ def _remove(ax, kind):
             artist.remove()
 
 
+def _on_image(annotations):
+    """Those of ``annotations`` that the image has a place for (core/marks.py)."""
+    return [one for one in annotations if not one.get("away")]
+
+
 def draw_shape_annotations(tab, ax):
     """Draw all shape annotations stored in *tab* onto matplotlib *ax*.
 
     Call this during every plot refresh. Old patches are removed first.
     """
     _remove(ax, "shape")
-    for shape in getattr(tab, "shape_annotations", []):
+    for shape in _on_image(getattr(tab, "shape_annotations", [])):
         try:
             draw_shape(tab, ax, shape)
         except Exception as e:
@@ -82,7 +87,7 @@ def draw_shape_annotations(tab, ax):
 def draw_text_annotations(tab, ax):
     """Draw all tracked text annotations onto *ax*."""
     _remove(ax, "text")
-    for a in getattr(tab, "text_annotations", []):
+    for a in _on_image(getattr(tab, "text_annotations", [])):
         try:
             draw_text(ax, a)
         except Exception as e:
@@ -92,7 +97,7 @@ def draw_text_annotations(tab, ax):
 def draw_arrow_annotations(tab, ax):
     """Draw all tracked arrow annotations onto *ax*."""
     _remove(ax, "arrow")
-    for a in getattr(tab, "arrow_annotations", []):
+    for a in _on_image(getattr(tab, "arrow_annotations", [])):
         try:
             draw_arrow(ax, a)
         except Exception as e:
@@ -116,6 +121,12 @@ def redraw_annotation(tab, ax, kind, annotation):
     return draw_text(ax, annotation) if kind == "text" else draw_arrow(ax, annotation)
 
 
+def _in_view(ax):
+    """Of a text: only what is within the axes ``ax`` is drawn. (By its box,
+    too: the outline of these axes is a path, which texts do not heed.)"""
+    return dict(clip_on=True, clip_box=ax.bbox)
+
+
 def draw_text(ax, a):
     """Draw the text annotation ``a``; returns its artists."""
     bbox_props = None
@@ -129,6 +140,7 @@ def draw_text(ax, a):
         fontstyle=a.get("fontstyle", "normal"),
         bbox=bbox_props,
         alpha=a.get("alpha", 1.0),
+        **_in_view(ax),
     )
     return [_mark(t, "text", a)]
 
@@ -149,7 +161,9 @@ def draw_arrow(ax, a):
             shrinkB=0,
         ),
         alpha=a.get("alpha", 1.0),
+        annotation_clip=False,  # (or all of it goes once its head is out of view)
     )
+    ann.arrow_patch.set_clip_box(ax.bbox)
     return [_mark(ann, "arrow", a)]
 
 
@@ -247,6 +261,7 @@ def draw_shape(tab, ax, s):
             fontsize=9,
             alpha=alpha,
             verticalalignment="center",
+            **_in_view(ax),
         )
         artists.append(_mark(txt, "shape", s))
     return artists

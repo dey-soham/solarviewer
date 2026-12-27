@@ -24,14 +24,15 @@ from .image_meta import (
     image_header,
     world_degrees,
 )
+from .layer_geometry import seen_from, two_places
 from .line_cut import Line, values_at
 from .maps import beam_shape, flux_density, kelvin_by, kelvin_in_beam, unit_kind
 from .planes import image_planes
 from .regions import put_on_pixels, region_pixels, statistics
 from .rms import noise_box
-from .series import BEYOND, QUANTITIES, SOURCE_QUANTITIES, UNPLACED, Row
+from .series import BEHIND, BEYOND, QUANTITIES, SOURCE_QUANTITIES, UNPLACED, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
-from .sky_view import moved_boxes, snap
+from .sky_view import OFF, moved_boxes, snap
 from .source_fit import (
     LEAST_PEAK,
     NoFit,
@@ -79,6 +80,14 @@ class SunPlace(NamedTuple):
     sky: np.ndarray
     solar: bool  # an image in Solar X/Y
     north: float  # position angle of the Sun's north pole (degrees), 0 in Solar X/Y
+    header: dict = {}  # of the image, {} without one: it says who took it
+
+    @property
+    def axes(self):
+        """Arcsec to the Sun's west and to its north for one pixel, along x and
+        along y: [[west_x, west_y], [north_x, north_y]]."""
+        north = math.radians(self.north)
+        return np.array([[-math.cos(north), math.sin(north)], [math.sin(north), math.cos(north)]]) @ self.sky
 
 
 def _is_solar(axis):
@@ -122,10 +131,10 @@ class _Sky:
         return self.matrix(*(float(v) for v in self.csys.referencepixel()["numeric"][:2]))
 
 
-def _sun_place(sky, sun, frame, who):
+def _sun_place(sky, sun, frame, who, header):
     """The SunPlace of an image: with the coordinates ``sky`` (None for none),
-    the Sun at ``sun`` (a SunSeen, or None) and the header ``frame``. Raises
-    _NoPlace, whose text names the image as ``who``."""
+    the Sun at ``sun`` (a SunSeen, or None), and by its ``header`` the Frame
+    ``frame``. Raises _NoPlace, whose text names the image as ``who``."""
     if sky is None:
         raise _NoPlace(f"{who} has no coordinates")
     if sky.solar:
@@ -143,7 +152,7 @@ def _sun_place(sky, sun, frame, who):
             raise _NoPlace(f"{who} is not of the Sun")
     try:
         x, y = sky.pixel(lon, lat)
-        place = SunPlace(x, y, sky.matrix(x, y), sky.solar, north)
+        place = SunPlace(x, y, sky.matrix(x, y), sky.solar, north, header)
     except Exception as e:
         logger.info("No place of the Sun in %s: %s", frame.path, e)
         raise _NoPlace(f"the Sun cannot be placed in {who}") from e
@@ -155,27 +164,38 @@ def _sun_place(sky, sun, frame, who):
 class _Move:
     """Takes the pixels of the image a region was drawn on to those of the
     same places on the Sun in another: ``start`` and ``end`` are the SunPlace
-    of the two."""
+    of the two. As the viewer does with what is marked (sky_view.marks_map):
+    those of the same Solar X and Y, or of the same place on its surface in an
+    image that was taken at another place in space."""
 
     def __init__(self, start, end):
-        # The axes of the sky are turned against the Sun's by its pole, by
-        # another angle in Solar X/Y (none) and on another day
-        north = math.radians(end.north - start.north)
-        turn = np.array([[math.cos(north), math.sin(north)], [-math.sin(north), math.cos(north)]])
-        self.matrix = np.linalg.solve(end.sky, turn @ start.sky)
         self.start, self.end = np.array(start[:2]), np.array(end[:2])
+        self.axes = start.axes, end.axes
+        self.matrix = np.linalg.solve(end.axes, start.axes)
+        self.observers = two_places(start.header, end.header)
 
     def points(self, points):
-        """``points``, an array [..., (x, y)], in the other image."""
-        return self.end + (np.asarray(points, dtype=float) - self.start) @ self.matrix.T
+        """``points``, an array [..., (x, y)], in the other image; NaN for what
+        is behind the Sun there."""
+        steps = np.asarray(points, dtype=float) - self.start
+        if self.observers is None:
+            return self.end + steps @ self.matrix.T
+        here, there = self.observers
+        solar = np.tan(np.radians(steps @ self.axes[0].T / 3600))
+        towards = np.concatenate([np.ones((*solar.shape[:-1], 1)), solar], axis=-1)
+        seen = seen_from(there, here, towards / np.linalg.norm(towards, axis=-1, keepdims=True))
+        solar = 3600 * np.degrees(np.arctan(seen[..., 1:] / seen[..., :1]))
+        return self.end + solar @ np.linalg.inv(self.axes[1]).T
 
     def region(self, region):
         """The RegionSpec ``region`` in the other image, on its pixels as the
-        viewer puts it there (regions.put_on_pixels)."""
+        viewer puts it there (regions.put_on_pixels); None behind the Sun."""
         x1, y1, x2, y2 = region.corners
         here = (x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1), abs(y2 - y1), region.angle
         drawn, exact = region.carried or (here, here)
         (there,) = moved_boxes(lambda xs, ys: self.points(np.stack([xs, ys], axis=-1)).T, [exact])
+        if there is None:
+            return None
         x, y, width, height, angle = put_on_pixels(region.shape, drawn, there)
         corners = tuple(snap(v) for v in (x - width / 2, y - height / 2, x + width / 2, y + height / 2))
         return region._replace(corners=corners, angle=angle, carried=())
@@ -305,7 +325,7 @@ class _Image:
     @cached_property
     def sun(self):
         """Its SunPlace. Raises _NoPlace."""
-        return _sun_place(self.sky, self.head.sun, self.frame, "this image")
+        return _sun_place(self.sky, self.head.sun, self.frame, "this image", self._read.header or {})
 
     @cached_property
     def pixel_area(self):
@@ -490,7 +510,7 @@ def look_at(items, settings):
     who = "the image it was drawn on"
     found = []
     for head in _heads(items, True):
-        place = scales = sky = None
+        place, scales, sky, header = None, None, None, {}
         if head.frame.error:
             place = f"{who} could not be read"
         else:
@@ -501,14 +521,17 @@ def look_at(items, settings):
                     planes = image_planes(head.path)
                     if settings.of_planes in (None, len(planes)) and settings.plane < len(planes):
                         head = _of_plane(head, planes, settings.plane)
-                sky = _Sky(record, _header(head.path))
+                header = _header(head.path)
+                sky = _Sky(record, header)
                 # (every ``factor``th pixel is read, from the first)
                 scales = tuple(float(v) * factor for v in np.hypot(*sky.at_reference))
             except Exception as e:
                 logger.info("No coordinates of %s: %s", head.path, e)
                 sky = None
             try:
-                place = _sun_place(sky, head.sun, head.frame, who)
+                # (the workers get it: its comments are of no use there)
+                said = {key: value for key, value in header.items() if isinstance(value, (str, int, float))}
+                place = _sun_place(sky, head.sun, head.frame, who, said)
                 place = place._replace(x=place.x / factor, y=place.y / factor, sky=place.sky * factor)
             except _NoPlace as e:
                 place = str(e)
@@ -569,9 +592,13 @@ def _number(value):
 
 def _placed(image, move, region, name):
     """The RegionSpec ``region`` as it lies in ``image``, and what it holds;
-    a note says, by its ``name``, when it is off the image."""
+    a note says, by its ``name``, when it is off the image, or behind the Sun
+    (None: it lies nowhere)."""
     if region is not None and move is not None:
         region = move.region(region)
+        if region is None:
+            image.notes.append(f"{name} is {BEHIND}")
+            return None, Measured(image, image.pix[:0], (0, 0), None)
     held = image.region(region)
     if image.cut_off(region, held):
         image.notes.append(f"{name} is {'partly ' if held.values.size else ''}off the image")
@@ -594,6 +621,9 @@ def _cut(image, move, corners, width):
     points = np.stack(Line(corners).across(width), axis=-1)
     if move is not None:
         points, corners = move.points(points), move.points(corners)
+        points = np.where(np.isfinite(points), points, OFF)  # (behind the Sun there is no value either)
+        if not np.isfinite(corners).all():
+            image.notes.append(f"The line is {'' if np.isnan(corners).all() else 'partly '}{BEHIND}")
     values = values_at(image.pix, points[..., 0], points[..., 1])
     known = np.isfinite(values)
     count = known.sum(axis=1)

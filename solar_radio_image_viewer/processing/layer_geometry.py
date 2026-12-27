@@ -41,6 +41,8 @@ SUN_RADIUS = 695.7e6
 NEAR_THE_SUN = 10
 # Two observers see the Sun alike if none of its points moves by more (arcsec)
 ALIKE = 0.05
+# Images of two observatories that see it so far from alike are of two places in space
+ELSEWHERE = 1.0
 # A point is behind the Sun if both its surface and its centre are nearer by this
 _BEHIND = 1e4
 # Where the Sun is, is worked out for every ten minutes, an hour at once, and
@@ -492,30 +494,70 @@ def source_pixels(base, layer, x, y, limbs=False):
     return (*found, _radii(v, base.sun_angle), off_centre) if limbs else found
 
 
-def onto(layer, base, x, y):
+def onto(layer, base, x, y, alike=False):
     """The other way round: where the points at the pixels (x, y) of the
     image ``layer`` are in the picture ``base``, two arrays of its pixels, NaN
     where that cannot have them. The inverse of :func:`source_pixels`, so that
-    the contours of an image lie on its colours."""
+    the contours of an image lie on its colours. ``alike``: the two are taken
+    to see the Sun alike, so that a point keeps its Solar X and Y."""
     sky = _on_the_sky(base, layer)
     v = layer.directions(x, y, sky)
-    if sky or sees_alike(base, layer):
-        return base.pixels(v, sky)
-    surface = _to_surface(v, layer.observer.distance)
-    r = np.where(np.isfinite(surface), surface, layer.observer.distance)
-    w, hidden = _as_seen(base.observer, _points(layer.observer, v, r))
+    if not (sky or alike or sees_alike(base, layer)):
+        v = seen_from(base.observer, layer.observer, v)
+    return base.pixels(v, sky)
+
+
+def seen_from(there, here, v):
+    """The directions in which the Observer ``there`` sees the points of the Sun
+    that ``here`` sees in the directions ``v`` (as Place.directions has them):
+    those on the disk on its surface. NaN where the Sun is before them."""
+    surface = _to_surface(v, here.distance)
+    r = np.where(np.isfinite(surface), surface, here.distance)
+    w, hidden = _as_seen(there, _points(here, v, r))
     w[hidden] = np.nan
-    return base.pixels(w)
+    return w
 
 
 def sees_alike(a, b):
     """Whether two images that show the Sun see it alike: each of its points in
     the same direction from its centre. (So they are taken to if one does not
     say who saw it.)"""
-    if a.observer is None or b.observer is None or a.observer == b.observer:
-        return True
-    apart = np.linalg.norm(a.observer.distance * a.observer.axes()[2] - b.observer.distance * b.observer.axes()[2])
-    return apart / a.observer.distance * a.sun_angle < math.radians(ALIKE / 3600)
+    return _apart(a.observer, b.observer) < ALIKE
+
+
+def _apart(a, b):
+    """By how many arcsec at most a point of the Sun is in another direction
+    for the Observer ``b`` than for ``a``; 0 if one of them is not known."""
+    if a is None or b is None or a == b:
+        return 0.0
+    apart = np.linalg.norm(a.distance * a.axes()[2] - b.distance * b.axes()[2])
+    return math.degrees(apart / a.distance * math.asin(SUN_RADIUS / a.distance)) * 3600
+
+
+def two_places(header, other):
+    """The Observers of two images of the Sun with these FITS headers ({} for a
+    CASA image), if they were taken from two places in space: what is at one
+    Solar X and Y in them is then not one place on the Sun. None if it is. All
+    images of one observatory are taken to be of one place: it moves on between
+    them, but what is marked on one of them is to stay where it is in the next."""
+    observers = [_named_observer(one) for one in (header, other)]
+    if observers == [None, None] or observatory(header) == observatory(other) != "":
+        return None
+    observers = tuple(
+        _near_the_earth(one, utc_time(header_time(one))) if named is None and one else named
+        for one, named in zip((header, other), observers)
+    )
+    return observers if _apart(*observers) > ELSEWHERE else None
+
+
+def observatory(header):
+    """The name of the observatory an image was taken at, "" if its FITS
+    ``header`` does not have it: "SDO" of "SDO/AIA"."""
+    for key in ("OBSRVTRY", "TELESCOP"):
+        name = header.get(key)
+        if isinstance(name, str) and name.strip() and name.strip().lower() != "unknown":
+            return name.upper().partition("/")[0].strip()
+    return ""
 
 
 def beam_on(base, layer, beam, count=73):

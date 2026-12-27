@@ -26,7 +26,7 @@ import numpy as np
 from .fits_io import fits_image_path
 from .image_data import downsample_factor
 from .image_meta import fits_header
-from .layer_geometry import Place, place_of, source_pixels
+from .layer_geometry import Place, observatory, place_of, source_pixels
 from .maps import in_unit, unit_factor
 from .norms import difference_norm, stretch_norm, zscale_samples
 from .pictures import _drawn, _facts, _is_ratio, _know, _read, unreadable
@@ -118,9 +118,10 @@ class SmallPicture(NamedTuple):
 def grid_of(header, record=None):
     """The grid of an image by its FITS ``header``, or, of a CASA image, by the
     ``record`` of its coordinates: images with the same one are stepped through
-    pixel by pixel."""
+    pixel by pixel. (In those of two spacecraft the same pixels are not the same
+    place on the Sun.)"""
     if header:
-        return tuple(header.get(key) for key in GRID)
+        return *(header.get(key) for key in GRID), observatory(header)
     sky = next((part for name, part in (record or {}).items() if name.startswith("direction")), {})
     return tuple(str(np.asarray(sky.get(key)).tolist()) for key in ("projection", "crpix", "cdelt", "pc", "units"))
 

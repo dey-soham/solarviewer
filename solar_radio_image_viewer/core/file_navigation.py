@@ -228,7 +228,7 @@ class FileNavigationMixin:
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``steps_in_time``, ``stokes_combo``,
-    ``threshold_entry``, ``timeline``, ``update_tab_name_from_path``, ``_view_shown``, ``window``,
+    ``threshold_entry``, ``timeline``, ``update_tab_name_from_path``, ``_view_left``, ``window``,
     ``with_range_note``
     """
 
@@ -314,7 +314,7 @@ class FileNavigationMixin:
         the one before. Its pixels and header follow at once (load_data)."""
         # What is marked stays where it is if the new image is in the other
         # sky frame, as the file of an image shown in Solar XY can be
-        view = self._view_shown()
+        view = self._view_left()
         self._marks_from = view and view._replace(another=path != self.source_path())
         self._reset_hpc_state()
         self.imagename = path
@@ -1009,7 +1009,7 @@ class FileNavigationMixin:
         # on the display (read here: a converted image is loaded twice, as
         # the file is and then converted)
         frame, unit = view or self.converted_to()
-        self._step_view = self._view_shown(turned=frame is not None)
+        self._step_view = self._view_left(turned=frame is not None)
         self._step_display = display or (self._shown_display() if self.range_locked else None)
         # The file as it is stays unseen when a converted view follows it
         held = (frame or unit) and self.canvas.updatesEnabled()

@@ -81,6 +81,7 @@ from .core.copying import CopyingMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin, why_not_shown
+from .core.marks import MarksMixin
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.planes import PlanesMixin
@@ -165,6 +166,7 @@ class SolarRadioImageTab(
     PlanesMixin,
     DifferenceMixin,
     RenderingMixin,
+    MarksMixin,
     CanvasMixin,
     CanvasMenuMixin,
     ContoursMixin,
@@ -495,14 +497,15 @@ class SolarRadioImageTab(
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why it is another Stokes
         product than before, why it is no difference and why the kept range
-        was not kept if they were to be, that the image is blank if it is, what
-        is the matter with its contours and its composite, and why it has no
-        coordinates where there is no CASA."""
+        was not kept if they were to be, that the image is blank if it is, which
+        regions it has no place for, what is the matter with its contours and
+        its composite, and why it has no coordinates where there is no CASA."""
         notes = (
             self.stokes_note,
             self.difference_note(),
             getattr(self, "_range_note", ""),
             self.blank_product_note(),
+            self.marks_note(),
             self.contour_note(),
             self.composite_note(),
             "" if CASA_AVAILABLE else f"no coordinates: CASA {NO_CASA}",

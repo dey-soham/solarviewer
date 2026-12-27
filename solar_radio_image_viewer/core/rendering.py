@@ -30,15 +30,7 @@ from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
 from .canvas import READOUT_HINT
 from .loading import why_in_short
-from ..processing.sky_view import (
-    PASSING,
-    KeptView,
-    label_sky_axes,
-    limits_for,
-    marks_map,
-    moved_boxes,
-    wcs_kind,
-)
+from ..processing.sky_view import label_sky_axes, limits_for, wcs_kind
 from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
@@ -166,14 +158,14 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
+    ``arrow_annotations``, ``beam_style``, ``canvas``, ``_carry_marks``, ``compared``,
     ``composite_field``, ``composite_title``, ``contour_layers``,
     ``current_image_data``, ``current_wcs``, ``difference_of``, ``difference_title``,
     ``draw_composite_over``, ``draw_contours``,
     ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
     ``grid_style``, ``_image_filters``, ``imagename``,
     ``init_region_editor``, ``is_ratio``, ``_labels_were_of``, ``limits_asked``,
-    ``make_room_for_key``, ``mark_composite``, ``marks_asked``, ``measured_points``,
+    ``make_room_for_key``, ``mark_composite``, ``_marks_from``,
     ``paint_composite``, ``painted_composite``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
@@ -911,134 +903,6 @@ class RenderingMixin:
             tuple((edge + 0.5) * now / before - 0.5 for edge in edges)
             for edges, before, now in zip(limits, drawn, shape)
         ]
-
-    def _view_shown(self, turned=False):
-        """The view of the image shown, for the one that replaces it to
-        keep (sky_view's KeptView), or None without an image."""
-        ax = self._nav_axes() if self.current_image_data is not None else None
-        if ax is None:
-            return None
-        wcs = getattr(ax, "wcs", None)
-        if wcs is not None and getattr(wcs, "naxis", 0) < 2:
-            wcs = None
-        return KeptView(
-            self.current_image_data.shape[:2],
-            *self._view_target(ax),
-            turned,
-            wcs_kind(wcs),
-            wcs,
-            dict(getattr(self, "current_header", None) or {}),
-            still=self.timeline.turns_along,
-        )
-
-    def _carry_marks(self, view, shape, wcs, header):
-        """What is marked on the image the pane showed (``view``'s: the
-        regions, the shape, text and arrow annotations, the ruler's and the
-        profile's lines, all placed in pixels) goes where it lies on the
-        image drawn now, of ``shape``,
-        ``wcs`` and ``header``: sky_view's marks_map. Once for a view; an
-        image only passed through leaves the marks for the next."""
-        self._passing_image = False
-        if view is None or getattr(self, "_marks_carried", None) is view:
-            return
-        try:
-            move = marks_map(view, shape, wcs, header)
-            if move is PASSING:
-                self._passing_image = True
-                return
-            self._marks_carried = view
-            move = self.marks_asked() or move
-            if move is not None:
-                self._move_marks(move)
-        except ValueError as e:  # (an image without a time, say)
-            logger.info("The regions and annotations stay at their pixels: %s", e)
-        except Exception:
-            logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
-            self._marks_carried = view
-
-    _marks_from = None  # the view of the image that a file just opened replaces
-    marks_moved = 0  # how often: a region is the same one, in other pixels
-
-    def _move_marks(self, move):
-        """The regions, annotations, measured lines and the solar disk where
-        ``move`` (a marks_map) puts them, turned and sized as the pixels
-        under them are.
-        One that cannot be placed stays as it is."""
-        self.marks_moved += 1
-        self.carry_annotation_history(move)
-        regions = list(getattr(self, "regions", []))
-        for region, box in zip(regions, moved_boxes(move, [region.exact_box for region in regions])):
-            region.carry(box)
-
-        shapes = list(getattr(self, "shape_annotations", []))
-        boxes = []
-        for shape in shapes:
-            # (a size in arcsec stays: only how it lies changes)
-            sized = shape.get("unit", "pixels") != "arcsec"
-            width = shape["width"] if sized else 10.0
-            height = shape.get("height", shape["width"]) if sized else 10.0
-            turns = shape["type"] in ("ellipse", "rectangle")
-            boxes.append((
-                shape["center_x"],
-                shape["center_y"],
-                width,
-                height if turns else width,
-                shape.get("angle", 0.0) if turns else 0.0,
-            ))
-        for shape, box in zip(shapes, moved_boxes(move, boxes)):
-            if box is None:
-                continue
-            cx, cy, width, height, angle = box
-            shape["center_x"], shape["center_y"] = cx, cy
-            if shape.get("unit", "pixels") != "arcsec":
-                shape["width"] = width
-                if "height" in shape:
-                    shape["height"] = height if shape["type"] in ("ellipse", "rectangle") else width
-            if shape["type"] == "square" and abs(angle) % 90 > 1e-6:
-                # A square is drawn upright: turned, it is a rectangle
-                shape["type"] = "rectangle"
-                shape["height"] = shape["width"]
-            if shape["type"] in ("ellipse", "rectangle"):
-                shape["angle"] = angle
-
-        texts = list(getattr(self, "text_annotations", []))
-        disk = None
-        if self.solar_disk_center is not None and not self.solar_disk_auto_compute:
-            disk = dict(zip("xy", self.solar_disk_center))  # (placed by the user)
-            texts.append(disk)
-        lines = [(line, ("x1", "y1", "x2", "y2")) for line in getattr(self, "arrow_annotations", [])]
-        lines += self.measured_points()
-        points = [(text, "x", "y") for text in texts]
-        points += [(line, *pair) for line, names in lines for pair in zip(names[::2], names[1::2])]
-        if points:
-            xs, ys = move([mark[kx] for mark, kx, _ky in points], [mark[ky] for mark, _kx, ky in points])
-            for (mark, kx, ky), x, y in zip(points, xs, ys):
-                if np.isfinite(x) and np.isfinite(y):
-                    mark[kx], mark[ky] = float(x), float(y)
-        if disk is not None:
-            self.solar_disk_center = disk["x"], disk["y"]
-
-    def _settle_marks(self, view):
-        """A step through converted images ended on the file as it is (its
-        conversion failed, or was cancelled): what was marked on the
-        converted image before it goes where it lies on this one, and the
-        regions are measured."""
-        ax = self._nav_axes()
-        if ax is None or view is None:
-            return
-        try:
-            move = marks_map(
-                view._replace(turned=False),
-                self.current_image_data.shape[:2],
-                getattr(ax, "wcs", None),
-                getattr(self, "current_header", None) or {},
-            )
-            if callable(move):
-                self._move_marks(move)
-        except Exception:
-            logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
-        self.init_region_editor(ax)
-        self.schedule_plot()
 
     def _get_wcs_object(self, fits_flag, header, csys, summary):
         """Build (and cache per current_wcs) a 2D astropy WCS for plotting."""

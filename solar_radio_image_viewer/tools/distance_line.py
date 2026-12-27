@@ -37,6 +37,7 @@ class DistanceLine:
         self.points = points
         self.width = width
         self.speeds = []  # of analysis/speeds.Speed
+        self.away = None  # of an image that has no place for it: core/marks.py
         self.drawn = None  # where the Time series window measures it, and ...
         self.seen = None  # ... what it had to go by (analysis/subject.py)
 

@@ -20,11 +20,15 @@ from ..processing.pictures import Look
 from ..processing.planes import record_of
 from ..processing.series_frames import why
 from ..processing.series_pool import series_pool
+from ..processing.sky_view import marks_map
 from ..processing.small_pictures import SmallPicture, View, grid_of
 from ..ui.background import Cancelled, one_wait, wait_for
+from .marks import those_back
 from .pane_figure import Stead
 
-MARKS = "regions", "shape_annotations", "text_annotations", "arrow_annotations", "_ruler_ends", "_profile_cut"
+MARKS = (
+    "regions", "shape_annotations", "text_annotations", "arrow_annotations", "_ruler_ends", "_profile_cut", "distance_line",
+)
 MOST_IMAGES = 24  # of a figure
 # So many pixels come to the window for one, of all its images together (4 bytes
 # each): of 24 images all up to 1040 x 1040. More of them are thinned out: on a
@@ -224,8 +228,13 @@ class Unopened(Stead):
         self._ruler_start = self._profile_start = self._profile_dialog = None  # (a line that is begun is not of it)
         self._measured_image, self._passing_image = self.imagename, False
         self._annot_undo, self._annot_redo = [], []
+        waiting = [mark for mark in self._all_marks() if mark.away]  # (from the pane's image, but this one may have it)
         if opened.move is not None:
             self._move_marks(opened.move)
+        if waiting:
+            header = self._cached_fits_header or {}
+            wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
+            those_back(waiting, partial(marks_map, shape=self.current_image_data.shape[:2], wcs=wcs, header=header))
 
 
 def _on_globe(wcs, axes, points):

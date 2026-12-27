@@ -29,6 +29,9 @@ logger = logging.getLogger(__name__)
 WIDE_FIELD = 18
 # marks_map's answer for an image that is only passed through
 PASSING = "passing"
+# The x and the y, in pixels, of what is marked where the image has no place for
+# it (core/marks.py): further off than any image is wide
+OFF = -1e6
 
 
 class KeptView(NamedTuple):
@@ -255,21 +258,21 @@ def _place(shape, wcs, header):
     return place_of(header).every(max(1, round(header["NAXIS1"] / shape[0])))
 
 
-def _sky_map(view, shape, wcs, header):
+def _sky_map(view, shape, wcs, header, on_surface=True):
     """Where pixels of the image ``view`` was of are in the image of
     ``shape`` and ``wcs``: a function of arrays of pixel positions (xs,
-    ys), giving them as arrays (NaN off the sky). In the same sky frame,
-    and of ``another`` image: the same places on the Sun."""
+    ys), giving them as arrays (NaN off the sky, and where the Sun is before
+    them). In the same sky frame, and of ``another`` image: the same places on
+    the Sun, as each was seen."""
     from ..coordinates.sky_grid import turned
-    from .layer_geometry import onto
+    from .layer_geometry import onto, two_places
 
-    if wcs_kind(wcs) == view.kind:
+    if wcs_kind(wcs) == view.kind or view.another:  # (on the Sun, which moves on)
         old, new = _place(view.shape, view.wcs, view.header), _place(shape, wcs, header)
-        return lambda xs, ys: onto(old, new, xs, ys)
+        alike = not on_surface or two_places(view.header, header) is None
+        return lambda xs, ys: onto(old, new, xs, ys, alike)
 
     solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
-    if view.another:  # (on the Sun, which moves on: seen as the one in RA/Dec has it)
-        solar_header = sky_header
     old_units, new_units = unit_scales(view.wcs), unit_scales(wcs)
     equinox = _equinox(sky_header)
 
@@ -310,11 +313,27 @@ def _other_pixels(view, shape, wcs):
     The same pixels are another place on the sky in it."""
     if view.wcs is None or not view.kind or wcs_kind(wcs) != view.kind:
         return False
-    if _resized(view, shape):
-        return True
-    old, new = (np.diag(unit_scales(one)) @ one.pixel_scale_matrix for one in (view.wcs, wcs))
     # (alike: from the middle to the edge none gets half a pixel away from where it was)
-    return bool(np.abs(new - old).max() * max(shape) > np.abs(new).max())
+    return _resized(view, shape) or _pixels_apart(view.wcs, wcs) * max(shape) > 1
+
+
+def _pixels_apart(old, new):
+    """How far the pixels of two 2D WCS lie from alike on the sky, one step along
+    x or y: as a part of the size of one."""
+    old, new = (np.diag(unit_scales(wcs)) @ wcs.pixel_scale_matrix for wcs in (old, new))
+    return float(np.abs(new - old).max() / np.abs(new).max())
+
+
+def _other_sun(view, wcs, header):
+    """Whether the Sun lies otherwise in the image of ``wcs`` and ``header`` than
+    in that ``view`` was of, both in Solar XY, but for where its middle is: it is
+    turned, or of another size, by however little (from image to image that adds
+    up), or was seen from another place in space."""
+    from .layer_geometry import two_places
+
+    if view.still or not (view.kind == wcs_kind(wcs) == "solar") or view.wcs is None:
+        return False
+    return _pixels_apart(view.wcs, wcs) > 1e-9 or two_places(view.header, header) is not None
 
 
 def _same_sky(view, shape, wcs, header):
@@ -386,8 +405,9 @@ def limits_for(view, shape, wcs=None, header=None):
       the Sun's axis turns): the limits moved with the image's middle, in
       Solar XY with the Sun;
     - an image with other pixels, or in the other sky frame (the same one,
-      converted): the same part of the sky, unless the view was of the
-      whole image.
+      converted), or of a Sun that is turned or was seen from another place in
+      space: the same part of the sky, on the Sun of its surface, unless the
+      view was of the whole image.
     """
     shape, kind = tuple(shape), wcs_kind(wcs)
     if view.kind and kind and kind != view.kind:
@@ -396,7 +416,7 @@ def limits_for(view, shape, wcs=None, header=None):
         if view.turned or view.wcs is None or _whole(view):
             return None
         return _same_sky(view, shape, wcs, header or {})
-    if _other_pixels(view, shape, wcs):
+    if _other_pixels(view, shape, wcs) or _other_sun(view, wcs, header or {}):
         return None if _whole(view) else _same_sky(view, shape, wcs, header or {})
     shift = _shift(view, shape, wcs)
     if shift is None or (any(shift) or shape != tuple(view.shape)) and _whole(view):
@@ -405,7 +425,7 @@ def limits_for(view, shape, wcs=None, header=None):
     return limits if not any(shift) or _on_image(limits, shape) else None
 
 
-def marks_map(view, shape, wcs=None, header=None):
+def marks_map(view, shape, wcs=None, header=None, on_surface=True):
     """Where the pixels of the image ``view`` was of lie in the image of
     ``shape`` (its 2D ``wcs`` and FITS ``header``) that replaces it, for
     what is marked on it (regions, annotations) to stay where it is on
@@ -417,15 +437,17 @@ def marks_map(view, shape, wcs=None, header=None):
     As ``limits_for`` has the view: the same pixels in the same sky
     frame (in Solar XY moved with the Sun, else with the image's middle for a
     ``turned`` view), the same sky positions in the other one, and where the
-    pixels are others.
+    pixels are others; for an image that was taken at another place in space the
+    same places on the Sun (NaN for those that are behind it, there), or if not
+    ``on_surface`` the same Solar X and Y.
     """
     shape, kind = tuple(shape), wcs_kind(wcs)
     if view.kind and kind and kind != view.kind:
         if view.turned:
             return PASSING
-        return _sky_map(view, shape, wcs, header or {}) if view.wcs is not None else None
-    if _other_pixels(view, shape, wcs):
-        return _sky_map(view, shape, wcs, header or {})
+        return _sky_map(view, shape, wcs, header or {}, on_surface) if view.wcs is not None else None
+    if _other_pixels(view, shape, wcs) or _other_sun(view, wcs, header or {}):
+        return _sky_map(view, shape, wcs, header or {}, on_surface)
     dx, dy = _shift(view, shape, wcs) or (0, 0)
     if dx or dy:
         return lambda xs, ys: (np.asarray(xs, dtype=float) + dx, np.asarray(ys, dtype=float) + dy)

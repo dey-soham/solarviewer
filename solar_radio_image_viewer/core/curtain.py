@@ -23,6 +23,7 @@ from matplotlib.transforms import Bbox
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
+from ..processing.layer_geometry import two_places
 from ..processing.pictures import (
     Place,
     box_of,
@@ -206,10 +207,11 @@ class Curtain:
     def fits(self, picture):
         """Whether ``picture`` can stand in the pane's drawing: it is of the
         product and unit the colorbar is of (a composite has none), a
-        difference if the pane shows one, a plane of as many, and its sky lies
-        under the grid and the ticks as the pane's image does, to a pixel of
-        the screen (the images of a long series in RA/Dec follow the Sun).
-        Others have to be drawn whole."""
+        difference if the pane shows one, a plane of as many, taken from the
+        same place in space (what is marked lies elsewhere in others), and its
+        sky lies under the grid and the ticks as the pane's image does, to a
+        pixel of the screen (the images of a long series in RA/Dec follow the
+        Sun). Others have to be drawn whole."""
         pane = self._pane
         composite = picture.facts is not None and picture.facts.paints
         if picture.whole or composite != (pane.painted_composite() is not None):
@@ -224,6 +226,8 @@ class Curtain:
         wcs = getattr(pane._nav_axes(), "wcs", None)
         if wcs is None:
             return True
+        if two_places(getattr(pane, "current_header", None) or {}, picture.header) is not None:
+            return False
         csys = coordsys_from_record(picture.csys_record)
         other = pane._build_display_wcs(csys, bool(picture.header), picture.header, csys, {"axisnames": csys.names()})
         if other is None:

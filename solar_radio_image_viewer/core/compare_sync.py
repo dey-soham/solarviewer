@@ -49,6 +49,7 @@ from ..ui.busy import busy
 from ..ui.styles import SPACE_L, SPACE_M
 from ..ui.widgets import Popover, discard, kicker, kicker_row, link_button, rule, toggle_row
 from ..processing.regions import with_its_pixels
+from ..processing.sky_view import moved_boxes
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
@@ -248,25 +249,19 @@ def region_in(leader, region, pane):
     """Where ``leader``'s ``region`` is in ``pane``, by way of the sky:
     (corners, angle) in ``pane``'s pixels, or None. It turns as the
     pixels do."""
-    # Its centre and the ends of its two half-axes
-    x1, y1, x2, y2 = region.corners
-    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-    t = math.radians(region.angle)
-    a, b = (x2 - x1) / 2, (y2 - y1) / 2
-    points = [(cx, cy), (cx + a * math.cos(t), cy + a * math.sin(t)), (cx - b * math.sin(t), cy + b * math.cos(t))]
-    pixels = []
-    for x, y in points:
-        world = to_world(leader, x, y)
-        pixel = to_pixel(pane, *world) if world is not None else None
-        if pixel is None:
-            return None
-        pixels.append(pixel)
-    middle = cx, cy
-    (cx, cy), (ax, ay), (bx, by) = pixels
-    width, height = 2 * math.hypot(ax - cx, ay - cy), 2 * math.hypot(bx - cx, by - cy)
-    placed = cx, cy, width, height, math.degrees(math.atan2(ay - cy, ax - cx))
+    if region.away:
+        return None
+
+    def move(xs, ys):
+        worlds = [to_world(leader, x, y) for x, y in zip(xs, ys)]
+        pixels = [to_pixel(pane, *world) if world is not None else None for world in worlds]
+        return np.transpose([pixel or (math.nan, math.nan) for pixel in pixels])
+
+    (placed,) = moved_boxes(move, [region.box])
+    if placed is None:
+        return None
     if region.shape == "rect":
-        placed = with_its_pixels((*middle, 2 * a, 2 * b, region.angle), placed)
+        placed = with_its_pixels(region.box, placed)
     cx, cy, width, height, angle = placed
     # The sky round trip lands a hair off a pixel (and a whole degree): land
     # on it, for the copy to be the same box

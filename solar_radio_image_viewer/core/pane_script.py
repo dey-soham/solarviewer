@@ -653,8 +653,9 @@ class _Script:
         if artist.get_text() or not artist.arrowprops or (artist.xycoords, artist.anncoords) != ("data", "data"):
             return None
         (x1, y1), (x2, y2) = artist.xyann, artist.xy
-        look = ", ".join(filter(None, [f"arrowprops=dict({_given(**artist.arrowprops)})", _given(alpha=_opaque(artist))]))
-        return f'ax.annotate("", ({_n(x2)}, {_n(y2)}), ({_n(x1)}, {_n(y1)}), {look})'
+        look = _given(alpha=_opaque(artist), annotation_clip=False)
+        arrow = f'ax.annotate("", ({_n(x2)}, {_n(y2)}), ({_n(x1)}, {_n(y1)}), arrowprops=dict({_given(**artist.arrowprops)}), {look})'
+        return f"{arrow}.arrow_patch.set_clip_box(ax.bbox)"
 
     def _line_of_text(self, artist):
         x, y = artist.get_position()
@@ -676,6 +677,8 @@ class _Script:
         if ground is not None:
             face = _given(facecolor=_colour_of(ground, ground.get_facecolor()), alpha=ground.get_alpha())
             told += f', bbox=dict(boxstyle="round,pad=0.3", {face})'
+        if artist.get_clip_on():
+            told += ", clip_on=True, clip_box=ax.bbox"
         defined, halo = self._halo_of(artist)
         return f"{defined}ax.text({_n(x)}, {_n(y)}, {_words(artist.get_text())}, {told}{halo})"
 

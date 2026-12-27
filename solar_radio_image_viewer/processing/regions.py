@@ -55,6 +55,13 @@ def _on_pixels(x, y, across, up):
     return bool(np.abs(ends - np.rint(ends)).max() < 1e-3)
 
 
+def _whole(value):
+    """``value`` as a whole number, a half always up: half a pixel is often what
+    a box is off by, and comes out a hair to one side of it in one way of
+    working it out and to the other in another."""
+    return math.floor(value + 0.5 + 1e-6)
+
+
 def with_its_pixels(box, moved):
     """Where a rectangle goes that a turn of the image, or pixels of another
     size, take from ``box`` to ``moved`` (each its middle x and y, width, height
@@ -69,9 +76,9 @@ def with_its_pixels(box, moved):
         scales = [now / then for now, then in ((width, box[2]), (height, box[3])) if then] or [1.0]
         width, height = width + scales[0], height + scales[-1]
         if after is not None:
-            width, height = max(1, round(width)) - 1, max(1, round(height)) - 1
+            width, height = max(1, _whole(width)) - 1, max(1, _whole(height)) - 1
             across, up = _along_pixels((x, y, width, height, upright))[2:]
-            x, y, angle = round(x - across / 2) + across / 2, round(y - up / 2) + up / 2, upright
+            x, y, angle = _whole(x - across / 2) + across / 2, _whole(y - up / 2) + up / 2, upright
     elif after is not None and _on_pixels(x, y, after[2] - 1, after[3] - 1):
         width, height, angle = width - 1, height - 1, upright
     return x, y, width, height, angle
@@ -85,7 +92,7 @@ def put_on_pixels(shape, drawn, exact):
     a light curve must not jump each time an edge passes over a pixel. Else a
     rectangle lies on pixels as it did (:func:`with_its_pixels`)."""
     if np.hypot(*(_half_sides(exact) - _half_sides(drawn))).sum() < 0.25:
-        return *(then + round(now - then) for now, then in zip(exact[:2], drawn[:2])), *drawn[2:]
+        return *(then + _whole(now - then) for now, then in zip(exact[:2], drawn[:2])), *drawn[2:]
     return with_its_pixels(drawn, exact) if shape == "rect" else tuple(exact)
 
 

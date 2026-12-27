@@ -18,7 +18,8 @@ three lists of its pane:
   ``label``.
 
 They are drawn by ``shape_annotations.py``, carried to where they lie on
-the sky when the image changes by ``core/rendering.py``, and copied into
+the sky when the image changes by ``core/marks.py`` (one that the image has no
+place for has what that needs to have it back under ``away``), and copied into
 videos by ``video/annotations.py``.
 """
 

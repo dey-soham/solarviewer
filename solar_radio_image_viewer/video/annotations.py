@@ -18,9 +18,10 @@ logger = logging.getLogger(__name__)
 def annotations_from_viewer(tab):
     """The annotations of main window tab ``tab`` (None if it has none),
     in sky coordinates where its image has them."""
-    shapes = list(getattr(tab, "shape_annotations", []) or [])
-    texts = list(getattr(tab, "text_annotations", []) or [])
-    arrows = list(getattr(tab, "arrow_annotations", []) or [])
+    shapes, texts, arrows = (  # (one that its image has no place for is ``away``: core/marks.py)
+        [one for one in getattr(tab, name, None) or () if not one.get("away")]
+        for name in ("shape_annotations", "text_annotations", "arrow_annotations")
+    )
     if not (shapes or texts or arrows):
         return None
 

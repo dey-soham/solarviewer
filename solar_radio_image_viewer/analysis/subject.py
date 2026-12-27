@@ -124,6 +124,8 @@ class Subjects:
         for region in pane.regions:
             outline = RegionSpec(region.shape, tuple(region.corners), region.angle)
             known = before.get(region.key)
+            if region.away and known is None:
+                continue  # (it is on none of the images it could be measured by)
             if known is not None and (known.outline == outline or known.carried != pane.marks_moved):
                 drawn, colour = known.drawn, known.colour
             else:
@@ -149,6 +151,8 @@ class Subjects:
             return None
         # Where it was drawn it still is after a step, or in another view: only
         # Fast load, which gives the image other pixels, has it begin anew
+        if line.away and line.drawn is None:
+            return None
         seen, size = line.points, pane.reading().target_size
         if line.drawn is None or line.seen[1] != size or line.seen[0] != seen and line.seen[2] == pane.marks_moved:
             line.drawn = _drawn(seen, pane)

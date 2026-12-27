@@ -89,7 +89,7 @@ def regions_sheet(pane):
 
     image, unit = region_image(pane), pane.value_unit()
     found = [pane.measured(region) for region in pane.regions]
-    x1, y1, x2, y2 = np.transpose([region.corners for region in pane.regions])
+    x1, y1, x2, y2 = np.transpose([(np.nan,) * 4 if region.away else region.corners for region in pane.regions])
     x, y = (x1 + x2) / 2, (y1 + y2) / 2
     if image.place is None:
         names, steps, size, about = ("x", "y"), np.eye(2), "px", "X and Y are pixels of the image, counted from 0"
@@ -235,7 +235,11 @@ class RegionCommandsMixin:
             return
         last = saved(LAST_KIND, "")
         kinds = sorted(KINDS, key=lambda kind: " ".join(kind) != last)
-        chosen = self._export_regions(pane, pane.regions, kinds, "Export all regions", "regions")
+        there = [region for region in pane.regions if not region.away]
+        if not there:
+            self.statusBar().showMessage(f"{pane.marks_note()}: there is none to export", 8000)
+            return
+        chosen = self._export_regions(pane, there, kinds, "Export all regions", "regions")
         if chosen is not None:
             QSettings("SolarViewer", "SolarViewer").setValue(LAST_KIND, " ".join(chosen))
 
@@ -258,10 +262,12 @@ class RegionCommandsMixin:
             with whole_file(path) as partial, open(partial, "w", encoding="utf-8") as file:
                 file.write(text)
             what = "It is" if len(specs) == 1 else "They are"
+            left_out = len(pane.regions) - len(specs) if suffix == "regions" else 0
             self._saved(
                 "Region" if len(specs) == 1 else regions(len(specs)),
                 path,
-                f"{what} in {'pixels of the image' if frame == 'pixels' else FRAMES[frame]}.",
+                f"{what} in {'pixels of the image' if frame == 'pixels' else FRAMES[frame]}."
+                + (f" Left out: {regions(left_out)} not on this image." if left_out else ""),
             )
             return program, frame
         return None
@@ -370,6 +376,9 @@ class RegionCommandsMixin:
         """Image > Regions > Edit…"""
         pane = self._pane_with_selection()
         if pane is None:
+            return
+        if pane.selected_region.away:
+            self.statusBar().showMessage(pane.info_label.text(), 8000)  # (it has no place to type)
             return
         from ..dialogs.edit_region import EditRegionDialog
 

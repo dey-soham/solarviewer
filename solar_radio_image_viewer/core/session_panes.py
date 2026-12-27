@@ -489,6 +489,8 @@ def _save_regions(pane, _files):
             "name": region.name,
             # (of one that came from another image: where it really is)
             "carried": region.carried,
+            # (of one the image has no place for: where it was before)
+            "away": region.away,
             # (the same region in two linked panes has the same one)
             "key": region.key,
             "selected": region is pane.selected_region,
@@ -505,6 +507,8 @@ def _restore_regions(pane, saved, _files):
         )
         for n, kept in enumerate(saved, 1)  # (the first sessions had no names)
     ]
+    for region, kept in zip(pane.regions, saved):
+        region.away = kept.get("away")
     pane.selected_region = next((r for r, kept in zip(pane.regions, saved) if kept["selected"]), None)
     pane._measured_data = None  # (measured once the image is drawn)
 
@@ -534,7 +538,7 @@ def _save_distance_line(pane, files):
         # (of the images in a folder, or of the planes of a cube)
         {**speed._asdict(), "images": {**files.name(speed.images[0]), "plane": speed.images[1]}} for speed in line.speeds
     ]
-    return {"points": line.points, "width": line.width, "speeds": speeds}
+    return {"points": line.points, "width": line.width, "speeds": speeds, "away": line.away}
 
 
 def _restore_distance_line(pane, saved, files):
@@ -548,6 +552,7 @@ def _restore_distance_line(pane, saved, files):
         start, end, steps = (tuple(map(float, kept[name])) for name in ("start", "end", "steps"))
         images = files.find(kept["images"]), kept["images"]["plane"]
         line.speeds.append(Speed(kept["frequency"], start, end, steps, images))
+    line.away = saved.get("away")
     pane.distance_line = line
 
 

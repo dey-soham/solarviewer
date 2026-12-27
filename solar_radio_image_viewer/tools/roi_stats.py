@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import QMessageBox, QWidget
 from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..dialogs.form import name_in_title, readable_number
 from ..processing.regions import put_on_pixels, region_pixels, statistics
-from ..processing.sky_view import snap
+from ..processing.sky_view import OFF, snap
 from ..ui.errors import say_region_needed
 from .geometry import HANDLES, TURN_STEP, handle_points
 from .geometry import turned as _turned
@@ -95,9 +95,10 @@ class Region:
     """A rectangle or ellipse on a pane: ``shape`` ("rect" or "ellipse") in
     the box with ``corners`` (x1, y1, x2, y2), in pixels of the image,
     turned ``angle`` degrees anticlockwise about the box's centre. Its
-    copies in linked panes share its ``key`` and its ``name``."""
+    copies in linked panes share its ``key`` and its ``name``. One that the
+    image has no place for is ``away``: core/marks.py."""
 
-    __slots__ = ("shape", "corners", "key", "angle", "name", "_carried")
+    __slots__ = ("shape", "corners", "key", "angle", "name", "away", "_carried")
 
     def __init__(self, shape, corners, key=None, angle=0.0, name="", carried=()):
         self.shape = shape
@@ -105,6 +106,7 @@ class Region:
         self.key = key if key is not None else next(_keys)
         self.angle = float(angle)
         self.name = name
+        self.away = None
         # (the box it was drawn with, where that is now, the box it has for that)
         self._carried = (*carried, self.box) if carried else None
 
@@ -147,6 +149,19 @@ class Region:
         self.corners = tuple(snap(v) for v in (x - width / 2, y - height / 2, x + width / 2, y + height / 2))
         self.angle = angle
         self._carried = drawn, exact, self.box
+
+    def leave(self, away):
+        """Off the image, which has no place for it, with what it takes to come
+        back (``away``)."""
+        self.away = {**away, "was": (self.corners, self.angle, self._carried)}
+        x1, y1, x2, y2 = self.corners
+        self._carried, self.corners = None, (OFF, OFF, OFF + x2 - x1, OFF + y2 - y1)
+
+    def come_back(self):
+        """To where it was before it left."""
+        (corners, angle, carried), self.away = self.away["was"], None
+        self.corners, self.angle = _box(corners), float(angle)
+        self._carried = tuple(tuple(map(float, box)) for box in carried) if carried else None
 
     def outline(self):
         """The outline as points (pixels of the image), not closed."""
@@ -481,11 +496,11 @@ class RegionLayer(CanvasOverlay):
         chosen = tab.selected_region if len(tab.regions) > 1 else None
         outlines = {}
         for region in tab.regions:
-            if region is not selected:
+            if region is not selected and not region.away:
                 points = region_outline(region.shape, *drawn_at(region), scale)
                 outlines[region] = self._outline(painter, points, colour_of(region), halo, strong=region is chosen)
         stalk = ()
-        if selected is not None:
+        if selected is not None and not selected.away:
             (corners, angle), own = drawn_at(selected), colour_of(selected)
             points = region_outline(selected.shape, corners, angle, scale)
             outlines[selected] = self._outline(painter, points, own, halo, strong=True, filled=True)
@@ -693,6 +708,8 @@ class RoiStatsMixin:
         now = _box(corners), region.angle if angle is None else float(angle), region.name if name is None else name
         if follow and now != (region.corners, region.angle, region.name):
             self._region_checkpoint(region.key)
+        if now[0] != region.corners:
+            region.away = None  # (it was put on the image)
         region.corners, region.angle, region.name = now
         if region is self.selected_region:
             self._measure_selected()
@@ -797,11 +814,12 @@ class RoiStatsMixin:
 
     def _regions_as_they_are(self, keys):
         """What restore_regions goes back to: where the regions with ``keys``
-        are, {key: (shape, corners, angle, name), or None for one there is
-        not}, and the key of the selected one."""
+        are, {key: (shape, corners, angle, name, away), or None for one there
+        is not}, and the key of the selected one."""
         found = {key: self.region_by_key(key) for key in keys}
         places = {
-            key: region and (region.shape, region.corners, region.angle, region.name) for key, region in found.items()
+            key: region and (region.shape, region.corners, region.angle, region.name, region.away)
+            for key, region in found.items()
         }
         return places, self.selected_region and self.selected_region.key
 
@@ -817,13 +835,15 @@ class RoiStatsMixin:
                     self._take_region_off(region)
                     self._tell_followers("region_deleted", key)
                 continue
-            shape, corners, angle, name = place
+            shape, corners, angle, name, away = place
             if region is None:
                 region = self.add_region(shape, corners, key, angle, follow=False, select=False, name=name)
-                self._tell_followers("region_added", region)
+                told = "region_added"
             else:
                 self.edit_region(region, corners, angle, follow=False, name=name)
-                self._tell_followers("region_changed", region)
+                told = "region_changed"
+            region.away = away
+            self._tell_followers(told, region)
         self.select_region(self.region_by_key(selected))
         return till_now
 
@@ -848,7 +868,9 @@ class RoiStatsMixin:
             widget.hide()
         if self.selected_region is not None:
             self.info_label.setText(
-                "The selected region is off the image."
+                f"The selected region is {self.selected_region.away['why']}."
+                if self.selected_region.away
+                else "The selected region is off the image."
                 if self.current_image_data is None or not self.selected_region.on_image(self.current_image_data.shape)
                 else "The selected region lies between the pixels: no pixel has its middle in it. Make it larger."
             )
