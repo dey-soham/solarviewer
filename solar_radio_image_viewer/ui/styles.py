@@ -186,6 +186,10 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #                   Clear: what is being waited for (ui/background.py)
 #   PillButton      the button on the pill that says what goes on (ui/activity.py)
 #   JobBar          a QProgressBar, the thin line of how far some work is (ui/messages.py)
+#   WindowHead      the first line of a window that works on one thing (ui/work_window.py;
+#                   bar="true": of a viewer, a line below)
+#   WorkResult      the large part of such a window, with what it makes
+#   WorkFoot        its last line: what is going to happen, and the main button (a line above)
 #   DangerButton    in a question, the button that deletes or stops something (ui/errors.py)
 #   PlainButton     in a question, the harmless one beside it, which Enter presses
 #   CommandPalette  the QFrame of the command palette: a field with no frame of its own
@@ -281,6 +285,9 @@ ROLES = (
     "Clear",
     "PillButton",
     "JobBar",
+    "WindowHead",
+    "WorkResult",
+    "WorkFoot",
     "DangerButton",
     "PlainButton",
     "CommandPalette",
@@ -974,6 +981,24 @@ def get_stylesheet(palette, is_dark=True):
     QPushButton#PillButton:hover {{
         background-color: {p['fill_press']};
     }}
+    /* (ui/work_window.py) */
+    QFrame#WindowHead {{
+        background-color: {p['window']};
+        border: none;
+    }}
+    QFrame#WindowHead[bar="true"] {{
+        border-bottom: 1px solid {p['line']};
+    }}
+    QFrame#WorkResult {{
+        background-color: {p['surface']};
+        border: none;
+        border-radius: {RADIUS_LG}px;
+    }}
+    QFrame#WorkFoot {{
+        background-color: {p['window']};
+        border: none;
+        border-top: 1px solid {p['line']};
+    }}
     QProgressBar#JobBar {{
         border: none;
         border-radius: 2px;
@@ -1154,6 +1179,9 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QToolButton#FoldHeading:hover {{
         background-color: {p['fill']};
+    }}
+    QToolButton#FoldHeading:disabled {{
+        color: {p['text_off']};
     }}
     /* A main action with an arrow for what belongs to it: two buttons, one look */
     QPushButton#SplitMain, QToolButton#SplitArrow {{
