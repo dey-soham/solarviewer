@@ -20,7 +20,7 @@ from PyQt5.QtGui import QColor
 import matplotlib.pyplot as plt
 from ..dialogs.form import readable_number
 from ..ui.busy import busy
-from ..ui.styles import FONT_CAPTION, mono_font, palette_for as get_palette, text_font
+from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
 from ..ui.value_axis import ValueAxis, value_width
 import pyqtgraph as pg
 
@@ -46,8 +46,8 @@ def mark_colour(light):
 
 
 def tick_font():
-    """A plot's tick values: monospace, in the meta size."""
-    return mono_font(FONT_CAPTION)
+    """A plot's tick values: small."""
+    return text_font(FONT_CAPTION)
 
 
 def frequency_text(mhz, places=3):
@@ -1608,7 +1608,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._style_label(self.date_label, getattr(self, "_date_text", ""))
 
     def _apply_canvas_theme_colors(self):
-        """Ticks in monospace (text_dim), axis titles muted, no axis lines:
+        """Ticks small, axis titles muted, no axis lines:
         the image's only frame is a 1px edge."""
         p = self._theme_palette()
         self.graphics_widget.setBackground(p["window"])
@@ -1774,12 +1774,12 @@ class OverviewStrip(QWidget):
     def drawer(self):
         """What draws the small picture of the file for the recent list
         (ui/previews.py), None with no file."""
-        from ..ui.previews import SIZE
+        from ..ui.previews import HEIGHT, WIDTH
 
         image = self._image  # (never drawn into again: a thread can read it)
         if image is None:
             return None
-        return lambda: image.scaled(SIZE, SIZE, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        return lambda: image.scaled(WIDTH, HEIGHT, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
     def update_view_percent(self, start_pct, end_pct):
         """Outline the part shown (fractions of the file)."""

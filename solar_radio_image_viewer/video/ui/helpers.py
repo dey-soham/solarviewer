@@ -43,7 +43,7 @@ SIZE_PRESETS = [
 def hint(text):
     """A form row's name, or a word between its controls."""
     label = QLabel(text)
-    label.setObjectName("Hint")
+    label.setObjectName("Label")
     return label
 
 

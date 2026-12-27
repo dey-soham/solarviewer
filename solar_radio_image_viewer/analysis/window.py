@@ -38,7 +38,6 @@ from ..ui.styles import (
     SPACE_S,
     SPACE_XS,
     set_hand_cursor,
-    set_mono,
     set_tone,
     theme_manager,
     themed,
@@ -69,7 +68,6 @@ class RangeEdit(QLineEdit):
         self._last, self._shown = last, ""
         self._chosen = chosen  # called with the end typed, None if it is no time
         self.day = None  # of what is shown
-        set_mono(self)
         self.setAlignment(Qt.AlignCenter)
         self.setAccessibleName("To" if last else "From")
         self.editingFinished.connect(self._typed)

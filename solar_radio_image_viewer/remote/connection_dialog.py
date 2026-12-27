@@ -419,7 +419,7 @@ class ConnectionDialog(SnugDialog):
 
     def _label(self, text, width=FORM_LABEL_WIDTH, buddy=None):
         label = QLabel(text)
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         if width:
             label.setFixedWidth(width)
         label.setBuddy(buddy)

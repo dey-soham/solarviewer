@@ -19,7 +19,8 @@ from ..dialogs.form import name_in_title, readable_number
 from ..processing.regions import put_on_pixels, region_pixels, statistics
 from ..processing.sky_view import OFF, snap
 from ..ui.errors import say_region_needed
-from .geometry import HANDLES, TURN_STEP, handle_points
+from ..ui.styles import DARK_TOKENS
+from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
 from .geometry import turned as _turned
 from .preview import contrast_colors
 from .region_histogram import RegionHistogram
@@ -27,17 +28,20 @@ from .region_histogram import RegionHistogram
 logger = logging.getLogger(__name__)
 
 NO_REGION_HINT = "No selection. Draw a rectangle or ellipse on the image."
-REGION_DELETED = "Region deleted (Ctrl+Z brings it back)"
 # A drag shorter than this (screen pixels) either way is a click
 CLICK_PX = 3
 # The selected region's handles: their size, and how near the mouse must be
-# to grab one (screen pixels)
-HANDLE_PX = 7
+# to grab one, and to take hold of a line (screen pixels)
+HANDLE_PX = 8
+HANDLE_GRAB_PX = 8
 GRAB_PX = 6
 # The selected region's round handle, which turns it: how far out from its
-# box it is and its radius (screen pixels); Shift turns it by TURN_STEP
+# box it is (screen pixels); Shift turns it by TURN_STEP
 TURN_PX = 22
-TURN_RADIUS = 4.5
+# The accent of what is chosen on the picture, one light enough for a dark
+# casing round it in either theme: the picture has none
+CHOSEN = QColor(DARK_TOKENS["accent_text"])
+CASING = QColor(0, 0, 0, 150)
 # What a region is called until the user names it, and how long a name may be
 NUMBERED = re.compile(r"Region \d+")
 LONGEST_NAME = 60
@@ -264,6 +268,11 @@ def name_place(outline, view, size, gap, clear=(), taken=()):
     return x, y
 
 
+def grabbed_nothing(press):
+    """Whether a press with Move took hold of no region: it was the picture's."""
+    return press["grab"] is None and not press["draws"]
+
+
 def region_outline(shape, corners, angle=0.0, scale=None):
     """The outline of a region as points, not closed; to be drawn at a
     ``scale`` (pixels of the screen to one of the image) no more of them than
@@ -427,23 +436,33 @@ class CanvasOverlay(QWidget):
             dx, dy, length = 0.0, -1.0, 1.0
         return QPointF(foot.x() + dx / length * TURN_PX, foot.y() + dy / length * TURN_PX), foot
 
-    def draw_handles(self, painter, corners, angle, line, halo, indexes=None, knob=True):
+    @staticmethod
+    def draw_handle(painter, at, line, round_=False):
+        """A handle to drag: white, with an edge in the colour ``line`` of what
+        it belongs to and a dark casing, so that it is seen on any picture."""
+        painter.setBrush(Qt.NoBrush)
+        shape = painter.drawEllipse if round_ else painter.drawRect
+        half = HANDLE_PX / 2
+        painter.setPen(QPen(CASING, 1.0))
+        shape(QRectF(at.x() - half - 0.5, at.y() - half - 0.5, HANDLE_PX + 1, HANDLE_PX + 1))
+        painter.setPen(QPen(line, 1.5))
+        painter.setBrush(Qt.white)
+        half -= 0.75
+        shape(QRectF(at.x() - half, at.y() - half, 2 * half, 2 * half))
+
+    def draw_handles(self, painter, corners, angle, line, indexes=None, knob=True):
         """The handles of a box (those in ``indexes``, or all that show),
         and with ``knob`` the round one that turns it, on a stalk."""
         if knob:
             knob_at, foot = self.turn_handle(corners, angle)
-            painter.setPen(QPen(halo, 3.0, Qt.SolidLine, Qt.FlatCap))
-            painter.drawLine(foot, knob_at)
-            painter.setPen(QPen(line, 1.0, Qt.SolidLine, Qt.FlatCap))
-            painter.drawLine(foot, knob_at)
-        painter.setPen(QPen(halo, 1.0))
-        painter.setBrush(line)
-        half = HANDLE_PX / 2
+            for colour, width in ((CASING, 3.2), (line, 1.2)):
+                painter.setPen(QPen(colour, width, Qt.SolidLine, Qt.FlatCap))
+                painter.drawLine(foot, knob_at)
         for index, point in self.shown_handles(corners, angle):
             if indexes is None or index in indexes:
-                painter.drawRect(QRectF(point.x() - half, point.y() - half, HANDLE_PX, HANDLE_PX))
+                self.draw_handle(painter, point, line)
         if knob:
-            painter.drawEllipse(knob_at, TURN_RADIUS, TURN_RADIUS)
+            self.draw_handle(painter, knob_at, line, round_=True)
 
 
 class RegionMark(NamedTuple):
@@ -460,10 +479,10 @@ class RegionLayer(CanvasOverlay):
     Drawing, selecting, moving or deleting a region, or moving the view,
     repaints this layer alone; the Matplotlib figure is never redrawn for
     it. Each region is a thin line over a soft halo, in the colours that
-    contrast with the image. With the Rectangle or Ellipse tool, the
-    selected region is drawn stronger, faintly filled, with handles to
-    resize it and a round one to turn it; with the other tools it is a little
-    stronger than others there are. Several have their names on them. The RMS
+    contrast with the image. With the Region tool, and with Move, the
+    selected region is in the accent, with handles to resize it and a round
+    one to turn it; with the other tools it is a little stronger than others
+    there are. Several have their names on them. The RMS
     box is on it, dashed, while its window is open. While the Time series
     window is, the regions have the colours and the names of its curves
     (``region_marks`` of the pane).
@@ -489,7 +508,7 @@ class RegionLayer(CanvasOverlay):
         clip, (left, right) = self.axes_rect(), ax.get_xlim()
         scale = clip.width() / abs(right - left)
         line, halo = (QColor(c) for c in contrast_colors(tab))
-        selected = tab.selected_region if tab._region_tool() else None
+        selected = tab.selected_region if tab.region_can_be_held() else None
         edited, *edited_at = self.edited or (None,)
         marks = tab.region_marks or {}
 
@@ -498,7 +517,9 @@ class RegionLayer(CanvasOverlay):
 
         def colour_of(region):
             mark = marks.get(region.key)
-            return line if mark is None or mark.placed is not None else QColor(mark.colour)
+            if mark is None or mark.placed is not None:
+                return CHOSEN if region is selected else line
+            return QColor(mark.colour)
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -513,7 +534,7 @@ class RegionLayer(CanvasOverlay):
         if selected is not None and not selected.away:
             (corners, angle), own = drawn_at(selected), colour_of(selected)
             points = region_outline(selected.shape, corners, angle, scale)
-            outlines[selected] = self._outline(painter, points, own, halo, strong=True, filled=True)
+            outlines[selected] = self._outline(painter, points, own, CASING, strong=True)
             if selected.shape == "ellipse":
                 # The box the handles are on, faintly
                 faint = QColor(own)
@@ -522,7 +543,7 @@ class RegionLayer(CanvasOverlay):
                 painter.setBrush(Qt.NoBrush)
                 painter.drawPolygon(QPolygonF(self.to_widget(region_outline("rect", corners, angle))))
             # Its handles, and the round one that turns it on a stalk from its box
-            self.draw_handles(painter, corners, angle, own, halo)
+            self.draw_handles(painter, corners, angle, own)
             knob, foot = self.turn_handle(corners, angle)
             stalk = knob, (knob + foot) / 2, foot
         named, words, self._words = names_shown(tab), self._words, {}
@@ -536,7 +557,7 @@ class RegionLayer(CanvasOverlay):
             clear = stalk if region is selected else ()
             self._draw_name(painter, mark, points, halo, clear, words, written, needed=region is chosen)
         if self.preview is not None:
-            self._outline(painter, region_outline(*self.preview), line, halo, strong=True, filled=True)
+            self._outline(painter, region_outline(*self.preview), CHOSEN, CASING, strong=True, filled=True)
         if self.rms_box is not None:
             self._draw_rms_box(painter, line, halo)
         painter.end()
@@ -589,9 +610,8 @@ class RegionLayer(CanvasOverlay):
 
     def _outline(self, painter, points, line, halo, strong=False, filled=False):
         """A region's outline: a thin line over a soft halo; ``strong`` (the
-        selected region) is a little heavier, and ``filled`` (with the tools
-        that change it, or while one is drawn) faintly filled. Returns its
-        points on this layer."""
+        selected region) is a little heavier, and ``filled`` (while one is
+        drawn) faintly filled. Returns its points on this layer."""
         points = self.to_widget(points)
         path = QPainterPath()
         path.addPolygon(QPolygonF(points))
@@ -619,14 +639,15 @@ class RoiStatsMixin:
 
     ``canvas``, ``close_overview``, ``content_changed``,
     ``current_image_data``, ``current_wcs``, ``_downsample``,
-    ``export_region_btn``, ``fit_gaussian_btn``, ``flux_of``,
-    ``histogram_btn``, ``info_label``, ``_in_measurement_mode``,
-    ``_is_already_hpc``, ``_nav_axes``, ``own_label``, ``_profile_quantity``,
-    ``refresh_region_list``, ``_region_layer``, ``region_mode``,
-    ``_region_uses``, ``regions``, ``remember_change``,
+    ``end_tool``, ``export_region_btn``, ``fit_gaussian_btn``, ``flux_of``,
+    ``histogram_btn``, ``info_label``, ``_is_already_hpc``,
+    ``keep_card_clear``, ``_nav_axes``, ``own_label``, ``page``,
+    ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
+    ``refresh_tool_card``, ``_region_layer``, ``region_mode``,
+    ``_region_uses``, ``regions``, ``remember_change``, ``say_undoable``,
     ``selected_region``, ``settings_windows``, ``show_flux``,
     ``shown_title``, ``show_status_message``, ``stats_table``,
-    ``stokes_combo``, ``timeline``, ``window``
+    ``stokes_combo``, ``timeline``, ``tool_in_hand``, ``window``
     """
 
     region_marks = None  # {key of a region: RegionMark} while the Time series window is open
@@ -774,7 +795,7 @@ class RoiStatsMixin:
         self._take_region_off(region)
         if follow:
             self._tell_followers("region_deleted", region.key)
-            self.show_status_message(REGION_DELETED)
+            self.say_undoable(f"{region.name} deleted" if NUMBERED.fullmatch(region.name) is None else "Region deleted")
 
     def clear_regions(self):
         """Delete every region."""
@@ -785,20 +806,7 @@ class RoiStatsMixin:
         for region in list(self.regions):
             self._take_region_off(region)
             self._tell_followers("region_deleted", region.key)
-        self.show_status_message(
-            REGION_DELETED if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
-        )
-
-    def confirm_clear_regions(self):
-        count = len(self.regions)
-        if count and QMessageBox.question(
-            self,
-            "Delete regions",
-            f"Delete {'the region' if count == 1 else f'all {count} regions'} on this image?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        ) == QMessageBox.Yes:
-            self.clear_regions()
+        self.say_undoable("Region deleted" if len(keys) == 1 else f"{len(keys)} regions deleted")
 
     def region_by_key(self, key):
         return next((region for region in self.regions if region.key == key), None)
@@ -897,7 +905,7 @@ class RoiStatsMixin:
             return
         count = len(self.regions)
         self.info_label.setText(
-            "Select a region in the table, or on the image with the Rectangle or Ellipse tool."
+            "Select a region in the table, or click one on the picture."
             if count else NO_REGION_HINT
         )
 
@@ -917,6 +925,7 @@ class RoiStatsMixin:
         self._region_layer.preview = self._region_layer.edited = None
         self._region_layer.refresh()
         self._refresh_region_controls()
+        self.refresh_tool_card()
 
     def init_region_editor(self, ax):
         """After a plot or a change of tool: the regions painted again, and
@@ -933,16 +942,19 @@ class RoiStatsMixin:
 
     def _region_tool(self):
         """Whether the Rectangle or Ellipse tool is the one in use."""
-        return (
-            getattr(self, "region_mode", RegionMode.PAN) in (RegionMode.RECTANGLE, RegionMode.ELLIPSE)
-            and not self._in_measurement_mode()
-            and not getattr(self, "annotating", False)
-        )
+        return self.tool_in_hand() == "region"
+
+    def region_can_be_held(self):
+        """Whether the selected region has its handles: with its tool, and with
+        Move."""
+        return self.tool_in_hand() in ("region", "move")
 
     # ------------------------------------------------------------------
-    # The mouse, with the Rectangle or Ellipse tool: a drag draws a region,
-    # a click selects one; the selected one is dragged to move it, by its
-    # handles to resize it and by its round handle to turn it
+    # The mouse. With the Rectangle or Ellipse tool a drag draws a region, a
+    # click selects one, and the selected one is dragged to move it, by its
+    # handles to resize it and by its round handle to turn it. With Move the
+    # picture is dragged, in a region too: there the selected one is moved by
+    # its edge, and a click in one selects it
     # ------------------------------------------------------------------
 
     def _grab_at(self, event):
@@ -950,29 +962,32 @@ class RoiStatsMixin:
         ("turn", None), ("handle", index), ("move", None), or None."""
         region = self.selected_region
         ax = self._nav_axes()
-        if region is None or ax is None or event.x is None:
+        if region is None or region.away or ax is None or event.x is None or not self.region_can_be_held():
             return None
         dpr = self.canvas.device_pixel_ratio
         fig_h = self.canvas.figure.bbox.height
         mouse = QPointF(event.x / dpr, (fig_h - event.y) / dpr)
         layer = self._region_layer
         knob, _foot = layer.turn_handle(region.corners, region.angle)
-        if math.hypot(knob.x() - mouse.x(), knob.y() - mouse.y()) <= GRAB_PX + 2:
+        if math.hypot(knob.x() - mouse.x(), knob.y() - mouse.y()) <= HANDLE_GRAB_PX:
             return ("turn", None)
         near = [
             (math.hypot(point.x() - mouse.x(), point.y() - mouse.y()), index)
             for index, point in layer.shown_handles(region.corners, region.angle)
         ]
-        if near and min(near)[0] <= GRAB_PX:
+        if near and min(near)[0] <= HANDLE_GRAB_PX:
             return ("handle", min(near)[1])
-        if event.xdata is not None and region.contains(event.xdata, event.ydata):
-            return ("move", None)
-        return None
+        if self._region_tool():
+            held = event.xdata is not None and region.contains(event.xdata, event.ydata)
+        else:
+            outline = [(point.x(), point.y()) for point in layer.to_widget(region.outline())]
+            held = outline_distance((mouse.x(), mouse.y()), outline) <= GRAB_PX
+        return ("move", None) if held else None
 
     def region_cursor(self, event):
         """The cursor for the mouse at ``event``: a move, resize or turn
         cursor over the selected region, else None (the tool's own)."""
-        if not self._region_tool():
+        if not self.region_can_be_held():
             return None
         press = self._region_press_at
         grab = press["grab"] if press is not None else self._grab_at(event)
@@ -1001,10 +1016,11 @@ class RoiStatsMixin:
 
     def _region_press(self, event):
         ax = self._nav_axes()
-        if event.button != 1 or ax is None or event.inaxes is not ax or not self._region_tool():
+        if event.button != 1 or ax is None or event.inaxes is not ax or not self.region_can_be_held():
             return
         self._region_press_at = dict(
-            x=event.x, y=event.y, data=(event.xdata, event.ydata), grab=self._grab_at(event), dragging=False
+            x=event.x, y=event.y, data=(event.xdata, event.ydata), grab=self._grab_at(event), dragging=False,
+            draws=self._region_tool(),
         )
 
     def _region_motion(self, event):
@@ -1016,10 +1032,13 @@ class RoiStatsMixin:
             if away <= CLICK_PX * self.canvas.device_pixel_ratio:
                 return
             press["dragging"] = True
+        grab = press["grab"]
+        if grabbed_nothing(press):
+            return  # (the picture is dragged)
         x, y = self._data_in_axes(event)
         x0, y0 = press["data"]
         layer = self._region_layer
-        grab = press["grab"]
+        self.keep_card_clear(event)
         if grab is None:
             if shift_held(event):  # a square or a circle
                 side = max(abs(x - x0), abs(y - y0))
@@ -1065,9 +1084,15 @@ class RoiStatsMixin:
         layer = self._region_layer
         preview, layer.preview = layer.preview, None
         edited, layer.edited = layer.edited, None
+        self.card_can_come_back()
         if press["dragging"]:
             if preview is not None and self._big_enough(preview[1]):
+                done = self.put_region_tool_away()  # (first: what is said last is what the region holds)
                 self.add_region(*preview)
+                if done:
+                    self.page.show_page("Measure")
+            elif grabbed_nothing(press):
+                pass  # (the picture was dragged)
             elif edited is not None and (press["grab"][0] != "handle" or self._big_enough(edited[1])):
                 self.edit_region(*edited)
             else:
@@ -1075,31 +1100,34 @@ class RoiStatsMixin:
             return
         if press["grab"] is not None and press["grab"][0] in ("handle", "turn"):
             return  # (a click on a handle)
-        # A click: the region under it, or none
+        # A click: the region under it, or with the Region tool none
         region = self.region_at(*press["data"])
-        if region is not self.selected_region:
+        if region is not self.selected_region and (region is not None or press["draws"]):
             self.select_region(region)
-        if region is not None:
-            self.show_status_message(
-                f"{'Ellipse' if region.shape == 'ellipse' else 'Rectangle'} selected: drag it to "
-                "move it, its handles to resize it and the round one to rotate it "
-                f"(Shift: {TURN_STEP}° steps); Delete removes it, Esc deselects"
-            )
 
     def _on_region_key(self, event):
-        """With the Rectangle or Ellipse tool, Delete or Backspace deletes
-        the selected region and Esc deselects it (or drops a drag)."""
-        if not self._region_tool():
+        """With the Region tool, or with Move, Delete or Backspace deletes the
+        selected region. Esc drops what is being dragged; else it ends the
+        tool, and with Move nothing is selected any more."""
+        if not self.region_can_be_held():
             return
-        layer = self._region_layer
+        layer, window = self._region_layer, self.window()
         if event.key == "escape":
             if layer.preview is not None or layer.edited is not None:
                 self._region_press_at = layer.preview = layer.edited = None
                 layer.refresh()
-            elif self.selected_region is not None:
+            elif self._region_tool():
+                self.end_tool()
+            elif self.selected_region is not None and not (self.page.player.playing or window.isFullScreen()):
                 self.select_region(None)
+                return
+            else:
+                return  # (it ends the movie, or the full screen)
         elif event.key in ("delete", "backspace") and self.selected_region is not None:
             self.delete_region()
+        else:
+            return
+        self.canvas.key_taken = True  # (not the window's key as well)
 
     def _region_stats(self, region):
         """Show the statistics of ``region``: of the pixels whose middles

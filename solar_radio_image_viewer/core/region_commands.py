@@ -360,10 +360,10 @@ class RegionCommandsMixin:
         dialog.deleteLater()
 
     def clear_regions(self):
-        """Measure > Delete all regions…"""
+        """Measure > Delete all regions"""
         pane = self._pane_with_regions()
         if pane is not None:
-            pane.confirm_clear_regions()
+            pane.clear_regions()
 
 
 def is_region_file(path):

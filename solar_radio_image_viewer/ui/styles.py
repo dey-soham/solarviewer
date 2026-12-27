@@ -207,8 +207,12 @@ ROLES = {
     "ThinProgress": "a QProgressBar (every one is a bar of 4px)",
     "JobBar": "the same: how far some work is (ui/messages.py)",
     "DocumentTabs": "the QTabBar of the main window's image tabs",
-    "StartRow": "a QFrame row of the welcome page: something to start with",
-    "RecentRow": "one of its recent files, or a session to reopen",
+    # The start page (ui/empty_canvas.py)
+    "StartCard": "a QPushButton: a way in, an icon with a name and a line",
+    "RecentTile": "a QPushButton: a file opened lately, or a session: its picture over three lines",
+    "LargeButton": "the one button of an empty state",
+    "OtherImage": "a QPushButton: an image that is open elsewhere, in the small form of the page",
+    # Rows of cards
     "ChoiceRow": "a QFrame row of the card that starts a composite (live=\"true\": it can be made)",
     "LayerRow": "a QFrame row of an image in a composite (own=\"true\": that of the pane)",
     # Panes side by side
@@ -454,8 +458,8 @@ def _circles(name, width, height, *circles):
 def get_stylesheet(palette):
     """The application stylesheet for ``palette``."""
     parts = (
-        _grounds, _words, _buttons, _choices, _fields, _ticks, _sliders, _tabs, _lists, _rows, _panes, _browser,
-        _popups, _bars_of_progress, _scroll_bars, _qt_dialogs,
+        _grounds, _words, _buttons, _choices, _fields, _ticks, _sliders, _tabs, _lists, _rows, _start_page, _panes,
+        _browser, _popups, _bars_of_progress, _scroll_bars, _qt_dialogs,
     )
     return "\n".join(part(palette) for part in parts)
 
@@ -1420,6 +1424,10 @@ def _sliders(p):
 
 def _tabs(p):
     """Pages, by their names; the images' own tabs."""
+
+    def arrow(name, ink="text_2"):
+        return f"url({icon_url(name, p[ink], 14)})"
+
     return f"""
     /* ===== Tabs: a line under the one that is open ===== */
     QTabWidget::pane {{
@@ -1449,6 +1457,29 @@ def _tabs(p):
     }}
     QTabWidget#InspectorTabs::tab-bar {{
         left: {SPACE_L}px;
+    }}
+    /* (two arrows, over the last of more tabs than there is room for; the names are Qt's) */
+    QToolButton#ScrollLeftButton, QToolButton#ScrollRightButton {{
+        background-color: {p['window']};
+        border: none;
+        border-radius: 0px;
+        padding: 0px;
+    }}
+    QToolButton#ScrollLeftButton::left-arrow, QToolButton#ScrollRightButton::right-arrow {{
+        width: 14px;
+        height: 14px;
+    }}
+    QToolButton#ScrollLeftButton::left-arrow {{
+        image: {arrow('chevron-left')};
+    }}
+    QToolButton#ScrollRightButton::right-arrow {{
+        image: {arrow('chevron-right')};
+    }}
+    QToolButton#ScrollLeftButton::left-arrow:disabled {{
+        image: {arrow('chevron-left', 'text_off')};
+    }}
+    QToolButton#ScrollRightButton::right-arrow:disabled {{
+        image: {arrow('chevron-right', 'text_off')};
     }}
 
     /* The images: what is open stands on a ground of its own */
@@ -1522,6 +1553,7 @@ def _lists(p):
     }}
     QTreeView::branch {{
         background-color: transparent;
+        margin: 0px 3px;  /* (an arrow of 14 in a step of 20) */
     }}
     QTreeView::branch:has-children:closed {{
         image: {branch('chevron-right')};
@@ -1550,6 +1582,18 @@ def _lists(p):
     }}
     QHeaderView::section:hover {{
         color: {p['text']};
+    }}
+    QHeaderView::up-arrow, QHeaderView::down-arrow {{
+        subcontrol-origin: padding;
+        subcontrol-position: center right;
+        width: 14px;
+        height: 14px;
+    }}
+    QHeaderView::up-arrow {{
+        image: {branch('chevron-up')};
+    }}
+    QHeaderView::down-arrow {{
+        image: {branch('chevron-down')};
     }}
     QTableCornerButton::section {{
         background-color: transparent;
@@ -1582,7 +1626,7 @@ def _lists(p):
 
 def _rows(p):
     """Rows that are widgets: a ground under the pointer, another when chosen."""
-    rows = "QFrame#StartRow, QFrame#RecentRow, QFrame#ChoiceRow, QFrame#LayerRow, QFrame#ServerRow, QPushButton#PlaceRow"
+    rows = "QFrame#ChoiceRow, QFrame#LayerRow, QFrame#ServerRow, QPushButton#PlaceRow"
     return f"""
     /* ===== Rows that are pressed ===== */
     {rows} {{
@@ -1590,7 +1634,7 @@ def _rows(p):
         border: none;
         border-radius: {RADIUS}px;
     }}
-    QFrame#StartRow:hover, QFrame#RecentRow:hover, QFrame#ChoiceRow[live="true"]:hover, QFrame#LayerRow:hover,
+    QFrame#ChoiceRow[live="true"]:hover, QFrame#LayerRow:hover,
     QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{
         background-color: {p['fill']};
     }}
@@ -1609,6 +1653,54 @@ def _rows(p):
         padding: 0px {SPACE_S}px;
         text-align: left;
         font-weight: {WEIGHT_REGULAR};
+    }}
+"""
+
+
+def _start_page(p):
+    """What a window shows before anything is open (ui/empty_canvas.py)."""
+    return f"""
+    /* ===== The start page ===== */
+    QPushButton#StartCard {{
+        background-color: {p['surface']};
+        border: none;
+        border-radius: {RADIUS_LG}px;
+        padding: 0px;
+        min-height: 0px;
+    }}
+    QPushButton#RecentTile {{
+        background-color: transparent;
+        border: none;
+        border-radius: {RADIUS_LG}px;
+        padding: 0px;
+        min-height: 0px;
+    }}
+    QPushButton#OtherImage {{
+        background-color: transparent;
+        color: {p['text']};
+        border: none;
+        padding: 0px {SPACE_S}px;
+        min-height: {CONTROL_HEIGHT}px;
+        text-align: left;
+        font-weight: 400;
+    }}
+    QPushButton#StartCard:hover, QPushButton#RecentTile:hover, QPushButton#OtherImage:hover {{
+        background-color: {p['fill']};
+    }}
+    QPushButton#StartCard:pressed, QPushButton#RecentTile:pressed, QPushButton#OtherImage:pressed {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#LargeButton {{
+        background-color: {p['fill']};
+        border: none;
+        min-height: {CONTROL_LARGE}px;
+        padding: 0px {SPACE_XL}px;
+    }}
+    QPushButton#LargeButton:hover {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#LargeButton:pressed {{
+        background-color: {p['fill_press']};
     }}
 """
 
@@ -1741,20 +1833,12 @@ def _popups(p):
         border: 2px solid {p['accent_text']};
         border-radius: {RADIUS + 4}px;
     }}
-    QToolTip {{
-        background-color: {p['overlay']};
-        color: {p['text']};
-        border: 1px solid {p['line']};
-        border-radius: {RADIUS}px;
-        padding: {SPACE_XS}px {SPACE_S}px;
-    }}
+    /* (menus, tooltips and the lists of drop-down boxes paint their own ground: ui/popups.py) */
     QComboBox QAbstractItemView {{
-        background-color: {p['overlay']};
-        border: 1px solid {p['line']};
-        border-radius: {RADIUS}px;
-        padding: {SPACE_XS}px;
-        selection-background-color: {p['fill_hover']};
-        selection-color: {p['text']};
+        background-color: transparent;
+        border: none;
+        border-radius: 0px;
+        padding: 0px;
     }}
 
     /* commands: the field of the finder, at the end of the menu bar */
@@ -1788,36 +1872,6 @@ def _popups(p):
     }}
     QMenuBar::item:selected, QMenuBar::item:pressed {{
         background-color: {p['fill']};
-    }}
-    QMenu {{
-        background-color: {p['overlay']};
-        border: 1px solid {p['line']};
-        border-radius: {RADIUS_LG}px;
-        padding: {SPACE_XS}px;
-    }}
-    QMenu::item {{
-        padding: 6px {SPACE_XXL}px 6px {SPACE_M}px;
-        border-radius: {RADIUS_S}px;
-    }}
-    QMenu::item:selected {{
-        background-color: {p['fill_hover']};
-    }}
-    QMenu::item:disabled {{
-        color: {p['text_off']};
-        background-color: transparent;
-    }}
-    QMenu::indicator {{
-        width: 14px;
-        height: 14px;
-        left: {SPACE_XS}px;
-    }}
-    QMenu::indicator:checked {{
-        image: url({icon_url('check', p['accent_text'], 14)});
-    }}
-    QMenu::separator {{
-        height: 1px;
-        background-color: {p['line']};
-        margin: {SPACE_XS}px {SPACE_S}px;
     }}
 """
 
@@ -2096,6 +2150,12 @@ def text_font(points, weight="regular"):
     font.setPointSizeF(points)
     font.setWeight({"regular": QFont.Normal, "medium": QFont.Medium, "semibold": QFont.DemiBold}[weight])
     return font
+
+
+def strong(words):
+    """``words`` (rich text) as the names of things are written in a label: of
+    a <b> Qt would make a Bold of its own, as the font has none."""
+    return f'<span style="font-weight:{WEIGHT_SEMIBOLD}">{words}</span>'
 
 
 def reduce_motion():

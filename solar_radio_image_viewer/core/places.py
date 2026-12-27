@@ -164,7 +164,7 @@ COMMANDS = {
     "fit a source": Command("Measure > Fit a source…", ("Ctrl+G",),
                             "2d gaussian imfit size position centroid flux source", ("fit", "gaussian")),
     "delete": Command("Measure > Delete", ("Delete", "Backspace"), "remove region annotation"),
-    "delete regions": Command("Measure > Delete all regions…", (), "remove clear"),
+    "delete regions": Command("Measure > Delete all regions", (), "remove clear"),
     "region names": Command("Measure > Names on the picture", (), "region label"),
     "load regions": Command("Measure > Regions from a file…", (), "import open load crtf reg ds9 casa"),
     # ------------------------------------------------------------------ Time

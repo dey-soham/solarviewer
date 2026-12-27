@@ -53,7 +53,7 @@ from .download_parts import (
     render_log,
 )
 from .geometry import available_size
-from .icons import launcher_icon
+from .icons import set_icon
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .widgets import ScrollPage, elided_path, foot_buttons, kicker, kicker_row, link_button, rule
 
@@ -380,7 +380,6 @@ class DownloadWindow(QDialog):
 
     def _restyle(self, _palette):
         """Rich text and the log hold the theme's colours: they are written again."""
-        self._show_options_chevron()
         self.update_summary()
         if self._phase != "form":
             self._render_progress()
@@ -437,7 +436,7 @@ class DownloadWindow(QDialog):
         self.options_row.setVisible(self._options_open)
 
     def _show_options_chevron(self):
-        self.options_link.setIcon(launcher_icon("spinbox_up.png" if self._options_open else "spinbox_down.png", 10))
+        set_icon(self.options_link, "chevron-up" if self._options_open else "chevron-down", 14, ink="accent_text")
         self.options_link.setToolTip("Hide the options" if self._options_open else "Show what is done to the files, to choose")
 
     # ---------------------------------------------------------- settings
@@ -471,7 +470,6 @@ class DownloadWindow(QDialog):
                  ("End", self.end_edit, self._end_edited, "Sets how long the range is"))
         for col, (name, edit, edited, tip) in enumerate(about):
             grid.addWidget(_label(name, "Meta"), 0, col)
-            set_mono(edit, small=True)
             edit.setPlaceholderText(TIME_HINT)
             edit.setToolTip(f"UTC, as {TIME_HINT} (Alt+Down: calendar)\n{tip}")
             edit.setAccessibleName(f"{name}, UTC")
@@ -514,7 +512,7 @@ class DownloadWindow(QDialog):
         self.options_link = link_button("Options", self.toggle_options)
         self.options_link.setAutoDefault(False)
         self.options_link.setLayoutDirection(Qt.RightToLeft)  # the chevron after the word
-        self.options_link.setIconSize(QSize(10, 10))
+        self._show_options_chevron()
         self.processing_desc = _label("", "Meta")
         self.processing_desc.setWordWrap(True)
         self.processing_desc.setAlignment(Qt.AlignLeft | Qt.AlignTop)
@@ -639,7 +637,7 @@ class DownloadWindow(QDialog):
         grid.setVerticalSpacing(SPACE_XS)
         self.summary_values = {}
         for i, key in enumerate((*self.SUMMARY_ROWS, "On disk")):
-            name, value = _label(key, "Hint"), LinkText()
+            name, value = _label(key, "Label"), LinkText()
             value.linkActivated.connect(self._summary_link)
             grid.addWidget(name, i, 0, Qt.AlignTop)
             grid.addWidget(value, i, 1)
@@ -670,8 +668,8 @@ class DownloadWindow(QDialog):
         self.timeline = Timeline()
         layout.addWidget(self.timeline)
         ends = QHBoxLayout()
-        self.timeline_start = _label("", "Meta", mono=True)
-        self.timeline_end = _label("", "Meta", mono=True)
+        self.timeline_start = _label("", "Meta")
+        self.timeline_end = _label("", "Meta")
         ends.addWidget(self.timeline_start)
         ends.addStretch()
         ends.addWidget(self.timeline_end)
@@ -699,7 +697,6 @@ class DownloadWindow(QDialog):
         layout.setSpacing(SPACE_M)
         head, self.elapsed_label = kicker_row("Downloading", "0:00 elapsed")
         self.progress_kicker = head.findChild(QLabel, "Heading")
-        set_mono(self.elapsed_label)
         layout.addWidget(head)
         block = QVBoxLayout()
         block.setSpacing(SPACE_XS)
@@ -734,7 +731,7 @@ class DownloadWindow(QDialog):
             tile_layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
             tile_layout.setSpacing(0)
             tile_layout.addWidget(_label(name, "Meta"))
-            value = _label("—", "Mono")
+            value = _label("—")
             tile_layout.addWidget(value)
             self.tile_values[name] = value
             tiles.addWidget(tile, 1)

@@ -1,10 +1,12 @@
 """
-The small pictures of the recent files on the welcome page (ui/empty_canvas.py).
+The small pictures of the recent files on the start page (ui/empty_canvas.py).
 
 One is made as its file is opened, from what is on the screen then, on a
-thread. It is kept in the cache folder for as long as the file is in a recent
-list (ui/recent_files.py), and not shown once the file has changed. Images on
-a server have none: they are in no list.
+thread; of a file that has none (the version that opened it made another kind,
+or it changed since) from the file itself, in a worker process. It is kept in
+the cache folder for as long as the file is in a recent list
+(ui/recent_files.py), and not shown once the file has changed. Images on a
+server have none: they are in no list.
 """
 
 import hashlib
@@ -17,8 +19,10 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-SIZE = 96  # pixels: more than twice what is shown, for screens as fine as that
-SUFFIX = ".png"
+WIDTH, HEIGHT = 336, 192  # pixels: twice what is shown, for screens as fine as that
+SUFFIX = "-wide.png"
+MADE_OF = 768  # pixels along the longer side of what one is made of, of which it is a part
+MOST_BYTES = 300e6  # a file larger than that is not read for its picture
 
 
 def previews_folder():
@@ -26,14 +30,15 @@ def previews_folder():
     return Path.home() / ".cache" / "solarviewer" / "previews"
 
 
-def _file_of(path):
-    return previews_folder() / (hashlib.sha1(path.encode("utf-8", "replace")).hexdigest() + SUFFIX)
+def file_of(path, suffix=SUFFIX):
+    """The file that is kept of the file ``path``: its picture."""
+    return previews_folder() / (hashlib.sha1(path.encode("utf-8", "replace")).hexdigest() + suffix)
 
 
 def preview_of(path):
     """The file with the picture of ``path``, None if there is none of it as
     it is now. Asks the disk."""
-    picture = _file_of(path)
+    picture = file_of(path)
     try:
         return str(picture) if picture.stat().st_mtime >= os.path.getmtime(path) else None
     except OSError:
@@ -46,29 +51,37 @@ def keep_preview(path, draw, listed):
     of the files that ``listed()`` names then."""
 
     def keep():
-        target = _file_of(path)
-        # (its own: opened twice in a row, a file has two threads at it)
-        partial = target.with_suffix(f".{os.getpid()}-{threading.get_ident()}.part")
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if draw().save(str(partial), "PNG") is False:  # (a QImage does not raise)
-                raise OSError(f"{partial} could not be written")
-            os.replace(partial, target)
-        except Exception as e:
-            # (for a full disk one line is enough, for each image opened)
-            logger.warning(f"No small picture of {path} could be kept: {e}", exc_info=not isinstance(e, OSError))
-            _remove(partial)
+        write(path, draw)
         keep_only(listed())
 
     threading.Thread(target=keep, name="preview", daemon=True).start()
 
 
+def write(path, draw):
+    """Write the picture ``draw()`` returns as that of the file ``path``.
+    Returns whether it is there."""
+    target = file_of(path)
+    # (its own: opened twice in a row, a file has two threads at it)
+    partial = target.with_suffix(f".{os.getpid()}-{threading.get_ident()}.part")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if draw().save(str(partial), "PNG") is False:  # (a QImage does not raise)
+            raise OSError(f"{partial} could not be written")
+        os.replace(partial, target)
+        return True
+    except Exception as e:
+        # (for a full disk one line is enough, for each image opened)
+        logger.warning(f"No small picture of {path} could be kept: {e}", exc_info=not isinstance(e, OSError))
+        _remove(partial)
+        return False
+
+
 def keep_only(paths):
-    """Remove the pictures of all files but ``paths``."""
-    kept = {_file_of(path).name for path in paths}
+    """Remove what is kept of all files but ``paths``."""
+    kept = {file_of(path, suffix).name for path in paths for suffix in (SUFFIX, ".json")}
     try:
         with os.scandir(previews_folder()) as entries:
-            gone = [entry.path for entry in entries if entry.name.endswith(SUFFIX) and entry.name not in kept]
+            gone = [entry.path for entry in entries if entry.name.endswith((".png", ".json")) and entry.name not in kept]
     except OSError:
         return  # (none was made yet)
     for picture in gone:
@@ -89,28 +102,28 @@ def drawer(artist):
     if artist is None or np.ndim(artist.get_array()) != 2:
         return None
     values, norm, cmap = artist.get_array(), artist.norm, artist.cmap
-    step = max(1, min(values.shape[:2]) // (4 * SIZE))
+    step = max(1, min(values.shape[:2]) // (2 * WIDTH))
     # (a small copy: the image itself may have gone before the thread is at it)
     sample = np.ma.filled(np.ma.array(values[::step, ::step], dtype="f4", copy=True), np.nan)
     return lambda: draw_preview(sample, norm, cmap)
 
 
 def draw_preview(values, norm, cmap):
-    """A square picture, SIZE pixels wide, of the bright part of ``values``
+    """A picture, WIDTH by HEIGHT pixels, of the bright part of ``values``
     [row, column], the first row at its bottom, in the colours they are
     shown in."""
     from PIL import Image
 
     shades = np.ma.filled(np.ma.asarray(norm(np.ma.masked_invalid(values)), dtype="f4"), np.nan)
     colours = cmap(np.ma.masked_invalid(shades[bright_part(shades)]), bytes=True)[::-1]
-    return Image.fromarray(colours).resize((SIZE, SIZE), Image.LANCZOS)
+    return Image.fromarray(np.ascontiguousarray(colours[..., :3])).resize((WIDTH, HEIGHT), Image.LANCZOS)
 
 
 def bright_part(shades):
-    """The square of ``shades`` (0 to 1, NaN where there is nothing), as two
-    slices, that has what is bright in it, and as much again around: the Sun
-    in an image of the whole sky would be a dot. All that fits a square where
-    the bright pixels are all over."""
+    """The part of ``shades`` (0 to 1, NaN where there is nothing), as two
+    slices and in the shape of a picture, that has what is bright in it, and
+    as much again around: the Sun in an image of the whole sky would be a dot.
+    As much as there is where the bright pixels are all over."""
     height, width = shades.shape
     filled = np.nan_to_num(shades, nan=0.0)
     side, middle = min(height, width), (height / 2, width / 2)
@@ -120,6 +133,62 @@ def bright_part(shades):
         rows, columns = (np.percentile(where, (2, 98)) for where in np.nonzero(bright))
         spread = max(rows[1] - rows[0], columns[1] - columns[0]) + 1
         middle = rows.mean(), columns.mean()
-        side = int(min(side, max(2 * spread, side / 6)))
-    starts = (int(min(max(0, at - side / 2), length - side)) for at, length in zip(middle, (height, width)))
-    return tuple(slice(start, start + side) for start in starts)
+        side = min(side, max(2 * spread, side / 6))
+    shape = WIDTH / HEIGHT
+    down = min(side, width / shape)
+    slices = []
+    for at, length, taken in zip(middle, (height, width), (down, down * shape)):
+        taken = max(1, min(length, round(taken)))
+        start = int(min(max(0, at - taken / 2), length - taken))
+        slices.append(slice(start, start + taken))
+    return tuple(slices)
+
+
+def make_preview(path):
+    """Make the picture of the image ``path`` from its file, which a worker
+    process reads, in the colours it would open in. Returns whether it is there.
+    It waits for that: on a thread."""
+    try:
+        if os.path.getsize(path) > MOST_BYTES:
+            return False
+        values, norm, cmap = image_in_small(path, MADE_OF)
+    except Exception as e:  # (of a file of any kind, damaged perhaps)
+        logger.info(f"No small picture of {path}: {e}")
+        return False
+    return write(path, lambda: draw_preview(values, norm, cmap))
+
+
+def image_in_small(path, most):
+    """(values, norm, colormap) of the image in the file ``path``: its values [row,
+    column], the first row at the bottom, some ``most`` pixels along its longer side,
+    and how they are coloured as it opens. Raises ValueError, saying why, where there
+    is none. It waits for a worker process: on a thread."""
+    import matplotlib
+
+    from ..core.presets import get_preset, resolve_cmap
+    from ..processing import small_pictures
+    from ..processing.image_meta import image_header
+    from ..processing.instruments import detect_instrument
+    from ..processing.pictures import Look, Reading
+    from ..processing.series_pool import series_pool
+    from .looks import usual_look
+
+    stretch, cmap, gamma = usual_look()
+    rule = "minmax"
+    try:
+        match = detect_instrument(image_header(path), path)
+    except Exception:  # (a CASA image)
+        match = None
+    if match is not None:
+        preset = get_preset(*match)
+        stretch, cmap, gamma, rule = preset.stretch, resolve_cmap(preset, cmap), preset.gamma or gamma, "p01_999"
+    look = Look(cmap, stretch, gamma, rule)
+    everything = small_pictures.View((most, most), (0, 1), (0, 1), (0, 0), sky="")
+    small = series_pool.submit(small_pictures.__name__, "small_picture", path, Reading(), look, everything).result()
+    if small.left_out:
+        raise ValueError(small.left_out)
+    values = small.values[::-1]
+    there = np.isfinite(values)  # (the picture is a square: the image in it need not be)
+    rows, columns = np.flatnonzero(there.any(axis=1)), np.flatnonzero(there.any(axis=0))
+    values = values[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+    return values, small_pictures.norm_of([small], look, rule), matplotlib.colormaps[cmap]

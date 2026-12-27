@@ -37,7 +37,7 @@ from PyQt5.QtCore import (
     QTimer,
     pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QTextDocument
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QTextDocument
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAction,
@@ -73,7 +73,7 @@ from ..ui.busy import busy
 from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import themed_icon
+from ..ui.icons import add_icon, as_search_field, set_icon
 from ..ui.saving import ask_save_path
 from ..ui.styles import (
     FONT_CAPTION,
@@ -89,7 +89,6 @@ from ..ui.styles import (
 from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, empty_page, kicker, vrule
 from .log_lines import ERROR, LEVELS, LogLines, log_entry
 from .spectra_common import write_replacing
-from .spectra_icons import icon as line_icon
 
 logger = logging.getLogger(__name__)
 
@@ -114,11 +113,11 @@ HELP = (
                        "in their time too, if the text has a colon (10:20)"),
             ("Regex", "The text is a regular expression: SB0(12|13) finds both"),
             ("Last", "The newest of the lines that pass the other filters"),
-        ), "Hint"),
+        ), "Strong"),
         ("While the log grows", (
             ("Auto-scroll", "Goes to new lines as they come, until you scroll up"),
             ("Auto-refresh", "Shows new lines as they are written"),
-        ), "Hint"),
+        ), "Strong"),
     ),
     (
         ("Lines", (
@@ -524,7 +523,7 @@ class LogLevelDelegate(CellDelegate):
             painter.fillRect(QRect(option.rect.left(), option.rect.top(), 4, option.rect.height()), QColor(palette[ground]))
 
         font = QFont(cell.font)
-        font.setBold(bold)
+        font.setWeight(QFont.DemiBold if bold else QFont.Normal)
         painter.setFont(font)
         painter.setPen(QColor(palette["text" if selected else text]))
         room = option.rect.adjusted(TEXT_LEFT, 0, 0, -1)  # (above the rule)
@@ -894,9 +893,9 @@ class LogTableModel:
                 texts = [entry[key].expandtabs() for entry in entries]
                 others = (text for text in texts if not text.isascii())
                 texts = [max(texts, key=len), *nlargest(20, others, key=lambda t: len(t.encode("utf-8", "replace")))]
-            bold = QFont(font)
-            bold.setBold(key == "level")
-            widths.append(max(widest, cell_width(texts, bold)))
+            strong = QFont(font)
+            strong.setWeight(QFont.DemiBold if key == "level" else QFont.Normal)
+            widths.append(max(widest, cell_width(texts, strong)))
         if widths != self._widths:
             self._widths = widths
             self.table.fit_columns(widths)
@@ -1042,7 +1041,6 @@ class PipelineLoggerGUI(QMainWindow):
         # Create UI components
         self._create_actions()
         self._create_ui()
-        themed(self, self._set_icons)
         set_hand_cursor(self)
 
         # Set up log monitor with no initial log file
@@ -1061,8 +1059,10 @@ class PipelineLoggerGUI(QMainWindow):
         is disabled, as its button."""
         self._tips = {}
 
-        def action(text, tip, keys, slot):
+        def action(text, tip, keys, slot, icon=""):
             act = QAction(text, self)
+            if icon:
+                set_icon(act, icon)
             act.setShortcut(QKeySequence(keys))
             self._tips[act] = f"{tip} ({keys})"
             act.setToolTip(self._tips[act])
@@ -1070,12 +1070,18 @@ class PipelineLoggerGUI(QMainWindow):
             self.addAction(act)
             return act
 
-        self.action_refresh = action("Refresh", "Read the log file again", "F5", self._refresh_monitor)
+        self.action_refresh = action("Refresh", "Read the log file again", "F5", self._refresh_monitor, "refresh-cw")
         self.action_export = action("Export…", "Save the lines as a CSV file", "Ctrl+E", self._export_logs)
-        self.action_scroll_top = action("Top", "Go to the first line", "Home", self._scroll_to_top)
-        self.action_scroll_bottom = action("Bottom", "Go to the last line", "End", self._scroll_to_bottom)
-        self.action_prev_error = action("Previous error", "Previous error", "Ctrl+,", self._jump_to_prev_error)
-        self.action_next_error = action("Next error", "Next error", "Ctrl+.", self._jump_to_next_error)
+        self.action_scroll_top = action("Top", "Go to the first line", "Home", self._scroll_to_top, "chevron-top")
+        self.action_scroll_bottom = action(
+            "Bottom", "Go to the last line", "End", self._scroll_to_bottom, "chevron-bottom"
+        )
+        self.action_prev_error = action(
+            "Previous error", "Previous error", "Ctrl+,", self._jump_to_prev_error, "chevron-up"
+        )
+        self.action_next_error = action(
+            "Next error", "Next error", "Ctrl+.", self._jump_to_next_error, "chevron-down"
+        )
         self.action_help = action("Help", "What the filters do, and the keyboard shortcuts", "F1", self._show_help_dialog)
         self.action_copy = action("Copy", "Copy the lines selected", "Ctrl+C", self._copy_selected_logs)
         self.action_copy.setShortcutContext(Qt.WidgetShortcut)  # (of the table: see _create_ui)
@@ -1108,7 +1114,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.log_table.typed.connect(self._search_for)
 
         # In the table's place while it has no rows
-        self.empty_label = ElidedLabel(role="Hint")
+        self.empty_label = ElidedLabel(role="Label")
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.open_button = QPushButton("Open…")
         self.open_button.setToolTip("Choose a log file (Ctrl+O)")
@@ -1171,10 +1177,9 @@ class PipelineLoggerGUI(QMainWindow):
         self.path_edit.returnPressed.connect(self._open_typed)
         self.path_edit.editingFinished.connect(self._on_path_left)
         self.path_edit.setAcceptDrops(False)  # (a file dropped here is for the window)
-        self._browse = self.path_edit.addAction(QIcon(), QLineEdit.LeadingPosition)
-        self._browse.setText("Open a log file")
-        self._browse.setToolTip("Open a log file (Ctrl+O)")
-        self._browse.triggered.connect(self._open_log_file)
+        browse = add_icon(self.path_edit, "folder-open", "Open a log file")
+        browse.setToolTip("Open a log file (Ctrl+O)")
+        browse.triggered.connect(self._open_log_file)
         layout.addWidget(self.path_edit, 1)
         layout.addLayout(self._tools(self.action_refresh))
         layout.addWidget(vrule())
@@ -1207,15 +1212,6 @@ class PipelineLoggerGUI(QMainWindow):
             row.addWidget(button)
         return row
 
-    def _set_icons(self, palette):
-        self._browse.setIcon(QIcon(themed_icon("fd_folder.svg")))
-        self._search_icon.setIcon(QIcon(themed_icon("search.png")))
-        for action, name in (
-            (self.action_refresh, "refresh"), (self.action_prev_error, "up"), (self.action_next_error, "down"),
-            (self.action_scroll_top, "top"), (self.action_scroll_bottom, "bottom"),
-        ):
-            action.setIcon(line_icon(name, palette))
-
     def _filter_row(self):
         """What is shown of the log, and how the table keeps up with it."""
         layout = QHBoxLayout()
@@ -1230,7 +1226,7 @@ class PipelineLoggerGUI(QMainWindow):
 
         # Log level filter
         level_label = QLabel("Minimum level")
-        level_label.setObjectName("Hint")
+        level_label.setObjectName("Label")
         self.level_combo = QComboBox()
         self.level_combo.addItems(LEVELS)
         self.level_combo.setCurrentText("INFO")  # Default to INFO
@@ -1249,9 +1245,7 @@ class PipelineLoggerGUI(QMainWindow):
             "Keep the lines with this text in their source, level or message; in their "
             "time as well, if it has a colon, as 10:20 (Ctrl+F)"
         )
-        self.search_input.setClearButtonEnabled(True)
-        self._search_icon = self.search_input.addAction(QIcon(), QLineEdit.LeadingPosition)
-        self._search_icon.setText("Search")
+        as_search_field(self.search_input)
         self.search_input.setMinimumWidth(140)  # (room to see what is typed)
         self.search_input.textChanged.connect(self._on_search_changed)
         self.search_input.returnPressed.connect(self._apply_search)
