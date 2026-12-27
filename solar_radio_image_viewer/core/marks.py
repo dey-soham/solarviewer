@@ -408,9 +408,13 @@ class MarksMixin:
     def _carry_marks(self, view, shape, wcs, header):
         """What is marked on the image the pane showed (that of ``view``) goes
         where it lies on the one drawn now, of ``shape``, ``wcs`` and ``header``.
-        Once for a view; an image only passed through leaves it for the next."""
+        Once for a view; an image only passed through leaves it for the next, and that
+        of the view, drawn again while the next is being read, has it still."""
         self._passing_image = False
         if view is None or self._marks_carried is view:
+            return
+        # (that of a CASA image does not say how it lies on the sky)
+        if header.get("CTYPE1") and (tuple(shape), header) == (tuple(view.shape), view.header):
             return
         onto, before = partial(marks_map, shape=shape, wcs=wcs, header=header), self._on_to(view)
         try:
