@@ -948,7 +948,9 @@ def _extent(header, options):
     columns), "whole", the first and the last pixels, across and up, of all there
     is to see, and the "pixel_scale_deg" (None without sky coordinates)."""
     columns, rows = header["NAXIS1"], header["NAXIS2"]
-    scale = None
+    whole, scale = None, None
+    with suppress(ValueError):  # (it is not known where that of a composite is on this image)
+        whole = placed(options, "whole", header)
     try:
         from astropy.wcs.utils import proj_plane_pixel_scales
 
@@ -959,7 +961,7 @@ def _extent(header, options):
         pass
     return {
         "image_shape": (rows, columns),
-        "whole": options["composite_shared"]["whole"] if paints(options) else (0, columns - 1, 0, rows - 1),
+        "whole": whole or (0, columns - 1, 0, rows - 1),
         "pixel_scale_deg": scale,
     }
 
