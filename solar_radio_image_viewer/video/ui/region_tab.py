@@ -9,8 +9,10 @@ from PyQt5.QtWidgets import (
     QSpinBox,
 )
 
+from ...ui.widgets import ElidedLabel, as_typed
 from ..creator import reference_shape
 from ..region import boxes_in_coordinates
+from ..titles import file_name
 from .helpers import controls_row, enable_with_reason, form_group, hint, tab_page
 
 
@@ -21,14 +23,15 @@ class RegionTabMixin:
         """Region tab: optional sub-region selection. Returns the tab's scroll area."""
         scroll, layout = tab_page()
         _, form = form_group("Region", layout)
+        self._region_form = form
 
         self.region_enabled = QCheckBox("Show only a part of the image")
         self.region_enabled.setToolTip(
             "A zoomed video: the frames show the pixels below, enlarged\n"
             "(as after dragging a box on the preview)"
         )
-        self.region_enabled.toggled.connect(self._follow_region_choices)
         self.region_enabled.toggled.connect(self._count_from_frame)
+        self.region_enabled.toggled.connect(self._follow_region_choices)
         form.addRow(self.region_enabled)
 
         def pixel(value):
@@ -45,6 +48,8 @@ class RegionTabMixin:
             form.addRow(
                 hint(f"{axis.upper()} range"), controls_row((low, 1), "to", (high, 1), "px")
             )
+        self.pixels_of_label = ElidedLabel(role="SecondaryText")
+        form.addRow(hint(""), self.pixels_of_label)
 
         presets = []
         for percent in (25, 50, 75):
@@ -137,6 +142,20 @@ class RegionTabMixin:
             if region
             else "Moves a region: show only a part of the image first",
         )
+        self._say_whose_pixels()
+
+    def _say_whose_pixels(self):
+        """Under the boxes, which image their numbers are pixels of, where that
+        is not the one seen: in Solar XY the region is at others in that. (Its
+        row stays there from frame to frame, or those below it would jump.)"""
+        of = self._region_image if self.region_enabled.isChecked() and self._on_solar_xy() else ""
+        self._region_form.show_row(self.pixels_of_label, bool(of))
+        text = tip = ""
+        if of and of != self._image_drawn():
+            text = f"Pixels of {file_name(of)}"
+            tip = as_typed(f"The region was chosen on this image; the others show the same part of the Sun\n{of}")
+        self.pixels_of_label.setFullText(text)
+        self.pixels_of_label.setToolTip(tip)
 
     def _count_from_frame(self, on):
         """The region was turned ``on``: if none was chosen yet (the boxes say

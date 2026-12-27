@@ -146,6 +146,7 @@ class PreviewMixin:
             return  # a newer frame is on its way
         self._preview_shown = request_id
         self._preview_geometry = {**geometry, **self._requested} if geometry else None
+        self._say_whose_pixels()
         panel = self.preview_panel
         self._update_remote_preview()
         panel.set_zoomable(bool(geometry), bool(geometry and geometry.get("pixel_scale_deg")))
@@ -240,6 +241,7 @@ class PreviewMixin:
         self._set_region_boxes(bounds)
         self.region_enabled.setChecked(True)
         self._region_image = of
+        self._say_whose_pixels()
         self.schedule_preview()  # (the same numbers can be of another image)
         x_min, x_max, y_min, y_max = bounds
         self.show_status_message(
