@@ -35,6 +35,8 @@ NEAR = 600
 # How far (seconds) the time in the name of an image may be from that in its header
 # for the names of its series to do: they may have the middle of the exposure
 NAMED = 60
+# ... and by how much more for one frequency than for another: by the last digit of the names
+ALIKE = timedelta(seconds=0.1)
 
 
 # ------------------------------------------------------- folders and their files
@@ -132,7 +134,7 @@ class OnServer:
         place of their headers. They say the frequency, and the time with the
         fraction of the second: which images belong together can depend on that. No
         two say the same. And the header of one of each frequency in a folder says
-        how far off the names are."""
+        how far off the names are: all alike, or some say something else."""
         named = {path: _by_name(path) for path in paths if says_the_fraction(path)}
         named = {path: frame for path, frame in named.items() if frame is not None}
         if len({(one.time, one.frequency) for one in named.values()}) < len(named):
@@ -146,9 +148,13 @@ class OnServer:
         for kind, path in asked.items():
             if headers[path] is not None:
                 self._off[kind] = _off(named[path], header_frame(path, headers[path]))
+        off = {path: self._off[kind] for path, kind in kinds.items() if self._off.get(kind) is not None}
+        late = [late for late, _frequency in off.values()]
+        if late and max(late) - min(late) > ALIKE:
+            return {}
         return {
-            path: named[path]._replace(time=named[path].time - self._off[kind][0], frequency=self._off[kind][1])
-            for path, kind in kinds.items() if self._off.get(kind) is not None
+            path: named[path]._replace(time=named[path].time - late, frequency=frequency)
+            for path, (late, frequency) in off.items()
         }
 
     def copies(self, paths, progress=None, cancelled=None):

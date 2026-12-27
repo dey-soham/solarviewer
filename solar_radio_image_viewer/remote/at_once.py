@@ -43,6 +43,7 @@ _NAMES = (
     r"""printf '\0'; for folder do printf '/\0'; """
     r"""find "$folder/" -mindepth 1 -maxdepth 1 -printf '%y%Y%T@ %s %f\0' || exit 1; done; printf '//\0'"""
 )
+_END = b"\0//\0"
 
 # For python3 (3.4 will do): after a word that no login says, packed, of each of the files
 # given to it when it was changed, how long it is and how long the blocks of its header
@@ -111,15 +112,19 @@ def names(connection, folders):
         return None
     try:
         _, stdout, _ = connection.exec_command(_command(["sh", "-c", _NAMES, "sh"], folders), timeout=SAID_WITHIN)
-        with closing(stdout.channel):  # (here, not on the thread that would collect it)
-            said = stdout.read().split(b"\0")
+        with closing(stdout.channel) as channel:  # (here, not on the thread that would collect it)
+            said, data = bytearray(), b""
+            # (not to the end of the output: what a login has started can hold that open)
+            while said.find(_END, -len(data) - len(_END)) < 0:
+                data = channel.recv(1 << 16)
+                if not data:
+                    return None
+                said += data
     except FAILURES as e:
         logger.debug(f"The folders are not listed by a command: {e}")
         _given_up(connection, e)
         return None
-    if b"//" not in said:
-        return None
-    listed = []
+    said, listed = bytes(said).split(b"\0"), []
     for word in said[said.index(b"/") : said.index(b"//")]:
         if word == b"/":
             listed.append([])
@@ -163,7 +168,9 @@ def _parts(paths):
 
 
 def _headers_of(connection, paths, cancelled):
-    command = _command(["python3", "-c", f"exec({_HEADERS!r})"], paths)
+    # (-I: without it a queue.py of the user's own in their home folder is run in
+    # the place of Python's)
+    command = _command(["python3", "-I", "-c", f"exec({_HEADERS!r})"], paths)
     _, stdout, _ = connection.exec_command(command, timeout=SAID_WITHIN)
     with closing(stdout.channel):
         stdout.channel.settimeout(0.5)  # (then it asks whether that is cancelled)
