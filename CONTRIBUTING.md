@@ -146,14 +146,17 @@ Work that does not need the GUI thread leaves it. CPU and CASA work (reading
 an image, converting one) runs in a worker process through
 `ui/background.run_in_background()`, and work that only waits (a server, a
 copy, a program) on a thread through `run_in_thread()`: the window keeps
-drawing, and work that takes more than a second shows a dialog whose Cancel
-stops it. Handle `Cancelled`. Process jobs are module-level functions without
+drawing, and work that takes more than a second shows a card whose Stop ends
+it. Handle `Cancelled`. Process jobs are module-level functions without
 Qt (from `processing/` or `coordinates/`). Work that must stay on the GUI
 thread (drawing, building windows) goes in `ui/busy.busy("Drawing…", self)`,
 which gives the wait cursor and a pill saying what is happening; a small
 process of its own (`ui/indicator.py`) keeps the pill moving while the GUI
 thread is held up. For work in a QThread use `begin_activity(blocking=False)`
-or `track_thread()`, and inside a window `Spinner` or `ActivityLabel`. Keep
+or `track_thread()`, with `stop=` where it can be ended early and
+`update(done=…, total=…)` where it is known how far it is: the pill then says
+how long it still takes. Inside a window there are `Spinner` and
+`ActivityLabel`. Keep
 the QThread itself (in a set of its class, say) until its `finished` signal,
 not until its own signal that the work is done: Qt aborts the application when
 the object is deleted while the thread still runs. Garbage is collected on the
@@ -173,9 +176,14 @@ the window stays responsive and Stop works at once.
 
 **Messages.** Log with `logging.getLogger(__name__)` rather than `print`;
 records reach the log window and `~/.solarviewer/logs/solarviewer.log`.
-Tell the user about failures with `ui/errors.show_error()`: what went wrong
-and what to try in the message, the exception and traceback as details.
-A question whose buttons say what they do is `ui/errors.ask()`. When a
+What the user is told has one way for each kind (`ui/messages.py`): `toast()`
+for what is done and has a result elsewhere (a file saved, a region deleted,
+with Undo), `say()` for the status line, a `Banner` in the window for what is
+wrong there, with the way out as its link. A box stops people, so it is for a
+command that failed, `ui/errors.show_error()`: what went wrong and what to try
+in the message, the exception and traceback as details; and for a question,
+`ask()`, before something would be lost: the title asks, the message says what
+would be lost, and the buttons are verbs ("Delete them", "Keep them"). When a
 fallback changes a result (a guessed position, a skipped step), say so in the
 status bar instead of failing silently. A name that is not ours (of a file, a
 server, a column) may hold `<b>` or `&`: it goes into a tooltip through
@@ -215,8 +223,8 @@ answers with the server inside the process (`tests/ssh_standin.py`).
 adds the extension that was left out and asks before a file is replaced. They
 are written through `utils/whole_files.whole_file(path)`, which gives them that
 name once they are complete, and what a server sent is looked at with
-`check_whole()` before. What was saved, and where, is said by a notice over the
-image (`ui/notice.Notice`), which nobody has to close.
+`check_whole()` before. What was saved, and where, is said with `toast()` over
+the image, which nobody has to close.
 
 **Commands in a terminal** take their options from
 `utils/command_line.command()`: one help, `--theme` and `--version` for all.
