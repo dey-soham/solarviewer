@@ -236,6 +236,11 @@ class RemoteFiles:
             entries.append((attr.filename, path, is_dir))
         return sorted(entries)
 
+    def listdirs(self, directories):
+        """[listdir(directory)] of the ``directories``, several at a time: each
+        takes a few trips to the server."""
+        return self._map(self.listdir, directories)
+
     def is_dir(self, path):
         try:
             return self._stat(path)[2]

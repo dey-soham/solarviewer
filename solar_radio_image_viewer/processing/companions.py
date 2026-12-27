@@ -5,10 +5,11 @@ those before and after it, for a composite of them (composite.py).
 They are looked for in the folder of the image or, if that is named for its
 frequency, in the folders beside it that are too (final_images/FREQ_36.81MHz/):
 on this computer (:data:`HERE`) or on a server (:class:`OnServer`, :class:`Away`).
-:func:`look` reads the headers and gives an :class:`Around`, which says what can
-be made of the image and with which files; :meth:`Around.at` is the same for the
-next image of the series, as a rule without reading anything. They wait for the
-disk: call them on a thread. No Qt here.
+:func:`look` reads the headers, those of a server only where the names do not say
+enough, and gives an :class:`Around`, which says what can be made of the image and
+with which files; :meth:`Around.at` is the same for the next image of the series,
+as a rule without reading anything. They wait for the disk: call them on a
+thread. No Qt here.
 """
 
 import math
@@ -31,6 +32,9 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # How far in time (seconds) an image of another series than that of the image on
 # screen may be from it, or half the time between two of them if that is longer
 NEAR = 600
+# How far (seconds) the time in the name of an image may be from that in its header
+# for the names of its series to do: they may have the middle of the exposure
+NAMED = 60
 
 
 # ------------------------------------------------------- folders and their files
@@ -78,6 +82,10 @@ class Here:
     thorough = True  # all of them then, if it is alone among those
     listdir = staticmethod(list_folder)
 
+    def images(self, folders):
+        """{folder: the images in it, sorted}."""
+        return {folder: images_in(folder) for folder in folders}
+
     def changes(self, folders):
         """What is another once files came to the ``folders`` or went."""
         return tuple(map(_changed, folders))
@@ -94,23 +102,49 @@ class OnServer:
     """The files of a server, by its RemoteFiles (remote/remote_files.py)."""
 
     path = posixpath
-    most = 200  # (each header takes a trip to the server, once)
+    most = 200  # (a header takes a few trips to the server, once)
     thorough = False
 
     def __init__(self, files):
         self.files = files
         self.listdir = files.listdir
+        self._late = {}  # (where the folders are, the names less their numbers) -> as _late() has it
+
+    def images(self, folders):
+        listed = dict(zip(folders, self.files.listdirs(folders)))
+        return {folder: images_in(folder, listed.get) for folder in folders}
 
     def changes(self, folders):
         return None  # (to ask takes as long as to list them)
 
     def frames(self, paths, cancelled=None):
-        # (the header of a CASA image takes many trips: its name will do)
+        # (the header of a CASA image takes many trips: its name will do. Those of
+        # the others took seconds at every step of a composite of many frequencies)
         frames = {path: _by_name(path) for path in paths if not named_as_fits(path)}
+        frames.update(self._by_names([path for path in paths if path not in frames], cancelled))
         rest = [path for path in paths if frames.get(path) is None]
         for path, header in self.files.headers(rest, cancelled=cancelled).items():
             frames[path] = Frame(path, error=NOT_READ) if header is None else header_frame(path, header)
         return [frames[path] for path in paths]
+
+    def _by_names(self, paths, cancelled):
+        """{path: its Frame} of the FITS files ``paths`` by their names, where
+        those do in the place of the headers: no two say the same, and one of
+        each kind says what is in its header. {} if not."""
+        frames = {path: _by_name(path) for path in paths}
+        if None in frames.values() or len({(one.time, one.frequency) for one in frames.values()}) < len(frames):
+            return {}
+        for path, frame in frames.items():
+            kind = posixpath.dirname(posixpath.dirname(path)), _kind(path)
+            if kind not in self._late:
+                header = self.files.headers([path], cancelled=cancelled).get(path)
+                if header is None:
+                    return {}
+                self._late[kind] = _late(frame, header_frame(path, header))
+            if self._late[kind] is None:
+                return {}
+            frames[path] = frame._replace(time=frame.time - self._late[kind])
+        return frames
 
     def copies(self, paths, progress=None, cancelled=None):
         """The same, fetched. Raises ValueError, in words for the user, if they
@@ -143,7 +177,7 @@ class Away:
     def _asked(self, *_args, **_how):
         raise ValueError(self.why)
 
-    listdir = changes = frames = copies = _asked
+    listdir = images = changes = frames = copies = _asked
 
 
 HERE = Here()
@@ -155,6 +189,19 @@ def _by_name(path):
     when = observation_time(None, path)
     mhz = name_frequency(path) or name_frequency(os.path.dirname(path))
     return None if None in (when, mhz) else Frame(path, when, mhz * 1e6)
+
+
+def _late(named, frame):
+    """How much later than in its header, the ``frame``, the time of an image is
+    in its name, by which its Frame is ``named`` (a timedelta: that can be the
+    middle of the exposure). None if the name is of another time or frequency;
+    nor can that of a cube say which frequencies it has."""
+    if frame.error or frame.time is None or frame.channels:
+        return None
+    if frame.frequency is not None and abs(named.frequency / frame.frequency - 1) > 0.01:
+        return None
+    late = named.time - frame.time
+    return late if abs(late.total_seconds()) <= NAMED else None
 
 
 def _changed(folder):
@@ -272,10 +319,10 @@ def _groups(path, folders, files):
     like it but for the numbers, where there are such (not the residuals, the
     other Stokes parameters, the converted copies), and at its own frequency
     those beside it alone."""
-    own, groups = _kind(path), []
+    own, groups, there = _kind(path), [], files.images([folder for _, folder in folders])
     for frequency, folder in folders:
         found = {}
-        for image in images_in(folder, files.listdir):
+        for image in there[folder]:
             found.setdefault(name_frequency(image) or frequency, []).append(image)
         for mhz, images in found.items():
             alike = [image for image in images if _kind(image) == own]

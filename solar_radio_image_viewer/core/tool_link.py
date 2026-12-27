@@ -36,7 +36,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
-from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency, usual_step
+from ..processing.companions import NAMED, frequency_folders, images_in, list_folder, name_frequency, usual_step
 from ..processing.image_meta import exposure_time, observation_time, plane_frequency
 from ..processing.series_frames import shared_frequencies
 from ..ui.activity import track_thread
@@ -52,7 +52,6 @@ TELL_S = 0.1  # the spectrum viewer is told of the images on screen that often a
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
 ROUNDED = 0.1  # s, as a header's time can be (WSClean writes tenths)
-NAMED = 60  # s: a time in a name is that of the image if its header has one so near
 MOST_LOOKS = 20  # how often the headers of the images about a time are asked, for the one of it
 REST_MS = 1000  # a time dragged along in a tool that has not moved for this long: its image is opened
 SERVER_LISTING_S = 60  # how long the listing of a server's folder serves (each takes a round trip or more)
