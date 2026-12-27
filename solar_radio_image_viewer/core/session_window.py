@@ -77,14 +77,17 @@ def _read(path, kept):
 
 
 def _told(path):
-    """(what the session in the file ``path`` has, the names of its files,
-    when it was written), or None if it cannot be read."""
+    """(what the session in the file ``path`` has, the names of its files, when
+    it was written, its first image on this computer), or None if it cannot be
+    read."""
     try:
         session, written = read_session(path), os.path.getmtime(path)
     except (SessionError, OSError):
         return None
-    names = [os.path.basename(str(named.get("path", "")).rstrip("/")) for named in images_in(session)]
-    return summary(session), names, written
+    images = images_in(session)
+    names = [os.path.basename(str(named.get("path", "")).rstrip("/")) for named in images]
+    first = next((str(named.get("path", "")) for named in images if not named.get("server")), "")
+    return summary(session), names, written, first
 
 
 class _Keeping(QObject):
@@ -206,7 +209,7 @@ class SessionsMixin:
         for path in paths:
             if told.get(path) is None:
                 continue
-            has, names, written = told[path]
+            has, names, written, first = told[path]
             # (there are two where two SolarViewers ran: by the first image one tells which)
             line = " · ".join([has, *names[:1]])
             if path in kept.cut_short:
@@ -217,7 +220,7 @@ class SessionsMixin:
             listed = [*names[:NAMED], f"and {len(names) - NAMED} more"] if len(names) > NAMED + 1 else names
             offered.append(LastSession(
                 str(path), text, line, f"{when(written)} {time.strftime('%H:%M', time.localtime(written))}",
-                "\n".join([tip, *listed])))
+                "\n".join([tip, *listed]), first))
         return offered
 
     def offer_sessions(self):
