@@ -162,7 +162,11 @@ where PyQt5 can crash over it.
 A pool of worker processes is ended with `processing/workers.stop_at_once()`:
 Python otherwise waits for its running job before the program can end. What
 waits in an event loop of its own asks `ui/qt_exit.closed_by_interrupt()`, for
-Ctrl+C in the terminal.
+Ctrl+C in the terminal. At a start that ends the program at once: what is
+written then and nothing could use cut short (CASA's tables, Matplotlib's list
+of fonts) goes between two `LoaderThread.ends_when` (`main.py`), the second with
+`""`. The processes that a window starts never look for newer CASA data
+(`start_worker()`, `own_environment()`), for they can be ended at any moment.
 Batch work over many files runs in worker processes with
 `ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
 the window stays responsive and Stop works at once.
