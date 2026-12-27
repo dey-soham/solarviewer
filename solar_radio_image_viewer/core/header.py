@@ -48,7 +48,7 @@ from .figure_toolbar import _CanvasBar
 HEADER_HEIGHT = 48
 TITLE_HEIGHT = 40
 # Pixels that what is shown has, if it needs them: a long name is shortened to the
-# first, and all to the second once nothing else can give way
+# first, and to the second once nothing else can give way
 TITLE_LEAST, TITLE_CUT = 320, 104
 RECENT = 8  # files at the arrow of Open
 MONTHS = (
@@ -65,7 +65,7 @@ class Shown(NamedTuple):
 
     first: str  # "13:26:41 UTC · 110.74 MHz"
     second: str = ""  # "10 March 2023 · image 21 of 59"
-    short: str = ""  # the first in less room: "13:26:41 UTC · 111 MHz"
+    shorter: tuple = ()  # the first in ever less room: "13:26:41 UTC · 111 MHz", ... "13:26:41"
     whole: str = ""  # where it is, for the tooltip
 
 
@@ -89,6 +89,17 @@ def shorter_frequency(text):
         r"(\d+\.\d+) (MHz|GHz|kHz)",
         lambda found: f"{float(found[1]):.{1 if found[2] == 'GHz' else 0}f} {found[2]}", text,
     )
+
+
+def shorter_forms(first):
+    """The line ``first`` in ever less room: its frequency rounded, without
+    "UTC", its times alone, the first of them."""
+    rounded = shorter_frequency(first)
+    forms = [rounded, rounded.replace(" UTC", "")]
+    clocks = re.search(r"\d\d:\d\d:\d\d(?: [−/] \d\d:\d\d:\d\d)?", first)
+    if clocks:
+        forms += [clocks[0], clocks[0][:8]]
+    return tuple(dict.fromkeys(form for form in forms if form != first))
 
 
 def _of_cube(part):
@@ -137,14 +148,22 @@ def what_is_shown(pane):
         height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
         return Shown(name, " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at])), whole=str(path))
     first = " · ".join(filter(None, first)) or name
-    return Shown(first, " · ".join(filter(None, [kind, day, cube, at])), shorter_frequency(first), str(path))
+    return Shown(first, " · ".join(filter(None, [kind, day, cube, at])), shorter_forms(first), str(path))
+
+
+def _width(text, font):
+    """What ``text`` needs, with room for every number that may come in the place
+    of its own while the images are gone through."""
+    metrics = QFontMetricsF(font)
+    return metrics.horizontalAdvance(with_widest_digits(metrics, re.sub(r"\b([\d,]+) of ([\d,]+)", r"\2 of \2", text)))
 
 
 class ShownTitle(QAbstractButton):
     """What is shown, in two lines: when and what, and under that the day and
     which of the images of its folder it is. A press opens what else there is to
     know of it. Too little room for all, the line under it goes, then its
-    frequency is rounded, and last its middle goes: the bar it is in says when."""
+    frequency is rounded, and last it is as short as it can be: the bar it is in
+    says when."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -182,29 +201,41 @@ class ShownTitle(QAbstractButton):
         self.updateGeometry()
         self.update()
 
+    def _forms(self):
+        """The first line, longest first, as short as it may be now."""
+        forms = (self._shown.first, *self._shown.shorter)
+        if not self._uncut:
+            return forms
+        return forms[:1] if self._whole else forms[1:2] or forms[:1]
+
     def _lines(self):
         """(text, its font, its colour) of what there is room for."""
-        shown = self._shown
-        lines = [(shown.first if self._whole else shown.short or shown.first, text_font(FONT_BODY, "medium"), "text")]
-        if shown.second and self._line:
-            lines.append((shown.second, text_font(FONT_CAPTION), "text_3"))
+        room, font = self.width() - 2 * SPACE_S, text_font(FONT_BODY, "medium")
+        forms = self._forms()
+        first = next((form for form in forms if _width(form, font) <= room), "")
+        lines = [(first or QFontMetricsF(font).elidedText(forms[-1], Qt.ElideMiddle, room), font, "text")]
+        if self._shown.second and self._line:
+            font = text_font(FONT_CAPTION)
+            lines.append((QFontMetricsF(font).elidedText(self._shown.second, Qt.ElideMiddle, room), font, "text_3"))
         return lines
 
     def _widths(self):
-        """What the lines need, with room for every number that may come in the
-        place of theirs while the images are gone through."""
-        widths = []
-        for text, font, _ink in self._lines():
-            metrics = QFontMetricsF(font)
-            text = re.sub(r"\b([\d,]+) of ([\d,]+)", r"\2 of \2", text)
-            widths.append(metrics.horizontalAdvance(with_widest_digits(metrics, text)))
-        return widths
+        """What the first line needs in its longest form and in its shortest,
+        and what the second does."""
+        forms, font = self._forms(), text_font(FONT_BODY, "medium")
+        return (
+            _width(forms[0], font), _width(forms[-1], font),
+            _width(self._shown.second, text_font(FONT_CAPTION)) if self._line else 0,
+        )
 
     def sizeHint(self):
-        return QSize(int(max(self._widths())) + 2 * SPACE_S + 1, TITLE_HEIGHT)
+        first, _shortest, second = self._widths()
+        return QSize(int(max(first, second)) + 2 * SPACE_S + 1, TITLE_HEIGHT)
 
     def minimumSizeHint(self):
-        return QSize(min(TITLE_LEAST if self._uncut else TITLE_CUT, self.sizeHint().width()), TITLE_HEIGHT)
+        whole, shortest = self.sizeHint().width(), int(self._widths()[1]) + 2 * SPACE_S + 1
+        least = min(whole, TITLE_LEAST) if self._uncut else min(shortest, TITLE_CUT)
+        return QSize(least, TITLE_HEIGHT)
 
     def enterEvent(self, event):
         self.update()
@@ -224,12 +255,11 @@ class ShownTitle(QAbstractButton):
             painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
         lines = self._lines()
         heights = [QFontMetricsF(font).height() for _text, font, _ink in lines]
-        y, room = (self.height() - sum(heights)) / 2, self.width() - 2 * SPACE_S
+        y = (self.height() - sum(heights)) / 2
         for (text, font, ink), height in zip(lines, heights):
             painter.setFont(font)
             painter.setPen(QColor(palette[ink]))
-            text = QFontMetricsF(font).elidedText(text, Qt.ElideMiddle, room)
-            painter.drawText(QRectF(SPACE_S, y, room + 1, height), Qt.AlignVCenter | Qt.AlignLeft, text)
+            painter.drawText(QRectF(SPACE_S, y, self.width() - SPACE_S, height), Qt.AlignVCenter | Qt.AlignLeft, text)
             y += height
 
 
