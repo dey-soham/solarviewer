@@ -4,7 +4,7 @@ CME Alerts Parser - Fetches Coronal Mass Ejection data from NASA DONKI API.
 
 Data source:
 - NASA DONKI (Space Weather Database of Notifications, Knowledge, Information)
-- Endpoint: kauai.ccmc.gsfc.nasa.gov/DONKI/WS/get/CME
+- Endpoint: ccmc.gsfc.nasa.gov/DONKI/WS/get/CME
 - CDAW LASCO CME catalogue, when DONKI cannot be reached, and for the years before it
 """
 
@@ -19,6 +19,8 @@ from .archives import NotCovered, fetch_list
 
 logger = logging.getLogger(__name__)
 
+DONKI = "https://ccmc.gsfc.nasa.gov/DONKI/"
+DONKI_BEFORE = "https://kauai.ccmc.gsfc.nasa.gov/DONKI/"  # until the autumn of 2026: it no longer answers
 DONKI_FIRST = date(2010, 4, 3)  # its first CME: it knows of none before
 CDAW_FIRST = date(1996, 1, 1)
 CDAW_URL = (
@@ -61,6 +63,13 @@ class CMEEvent:
             return "Extreme"
 
     @property
+    def page(self) -> str:
+        """The address of its page, "" for none: DONKI's of today, also where the
+        list was saved before that changed."""
+        link = (self.analysis_link or "").replace(DONKI_BEFORE, DONKI)
+        return link if link.startswith(("https://", "http://")) else ""
+
+    @property
     def start_time_str(self) -> str:
         """Format start time."""
         return self.start_time.strftime("%Y-%m-%d %H:%M")
@@ -94,7 +103,7 @@ def fetch_cme_data(event_date: date, days_range: int = 3) -> Optional[List[Dict]
     start_date = (event_date - timedelta(days=days_range)).strftime("%Y-%m-%d")
     end_date = (event_date + timedelta(days=days_range)).strftime("%Y-%m-%d")
 
-    url = f"https://kauai.ccmc.gsfc.nasa.gov/DONKI/WS/get/CME?startDate={start_date}&endDate={end_date}"
+    url = f"{DONKI}WS/get/CME?startDate={start_date}&endDate={end_date}"
 
     text = fetch_list(url, event_date, _is_json_list)
     return None if text is None else json.loads(text or "[]")

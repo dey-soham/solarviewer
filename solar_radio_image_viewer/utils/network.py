@@ -6,6 +6,8 @@ import asyncio
 import ftplib
 import re
 import socket
+import ssl
+import time
 from html import unescape
 from http.client import responses
 from urllib.error import HTTPError, URLError
@@ -17,6 +19,8 @@ _FOLDER_PAGE = re.compile(r'index of|parent directory|href="(\.\./?"|\?C=)', re.
 _LINK = re.compile(r'<a\s[^>]*?href="([^":?/][^":?]*)"[^>]*>\s*([^<]*)')
 NO_FOLDER_PAGE = "a web page came in place of the list of files"
 CONNECT_WITHIN = 10  # seconds: a server that is there takes a connection at once, also over a weak network
+AGAIN_AFTER = 1  # second: when a server that hung up is asked once more
+HUNG_UP = (ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError)
 
 
 def patience(seconds):
@@ -24,6 +28,27 @@ def patience(seconds):
     Where nobody is there it gives up much sooner: each of a server's addresses,
     IPv6 and IPv4, is tried for the whole of the first number."""
     return min(CONNECT_WITHIN, seconds), seconds
+
+
+def _hung_up(error):
+    """Whether ``error``, or what is inside it, says that the server ended the
+    connection instead of answering."""
+    while error is not None and not isinstance(error, HUNG_UP):
+        reason = getattr(error, "reason", None)  # (urllib's)
+        error = reason if isinstance(reason, BaseException) else error.__cause__ or error.__context__
+    return error is not None
+
+
+def once_more(ask, *args, **keys):
+    """``ask(…)``, a request; and again if the server hangs up. Some do so to a
+    first request now and then, CDAW above all, and answer the next."""
+    try:
+        return ask(*args, **keys)
+    except OSError as e:
+        if not _hung_up(e):
+            raise
+    time.sleep(AGAIN_AFTER)
+    return ask(*args, **keys)
 
 
 class FtpServer(ftplib.FTP):

@@ -160,10 +160,10 @@
 
 ### Solar Activity
 *   **No Connection Is Not a Quiet Day**: What could not be fetched is named, where it used to read "No data available" or "No bursts listed". A list saved earlier stands in for one that cannot be had.
-*   **Weak Networks**: The archives of a date are asked all at once, and one that does not answer holds up none of the others: on a network that reached none of them the window waited for minutes. Through a phone's hotspot, the Kp and F10.7 of dates more than a month ago could not be had.
+*   **Weak Networks**: The archives of a date are asked all at once, and one that does not answer holds up none of the others: on a network that reached none of them the window waited for minutes. Through a phone's hotspot, the Kp and F10.7 of dates more than a month ago could not be had. A server that hangs up on a request is asked once more.
 *   **Recent Dates**: Fetch asks the archives again for today and the few days before it.
 *   **GOES Plot**: Works for today and the last days, for dates with 1-minute data only, and while the Virtual Solar Observatory is down.
-*   **CMEs**: The predicted arrival at Earth has a column of its own, and CMEs without an analysis yet are listed. Dates before April 2010 use the CDAW LASCO catalogue.
+*   **CMEs**: NASA DONKI is asked at its new address. The one that version 1.3 knows no longer answers: all CMEs there are the CDAW catalogue's, without a position. The predicted arrival at Earth has a column of its own, and CMEs without an analysis yet are listed. Dates before April 2010 use the CDAW LASCO catalogue.
 *   **Events and Regions**: No event loses its time or its place on the band. Regions have their full NOAA number (AR13245), and Kp 3 and 4 read "Unsettled" and "Active" instead of "Quiet".
 
 ### Downloading Solar Data and Radio Spectra

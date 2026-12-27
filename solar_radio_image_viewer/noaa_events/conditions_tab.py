@@ -60,7 +60,7 @@ INDEX_CREDITS = (
     'Data sources: <a href="https://kp.gfz-potsdam.de/">GFZ Potsdam</a> (Kp, Hp30, Ap, CC BY 4.0), '
     '<a href="https://wdc.kugi.kyoto-u.ac.jp/dstdir/">WDC Kyoto</a> (Dst), '
     '<a href="https://omniweb.gsfc.nasa.gov/">NASA OMNI</a> via CDAWeb, '
-    '<a href="https://www.swpc.noaa.gov/">NOAA SWPC</a> via '
+    '<a href="https://www.spaceweather.gov/">NOAA SWPC</a> via '
     '<a href="https://iswa.gsfc.nasa.gov/">CCMC iSWA</a> (protons, real-time wind), '
     '<a href="https://www.ncei.noaa.gov/products/goes-space-environment-monitor">NOAA NCEI</a>'
 )

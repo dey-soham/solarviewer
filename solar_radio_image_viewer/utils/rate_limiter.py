@@ -16,7 +16,7 @@ import requests
 from threading import Lock
 
 from ..version import __version__
-from .network import patience
+from .network import once_more, patience
 
 _RESPONSE_FILE = re.compile(r"[0-9a-f]{32}\.json")  # (see _get_cache_key)
 
@@ -81,7 +81,7 @@ class RateLimitedSession:
         timeout = kwargs.get("timeout", 30)
         kwargs["timeout"] = patience(timeout) if isinstance(timeout, (int, float)) else timeout
 
-        response = self.session.get(url, **kwargs)
+        response = once_more(self.session.get, url, **kwargs)
 
         # Handle rate limiting responses
         if response.status_code == 429:

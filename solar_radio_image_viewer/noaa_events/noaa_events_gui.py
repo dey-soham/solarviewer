@@ -100,8 +100,8 @@ EVENT_COLUMNS = [
 TIME_MARKS = {"B": "<", "A": ">", "C": "~", "U": "~", "E": "~"}
 MARKS_NOTE = "< before, > after, ~ uncertain"
 CDAW_CREDIT = '<a href="https://cdaw.gsfc.nasa.gov/CME_list/">CDAW LASCO catalogue</a>'
-DONKI_CREDIT = '<a href="https://kauai.ccmc.gsfc.nasa.gov/DONKI/">NASA DONKI</a>'
-EVENT_LIST_CREDIT = '<a href="https://www.swpc.noaa.gov/products/solar-and-geophysical-event-reports">{source}</a>'
+DONKI_CREDIT = '<a href="https://ccmc.gsfc.nasa.gov/tools/DONKI/">NASA DONKI</a>'
+EVENT_LIST_CREDIT = '<a href="https://www.spaceweather.gov/products/solar-and-geophysical-event-reports">{source}</a>'
 CALLISTO_CREDIT = '<a href="https://soleil.i4ds.ch/solarradio/">e-CALLISTO</a> (C. Monstein)'
 EVENT_TIPS = {
     "Time (UTC)": f"From its begin to its end ({MARKS_NOTE})",
@@ -1212,7 +1212,7 @@ class NOAAEventsViewer(
                     else "Yes" if cme.is_earth_directed else "No"
                 )
                 note = " ".join((cme.note or "").split()) or "—"
-                page = cme.analysis_link if (cme.analysis_link or "").startswith(("https://", "http://")) else ""
+                page = cme.page
 
                 # Other days step back; what matters keeps its tone
                 tones = {col: "text_secondary" for col in range(PAGE_COLUMN + 1)} if cme.start_time.date() != day else {}

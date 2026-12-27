@@ -22,7 +22,7 @@ from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional
 
-from ..utils.network import patience
+from ..utils.network import once_more, patience
 from ..version import __version__
 from .archives import utc_today as _utc_today
 
@@ -93,8 +93,9 @@ def _get(url, params=None, data=None, files=None, timeout=TIMEOUT, none=NO_SUCH_
 
     method = requests.post if data is not None or files is not None else requests.get
     try:
-        response = method(
-            url, params=params, data=data, files=files, timeout=patience(timeout), headers={"User-Agent": USER_AGENT}
+        response = once_more(
+            method, url, params=params, data=data, files=files, timeout=patience(timeout),
+            headers={"User-Agent": USER_AGENT},
         )
     except requests.RequestException as e:
         raise RecordProblem("could not be reached") from e

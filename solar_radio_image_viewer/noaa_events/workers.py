@@ -22,7 +22,7 @@ from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
-from ..utils.network import NO_FOLDER_PAGE, folder_links, patience
+from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -1269,14 +1269,14 @@ class DHSpectraWorker(StoppableThread):
     def _read(url, timeout=15):
         import urllib.request
 
-        return urllib.request.urlopen(url, timeout=timeout).read()
+        return once_more(urllib.request.urlopen, url, timeout=timeout).read()
 
     def _get(self, url, timeout=30, byte_range=None):
         """``url``'s bytes as the archives like to be asked: by name."""
         headers = {"User-Agent": USER_AGENT}
         if byte_range:
             headers["Range"] = f"bytes={byte_range[0]}-{byte_range[1]}"
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as response:
+        with once_more(urllib.request.urlopen, urllib.request.Request(url, headers=headers), timeout=timeout) as response:
             promised = int(response.headers.get("Content-Length") or 0)
             data = bytearray()
             while True:

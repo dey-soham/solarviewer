@@ -103,7 +103,7 @@ from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sourc
 logger = logging.getLogger(__name__)
 
 CDAW_PAGE = "https://cdaw.gsfc.nasa.gov/"
-NICT_PAGE = "https://solobs.nict.go.jp/radio/cgi-bin/MainDisplay.pl"
+NICT_PAGE = "https://solarobs.nict.go.jp/"
 NANCAY_PAGE = "https://rsdb.obs-nancay.fr/"
 NORP_PAGE = "https://solar.nro.nao.ac.jp/norp/"
 EOVSA_PAGE = "https://ovsa.njit.edu/eovsadata/"
@@ -1305,7 +1305,7 @@ class RadioSpectraTabMixin:
             'Data: <a href="https://cdaw.gsfc.nasa.gov/">CDAW NASA</a>, '
             '<a href="https://solar.nro.nao.ac.jp/norp/">NoRP</a>, '
             '<a href="https://rsdb.obs-nancay.fr/">Nançay</a>, '
-            '<a href="https://solobs.nict.go.jp/radio/cgi-bin/MainDisplay.pl">NICT</a>, '
+            f'<a href="{NICT_PAGE}">NICT</a>, '
             f'<a href="{EOVSA_PAGE}">EOVSA</a>, '
             f'<a href="{LWA_PAGE}">OVRO-LWA</a>, '
             f'<a href="{LEARMONTH_PAGE}">BoM Learmonth</a>, '

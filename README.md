@@ -443,7 +443,7 @@ This project builds on the excellent work of the solar physics and radio astrono
 ### Data Sources & APIs
 - [**Helioviewer**](https://helioviewer.org/) — NASA/ESA solar image browser and API
 - [**SolarMonitor**](https://solarmonitor.org/) — Real-time solar activity monitoring
-- [**NOAA SWPC**](https://www.swpc.noaa.gov/) — Space Weather Prediction Center solar event data
+- [**NOAA SWPC**](https://www.spaceweather.gov/) — Space Weather Prediction Center solar event data
 - [**SDO/AIA**](https://sdo.gsfc.nasa.gov/) — Solar Dynamics Observatory
 - [**JSOC**](http://jsoc.stanford.edu/) — Joint Science Operations Center for SDO data
 - [**VSO**](https://sdac.virtualsolar.org/) — Virtual Solar Observatory
