@@ -33,8 +33,10 @@ PASSING = "passing"
 # it (core/marks.py): further off than any image is wide
 OFF = -1e6
 # How far to either side of the middle of what is marked moved_boxes looks, in
-# pixels: near the limb the Sun's surface has another slant half a pixel away
-BESIDE = 1 / 256
+# pixels: near the limb the Sun's surface has another slant half a pixel away. But
+# at the limb itself it is seen edge on, and a hair of it is as long as can be from
+# elsewhere: there half a pixel tells
+HAIR, HALF = 1 / 256, 1 / 2
 
 
 class KeptView(NamedTuple):
@@ -538,6 +540,11 @@ def snap(value, within=1e-3):
     return float(nearest) if abs(value - nearest) < within else value
 
 
+def _area(along, across):
+    """What a pixel with these two sides, (x, y) each, holds."""
+    return abs(along[0] * across[1] - along[1] * across[0])
+
+
 def moved_boxes(move, boxes):
     """``boxes`` (each a centre x, y, a width and a height in pixels, and
     an angle in degrees anticlockwise) where ``move`` (a ``marks_map``)
@@ -550,24 +557,29 @@ def moved_boxes(move, boxes):
     xs, ys = [], []
     for cx, cy, _width, _height, angle in boxes:
         t = math.radians(angle)
-        dx, dy = BESIDE * math.cos(t), BESIDE * math.sin(t)
-        # Its middle, and a hair to either side of it along its width and its height
-        xs += [cx, cx - dx, cx + dx, cx + dy, cx - dy]
-        ys += [cy, cy - dy, cy + dy, cy - dx, cy + dx]
+        xs.append(cx)
+        ys.append(cy)
+        for beside in (HAIR, HALF):  # to either side of its middle, along its width and its height
+            dx, dy = beside * math.cos(t), beside * math.sin(t)
+            xs += [cx - dx, cx + dx, cx + dy, cx - dy]
+            ys += [cy - dy, cy + dy, cy - dx, cy + dx]
     xs, ys = move(xs, ys)
     moved = []
     for index, (_cx, _cy, width, height, angle) in enumerate(boxes):
-        x, y = ([float(value) for value in values[5 * index : 5 * index + 5]] for values in (xs, ys))
-        if not all(map(math.isfinite, x + y)):
+        x, y = ([float(value) for value in values[9 * index : 9 * index + 9]] for values in (xs, ys))
+        if not all(map(math.isfinite, x[:5] + y[:5])):
             moved.append(None)
             continue
-        along, across = (
-            ((x[b] - x[a]) / (2 * BESIDE), (y[b] - y[a]) / (2 * BESIDE)) for a, b in ((1, 2), (3, 4))
+        (along, across), by_half = (
+            [((x[at + 1] - x[at]) / (2 * beside), (y[at + 1] - y[at]) / (2 * beside)) for at in (first, first + 2)]
+            for first, beside in ((1, HAIR), (5, HALF))
         )
+        if 2 * _area(*by_half) < _area(along, across):  # (NaN if what is half a pixel away has no place)
+            along, across = by_half
         longer, higher = math.hypot(*along), math.hypot(*across)
         if width:
             angle = math.degrees(math.atan2(along[1], along[0]))
-            higher = abs(along[0] * across[1] - along[1] * across[0]) / longer if longer else 0.0
+            higher = _area(along, across) / longer if longer else 0.0
         elif height:
             angle = math.degrees(math.atan2(across[1], across[0])) - 90
         moved.append((x[0], y[0], width * longer, height * higher, snap(angle)))
