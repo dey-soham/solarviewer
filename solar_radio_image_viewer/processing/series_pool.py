@@ -97,7 +97,8 @@ class SeriesPool:
 
         try:
             while waiting or suspects or running:
-                if cancelled is not None and cancelled():
+                # (a job that a shutdown cancels before a process has it is never done)
+                if self._shutdowns != shutdowns or (cancelled is not None and cancelled()):
                     return
                 if lost >= (MOST_LOST_AT_FIRST if pace is None else MOST_LOST):
                     logger.error("The processes that read images end at once: giving up")

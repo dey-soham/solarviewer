@@ -37,11 +37,33 @@ def before_qt_exit(callback):
     _callbacks.append(callback)
 
 
-def end_on_interrupt():
-    """Ctrl+C in the terminal ends the program at once, as long as it has no
-    window up for :func:`close_on_interrupt`."""
-    if signal.getsignal(signal.SIGINT) is not signal.SIG_IGN:
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
+def say_in_terminal(text):
+    """Write the line ``text`` in the terminal; for the handler of a signal,
+    which may come in the middle of another line: once that is written."""
+    QTimer.singleShot(0, lambda: print(text, file=sys.stderr, flush=True))
+
+
+_to_end = False  # Ctrl+C came while the program could not end yet
+
+
+def end_on_interrupt(when=""):
+    """Ctrl+C in the terminal ends the program, as long as it has no window up
+    for :func:`close_on_interrupt`: at once; or, called with ``when``, as this
+    is next called without it: while something is written that nothing could use
+    cut short. ``when`` ("CASA has replaced its tables") is what the terminal is
+    told then. Call it on the main thread."""
+    global _to_end
+    if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+        return
+
+    def interrupted(*_):
+        global _to_end
+        _to_end = True
+        say_in_terminal(f"SolarViewer ends when {when}")
+
+    signal.signal(signal.SIGINT, interrupted if when else signal.SIG_DFL)
+    if _to_end and not when:
+        signal.raise_signal(signal.SIGINT)
 
 
 _interrupted = []  # the window that Ctrl+C was to close, once it has come

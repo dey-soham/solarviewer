@@ -11,14 +11,18 @@ start-up for a minute or more, and CASA says nothing meanwhile.
 
 Inside ``told`` the slow steps of that (asking a server what it has, the
 download) are reported to a listener, the splash screen's; what they took is
-kept for a note after the start (``start_note``).
+kept for a note after the start (``start_note``). The listener is also told
+when CASA begins to replace what it has: a program that ends in the middle of
+that leaves tables cut short, which no program can use and which CASA neither
+repairs nor replaces again.
 
 Nothing of what CASA does is changed: its own functions run, wrapped. With a
 casaconfig laid out differently nothing is reported, and it runs as ever.
 
 Preferences can turn the look off (``LOOK_FOR_NEWER``, heard as the
 application is made, before CASA loads; see the package's ``configure_casa``),
-for SolarViewer only: CASA's own configuration is left alone.
+for SolarViewer only: CASA's own configuration is left alone. The processes
+that a window starts do not look in any case.
 """
 
 import functools
@@ -37,12 +41,13 @@ HOW_TO_STOP = "To turn that off: File > Preferences…, Startup."
 # Shown while the start waits for it
 HINT = "CASA looks for newer data once a day, as it starts. " + HOW_TO_STOP
 
-CHECK, DOWNLOAD, IDLE = "check", "download", "idle"
+CHECK, REPLACE, DOWNLOAD, IDLE = "check", "replace", "download", "idle"
 
 # casaconfig's functions that wait for a server: (module, function, which)
 _SLOW = (
     ("casaconfig.private.data_available", "data_available", CHECK),
     ("casaconfig.private.measures_available", "measures_available", CHECK),
+    ("casaconfig.private.get_data_lock", "get_data_lock", REPLACE),
     ("casaconfig.private.do_untar_url", "do_untar_url", DOWNLOAD),
 )
 
@@ -144,6 +149,19 @@ def why_no_start(error):
     return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
 
 
+def until_replaced():
+    """What Ctrl+C waits for while CASA replaces its tables ("SolarViewer ends
+    when ..."), and the way out, as a server that takes a request and does not
+    answer puts it off for ever. What that costs is said here: the next start
+    does not say it, since CASA loads with tables cut short, too."""
+    from casaconfig import config
+
+    return (
+        f"CASA has replaced its tables. Ctrl+\\ ends it now, but then {config.measurespath} has to be emptied, "
+        "and CASA downloads them all anew, about 870 MB"
+    )
+
+
 def _checking(original, report, state):
     """``original`` (asks a server what it has), reported while it runs."""
 
@@ -221,12 +239,47 @@ def _downloading(original, report, state):
     return wrapper
 
 
+def _replacing(original, report, _state):
+    """``original`` (casaconfig's ``get_data_lock``, with which it begins to
+    replace what it has), reported once the lock is its own, before it writes
+    into it. Until then it looks for a network, and waits for another program
+    that has the lock: nothing is cut short by an end there. Not where nothing
+    was there to replace: after a first download that was broken off CASA does
+    not load, and ``why_no_start`` says what to do."""
+
+    def opens(*args, **kwargs):
+        import fcntl  # (not on Windows, where CASA is not either)
+
+        lock = open(*args, **kwargs)
+        fcntl.lockf(lock, fcntl.LOCK_EX)  # (as ``original`` does next: it has it then)
+        report(REPLACE)
+        return lock
+
+    @functools.wraps(original)
+    def wrapper(*args, **kwargs):
+        if "pull_data" in (*args, *kwargs.values()):  # (which of its functions asks)
+            return original(*args, **kwargs)
+        module = importlib.import_module("casaconfig.private.get_data_lock")
+        module.open = opens  # (goes before Python's own there; the lock is all it opens)
+        try:
+            return original(*args, **kwargs)
+        finally:
+            del module.open
+
+    return wrapper
+
+
+_WRAPPERS = {CHECK: _checking, REPLACE: _replacing, DOWNLOAD: _downloading}
+
+
 @contextmanager
 def told(listener):
     """Inside, ``listener(event, what, megabytes)`` hears what CASA's look
     for newer data does (as casatools is imported there):
 
     - ``CHECK``: a server is asked what it has;
+    - ``REPLACE``: CASA begins to replace what it has. It has done so when the
+      import is over;
     - ``DOWNLOAD``: ``what`` ("measures tables", "data") is being
       downloaded, ``megabytes`` of it unpacked so far (repeated as they
       grow);
@@ -256,7 +309,7 @@ def told(listener):
             original = getattr(module, name, None)
             if not callable(original):
                 continue
-            wrapper = (_checking if kind == CHECK else _downloading)(original, report, state)
+            wrapper = _WRAPPERS[kind](original, report, state)
             # (casaconfig's functions import these when called, from either place)
             for owner in (module, casaconfig):
                 if getattr(owner, name, None) is original:

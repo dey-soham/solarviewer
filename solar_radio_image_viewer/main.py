@@ -11,8 +11,9 @@ os.environ["CASARC"] = "/dev/null"  # Prevent CASA config loading
 os.environ.setdefault("OPENSSL_CONF", "/dev/null")
 
 import sys
+from contextlib import contextmanager
 from PyQt5 import sip
-from PyQt5.QtCore import QSettings, QTimer, QUrl
+from PyQt5.QtCore import QSettings, Qt, QTimer, QUrl
 
 # Import theme manager FIRST, before viewer
 from .ui.styles import theme_manager
@@ -66,17 +67,51 @@ class LoaderThread(QThread):
     # it no longer does (CASA looking for newer data of its own)
     waiting = pyqtSignal(str, str, str)
 
+    # What Ctrl+C has to wait for from now on, as nothing could use it cut short
+    # ("SolarViewer ends when ...", qt_exit.end_on_interrupt); "": nothing any more
+    ends_when = pyqtSignal(str)
+
     def _step(self, message, percent):
         """Say what is imported next, and how many of the steps are done."""
         self.message.emit(message)
         self.progress.emit(percent)
 
+    def _load_fonts(self):
+        """Matplotlib's list of the fonts there are. Where it has none yet it
+        writes one, under a lock: a program that ended in the middle would leave
+        the lock, and each later start would wait for it."""
+        from matplotlib import cbook
+
+        lock = getattr(cbook, "_lock_path", None)  # (a Matplotlib without it calls none)
+        written = "Matplotlib has written its list of fonts"
+
+        @contextmanager
+        def told(path):
+            # (a lock that is there already, another program's or one left
+            # behind, is only waited for: nothing is written here meanwhile)
+            if not os.path.exists(f"{path}.matplotlib-lock"):
+                self.ends_when.emit(written)
+            with lock(path):
+                self.ends_when.emit(written)
+                yield
+
+        cbook._lock_path = told
+        try:
+            import matplotlib.font_manager  # noqa: F401
+        finally:
+            cbook._lock_path = lock
+            self.ends_when.emit("")
+
     def _casa_told(self, event, what, megabytes):
         """CASA asks its servers for newer data, or downloads them
-        (processing.casa_data): the splash says so while it lasts."""
+        (processing.casa_data): the splash says so while it lasts, and Ctrl+C
+        does not cut it short once it replaces what it has."""
         from .processing import casa_data
 
-        self.waiting.emit(*casa_data.describe(event, what, megabytes))
+        if event == casa_data.REPLACE:
+            self.ends_when.emit(casa_data.until_replaced())
+        else:
+            self.waiting.emit(*casa_data.describe(event, what, megabytes))
 
     def run(self):
         try:
@@ -95,6 +130,7 @@ class LoaderThread(QThread):
             use_local_tables()
 
             self._step("Loading Matplotlib…", 30)
+            self._load_fonts()
             import matplotlib.backends.backend_qt5agg  # noqa: F401
 
             self._step("Loading CASA tools…", 45)
@@ -106,6 +142,7 @@ class LoaderThread(QThread):
             with casa_data.told(self._casa_told):
                 from .processing import dependencies  # noqa: F401
             self.waiting.emit("", "", "")
+            self.ends_when.emit("")
 
             self._step("Loading the viewer…", 60)
             from .viewer import SolarRadioImageViewerApp
@@ -253,6 +290,7 @@ def main():
 
         from .processing import casa_data
 
+        end_on_interrupt()  # (whatever it waited for)
         splash.hide()  # Hide splash so it doesn't cover the error
 
         said = (
@@ -350,6 +388,8 @@ def main():
     loader.progress.connect(on_progress)
     loader.message.connect(on_message)
     loader.waiting.connect(splash.set_waiting)
+    # (which only this thread can see to: the loading waits until it has)
+    loader.ends_when.connect(end_on_interrupt, Qt.BlockingQueuedConnection)
     loader.finished_loading.connect(on_finished)
     loader.error.connect(on_failure)  # Connect the new error signal
 

@@ -19,6 +19,8 @@ import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
 
+from .. import NO_CASA_LOOK, configure_casa
+
 logger = logging.getLogger(__name__)
 
 _started = None  # in a worker: the jobs_started of its pool, if it has any
@@ -132,7 +134,7 @@ def start_worker(started=None):
     process that started it does, which is also the one that Ctrl+C in the
     terminal is for; astropy uses the time tables it has (see astropy_tables)
     and Matplotlib its own settings (see plot_style), as in the window's
-    process.
+    process; CASA does not look for newer tables of its own, as it does there.
 
     (A worker waits for work for ever: after a crash of the window's process
     it stayed, and with it the forkserver and resource tracker it holds.)"""
@@ -144,6 +146,8 @@ def start_worker(started=None):
         threading.Thread(
             target=_exit_when_ended, args=(parent.sentinel,), name="exit-with-parent", daemon=True
         ).start()
+    os.environ[NO_CASA_LOOK] = "1"
+    configure_casa()
     from .astropy_tables import use_local_tables
     from .plot_style import leave_users_settings
 
