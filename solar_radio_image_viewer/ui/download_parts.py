@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 
 from .background import Cancelled, run_in_thread
 from .controls import Switch
-from .styles import set_mono, theme_manager
+from .styles import theme_manager
 from .widgets import segmented
 
 LOG_LINES_SHOWN = 500  # the full log is in the log file
@@ -122,12 +122,10 @@ def load_downloader(parent, label, libraries, module):
     return importlib.import_module(module)
 
 
-def _label(text="", role=None, mono=False):
+def _label(text="", role=None):
     label = QLabel(text)
     if role:
         label.setObjectName(role)
-    if mono:
-        set_mono(label)
     return label
 
 

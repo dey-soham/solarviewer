@@ -49,7 +49,7 @@ from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.controls import Switch
 from ..ui.icons import icon as drawn_icon, icon_pixmap
-from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, STATUS_DOT, mono_font, theme_manager
+from ..ui.styles import CONTROL_HEIGHT, FONT_BODY, FONT_CAPTION, STATUS_DOT, text_font, theme_manager
 from ..ui.widgets import as_typed, kicker, kicker_row, rule
 
 _ROOT = QModelIndex()  # the one parent of a flat table model
@@ -1597,27 +1597,19 @@ class FileListHeader(QHeaderView):
 
 
 class FileListDelegate(QStyledItemDelegate):
-    """Paints a file list cell as the handoff draws its rows: the name with
-    its icon (monospace for a file), muted type and date, the size with a
-    check when the file is in the cache."""
-
-    def _fonts(self, option):
-        body = QFont(option.font)
-        body.setPointSizeF(FONT_CAPTION)
-        body.setWeight(QFont.Normal)
-        return body, mono_font(FONT_CAPTION), mono_font(FONT_CAPTION)
+    """Paints a cell of the file list: the name with its icon; small and
+    muted, the type and the date; the size, with a check when the file is in
+    the cache."""
 
     def sizeHint(self, option, index):
-        body, mono, _small = self._fonts(option)
-        height = max(QFontMetrics(body).height(), QFontMetrics(mono).height(), 15) + 14
-        return QSize(80, height)
+        return QSize(80, CONTROL_HEIGHT)
 
     def paint(self, painter, option, index):
         palette = theme_manager.palette
         if not option.state & QStyle.State_Enabled:
             # (held still, while a file is fetched)
             palette = dict.fromkeys(palette, palette["text_off"])
-        body, mono, small = self._fonts(option)
+        small = text_font(FONT_CAPTION)
         selected = bool(option.state & QStyle.State_Selected)
         kind = index.data(KIND_ROLE)
         column = index.column()
@@ -1632,31 +1624,25 @@ class FileListDelegate(QStyledItemDelegate):
             size = 15
             painter.drawPixmap(rect.left(), rect.center().y() - size // 2 + 1, pixmap(name, tint, size, ratio))
             rect = rect.adjusted(size + 8, 0, 0, 0)
-            font = body if folder else mono
-            painter.setFont(font)
+            painter.setFont(text_font(FONT_BODY))
             painter.setPen(QColor(palette["text"]))
-            shown = elide_name(text, QFontMetrics(font), rect.width())
+            shown = elide_name(text, painter.fontMetrics(), rect.width())
             painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, shown)
         elif column == TYPE:
-            painter.setFont(body)
-            painter.setPen(QColor(palette["text"] if selected else palette["text_3"]))
-            painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(body).elidedText(text, Qt.ElideRight, rect.width()))
+            painter.setFont(small)
+            painter.setPen(QColor(palette["text_2"] if selected else palette["text_3"]))
+            painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(small).elidedText(text, Qt.ElideRight, rect.width()))
         elif column == SIZE:
-            if text == "—":
-                painter.setFont(body)
-                painter.setPen(QColor(palette["text_3"]))
-                painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
-            else:
-                painter.setFont(small)
-                painter.setPen(QColor(palette["text"]))
-                painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
-                if index.data(CACHED_ROLE):
-                    check = 10
-                    x = rect.right() - QFontMetrics(small).horizontalAdvance(text) - 4 - check
-                    painter.drawPixmap(
-                        x, rect.center().y() - check // 2 + 1,
-                        pixmap("check", palette["success"], check, ratio),
-                    )
+            painter.setFont(small)
+            painter.setPen(QColor(palette["text_3" if text == "—" else "text"]))
+            painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
+            if text != "—" and index.data(CACHED_ROLE):
+                check = 10
+                x = rect.right() - QFontMetrics(small).horizontalAdvance(text) - 4 - check
+                painter.drawPixmap(
+                    x, rect.center().y() - check // 2 + 1,
+                    pixmap("check", palette["success"], check, ratio),
+                )
         else:
             painter.setFont(small)
             painter.setPen(QColor(palette["text_2"] if selected else palette["text_3"]))
@@ -1815,7 +1801,7 @@ class DetailsPanel(QFrame):
         layout = self.scroll.column
         layout.setSpacing(14)
         self.empty_label = QLabel("Select a file to see its size, date and header.")
-        self.empty_label.setObjectName("Hint")
+        self.empty_label.setObjectName("Label")
         self.empty_label.setWordWrap(True)
         layout.addWidget(self.empty_label)
 
@@ -1905,7 +1891,7 @@ class DetailsPanel(QFrame):
     def _add_row(self, grid, name, value, role=None):
         row = grid.rowCount()
         label = QLabel(name)
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         grid.addWidget(label, row, 0, Qt.AlignLeft | Qt.AlignTop)
         if role:
             value.setObjectName(role)
@@ -1983,7 +1969,7 @@ class DetailsPanel(QFrame):
                 widget.deleteLater()
         for n, (name, value, mono) in enumerate(rows if read else ()):
             label = QLabel(name)
-            label.setObjectName("Hint")
+            label.setObjectName("Label")
             self.header_grid.addWidget(label, n, 0, Qt.AlignLeft | Qt.AlignTop)
             shown = QLabel(breakable(value) if mono else value)
             shown.setObjectName("DetailMono" if mono else "")

@@ -117,7 +117,7 @@ class RegionHistogram(QDialog):
     @staticmethod
     def _name(row, text):
         label = QLabel(text)
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         row.addWidget(label)
 
     @staticmethod

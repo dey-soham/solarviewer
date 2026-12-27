@@ -570,7 +570,7 @@ class PreviewPanel(QWidget):
         self.slider.setAccessibleName("Frame")
         controls.addWidget(self.slider, 1)
         self.frame_label = QLabel()
-        self.frame_label.setObjectName("DetailMono")
+        self.frame_label.setObjectName("SecondaryText")
         self.frame_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.frame_label.setMinimumWidth(110)
         controls.addWidget(self.frame_label)

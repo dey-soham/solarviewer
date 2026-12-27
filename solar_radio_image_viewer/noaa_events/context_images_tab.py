@@ -423,7 +423,7 @@ class ImageTile(QWidget):
         self.title.setToolTip(details)
         self.caption_layout.addWidget(self.title, 1)
         self.time = QLabel(when)
-        self.time.setObjectName("DetailMono")
+        self.time.setObjectName("SecondaryText")
         if far:
             set_tone(self.time, "warning")
         self.caption_layout.addWidget(self.time)
