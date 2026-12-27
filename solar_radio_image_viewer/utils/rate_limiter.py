@@ -16,6 +16,7 @@ import requests
 from threading import Lock
 
 from ..version import __version__
+from .network import patience
 
 _RESPONSE_FILE = re.compile(r"[0-9a-f]{32}\.json")  # (see _get_cache_key)
 
@@ -77,9 +78,8 @@ class RateLimitedSession:
         domain = self._get_domain(url)
         self._enforce_rate_limit(domain)
 
-        # Set default timeout if not provided
-        if "timeout" not in kwargs:
-            kwargs["timeout"] = 30
+        timeout = kwargs.get("timeout", 30)
+        kwargs["timeout"] = patience(timeout) if isinstance(timeout, (int, float)) else timeout
 
         response = self.session.get(url, **kwargs)
 
@@ -228,6 +228,7 @@ def _is_bot_check(text):
 
 # Global cached session instance for reuse across modules
 _global_session: Optional[CachedSession] = None
+_making_session = Lock()
 
 
 def get_global_session(
@@ -247,8 +248,9 @@ def get_global_session(
         Global CachedSession instance
     """
     global _global_session
-    if _global_session is None:
-        _global_session = CachedSession(
-            min_delay=min_delay, cache_ttl_hours=cache_ttl_hours
-        )
+    with _making_session:  # (several threads can be the first to ask)
+        if _global_session is None:
+            _global_session = CachedSession(
+                min_delay=min_delay, cache_ttl_hours=cache_ttl_hours
+            )
     return _global_session

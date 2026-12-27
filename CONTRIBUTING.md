@@ -194,6 +194,10 @@ could not be had. The two are told apart as far as the screen: "no flares" and
 `ArchiveError` or `ArchiveUnreachable` for the second. Why a request failed is
 said by `utils/network.plain_reason()`, and `folder_links()` tells an archive's
 empty folder from a page that came in its place, such as a network's sign-in.
+`patience(seconds)` there is the time limit of a request, which gives up on a
+server that is not there long before, and files by FTP come from `FtpServer`:
+Python's own does not understand what a phone's network makes of an answer.
+Several archives are asked side by side (`noaa_events/workers.on_threads()`).
 
 **Servers.** Each answer of a server takes as long as the way there and back, on
 a slow connection half a second, and SFTP needs several of them to list a folder

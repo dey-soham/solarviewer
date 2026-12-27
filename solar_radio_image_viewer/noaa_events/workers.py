@@ -22,7 +22,7 @@ from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
-from ..utils.network import NO_FOLDER_PAGE, folder_links
+from ..utils.network import NO_FOLDER_PAGE, folder_links, patience
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -317,7 +317,7 @@ class ImageLoader(StoppableThread):
 
         try:
             with requests.get(
-                url, timeout=60, headers={"User-Agent": f"SolarViewer/{__version__} (python-requests)"}, stream=True
+                url, timeout=patience(60), headers={"User-Agent": f"SolarViewer/{__version__} (python-requests)"}, stream=True
             ) as response:
                 if response.status_code != 200:
                     from ..solar_context import context_images as ci
@@ -557,7 +557,7 @@ def _images_kept(fetched, saved):
 
 class FetchWorker(StoppableThread):
     """Worker thread for fetching events, active regions, conditions, CMEs, and images.
-    
+
     Uses cache when available - only fetches missing data from network, and
     with ``only_cached`` nothing at all: a date already fetched, on showing it.
     """
@@ -575,19 +575,38 @@ class FetchWorker(StoppableThread):
         # The lists of the last days still grow: what was saved then is partial
         self.force_refresh = not only_cached and (force_refresh or still_growing(event_date))
         self.kept = set()  # names of the lists shown as saved earlier, their archives out of reach
-        self._stage = 0
+        self._at = {}  # what each part under way is at, by its place among the six
+        self._ended = 0  # how many parts are done
+        self._said = ""
+        self._saying = threading.Lock()
 
-    def _say(self, message, stage=None):
-        """Report what is under way: a new ``stage`` of the six if given."""
+    def _say(self, message, part, counted=True):
+        """Report what the ``part`` of the six is at. They are fetched side by
+        side: the line names the first that is still on its way, and says how
+        many have come. (``counted`` False: ``message`` has a count of its own,
+        and two in one line say nothing.)"""
         self.check_stop()
-        if stage is not None:
-            self._stage = stage
-        self.progress.emit(f"{message} {self._stage}/{FETCH_STAGES}")
+        with self._saying:
+            self._at[part] = message, counted
+            self._tell()
+
+    def _part_ended(self, part):
+        with self._saying:
+            self._at.pop(part, None)
+            self._ended += 1
+            self._tell()
+
+    def _tell(self):
+        if not self._at or self.cancelled:
+            return
+        message, counted = self._at[min(self._at)]
+        text = f"{message} {self._ended}/{FETCH_STAGES}" if counted else message
+        if text != self._said:
+            self._said = text
+            self.progress.emit(text)
 
     def _image_looked_up(self, done, total):
-        """(A count of its own, which the one of the stages would only confuse.)"""
-        self.check_stop()
-        self.progress.emit(f"Fetching context images, {done} of {total}…")
+        self._say(f"Fetching context images, {done} of {total}…", 5, counted=False)
 
     def _stands(self, name, cached_status):
         """Whether the date's saved ``name`` can be shown without asking again.
@@ -598,141 +617,28 @@ class FetchWorker(StoppableThread):
 
     def run(self):
         try:
+            # (imported here, by one thread, for the several that follow)
+            from ..solar_context import active_regions, cme_alerts, context_images, realtime_data  # noqa: F401
+
             cache = _noaa_cache
-            
-            # Check cache status
             cached_status = cache.get_cached_status(self.event_date)
-            
-            # === Events ===
-            events = None
-            if not self.force_refresh and cached_status['events']:
-                self._say("Loading events from cache…", 1)
-                events = cache.load_events(self.event_date)
-            
-            # A list saved before its file was final is asked for again: a
-            # better one may be there by now, and it stands if none is
-            if ne.standing(events)[0] is False and not self.only_cached:
-                self._say("Fetching solar events…", 1)
-                saved = events if events is not None else cache.load_events(self.event_date)
-                fetched = ne.fetch_and_parse_events(self.event_date)
-                if fetched is None and saved is not None:
-                    self.kept.add("events")
-                events = ne.better_events(fetched, saved)
-                if events is fetched and (fetched or ne.standing(fetched)[0]):
-                    keep(cache.save_events, self.event_date, events)
+            fetchers = self._events, self._regions, self._conditions, self._cmes, self._images, self._bursts
 
-            # === Active Regions ===
-            active_regions = None
-            if self._stands('active_regions', cached_status):
-                self._say("Loading active regions from cache…", 2)
-                active_regions = cache.load_active_regions(self.event_date)
-            
-            if active_regions is None and not self.only_cached:
+            def fetch(part):
                 try:
-                    self._say("Fetching active regions…", 2)
-                    from ..solar_context import active_regions as ar
-                    active_regions = ar.fetch_and_parse_active_regions(self.event_date)
-                    # (an empty list is an answer too: a day with no sunspots.
-                    # One without its forecast would stay without it)
-                    if getattr(active_regions, "forecast_failed", False):
-                        saved = cache.load_active_regions(self.event_date) or []
-                        if any(region.prob_c is not None for region in saved):
-                            active_regions = saved
-                            self.kept.add("regions")
-                    elif self._to_keep(active_regions, cache.load_active_regions):
-                        keep(cache.save_active_regions, self.event_date, active_regions)
-                except Exception as ar_err:
-                    logger.warning("The active regions could not be fetched: %s", ar_err)
+                    return fetchers[part - 1](cached_status)
+                finally:
+                    self._part_ended(part)
 
-            # === Conditions ===
-            conditions = None
-            if self._stands('conditions', cached_status):
-                self._say("Loading conditions from cache…", 3)
-                conditions = cache.load_conditions(self.event_date)
-            
-            if conditions is None and not self.only_cached:
-                try:
-                    self._say("Fetching solar conditions…", 3)
-                    from ..solar_context import realtime_data as rt
-                    conditions = rt.fetch_conditions_for_date(self.event_date)
-                    # (empty where the files do not have the date, or not yet)
-                    if conditions and conditions.failed:
-                        saved = cache.load_conditions(self.event_date)
-                        if saved and conditions.fill_from(saved):
-                            self.kept.add("indices")
-                    elif conditions and (conditions.kp_index is not None or conditions.f107_flux is not None):
-                        keep(cache.save_conditions, self.event_date, conditions)
-                except Exception as cond_err:
-                    logger.warning("The solar conditions could not be fetched: %s", cond_err)
-
-            # === CMEs ===
-            from ..solar_context import cme_alerts as cme
-            cmes = cme.cmes_not_covered(self.event_date)
-            if cmes is None and self._stands('cmes', cached_status):
-                self._say("Loading CMEs from cache…", 4)
-                cmes = cache.load_cmes(self.event_date)
-            
-            if cmes is None and not self.only_cached:
-                try:
-                    self._say("Fetching CME alerts…", 4)
-                    cmes = cme.fetch_and_parse_cme_events(self.event_date)
-                    # (the stand-in apart, or DONKI's would never be fetched
-                    # again; an empty list is DONKI's answer, once it had begun)
-                    if getattr(cmes, "missing", "") or not self._to_keep(cmes, cache.load_cdaw_cmes):
-                        pass  # (nor one that lacks some of its days)
-                    elif self.event_date < cme.DONKI_FIRST or cmes and cmes[0].source != "DONKI":
-                        keep(cache.save_cdaw_cmes, self.event_date, cmes)
-                    else:
-                        keep(cache.save_cmes, self.event_date, cmes)
-                except Exception as cme_err:
-                    logger.warning("The CMEs could not be fetched: %s", cme_err)
-
-            # === Context Images ===
-            images = None
-            if self._stands('images', cached_status):
-                self._say("Loading context images from cache…", 5)
-                images = cache.load_images(self.event_date)
-                
-                # Auto-heal cache for old images whose date cannot be told
-                from ..solar_context import context_images as ci
-                if images and not self.only_cached and any(ci.image_day(img) is None for img in images):
-                    self._say("Refreshing the image list for its timestamps…")
-                    images = None
-            
-            if images is None and not self.only_cached:
-                try:
-                    self._say("Fetching context images…", 5)
-                    from ..solar_context import context_images as ci
-                    images = _images_kept(
-                        ci.fetch_context_images(self.event_date, progress=self._image_looked_up),
-                        cache.load_images(self.event_date),
-                    )
-                    if any(ci.image_day(image) is not None for image in images):
-                        keep(cache.save_images, self.event_date, images)
-                except Exception as img_err:
-                    logger.warning("The context images could not be looked up: %s", img_err)
-            
-            if images is None:
-                images = cache.load_images(self.event_date) or []
-
-            # === e-CALLISTO Bursts ===
-            ecallisto_bursts = ne.ecallisto_not_covered(self.event_date)
-            if ecallisto_bursts is None and self._stands('ecallisto_bursts', cached_status):
-                self._say("Loading e-CALLISTO bursts from cache…", 6)
-                ecallisto_bursts = cache.load_ecallisto_bursts(self.event_date)
-            
-            if ecallisto_bursts is None and not self.only_cached:
-                try:
-                    self._say("Fetching e-CALLISTO radio bursts…", 6)
-                    ecallisto_bursts = ne.fetch_and_parse_ecallisto_bursts(self.event_date)
-                    if self._to_keep(ecallisto_bursts, cache.load_ecallisto_bursts):
-                        keep(cache.save_ecallisto_bursts, self.event_date, ecallisto_bursts)
-                except Exception as eb_err:
-                    logger.warning("The e-CALLISTO bursts could not be fetched: %s", eb_err)
+            # Each asks archives of its own: one that is slow to answer, or not
+            # there, holds up none of the others
+            events, regions, conditions, cmes, images, bursts = on_threads(
+                fetch, range(1, FETCH_STAGES + 1), FETCH_STAGES
+            )
 
             # What was saved earlier beats nothing when a refresh fails
-            ecallisto_bursts = self._or_saved("bursts", ecallisto_bursts, cache.load_ecallisto_bursts)
-            active_regions = self._or_saved("regions", active_regions, cache.load_active_regions)
+            bursts = self._or_saved("bursts", bursts, cache.load_ecallisto_bursts)
+            regions = self._or_saved("regions", regions, cache.load_active_regions)
             if conditions is None:
                 conditions = self._or_saved("indices", None, cache.load_conditions)
             elif conditions.kp_index is None and conditions.f107_flux is None:
@@ -744,11 +650,153 @@ class FetchWorker(StoppableThread):
                 cmes = cmes if saved is None else saved
 
             self.check_stop()
-            self.done.emit(events, active_regions, conditions, cmes, images, ecallisto_bursts)
+            self.done.emit(events, regions, conditions, cmes, images, bursts)
         except Stopped:
             pass
         except Exception as e:
             self.error.emit(str(e))
+
+    def _events(self, cached_status):
+        cache = _noaa_cache
+        events = None
+        if not self.force_refresh and cached_status['events']:
+            self._say("Loading events from cache…", 1)
+            events = cache.load_events(self.event_date)
+
+        # A list saved before its file was final is asked for again: a
+        # better one may be there by now, and it stands if none is
+        if ne.standing(events)[0] is False and not self.only_cached:
+            self._say("Fetching solar events…", 1)
+            saved = events if events is not None else cache.load_events(self.event_date)
+            fetched = ne.fetch_and_parse_events(self.event_date)
+            if fetched is None and saved is not None:
+                self.kept.add("events")
+            events = ne.better_events(fetched, saved)
+            if events is fetched and (fetched or ne.standing(fetched)[0]):
+                keep(cache.save_events, self.event_date, events)
+        return events
+
+    def _regions(self, cached_status):
+        from ..solar_context import active_regions as ar
+
+        cache = _noaa_cache
+        active_regions = None
+        if self._stands('active_regions', cached_status):
+            self._say("Loading active regions from cache…", 2)
+            active_regions = cache.load_active_regions(self.event_date)
+
+        if active_regions is None and not self.only_cached:
+            try:
+                self._say("Fetching active regions…", 2)
+                active_regions = ar.fetch_and_parse_active_regions(self.event_date)
+                # (an empty list is an answer too: a day with no sunspots.
+                # One without its forecast would stay without it)
+                if getattr(active_regions, "forecast_failed", False):
+                    saved = cache.load_active_regions(self.event_date) or []
+                    if any(region.prob_c is not None for region in saved):
+                        active_regions = saved
+                        self.kept.add("regions")
+                elif self._to_keep(active_regions, cache.load_active_regions):
+                    keep(cache.save_active_regions, self.event_date, active_regions)
+            except Exception as ar_err:
+                logger.warning("The active regions could not be fetched: %s", ar_err)
+        return active_regions
+
+    def _conditions(self, cached_status):
+        from ..solar_context import realtime_data as rt
+
+        cache = _noaa_cache
+        conditions = None
+        if self._stands('conditions', cached_status):
+            self._say("Loading conditions from cache…", 3)
+            conditions = cache.load_conditions(self.event_date)
+
+        if conditions is None and not self.only_cached:
+            try:
+                self._say("Fetching solar conditions…", 3)
+                conditions = rt.fetch_conditions_for_date(self.event_date)
+                # (empty where the files do not have the date, or not yet)
+                if conditions and conditions.failed:
+                    saved = cache.load_conditions(self.event_date)
+                    if saved and conditions.fill_from(saved):
+                        self.kept.add("indices")
+                elif conditions and (conditions.kp_index is not None or conditions.f107_flux is not None):
+                    keep(cache.save_conditions, self.event_date, conditions)
+            except Exception as cond_err:
+                logger.warning("The solar conditions could not be fetched: %s", cond_err)
+        return conditions
+
+    def _cmes(self, cached_status):
+        from ..solar_context import cme_alerts as cme
+
+        cache = _noaa_cache
+        cmes = cme.cmes_not_covered(self.event_date)
+        if cmes is None and self._stands('cmes', cached_status):
+            self._say("Loading CMEs from cache…", 4)
+            cmes = cache.load_cmes(self.event_date)
+
+        if cmes is None and not self.only_cached:
+            try:
+                self._say("Fetching CME alerts…", 4)
+                cmes = cme.fetch_and_parse_cme_events(self.event_date)
+                # (the stand-in apart, or DONKI's would never be fetched
+                # again; an empty list is DONKI's answer, once it had begun)
+                if getattr(cmes, "missing", "") or not self._to_keep(cmes, cache.load_cdaw_cmes):
+                    pass  # (nor one that lacks some of its days)
+                elif self.event_date < cme.DONKI_FIRST or cmes and cmes[0].source != "DONKI":
+                    keep(cache.save_cdaw_cmes, self.event_date, cmes)
+                else:
+                    keep(cache.save_cmes, self.event_date, cmes)
+            except Exception as cme_err:
+                logger.warning("The CMEs could not be fetched: %s", cme_err)
+        return cmes
+
+    def _images(self, cached_status):
+        from ..solar_context import context_images as ci
+
+        cache = _noaa_cache
+        images = None
+        if self._stands('images', cached_status):
+            self._say("Loading context images from cache…", 5)
+            images = cache.load_images(self.event_date)
+
+            # Auto-heal cache for old images whose date cannot be told
+            if images and not self.only_cached and any(ci.image_day(img) is None for img in images):
+                self._say("Refreshing the image list for its timestamps…", 5)
+                images = None
+
+        if images is None and not self.only_cached:
+            try:
+                self._say("Fetching context images…", 5)
+                images = _images_kept(
+                    ci.fetch_context_images(self.event_date, progress=self._image_looked_up),
+                    cache.load_images(self.event_date),
+                )
+                if any(ci.image_day(image) is not None for image in images):
+                    keep(cache.save_images, self.event_date, images)
+            except Exception as img_err:
+                logger.warning("The context images could not be looked up: %s", img_err)
+
+        if images is None:
+            images = cache.load_images(self.event_date) or []
+        return images
+
+    def _bursts(self, cached_status):
+        cache = _noaa_cache
+        ecallisto_bursts = ne.ecallisto_not_covered(self.event_date)
+        if ecallisto_bursts is None and self._stands('ecallisto_bursts', cached_status):
+            self._say("Loading e-CALLISTO bursts from cache…", 6)
+            ecallisto_bursts = cache.load_ecallisto_bursts(self.event_date)
+
+        if ecallisto_bursts is None and not self.only_cached:
+            try:
+                self._say("Fetching e-CALLISTO radio bursts…", 6)
+                ecallisto_bursts = ne.fetch_and_parse_ecallisto_bursts(self.event_date)
+                if self._to_keep(ecallisto_bursts, cache.load_ecallisto_bursts):
+                    keep(cache.save_ecallisto_bursts, self.event_date, ecallisto_bursts)
+            except Exception as eb_err:
+                logger.warning("The e-CALLISTO bursts could not be fetched: %s", eb_err)
+        return ecallisto_bursts
 
     def _to_keep(self, found, load):
         """Whether to save the list ``found``: any but an archive's word that it

@@ -15,6 +15,7 @@ from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import Dict, List, Optional, Tuple
 
+from ..utils.network import patience
 from ..version import __version__
 from .context_images import ContextImage
 
@@ -88,7 +89,7 @@ def _get(url, **kwargs):
     import requests
 
     try:
-        return requests.get(url, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, **kwargs)
+        return requests.get(url, timeout=patience(TIMEOUT), headers={"User-Agent": USER_AGENT}, **kwargs)
     except requests.RequestException as e:
         raise RadioProblem("could not reach the archive") from e
 
@@ -477,7 +478,7 @@ def fetch_srh_stamps(day: date) -> List[str]:
         "selected_date": "Submit",
     }
     try:
-        response = requests.post(SRH_PAGE, data=form, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
+        response = requests.post(SRH_PAGE, data=form, timeout=patience(TIMEOUT), headers={"User-Agent": USER_AGENT})
     except requests.RequestException as e:
         raise RadioProblem("could not reach the archive") from e
     if response.status_code != 200:

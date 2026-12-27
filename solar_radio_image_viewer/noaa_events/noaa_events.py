@@ -26,6 +26,7 @@ from typing import List, Optional, Dict, Any
 from urllib.parse import urlsplit
 
 from ..solar_context.archives import NotCovered, fetch_list, is_plain_text, utc_today as _utc_today
+from ..utils.network import FtpServer
 
 logger = logging.getLogger(__name__)
 
@@ -340,8 +341,7 @@ def _read_ftp(url):
     """``url``'s bytes, ``None`` if the server has no such file."""
     where = urlsplit(url)
     chunks = []
-    with ftplib.FTP(where.hostname, timeout=EVENTS_TIMEOUT) as server:
-        server.login()
+    with FtpServer(where.hostname, timeout=EVENTS_TIMEOUT) as server:
         try:
             server.retrbinary(f"RETR {where.path}", chunks.append)
         except ftplib.error_perm as e:

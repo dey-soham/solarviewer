@@ -195,6 +195,7 @@ FIRST_DATES = {
     "FSI 174": date(2020, 5, 12),
     "FSI 304": date(2020, 5, 12),
 }
+GIVE_UP = 2  # with so many requests in a row unanswered, Helioviewer is not asked for the rest
 LEAST_FULL_FIELD = 1500  # arcsec: an XRT image narrower than this is of a part of the Sun
 SOLO_TITLES = ("FSI 174", "FSI 304")
 OTHER_VIEW_TITLES = SOLO_TITLES + ("EUVI-A 171", "EUVI-A 304", "COR2-A")
@@ -298,13 +299,14 @@ def view_from_header(header: str) -> Tuple[str, str]:
     return words, f"Seen from {words}, {float(distance.group(1)) / AU_METRES:.2f} AU from the Sun"
 
 
-def _closest_image(nickname, date_str, source_id) -> Optional[hv.Closest]:
-    """Helioviewer's closest image to a time, None if it does not say."""
+def _closest_image(nickname, date_str, source_id) -> Tuple[Optional[hv.Closest], bool]:
+    """Helioviewer's closest image to a time, None if it does not say, and
+    whether the next request can do better."""
     try:
-        return hv.closest(source_id, date_str)
+        return hv.closest(source_id, date_str), True
     except Exception as e:
         logger.warning("Failed to fetch image date for %s: %s", nickname, e)
-    return None
+        return None, not hv.not_the_image(e)
 
 
 def _other_view(nickname, image_id) -> Tuple[str, str]:
@@ -340,6 +342,7 @@ def fetch_from_helioviewer(
     chosen = [entry for entry in chosen if event_date >= FIRST_DATES.get(entry[0], date.min)]
 
     images = []
+    unanswered = 0  # requests in a row
 
     for index, entry in enumerate(chosen):
         if progress is not None:
@@ -348,7 +351,10 @@ def fetch_from_helioviewer(
         fov = catalog.fov_of_layer(layer_path, nickname)
         full_size = FULL_SIZES.get(nickname, FULL_SIZE)
 
-        found = _closest_image(nickname, date_str, source_id)
+        found = None
+        if unanswered < GIVE_UP:
+            found, well = _closest_image(nickname, date_str, source_id)
+            unanswered = 0 if well else unanswered + 1
 
         image_date = found.date if found is not None else None
         # The addresses name the image found: on a day under way, another one

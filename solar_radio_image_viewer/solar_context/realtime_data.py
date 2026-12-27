@@ -11,11 +11,13 @@ The solar wind of a date comes from day_records.py.
 Note: For dates older than 30 days, data may not be available from SWPC.
 """
 
+import ftplib
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, date, timedelta
 from typing import Optional, Dict, List, Tuple
 
+from ..utils.network import FtpServer
 from .archives import fetch_list, utc_today
 
 logger = logging.getLogger(__name__)
@@ -318,6 +320,19 @@ def fetch_conditions_for_date(event_date: date) -> Optional[SolarConditions]:
 _ftp_cache = {}
 
 
+def _old_file(server, prefixes, kind):
+    """The text of the file of ``kind`` that the archive has for the first of
+    ``prefixes``, None if it has none."""
+    for prefix in prefixes:
+        chunks = []
+        try:
+            server.retrbinary(f"RETR {prefix}_{kind}.txt", chunks.append)
+        except ftplib.error_perm:  # no such file
+            continue
+        return b"".join(chunks).decode("utf-8", errors="ignore")
+    return None
+
+
 def fetch_historical_from_ftp(
     event_date: date,
 ) -> Tuple[Optional[KpIndexData], Optional[F107FluxData], List[str]]:
@@ -332,9 +347,6 @@ def fetch_historical_from_ftp(
     one without the date gives (None, None, []): the last names what could not
     be had, when the other could.
     """
-    from ftplib import FTP, error_perm
-    import io
-
     year = event_date.year
     quarter = (event_date.month - 1) // 3 + 1
 
@@ -363,49 +375,24 @@ def fetch_historical_from_ftp(
     # If missing, fetch from FTP
     failed = []
     try:
-        ftp = FTP("ftp.swpc.noaa.gov", timeout=30)
-        ftp.login()
-        ftp.cwd("pub/indices/old_indices")
+        with FtpServer("ftp.swpc.noaa.gov", timeout=30) as server:
+            server.cwd("pub/indices/old_indices")
 
-        # Fetch Geomagnetic Data (DGD) if needed
-        if cache_key_kp not in _ftp_cache:
-            dgd_content = None
-            for prefix in prefixes:
-                filename = f"{prefix}_DGD.txt"
-                try:
-                    # Download file
-                    bio = io.BytesIO()
-                    ftp.retrbinary(f"RETR {filename}", bio.write)
-                    dgd_content = bio.getvalue().decode("utf-8", errors="ignore")
-                    break  # Success
-                except error_perm:  # no such file
-                    continue
+            # Fetch Geomagnetic Data (DGD) if needed
+            if cache_key_kp not in _ftp_cache:
+                dgd_content = _old_file(server, prefixes, "DGD")
+                if dgd_content:
+                    kp_dict = parse_daily_geomagnetic_indices(dgd_content)
+                    _ftp_cache[cache_key_kp] = kp_dict
+                    kp_data = kp_dict.get(event_date)
 
-            if dgd_content:
-                kp_dict = parse_daily_geomagnetic_indices(dgd_content)
-                _ftp_cache[cache_key_kp] = kp_dict
-                kp_data = kp_dict.get(event_date)
-
-        # Fetch Solar Data (DSD) if needed
-        if cache_key_solar not in _ftp_cache:
-            dsd_content = None
-            for prefix in prefixes:
-                filename = f"{prefix}_DSD.txt"
-                try:
-                    # Download file
-                    bio = io.BytesIO()
-                    ftp.retrbinary(f"RETR {filename}", bio.write)
-                    dsd_content = bio.getvalue().decode("utf-8", errors="ignore")
-                    break  # Success
-                except error_perm:  # no such file
-                    continue
-
-            if dsd_content:
-                f107_dict = parse_daily_solar_indices(dsd_content)
-                _ftp_cache[cache_key_solar] = f107_dict
-                f107_data = f107_dict.get(event_date)
-
-        ftp.quit()
+            # Fetch Solar Data (DSD) if needed
+            if cache_key_solar not in _ftp_cache:
+                dsd_content = _old_file(server, prefixes, "DSD")
+                if dsd_content:
+                    f107_dict = parse_daily_solar_indices(dsd_content)
+                    _ftp_cache[cache_key_solar] = f107_dict
+                    f107_data = f107_dict.get(event_date)
 
     except Exception as e:
         if kp_data is None and f107_data is None:

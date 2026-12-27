@@ -46,6 +46,8 @@ warnings.filterwarnings(
 # import this module too. (By its text: naming its class would import astropy
 # before the splash shows.)
 warnings.filterwarnings("ignore", message=".*Invalid 'BLANK' keyword.*")
+# parfive's, of every download beside the window, which has a Cancel of its own
+warnings.filterwarnings("ignore", message="This download has been started in a thread")
 
 
 # Threaded Loading Implementation

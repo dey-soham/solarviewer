@@ -1,7 +1,9 @@
 """What came over the network: failures in words for the user, and whether a
-page is the list of a folder's files (no Qt here)."""
+page is the list of a folder's files; how long to wait for a server, and one
+that is asked by FTP (no Qt here)."""
 
 import asyncio
+import ftplib
 import re
 import socket
 from html import unescape
@@ -14,6 +16,42 @@ from urllib.parse import unquote
 _FOLDER_PAGE = re.compile(r'index of|parent directory|href="(\.\./?"|\?C=)', re.IGNORECASE)
 _LINK = re.compile(r'<a\s[^>]*?href="([^":?/][^":?]*)"[^>]*>\s*([^<]*)')
 NO_FOLDER_PAGE = "a web page came in place of the list of files"
+CONNECT_WITHIN = 10  # seconds: a server that is there takes a connection at once, also over a weak network
+
+
+def patience(seconds):
+    """The ``timeout`` of a request that may take ``seconds`` to be answered.
+    Where nobody is there it gives up much sooner: each of a server's addresses,
+    IPv6 and IPv4, is tried for the whole of the first number."""
+    return min(CONNECT_WITHIN, seconds), seconds
+
+
+class FtpServer(ftplib.FTP):
+    """The server ``host``, asked for files without an account."""
+
+    def __init__(self, host, timeout):
+        connect, answer = patience(timeout)
+        super().__init__(host, timeout=connect)
+        self.timeout = answer
+        self.sock.settimeout(answer)
+        self.login()
+
+    def makepasv(self):
+        """The address and port a file will come from. A phone's network, which
+        may translate between IPv4 and IPv6, can give the answer to PASV in the
+        form of that to EPSV (RFC 6384), which Python takes for a fault."""
+        try:
+            return super().makepasv()
+        except ftplib.error_reply as e:
+            answer = str(e)
+            if not answer.startswith("229"):
+                raise
+            return ftplib.parse229(answer, self.sock.getpeername())
+
+    def __exit__(self, *failure):
+        if failure[0] is not None:  # (it is not waited for again, to say goodbye)
+            self.close()
+        super().__exit__(*failure)
 
 
 def _is_name(text, name):

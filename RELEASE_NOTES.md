@@ -160,6 +160,7 @@
 
 ### Solar Activity
 *   **No Connection Is Not a Quiet Day**: What could not be fetched is named, where it used to read "No data available" or "No bursts listed". A list saved earlier stands in for one that cannot be had.
+*   **Weak Networks**: The archives of a date are asked all at once, and one that does not answer holds up none of the others: on a network that reached none of them the window waited for minutes. Through a phone's hotspot, the Kp and F10.7 of dates more than a month ago could not be had.
 *   **Recent Dates**: Fetch asks the archives again for today and the few days before it.
 *   **GOES Plot**: Works for today and the last days, for dates with 1-minute data only, and while the Virtual Solar Observatory is down.
 *   **CMEs**: The predicted arrival at Earth has a column of its own, and CMEs without an analysis yet are listed. Dates before April 2010 use the CDAW LASCO catalogue.

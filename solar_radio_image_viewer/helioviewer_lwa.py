@@ -21,6 +21,7 @@ import numpy as np
 from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QThread, Qt, pyqtSignal
 from PyQt5.QtGui import QImage, QImageReader
 
+from .utils.network import patience
 from .version import __version__
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,7 @@ def _get(url, **kwargs):
 
     headers = {"User-Agent": USER_AGENT, **kwargs.pop("headers", {})}
     try:
-        return requests.get(url, timeout=TIMEOUT, headers=headers, **kwargs)
+        return requests.get(url, timeout=patience(TIMEOUT), headers=headers, **kwargs)
     except requests.RequestException as e:
         raise LwaProblem("Could not reach OVRO-LWA") from e
 
