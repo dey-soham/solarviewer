@@ -581,6 +581,7 @@ class VideoCreationDialog(
 
     def come_back(self):
         """The window was asked for again: to the front, with what it holds."""
+        self._after_video = None  # (it was to close as soon as its video has stopped)
         if self.isMinimized():
             self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
         self.raise_()

@@ -37,17 +37,30 @@ def before_qt_exit(callback):
     _callbacks.append(callback)
 
 
+def end_on_interrupt():
+    """Ctrl+C in the terminal ends the program at once, as long as it has no
+    window up for :func:`close_on_interrupt`."""
+    if signal.getsignal(signal.SIGINT) is not signal.SIG_IGN:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def close_on_interrupt(window):
     """Ctrl+C in the terminal that the program was started from closes
     ``window``, as its own button does. (Python raised a KeyboardInterrupt in
     whatever ran next, and the program went on.) If the window asks something
     then, another ends the program at once. Call it on the main thread."""
-    if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
+    if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
         return  # (a program that is started in the background is not to hear it)
+
+    def close():
+        if not sip.isdeleted(window) and window.close():
+            from .background import end_waits
+
+            end_waits()  # (it may have come in the middle of something)
 
     def interrupted(*_):
         signal.signal(signal.SIGINT, signal.SIG_DFL)
-        QTimer.singleShot(0, lambda: sip.isdeleted(window) or window.close())
+        QTimer.singleShot(0, close)
 
     # Python calls it when it runs next: Qt, which waits for something to
     # happen, is woken by a socket

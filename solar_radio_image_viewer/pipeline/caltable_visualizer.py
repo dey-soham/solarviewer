@@ -671,6 +671,7 @@ class VisualizationApp(QMainWindow):
 def main():
     """The command viewcaltable."""
     from ..ui.app import create_app
+    from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
 
     parser = command("Calibration table visualizer: bandpasses, crossphases and self-calibration gains")
@@ -681,6 +682,7 @@ def main():
 
     window = VisualizationApp()
     window.show()
+    close_on_interrupt(window)
     if args.table:
         QTimer.singleShot(0, lambda: window.openFile(args.table))
     sys.exit(app.exec_())

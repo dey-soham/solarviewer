@@ -406,7 +406,8 @@ class CompositeControlsMixin:
             self.show_status_message(f"No composite: {e}")
             return
         turned = self._view_kind()[0]
-        if self.set_composite(composite, around):
+        # (the window may have been closed while it was drawn: then there is none)
+        if self.set_composite(composite, around) and self.composite is not None:
             self.fetch_images()
             self.show_status_message(self._said_of_composite(turned != self._view_kind()[0], left))
 

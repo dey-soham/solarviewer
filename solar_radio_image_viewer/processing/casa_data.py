@@ -134,6 +134,13 @@ def why_no_start(error):
             f"CASA could not download the tables it computes with, and has none in {folder} yet. "
             "Connect to the internet and start SolarViewer again."
         )
+    if kind in ("NoReadme", "BadReadme", "BadLock"):
+        # (what is left of a download that was ended half way; CASA goes
+        # neither on with it nor over it, at this start or any later one)
+        return (
+            f"CASA cannot use the tables it computes with, in {folder}: a download of them seems to have been "
+            "broken off. Empty that folder and start SolarViewer again: CASA then downloads them anew, about 870 MB."
+        )
     return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
 
 

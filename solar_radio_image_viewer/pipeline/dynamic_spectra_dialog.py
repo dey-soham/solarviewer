@@ -4680,6 +4680,7 @@ class DynamicSpectraDialog(QDialog):
 def main():
     """The command createds."""
     from ..ui.app import create_app
+    from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
 
     for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
@@ -4693,6 +4694,7 @@ def main():
     app = create_app(args.theme)
     dialog = DynamicSpectraDialog(theme=theme_manager.current_theme)
     dialog.show()
+    close_on_interrupt(dialog)
     if args.data:  # (once the window shows what it was left with)
         QTimer.singleShot(0, lambda: dialog.take_data([os.path.abspath(typed_path(p)) for p in args.data]))
     sys.exit(app.exec_())

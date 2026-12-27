@@ -3023,6 +3023,7 @@ def main():
     import sys
 
     from .ui.app import create_app
+    from .ui.qt_exit import close_on_interrupt
     from .utils.command_line import command, utc
 
     parser = command(
@@ -3038,7 +3039,8 @@ def main():
     if args.time is not None and not isinstance(args.time, datetime):
         midnight = datetime.combine(args.time, time())
         asked = {"start": midnight, "end": midnight + timedelta(days=1)}
-    window = open_helioviewer(**asked)  # noqa: F841 (kept, or it would go again)
+    window = open_helioviewer(**asked)  # (kept, or it would go again)
+    close_on_interrupt(window)
     sys.exit(app.exec_())
 
 

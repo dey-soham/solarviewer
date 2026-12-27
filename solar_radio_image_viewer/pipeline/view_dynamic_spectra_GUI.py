@@ -2533,6 +2533,7 @@ class MainWindow(
 def main():
     """The command viewds."""
     from ..ui.app import create_app
+    from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
 
     parser = command("Dynamic spectrum viewer: flag, clean, measure and save dynamic spectra")
@@ -2542,6 +2543,7 @@ def main():
     app = create_app(args.theme)
     w = MainWindow(theme=theme_manager.current_theme)
     w.show()
+    close_on_interrupt(w)
     if args.file:
         QTimer.singleShot(0, lambda: w.openFile(args.file))
     sys.exit(app.exec_())

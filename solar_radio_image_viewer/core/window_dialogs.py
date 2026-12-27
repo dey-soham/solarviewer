@@ -131,7 +131,8 @@ class WindowDialogsMixin:
         range they are all in here."""
         try:
             if getattr(self, "_video_dialog", None) is not None and self._video_dialog.isVisible():
-                self._video_dialog.come_back()
+                if not self._closing_after:  # (else it is about to close, and this window after it)
+                    self._video_dialog.come_back()
             else:
                 with busy("Opening Create video…", self):
                     from ..video.dialog import VideoCreationDialog

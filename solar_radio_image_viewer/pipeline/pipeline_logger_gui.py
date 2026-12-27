@@ -1789,6 +1789,7 @@ def main():
     import argparse
 
     from ..ui.app import create_app
+    from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
 
     parser = command("Log viewer: read and search the logs of pipelines, and follow them as they grow")
@@ -1799,6 +1800,7 @@ def main():
     app = create_app(args.theme)
     main_window = PipelineLoggerGUI(theme=theme_manager.current_theme)
     main_window.show()
+    close_on_interrupt(main_window)
 
     # Open log file if specified
     if args.logfile:

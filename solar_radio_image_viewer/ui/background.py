@@ -60,6 +60,7 @@ WARM_MODULES = (
 _executor = None
 _worker_ran = False  # whether a worker has finished a job (it can start here)
 _in_process = False  # worker processes cannot start here: run jobs inline
+_over = False  # the program ends in the middle of what it does: see end_waits
 
 
 class Cancelled(Exception):
@@ -74,6 +75,7 @@ def run_in_background(parent, label, fn, *args, **kwargs):
     Cancel stops the worker and raises :class:`Cancelled`.
     """
     global _in_process
+    _stop_if_over()
     if _in_process or not _gui_thread():
         return fn(*args, **kwargs)
     try:
@@ -111,6 +113,7 @@ def run_in_thread(parent, label, fn, *args, **kwargs):
     ``fn`` runs on to its end with nobody waiting for it (give the call a
     timeout) and :class:`Cancelled` is raised at once.
     """
+    _stop_if_over()
     if not _gui_thread():
         return fn(*args, **kwargs)
     future = Future()
@@ -137,6 +140,7 @@ def wait_for(parent, label, future, on_cancel=None):
     Cancel button, which calls ``on_cancel()`` (if given) and raises
     :class:`Cancelled`.
     """
+    _stop_if_over()
     if not future.done() and _gui_thread():
         with waiting():  # (nothing else is to begin meanwhile: busy.is_busy)
             if _whole is not None:
@@ -148,12 +152,35 @@ def wait_for(parent, label, future, on_cancel=None):
             app = QApplication.instance()
             deadline = time.monotonic() + SHOW_AFTER_MS / 1000
             with begin_activity(label, parent, blocking=False):
-                while not future.done() and time.monotonic() < deadline:
+                while not (future.done() or _over) and time.monotonic() < deadline:
                     app.processEvents(QEventLoop.ExcludeUserInputEvents)
                     wait([future], timeout=0.01)
+            if _over:
+                _give_up(on_cancel)
             if not future.done():
                 _wait_with_dialog(parent, label, future, on_cancel)
     return future.result()
+
+
+def end_waits():
+    """The program ends, its window having been closed in the middle of what
+    it does (Ctrl+C in its terminal): what waits now, and all that would wait
+    after it, ends as if the user had cancelled it. The thirty other files
+    that were being opened were still read first, with no window to see."""
+    global _over
+    _over = True
+
+
+def _stop_if_over():
+    if _over and _gui_thread():
+        raise Cancelled()
+
+
+def _give_up(on_cancel):
+    """The user cancelled, or the program ends."""
+    if on_cancel is not None:
+        on_cancel()
+    raise Cancelled()
 
 
 def warm_up():
@@ -249,7 +276,7 @@ def _wait_with_dialog(parent, label, future, on_cancel):
     try:
         with only_dialog(dialog):
             dialog.show()
-            while not future.done() and not cancelled:
+            while not (future.done() or cancelled or _over):
                 loop.processEvents(QEventLoop.AllEvents | QEventLoop.WaitForMoreEvents)
     finally:
         poll.stop()
@@ -260,10 +287,8 @@ def _wait_with_dialog(parent, label, future, on_cancel):
         # one the dialog belongs to, which a window manager gives them to
         if in_use and before is not None and not sip.isdeleted(before) and before.isVisible():
             before.activateWindow()
-    if not future.done():
-        if on_cancel is not None:
-            on_cancel()
-        raise Cancelled()
+    if _over or not future.done():
+        _give_up(on_cancel)
 
 
 _whole = None  # the work in several parts under way, if any
@@ -299,7 +324,7 @@ class _WholeWork:
         Cancelled if the user cancelled while the last one held the window up."""
         self._label, self._done, self._total = label, done, total
         self._turn()
-        if self._cancelled:
+        if self._cancelled or _over:
             raise Cancelled()
 
     def wait(self, label, future, on_cancel):
@@ -307,10 +332,8 @@ class _WholeWork:
         with begin_activity(label, self._parent, blocking=False):
             while not future.done():
                 self._turn()
-                if self._cancelled:
-                    if on_cancel is not None:
-                        on_cancel()
-                    raise Cancelled()
+                if self._cancelled or _over:
+                    _give_up(on_cancel)
                 wait([future], timeout=0.01)
 
     def _turn(self):
@@ -375,7 +398,8 @@ def _note_finished(future):
 def _restart_worker():
     """Stop the worker at once (Cancel), and start a fresh one for later jobs."""
     _discard_worker()
-    warm_up()
+    if not _over:
+        warm_up()
 
 
 def _discard_worker():
@@ -384,12 +408,18 @@ def _discard_worker():
     executor, _executor = _executor, None
     if executor is None:
         return
+    results = getattr(executor, "_result_queue", None)
     kill_workers = getattr(executor, "kill_workers", None)  # Python 3.14+
     if kill_workers is not None:
         kill_workers()
-        return
-    # Before 3.14 there is no public way; shutdown() alone would let the
-    # running job finish
-    for process in list((executor._processes or {}).values()):
-        process.kill()
-    executor.shutdown(wait=False, cancel_futures=True)
+    else:
+        # Before 3.14 there is no public way; shutdown() alone would let the
+        # running job finish
+        for process in list((executor._processes or {}).values()):
+            process.kill()
+        executor.shutdown(wait=False, cancel_futures=True)
+    # Killed in the middle of sending a large image, it leaves a part of that
+    # in the pipe. The pool would wait for the rest for ever, and with it who
+    # waits for the image, as long as there is an end to write into: ours
+    if results is not None:
+        results._writer.close()
