@@ -107,11 +107,14 @@ ALSO = {
     "Solar XY · helioprojective": "x/y arcsec",
     "Lfrac · the part linearly polarized": "l/i fraction",
     "Vfrac · the part circularly polarized": "v/i fraction",
+    "Measure": "statistics numbers",
     "Min": "minimum lowest",
     "Max": "maximum highest",
 }
 # In the timeline's menu, but the menus of the window have them by other names
 ELSEWHERE = ("Create video from these images…", "Hide timeline")
+# On the pages of the inspector, and found by other names too
+REPEATED = ("Search all colormaps", "All header entries…", "Solar activity…", "Images of the Sun…")
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py)
 WHILE_IT_PLAYS = ("Timeline", "Zoom", "Files of the folder", "Open tab", "Inspector", "View")
@@ -286,8 +289,8 @@ def _of_tools(pane):
 
 
 def _of_header(pane):
-    """The inspector's header: what the image is in, and the windows about
-    its time."""
+    """What the image is in, which the header has, and the windows about its
+    time, which are on the page Info."""
     entries = []
     for control, place in ((pane.tb_btn, "Unit"), (pane.hpc_btn, "Coordinates")):
         for button in control.findChildren(QPushButton):
@@ -338,20 +341,22 @@ def _of_fields(page, pane):
     selected."""
 
     def type_in(field):
-        if field in (pane.vmin_entry, pane.vmax_entry, pane.gamma_entry):
-            page.show_page("Display")
+        page.show_page("Display")
         field.setFocus()
         field.selectAll()
 
-    levels = "Display › Intensity range"
+    levels, blanks = "Display › Intensity range", "Display › Polarization"
+    unused = "" if pane.polarization_block.isVisibleTo(pane.display_page) else (
+        f"Not used for {pane.stokes_combo.currentText()}: only for how much is polarized, and at what angle")
     return [
         # (a composite has its own ranges: those of the image are not even shown then)
         Entry(name, place, lambda field=field: type_in(field), " ".join(_said(field.toolTip())),
-              why_not=_why_greyed(pane, field, 0) or pane.why_no_colours(), state=f"{field.text()}{unit}")
-        for name, place, field, unit in (
-            ("Threshold", "Top bar", pane.threshold_entry, " σ"), ("Within", "Top bar", pane.sun_limit_entry, "′"),
-            ("Min", levels, pane.vmin_entry, ""), ("Max", levels, pane.vmax_entry, ""),
-            ("Gamma", levels, pane.gamma_entry, ""),
+              why_not=_why_greyed(pane, field, 0) or pane.why_no_colours() or why_not, state=f"{field.text()}{unit}")
+        for name, place, field, unit, why_not in (
+            ("Threshold", blanks, pane.threshold_entry, " σ", unused),
+            ("Within", blanks, pane.sun_limit_entry, "′", unused),
+            ("Min", levels, pane.vmin_entry, "", ""), ("Max", levels, pane.vmax_entry, "", ""),
+            ("Gamma", levels, pane.gamma_entry, "", ""),
         )
     ]
 
@@ -404,6 +409,8 @@ def _of_inspector(root, tab):
         # (a settings button is a mark alone: "Grid settings: its colour and lines")
         mark = not widget.text()
         name = widget.accessibleName() or widget.text() or lines[0].partition(":")[0]
+        if name in REPEATED:
+            continue
         opens = (mark or widget.text().endswith("…")) and not name.endswith("…")
         entries.append(Entry(
             name + "…" * opens, f"{tab} › {_heading(widget, root)}", widget.click, " ".join(lines),
