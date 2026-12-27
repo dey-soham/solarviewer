@@ -87,7 +87,7 @@ from .compare_sync import (
     has_steps,
     sync_button,
 )
-from .header import PageHeader
+from .header import PageHeader, clock_text
 from .playback import Player
 from .region_commands import is_region_file
 from .status_line import PaneValues
@@ -969,13 +969,16 @@ class ImagePage(QWidget):
         if framed == self._framed:
             return
         self._framed = framed
-        self.header.setVisible(framed)
-        self._rails.setVisible(framed)
-        self._canvas_bars.setVisible(framed)
-        self.inspector.setVisible(framed and self.inspector_unfolded())
+        self.layout().setEnabled(False)  # (all of it at once: the image comes into the room that it keeps)
+        try:
+            for part in (self.header, self._rails, self._canvas_bars):
+                part.setVisible(framed)
+            self.inspector.setVisible(framed and self.inspector_unfolded())
+            self._take_width()
+        finally:
+            self.layout().setEnabled(True)
         if framed:
             self.header.refresh()
-            self._take_width()
             self.lay_out()
 
     def inspector_unfolded(self):
@@ -994,9 +997,9 @@ class ImagePage(QWidget):
 
     def _take_width(self):
         """The inspector is as wide as it was left last, in any tab."""
-        width = min(max(saved(INSPECTOR_WIDTH, WIDTH), NARROWEST), WIDEST)
-        room = max(sum(self._splitter.sizes()), self.width(), PICTURE_LEAST + width)
-        self._splitter.setSizes([room - width, width])
+        QApplication.sendEvent(self._splitter, QEvent(QEvent.LayoutRequest))  # (whether it has the inspector now)
+        # (what there is more than this is the image's)
+        self._splitter.setSizes([PICTURE_LEAST, min(max(saved(INSPECTOR_WIDTH, WIDTH), NARROWEST), WIDEST)])
 
     def _keep_width(self, *_):
         QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_WIDTH, self._splitter.sizes()[1])
@@ -1597,6 +1600,7 @@ class ImagePage(QWidget):
         self.layout_size = size
         self._layout_actions[size].setChecked(True)
         self._resize_slots(size)
+        self.header.refresh()  # (at once: the panes themselves are placed once the page has dimmed)
         self._place_panes()
 
     def arrange(self, size, slots, full_axes=False, colorbar=False):
@@ -1836,18 +1840,14 @@ class ImagePage(QWidget):
         self.pane_renamed(pane, pane_name(pane))
 
     def title(self):
-        """What the tab says: the image, or for several, "Compare:" and
-        the date they share (else the first image's name)."""
+        """What the tab is called: its image, or how many there are side by
+        side and the first of them."""
         if len(self.panes) <= 1:
             composite = self._active.composite_caption() if self._active is not None else ""
             return composite or self._pane_names.get(self._active, "") or self.objectName()
-        dates = [
-            str(pane.observation_time)[:10] for pane in self.panes if pane.observation_time
-        ]
-        if len(dates) == len(self.panes) and len(set(dates)) == 1:
-            return f"Compare: {dates[0]}"
-        first = self._pane_names.get(self.panes[0]) or pane_name(self.panes[0]) or "images"
-        return f"Compare: {first}"
+        first = self.panes[0]
+        clock = clock_text(first.image_on_screen()[2]) or self._pane_names.get(first) or pane_name(first)
+        return " · ".join(filter(None, (f"{len(self.panes)} images", clock)))
 
     def update_title(self):
         window = self.window()

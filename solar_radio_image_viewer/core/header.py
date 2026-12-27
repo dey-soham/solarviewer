@@ -47,7 +47,9 @@ from .figure_toolbar import _CanvasBar
 
 HEADER_HEIGHT = 48
 TITLE_HEIGHT = 40
-TITLE_LEAST = 320  # pixels that what is shown always has, if it needs them: a long name is shortened to it
+# Pixels that what is shown has, if it needs them: a long name is shortened to the
+# first, and all to the second once nothing else can give way
+TITLE_LEAST, TITLE_CUT = 320, 104
 RECENT = 8  # files at the arrow of Open
 MONTHS = (
     "January", "February", "March", "April", "May", "June",
@@ -141,8 +143,8 @@ def what_is_shown(pane):
 class ShownTitle(QAbstractButton):
     """What is shown, in two lines: when and what, and under that the day and
     which of the images of its folder it is. A press opens what else there is to
-    know of it. Too little room for all, the ``line`` under it goes, then its
-    frequency is ``rounded``, and last its middle: the bar it is in says when."""
+    know of it. Too little room for all, the line under it goes, then its
+    frequency is rounded, and last its middle goes: the bar it is in says when."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -150,7 +152,7 @@ class ShownTitle(QAbstractButton):
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.setFixedHeight(TITLE_HEIGHT)
         self._shown = Shown("")
-        self._line = self._whole = True
+        self._line = self._whole = self._uncut = True
 
     def show_image(self, shown):
         if shown == self._shown:
@@ -170,6 +172,10 @@ class ShownTitle(QAbstractButton):
 
     def show_whole(self, shown):
         self._whole = shown
+        self._changed()
+
+    def show_uncut(self, shown):
+        self._uncut = shown
         self._changed()
 
     def _changed(self):
@@ -198,7 +204,7 @@ class ShownTitle(QAbstractButton):
         return QSize(int(max(self._widths())) + 2 * SPACE_S + 1, TITLE_HEIGHT)
 
     def minimumSizeHint(self):
-        return QSize(min(TITLE_LEAST, self.sizeHint().width()), TITLE_HEIGHT)
+        return QSize(min(TITLE_LEAST if self._uncut else TITLE_CUT, self.sizeHint().width()), TITLE_HEIGHT)
 
     def enterEvent(self, event):
         self.update()
@@ -276,7 +282,9 @@ class PageHeader(_CanvasBar):
         self.combine_button.arrow.setToolTip("Side by side, differences")
         self.combine_button.arrow.menu().aboutToShow.connect(self._fill_combine_menu)
         self.alone_button = QToolButton()  # (while several images are combined)
-        self.alone_button.setObjectName("RowButton")
+        self.alone_button.setObjectName("AloneButton")
+        self.alone_button.setAccessibleName("Show this image alone")
+        self.alone_button.setProperty("on", True)
         set_icon(self.alone_button, "x", 14)
         self.alone_button.clicked.connect(self._show_alone)
         self.alone_button.hide()
@@ -285,27 +293,45 @@ class PageHeader(_CanvasBar):
         combine.addWidget(self.combine_button)
         combine.addWidget(self.alone_button)
         row.addLayout(combine)
-        self.save_button = SplitButton("Save", "download", self._save, QMenu(self))
+        self.save_button = SplitButton("Save", "save", self._save, QMenu(self))
         self.save_button.button.setToolTip("Save figure (Ctrl+S): for a paper, a slide or as it looks here")
         self.save_button.arrow.setToolTip("Copy the picture, save the data, the regions, a video")
         self.save_button.arrow.menu().aboutToShow.connect(self._fill_save_menu)
         row.addWidget(self.save_button)
         self.inspector_button = QToolButton()
-        self.inspector_button.setObjectName("RowButton")
-        self.inspector_button.setFixedSize(28, 28)
-        self.inspector_button.setCheckable(True)
-        self.inspector_button.setChecked(True)
+        self.inspector_button.setObjectName("AloneButton")
+        self.inspector_button.setAccessibleName("The panel at the right")
         set_icon(self.inspector_button, "panel-right", 16)
-        self.inspector_button.clicked.connect(lambda on: page.unfold_inspector(on))
+        self.inspector_button.clicked.connect(lambda: page.unfold_inspector(not page.inspector_unfolded()))
         row.addWidget(self.inspector_button)
         self.optional = [
             [_Step(self.combine_button.set_words_shown)],
             [_Step(self.title.show_line)],
             [_Step(self.title.show_whole)],
+            [_Step(self._name_stokes)],
             [_Step(self.save_button.set_words_shown)],
             [_Step(self.open_button.set_words_shown)],
+            [_Step(self.title.show_uncut)],
         ]
+        self._stokes_named = True
         self.refresh()
+
+    def _name_stokes(self, named):
+        """The word before the letters I, Q, U and V, which are known without it."""
+        self._stokes_named = named
+        self._arrange()
+
+    def _arrange(self):
+        """What the active pane has in the row follows the room there is."""
+        pane = self._page.active_pane
+        if pane is not None:
+            pane.top_bar.layout().setSpacing(SPACE_S if self._step else SPACE_L)
+            alone = pane.stokes_picker.isHidden()  # (then it is all there is to say)
+            pane.stokes_label.setVisible(bool(pane.stokes_offered()) and (self._stokes_named or alone))
+
+    def _set_step(self, step):
+        super()._set_step(step)
+        self._arrange()
 
     # --------------------------------------------------------- its state
     def refresh(self):
@@ -315,25 +341,33 @@ class PageHeader(_CanvasBar):
         if pane is None:
             return
         self.title.show_image(what_is_shown(pane))
-        state = page.combined()
-        word = state or "Combine"
-        button = self.combine_button.button
+        self._arrange()
+        self._say_combined(page.combined())
+        self.inspector_button.setToolTip(
+            "Hide the panel (I): the picture has its room" if page.inspector_unfolded() else "Show the panel (I)"
+        )
+
+    def _say_combined(self, state):
+        """Combine says as what several images are shown now ("Composite"), is
+        on, and has beside it the way back; ``state`` is "" for one image."""
+        button, word = self.combine_button.button, state or "Combine"
         button.setChecked(bool(state))
-        if button.property("words") != word:
-            button.setProperty("words", word)
-            button.setAccessibleName(word)
-            if button.text():
-                button.setText(word)
+        if button.property("words") == word and button.property("on") == bool(state):
+            return
+        button.setProperty("words", word)
+        button.setAccessibleName(word)
+        if button.text():
+            button.setText(word)
         button.setToolTip(
             f"{state} (C): other images with this one, or in another way" if state
             else "Combine (C): this image with others, in one picture, side by side or as a difference"
         )
+        for part in (button, self.combine_button.arrow):  # (the three are one while it is on)
+            part.setProperty("on", bool(state))
+            self.style().unpolish(part)
+            self.style().polish(part)
         self.alone_button.setVisible(bool(state))
         self.alone_button.setToolTip("Show this image alone")
-        self.inspector_button.setChecked(page.inspector_unfolded())
-        self.inspector_button.setToolTip(
-            "Fold the panel away (I)" if page.inspector_unfolded() else "Show the panel again (I)"
-        )
 
     # ------------------------------------------------------------ its menus
     def _window(self):
@@ -462,7 +496,7 @@ class HeaderMixin:
         row.addWidget(self.hpc_btn)
         return bar
 
-    def _stokes_offered(self):
+    def stokes_offered(self):
         """The Stokes parameters and correlations of the file, () of an image
         that has none (a picture of the Sun's disk or corona), and of a
         composite, each of whose images has its own."""
@@ -478,9 +512,8 @@ class HeaderMixin:
             self.hpc_btn.clear()
             for button in (self.tb_btn, self.hpc_btn):
                 button.setEnabled(False)  # (loading an image enables them)
-        offered = self._stokes_offered()
+        offered = self.stokes_offered()
         self.stokes_picker.setVisible(len(offered) > 1)
         self.stokes_label.setText("Stokes" if len(offered) > 1 else f"Stokes {''.join(offered)}")
-        self.stokes_label.setVisible(bool(offered))
         for control in (self.tb_btn, self.hpc_btn):
             control.setVisible(control.isEnabledTo(self.top_bar))

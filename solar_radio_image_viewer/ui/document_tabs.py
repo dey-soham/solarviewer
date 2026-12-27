@@ -1,16 +1,18 @@
 """
 The main window's image tabs: a strip of tabs at the right end of the menu
-bar ("Tab 1", a "+" after them) over a stack of pages.
+bar, a "+" after them, over a stack of pages. One tab alone needs no strip: the
+window's header says what is in it.
 
 ``DocumentTabs`` is the stack, with the QTabWidget methods the window and
 its mixins use (``addTab``, ``currentWidget``, ``tabText``...); its
-``strip`` is the widget that goes in the menu bar's corner.
+``strip`` is the widget that goes in the menu bar's corner. What else belongs
+there stands after the tabs (``put_beside``).
 """
 
 import os
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QResizeEvent
+from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QResizeEvent
 from PyQt5.QtWidgets import (
     QActionGroup,
     QApplication,
@@ -24,20 +26,21 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .icons import themed_icon
-from .styles import themed
+from .icons import set_icon
+from .styles import SPACE_M, SPACE_XS, themed
 from .widgets import with_widest_digits
 
+STRIP_HEIGHT = 28  # that of the menus beside it
 TAB_WIDTH = 220  # at most, in pixels
 FADE = 28  # of a tab cut off by an end of the strip
 
 
-def tab_labels(names, captions, fits):
-    """What to write on tabs of images called ``names``: the name where it
-    ``fits``, else the image's caption (its time and frequency: the names of
-    a series are long, and alike for all that can be read of them), else,
-    where two captions are the same, the name from where they part."""
-    short = [name if fits(name) or not caption else caption for name, caption in zip(names, captions)]
+def tab_labels(names, captions):
+    """What to write on tabs of images called ``names``: the image's caption
+    (its time and frequency: the names of a series are long, and alike for all
+    that can be read of them), the name of one without, and where two captions
+    are the same, the name from where they part."""
+    short = [caption or name for name, caption in zip(names, captions)]
     labels = []
     for name, label in zip(names, short):
         alike = {other for other, its_label in zip(names, short) if its_label == label}
@@ -50,10 +53,11 @@ def tab_labels(names, captions, fits):
 
 
 class DocumentTabBar(QTabBar):
-    """The strip of tabs: flat, the open one outlined in the accent. They can
-    be dragged into another order; a double-click renames one, a middle click
-    closes it. Each tab knows its image's name and caption (``describe``) and
-    shows what tells it from the others."""
+    """The strip of tabs: the open one stands on the ground of what is under it
+    and goes over into that. They can be dragged into another order; a
+    double-click renames one, a middle click closes it. Each tab knows its
+    image's name and caption (``describe``) and shows what tells it from the
+    others."""
 
     renamed = pyqtSignal(int)  # by the user
 
@@ -73,13 +77,13 @@ class DocumentTabBar(QTabBar):
         self._dragged = False  # into another place, since the button went down
         self._settled = QTimer(self, singleShot=True, interval=300)  # (Qt lets a dropped tab glide for 250)
         self._settled.timeout.connect(self._scroll_to_open)
-        self._paper = QColor()
+        self._paper, self._line = QColor(), QColor()
         themed(self, self._take_colours)
         self.currentChanged.connect(self._show_crosses)
         self.tabMoved.connect(self._take_drag)
 
     def _take_colours(self, palette):
-        self._paper = QColor(palette["surface"])
+        self._paper, self._line = QColor(palette["surface"]), QColor(palette["edge"])
         self.update()
 
     # ----------------------------------------------------- the pointer
@@ -179,8 +183,16 @@ class DocumentTabBar(QTabBar):
         self._show_crosses()
 
     def paintEvent(self, event):
-        """A tab that an end of the strip cuts off fades out towards it."""
+        """Two tabs of which neither stands out have a line between them. A tab
+        that an end of the strip cuts off fades out towards it."""
         super().paintEvent(event)
+        apart = {self.currentIndex(), self._pointed_at}
+        painter = QPainter(self)
+        for index in range(self.count() - 1):
+            if not self._dragged and apart.isdisjoint((index, index + 1)):
+                right = self.tabRect(index).right()
+                painter.fillRect(QRect(right, self.height() // 2 - 6, 1, 14), self._line)
+        painter.end()
         last = self.width() - 1
         clear = QColor(self._paper)
         clear.setAlpha(0)
@@ -226,10 +238,8 @@ class DocumentTabBar(QTabBar):
             self.refresh_labels()
 
     def refresh_labels(self):
-        room = TAB_WIDTH - 60  # (the paddings and the close button)
-        fits = lambda text: self.fontMetrics().horizontalAdvance(text) <= room  # noqa: E731
         known = [self._known(index) for index in range(self.count())]
-        labels = tab_labels([k["name"] for k in known], [k["caption"] for k in known], fits)
+        labels = tab_labels([k["name"] for k in known], [k["caption"] for k in known])
         for index, (k, label) in enumerate(zip(known, labels)):
             label = (k["given"] or label).replace("&", "&&")  # (not a mnemonic)
             if label != self.tabText(index):
@@ -276,21 +286,23 @@ class DocumentTabs(QStackedWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.strip = _Strip()
-        layout = QHBoxLayout(self.strip)
-        layout.setContentsMargins(0, 0, 4, 0)
+        self.strip.setFixedHeight(STRIP_HEIGHT)
+        self._beside = 0  # pixels that something else has at the right end
+        layout = self._row = QHBoxLayout(self.strip)
+        layout.setContentsMargins(0, 0, SPACE_XS, 0)
         layout.setSpacing(2)
         # The tabs keep to the right, against the + (a strip wider than
         # its tabs, as at the start, leaves its spare room on the left)
         layout.addStretch()
         self._bar = DocumentTabBar(self.strip)
-        layout.addWidget(self._bar)
-        self.all_tabs_button = self._button("All open tabs", "All open tabs", 16)
+        layout.addWidget(self._bar, 0, Qt.AlignBottom)
+        self.all_tabs_button = self._button("All open tabs", "All open tabs", "list")
         self.all_tabs_button.clicked.connect(self._show_all_tabs)
         self.all_tabs_button.hide()  # (while they fit)
-        self.add_tab_button = self._button("New tab", "New tab (Ctrl+N)", 22)
+        self.add_tab_button = self._button("New tab", "New tab (Ctrl+N)", "plus")
         layout.addWidget(self.all_tabs_button)
         layout.addWidget(self.add_tab_button)
-        self.refresh_theme()
+        self._show_strip()
 
         self._bar.currentChanged.connect(self._show_current)
         self._bar.tabCloseRequested.connect(self.tabCloseRequested)
@@ -299,12 +311,29 @@ class DocumentTabs(QStackedWidget):
 
     def _button(self, name, tip, icon):
         button = QToolButton(self.strip)
+        button.setObjectName("RowButton")
         button.setToolTip(tip)
         button.setAccessibleName(name)
-        button.setFixedSize(28, 28)
-        button.setIconSize(QSize(icon, icon))
+        button.setFixedSize(26, 24)
+        set_icon(button, icon, 16)
         button.setCursor(Qt.PointingHandCursor)
         return button
+
+    def put_beside(self, widget):
+        """``widget`` at the right end of the strip, after the tabs, also while
+        there are none."""
+        self._row.addSpacing(SPACE_M)
+        self._row.addWidget(widget)
+        self._beside = SPACE_M + widget.sizeHint().width() + self._row.spacing()
+        self._show_strip()
+        self._relayout()
+
+    def _show_strip(self):
+        """The tabs are there from two on."""
+        several = self._bar.count() > 1
+        self._bar.setVisible(several)
+        self.add_tab_button.setVisible(several)
+        self.strip.setVisible(several or bool(self._beside))
 
     def _show_current(self, index):
         if 0 <= index < self.count():
@@ -369,9 +398,12 @@ class DocumentTabs(QStackedWidget):
         its corner widget only when it is resized, so a strip that grew
         (a tab opened, a name changed) was cut off until the window was
         resized; sizing the bar to its hint makes it place the strip."""
+        self._show_strip()
         parent = self.strip.parentWidget()
         if parent is None:
             return
+        if not isinstance(parent, QMenuBar):
+            parent.setHidden(self.strip.isHidden())  # (a row for the strip alone)
         if parent is not self._watched:
             parent.installEventFilter(self)
             self._watched = parent
@@ -396,10 +428,10 @@ class DocumentTabs(QStackedWidget):
             room = parent.width() - menus_end - 24
         else:
             room = parent.width() - 24
-        least = self.add_tab_button.width() + 120  # the + and one tab
+        least = self.add_tab_button.width() + self._beside + 120  # the + and one tab
         room = max(least, room)
-        needs = self._bar.sizeHint().width() + self.add_tab_button.width() + 6  # (the strip's own margins)
-        self.all_tabs_button.setVisible(needs > room)
+        needs = self._bar.sizeHint().width() + self.add_tab_button.width() + self._beside + 6  # (the strip's own margins)
+        self.all_tabs_button.setVisible(self._bar.count() > 1 and needs > room)
         self.strip.setMaximumWidth(room)
 
     def eventFilter(self, watched, event):
@@ -439,8 +471,3 @@ class DocumentTabs(QStackedWidget):
 
     def setTabsClosable(self, closable):
         self._bar.setTabsClosable(closable)
-
-    def refresh_theme(self):
-        """The icons of the buttons are pictures of the theme (the crosses come with the role)."""
-        self.add_tab_button.setIcon(QIcon(themed_icon("add_tab_default.png")))
-        self.all_tabs_button.setIcon(QIcon(themed_icon("tab_list.svg")))

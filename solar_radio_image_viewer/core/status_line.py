@@ -100,6 +100,16 @@ class PointerReadout:
         if line is not None:
             line.point_at(self, there)
 
+    def follow_tools(self, actions):
+        """The line about the tool in the hand is that of the one chosen."""
+        for action in actions:
+            action.toggled.connect(self._tell_the_tool)
+
+    def _tell_the_tool(self, on):
+        line = _line_of(self.pane)
+        if on and line is not None:
+            self.pane.call_later(0, line.refresh)  # (once the pane has it in the hand)
+
     def words(self, of_each=()):
         """The words of it. ``of_each``: the values of all the panes of the
         page, in the place of this one's."""

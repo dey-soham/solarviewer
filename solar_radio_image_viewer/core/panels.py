@@ -87,6 +87,7 @@ class PanelsMixin:
         self.info_page = ScrollPage(self._info_page())
         self.layers_page = ScrollPage(self._layers_page())
         self.cursor_readout = PointerReadout(self)
+        self.cursor_readout.follow_tools(self._tool_tips)
         self.inspector_tabs = None  # the tabs of the inspector's pages
         # What does nothing without an image, and its tooltip
         self._image_button_tips = {

@@ -162,6 +162,8 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #                   it can be made)
 #   LayerRow        a QFrame row of an image in a composite (own="true": that of the pane)
 #   RowButton       a small icon button in such a row, no border or fill until hovered
+#   AloneButton     an icon by itself in the main window's header (on="true": part of
+#                   the button that says how images are combined, tinted as that)
 #   PaneFrame       a QFrame round one pane of a compare page (accent when active)
 #   PaneHeader      the row over a pane: its badge, name, meta and buttons
 #   PaneBadge       a QLabel with a pane's letter, on that pane's colour
@@ -265,6 +267,7 @@ ROLES = (
     "ChoiceRow",
     "LayerRow",
     "RowButton",
+    "AloneButton",
     "PaneFrame",
     "PaneHeader",
     "PaneBadge",
@@ -1346,6 +1349,43 @@ def get_stylesheet(palette, is_dark=True):
         color: {p['disabled']};
     }}
 
+    /* The main window's header (core/header.py): while images are combined, the
+       button that says how, its arrow and the way back are one */
+    QToolButton#AloneButton {{
+        background-color: transparent;
+        border: none;
+        border-radius: {RADIUS}px;
+        padding: 0px;
+        min-width: 28px;
+        max-width: 28px;
+        min-height: 28px;
+        max-height: 28px;
+    }}
+    QToolButton#AloneButton:hover {{
+        background-color: {p['fill']};
+    }}
+    QToolButton#AloneButton:pressed {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#SplitQuiet[on="true"] {{
+        border-top-right-radius: 0px;
+        border-bottom-right-radius: 0px;
+    }}
+    QToolButton#SplitQuietArrow[on="true"], QToolButton#AloneButton[on="true"] {{
+        background-color: {p['accent_soft']};
+        border-radius: 0px;
+        min-width: 24px;
+        max-width: 24px;
+    }}
+    QToolButton#AloneButton[on="true"] {{
+        border-top-right-radius: {RADIUS}px;
+        border-bottom-right-radius: {RADIUS}px;
+    }}
+    QPushButton#SplitQuiet[on="true"]:hover, QToolButton#SplitQuietArrow[on="true"]:hover,
+    QToolButton#SplitQuietArrow[on="true"]:open, QToolButton#AloneButton[on="true"]:hover {{
+        background-color: {p['accent_soft_over']};
+    }}
+
     /* A row of choices, any number on: each has its own outline and box,
        where a segmented row is one outline round one choice */
     QCheckBox#Chip {{
@@ -2002,33 +2042,38 @@ def get_stylesheet(palette, is_dark=True):
     QTabWidget#InspectorTabs::tab-bar {{
         left: 14px;
     }}
+    /* (the open one goes over into the header under it) */
     QTabBar#DocumentTabs::tab {{
-        color: {p['text_secondary']};
-        padding: 2px {SPACE_S + 2}px;
-        margin: 0px 2px;
-        border: 1px solid transparent;
-        border-radius: {RADIUS}px;
-        min-height: 18px;
+        color: {p['text_2']};
+        background: transparent;
+        padding: 0px {SPACE_S}px 0px {SPACE_M}px;
+        margin: 0px;
+        border: none;
+        border-top-left-radius: {RADIUS}px;
+        border-top-right-radius: {RADIUS}px;
+        min-height: 24px;
+        max-height: 24px;
+        font-weight: {WEIGHT_MEDIUM};
     }}
     QTabBar#DocumentTabs::tab:selected {{
         color: {p['text']};
-        background: {p['surface']};  /* (it is dragged over the others) */
-        border: 1px solid {p['highlight']};
+        background: {p['window']};
     }}
     QTabBar#DocumentTabs::tab:hover:!selected {{
-        background: {p['hover']};
+        color: {p['text']};
+        background: {p['fill']};
     }}
     QTabBar#DocumentTabs::close-button {{
         image: {icon('x', size=14)};
         subcontrol-position: right;
         subcontrol-origin: padding;
         margin-left: 2px;
-        width: 14px;
-        height: 14px;
+        width: 16px;
+        height: 16px;
     }}
     QTabBar#DocumentTabs::close-button:hover {{
-        background-color: {p['hover']};
-        border-radius: {SPACE_XS}px;
+        background-color: {p['fill_hover']};
+        border-radius: {RADIUS_S}px;
     }}
     /* (the ends fade, and there is a list of all: ui/document_tabs.py) */
     QTabBar#DocumentTabs::tear, QTabBar#DocumentTabs::scroller {{

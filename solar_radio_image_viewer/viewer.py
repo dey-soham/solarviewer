@@ -28,7 +28,6 @@ from PyQt5.QtWidgets import (
     # QListWidget,
 )
 from PyQt5.QtCore import Qt, QEventLoop, QSettings, QTimer, pyqtSignal, QThread
-from PyQt5.QtGui import QIcon
 
 from .ui.styles import (
     SPACE_S,
@@ -38,7 +37,7 @@ from .ui.styles import (
 )
 from .ui.app import apply_theme, start_again_at_exit
 from .ui import geometry
-from .ui.icons import launcher_icon, themed_icon
+from .ui.icons import launcher_icon
 from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
@@ -84,7 +83,7 @@ from .core.help import HelpMixin
 from .core.loading import LoadingMixin, why_not_shown
 from .core.marks import MarksMixin
 from .core.menus import MenusMixin
-from .core.header import HeaderMixin
+from .core.header import HeaderMixin, what_is_shown
 from .core.display_page import DisplayPageMixin
 from .core.info_page import InfoPageMixin
 from .core.measure_page import MeasurePageMixin
@@ -131,6 +130,8 @@ from .processing.plot_style import (
 )
 
 logger = logging.getLogger(__name__)
+
+EMPTY_TAB = "New tab"  # what one without an image is called
 
 
 def _preload_display_modules():
@@ -1153,16 +1154,6 @@ class SolarRadioImageTab(
             ),
         )
 
-    '''def _toggle_fullscreen(self):
-        """Toggle fullscreen mode for the main window"""
-        main_window = self.window()
-        if main_window:
-            if main_window.isFullScreen():
-                main_window.showNormal()
-            else:
-                main_window.showFullScreen()
-    '''
-
     def call_later(self, msec, function):
         """Call ``function`` in ``msec`` ms, unless the tab is closed first."""
         timer = QTimer(self)
@@ -1204,48 +1195,9 @@ class SolarRadioImageTab(
         super().closeEvent(event)
 
     def refresh_icons(self):
-        """Refresh all icons to match the current theme."""
-        if hasattr(self, "browse_action"):
-            self.browse_action.setIcon(QIcon(themed_icon("fd_folder.svg")))
+        """What does not follow the theme by itself, as the icons do."""
         for row in getattr(self, "_overlay_rows", ()):
             row.refresh()  # the gears, in the theme's tones
-
-        # Update navigation buttons (if they exist in left panel)
-        if hasattr(self, "zoom_in_button"):
-            self.zoom_in_button.setIcon(QIcon(themed_icon("zoom_in.png")))
-        if hasattr(self, "zoom_out_button"):
-            self.zoom_out_button.setIcon(QIcon(themed_icon("zoom_out.png")))
-        if hasattr(self, "reset_view_button"):
-            self.reset_view_button.setIcon(QIcon(themed_icon("reset.png")))
-        if hasattr(self, "zoom_60arcmin_button"):
-            self.zoom_60arcmin_button.setIcon(QIcon(themed_icon("zoom_60arcmin.png")))
-
-        # Update toolbar actions (in the figure toolbar)
-        if hasattr(self, "zoom_in_action"):
-            self.zoom_in_action.setIcon(launcher_icon("zoom_in.png"))
-        if hasattr(self, "zoom_out_action"):
-            self.zoom_out_action.setIcon(launcher_icon("zoom_out.png"))
-        if hasattr(self, "zoom_60arcmin_action"):
-            self.zoom_60arcmin_action.setIcon(launcher_icon("zoom_60arcmin.png"))
-        if hasattr(self, "reset_view_action"):
-            self.reset_view_action.setIcon(launcher_icon("reset.png"))
-        if hasattr(self, "pan_action"):
-            self.pan_action.setIcon(launcher_icon("pan.png"))
-        if hasattr(self, "rect_action"):
-            self.rect_action.setIcon(launcher_icon("rectangle_selection.png"))
-        if hasattr(self, "ellipse_action"):
-            self.ellipse_action.setIcon(launcher_icon("ellipse_selection.png"))
-        if hasattr(self, "info_action"):
-            self.info_action.setIcon(QIcon(themed_icon("icons8-info-90.png")))
-        if hasattr(self, "noaa_events_btn"):
-            self.noaa_events_btn.setIcon(launcher_icon("activity.svg"))
-        if hasattr(self, "helioviewer_btn"):
-            self.helioviewer_btn.setIcon(launcher_icon("sun.svg"))
-        # Update search button in colormap selector
-        if hasattr(self, "colormap_selector") and hasattr(
-            self.colormap_selector, "search_button"
-        ):
-            self.colormap_selector.search_button.setIcon(launcher_icon("search.png"))
 
 
 class SolarRadioImageViewerApp(
@@ -1365,7 +1317,7 @@ class SolarRadioImageViewerApp(
         self._set_hand_cursor_recursive(self)
 
         on_stage("Building the first tab…", 81)
-        self.add_new_tab("Tab 1", on_stage)
+        self.add_new_tab(EMPTY_TAB, on_stage)
 
     def open_start_image(self):
         """Open the paths given to the constructor. Only now: a load says what
@@ -1451,7 +1403,7 @@ class SolarRadioImageViewerApp(
         empty tab)"""
         if index >= 0 and index < len(self.tabs):
             if len(self.tabs) == 1:
-                self.add_new_tab("Tab 1")
+                self.add_new_tab(EMPTY_TAB)
             page = self.tabs.pop(index)
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
@@ -1468,11 +1420,7 @@ class SolarRadioImageViewerApp(
 
     def handle_add_tab(self):
         """Handle the add tab button click"""
-        names = {self.tab_widget.tabText(i) for i in range(self.tab_widget.count())}
-        number = 1
-        while f"Tab {number}" in names:
-            number += 1
-        self.add_new_tab(f"Tab {number}")
+        self.add_new_tab(EMPTY_TAB)
 
     def add_new_tab(self, name, on_stage=None, place=None):
         """A new tab, with one pane: returns the pane (the page holding it
@@ -1523,12 +1471,13 @@ class SolarRadioImageViewerApp(
         self.update_window_title()
 
     def update_window_title(self, *args):
-        """Window title: the current tab's image, then the app name. The
-        menus follow the image too, and the tools are told of it."""
+        """Window title: the current tab's image as the header has it, or the
+        name the user gave the tab, then the app name. The menus follow the
+        image too, and the tools are told of it."""
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
-            name = self.tab_widget.tabText(self.tab_widget.currentIndex())
-            self.setWindowTitle(f"{name} — SolarViewer")
+            given = self.tab_widget.tabBar().given_name(self.tab_widget.currentIndex())
+            self.setWindowTitle(f"{given or what_is_shown(tab).first} — SolarViewer")
         else:
             self.setWindowTitle("SolarViewer")
         self.refresh_commands()
@@ -1542,6 +1491,13 @@ class SolarRadioImageViewerApp(
         with busy("Applying the theme…", self):
             new_theme = theme_manager.toggle_theme()
         self.statusBar().showMessage(f"Switched to {new_theme} mode")
+
+    def toggle_inspector(self):
+        """The panel at the right goes, for the picture to have its room, or
+        comes back (the I key)."""
+        page = self.tab_widget.currentPage()
+        if page is not None and page.framed():
+            page.unfold_inspector(not page.inspector_unfolded())
 
     def _toggle_fullscreen(self):
         """Toggle fullscreen mode for the main window."""
@@ -1575,10 +1531,6 @@ class SolarRadioImageViewerApp(
         # Icons are pictures of the theme
         for page in self.tabs:
             page.refresh_icons()
-
-        # Refresh tab bar theme (colors and icons)
-        if hasattr(self, "tab_widget"):
-            self.tab_widget.refresh_theme()
 
         for pane in self.all_panes():
             pane.recolour()
@@ -1630,6 +1582,8 @@ class SolarRadioImageViewerApp(
                 player.stop()
                 current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
+        elif event.key() == Qt.Key_I and event.modifiers() == Qt.NoModifier:
+            self.toggle_inspector()
         elif (
             self.tab_widget.currentWidget() is not None
             and self.tab_widget.currentWidget().handle_view_key(event)
