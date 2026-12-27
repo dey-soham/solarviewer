@@ -283,6 +283,8 @@ def placed(options, name, header, report=None):
     if one.rotates:
         try:
             middle = _rotated(one, header)
+        except FrameError:
+            raise
         except Exception as e:
             stays = "pixels" if still else "Solar X and Y"
             say(f"stays at its {stays} and does not follow the Sun's rotation: {e}")
@@ -290,7 +292,9 @@ def placed(options, name, header, report=None):
         return one.box
     if one.lost and report:
         report(one.lost)
-    x, y, columns, rows = _on_the_sun(one, header)
+    # (with the rotation, as large as it was chosen: for another spacecraft the place it had then can be by the
+    # limb, or behind the Sun)
+    x, y, columns, rows = _on_the_sun(one, header, on_surface=not middle)
     x, y = middle or (x, y)
     # By whole pixels, half of one always the same way: a region and a box keep their distance
     columns, rows = max(1, round(columns)), max(1, round(rows))
@@ -309,11 +313,12 @@ def _middle(box):
     return (box[0] + box[1]) / 2, (box[2] + box[3]) / 2
 
 
-def _way(one, header):
+def _way(one, header, on_surface=True):
     """How what is marked goes from the image of ``one``, a Chosen in Solar XY, to
     another with ``header``, as in the main window: with the Sun, and where the
-    pixels are of another size, or it was seen from elsewhere, to the same place. A
-    function of arrays of pixels xs and ys, or None (sky_view.marks_map)."""
+    pixels are of another size, or it was seen from elsewhere, to the same place on
+    its surface or, if not ``on_surface``, to the same Solar X and Y. A function of
+    arrays of pixels xs and ys, or None (sky_view.marks_map)."""
     from ..coordinates.sky_grid import sky_wcs
 
     own = fits_header(one.file)
@@ -322,7 +327,7 @@ def _way(one, header):
     view = KeptView(
         (own["NAXIS1"], own["NAXIS2"]), None, None, True, wcs_kind(before), before, own, turns=bool(one.along)
     )
-    return marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header)
+    return marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header, on_surface)
 
 
 def way_of_annotations(options, header, report):
@@ -351,10 +356,10 @@ def way_of_annotations(options, header, report):
     return fits_header(one.own or one.file), go
 
 
-def _on_the_sun(one, header):
+def _on_the_sun(one, header, on_surface=True):
     """Where ``one``, a Chosen of an image in Solar XY, is on another with
-    ``header``: its middle x and y, and how many pixels it has across and up."""
-    move = _way(one, header)
+    ``header`` (see _way): its middle x and y, and how many pixels it has across and up."""
+    move = _way(one, header, on_surface)
     x_min, x_max, y_min, y_max = one.box
     box = *_middle(one.box), x_max - x_min + 1, y_max - y_min + 1, 0.0
     if move is not None:
@@ -367,8 +372,8 @@ def _on_the_sun(one, header):
 
 def _rotated(one, header):
     """The middle x and y of ``one``, a Chosen of an image in Solar XY, on that
-    with ``header``, the Sun having turned since. Raises an exception that says
-    why it is not known."""
+    with ``header``, the Sun having turned since. Raises FrameError if it is behind
+    the Sun by then, and another exception that says why if it is not known."""
     from astropy.wcs import WCS
     from sunpy.physics.differential_rotation import solar_rotate_coordinate
 
@@ -386,6 +391,8 @@ def _rotated(one, header):
     x, y = (float(value) for value in wcs.world_to_pixel(moved))
     if not (math.isfinite(x) and math.isfinite(y)):
         raise ValueError("its middle is not on the Sun")
+    if frame.observer is not None and not moved.is_visible():
+        raise FrameError("does not show that part of the Sun")
     return x, y
 
 
