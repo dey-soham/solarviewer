@@ -79,6 +79,7 @@ from ..ui.activity import Spinner, begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
+from ..ui.icons import add_clear_button
 from ..ui.styles import set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     DecimalSpinBox,
@@ -1797,7 +1798,7 @@ class DynamicSpectraDialog(QDialog):
         self.data_edit.setPlaceholderText("Folder or Measurement Sets")
         self.data_edit.setToolTip("A folder of Measurement Sets, one MS, or several separated by ;\n"
                                   "On this computer, they can be dropped on the window too.")
-        self.data_edit.setClearButtonEnabled(True)
+        add_clear_button(self.data_edit)
         self.data_edit.setAcceptDrops(False)  # (what is dropped on it is for the window)
         drow.addWidget(self.data_edit, 1)
         self.browse_btn = QPushButton("Browse…")
@@ -3354,7 +3355,6 @@ class DynamicSpectraDialog(QDialog):
         busy = self._state != IDLE
         for page in self._pages:  # (the tabs can still be looked through)
             page.setEnabled(not busy)
-        self.data_edit.setClearButtonEnabled(not busy)  # (its cross does not grey)
         self.local_btn.setEnabled(not busy)
         self.server_btn.setEnabled(not busy)
         self.resume_bar.setVisible(not busy and self._resume_handle is not None)

@@ -6,17 +6,18 @@ Open… (ui/open_image.py).
 
 Headers alone are read, which waits for the disk: ask on a thread. CASA may not
 be asked on two of them at once, so that of a CASA image there is what was kept as
-it was opened (ui/previews.py), or what its name says. No Qt here.
+it was opened (ui/previews.py), or what its name says. No Qt here, and no CASA until
+an image is asked about: the spectrum viewer, a program of its own, starts without.
 """
 
 import json
 import logging
 import os
+import re
 from datetime import date, datetime
 from functools import lru_cache
 from typing import NamedTuple, Optional
 
-from ..processing.companions import name_frequency
 from ..processing.fits_io import IMAGE, SPECTRUM, fits_kind, is_casa_image, named_as_fits
 from ..processing.image_meta import (
     casa_info,
@@ -28,7 +29,6 @@ from ..processing.image_meta import (
     utc_time,
 )
 from ..processing.instruments import short_name
-from ..processing.stokes import fits_stokes_labels, offered_planes, unit_name
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,7 @@ MONTHS = (
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
     "November", "December",
 )
+_NAMED_FOR_A_FREQUENCY = re.compile(r"\d\s*MHz", re.IGNORECASE)  # (a folder)
 
 
 class Facts(NamedTuple):
@@ -47,7 +48,7 @@ class Facts(NamedTuple):
     day: Optional[date] = None  # where the header has no more than that
     source: str = ""  # its frequency, or what took it
     size: tuple = ()  # (nx, ny) in pixels
-    unit: str = ""
+    unit: str = ""  # as the header has it (stokes.unit_name writes it)
     stokes: tuple = ()  # the planes it has: ("I", "V")
 
     @property
@@ -93,7 +94,7 @@ def folder_text(path):
     folder = os.path.dirname(os.path.abspath(path))
     if folder == os.path.expanduser("~"):
         return "~"
-    if name_frequency(folder) is not None:
+    if _NAMED_FOR_A_FREQUENCY.search(os.path.basename(folder)):
         folder = os.path.dirname(folder)
     parts = [part for part in folder.split(os.sep) if part]
     return os.sep.join(parts[-2:]) or folder
@@ -127,6 +128,8 @@ def _facts(path, _changed, _size):
 
 def _by_name(path, kind=""):
     """What the name of a file says of it."""
+    from ..processing.companions import name_frequency
+
     when, frequency = observation_time(None, path, plain_date=True), name_frequency(path)
     frequency = frequency or name_frequency(os.path.dirname(path))
     timed = isinstance(when, datetime)
@@ -137,11 +140,13 @@ def _by_name(path, kind=""):
 
 
 def _of_image(path, header):
+    from ..processing.stokes import fits_stokes_labels, offered_planes
+
     frequency = plane_frequency(header)
     begins, day = _taken(header)
     return Facts(
         IMAGE, begins, None, day, short_name(header, path) if frequency is None else f"{frequency * 1e-6:.2f} MHz",
-        (int(header.get("NAXIS1", 0)), int(header.get("NAXIS2", 0))), unit_name(header.get("BUNIT")),
+        (int(header.get("NAXIS1", 0)), int(header.get("NAXIS2", 0))), str(header.get("BUNIT") or "").strip(),
         tuple(offered_planes(fits_stokes_labels(header)) or ()) if frequency is not None else (),
     )
 
@@ -169,8 +174,7 @@ def _of_spectrum(path):
         size = int(header.get("NAXIS1", 0) or 0), int(header.get("NAXIS2", 0) or 0)
     return Facts(
         SPECTRUM, begins, until if begins and until and until > begins else None, day,
-        band_text(ends), size if all(size) else (),
-        unit_name(header.get("BUNIT")),
+        band_text(ends), size if all(size) else (), str(header.get("BUNIT") or "").strip(),
     )
 
 

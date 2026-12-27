@@ -29,7 +29,7 @@ try:
         QMessageBox,
         QTabWidget,
     )
-    from PyQt5.QtCore import QSize, Qt, QTimer, QUrl
+    from PyQt5.QtCore import Qt, QTimer, QUrl
     from PyQt5.QtGui import QDesktopServices, QKeySequence
     from PyQt5.QtNetwork import QNetworkAccessManager
 except ImportError:
@@ -39,7 +39,7 @@ except ImportError:
 from ..solar_context.active_regions import region_number
 from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..solar_context.cme_alerts import DONKI_FIRST
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager
 from . import noaa_events as ne
 from .cache import _noaa_cache
 from .conditions_tab import ConditionsTabMixin
@@ -60,7 +60,7 @@ from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import launcher_icon
+from ..ui.icons import set_icon
 from ..ui.widgets import Ground, link_button, segmented
 
 logger = logging.getLogger(__name__)
@@ -606,7 +606,7 @@ class NOAAEventsViewer(
         bar.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         bar.setSpacing(SPACE_S)
 
-        before = self._day_button("fd_back.svg", "Day before", "Alt+Left", -1)
+        before = self._day_button("chevron-left", "Day before", "Alt+Left", -1)
         bar.addWidget(before)
 
         self.date_edit = QLineEdit()
@@ -619,7 +619,7 @@ class NOAAEventsViewer(
         self.date_edit.textChanged.connect(self._date_edited)
         bar.addWidget(self.date_edit)
 
-        after = self._day_button("fd_forward.svg", "Day after", "Alt+Right", 1)
+        after = self._day_button("chevron-right", "Day after", "Alt+Right", 1)
         bar.addWidget(after)
 
         # Get date from current tab button: there is no tab without a viewer
@@ -659,10 +659,9 @@ class NOAAEventsViewer(
     def _day_button(self, icon, name, keys, days):
         button = QPushButton()
         button.setObjectName("IconOnlyNBGButton")
-        button.setIconSize(QSize(18, 18))
+        set_icon(button, icon)
         button.setAccessibleName(name)
         button.setToolTip(f"{name} ({keys})")
-        themed(button, lambda palette: button.setIcon(launcher_icon(icon, 18)))
         button.clicked.connect(lambda: self._step_day(days))
         return button
 

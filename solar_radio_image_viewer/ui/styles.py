@@ -1424,6 +1424,10 @@ def _sliders(p):
 
 def _tabs(p):
     """Pages, by their names; the images' own tabs."""
+
+    def arrow(name, ink="text_2"):
+        return f"url({icon_url(name, p[ink], 14)})"
+
     return f"""
     /* ===== Tabs: a line under the one that is open ===== */
     QTabWidget::pane {{
@@ -1453,6 +1457,29 @@ def _tabs(p):
     }}
     QTabWidget#InspectorTabs::tab-bar {{
         left: {SPACE_L}px;
+    }}
+    /* (two arrows, over the last of more tabs than there is room for; the names are Qt's) */
+    QToolButton#ScrollLeftButton, QToolButton#ScrollRightButton {{
+        background-color: {p['window']};
+        border: none;
+        border-radius: 0px;
+        padding: 0px;
+    }}
+    QToolButton#ScrollLeftButton::left-arrow, QToolButton#ScrollRightButton::right-arrow {{
+        width: 14px;
+        height: 14px;
+    }}
+    QToolButton#ScrollLeftButton::left-arrow {{
+        image: {arrow('chevron-left')};
+    }}
+    QToolButton#ScrollRightButton::right-arrow {{
+        image: {arrow('chevron-right')};
+    }}
+    QToolButton#ScrollLeftButton::left-arrow:disabled {{
+        image: {arrow('chevron-left', 'text_off')};
+    }}
+    QToolButton#ScrollRightButton::right-arrow:disabled {{
+        image: {arrow('chevron-right', 'text_off')};
     }}
 
     /* The images: what is open stands on a ground of its own (it is dragged over the others) */
@@ -1527,6 +1554,7 @@ def _lists(p):
     }}
     QTreeView::branch {{
         background-color: transparent;
+        margin: 0px 3px;  /* (an arrow of 14 in a step of 20) */
     }}
     QTreeView::branch:has-children:closed {{
         image: {branch('chevron-right')};
@@ -1555,6 +1583,18 @@ def _lists(p):
     }}
     QHeaderView::section:hover {{
         color: {p['text']};
+    }}
+    QHeaderView::up-arrow, QHeaderView::down-arrow {{
+        subcontrol-origin: padding;
+        subcontrol-position: center right;
+        width: 14px;
+        height: 14px;
+    }}
+    QHeaderView::up-arrow {{
+        image: {branch('chevron-up')};
+    }}
+    QHeaderView::down-arrow {{
+        image: {branch('chevron-down')};
     }}
     QTableCornerButton::section {{
         background-color: transparent;

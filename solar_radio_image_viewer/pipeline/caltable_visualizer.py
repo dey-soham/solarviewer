@@ -37,12 +37,12 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen, needed_height
+from ..ui.icons import set_icon
 from ..ui.plot_theme import figure_toolbar, style_figure
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
-from .spectra_icons import icon as spectra_icon
 
 PLOT_MIN_HEIGHT = 360  # a 3x3 page of plots still reads at this height
 LAST_FOLDER = "caltable/last_folder"  # (setting) where Open… starts
@@ -321,14 +321,15 @@ class SolutionsTab(PlotTab):
         self.page_label.setAlignment(Qt.AlignCenter)
         self.page_label.setMinimumWidth(self.page_label.fontMetrics().horizontalAdvance("88 / 88"))
         buttons = {}
-        for name, spoken, page in (
-            ("first", "First page", lambda: 0),
-            ("prev", "Previous page", lambda: self.page - 1),
-            ("next", "Next page", lambda: self.page + 1),
-            ("last", "Last page", lambda: self.pages() - 1),
+        for name, icon, spoken, page in (
+            ("first", "chevron-first", "First page", lambda: 0),
+            ("prev", "chevron-left", "Previous page", lambda: self.page - 1),
+            ("next", "chevron-right", "Next page", lambda: self.page + 1),
+            ("last", "chevron-last", "Last page", lambda: self.pages() - 1),
         ):
             button = QPushButton()
             button.setObjectName("NavButton")
+            set_icon(button, icon)
             button.setAccessibleName(spoken)
             button.clicked.connect(lambda _checked, page=page: self.show_page(page()))
             buttons[name] = button
@@ -336,12 +337,6 @@ class SolutionsTab(PlotTab):
             if name == "prev":
                 pager.addWidget(self.page_label)
         self.first_button, self.prev_button, self.next_button, self.last_button = buttons.values()
-
-        def tint(palette):
-            for name, button in buttons.items():
-                button.setIcon(spectra_icon(name, palette))
-
-        themed(self, tint)
         return pager
 
     # ------------------------------------------------------------- loading
