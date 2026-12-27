@@ -11,7 +11,8 @@ os.environ["CASARC"] = "/dev/null"  # Prevent CASA config loading
 os.environ.setdefault("OPENSSL_CONF", "/dev/null")
 
 import sys
-from contextlib import contextmanager
+import time
+from contextlib import contextmanager, suppress
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings, Qt, QTimer, QUrl
 from PyQt5.QtWidgets import QMessageBox
@@ -58,6 +59,11 @@ warnings.filterwarnings("ignore", message="This download has been started in a t
 from PyQt5.QtCore import QThread, pyqtSignal
 
 
+# Matplotlib has the lock of its list of fonts for a moment: one that is older
+# than this (seconds) was left behind by a program that was killed
+LEFT_BEHIND = 600
+
+
 class LoaderThread(QThread):
     """Background thread to load heavy modules and initialize the viewer."""
 
@@ -82,7 +88,7 @@ class LoaderThread(QThread):
     def _load_fonts(self):
         """Matplotlib's list of the fonts there are. Where it has none yet it
         writes one, under a lock: a program that ended in the middle would leave
-        the lock, and each later start would wait for it."""
+        the lock, and each later start would wait for it, and write none."""
         from matplotlib import cbook
 
         lock = getattr(cbook, "_lock_path", None)  # (a Matplotlib without it calls none)
@@ -90,9 +96,13 @@ class LoaderThread(QThread):
 
         @contextmanager
         def told(path):
-            # (a lock that is there already, another program's or one left
-            # behind, is only waited for: nothing is written here meanwhile)
-            if not os.path.exists(f"{path}.matplotlib-lock"):
+            held = f"{path}.matplotlib-lock"
+            with suppress(OSError):
+                if time.time() - os.path.getmtime(held) > LEFT_BEHIND:
+                    os.unlink(held)
+            # (a lock that is there already is only waited for: nothing is
+            # written here meanwhile)
+            if not os.path.exists(held):
                 self.ends_when.emit(written)
             with lock(path):
                 self.ends_when.emit(written)
