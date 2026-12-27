@@ -140,6 +140,11 @@ def why_no_start(error):
             "Connect to the internet and start SolarViewer again."
         )
     if kind in ("NoReadme", "BadReadme", "BadLock"):
+        if _lock_says(os.path.expanduser(folder)) is None:
+            return (
+                f"Another program is downloading the tables CASA computes with, to {folder}. "
+                "Start SolarViewer again when it has finished."
+            )
         # (what is left of a download that was ended half way; CASA goes
         # neither on with it nor over it, at this start or any later one)
         return _broken_off(config)
@@ -156,6 +161,21 @@ def _broken_off(config):
     )
 
 
+def _lock_says(folder):
+    """Who replaces CASA's tables in ``folder``, or was ended while it did, as
+    CASA's lock there has it; "" if nobody. None while a program is at it."""
+    try:
+        import fcntl
+
+        with open(os.path.join(folder, "data_update.lock")) as lock:
+            fcntl.lockf(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return lock.read()
+    except BlockingIOError:
+        return None
+    except (ImportError, OSError, ValueError):  # (no such lock, or not CASA's)
+        return ""
+
+
 def cut_short():
     """``(which download was broken off, what to do)`` where CASA has loaded
     with tables that were being replaced when their program was killed, or the
@@ -163,17 +183,13 @@ def cut_short():
     them, and takes a readme away before it writes: both stay so, and it neither
     repairs such tables nor looks for newer ones any more."""
     try:
-        import fcntl
-
         from casaconfig import config
 
         folder = os.path.expanduser(config.measurespath)
-        with open(os.path.join(folder, "data_update.lock")) as lock:
-            fcntl.lockf(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)  # (not while another program is at it)
-            which = lock.read()
+        which = _lock_says(folder)
         if not which or all(os.path.exists(os.path.join(folder, of, "readme.txt")) for of in ("", "geodetic")):
             return "", ""
-    except Exception:  # (no CASA, no lock yet, or another program's)
+    except Exception:  # (no CASA, or no folder of its own)
         return "", ""
     return which, (
         _broken_off(config) + " SolarViewer shows and measures images without them; other work with CASA may fail."
