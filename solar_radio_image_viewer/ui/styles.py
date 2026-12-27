@@ -1694,13 +1694,10 @@ def get_stylesheet(palette, is_dark=True):
         image: url({arrow_down_off});
     }}
     QComboBox QAbstractItemView {{
-        background-color: {p['surface_elevated']};
-        color: {p['text']};
-        border: 1px solid {p['border_light']};
-        border-radius: {RADIUS}px;
-        padding: {SPACE_XS}px;
-        selection-background-color: {p['highlight_soft']};
-        selection-color: {p['text']};
+        background-color: transparent;
+        border: none;
+        padding: 0px;
+        outline: none;
     }}
     QTextEdit, QPlainTextEdit {{
         background-color: {p['base']};
@@ -2032,40 +2029,7 @@ def get_stylesheet(palette, is_dark=True):
         background-color: {p['hover']};
         color: {p['text']};
     }}
-    QMenu {{
-        background-color: {p['surface_elevated']};
-        color: {p['text']};
-        border: 1px solid {p['border_light']};
-        border-radius: {RADIUS_LG}px;
-        padding: {SPACE_XS}px;
-    }}
-    QMenu::item {{
-        padding: {SPACE_XS + 2}px {SPACE_L * 2}px {SPACE_XS + 2}px {SPACE_M}px;
-        border-radius: {RADIUS - 2}px;
-    }}
-    QMenu::item:selected {{
-        background-color: {p['highlight_soft']};
-        color: {p['text']};
-    }}
-    QMenu::item:disabled {{
-        color: {p['disabled']};
-        background-color: transparent;
-    }}
-    QMenu::indicator {{
-        width: 14px;
-        height: 14px;
-        left: {SPACE_XS}px;
-    }}
-    QMenu::indicator:checked {{
-        image: url({check_on});
-        background-color: {p['highlight']};
-        border-radius: 3px;
-    }}
-    QMenu::separator {{
-        height: 1px;
-        background: {p['divider']};
-        margin: {SPACE_XS}px {SPACE_S}px;
-    }}
+    /* (menus and the lists of drop-down boxes paint themselves: ui/popups.py) */
 
     /* ===== Progress, status ===== */
     QProgressBar {{

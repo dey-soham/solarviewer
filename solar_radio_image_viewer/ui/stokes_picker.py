@@ -23,7 +23,6 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.stokes import CORRELATIONS, missing_planes
-from .item_delegates import DisabledItemDelegate
 from .widgets import segmented
 
 BASE = ("I", "Q", "U", "V")
@@ -129,7 +128,6 @@ class StokesPicker(QWidget):
 
         self.combo = _StokesCombo(self._follow)
         self.combo.addItems(list(PRODUCTS))
-        self.combo.setItemDelegate(DisabledItemDelegate(self.combo))
         self.combo.setAccessibleName("More Stokes products")
         self.combo.setToolTip("What can be made of the Stokes planes: linear polarization, ratios, the polarization angle")
         # Its list is of what the buttons do not offer (the items stay, for

@@ -33,7 +33,6 @@ from PyQt5.QtWidgets import (
 
 from ..processing.colour_mixing import palette
 from .icons import launcher_icon
-from .item_delegates import DisabledItemDelegate
 from .styles import SPACE_M, SPACE_S, theme_manager, themed
 from .widgets import Popover, kicker_row, link_button, rule
 
@@ -282,7 +281,6 @@ class OptionBox(QComboBox):
         self.setToolTip("Which image to take")
         self.setAccessibleName("Which image")
         self.setModel(QStandardItemModel(self))
-        self.setItemDelegate(DisabledItemDelegate(self))
 
     def offer(self, options, chosen):
         """The ``options`` (composite_choices.Option), the one numbered
@@ -323,7 +321,6 @@ class TickBox(QComboBox):
         self.setAccessibleName("Frequencies")
         self.setToolTip("Which frequencies to take")
         self.setModel(QStandardItemModel(self))
-        self.setItemDelegate(DisabledItemDelegate(self))
         self._always, self._most = (), 0
         for watched in (self.view(), self.view().viewport()):
             watched.installEventFilter(self)
