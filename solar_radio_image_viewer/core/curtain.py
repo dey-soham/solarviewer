@@ -134,7 +134,10 @@ class Curtain:
         """How the view goes from image to image may be another (Place.sun)."""
         now = self.place and self._place_now()
         if now and now.sun != self.place.sun:
-            self.redrawn()
+            if self.picture is None:
+                self.redrawn()
+            else:  # (whose title and numbers are on the canvas: it is drawn afresh, and then that)
+                self._pane.canvas.draw_idle()
 
     def _place_now(self):
         pane = self._pane
@@ -230,7 +233,7 @@ class Curtain:
         # (the corners of the view, and its middle)
         xs = np.array([xlim[0], xlim[1], xlim[0], xlim[1], np.mean(xlim)])
         ys = np.array([ylim[0], ylim[0], ylim[1], ylim[1], np.mean(ylim)])
-        dx, dy = np.subtract(picture.shift, self._from(self.place))
+        dx, dy = np.subtract(picture.shift, self._from(picture.place))
         sky = other.wcs_pix2world(xs + dx, ys + dy, 0)
         there = wcs.wcs_world2pix(*sky, 0)
         off = scale * np.hypot(there[0] - xs, there[1] - ys)
@@ -266,7 +269,8 @@ class Curtain:
         screen, or the beam's box by more than the two pixels that the names
         keep clear of it."""
         pane = self._pane
-        sun = picture.sun and np.subtract(picture.sun, (*np.subtract(picture.shift, self._from(self.place)), 0))
+        # (it may have been made for another view, whose limits are counted from elsewhere)
+        sun = picture.sun and np.subtract(picture.sun, (*np.subtract(picture.shift, self._from(picture.place)), 0))
         disk = frequency = grid = None
         if pane.show_solar_disk_checkbox.isChecked():
             # (where the user has put it, or the pane for want of better)

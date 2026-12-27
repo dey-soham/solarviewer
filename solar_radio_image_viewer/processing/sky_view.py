@@ -433,35 +433,34 @@ def snap(value, within=1e-3):
 def moved_boxes(move, boxes):
     """``boxes`` (each a centre x, y, a width and a height in pixels, and
     an angle in degrees anticlockwise) where ``move`` (a ``marks_map``)
-    puts them: a list of the same, each turned and sized as the pixels
-    under it are; None for one that cannot be placed."""
+    puts them: a list of the same, each turned and sized as the pixels in
+    its middle are; None for one that cannot be placed. Where they come to
+    lie aslant (seen from elsewhere, or not square) a box goes along with its
+    width and holds as much as before: the way back leads to the same box."""
     if not boxes:
         return []
     xs, ys = [], []
-    for cx, cy, width, height, angle in boxes:
+    for cx, cy, _width, _height, angle in boxes:
         t = math.radians(angle)
-        a, b = width / 2, height / 2
-        # Its centre and the ends of its two half-axes
-        xs += [cx, cx + a * math.cos(t), cx - b * math.sin(t)]
-        ys += [cy, cy + a * math.sin(t), cy + b * math.cos(t)]
+        dx, dy = math.cos(t) / 2, math.sin(t) / 2
+        # Its middle, and half a pixel to either side of it along its width and its height
+        xs += [cx, cx - dx, cx + dx, cx + dy, cx - dy]
+        ys += [cy, cy - dy, cy + dy, cy - dx, cy + dx]
     xs, ys = move(xs, ys)
     moved = []
     for index, (_cx, _cy, width, height, angle) in enumerate(boxes):
-        (cx, ax, bx), (cy, ay, by) = xs[3 * index : 3 * index + 3], ys[3 * index : 3 * index + 3]
-        if not all(math.isfinite(value) for value in (cx, ax, bx, cy, ay, by)):
+        x, y = ([float(value) for value in values[5 * index : 5 * index + 5]] for values in (xs, ys))
+        if not all(map(math.isfinite, x + y)):
             moved.append(None)
             continue
+        along, across = (x[2] - x[1], y[2] - y[1]), (x[4] - x[3], y[4] - y[3])
+        longer, higher = math.hypot(*along), math.hypot(*across)
         if width:
-            angle = math.degrees(math.atan2(ay - cy, ax - cx))
+            angle = math.degrees(math.atan2(along[1], along[0]))
+            higher = abs(along[0] * across[1] - along[1] * across[0]) / longer if longer else 0.0
         elif height:
-            angle = math.degrees(math.atan2(by - cy, bx - cx)) - 90
-        moved.append((
-            float(cx),
-            float(cy),
-            2 * math.hypot(ax - cx, ay - cy),
-            2 * math.hypot(bx - cx, by - cy),
-            snap(angle),
-        ))
+            angle = math.degrees(math.atan2(across[1], across[0])) - 90
+        moved.append((x[0], y[0], width * longer, height * higher, snap(angle)))
     return moved
 
 

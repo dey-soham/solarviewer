@@ -27,10 +27,11 @@ from .image_meta import (
 from .line_cut import Line, values_at
 from .maps import beam_shape, flux_density, kelvin_by, kelvin_in_beam, unit_kind
 from .planes import image_planes
-from .regions import region_pixels, statistics, with_its_pixels
+from .regions import put_on_pixels, region_pixels, statistics
 from .rms import noise_box
 from .series import BEYOND, QUANTITIES, SOURCE_QUANTITIES, UNPLACED, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
+from .sky_view import moved_boxes, snap
 from .source_fit import (
     LEAST_PEAK,
     NoFit,
@@ -169,29 +170,15 @@ class _Move:
         return self.end + (np.asarray(points, dtype=float) - self.start) @ self.matrix.T
 
     def region(self, region):
-        """The RegionSpec ``region`` in the other image. Where the pixels are
-        alike (its edges would move by less than a quarter of one) it moves by
-        whole ones, so that it holds as many as before: a light curve must not
-        jump each time an edge passes over a pixel."""
+        """The RegionSpec ``region`` in the other image, on its pixels as the
+        viewer puts it there (regions.put_on_pixels)."""
         x1, y1, x2, y2 = region.corners
-        middle = np.array([(x1 + x2) / 2, (y1 + y2) / 2])
-        moved = self.points(middle)
-        reach = math.hypot(x2 - x1, y2 - y1) / 2
-        if np.abs(self.matrix - np.identity(2)).max() * reach < 0.25:
-            dx, dy = (int(v) for v in np.rint(moved - middle))
-            return region._replace(corners=(x1 + dx, y1 + dy, x2 + dx, y2 + dy))
-        angle = math.radians(region.angle)
-        along = self.matrix @ (math.cos(angle), math.sin(angle))
-        across = self.matrix @ (-math.sin(angle), math.cos(angle))
-        width, height = abs(x2 - x1), abs(y2 - y1)
-        box = (
-            *(float(v) for v in moved), width * math.hypot(*along), height * math.hypot(*across),
-            math.degrees(math.atan2(along[1], along[0])),
-        )
-        if region.shape == "rect":
-            box = with_its_pixels((*middle, width, height, region.angle), box)
-        x, y, width, height, angle = box
-        return region._replace(corners=(x - width / 2, y - height / 2, x + width / 2, y + height / 2), angle=angle)
+        here = (x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1), abs(y2 - y1), region.angle
+        drawn, exact = region.carried or (here, here)
+        (there,) = moved_boxes(lambda xs, ys: self.points(np.stack([xs, ys], axis=-1)).T, [exact])
+        x, y, width, height, angle = put_on_pixels(region.shape, drawn, there)
+        corners = tuple(snap(v) for v in (x - width / 2, y - height / 2, x + width / 2, y + height / 2))
+        return region._replace(corners=corners, angle=angle, carried=())
 
 
 # ---------------------------------------------------------------------------

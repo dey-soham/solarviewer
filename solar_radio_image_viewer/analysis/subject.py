@@ -128,7 +128,7 @@ class Subjects:
                 drawn, colour = known.drawn, known.colour
             else:
                 colour = known.colour if known else next(i for i in range(len(taken) + 1) if i not in taken)
-                drawn = _drawn(outline, pane)
+                drawn = _drawn(outline._replace(carried=region.carried), pane)
             taken.add(colour)
             seen[region.key] = _Seen(outline, pane.marks_moved, drawn, colour)
             regions.append(Region(region.key, region.name, colour, drawn))

@@ -487,6 +487,8 @@ def _save_regions(pane, _files):
             "corners": region.corners,
             "angle": region.angle,
             "name": region.name,
+            # (of one that came from another image: where it really is)
+            "carried": region.carried,
             # (the same region in two linked panes has the same one)
             "key": region.key,
             "selected": region is pane.selected_region,
@@ -497,7 +499,10 @@ def _save_regions(pane, _files):
 
 def _restore_regions(pane, saved, _files):
     pane.regions = [
-        Region(kept["shape"], kept["corners"], int(kept["key"]), float(kept["angle"]), str(kept.get("name") or f"Region {n}"))
+        Region(
+            kept["shape"], kept["corners"], int(kept["key"]), float(kept["angle"]),
+            str(kept.get("name") or f"Region {n}"), tuple(tuple(map(float, box)) for box in kept.get("carried") or ()),
+        )
         for n, kept in enumerate(saved, 1)  # (the first sessions had no names)
     ]
     pane.selected_region = next((r for r, kept in zip(pane.regions, saved) if kept["selected"]), None)

@@ -78,6 +78,11 @@ class RegionSpec(NamedTuple):
     corners: tuple  # (x1, y1, x2, y2) of its box in pixels, before it is turned
     angle: float = 0.0  # degrees anticlockwise about its middle
     name: str = ""
+    # Of one that came from another image: the box it was drawn with there, and
+    # where that is in this one (each its middle x and y, width, height and
+    # angle). The ``corners`` have it on the pixels here, up to half a one from
+    # there and with some more or fewer of them: it is taken on from these two
+    carried: tuple = ()
 
 
 class Quantity(NamedTuple):

@@ -729,7 +729,7 @@ class PaneTimeline(QObject):
                 x, y = x - middle[0], y - middle[1]
                 corners = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
                 corners, angle = tuple(round(value, 4) for value in corners), round(angle, 4)
-            region = RegionSpec(region.shape, corners, angle)
+            region = RegionSpec(region.shape, corners, angle, carried=() if turned else region.carried)
         cube = pane.source_path() if self.along_planes else ""
         return Of(settings, region, self._frequency or self._origin, turned, cube, grid)
 
@@ -802,7 +802,9 @@ class PaneTimeline(QObject):
         else:
             region, turned = self._pane.selected_region, None
             if self._of.turned and region is not None:
-                turned = self._pane.imagename, RegionSpec(region.shape, region.corners, region.angle)
+                turned = self._pane.imagename, RegionSpec(
+                    region.shape, region.corners, region.angle, carried=region.carried
+                )
             self._curve.measure(self._of, self.steps, turned, self._on_screen())
 
     def _show_curve(self, grown=None):

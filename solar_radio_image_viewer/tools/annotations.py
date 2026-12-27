@@ -318,6 +318,7 @@ class AnnotationsMixin:
         another frame): what they were before is no longer where to go back to."""
         self._annot_undo.clear()
         self._annot_redo.clear()
+        self._history_off = 0.0
 
     def _annot_selected_index(self):
         selected = self.selected_annotation

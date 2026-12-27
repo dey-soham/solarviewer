@@ -77,6 +77,25 @@ def with_its_pixels(box, moved):
     return x, y, width, height, angle
 
 
+def put_on_pixels(shape, drawn, exact):
+    """The box a region has in another image: it was ``drawn`` with one box in
+    its own, and that is ``exact`` there (each its middle x and y, width, height
+    and angle). Where the pixels are alike (its edges would move by less than a
+    quarter of one) it moves by whole ones, so that it holds as many as before:
+    a light curve must not jump each time an edge passes over a pixel. Else a
+    rectangle lies on pixels as it did (:func:`with_its_pixels`)."""
+    if np.hypot(*(_half_sides(exact) - _half_sides(drawn))).sum() < 0.25:
+        return *(then + round(now - then) for now, then in zip(exact[:2], drawn[:2])), *drawn[2:]
+    return with_its_pixels(drawn, exact) if shape == "rect" else tuple(exact)
+
+
+def _half_sides(box):
+    """Half the width and half the height of a box, each as a column (x, y)."""
+    _x, _y, width, height, angle = box
+    cos_t, sin_t = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    return np.array([[cos_t, -sin_t], [sin_t, cos_t]]) * (width / 2, height / 2)
+
+
 def region_pixels(shape, corners, angle, size):
     """The pixels a region holds of an image of ``size`` [x, y]: the box they
     are in (x1, x2, y1, y2; the ends excluded), and which of the box's pixels
