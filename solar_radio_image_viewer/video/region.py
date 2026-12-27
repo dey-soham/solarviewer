@@ -298,10 +298,12 @@ def placed(options, name, header, report=None):
             stays = "pixels" if still else "Solar X and Y"
             say(f"stays at its {stays} and does not follow the Sun's rotation: {e}")
     if still and not middle:
-        last = header["NAXIS1"] - 1, header["NAXIS2"] - 1
-        if one.with_sun or max(abs(box[1] - last[0]), abs(box[3] - last[1])) <= 2:
+        if one.with_sun or coordinate_type(fits_header(one.file)) != "hpc":
             return box
-        return 0, last[0], 0, last[1]  # (all of the image, of a composite, is all of one of another size)
+        # (a composite of nothing beyond its image: all of it is all of one of another size, too)
+        last = header["NAXIS1"] - 1, header["NAXIS2"] - 1
+        alike = max(abs(box[1] - last[0]), abs(box[3] - last[1])) <= 2
+        return box if alike else (0, last[0], 0, last[1])
     if one.lost and report:
         report(one.lost)
     # (with the rotation, as large as it was chosen: for another spacecraft the place it had then can be by the
