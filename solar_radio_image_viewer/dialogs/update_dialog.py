@@ -4,6 +4,7 @@ from ..ui.app import SETTINGS
 from ..ui.busy import begin_busy, end_busy
 from ..ui.errors import ask, message_box, show_error
 from ..ui.geometry import needed_height
+from ..ui.qt_exit import say_in_terminal
 from ..ui.widgets import button_bar, dialog_layout, kicker, link_button
 from .form import field_label, form_block
 from ..ui.styles import SPACE_S, set_tone
@@ -49,6 +50,10 @@ class UpdateCheckThread(QThread):
             install = updates.Install(version=__version__)
             update = updates.Update(error=f"Error checking for updates: {e}")
         self.update_checked.emit(install, update)
+
+
+def _say_that_it_waits(*_):
+    say_in_terminal("SolarViewer is being updated: it can be closed once that is done")
 
 
 class UpdateDialog(QDialog):
@@ -340,7 +345,7 @@ class UpdateDialog(QDialog):
         # (nor Ctrl+C in the terminal, which goes to every program started from it.
         # pip would stop half-way, itself or as this program ends that hears what
         # it says, and what it had begun to replace could not be imported any more)
-        self._heard = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        self._heard = signal.getsignal(signal.SIGINT)
         self._run_next_step()
 
     def _run_next_step(self):
@@ -362,7 +367,10 @@ class UpdateDialog(QDialog):
         process.errorOccurred.connect(self._on_update_error)
         self._pip = process
         logger.info(f"Executing: {' '.join(command)}")
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # (what is started now ignores it as well)
         process.start(command[0], command[1:])
+        if self._pip is not None and self._heard is not signal.SIG_IGN:
+            signal.signal(signal.SIGINT, _say_that_it_waits)
 
     def _show_pip_output(self):
         """pip's output, to the log window and the log file; its latest line

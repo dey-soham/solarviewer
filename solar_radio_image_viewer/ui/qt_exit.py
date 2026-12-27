@@ -37,6 +37,12 @@ def before_qt_exit(callback):
     _callbacks.append(callback)
 
 
+def say_in_terminal(text):
+    """Write the line ``text`` in the terminal; for the handler of a signal,
+    which may come in the middle of another line: once that is written."""
+    QTimer.singleShot(0, lambda: print(text, file=sys.stderr, flush=True))
+
+
 _to_end = False  # Ctrl+C came while the program could not end yet
 
 
@@ -53,8 +59,7 @@ def end_on_interrupt(when=""):
     def interrupted(*_):
         global _to_end
         _to_end = True
-        # (not in here: the program may be in the middle of writing there)
-        QTimer.singleShot(0, lambda: print(f"SolarViewer ends when {when}", file=sys.stderr, flush=True))
+        say_in_terminal(f"SolarViewer ends when {when}")
 
     signal.signal(signal.SIGINT, interrupted if when else signal.SIG_DFL)
     if _to_end and not when:
