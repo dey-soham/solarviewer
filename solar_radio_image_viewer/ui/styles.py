@@ -427,9 +427,9 @@ LIGHT_PALETTE = {
     "status_on": "#287a4d",
     "status_off": "#bb4335",
     "secondary": "#5c5783",
-    "switch_track": "#6f7386",  # a switch's track when off
-    "switch_track_hover": "#5b5f70",
-    "switch_knob": "#d6d9e6",  # a switch's knob when off (assets/switch_off_light.svg)
+    "switch_track": "#b2b6ca",  # a switch's track when off: paler than that of one that is on
+    "switch_track_hover": "#9397ab",
+    "switch_knob": "#ffffff",  # a switch's knob when off (assets/switch_off_light.svg)
     # The splash screen's own golden sun look
     "brand_gold": "#d4a535",
     "brand_orange": "#f5a623",
