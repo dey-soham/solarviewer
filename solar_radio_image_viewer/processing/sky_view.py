@@ -46,7 +46,7 @@ class KeptView(NamedTuple):
     xlim: tuple
     ylim: tuple
     # Of an image converted to another sky frame, during a step to the
-    # next file (which is loaded as it is, then converted as this was)
+    # next file (which is loaded as it is, then converted as this was) or plane
     turned: bool
     kind: Optional[str]  # its sky frame (wcs_kind)
     wcs: object  # its 2D WCS, or None

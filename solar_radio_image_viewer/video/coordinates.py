@@ -89,12 +89,13 @@ def converted_file(path, target, cache_dir):
     """``path`` in coordinates ``target`` ("hpc" or "radec"): ``path``
     itself (as FITS) if it already is, else the converted copy in
     ``cache_dir`` (made now if needed)."""
-    from ..processing.image_meta import fits_header
+    from ..processing.image_meta import fits_header, file_signature
 
+    # (of the user's own file: the time of one unpacked or exported from it is that of its last use)
+    signature = file_signature(cube_of(path)[0])
     try:
         source = fits_image_path(path)
         own = coordinate_type(fits_header(source))
-        stat = os.stat(source)
     except Exception as e:
         raise ConversionError(why_unreadable(path, e))
     if own == target:
@@ -102,7 +103,7 @@ def converted_file(path, target, cache_dir):
     if own not in ("hpc", "radec"):
         raise ConversionError("has no sky coordinates to convert")
 
-    key = f"{os.path.abspath(path)}|{stat.st_mtime_ns}|{stat.st_size}|{target}"
+    key = f"{os.path.abspath(path)}|{signature}|{target}"
     name = hashlib.sha1(key.encode()).hexdigest()[:20] + ".fits"
     out = os.path.join(cache_dir, name)
     if os.path.exists(out):

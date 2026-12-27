@@ -140,9 +140,9 @@ def sum_scale(header, wcs=None):
     if flux is not None:
         try:
             if wcs is None:
-                from astropy.wcs import WCS
+                from ..coordinates.sky_grid import sky_wcs
 
-                wcs = WCS(header, naxis=2)
+                wcs = sky_wcs(header)
             from astropy.wcs.utils import proj_plane_pixel_scales
 
             sx, sy = (abs(float(v)) for v in proj_plane_pixel_scales(wcs.celestial))
