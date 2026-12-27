@@ -26,6 +26,7 @@ that a window starts do not look in any case.
 """
 
 import functools
+import glob
 import importlib
 import inspect
 import logging
@@ -140,20 +141,83 @@ def why_no_start(error):
             "Connect to the internet and start SolarViewer again."
         )
     if kind in ("NoReadme", "BadReadme", "BadLock"):
+        if _lock_says(os.path.expanduser(folder)) is None:
+            return (
+                f"Another program is downloading the tables CASA computes with, to {folder}. "
+                "Start SolarViewer again when it has finished."
+            )
         # (what is left of a download that was ended half way; CASA goes
         # neither on with it nor over it, at this start or any later one)
-        return (
-            f"CASA cannot use the tables it computes with, in {folder}: a download of them seems to have been "
-            "broken off. Empty that folder and start SolarViewer again: CASA then downloads them anew, about 870 MB."
-        )
+        return _broken_off(config)
     return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
+
+
+def _broken_off(config):
+    # (CASA fills an empty folder as it loads only with both of its switches on)
+    looks = config.measures_auto_update and config.data_auto_update
+    then = "start SolarViewer again" if looks else "run python -m casaconfig --update-all"
+    return (
+        f"CASA cannot use the tables it computes with, in {config.measurespath}: a download of them seems to have "
+        f"been broken off. Empty that folder and {then}: CASA then downloads them anew, about 870 MB."
+    )
+
+
+def _lock_says(folder):
+    """Who replaces CASA's tables in ``folder``, or was ended while it did, as
+    CASA's lock there has it; "" if nobody. None while a program is at it."""
+    try:
+        import fcntl
+
+        with open(os.path.join(folder, "data_update.lock")) as lock:
+            fcntl.lockf(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return lock.read()
+    except BlockingIOError:
+        return None
+    except (ImportError, OSError, ValueError):  # (no such lock, or not CASA's)
+        return ""
+
+
+def _written_since_locked(folder):
+    """Whether a measures table in ``folder`` was written since CASA's lock
+    was: by the time that unpacking does not set back to the archive's."""
+    locked = os.stat(os.path.join(folder, "data_update.lock")).st_mtime_ns
+    return any(
+        os.stat(path).st_ctime_ns >= locked
+        for of in ("geodetic", "ephemerides")
+        for path in glob.iglob(os.path.join(glob.escape(folder), of, "*", "*"))
+    )
+
+
+def cut_short():
+    """``(which download was broken off, what to do)`` where CASA has loaded
+    with tables that were being replaced when their program was killed, or the
+    computer went off; ("", "") otherwise. CASA says in its lock who replaces
+    them, and takes a readme away before it writes: both stay so, and it neither
+    repairs such tables nor looks for newer ones any more. The readme of the
+    measures tables goes before their download is asked for: where that failed
+    at once, the tables are whole."""
+    try:
+        from casaconfig import config
+
+        folder = os.path.expanduser(config.measurespath)
+        which = _lock_says(folder)
+        if not which:
+            return "", ""
+        if os.path.exists(os.path.join(folder, "readme.txt")) and (
+            os.path.exists(os.path.join(folder, "geodetic", "readme.txt")) or not _written_since_locked(folder)
+        ):
+            return "", ""
+    except Exception:  # (no CASA, or no folder of its own)
+        return "", ""
+    return which, (
+        _broken_off(config) + " SolarViewer shows and measures images without them; other work with CASA may fail."
+    )
 
 
 def until_replaced():
     """What Ctrl+C waits for while CASA replaces its tables ("SolarViewer ends
     when ..."), and the way out, as a server that takes a request and does not
-    answer puts it off for ever. What that costs is said here: the next start
-    does not say it, since CASA loads with tables cut short, too."""
+    answer puts it off for ever. What that costs is said here, before it is done."""
     from casaconfig import config
 
     return (
@@ -247,24 +311,29 @@ def _replacing(original, report, _state):
     was there to replace: after a first download that was broken off CASA does
     not load, and ``why_no_start`` says what to do."""
 
-    def opens(*args, **kwargs):
-        import fcntl  # (not on Windows, where CASA is not either)
-
-        lock = open(*args, **kwargs)
-        fcntl.lockf(lock, fcntl.LOCK_EX)  # (as ``original`` does next: it has it then)
-        report(REPLACE)
-        return lock
-
     @functools.wraps(original)
     def wrapper(*args, **kwargs):
         if "pull_data" in (*args, *kwargs.values()):  # (which of its functions asks)
             return original(*args, **kwargs)
+        reported = []
+
+        def opens(*args, **kwargs):
+            import fcntl  # (not on Windows, where CASA is not either)
+
+            lock = open(*args, **kwargs)
+            fcntl.lockf(lock, fcntl.LOCK_EX)  # (as ``original`` does next: it has it then)
+            reported.append(report(REPLACE))
+            return lock
+
         module = importlib.import_module("casaconfig.private.get_data_lock")
         module.open = opens  # (goes before Python's own there; the lock is all it opens)
         try:
-            return original(*args, **kwargs)
+            lock = original(*args, **kwargs)
         finally:
             del module.open
+        if not reported:  # (a casaconfig that opens it in another way)
+            report(REPLACE)
+        return lock
 
     return wrapper
 

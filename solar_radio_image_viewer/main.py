@@ -11,17 +11,21 @@ os.environ["CASARC"] = "/dev/null"  # Prevent CASA config loading
 os.environ.setdefault("OPENSSL_CONF", "/dev/null")
 
 import sys
-from contextlib import contextmanager
+import time
+from contextlib import contextmanager, suppress
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings, Qt, QTimer, QUrl
+from PyQt5.QtWidgets import QMessageBox
 
 # Import theme manager FIRST, before viewer
 from .ui.styles import theme_manager
 from .ui.app import create_app, apply_theme, start_again_at_exit
-from .ui.errors import ask, show_error
+from .ui.errors import ask, message_box, show_error
 from .ui.garbage import keep_what_is_loaded
 from .ui.qt_exit import close_on_interrupt, end_on_interrupt
+from .ui.widgets import as_typed
 from .utils.command_line import command
+from .utils.saved_settings import saved
 from . import __version__
 
 import warnings
@@ -55,6 +59,11 @@ warnings.filterwarnings("ignore", message="This download has been started in a t
 from PyQt5.QtCore import QThread, pyqtSignal
 
 
+# Matplotlib has the lock of its list of fonts for a moment: one that is older
+# than this (seconds) was left behind by a program that was killed
+LEFT_BEHIND = 600
+
+
 class LoaderThread(QThread):
     """Background thread to load heavy modules and initialize the viewer."""
 
@@ -79,7 +88,7 @@ class LoaderThread(QThread):
     def _load_fonts(self):
         """Matplotlib's list of the fonts there are. Where it has none yet it
         writes one, under a lock: a program that ended in the middle would leave
-        the lock, and each later start would wait for it."""
+        the lock, and each later start would wait for it, and write none."""
         from matplotlib import cbook
 
         lock = getattr(cbook, "_lock_path", None)  # (a Matplotlib without it calls none)
@@ -87,9 +96,13 @@ class LoaderThread(QThread):
 
         @contextmanager
         def told(path):
-            # (a lock that is there already, another program's or one left
-            # behind, is only waited for: nothing is written here meanwhile)
-            if not os.path.exists(f"{path}.matplotlib-lock"):
+            held = f"{path}.matplotlib-lock"
+            with suppress(OSError):
+                if time.time() - os.path.getmtime(held) > LEFT_BEHIND:
+                    os.unlink(held)
+            # (a lock that is there already is only waited for: nothing is
+            # written here meanwhile)
+            if not os.path.exists(held):
                 self.ends_when.emit(written)
             with lock(path):
                 self.ends_when.emit(written)
@@ -242,7 +255,6 @@ def main():
     # as it was last) and fonted, before the viewer is imported so
     # Matplotlib's colours are right from the start
     app = create_app(args.theme)
-    end_on_interrupt()
     settings = QSettings("SolarViewer", "SolarViewer")
 
     # === STANDARD VIEWER LAUNCH SEQUENCE ===
@@ -367,6 +379,15 @@ def main():
             if headline:
                 logger.info(f"{headline}. {advice}")
                 win.statusBar().showMessage(f"{headline}. {casa_data.HOW_TO_STOP}", 30000)
+            # Tables of CASA's that were cut short: said once each time they were
+            which, advice = casa_data.cut_short()
+            if which and saved("casa/cut_short", "") != which:
+                settings.setValue("casa/cut_short", which)
+                logger.warning(advice)
+                box = message_box(
+                    win, QMessageBox.Warning, "CASA's tables are cut short", as_typed(advice), modality=Qt.NonModal
+                )
+                box.show()
 
             # What the command line named: with the window up and the splash
             # gone, so that what loading it says can be seen. What can wait

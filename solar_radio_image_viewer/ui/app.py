@@ -27,6 +27,7 @@ from ..utils.saved_settings import saved
 from .activity import start_indicator
 from .focus_ring import start_focus_ring
 from .garbage import start_collecting
+from .qt_exit import end_on_interrupt
 from .styles import theme_manager
 
 SETTINGS = ("SolarViewer", "SolarViewer")
@@ -236,9 +237,12 @@ def _setup_scaling(platform=None, scales=None):
 def create_app(theme=None, argv=None):
     """The application, created if there is none yet, in ``theme`` ("dark",
     "light", or None for the saved choice), with fonts and styling applied.
-    The styling follows every later theme change on its own."""
+    The styling follows every later theme change on its own. Ctrl+C in the
+    terminal ends the program from then on (see qt_exit)."""
     app = QApplication.instance()
     if app is None:
+        # (a KeyboardInterrupt in a method that Qt calls has PyQt abort it)
+        end_on_interrupt()
         argv = sys.argv if argv is None else argv
         found = []
 
