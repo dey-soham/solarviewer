@@ -14,6 +14,7 @@ No Qt here (frames are drawn in worker processes).
 """
 
 import logging
+from contextlib import suppress
 
 import numpy as np
 
@@ -128,7 +129,9 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None,
                     f"frame is {names.get(own, 'without sky coordinates')}"
                 )
             return
-        wcs = [sky_wcs(one) for one in (made_on, header)]
+        wcs = [sky_wcs(made_on)] * 2
+        with suppress(ValueError):  # (at the same pixels, where the frame's coordinates cannot be read)
+            wcs[1] = sky_wcs(header)
         scales = [1.0 / (float(abs(proj_plane_pixel_scales(one.celestial)[0])) * 3600) for one in wcs]
 
         def to_pixel(point):
