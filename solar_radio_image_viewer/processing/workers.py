@@ -43,14 +43,20 @@ SHARED = (
 def start_fork_server():
     """Have the process that workers are forked from start and load SHARED,
     while the window is still being built: it returns at once. Nothing where
-    workers are not forked from one."""
+    workers are not forked from one. Call it on the main thread."""
     if not sys.platform.startswith("linux"):
         return
     try:
         from multiprocessing import forkserver
 
         process_context(SHARED)
-        forkserver.ensure_running()
+        # (what is started now ignores Ctrl+C from its first moment: it is for the
+        # window's process, and this one would say where it was in the terminal)
+        heard = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            forkserver.ensure_running()
+        finally:
+            signal.signal(signal.SIGINT, heard)
     except Exception as e:  # (the first worker starts it, then)
         logger.info("The process for the workers could not be started ahead: %s", e)
 
