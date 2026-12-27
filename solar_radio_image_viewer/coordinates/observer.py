@@ -415,7 +415,10 @@ def sun_axes(image, header, obstime):
 def _sun_for(image, header, obstime):
     """(sun_radec's answer, the axes it is from: None for the Sun seen from
     the Earth's centre)."""
+    from ..processing.planes import cube_of
+
     try:
+        image, _plane = cube_of(image)  # (the plane of a cube is not a file)
         key = (os.path.abspath(image), os.path.getmtime(image), obstime.isot)
     except (OSError, TypeError):
         key = None
