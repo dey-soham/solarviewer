@@ -156,8 +156,10 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   LauncherButton  a 28px bordered icon button opening a window
 #   KeyValue        a QTableWidget of label/value rows, no frame, mostly no header
 #   DocumentTabs    the QTabBar of the main window's image tabs
-#   StartRow        a clickable QFrame row of the welcome page: something to start with
-#   RecentRow       one of its recent files, or a session to reopen
+#   StartCard       a way in on the start page: a button with an icon, a name and a line
+#   RecentTile      a file opened lately, or a session, there: its picture, and three lines
+#   LargeButton     the one button of an empty state
+#   OtherImage      an image open elsewhere, in the small form of the start page
 #   ChoiceRow       a QFrame row of the card that starts a composite (live="true":
 #                   it can be made)
 #   LayerRow        a QFrame row of an image in a composite (own="true": that of the pane)
@@ -250,8 +252,10 @@ ROLES = (
     "LauncherButton",
     "KeyValue",
     "DocumentTabs",
-    "StartRow",
-    "RecentRow",
+    "StartCard",
+    "RecentTile",
+    "LargeButton",
+    "OtherImage",
     "ChoiceRow",
     "LayerRow",
     "RowButton",
@@ -824,14 +828,49 @@ def get_stylesheet(palette, is_dark=True):
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_PALETTE['link']};
     }}
-    QFrame#StartRow, QFrame#RecentRow {{
+    /* --- the start page (ui/empty_canvas.py) --- */
+    QPushButton#StartCard, QPushButton#StartCard:default {{
+        background-color: {p['surface']};
+        border: none;
+        border-radius: {RADIUS_LG}px;
+        padding: 0px;
+        min-height: 0px;
+    }}
+    QPushButton#RecentTile, QPushButton#RecentTile:default {{
         background-color: transparent;
         border: none;
         border-radius: {RADIUS_LG}px;
+        padding: 0px;
+        min-height: 0px;
     }}
-    QFrame#StartRow:hover, QFrame#RecentRow:hover {{
-        background-color: {p['hover']};
+    QPushButton#OtherImage {{
+        background-color: transparent;
+        color: {p['text']};
+        border: none;
+        padding: 0px {SPACE_S}px;
+        min-height: 28px;
+        text-align: left;
+        font-weight: 400;
     }}
+    QPushButton#StartCard:hover, QPushButton#RecentTile:hover, QPushButton#OtherImage:hover {{
+        background-color: {p['fill']};
+    }}
+    QPushButton#StartCard:pressed, QPushButton#RecentTile:pressed, QPushButton#OtherImage:pressed {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#LargeButton {{
+        background-color: {p['fill']};
+        border: none;
+        min-height: 36px;
+        padding: 0px {SPACE_XL}px;
+    }}
+    QPushButton#LargeButton:hover {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#LargeButton:pressed {{
+        background-color: {p['fill_press']};
+    }}
+    /* --- */
     QFrame#ChoiceRow {{
         background-color: transparent;
         border: 1px solid transparent;

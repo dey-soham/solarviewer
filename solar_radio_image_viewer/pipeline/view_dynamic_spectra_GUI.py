@@ -50,7 +50,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
-from PyQt5.QtGui import QCursor, QKeySequence
+from PyQt5.QtGui import QKeySequence
 
 from ..processing.plasma import drift_rate, speed_text
 from ..ui.app import apply_theme
@@ -724,19 +724,18 @@ class MainWindow(
         # No spectrum: how to open one, with those opened lately; else the
         # plot, the time bar and the overview
         starts = [
-            Start("start_spectrum.svg", "Open dynamic spectrum…", "A FITS file on this computer",
+            Start("folder-open", "Open…", "A dynamic spectrum on this computer",
                   lambda: self.openFile(), "Ctrl+O"),
-            Start("start_server.svg", "Open from server…", "A FITS file, of which only the part shown is fetched",
+            Start("server", "From a server…", "Only the part shown is fetched",
                   self.openRemote, "Ctrl+Shift+O"),
         ]
         self.emptyCanvas = EmptyCanvas(
-            lambda: starts, "Or drop a file anywhere",
-            recent=recent_spectra, icon_of=lambda path: "start_spectrum.svg",
+            lambda: starts, "Or drop a file anywhere", title="Dynamic spectra",
+            sentence="See how bright the Sun was at each frequency and time, and measure how fast a burst drifts.",
+            recent=recent_spectra,
         )
         self.emptyCanvas.pathRequested.connect(self.openFile)
-        self.emptyCanvas.allRecentRequested.connect(
-            lambda: self.recentMenu.exec_(QCursor.pos())
-        )
+        self.emptyCanvas.allRecentRequested.connect(lambda: self.emptyCanvas.open_menu(self.recentMenu))
         dataView = QWidget()
         columnLayout = QVBoxLayout(dataView)
         columnLayout.setContentsMargins(0, 0, 0, 0)
