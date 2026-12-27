@@ -9,11 +9,14 @@ astropy makes Solar X and Y of those.
 
 ``standard_axes`` says it in the standard's words, and fits_io writes them
 into the copy of such an image that is read in its place: whatever reads an
-image then finds the axes it knows. No Qt here.
+image then finds the axes it knows. So it does with an image of any sky that
+lies on its side, of which CASA finds no axes unless a PC matrix says so. No Qt
+here.
 """
 
 import math
 import re
+from collections import ChainMap
 
 # "Solar-X", "solar_x", "SOLX", "solar-west"
 _SOLAR = re.compile(r"sol(?:ar)?[-_ ]?(?:(x|west)|(y|north))", re.IGNORECASE)
@@ -78,11 +81,50 @@ def _turn(header):
     return turn
 
 
+_CD, _PC = (tuple(f"{name}{row}_{column}" for row in (1, 2) for column in (1, 2)) for name in ("CD", "PC"))
+_TURNS = "CROTA1", "CROTA2", *_CD, *_PC
+
+
+def _on_its_side(header):
+    """The keywords that say that the pixels of the image with this ``header``
+    are turned by a quarter, as CASA can read it: by a PC matrix of 1 and -1.
+    None for those that have to go; {} for any other image."""
+    if not header.get("CTYPE1") or "CD3_3" in header:
+        return {}
+    steps, turn = [_number(header, key) for key in ("CDELT1", "CDELT2")], _number(header, "CROTA2")
+    cd, pc = ([_number(header, key) or 0.0 for key in keys] for keys in (_CD, _PC))
+    if any(cd):
+        along, right, up, across = cd
+    elif not all(steps):
+        return {}
+    elif any(pc):
+        if abs(pc[1]) == abs(pc[2]) == 1:
+            return {}
+        along, right, up, across = (step * part for step, part in zip((steps[0], steps[0], steps[1], steps[1]), pc))
+    elif turn is not None and abs(math.cos(math.radians(turn))) < 1e-6:
+        side = round(math.sin(math.radians(turn)))
+        along, right, up, across = 0.0, -side * steps[1], side * steps[0], 0.0
+    else:
+        return {}
+    if not (right and up) or max(abs(along), abs(across)) > 1e-6 * min(abs(right), abs(up)):
+        return {}
+    said = dict.fromkeys(key for key in _TURNS if key in header)
+    turned = 0.0, math.copysign(1, right), math.copysign(1, up), 0.0
+    return {**said, "CDELT1": abs(right), "CDELT2": abs(up), **dict(zip(_PC, turned))}
+
+
 def standard_axes(header):
     """The keywords that say where the image with the FITS ``header`` (any
-    mapping) is, in the standard's words: Solar X and Y in arcsec. {} for a
-    header that can be read as it is, for one of anything but Solar X and Y,
-    and for one that does not say enough."""
+    mapping) is, in words that all that reads images knows, and None for those
+    that have to go. {} for a header that can be read as it is."""
+    found = _solar_axes(header)
+    return {**found, **_on_its_side(ChainMap(found, header))}
+
+
+def _solar_axes(header):
+    """...in the standard's words: Solar X and Y in arcsec. {} for a header
+    that has them, for one of anything but Solar X and Y, and for one that does
+    not say enough."""
     names = [str(header.get(key) or "").strip() for key in ("CTYPE1", "CTYPE2")]
     steps = [_number(header, key) for key in ("CDELT1", "CDELT2")]
     solar = [found and found.lastindex for found in map(_SOLAR.fullmatch, names)] == [1, 2]
@@ -113,13 +155,20 @@ def standard_axes(header):
 
 
 def use_standard_axes(header):
-    """Put the astropy ``header``'s sky axes into the standard's words, with a
+    """Put the astropy ``header``'s sky axes into words all know, with a
     line of HISTORY on what they were. Whether there was anything to do."""
     found = standard_axes(header)
     if not found:
         return False
-    was = ", ".join(f"{key} = {header[key]!r}" for key in ("CTYPE1", "CDELT1", "CUNIT1") if key in header)
+    named = "CTYPE1" in found
+    was = ", ".join(
+        f"{key} = {header[key]!r}" for key in ("CTYPE1", "CDELT1", "CUNIT1") * named + _TURNS if key in header
+    )
     for key, value in found.items():
-        header[key] = (value, "")
-    header.add_history(f"SolarViewer: axes written as Solar X and Y in arcsec; they had {was}")
+        if value is None:
+            header.remove(key, ignore_missing=True)
+        else:
+            header[key] = (value, "")
+    now = "axes written as Solar X and Y in arcsec" if named else "their turn written as a PC matrix"
+    header.add_history(f"SolarViewer: {now}; they had {was}")
     return True

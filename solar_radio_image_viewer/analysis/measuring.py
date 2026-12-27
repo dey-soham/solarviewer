@@ -25,6 +25,7 @@ from ..processing.series import (
     measure_series,
     read_frames,
     same_places,
+    same_size,
     track_series,
 )
 from ..processing.series_pool import WORKERS
@@ -61,6 +62,11 @@ class Job(NamedTuple):
     follows: bool = False  # it keeps its place on the Sun
     reference_plane: Optional[int] = None  # the plane of ``reference``, of a cube of times
     grid: Optional[tuple] = None  # Frame.grid of the image it was drawn on, if that is known
+    along: bool = False  # that goes along with the Sun's rotation (series_frames.turn_along)
+
+    def is_there(self, grid):
+        """Whether the same pixels are meant in an image with this Frame.grid."""
+        return same_places(self.grid, grid, along=True) if self.along else same_size(self.grid, grid)
 
 
 class Table:
@@ -94,7 +100,7 @@ class Table:
         notes = [note for note in map(partial(_own, which=which), row.note.split(" · ")) if note]
         unmoved = [note for note in notes if note.startswith(NOT_MOVED)]
         stays = unmoved or not self.job.follows
-        if stays and row.values is not None and not same_places(self.job.grid, row.frame.grid):
+        if stays and row.values is not None and not self.job.is_there(row.frame.grid):
             self.apart[place], notes = True, [*unmoved, OTHER_SIZE]
         elif row.values is not None:
             self._take_values(place, row, which)

@@ -41,10 +41,12 @@ from .series_frames import (  # (Series, read_frame and read_frames are of this 
     NOT_READ,
     Frame,
     Series,  # noqa: F401
+    pixel_sizes,  # noqa: F401
     read_frame,  # noqa: F401
     read_frames,  # noqa: F401
     remember_frame,
     same_places,  # noqa: F401
+    same_size,  # noqa: F401
 )
 from .series_pool import series_pool
 from .stokes import SUN_RADIUS_ARCMIN, planes_needed

@@ -294,15 +294,23 @@ def nearby_size(view, shape):
     return all(abs(new - old) <= 0.02 * old for new, old in zip(shape, view.shape))
 
 
+def _resized(view, shape):
+    """Whether an image of ``shape`` is of another size than the one ``view``
+    was of: but for the pixel or two that those of a ``turned`` view differ by,
+    and those of a ``still`` one (series_frames.same_size)."""
+    if view.still and not view.turned:
+        return any(abs(new - old) > 2 for new, old in zip(shape, view.shape))
+    return shape != tuple(view.shape) and not (view.turned and nearby_size(view, shape))
+
+
 def _other_pixels(view, shape, wcs):
     """Whether the image of ``shape`` and ``wcs``, in the same sky frame as
     the one ``view`` was of, has other pixels: as another frequency of a
-    series can, more or fewer of them (but for the pixel or two that those
-    of a ``turned`` view differ by), or larger or smaller ones, or turned.
+    series can, more or fewer of them, or larger or smaller ones, or turned.
     The same pixels are another place on the sky in it."""
     if view.wcs is None or not view.kind or wcs_kind(wcs) != view.kind:
         return False
-    if shape != tuple(view.shape) and not (view.turned and nearby_size(view, shape)):
+    if _resized(view, shape):
         return True
     old, new = (np.diag(unit_scales(one)) @ one.pixel_scale_matrix for one in (view.wcs, wcs))
     # (alike: from the middle to the edge none gets half a pixel away from where it was)
@@ -355,8 +363,10 @@ def _shift(view, shape, wcs):
     in Solar XY as far as the Sun's middle is, for the Sun moves on through
     images that are all of one place in RA/Dec (a ``still`` one stays); else as
     far as that of a ``turned`` image is. None if the image is of another size."""
-    if shape != tuple(view.shape) and not (view.turned and nearby_size(view, shape)):
+    if _resized(view, shape):
         return None
+    if view.still and not view.turned:
+        return 0, 0
     before, now = suns_middle(view.wcs), suns_middle(wcs)
     if before and now and not view.still:
         # (each step as it is, however small: many of them add up)
@@ -389,7 +399,7 @@ def limits_for(view, shape, wcs=None, header=None):
     if _other_pixels(view, shape, wcs):
         return None if _whole(view) else _same_sky(view, shape, wcs, header or {})
     shift = _shift(view, shape, wcs)
-    if shift is None or any(shift) and _whole(view):
+    if shift is None or (any(shift) or shape != tuple(view.shape)) and _whole(view):
         return None
     limits = tuple(tuple(edge + by for edge in ends) for ends, by in zip((view.xlim, view.ylim), shift))
     return limits if not any(shift) or _on_image(limits, shape) else None

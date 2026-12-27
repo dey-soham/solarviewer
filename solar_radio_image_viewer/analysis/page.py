@@ -722,7 +722,8 @@ class Page(QWidget):
         x1, y1, x2, y2 = (f"{value:g}" for value in job.region.corners)
         shape = "the ellipse in the box" if job.region.shape == "ellipse" else "the box"
         turned = f", turned by {job.region.angle:g} degrees" if job.region.angle else ""
-        follows = "moved with the Sun" if model.follow and not model.why_not_follow() else "at the same pixels in every image"
+        moved = model.follow and not model.why_not_follow(region.drawn)
+        follows = "moved with the Sun" if moved else "at the same pixels in every image"
         return (
             f"{region.name}: {shape} from pixel ({x1}, {y1}) to ({x2}, {y2}){turned} of "
             f"{model.drawn_on(region.drawn)}, {follows}"

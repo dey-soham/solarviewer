@@ -16,7 +16,7 @@ from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
 from ..processing.image_meta import file_signature, flux_scale
-from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, read_frame
+from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, pixel_sizes, read_frame
 from ..processing.temp_files import session_folder
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
@@ -67,8 +67,8 @@ class Track(NamedTuple):
 
 def _pixels(grid):
     """"192 × 192 pixels of 99.4″", of a Frame.grid."""
-    nx, ny, *cell = grid
-    return f"{nx:,} × {ny:,} pixels" + (f" of {max(cell):.4g}″" if cell else "")
+    sizes = pixel_sizes(grid)
+    return f"{grid[0]:,} × {grid[1]:,} pixels" + (f" of {max(sizes):.4g}″" if sizes else "")
 
 
 def _between(track, part):
@@ -340,23 +340,28 @@ class Model(QObject):
             QSettings("SolarViewer", "SolarViewer").setValue(FOLLOW_SUN[0], on)
             self._chosen_anew()
 
-    @property
-    def moves(self):
-        """Whether the regions, and the line, are moved with the Sun: not
-        through images that go along with its rotation themselves."""
-        return self.follow and not self._turns_along()
-
-    def _turns_along(self):
-        shown = self.pane.source_path() if self.series is not None and self.pane is not None else ""
-        place = self.series.index_of(shown) if shown else None
+    def _turns_along(self, path):
+        """Whether the image ``path`` is one of several that go along with the
+        Sun's rotation themselves: what was drawn on it is not moved with the Sun."""
+        place = self.series.index_of(path) if self.series is not None and path else None
         return place is not None and self.series.turns_along(place)
 
-    def why_not_follow(self):
+    def why_not_follow(self, drawn=None):
         """Why the regions, or the line, cannot follow the Sun through these
-        images, or ""."""
-        if self.follow and self._turns_along():
+        images, or ""; of one of them alone, that was ``drawn`` (a Drawn)."""
+        if not self.follow:
+            return ""
+        if drawn is not None:
+            on = [drawn.image]
+        elif self.finds == LINE:
+            on = [self.subject.line.drawn.image] if self.subject.line is not None else []
+        else:
+            on = [region.drawn.image for region in self.subject.regions]
+        if not on and self.pane is not None:
+            on = [self.pane.source_path()]
+        if on and all(map(self._turns_along, on)):
             return "These images follow the Sun's rotation themselves: at the same pixels it is the same place on the Sun"
-        for name, table in self.tables() if self.follow else ():
+        for name, table in self.tables():
             for note, count in list(table.said.items()):
                 if note.startswith(NOT_MOVED) and count == np.count_nonzero(table.done):
                     what = "The line stays" if name == THE_LINE else "The regions stay"
@@ -393,9 +398,10 @@ class Model(QObject):
         spec = self._spec_of(drawn)
         if not spec:
             return None
-        grid = self._grid_of(drawn.image)
-        if not self.moves:
-            return Job(settings, spec, finds=finds, grid=grid)
+        # (by the image it was drawn on, whichever is on screen now)
+        grid, along = self._grid_of(drawn.image), self._turns_along(drawn.image)
+        if along or not self.follow:
+            return Job(settings, spec, finds=finds, grid=grid, along=along)
         return Job(settings, spec, drawn.image, finds, follows=True, reference_plane=drawn.plane, grid=grid)
 
     def _spec_of(self, drawn):
@@ -423,9 +429,10 @@ class Model(QObject):
         points = self._spec_of(line.drawn) if line is not None else None
         if not points:
             return None
+        along = self._turns_along(line.drawn.image)
         return Job(
-            self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.moves, line.drawn.plane,
-            self._grid_of(line.drawn.image),
+            self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow and not along,
+            line.drawn.plane, self._grid_of(line.drawn.image), along,
         )
 
     @property

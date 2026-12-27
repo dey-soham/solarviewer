@@ -731,7 +731,8 @@ class PaneTimeline(QObject):
                 corners, angle = tuple(round(value, 4) for value in corners), round(angle, 4)
             region = RegionSpec(region.shape, corners, angle, carried=() if turned else region.carried)
         cube = pane.source_path() if self.along_planes else ""
-        return Of(settings, region, self._frequency or self._origin, turned, cube, grid)
+        along = grid is not None and self.turns_along
+        return Of(settings, region, self._frequency or self._origin, turned, cube, grid, along)
 
     @property
     def turns_along(self):

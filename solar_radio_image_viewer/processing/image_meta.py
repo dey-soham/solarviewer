@@ -266,20 +266,11 @@ def pixel_scales_deg(csys):
 _ARCSEC = {"deg": 3600.0, "degree": 3600.0, "degrees": 3600.0, "arcmin": 60.0, "arcsec": 1.0, "arcsecs": 1.0, "arcseconds": 1.0}
 
 
-def pixel_size(header):
-    """The size on the sky of the pixels of the image with this FITS
-    ``header``, in arcsec along x and along y, however they are turned; () if
-    it does not say (as coordinates/sky_grid.sky_wcs has it, for thousands of
-    headers)."""
-    steps = _sky_steps(header)
-    return () if steps is None else tuple(round(float(size), 6) for size in np.hypot(*steps))
-
-
 def pointing(header):
     """Solar X and Y in arcsec of the middle of the image with this FITS
     ``header``; () if it is not in these, or does not say. (For thousands of
     headers: as on a flat sky, which near the Sun is less than a pixel off.)"""
-    steps = _sky_steps(header) if header_frame(header) == "solar" else None
+    steps = sky_steps(header) if header_frame(header) == "solar" else None
     if steps is None:
         return ()
     try:
@@ -298,10 +289,11 @@ def _arcsec(header, axis):
     return _ARCSEC.get(str(header.get(f"CUNIT{axis}") or usual).strip().lower())
 
 
-def _sky_steps(header):
+def sky_steps(header):
     """How far in arcsec one pixel along x and one along y go along the two sky
     axes of a FITS ``header``: a 2x2 matrix of which each is a column. None if
-    it does not say."""
+    it does not say. (As coordinates/sky_grid.sky_wcs has it, for thousands of
+    headers.)"""
     units = [_arcsec(header, axis) for axis in (1, 2)]
     if header_frame(header) is None or None in units:
         return None

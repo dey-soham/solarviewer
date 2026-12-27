@@ -25,13 +25,13 @@ from .image_meta import (
     file_signature,
     header_time,
     image_header,
-    pixel_scales_deg,
-    pixel_size,
+    pixel_steps,
     plane_frequency,
     pointing,
     record_time,
     sky_axes,
     sky_frame,
+    sky_steps,
     utc_time,
 )
 from .planes import casa_planes, header_planes
@@ -76,25 +76,48 @@ class Frame(NamedTuple):
     error: str = ""  # why the header could not be read; the rest is empty then
     origin: tuple = ()  # of an image without a frequency: what tells it from those of other instruments
     channels: tuple = ()  # of a cube with several: the lowest and the highest of their frequencies
-    cell: tuple = ()  # the size of its pixels on the sky, in arcsec along x and along y; () if it does not say
+    # How far in arcsec one pixel along x and one along y go along the first axis
+    # of the sky, and then the same along the second; () if it does not say
+    cell: tuple = ()
     pointing: tuple = ()  # Solar X and Y of its middle in arcsec, of a FITS image in these
 
     @property
     def grid(self):
-        """What pixels it has: how many along x and along y, and their size if
-        that is known. None if there is no image."""
+        """What pixels it has: how many along x and along y, and how they lie on
+        the sky if that is known. None if there is no image."""
         return self.shape and (*self.shape, *self.cell)
 
 
-def same_places(grid, other):
+def same_places(grid, other, along=False):
     """Whether the same pixels of two images, the Frame.grid of each, are the
     same places on the sky, one frame and one pointing given: there are as many
     of them, and none is further than half a pixel from where it is in the
-    other. (One that is not known is taken to have them.)"""
+    other. ``along``: of two that go along with the Sun's rotation
+    (:func:`turn_along`) one may have a pixel or two more, as cut-outs of one
+    size on the sky often have. (One that is not known is taken to have them.)"""
+    if None in (grid, other):
+        return True
+    off = max((abs(one - another) for one, another in zip(grid[2:], other[2:])), default=0)
+    return (
+        all(abs(one - another) <= 2 * along for one, another in zip(grid[:2], other[:2]))
+        and off * max(grid[:2]) <= max(map(abs, other[2:]), default=0)
+    )
+
+
+def pixel_sizes(grid):
+    """How large the pixels of an image are on the sky, by its Frame.grid: in
+    arcsec along x and along y, however they are turned; () if it is not known."""
+    return tuple(math.hypot(*along) for along in zip(grid[2:4], grid[4:6]))
+
+
+def same_size(grid, other):
+    """Whether two images, the Frame.grid of each, are of one size: as many
+    pixels, as large on the sky, however they are turned. (One that is not known
+    is taken to be of that size.)"""
     if None in (grid, other):
         return True
     return grid[:2] == other[:2] and all(
-        abs(one - another) * max(grid[:2]) <= another for one, another in zip(grid[2:], other[2:])
+        abs(one - another) * max(grid[:2]) <= another for one, another in zip(pixel_sizes(grid), pixel_sizes(other))
     )
 
 
@@ -169,7 +192,7 @@ def read_frame(path):
             when = record_time(info.csys_record)
             frequency, unit = plane_frequency(None, info.csys_record), info.brightness_unit
             planes = get_available_stokes(path)
-            cell = tuple(round(3600 * step, 6) for step in pixel_scales_deg(info.coordsys())) if sky_frame(path) else ()
+            cell = _cell(3600 * pixel_steps(info.coordsys())) if sky_frame(path) else ()
         else:
             return header_frame(path, image_header(path))
         channels = _channels(casa_planes(info))
@@ -198,11 +221,16 @@ def header_frame(path, header):
             tuple(offered_planes(fits_stokes_labels(header)) or ["I"]),
             origin=_origin(header) if frequency is None else (),
             channels=_channels(header_planes(header)),
-            cell=pixel_size(header),
+            cell=_cell(sky_steps(header)),
             pointing=pointing(header),
         )
     except Exception as e:
         return Frame(path, error=why(e))
+
+
+def _cell(steps):
+    """The Frame.cell of an image with the matrix ``steps`` (image_meta.sky_steps)."""
+    return () if steps is None else tuple(round(float(step), 6) for step in np.ravel(steps))
 
 
 def _channels(planes):
@@ -386,8 +414,10 @@ class Series:
             return False
         like = own.grid, own.origin, self._group[index]
         if like not in self._along:
-            at = (i for i in self._at[self._group[index]] if (self._frames[i].grid, self._frames[i].origin) == like[:2])
-            self._along[like] = turn_along([self._frames[i] for i in at])
+            others = (self._frames[i] for i in self._at[self._group[index]])
+            self._along[like] = turn_along(
+                [frame for frame in others if frame.origin == own.origin and same_places(frame.grid, own.grid, along=True)]
+            )
         return self._along[like]
 
     def frequency_of(self, index):
