@@ -111,9 +111,9 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None,
     frame, (made_on, go) = annotations.get("frame", "pixel"), way or (header, None)
     to_pixel, scales = tuple, (1.0, 1.0)  # (pixels per arcsec in the image they were made on, and in the frame's)
     if frame != "pixel":
-        from astropy.wcs import WCS
         from astropy.wcs.utils import proj_plane_pixel_scales
 
+        from ..coordinates.sky_grid import sky_wcs
         from .coordinates import coordinate_type
 
         own = coordinate_type(header or {})
@@ -125,7 +125,7 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None,
                     f"frame is {names.get(own, 'without sky coordinates')}"
                 )
             return
-        wcs = [WCS(one, naxis=2) for one in (made_on, header)]
+        wcs = [sky_wcs(one) for one in (made_on, header)]
         scales = [1.0 / (float(abs(proj_plane_pixel_scales(one.celestial)[0])) * 3600) for one in wcs]
 
         def to_pixel(point):
