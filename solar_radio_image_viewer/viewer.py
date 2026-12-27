@@ -84,7 +84,12 @@ from .core.loading import LoadingMixin, why_not_shown
 from .core.marks import MarksMixin
 from .core.menus import MenusMixin
 from .core.header import HeaderMixin
+from .core.display_page import DisplayPageMixin
+from .core.info_page import InfoPageMixin
+from .core.measure_page import MeasurePageMixin
 from .core.panels import PanelsMixin
+from .core.start_page import StartPageMixin
+from .core.time_page import TimePageMixin
 from .core.planes import PlanesMixin
 from .core.difference import DifferenceMenuMixin, DifferenceMixin
 from .core.overview import OverviewMixin
@@ -163,6 +168,11 @@ mplstyle.use("fast")
 class SolarRadioImageTab(
     HeaderMixin,
     PanelsMixin,
+    DisplayPageMixin,
+    MeasurePageMixin,
+    TimePageMixin,
+    InfoPageMixin,
+    StartPageMixin,
     FigureToolbarMixin,
     LoadingMixin,
     PlanesMixin,

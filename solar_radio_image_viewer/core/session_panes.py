@@ -40,7 +40,7 @@ from ..ui.looks import DIFFERENCE_COLORMAPS
 from .compare import overlay_box, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
-from .panels import LARGEST
+from .display_page import LARGEST
 from .presets import Preset
 from .session import pane_entry, restore_pane, unknown_entries
 

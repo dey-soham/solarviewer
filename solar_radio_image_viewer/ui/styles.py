@@ -179,6 +179,8 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   Notice          a QFrame over the foot of the image that says for a while what was done
 #                   (ui/notice.py), with a NoticeText in it
 #   NoticeText      its QLabel
+#   MessageBanner   a line that says what is wrong in a window, with the way out (ui/messages.py;
+#                   tone="info", "success", "warning" or "error")
 #   CommandPalette  the QFrame of the command palette: a field with no frame of its own
 #                   over a list whose rows its delegate paints
 #   PanelSplitter   a QSplitter between a window's columns, one of them dragged wider or
@@ -266,6 +268,7 @@ ROLES = (
     "FocusRing",
     "Notice",
     "NoticeText",
+    "MessageBanner",
     "CommandPalette",
     "PanelSplitter",
     "FileList",
@@ -1060,6 +1063,20 @@ def get_stylesheet(palette, is_dark=True):
     }}
 
     /* ===== The words of 2.0 ===== */
+    QFrame#MessageBanner {{
+        background-color: {p['info_soft']};
+        border: none;
+        border-radius: {RADIUS}px;
+    }}
+    QFrame#MessageBanner[tone="success"] {{
+        background-color: {p['success_soft']};
+    }}
+    QFrame#MessageBanner[tone="warning"] {{
+        background-color: {p['warning_soft']};
+    }}
+    QFrame#MessageBanner[tone="error"] {{
+        background-color: {p['error_soft']};
+    }}
     QLabel#Title {{
         font-size: {FONT_TITLE}pt;
         font-weight: {WEIGHT_SEMIBOLD};
