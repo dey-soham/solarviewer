@@ -1066,7 +1066,7 @@ class PlacesPanel(QFrame):
     browser's to set (dragged there), within ``LIMITS``."""
 
     GAP = 10  # the column's side margin (a scroll bar of the folders takes the right one)
-    WIDTH = 184  # at first
+    WIDTH = 200  # at first
     LIMITS = (150, 480)
 
     placeChosen = pyqtSignal(str)
