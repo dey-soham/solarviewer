@@ -56,6 +56,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.figure_colours import figure_palette
 from ..solar_context.archives import NotCovered, still_growing
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
@@ -67,7 +68,6 @@ from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_META,
     FONT_SMALL,
-    LIGHT_PALETTE,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
@@ -1908,7 +1908,7 @@ class RadioSpectraTabMixin:
         if not target:
             return
         try:
-            save_image(self.render_spectra_stack(LIGHT_PALETTE), target, "PNG")
+            save_image(self.render_spectra_stack(figure_palette(dark=False)), target, "PNG")
         except OSError as e:
             show_error(self, "Could not save the stack", f"The image could not be saved to:\n{target}", str(e))
             return
