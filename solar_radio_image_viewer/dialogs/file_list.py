@@ -81,7 +81,7 @@ class FileListWindow(QDialog):
         box, buttons = button_bar(
             primary=("Open", self.open_selected),
             secondary=("Close", self.close),
-            extras=[("Filter…", pane._show_filter_dialog)],
+            extras=[("Filter…", pane.which_files)],
         )
         self.open_button = buttons["Open"]
         self.open_button.setToolTip("Show the file selected in the image's pane (Enter)")

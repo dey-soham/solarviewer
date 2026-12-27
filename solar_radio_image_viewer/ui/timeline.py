@@ -1,7 +1,7 @@
 """
-The timeline under an image: a series of images as a track in time, with their
+The strip under an image: a series of images as a track in time, with their
 light curve over it and a mark on the one on screen, to be dragged, clicked
-and played along.
+and played along, and beside it the ways from one image to the next.
 
 It knows nothing of images or panes: its owner (core/timeline.py) says when
 the images were taken, what was measured of them and which is on screen, and
@@ -18,33 +18,35 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from PyQt5.QtCore import QPoint, QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
-    QAction,
     QActionGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
-    QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from .icons import transport_icon
+from .icons import icon_pixmap, set_icon
 from .styles import (
-    FONT_META,
-    FONT_SMALL,
-    RADIUS,
+    CONTROL_HEIGHT,
+    FONT_BODY,
+    FONT_CAPTION,
+    RADIUS_LG,
+    RADIUS_S,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
-    mono_font,
+    text_font,
     theme_manager,
     themed,
 )
 from .time_ruler import LABEL_ROOM, TICK_STEPS, clock, tick_step
+from .widgets import with_widest_digits
 
 EPOCH = datetime(1970, 1, 1)
 # Between the labels of the ruler, in hours: from a second to years
@@ -56,13 +58,21 @@ SECONDS_ROOM = 72  # px between labels with seconds in them, or a year (LABEL_RO
 COUNT_ROOM = 40  # and between numbers
 
 CUT = 22  # px, a gap too long to be drawn as long as it is
-MARK = 5  # px, an image's dot (as in the Helioviewer browser's band)
+LEAST_NOTE = 80  # px: a note with less room is not there
+DOT = 3.5  # px, an image on the curve
 DENSE_PX = 7  # px per image: with less room only the curve is drawn
-HANDLE = 5  # px, the radius of the handle that is dragged
+PEAK = 6  # px, the dot at the highest point
+HANDLE = 4.5  # px, the radius of the handle that is dragged
+GRIP = 4  # px, the width of what an end of the part that plays is dragged by
+REACH = 7  # px: so near to a grip, or to the highest point, the mouse has hold of it
 DRAG_PX = 4  # a press that moves this far is a drag
-NARROW = 800  # px of the whole strip: under this it leaves out the date, for a longer track
-NARROWER = 680  # and under this, where it has frequencies to choose from, what the curve is of
+SPREAD = 20  # a curve whose highest point is so many times its middle one is drawn logarithmic
+NARROW = 900  # px of the whole strip: under this the button for all images has no words
 FEW = 5  # of the files that are left out, so many are named
+# The curve's name: px from the strip's upper edge to its base line and its lower
+# edge, left and right of its words, and of its arrow
+NAME_AT, NAME_HEIGHT, NAME_PAD, CHEVRON = 12.5, 17, 6, 12
+FIND_TIP = "Find an image… (Ctrl+F): by its time, its number, its frequency or a part of its name"
 
 
 def moment(seconds):
@@ -177,8 +187,10 @@ class Scale:
 
 
 class Track(QWidget):
-    """The track: the curve over its base line, the ruler's labels under it,
-    the mark on the image on screen with a handle to drag."""
+    """The track: over it the name of its curve, then the curve on its base
+    line, the ruler's labels under that, and the mark on the image on screen
+    with a handle to drag. Of images of which nothing is measured it is a plain
+    slider."""
 
     went_to = pyqtSignal(int)  # an image clicked
     dragged = pyqtSignal(int)  # the image the mark is dragged to
@@ -188,8 +200,8 @@ class Track(QWidget):
     hovered = pyqtSignal(int)  # the image under the mouse; -1: the mouse has left
 
     INSET = 10  # px left free at either end
-    RULER = 17  # px of the labels under the base line
-    LABEL = 11  # px, the middle of a label under that
+    HEAD = 18  # px over the curve: the line its name stands on
+    RULER = 15  # px of the labels under the base line
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -201,16 +213,26 @@ class Track(QWidget):
         self.times = None
         self.decimals = 0  # of a second, that tell the images' times apart
         self.values = None  # of the curve, NaN where not known
+        self.measured = 1.0  # which part of the images it is known for
+        self.apart = ()  # those that set no scale: they stand out of all beside them
+        self.highest = -1  # the image of the highest value, once all are known
+        self.scaling = "auto"  # or "linear" or "log": how high the curve stands over the base line
+        self.logarithmic = False  # what that comes to
+        self.base = -1  # the image that is taken away from the others
+        self.note = ""  # what is to say of the images, at the right end of the name's line
+        self.named = 0  # px of that line which the name takes
         self.current = -1  # the image on screen
         self.part = None
         self._gaps = ()
-        self._scale = self._heights = None
+        self._scale, self._heights = None, np.empty(0)
         self._still = None  # what stays as it is while images play: (what it was drawn for, its pixmap)
         self._press = None  # where the mouse was pressed
         self._dragging = False  # and it was moved from there
         self._drag = -1  # the image the mark is dragged to
+        self._grip = None  # what is dragged of the part that plays: (which end, or both; where from; the part it was)
         self.marking = None  # the image a part is marked from
         self._under = -1  # the image under the mouse
+        self.at_highest = False  # the mouse is on the mark of the highest point
         self._over = None  # where the mouse is, while it is over the track
         self._turned = 0  # of the wheel, in eighths of a degree
         themed(self, lambda _palette: self.update())
@@ -221,22 +243,35 @@ class Track(QWidget):
         self.count, self._gaps = count, gaps
         self.times = None if times is None else np.asarray(times, float)
         self.decimals = _decimals(self.times)
-        self.values = None
-        self.part, self.marking = None, None
-        self.current = self._drag = -1
+        self.values, self.measured, self.apart, self.highest = None, 1.0, (), -1
+        self.part = self.marking = self._grip = None
+        self.current = self.base = self._drag = -1
         self._look_at(-1)
         self._renew()
 
-    def set_values(self, values):
+    def set_values(self, values, measured=1.0, apart=()):
         """The light curve: a value for each image, NaN where there is none
-        (yet)."""
-        self.values = values
+        (yet); the part of them that is ``measured``; the places ``apart``, whose
+        values the scale does not reach."""
+        self.values, self.measured, self.apart = values, measured, tuple(apart)
         self._renew(scale=False)
+
+    def set_scaling(self, scaling):
+        """The curve is "linear" or "log", or "auto": as it can be read."""
+        if scaling != self.scaling:
+            self.scaling = scaling
+            self._renew(scale=False)
 
     def set_current(self, index):
         """The image on screen."""
         if index != self.current:
             self.current = index
+            self.update()
+
+    def set_base(self, index):
+        """The image that is taken away from the others, -1 for none."""
+        if index != self.base:
+            self.base = index
             self.update()
 
     def set_part(self, part):
@@ -245,10 +280,22 @@ class Track(QWidget):
             self.part = part
             self.update()
 
+    def set_note(self, note):
+        if note != self.note:
+            self.note = note
+            self._renew(scale=False)
+
+    def set_named(self, right):
+        """The curve's name goes to the ``right`` px of the track."""
+        if right != self.named:
+            self.named = right
+            self._renew(scale=False)
+
     def _renew(self, scale=True):
         if scale:
             self._scale = None
-        self._heights = self._still = None
+        self._still = None
+        self._heights = self._find_heights()
         self.update()
 
     @property
@@ -278,19 +325,27 @@ class Track(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         palette = theme_manager.palette
-        painter.drawPixmap(0, 0, self._standing(palette))
         self._paint_part(painter, palette)
+        painter.drawPixmap(0, 0, self._standing(palette))
         shown = self._drag if self._drag >= 0 else self.current
-        tag = self._paint_mark(painter, palette, shown) if 0 <= shown < self.count else None
-        self._paint_labels(painter, palette, tag)
-        if 0 <= self._under < self.count:
-            painter.setPen(QPen(QColor(palette["text_secondary"]), 1))
+        if self.is_slider():
+            self._paint_groove(painter, palette, shown)
+        if 0 <= self.base < self.count:
+            self._paint_flag(painter, palette)
+        if 0 <= self._under < self.count and self._under != shown and self._grip is None:
             x = round(self.x_of(self._under)) + 0.5
-            painter.drawLine(QPointF(x, 0), QPointF(x, self._base()))
+            painter.setPen(QPen(QColor(palette["text_3"]), 1))
+            painter.drawLine(QPointF(x, self.HEAD - 2), QPointF(x, self._base()))
+        if 0 <= shown < self.count:
+            self._paint_mark(painter, palette, shown)
         painter.end()
 
+    def is_slider(self):
+        """Whether there is no curve, nor will be: the track is a slider then."""
+        return self.values is None
+
     def _standing(self, palette):
-        """The base line, the curve and the dots, as they stay from image to
+        """The curve, its base line and the labels, as they stay from image to
         image."""
         what = self.devicePixelRatioF(), theme_manager.current_theme
         if self._still is None or self._still[0] != what:
@@ -299,59 +354,64 @@ class Track(QWidget):
             still.fill(Qt.transparent)
             painter = QPainter(still)
             painter.setRenderHint(QPainter.Antialiasing)
-            self._paint_base(painter, palette)
-            self._paint_curve(painter, palette)
+            self._paint_labels(painter, palette)
+            if not self.is_slider():
+                self._paint_base(painter, palette)
+                self._paint_curve(painter, palette)
             painter.end()
             self._still = what, still
         return self._still[1]
 
     def _paint_base(self, painter, palette):
-        """The base line, broken where time is left out, and the ruler's
-        lines through the curve."""
-        base, scale = self._base(), self.scale
-        painter.setPen(QPen(QColor(palette["plot_grid"]), 1))
-        for x, _text in scale.ticks():
-            painter.drawLine(QPointF(round(self.INSET + x) + 0.5, 2), QPointF(round(self.INSET + x) + 0.5, base + 3))
-        painter.setPen(QPen(QColor(palette["outline"]), 1))
-        pieces = [(self.x_of(first), self.x_of(last)) for first, last in scale.pieces()]
-        pieces[0] = 0, pieces[0][1]
-        pieces[-1] = pieces[-1][0], self.width()
+        """The base line, broken where time is left out; along it how far the
+        images are measured."""
+        base = self._base()
+        pieces = [(self.x_of(first), self.x_of(last)) for first, last in self.scale.pieces()]
+        painter.setPen(QPen(QColor(palette["line"]), 1))
         for left, right in pieces:
             painter.drawLine(QPointF(left, base), QPointF(right, base))
+        painter.setPen(QPen(QColor(palette["edge"]), 1))
         for (_left, end), (start, _right) in zip(pieces, pieces[1:]):
             if start - end >= 12:  # two strokes: time is left out here
                 for middle in ((end + start) / 2 - 2, (end + start) / 2 + 2):
                     painter.drawLine(QPointF(middle - 2, base + 4), QPointF(middle + 2, base - 4))
-
-    def heights(self):
-        """How high the curve is over each image (y on this widget), NaN
-        where it has no value."""
-        if self._heights is None:
-            self._heights = self._find_heights()
-        return self._heights
+        if self.measured < 1:
+            painter.setPen(QPen(QColor(palette["accent_text"]), 1.5))
+            left, right = self.INSET, self.width() - self.INSET
+            painter.drawLine(QPointF(left, base), QPointF(left + self.measured * (right - left), base))
 
     def _find_heights(self):
+        """How high the curve is over each image (y on this widget), NaN where
+        it has no value, or one that is out of its scale; and with that where it
+        is highest, and whether it is logarithmic."""
+        self.highest, self.logarithmic = -1, False
         if self.values is None:
             return np.full(self.count, np.nan)
         values = np.where(np.isfinite(self.values), self.values, np.nan)
+        values[list(self.apart)] = np.nan
         known = values[~np.isnan(values)]
         if not len(known):
             return values
+        if self.measured >= 1 and len(known) > 1:
+            self.highest = int(np.nanargmax(values))
+        self.logarithmic = known.max() > 0 and (
+            self.scaling == "log" or (self.scaling == "auto" and known.max() > SPREAD * np.median(known) > 0)
+        )
+        if self.logarithmic:
+            least = max(known[known > 0].min(), known.max() / 1e5)
+            values, known = np.log10(np.maximum(values, least)), np.log10(np.maximum(known, least))
         low, high = known.min(), known.max()
-        top, bottom = HANDLE + 0.5, self._base() - 4.0
+        top, bottom = self.HEAD + 1.0, self._base() - 2.0
         if high <= low:
             return np.where(np.isnan(values), values, (top + bottom) / 2)
         return bottom - (values - low) / (high - low) * (bottom - top)
 
     def _paint_curve(self, painter, palette):
-        x, y, base = self.INSET + self.scale.x, self.heights(), self._base()
+        x, y, base = self.INSET + self.scale.x, self._heights, self._base()
         known = np.flatnonzero(~np.isnan(y))
-        accent = QColor(palette["highlight"])
-        ground = QLinearGradient(0, 0, 0, base)
-        for at, alpha in ((0, 90), (1, 16)):
-            colour = QColor(accent)
-            colour.setAlpha(alpha)
-            ground.setColorAt(at, colour)
+        ink = QColor(palette["edge"])
+        ground = QColor(ink)
+        ground.setAlpha(36)
         # (a line from one image to the next, but not over a gap)
         piece = np.searchsorted(np.asarray(self._gaps, int), known)
         for run in np.split(known, np.flatnonzero(np.diff(piece)) + 1):
@@ -361,72 +421,117 @@ class Track(QWidget):
             painter.setPen(Qt.NoPen)
             painter.setBrush(ground)
             painter.drawPolygon(QPolygonF([QPointF(x[run[0]], base), *line, QPointF(x[run[-1]], base)]))
-            painter.setPen(QPen(accent, 1.25))
+            painter.setPen(QPen(ink, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.setBrush(Qt.NoBrush)
             painter.drawPolyline(line)
+        painter.setPen(Qt.NoPen)
         if self.dotted():
-            painter.setPen(Qt.NoPen)
             for at in range(self.count):
-                painter.setBrush(accent if not np.isnan(y[at]) else QColor(palette["text_faint"]))
-                painter.drawEllipse(QPointF(x[at], base if np.isnan(y[at]) else y[at]), MARK / 2, MARK / 2)
-        elif len(known) and len(known) < 2:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(accent)
-            painter.drawEllipse(QPointF(x[known[0]], y[known[0]]), MARK / 2, MARK / 2)
+                painter.setBrush(QColor(palette["line"]) if np.isnan(y[at]) else ink)
+                painter.drawEllipse(QPointF(x[at], base if np.isnan(y[at]) else y[at]), DOT / 2, DOT / 2)
+        elif len(known) == 1:
+            painter.setBrush(ink)
+            painter.drawEllipse(QPointF(x[known[0]], y[known[0]]), DOT / 2, DOT / 2)
+        # Out of the scale: an arrow at its upper edge
+        painter.setBrush(QColor(palette["warning"]))
+        for at in self.apart:
+            painter.drawPolygon(QPolygonF([
+                QPointF(x[at], self.HEAD - 3), QPointF(x[at] - 3.5, self.HEAD + 3), QPointF(x[at] + 3.5, self.HEAD + 3)
+            ]))
+        if self.highest >= 0:
+            painter.setBrush(QColor(palette["text"]))
+            painter.drawEllipse(self._highest_at(), PEAK / 2, PEAK / 2)
+
+    def _highest_at(self):
+        return QPointF(self.x_of(self.highest), self._heights[self.highest])
 
     def dotted(self):
         """Whether there is room for a dot at each image."""
         return self.count * DENSE_PX <= self.width()
 
-    def _paint_labels(self, painter, palette, tag):
-        """The ruler's labels, those left out that the mark's (at ``tag``)
-        or the last one stands in the way of."""
-        painter.setFont(mono_font(FONT_META))
-        painter.setPen(QColor(palette["text_dim"]))
-        end = -math.inf
+    def _paint_labels(self, painter, palette):
+        """The ruler's labels, those left out that the one before stands in the
+        way of, and over the curve the note."""
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
+        metrics = QFontMetricsF(painter.font())
+        end, foot = -math.inf, self.height() - 3.0
         for x, text in self.scale.ticks():
-            width = painter.fontMetrics().horizontalAdvance(text)
+            width = metrics.horizontalAdvance(text)
             left = min(max(0.0, self.INSET + x - width / 2), self.width() - width)
-            box = QRectF(left, self._base() + self.LABEL - 7, width, 14)
-            if left < end + SPACE_S or (tag is not None and box.intersects(tag.adjusted(-SPACE_XS, 0, SPACE_XS, 0))):
-                continue
-            painter.drawText(box, Qt.AlignCenter, text)
-            end = box.right()
+            if left >= end + SPACE_S:
+                painter.drawText(QPointF(left, foot), text)
+                end = left + width
+        room = self.width() - self.INSET - max(self.INSET, self.named + SPACE_M)
+        if self.note and room >= LEAST_NOTE:
+            text = metrics.elidedText(self.note, Qt.ElideRight, room)
+            painter.drawText(QPointF(self.width() - self.INSET - metrics.horizontalAdvance(text), NAME_AT), text)
+
+    def _paint_groove(self, painter, palette, shown):
+        """A slider's groove, filled up to the image on screen."""
+        middle = self._slider_y()
+        left, right = self.INSET, self.width() - self.INSET
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(palette["fill_press"]))
+        painter.drawRoundedRect(QRectF(left, middle - 2, right - left, 4), 2, 2)
+        if 0 <= shown < self.count:
+            painter.setBrush(QColor(palette["accent_text"]))
+            painter.drawRoundedRect(QRectF(left, middle - 2, self.x_of(shown) - left, 4), 2, 2)
+
+    def _slider_y(self):
+        return (self.HEAD + self._base()) / 2 + 2.5
 
     def _paint_mark(self, painter, palette, index):
-        """The mark on an image, with its handle on the curve (on the base
-        line where there is none) and its time under it. Returns where that
-        is."""
-        x, base, y = self.x_of(index), self._base(), self.heights()[index]
-        line = round(x) + 0.5
-        painter.setPen(QPen(QColor(palette["text_strong"]), 1))
-        painter.drawLine(QPointF(line, 0), QPointF(line, base))
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(palette["slider_handle"]))
-        painter.drawEllipse(QPointF(line, base if np.isnan(y) else y), HANDLE, HANDLE)
-        painter.setFont(mono_font(FONT_META))
-        text = self.text_of(index)
-        width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
-        box = QRectF(min(max(0.0, x - width / 2), self.width() - width), base + self.LABEL - 7, width, 14)
-        painter.fillRect(box.adjusted(0, 1.5, 0, -1), QColor(palette["highlight_soft"]))
-        painter.setPen(QColor(palette["text"]))
-        painter.drawText(box, Qt.AlignCenter, text)
-        return box
+        """The mark on an image, with its handle on the curve, on the base line
+        where there is none, or at the edge its value is beyond."""
+        x, y = self.x_of(index), self._heights[index]
+        ink = QColor(palette["accent_text"])
+        if self.is_slider():
+            y = self._slider_y()
+        else:
+            painter.setPen(QPen(ink, 2, Qt.SolidLine, Qt.RoundCap))
+            painter.drawLine(QPointF(x, self.HEAD - 2), QPointF(x, self._base()))
+            if np.isnan(y):
+                y = self.HEAD + 1.0 if index in self.apart else self._base() - 2.0
+        painter.setPen(QPen(ink, 2))
+        painter.setBrush(QColor(palette["knob"]))
+        painter.drawEllipse(QPointF(x, y), HANDLE, HANDLE)
 
-    def _paint_part(self, painter, palette):
+    def _paint_flag(self, painter, palette):
+        """A small flag at the image that is taken away from the others."""
+        x, top, base = round(self.x_of(self.base)) + 0.5, self.HEAD - 2.0, self._base()
+        ink = QColor(palette["text_2"])
+        painter.setPen(QPen(ink, 1))
+        painter.drawLine(QPointF(x, top), QPointF(x, base))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(ink)
+        painter.drawPolygon(QPolygonF([QPointF(x, top), QPointF(x + 8, top + 3), QPointF(x, top + 6)]))
+
+    def _span(self):
+        """(left, right) of the part that is played, or is being marked, None
+        for all."""
         part = self.part
         if self.marking is not None and self._under >= 0:
             part = tuple(sorted((self.marking, self._under)))
-        if part is None:
+        return None if part is None else (self.x_of(part[0]), self.x_of(part[1]))
+
+    def _paint_part(self, painter, palette):
+        """The part that is played: a ground, with a grip at either end."""
+        span = self._span()
+        if span is None:
             return
-        ground = QColor(palette["highlight"])
-        ground.setAlpha(50)
-        left, right = self.x_of(part[0]) - 2, self.x_of(part[1]) + 2
-        painter.fillRect(QRectF(left, 0, right - left, self._base()), ground)
+        (left, right), top, base = span, self.HEAD - 4.0, self._base()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(palette["accent_soft"]))
+        painter.drawRoundedRect(QRectF(left - GRIP, top, right - left + 2 * GRIP, base - top), RADIUS_S, RADIUS_S)
+        painter.setBrush(QColor(palette["accent_text"]))
+        for x in (left - GRIP, right):
+            painter.drawRoundedRect(QRectF(x, top, GRIP, base - top), 2, 2)
+        painter.drawRect(QRectF(left, top, right - left, 1.5))
 
     def text_of(self, index):
-        """What the mark says of an image, among the ruler's labels: its
-        time, its day where these are days, or its number."""
+        """What names an image among the ruler's labels: its time, its day where
+        these are days, or its number."""
         if self.scale.times is None:
             return f"{index + 1:,}"
         if self.scale.ticks() and self.scale.in_days:
@@ -441,12 +546,35 @@ class Track(QWidget):
         )
 
     # --------------------------------------------------------------- mouse
+    def _on_highest(self, place):
+        """Whether ``place`` is on the mark of the highest point."""
+        if self.highest < 0:
+            return False
+        off = QPointF(place) - self._highest_at()
+        return math.hypot(off.x(), off.y()) <= REACH
+
+    def _grip_at(self, place):
+        """What of the part that is played ``place`` has hold of: "first" or
+        "last", its ends, "all" of it by its upper edge, or None."""
+        if self.part is None or self.marking is not None:
+            return None
+        left, right = self._span()
+        ends = {"first": abs(place.x() - left + GRIP / 2), "last": abs(place.x() - right - GRIP / 2)}
+        nearest = min(ends, key=ends.get)
+        if ends[nearest] <= REACH and place.y() >= self.HEAD - 6:
+            return nearest
+        return "all" if left < place.x() < right and abs(place.y() - self.HEAD + 4) <= 4 else None
+
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton or not self.count:
             super().mousePressEvent(event)
             return
+        grip = self._grip_at(event.pos())
         if event.modifiers() & Qt.ShiftModifier:
             self.marking = self.index_at(event.x())
+        elif grip is not None:
+            self._grip = grip, self.index_at(event.x()), self.part
+            self._look_at(-1)
         else:
             self._press = event.x()
         self.update()
@@ -455,7 +583,9 @@ class Track(QWidget):
         if not self.count:
             return
         index = self.index_at(event.x())
-        if self._press is not None and (self._dragging or abs(event.x() - self._press) >= DRAG_PX):
+        if self._grip is not None:
+            self.set_part(self._part_dragged(index))
+        elif self._press is not None and (self._dragging or abs(event.x() - self._press) >= DRAG_PX):
             self._dragging = True
             self._look_at(-1)  # (the image itself is on screen)
             if index != self._drag:
@@ -463,11 +593,35 @@ class Track(QWidget):
                 self.dragged.emit(index)
                 self.update()
         else:
-            self._over = event.x()
-            self._look_at(index)
+            self._over = event.pos()
+            self._look_at_place(self._over)
+            grip = self._grip_at(event.pos())
+            shape = Qt.PointingHandCursor if grip is None else Qt.SizeAllCursor if grip == "all" else Qt.SizeHorCursor
+            if self.cursor().shape() != shape:
+                self.setCursor(shape)
+
+    def _part_dragged(self, index):
+        """The part that is played, an end of it dragged to an image, or all of
+        it as far on."""
+        grip, start, (first, last) = self._grip
+        if grip == "first":
+            return min(index, last - 1), last
+        if grip == "last":
+            return first, max(index, first + 1)
+        by = min(max(index - start, -first), self.count - 1 - last)
+        return first + by, last + by
+
+    def _look_at_place(self, place):
+        highest = self._on_highest(place)
+        index = self.highest if highest else self.index_at(place.x())
+        if highest != self.at_highest:
+            self.at_highest, self._under = highest, -1  # (there is something else to say of it)
+        self._look_at(index)
 
     def _look_at(self, index):
         """The mouse is over an image, or over none (-1)."""
+        if index < 0:
+            self.at_highest = False
         if index != self._under:
             self._under = index
             self.hovered.emit(index)
@@ -482,7 +636,7 @@ class Track(QWidget):
         """There are other images, and the mouse did not move: it is over one
         of these now."""
         if self._over is not None and self.count and not self._dragging:
-            self._look_at(self.index_at(self._over))
+            self._look_at_place(self._over)
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.LeftButton:
@@ -491,16 +645,20 @@ class Track(QWidget):
         press, self._press = self._press, None
         dragging, self._dragging = self._dragging, False
         marking, self.marking = self.marking, None
+        grip, self._grip = self._grip, None
         self._drag = -1
         self.update()
         if marking is not None:
             part = tuple(sorted((marking, self.index_at(event.x()))))
             if part[0] < part[1]:
                 self.part_marked.emit(part)
+        elif grip is not None:
+            if self.part != grip[2]:
+                self.part_marked.emit(self.part if self.part != (0, self.count - 1) else None)
         elif dragging:
             self.let_go.emit(self.index_at(event.x()))
         elif press is not None:
-            self.went_to.emit(self.index_at(press))
+            self.went_to.emit(self.highest if self._on_highest(event.pos()) else self.index_at(press))
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton and self.part is not None:
@@ -545,13 +703,75 @@ def _thinned(x, y):
     return np.repeat(x[starts], 4), np.stack(in_each, axis=1).ravel()
 
 
+class CurveName(QPushButton):
+    """What the curve is of, over its beginning: "Peak, whole image", with how
+    it is drawn where that is not as one expects ("log"). It opens the choice."""
+
+    def __init__(self, track):
+        super().__init__(track)
+        self._track, self._words = track, ""
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName("What the curve shows")
+        self.hide()
+        themed(self, lambda _palette: self.update())
+
+    def text(self):
+        return self._words
+
+    def setText(self, words):
+        self._words = words
+        self.place()
+
+    def _said(self):
+        return self._words, " · log" if self._track.logarithmic else ""
+
+    def place(self):
+        """As wide as what it says, where there is room for that."""
+        metrics = QFontMetricsF(text_font(FONT_CAPTION))
+        wide = math.ceil(metrics.horizontalAdvance("".join(self._said()))) + 2 * NAME_PAD + CHEVRON + 2
+        room = self._track.width() - self._track.INSET
+        self.setGeometry(self._track.INSET - NAME_PAD, 0, min(wide, room), NAME_HEIGHT)
+        self._track.set_named(0 if self.isHidden() else self.geometry().right())
+        self.update()
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self._track.look_away()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        palette = theme_manager.palette
+        if self.underMouse() or self.isDown():
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(palette["fill_hover" if self.isDown() else "fill"]))
+            painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
+        painter.setFont(text_font(FONT_CAPTION))
+        metrics = QFontMetricsF(painter.font())
+        words, more = self._said()
+        room = self.width() - 2 * NAME_PAD - CHEVRON - 2 - metrics.horizontalAdvance(more)
+        words = metrics.elidedText(words, Qt.ElideRight, room)
+        painter.setPen(QColor(palette["text_2"]))
+        painter.drawText(QPointF(NAME_PAD, NAME_AT), words)
+        end = NAME_PAD + metrics.horizontalAdvance(words)
+        painter.setPen(QColor(palette["text_3"]))
+        painter.drawText(QPointF(end, NAME_AT), more)
+        end += metrics.horizontalAdvance(more) + 2
+        arrow = icon_pixmap("chevron-down", CHEVRON, palette["text_3"], ratio=3)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawPixmap(QRectF(end, (NAME_HEIGHT - CHEVRON) / 2 + 0.5, CHEVRON, CHEVRON), arrow, QRectF(arrow.rect()))
+        painter.end()
+
+
 class Bubble(QWidget):
     """What the track says of the image under the mouse: a small picture of
     it, and lines of text. It lies over the image and lets the mouse through."""
 
     PICTURE = 96  # px, its longer side
-    LINE = 15  # px
+    LINE = 16  # px
     WIDEST = 220  # px: a longer line (a file's name) loses its middle
+    SHADOW = 10  # px round it
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -567,139 +787,220 @@ class Bubble(QWidget):
         self._lines = tuple(one.elidedText(line, Qt.ElideMiddle, self.WIDEST) for one, line in zip(metrics, lines))
         self._image, self._pictured = image, pictured
         widest = max(one.horizontalAdvance(line) for one, line in zip(metrics, self._lines))
-        width = math.ceil(max(widest, self.PICTURE * pictured)) + 2 * SPACE_S
-        height = (self.PICTURE + SPACE_XS) * pictured + self.LINE * len(self._lines) + 2 * SPACE_S
+        width = math.ceil(max(widest, self.PICTURE * pictured)) + 2 * SPACE_S + 2 * self.SHADOW
+        height = (self.PICTURE + SPACE_XS) * pictured + self.LINE * len(self._lines) + 2 * SPACE_S + 2 * self.SHADOW
         room = self.parentWidget().width()
         self.setGeometry(
-            min(max(SPACE_XS, place.x() - width // 2), room - width - SPACE_XS), place.y() - height, width, height
+            min(max(SPACE_XS - self.SHADOW, place.x() - width // 2), room - width - SPACE_XS + self.SHADOW),
+            place.y() - height + self.SHADOW, width, height,
         )
         self.show()
         self.raise_()
         self.update()
 
-    def _font(self, line):
+    @staticmethod
+    def _font(line):
         """The first line is a time, the others are smaller."""
-        if not line:
-            return mono_font(FONT_SMALL)
-        font = QFont(self.font())
-        font.setPointSize(FONT_META)
-        return font
+        return text_font(FONT_CAPTION) if line else text_font(FONT_BODY, "medium")
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         palette = theme_manager.palette
-        painter.setPen(QPen(QColor(palette["border_light"]), 1))
-        painter.setBrush(QColor(palette["surface_elevated"]))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
-        y = SPACE_S
+        card = QRectF(self.rect()).adjusted(self.SHADOW, self.SHADOW, -self.SHADOW, -self.SHADOW)
+        painter.setPen(Qt.NoPen)
+        for off in range(self.SHADOW, 0, -2):  # (a soft shadow, a little lower than the card)
+            painter.setBrush(QColor(0, 0, 0, 14))
+            painter.drawRoundedRect(card.adjusted(-off, 2 - off, off, off), RADIUS_LG + off, RADIUS_LG + off)
+        painter.setPen(QPen(QColor(palette["line"]), 1))
+        painter.setBrush(QColor(palette["overlay"]))
+        painter.drawRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
+        y = card.top() + SPACE_S
         if self._pictured:
             well = QRectF((self.width() - self.PICTURE) / 2, y, self.PICTURE, self.PICTURE)
+            inside = QPainterPath()
+            inside.addRoundedRect(well, RADIUS_S, RADIUS_S)
+            painter.save()
+            painter.setClipPath(inside)
             painter.fillRect(well, QColor(palette["canvas"]))
+            if self._image is not None:
+                size = QSize(self._image.size()).scaled(self.PICTURE, self.PICTURE, Qt.KeepAspectRatio)
+                box = QRectF(0, 0, size.width(), size.height())
+                box.moveCenter(well.center())
+                painter.drawImage(box, self._image)
+            painter.restore()
             y = well.bottom() + SPACE_XS
-        if self._image is not None:
-            size = QSize(self._image.size()).scaled(self.PICTURE, self.PICTURE, Qt.KeepAspectRatio)
-            box = QRectF(0, 0, size.width(), size.height())
-            box.moveCenter(well.center())
-            painter.drawImage(box, self._image)
         for at, line in enumerate(self._lines):
             painter.setFont(self._font(at))
-            painter.setPen(QColor(palette["text" if not at else "text_secondary"]))
+            painter.setPen(QColor(palette["text" if not at else "text_2"]))
             painter.drawText(QRectF(0, y, self.width(), self.LINE), Qt.AlignCenter, line)
             y += self.LINE
         painter.end()
 
 
+class Words(QPushButton):
+    """Two lines to press: what is shown, and under it in small which of how
+    many that is."""
+
+    def __init__(self, name):
+        super().__init__()
+        self.setObjectName("StripButton")
+        self.setAccessibleName(name)
+        self.setFocusPolicy(Qt.NoFocus)  # (the image keeps the keys)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
+        layout.setSpacing(0)
+        self.first, self.second = QLabel(), QLabel()
+        for label, role in ((self.first, "Strong"), (self.second, "Caption")):
+            label.setObjectName(role)
+            label.setTextInteractionFlags(Qt.NoTextInteraction)
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+            layout.addWidget(label)
+
+    def text(self):
+        return self.first.text()
+
+    def set_words(self, first, second=""):
+        self.first.setText(first)
+        self.second.setText(second)
+        self.second.setVisible(bool(second))
+
+    def keep_room(self, first, second=""):
+        """As wide as these words need from now on: nothing moves as others of
+        that length come and go."""
+        for label, text in ((self.first, first), (self.second, second)):
+            metrics = QFontMetricsF(label.font())
+            label.setMinimumWidth(math.ceil(metrics.horizontalAdvance(with_widest_digits(metrics, text))) if text else 0)
+        self.updateGeometry()
+
+    def sizeHint(self):
+        return self.layout().sizeHint()
+
+    minimumSizeHint = sizeHint
+
+
+class Arrows(QWidget):
+    """Up and down, one over the other, to the next of a few: ``stepped`` says
+    which way."""
+
+    stepped = pyqtSignal(int)
+
+    def __init__(self):
+        super().__init__()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        self.up, self.down = QToolButton(), QToolButton()
+        for button, icon, way in ((self.up, "chevron-up", 1), (self.down, "chevron-down", -1)):
+            button.setObjectName("StripArrow")
+            button.setFocusPolicy(Qt.NoFocus)
+            button.setFixedSize(QSize(24, 20))
+            button.clicked.connect(lambda _on, way=way: self.stepped.emit(way))
+            set_icon(button, icon, 14)
+            column.addWidget(button)
+
+
 class TimelineStrip(QFrame):
-    """The whole of it: Play, how fast, the track, the time on screen, the
-    frequency where there are several, and a menu for the rest (filled by the
-    owner: ``more_button.setMenu``)."""
+    """The whole of it: the image before, Play, the image after, the track, the
+    time on screen with which of how many images that is, the frequency where
+    there are several, and all the images at a glance. (The planes of a cube
+    have a control of their own beside the frequency: core/planes.py.)"""
+
+    HEIGHT = 56
 
     play_asked = pyqtSignal()
     fps_chosen = pyqtSignal(int)
     frequency_chosen = pyqtSignal(int)  # which of those it was given
+    frequency_stepped = pyqtSignal(int)  # to the next one up (1), or down (-1)
+    place_asked = pyqtSignal()  # another image is looked for
     appeared, vanished = pyqtSignal(), pyqtSignal()
 
     def __init__(self, speeds, parent=None):
         super().__init__(parent)
         self.setObjectName("Timeline")
+        self.setFixedHeight(self.HEIGHT)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE_M, 5, SPACE_M, 5)
-        layout.setSpacing(SPACE_S)
+        layout.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
+        layout.setSpacing(0)
 
+        # (their tooltips come with the file list: core/file_navigation.py)
+        self.previous_button = self._step_button("Previous image", "skip-back")
+        self.next_button = self._step_button("Next image", "skip-forward")
         self.play_button = QPushButton()
         self.play_button.setObjectName("PlayButton")
         self.play_button.setFocusPolicy(Qt.NoFocus)  # (the image keeps the keys)
-        self.play_button.setIconSize(QSize(14, 14))
         self.play_button.clicked.connect(self.play_asked)
         self.playing = False
-        themed(self.play_button, lambda _palette: self._show_playing())
-        layout.addWidget(self.play_button)
-
-        self.speed_button = self._menu_button("Speed", "How many images a second it plays")
-        speed_menu = QMenu(self.speed_button)
-        self._speeds = QActionGroup(speed_menu)
+        self._show_playing()
+        for button in (self.previous_button, self.play_button, self.next_button):
+            layout.addWidget(button)
+            layout.addSpacing(SPACE_XS)
+        # How fast it plays: at the button for the right one of the mouse, and
+        # on the page Time
+        self.speed_menu = QMenu(self)
+        self.speeds = QActionGroup(self.speed_menu)
         for fps in speeds:
-            action = QAction(f"{fps} fps", self._speeds, checkable=True)
+            action = self.speeds.addAction(f"{fps} images a second")
+            action.setIconText(str(fps))
+            action.setCheckable(True)
             action.setData(fps)
-            action.triggered.connect(lambda _checked, fps=fps: self.fps_chosen.emit(fps))
-            speed_menu.addAction(action)
-        self.speed_button.setMenu(speed_menu)
-        layout.addWidget(self.speed_button)
-
-        # What the curve is of, beside it: on the track, the curve and the mark
-        # would run through the words
-        self.curve_label = QLabel()
-        self.curve_label.setObjectName("Meta")
-        self.curve_label.setTextInteractionFlags(Qt.NoTextInteraction)
-        # (the strip is as high whatever it says: or the image would be drawn anew)
-        self.curve_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
-        layout.addWidget(self.curve_label)
+            action.triggered.connect(lambda _on, fps=fps: self.fps_chosen.emit(fps))
+            self.speed_menu.addAction(action)
+        self.play_button.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.play_button.customContextMenuRequested.connect(
+            lambda at: self.speed_menu.popup(self.play_button.mapToGlobal(at))
+        )
+        layout.addSpacing(SPACE_S)
 
         self.track = Track()
         layout.addWidget(self.track, 1)
+        # What the curve is of; it has the menu of the strip
+        self.curve_label = self.more_button = CurveName(self.track)
+        layout.addSpacing(SPACE_S)
 
-        now = QVBoxLayout()
-        now.setContentsMargins(SPACE_XS, 0, 0, 0)
-        now.setSpacing(0)
-        now.addStretch()
-        self.time_label = QLabel()
-        self.time_label.setObjectName("Mono")
-        self.place_label = QLabel()
-        self.place_label.setObjectName("Meta")
-        for label in (self.time_label, self.place_label):
-            label.setTextInteractionFlags(Qt.NoTextInteraction)
-            now.addWidget(label)
-        now.addStretch()
-        layout.addLayout(now)
+        self.place_button = Words("Find an image")
+        self.place_button.setToolTip(FIND_TIP)
+        self.place_button.clicked.connect(self.place_asked)
+        self.time_label, self.place_label = self.place_button.first, self.place_button.second
+        layout.addWidget(self.place_button)
 
-        self.frequency_button = self._menu_button(
-            "Frequency",
-            "The images at this frequency are on the timeline. Choose another one for the image "
-            "of the same time there (Alt+Up, Alt+Down)",
+        self.frequency_button = Words("Frequency")
+        self.frequency_button.setToolTip(
+            "Frequency (Alt+Up, Alt+Down): the images at this one are on the strip. "
+            "Another shows the image of the same time there"
         )
         self.frequency_menu = QMenu(self.frequency_button)
         self.frequency_button.setMenu(self.frequency_menu)
-        self.frequency_button.hide()
-        layout.addWidget(self.frequency_button)
+        self.frequency_arrows = Arrows()
+        self.frequency_arrows.stepped.connect(self.frequency_stepped)
+        for widget in (self.frequency_button, self.frequency_arrows):
+            layout.addWidget(widget)
+            widget.hide()
+        self.channel_slot = QHBoxLayout()
+        self.channel_slot.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(self.channel_slot)
 
-        self.more_button = self._menu_button("Timeline menu", "What the curve shows, how it plays, and more")
-        self.more_button.setText("…")
-        self.more_button.setProperty("opens", "bare")  # (its dots say that there is more)
-        layout.addWidget(self.more_button)
+        self.all_button = QPushButton("All images")
+        self.all_button.setObjectName("StripButton")
+        self.all_button.setAccessibleName("All images")
+        self.all_button.setFocusPolicy(Qt.NoFocus)
+        self.all_button.setCheckable(True)
+        self.all_button.setFixedHeight(CONTROL_HEIGHT)
+        set_icon(self.all_button, "layout-grid", 16)
+        layout.addSpacing(SPACE_S)
+        layout.addWidget(self.all_button)
 
-        self.following = False
         # Over the image, so a child of the window: made when first needed
         self._bubble = None
 
     @staticmethod
-    def _menu_button(name, tip):
-        button = QPushButton()
-        button.setObjectName("NavButton")
-        button.setProperty("opens", "true")
+    def _step_button(name, icon):
+        button = QToolButton()
+        button.setObjectName("StripArrow")
         button.setAccessibleName(name)
-        button.setToolTip(tip)
         button.setFocusPolicy(Qt.NoFocus)
+        button.setFixedSize(QSize(CONTROL_HEIGHT, CONTROL_HEIGHT))
+        set_icon(button, icon, 16)
         return button
 
     # ------------------------------------------------------ what it shows
@@ -709,7 +1010,7 @@ class TimelineStrip(QFrame):
         self._why_not = why_not
         self._show_playing()
 
-    _why_not, _timeless = "", " "
+    _why_not, _timeless = "", ""
 
     def set_playing(self, playing):
         if playing != self.playing:
@@ -717,22 +1018,23 @@ class TimelineStrip(QFrame):
             self._show_playing()
 
     def _show_playing(self):
-        self.play_button.setIcon(
-            transport_icon("pause" if self.playing else "play", theme_manager.palette, "highlight_text")
+        button = self.play_button
+        set_icon(button, "pause" if self.playing else "play", 16, ink="accent_text" if self.playing else "text")
+        button.setAccessibleName("Pause" if self.playing else "Play")
+        button.setToolTip(
+            self._why_not or ("Pause (Space)" if self.playing else "Play (Space): show the images one after another")
         )
-        self.play_button.setAccessibleName("Pause" if self.playing else "Play")
-        self.play_button.setToolTip(
-            self._why_not or ("Pause (Space)" if self.playing else "Play the images one after another (Space)")
-        )
+        button.setProperty("playing", self.playing)
+        button.style().unpolish(button)
+        button.style().polish(button)
 
     def set_fps(self, fps):
-        self.speed_button.setText(f"{fps} fps")
-        for action in self._speeds.actions():
+        for action in self.speeds.actions():
             action.setChecked(action.data() == fps)
 
-    def set_series(self, count, times=None, gaps=(), timeless=" "):
+    def set_series(self, count, times=None, gaps=(), timeless=""):
         """``count`` images, taken at ``times`` (see Scale). Without them
-        ``timeless`` is said where the date would be."""
+        ``timeless`` says why, under the number."""
         self._timeless = timeless
         self.track.set_series(count, times, gaps)
         self.hide_bubble()
@@ -741,21 +1043,25 @@ class TimelineStrip(QFrame):
     def set_left_out(self, files):
         """``files`` of the folder that are not along the track: what to say
         of each."""
-        said = ["Not on the timeline:", *files[:FEW]] if files else []
+        said = [f"Not on the strip: {files[0]}", *files[1:FEW]] if files else []
         if len(files) > FEW:
             said.append(f"and {len(files) - FEW:,} more")
-        self.place_label.setToolTip("\n".join(said))
+        self.place_button.setToolTip("\n".join([FIND_TIP, *said]))
 
-    def set_caption(self, lines, tip="", widest=()):
-        """What the curve is of, in short ``lines`` beside it; ``tip`` says it
-        in full. ``widest`` are the longest that may come in their place, for
-        the track to stay as wide when they do."""
-        label = self.curve_label
-        label.setText("\n".join(lines))
-        label.setToolTip(tip)
-        self._make_room()
-        metrics = label.fontMetrics()
-        label.setMinimumWidth(max((metrics.size(0, line).width() for line in (*lines, *widest)), default=0))
+    def set_caption(self, words, tip=""):
+        """What the curve is of, at its beginning; ``tip`` says it in full."""
+        self.curve_label.setToolTip(tip)
+        self.curve_label.setVisible(bool(words))
+        self.curve_label.setText(words)
+
+    def set_curve(self, values, measured=1.0, apart=()):
+        """See Track.set_values."""
+        self.track.set_values(values, measured, apart)
+        self.curve_label.place()  # (it says whether it is logarithmic)
+
+    def set_scaling(self, scaling):
+        self.track.set_scaling(scaling)
+        self.curve_label.place()
 
     def set_current(self, index):
         """The image on screen."""
@@ -765,19 +1071,24 @@ class TimelineStrip(QFrame):
     def _say_place(self):
         index = self.track.current
         there = 0 <= index < self.track.count
-        self.time_label.setText(self._time_of(index) if there else "—")
-        self.place_label.setText(self._place_text(index) if there else f"{self.track.count:,} images")
+        self.place_button.set_words(
+            self._time_of(index) if there else "—",
+            self._place_text(index) if there else f"{self.track.count:,} images",
+        )
 
     def _time_of(self, index):
         """The time of an image, or without times its number."""
         track = self.track
         return time_text(track.times[index], track.decimals) if track.times is not None else self.number_text(index)
 
+    def _over_days(self):
+        times = self.track.times
+        return times is not None and times[-1] - times[0] >= 86400
+
     def when_text(self, index):
         """The time of an image, with its date where they go over days."""
-        times = self.track.times
-        dated = times[-1] - times[0] >= 86400
-        return f"{moment(times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
+        dated = self._over_days()
+        return f"{moment(self.track.times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
 
     def number_text(self, index):
         """``14 of 59``"""
@@ -785,51 +1096,52 @@ class TimelineStrip(QFrame):
 
     def _place_text(self, index):
         if self.track.times is None:
-            said = [self._timeless]
-        else:
-            said = [self.number_text(index)]
-            if self.width() >= NARROW:
-                said.insert(0, f"{moment(self.track.times[index]):%Y-%m-%d}")
-        return " · ".join([*said, *["following"] * self.following])
-
-    def set_following(self, on):
-        """Whether the folder is followed, which is said after the number."""
-        self.following = on
-        self.set_place_width()
+            return self._timeless
+        when = moment(self.track.times[index]) if self._over_days() else None
+        return " · ".join([*([f"{when.day} {when:%b}"] if when else []), self.number_text(index)])
 
     def set_frequencies(self, names, current):
         """The frequencies there are to choose from, and which is on screen;
         with one or none there is no choice, and no button."""
-        self.frequency_button.setVisible(len(names) > 1)
+        button, arrows, there = self.frequency_button, self.frequency_arrows, 0 <= current < len(names)
+        for widget in (button, arrows):
+            widget.setVisible(len(names) > 1)
         if [action.text() for action in self.frequency_menu.actions()] != list(names):
             self.frequency_menu.clear()
+            group = QActionGroup(self.frequency_menu)
             for index, name in enumerate(names):
-                action = self.frequency_menu.addAction(name)
+                action = group.addAction(name)
                 action.setCheckable(True)
                 action.triggered.connect(lambda _checked, index=index: self.frequency_chosen.emit(index))
+                self.frequency_menu.addAction(action)
+            longest, last = max(names, key=len, default=""), f"{len(names):,} of {len(names):,}"
+            button.keep_room(longest, last)
         for index, action in enumerate(self.frequency_menu.actions()):
             action.setChecked(index == current)
-        self.frequency_button.setText(names[current] if 0 <= current < len(names) else "Frequency")
-        self._make_room()
+        button.set_words(names[current] if there else "Frequency", f"{current + 1:,} of {len(names):,}" if there else "")
+        for arrow, name, key, end, which in (
+            (arrows.up, "Next higher frequency", "Alt+Up", "highest", len(names) - 1),
+            (arrows.down, "Next lower frequency", "Alt+Down", "lowest", 0),
+        ):
+            arrow.setEnabled(there and current != which)
+            arrow.setAccessibleName(name)
+            arrow.setToolTip(
+                f"{name} ({key}): the image of the same time there" if arrow.isEnabled() or not there
+                else f"{name} ({key})\nThis is the {end}"
+            )
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if (event.size().width() < NARROW) != (event.oldSize().width() < NARROW):
-            self.set_place_width()
-        self._make_room()
-
-    def _make_room(self):
-        """What the curve is of is said where that leaves the track long enough
-        to go to one image of many."""
-        cramped = self.width() < NARROWER and len(self.frequency_menu.actions()) > 1
-        self.curve_label.setVisible(bool(self.curve_label.text()) and not cramped)
+        # (a narrow window: the button for all images is its icon alone)
+        self.all_button.setText("All images" if event.size().width() >= NARROW else "")
+        self.curve_label.place()
 
     def set_place_width(self):
         """What says which image is on screen has the room it takes at its
         widest: nothing moves while they play."""
         last = self.track.count - 1
-        for label, text in ((self.time_label, self._time_of(last)), (self.place_label, self._place_text(last))):
-            label.setMinimumWidth(label.fontMetrics().horizontalAdvance(text) + SPACE_XS if last >= 0 else 0)
+        if last >= 0:
+            self.place_button.keep_room(self._time_of(last), self._place_text(last))
         self._say_place()
 
     def contextMenuEvent(self, event):
