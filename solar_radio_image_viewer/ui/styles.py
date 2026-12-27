@@ -1831,20 +1831,12 @@ def _popups(p):
         border: 2px solid {p['accent_text']};
         border-radius: {RADIUS + 4}px;
     }}
-    QToolTip {{
-        background-color: {p['overlay']};
-        color: {p['text']};
-        border: 1px solid {p['line']};
-        border-radius: {RADIUS}px;
-        padding: {SPACE_XS}px {SPACE_S}px;
-    }}
+    /* (menus, tooltips and the lists of drop-down boxes paint their own ground: ui/popups.py) */
     QComboBox QAbstractItemView {{
-        background-color: {p['overlay']};
-        border: 1px solid {p['line']};
-        border-radius: {RADIUS}px;
-        padding: {SPACE_XS}px;
-        selection-background-color: {p['fill_hover']};
-        selection-color: {p['text']};
+        background-color: transparent;
+        border: none;
+        border-radius: 0px;
+        padding: 0px;
     }}
 
     QMenuBar {{
@@ -1859,36 +1851,6 @@ def _popups(p):
     }}
     QMenuBar::item:selected, QMenuBar::item:pressed {{
         background-color: {p['fill']};
-    }}
-    QMenu {{
-        background-color: {p['overlay']};
-        border: 1px solid {p['line']};
-        border-radius: {RADIUS_LG}px;
-        padding: {SPACE_XS}px;
-    }}
-    QMenu::item {{
-        padding: 6px {SPACE_XXL}px 6px {SPACE_M}px;
-        border-radius: {RADIUS_S}px;
-    }}
-    QMenu::item:selected {{
-        background-color: {p['fill_hover']};
-    }}
-    QMenu::item:disabled {{
-        color: {p['text_off']};
-        background-color: transparent;
-    }}
-    QMenu::indicator {{
-        width: 14px;
-        height: 14px;
-        left: {SPACE_XS}px;
-    }}
-    QMenu::indicator:checked {{
-        image: url({icon_url('check', p['accent_text'], 14)});
-    }}
-    QMenu::separator {{
-        height: 1px;
-        background-color: {p['line']};
-        margin: {SPACE_XS}px {SPACE_S}px;
     }}
 """
 

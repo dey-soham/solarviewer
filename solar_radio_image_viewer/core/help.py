@@ -103,17 +103,17 @@ class HelpMixin:
 
     TOOL_KEYS = [
         ("H", "Move tool"),
-        ("B", "Rectangle tool"),
-        ("E", "Ellipse tool"),
+        ("B", "Region tool, for a rectangle"),
+        ("E", "Region tool, for an ellipse"),
         ("L", "Ruler tool (measure a distance)"),
         ("P", "Profile tool (the values along a line)"),
         ("A", "Annotate tool (text, arrows and shapes on the image)"),
-        ("Delete  or  Backspace", "Delete the selected region (Rectangle, Ellipse) or annotation (Annotate tool)"),
+        ("Delete  or  Backspace", "Delete the selected region, or annotation (Annotate tool)"),
         ("Enter", "Change the selected annotation (Annotate tool)"),
         (
             "Esc",
-            "Stop the images that play; leave a text field (the keys above then work again); with its "
-            "tool, deselect the region or annotation, or give up a half-drawn ruler or profile line",
+            "Stop the images that play; leave a text field (the keys above then work again); drop what is "
+            "being drawn, or end the tool; with the Move tool, deselect the region",
         ),
     ]
 
@@ -143,7 +143,7 @@ class HelpMixin:
         ("Middle-drag", "Move the picture (left-drag too, with the Move tool)"),
         ("Right-drag", "Zoom to the box drawn"),
         ("Double-click", "Zoom in (with the Move tool); Shift: zoom out. Change an annotation (Annotate tool)"),
-        ("Shift+Drag", "A square or circle (Rectangle, Ellipse); 15° steps when turning a region, a shape or an arrow"),
+        ("Shift+Drag", "A square or a circle (Region); 15° steps when turning a region, a shape or an arrow"),
         ("Right-click", "What can be done at that spot, or with the region or (Annotate tool) the annotation there"),
     ]
 
