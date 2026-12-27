@@ -608,7 +608,6 @@ class VideoCreationDialog(
         self._estimate_timer.stop()
         self._preview_renderer.stop()
         self._planner.stop()
-        self.preview_panel.release()
         remote, cache = self.remote, self._coordinate_cache
 
         def clean_up():

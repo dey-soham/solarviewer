@@ -48,6 +48,7 @@ from PyQt5.QtWidgets import (
 
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
+from .ui.icons import as_search_field
 from .ui.styles import (
     FONT_CAPTION,
     SPACE_L,
@@ -2149,7 +2150,7 @@ class TutorialDialog(TryIt, QDialog):
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search the tutorial")
-        self.search.setClearButtonEnabled(True)
+        as_search_field(self.search)
         self.search.setToolTip("Keeps the topics that mention every word typed; Enter opens the best match")
         self.search.textChanged.connect(self._filter)
         self.search.returnPressed.connect(self._open_best_match)
