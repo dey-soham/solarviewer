@@ -323,7 +323,8 @@ class TimeDistancePage(MapPage):
         return f"{value:,.{3 if self.length_unit == RSUN else 0}f} {self.length_unit}"
 
     def move(self):
-        """Another image is on screen; of another frequency, the map of that is."""
+        """Another image is on screen: with it its line and, if it is of another
+        frequency, the map of that."""
         if self._track is not self._drawn_for:
             self.show_anew()
             return

@@ -310,7 +310,7 @@ class ToolLink(QObject):
             return
         self._waits = None
         if passing and self._looking == self._request:
-            # (each would drop the one before it: where finding one takes longer than the next is away, none passed)
+            # (it would drop that before it: where finding one takes longer than the next is away, none would pass)
             self._waits = iso, freq_mhz, passing
             return
         tab = self.main_window.tab_widget.currentWidget()
@@ -420,9 +420,9 @@ class ToolLink(QObject):
     # (These run in the background: listing and headers may be on a server.)
 
     def _look_for(self, remote, files, reference, target, freq_mhz, passing, progress, superseded):
-        """(folder, its images, which of them is the one of the time ``target``:
-        :class:`~.image_of_time.Found` or None): of the tab's folder, or of the
-        frequency folder beside it nearest ``freq_mhz``. It is given up once
+        """(folder, its images, which of them is the one of the time ``target``,
+        as it is Found, or None): of the tab's folder, or of the frequency
+        folder beside it nearest ``freq_mhz``. It is given up once
         ``superseded()``: a later time was asked for."""
         path = posixpath if remote else os.path
         folder = path.dirname(reference)
@@ -441,6 +441,7 @@ class ToolLink(QObject):
         headers = functools.partial(self._headers, remote)
         # (on a server, each is a way there and back: once a time dragged along is let go)
         look = None if remote and passing else headers
+        # (by their names, if these do, else by their headers)
         known = self._times.get(key) or by_names(images, reference, headers)
         found = known and known.find(target, freq_mhz, look, superseded)
         if known is None or known.lacks_frequencies:

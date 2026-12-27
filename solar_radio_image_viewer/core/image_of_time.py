@@ -52,7 +52,7 @@ def by_names(files, reference, headers):
 
 def by_headers(files, headers, progress=None, superseded=lambda: False):
     """The :class:`Images` ``files`` of a folder with the times and frequencies
-    in their headers, all of which are read; None once it is ``superseded()``."""
+    in their headers, all of which are read, unless it is ``superseded()``: None."""
     read = headers(files, progress, superseded)
     if superseded():
         return None
@@ -169,9 +169,7 @@ class Images:
             if looks == MOST_LOOKS or superseded():
                 sure[:] = True
             found = self._nearest(self._seconds(target), freq_mhz, known, sure)
-            of_it = self._places[found.frequency]
-            order = of_it[np.argsort(self._taken(of_it, known)[0], kind="stable")]
-            unread = [i for i in _around(found.index, order) if not sure[i]]
+            unread = [i for i in _around(found.index, self._places[found.frequency]) if not sure[i]]
             if not unread:
                 return found
             sure[unread] = True
@@ -195,7 +193,7 @@ class Images:
             off, _seconds, index = best[freq]
             # (frequencies that take turns: within half a step, each has one of any time)
             most = max(least + SAME_TIME, self._steps[freq] / 2)
-            # (its own header can still say that it is one: a name is out by as much)
+            # (its own header may still say that it has: a name can be out by as much)
             return off <= (most if sure[index] else max(most, NAMED))
 
         def order(freq):
