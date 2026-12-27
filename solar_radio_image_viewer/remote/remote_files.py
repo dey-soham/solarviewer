@@ -1,9 +1,9 @@
 """
 Images on an SSH server, used on this computer.
 
-The server needs nothing but SSH (SFTP), though several folders are listed
-sooner by a command, if it runs one: its folders are listed and
-matched against patterns, FITS headers (for observation times and
+The server needs nothing but SSH (SFTP), though one that runs commands gives
+many headers and the names in several folders at once (at_once.py): its folders
+are listed and matched against patterns, FITS headers (for observation times and
 coordinates) are read from the start of the files without fetching the
 images, and images are fetched into the RemoteFileCache when they are
 needed, several at a time. Threads borrow SFTP channels from a pool the
@@ -16,19 +16,20 @@ import contextlib
 import errno
 import fnmatch
 import gzip
+import io
 import json
 import logging
 import os
 import posixpath
 import queue
-import shlex
 import stat
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import paramiko
 
-from ..processing.fits_io import FITS_SUFFIXES
+from ..processing.fits_io import FITS_SUFFIXES, named_as_fits
+from . import at_once
 from .file_cache import RemoteFileCache, discard, partial_path, put_in_place, server_name
 from .ssh_manager import ConnectionLost, SSHConnectionError, image_date, plain_name
 
@@ -36,16 +37,7 @@ logger = logging.getLogger(__name__)
 
 BLOCK = 2880  # FITS block size
 
-# What is in each of the folders given to it, for sh: a "/", and then the names, each
-# after its type ("d": a folder, or a link to one); after the last of all "//". A zero
-# byte ends each, and what a login says before.
-_NAMES = r"""printf '\0'
-for folder do
-  printf '/\0'
-  find "$folder/" -mindepth 1 -maxdepth 1 -printf '%Y%f\0' || exit 1
-done
-printf '//\0'"""
-SAID_WITHIN = 30  # s: a command that says nothing for so long is given up
+MANY = 12  # headers that are asked for by a command: it takes about as long as these do one by one
 
 
 class Cancelled(Exception):
@@ -253,30 +245,13 @@ class RemoteFiles:
         """[listdir(directory)] of the ``directories``: by one command for all of
         them, or where the server runs none one by one, which takes several
         trips for each."""
-        return (directories and self._listed_by_command(directories)) or self._map(self.listdir, directories)
-
-    def _listed_by_command(self, directories):
-        """The same by the names that _NAMES says, None if it does not come to
-        its end: no commands there, no such find, a folder that cannot be read."""
-        command = " ".join(["sh", "-c", shlex.quote(_NAMES), "sh", *map(shlex.quote, directories)])
-        try:
-            _, stdout, _ = self.connection.exec_command(command, timeout=SAID_WITHIN)
-            with contextlib.closing(stdout.channel):  # (here, not on the thread that would collect it)
-                said = stdout.read().split(b"\0")
-        except (SSHConnectionError, paramiko.SSHException, EOFError, OSError) as e:
-            logger.debug(f"Folders not listed by a command: {e}")
-            return None
-        if b"//" not in said:
-            return None
-        listed = []
-        for word in said[said.index(b"/") : said.index(b"//")]:
-            if word == b"/":
-                listed.append([])
-                continue
-            with contextlib.suppress(UnicodeDecodeError):  # (SFTP has text alone, too)
-                name = word[1:].decode()
-                listed[-1].append((name, posixpath.join(directories[len(listed) - 1], name), word[:1] == b"d"))
-        return [sorted(entries) for entries in listed]
+        listed = at_once.names(self.connection, directories) if directories else []
+        if listed is None:
+            return self._map(self.listdir, directories)
+        return [
+            sorted((name, posixpath.join(directory, name), is_dir) for name, is_dir in there)
+            for directory, there in zip(directories, listed)
+        ]
 
     def is_dir(self, path):
         try:
@@ -394,19 +369,46 @@ class RemoteFiles:
         found = {p: None for p in paths}
         self._load_headers()
         known = len(self._headers)
+        told = 0
 
         def one(path):
             if not (cancelled and cancelled()):
                 found[path] = self.header(path, cancelled)
 
-        done = (lambda n: progress(n, len(found))) if progress else None
+        def done(n):
+            nonlocal told
+            told = max(told, n)
+            if progress:
+                progress(told, len(found))
+
         try:
+            self._read_at_once(list(found), done, cancelled)
             with contextlib.suppress(Cancelled):
                 self._map(one, list(found), cancelled, done)
         finally:
             if len(self._headers) != known:
                 self._save_headers()
         return found
+
+    def _read_at_once(self, paths, done, cancelled):
+        """Of the headers of ``paths`` those that are not kept yet, if they are
+        many, by a command. What does not come so is left to :meth:`header`."""
+        unknown = [path for path in paths if named_as_fits(path) and not self._is_kept(path)]
+        if len(unknown) < MANY:
+            return
+        kept = len(paths) - len(unknown)
+        for path, changed, size, blocks in at_once.headers(self.connection, unknown, cancelled):
+            with contextlib.suppress(Exception):  # (what is wrong with it is said when it is read alone)
+                text = read_header(io.BytesIO(blocks))
+                with self._lock:
+                    self._stats[path] = changed, size, False
+                    self._headers[self.host, path, changed, size] = text
+                kept += 1
+                done(kept)
+
+    def _is_kept(self, path):
+        changed, size, _ = self._stats.get(path, (None, None, False))
+        return (self.host, path, changed, size) in self._headers
 
     # ---------- Fetching ----------
 

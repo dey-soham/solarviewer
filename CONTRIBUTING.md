@@ -193,6 +193,12 @@ could not be had. The two are told apart as far as the screen: "no flares" and
 said by `utils/network.plain_reason()`, and `folder_links()` tells an archive's
 empty folder from a page that came in its place, such as a network's sign-in.
 
+**Servers.** Each answer of a server takes as long as the way there and back, on
+a slow connection half a second, and SFTP needs several of them to list a folder
+or to read a header. What concerns many files is asked by one command
+(`remote/at_once.py`), and by SFTP where the server runs none; tests count the
+answers with the server inside the process (`tests/ssh_standin.py`).
+
 **Files the user keeps** get their name from `ui/saving.ask_save_path()`, which
 adds the extension that was left out and asks before a file is replaced. They
 are written through `utils/whole_files.whole_file(path)`, which gives them that
