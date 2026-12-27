@@ -134,7 +134,11 @@ class TimeAxis(Axis):
         return self.text_at(self.x_of(place))
 
     def point_of(self, curve, place):
-        return int(np.argmin(np.abs(curve.positions - self.x_of(place)))) if len(curve.positions) else None
+        if not len(curve.positions):
+            return None
+        off = np.abs(curve.positions - self.x_of(place))
+        near = np.flatnonzero(off < off.min() + 1e-3)  # (of an image and its map in K: the one that has a value)
+        return int(near[np.argmax(np.isfinite(curve.values[near]))])
 
     def go_to(self, place):
         track, at = place
@@ -231,9 +235,10 @@ class FrequencyAxis(Axis):
         where there is none."""
         model, tracks = self.model, self.tracks
         spectrum = model.series.spectrum(model.on_screen) if model.on_screen is not None else ()
-        found = dict.fromkeys((track.frequency for track in tracks), -1)
-        found.update((model.series.frequency_of(place), place) for place in spectrum)
-        return np.array([found[track.frequency] for track in tracks], int)
+        found = {model.series.frequency_of(place): place for place in spectrum}
+        return np.array([
+            model.shown_for(track, found[track.frequency]) if track.frequency in found else -1 for track in tracks
+        ], int)
 
     def values(self, of_plane):
         """Those of the images of the time on screen: ``of_plane(plane)`` gives

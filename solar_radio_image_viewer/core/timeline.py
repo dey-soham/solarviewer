@@ -105,10 +105,8 @@ class Line:
             indices = [index for index in indices if series.frequency_of(index) is None]
         indices = [index for index in indices if not frames[index].error and frames[index].path not in growing]
         times = [frames[index].time for index in indices]
-        gaps = ()
-        if any(time is not None for time in times):
-            places = {index: place for place, index in enumerate(indices)}
-            gaps = [places[after] - 1 for _before, after in series.gaps(frequency)]
+        places = {index: place for place, index in enumerate(indices)}
+        gaps = [places[after] - 1 for _before, after in series.gaps(among=indices)]
         line = cls([frames[index].path for index in indices], times, gaps)
         line.indices = np.array(indices, int)
         return line

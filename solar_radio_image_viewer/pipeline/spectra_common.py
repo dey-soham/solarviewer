@@ -119,6 +119,9 @@ def value_texts(values, apart=math.inf, largest=0.0):
     need to stand where they are between the next ones: 102.5 is not "102"
     before 105. Of an axis that is written in parts, ``apart`` is from one of
     its values to the next and ``largest`` the largest of all."""
+    steps = np.diff(sorted({float(v) for v in values if np.isfinite(v)}))
+    if len(steps):  # (what was worked out as 5.6e-17, between -0.1 and 0.1, is zero)
+        values = [0.0 if abs(v) < 1e-12 * steps.min() else v for v in values]
     known = {float(v) for v in values if np.isfinite(v)}
     largest = max([largest, *map(abs, known)])
     powers = largest > 0 and not 1e-3 <= largest < 1e6

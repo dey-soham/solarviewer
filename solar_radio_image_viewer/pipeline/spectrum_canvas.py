@@ -145,6 +145,7 @@ class _AxisLayout:
     GAP = 8.0  # a spacing this many times the typical one, and those near it, is a gap
     NEAR = 4  # the spacings on each side of one that are near it
     EVEN = 0.02  # spacing within a stretch varying less than this is even
+    FINER = 8  # cells across the narrowest sample of a grid: its edges are at most a sixteenth of it off
 
     @classmethod
     def _gaps(cls, steps):
@@ -172,8 +173,8 @@ class _AxisLayout:
         return gap, typical
 
     def __init__(self, values, n, cells=0):
-        """``cells``: how many cells an uneven axis may be drawn with (four
-        per sample at least)."""
+        """``cells``: how many an uneven axis may be drawn with (one across its
+        narrowest sample, up to four per sample, it has in any case)."""
         if values is not None:
             values = np.asarray(values, dtype=np.float64)
             if not np.isfinite(values).all() or (n > 1 and np.ptp(values) == 0):
@@ -206,7 +207,7 @@ class _AxisLayout:
         self.grid = None
         if self.segments is None:
             self.segments = [(0, n)]
-            self.grid = self._grid(lo_s, hi_s, n, max(cells, 4 * n))
+            self.grid = self._grid(lo_s, hi_s, n, cells)
 
     def _even_stretches(self, c):
         """[(start, stop)] of evenly spaced stretches (in index order), when
@@ -230,15 +231,17 @@ class _AxisLayout:
                 return None
         return segments
 
-    @staticmethod
-    def _grid(lo_s, hi_s, n, limit):
-        """(sample of each cell or -1, low, high): cells as fine as the
-        narrowest sample, ``limit`` of them at most (a sample narrower
-        than a cell may then have none, and not be drawn)."""
+    @classmethod
+    def _grid(cls, lo_s, hi_s, n, limit):
+        """(sample of each cell or -1, low, high): FINER cells across the
+        narrowest sample, or as many as ``limit`` has room for; one, whatever
+        that is, but no more than four per sample (one narrower than a cell may
+        then have none, and not be drawn)."""
         low, high = float(lo_s.min()), float(hi_s.max())
         widths = (hi_s - lo_s)[hi_s > lo_s]
         finest = float(widths.min()) if widths.size else (high - low) / max(n, 1)
-        cells = int(min(max(n, np.ceil((high - low) / finest)), limit))
+        whole = (high - low) / finest
+        cells = int(max(min(max(n, np.ceil(whole)), max(4 * n, limit)), min(np.ceil(cls.FINER * whole), limit)))
         centers = low + (np.arange(cells) + 0.5) * (high - low) / cells
         k = np.searchsorted(lo_s, centers, "right") - 1
         inside = (k >= 0) & (centers <= hi_s[np.clip(k, 0, None)])
@@ -655,9 +658,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if filename:
             self._filename = filename
 
-    # An uneven frequency axis is drawn with up to this many cells, so that
-    # its narrowest channels have one each, while the image drawn stays
-    # under GRID_PIXELS
+    # An uneven axis is drawn with up to this many cells, so that its narrowest
+    # samples have some each, while the image drawn stays under GRID_PIXELS
     GRID_CELLS = 4096
     GRID_PIXELS = 50_000_000
 
@@ -665,7 +667,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         """Where the samples of the data are along time and frequency, the
         frequencies on a linear or a logarithmic axis as asked."""
         data, freq_axis = self._data, self._freq_axis
-        time_layout = _AxisLayout(self._time_axis, data.shape[0])
+        cells = min(self.GRID_CELLS, self.GRID_PIXELS // max(data.shape[1], 1))
+        time_layout = _AxisLayout(self._time_axis, data.shape[0], cells)
         if freq_axis is None:  # (the file gives none: channels by their number)
             self._log_freq, self._freq_unit = False, "Channel"
             self._layouts = (time_layout, _AxisLayout(None, data.shape[1]))

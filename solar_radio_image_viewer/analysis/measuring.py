@@ -80,7 +80,7 @@ class Table:
         count, self.job = len(paths), job
         self.values = {name: np.full(count, np.nan) for name in FOUND[job.finds]}
         self.done = np.zeros(count, bool)  # (an image that cannot be measured is done, too)
-        self.units = np.full(count, "", object)  # of the images' values
+        self.units = np.full(count, None, object)  # of the images' values: None where there are none
         self.kelvin = np.full(count, np.nan)  # the brightness temperature of 1 in that unit
         self.common = Counter()  # how many images have which unit
         self.sun = np.full((count, 2), np.nan)  # the pixel of the Sun's centre, where that was looked for
@@ -127,11 +127,6 @@ class Table:
             self.placed[place] = *region.corners, region.angle
 
     @property
-    def unit(self):
-        """The unit of most of the images."""
-        return self.common.most_common(1)[0][0] if self.common else ""
-
-    @property
     def size(self):
         """Bytes, more or less."""
         arrays = (*self.values.values(), *(getattr(self, name) for name in self.arrays))
@@ -150,7 +145,7 @@ class Table:
         for name in self.arrays:
             if getattr(self, name) is not None:
                 getattr(table, name)[now] = getattr(self, name)[before]
-        table.common.update(table.units[table.done & (table.units != "")].tolist())
+        table.common.update(unit for unit in table.units.tolist() if unit is not None)
         new = dict(zip(before.tolist(), now.tolist()))
         for name in ("notes", "errors", "frames"):
             kept = {new[place]: text for place, text in getattr(self, name).items() if place in new}

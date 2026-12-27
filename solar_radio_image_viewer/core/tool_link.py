@@ -518,7 +518,8 @@ class ToolLink(QObject):
         """(times, frequencies, exposure in s, whether the times are by the
         names) of ``files``: from their names when every name has a time that
         agrees with ``reference``'s header (reading thousands of headers over SSH
-        takes minutes), else their headers."""
+        takes minutes), else their headers: also where there are several
+        frequencies, and neither the names nor their folder's say which."""
         path = posixpath if remote else os.path
         names = [observation_time(None, p) for p in files]
         freqs = [name_frequency(p) for p in files]
@@ -531,10 +532,17 @@ class ToolLink(QObject):
             return [f and f / 1e6 for f in shared_frequencies(times, [f and f * 1e6 for f in freqs])]
 
         if all(names):
-            header = self._headers(remote, [reference]).get(reference)
+            asked = [reference]
+            if None in shared(names, freqs):  # (the ones before and after it, too: are they of its frequency?)
+                order = sorted(range(len(files)), key=names.__getitem__)
+                place = order.index(files.index(reference))
+                asked = [files[i] for i in order[max(place - 1, 0) : place + 2]]
+            headers = self._headers(remote, asked)
+            header = headers.get(reference)
             real = observation_time(header, None) if header is not None else None
             late = 0.0 if real is None else (names[files.index(reference)] - real).total_seconds()
-            if abs(late) <= NAMED:
+            own = {_header_frequency(headers.get(p)) for p in asked if len(asked) > 1}
+            if abs(late) <= NAMED and len(set(shared_frequencies([None] * len(own), [f and f * 1e6 for f in own]))) < 2:
                 # (where the names say a later time than the headers, it is the middle of the exposure)
                 exposure = exposure_time(header) or max(2 * late, 0.0)
                 times = [when - timedelta(seconds=late) for when in names]

@@ -29,7 +29,7 @@ from .line_cut import Line, values_at
 from .maps import beam_shape, flux_density, kelvin_by, kelvin_in_beam, unit_kind
 from .planes import image_planes
 from .regions import put_on_pixels, region_pixels, statistics
-from .rms import noise_box
+from .rms import calm_noise, noise_box
 from .series import BEHIND, BEYOND, QUANTITIES, SOURCE_QUANTITIES, UNPLACED, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
 from .sky_view import OFF, moved_boxes, snap
@@ -367,6 +367,13 @@ class _Image:
             self.notes.append(f"Noise: {note}")
         return math.nan if box is None else statistics(self.pix[box[0] : box[1], box[2] : box[3]])[0]["RMS"]
 
+    @property
+    def least_noise(self):
+        """How much its values are apart where there is nothing to see. (Of an
+        image of light those in the RMS box are the quiet Sun's: that is no
+        noise. See differences.pixels_compared.)"""
+        return calm_noise(self.pix) if self.frame.frequency is None else self.noise
+
     @cached_property
     def beam_spread(self):
         """The covariance of the beam in pixels, None without one."""
@@ -578,7 +585,7 @@ def _row(head, settings, start, suns, measure, arguments):
             except _NoPlace:
                 pass
         notes = " · ".join(image.notes)  # (before the noise of a cut: where that is from is nothing to say of its values)
-        noise = _number(image.noise) if measure is _cut else None
+        noise = _number(image.least_noise) if measure is _cut else None
         return Row(image.frame, values, image.unit, placed, sun, image.kelvin, notes, noise=noise)
     except Exception as e:
         logger.info("%s was not measured: %s", head.path, e)

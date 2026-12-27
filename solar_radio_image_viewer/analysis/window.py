@@ -100,7 +100,7 @@ class RangeEdit(QLineEdit):
         when += int(seconds or 0) + float(part or 0)
         digits = max(len(end.partition(".")[2]) for end in (text, self._shown))
         # (rounded to these, but without any the second as a clock shows it: spectra_common.clock)
-        rounded = (-0.499, 0.499) if digits else (-0.0004, 0.9994)
+        rounded = (-0.501, 0.501) if digits else (-0.0004, 0.9994)
         return when + MJD_1970 + rounded[self._last] * 10.0**-digits
 
 

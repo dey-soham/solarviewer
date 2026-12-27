@@ -261,11 +261,12 @@ class TimeDistancePage(MapPage):
         if self._missing or cut is None or cut.scale is None or track is None:
             return
         distance, unit, radius = cut.scale
-        in_kelvin = model.in_kelvin(cut.unit)
-        known = np.isfinite(cut.kelvin) if in_kelvin else cut.units == cut.unit
+        unit_of_values = model.unit_of(cut)
+        in_kelvin = model.in_kelvin(unit_of_values)
+        known = np.isfinite(cut.kelvin) if in_kelvin else cut.units == unit_of_values
         known = known[track.places] & np.isfinite(cut.along[track.places]).any(axis=1)
         (track,) = (self._mapped,) = self.one_a_time([track], [known])
-        values, noise, self.unit = cut.along[track.places], cut.noise[track.places], cut.unit
+        values, noise, self.unit = cut.along[track.places], cut.noise[track.places], unit_of_values
         if in_kelvin:
             kelvin = cut.kelvin[track.places]
             values, noise, self.unit = values * kelvin[:, np.newaxis].astype(np.float32), noise * kelvin, "K"

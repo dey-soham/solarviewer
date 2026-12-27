@@ -7,6 +7,7 @@ here, and what is known of each image.
 import logging
 import os
 import threading
+from collections import Counter
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -463,19 +464,44 @@ class Model(QObject):
         table = self.table(region, plane)
         if table is None:
             return np.full(len(self.measurer.paths), np.nan), ""
-        values, unit = table.values[quantity], UNITS[quantity](table.unit)
-        if unit == table.unit and self.in_kelvin(unit):
+        own = self.unit_of(table)
+        values, unit = table.values[quantity], UNITS[quantity](own)
+        if unit == own and self.in_kelvin(unit):
             return values * table.kelvin, "K"
         for other in self._other_units(table, quantity):
             values = np.where(table.units == other, np.nan, values)
         return values, unit
 
+    def unit_of(self, table):
+        """The unit of the images that what is shown of ``table`` is in: that of
+        most of those chosen, as the first table of the page has them, so that all
+        of the page is in one. Where as many are in K as in Jy/beam it is the
+        latter: a map in K is made of an image, and saved beside it."""
+        first = next((some for _name, some in self.tables() if some.common), table)
+        units = list(first.common)
+        if len(units) > 1 and self.chosen:
+            of = Counter(first.units[np.concatenate([track.places for track in self.chosen])].tolist())
+            units = [max(units, key=lambda unit: (of[unit], flux_scale(unit) == "jy", unit))]
+        return units[0] if units else ""
+
+    def shown_for(self, track, place):
+        """Which image of ``track`` stands for the one at ``place``: itself, but
+        where that is in another unit than what is shown the one of the same time
+        that is not, if there is one."""
+        table = next((some for _name, some in self.tables() if some.common), None)
+        unit, at = self.unit_of(table) if table is not None else None, np.flatnonzero(track.places == place)
+        if unit is None or not at.size or table.units[place] in (None, unit) or self.in_kelvin(unit):
+            return place
+        there = np.abs(track.x - track.x[at[0]]) < 1e-3  # (as Track.one_a_time)
+        return next((other for other in track.places[there].tolist() if table.units[other] == unit), place)
+
     def _other_units(self, table, quantity):
         """The units of images of ``table`` whose ``quantity`` cannot be shown
         with that of most: such as that of maps in K beside images in Jy/beam."""
         measure = UNITS.get(quantity, lambda unit: unit)  # (the values along a line are in the image's own)
-        unit = measure(table.unit)
-        if unit == table.unit and self.in_kelvin(unit):
+        own = self.unit_of(table)
+        unit = measure(own)
+        if unit == own and self.in_kelvin(unit):
             return []
         return [other for other in list(table.common) if measure(other) != unit]
 
@@ -611,9 +637,10 @@ class Model(QObject):
         if not count:
             return "", ""
         own = "in other units" if len(others) > 1 else f"in {others[0]}" if others[0] else "without a unit"
-        in_k = "k" in map(flux_scale, others) and flux_scale(table.unit) == "jy"
+        unit = self.unit_of(table)
+        in_k = "k" in map(flux_scale, others) and flux_scale(unit) == "jy"
         return (
-            f"{images(count)} {own} {'is' if count == 1 else 'are'} not shown with those in {table.unit or 'no unit'}",
+            f"{images(count)} {own} {'is' if count == 1 else 'are'} not shown with those in {unit or 'no unit'}",
             "Show the image in K, and all of them are shown in K" if in_k else "",
         )
 

@@ -463,14 +463,15 @@ class Series:
             return self._cadence
         return self._cadences.get(self._which(frequency))
 
-    def gaps(self, frequency=None):
+    def gaps(self, frequency=None, among=None):
         """Where images are missing at ``frequency``: the pairs of indices
         (before, after) of images that follow one another there and are more
-        than 2.5 cadences apart. For None those of all images together."""
-        cadence = self.cadence(frequency)
+        than 2.5 cadences apart. For None those of all images together, or of
+        those ``among`` (their indices, in time order)."""
+        steps = self._intervals(self.times(frequency) if among is None else among)
+        cadence = self.cadence(frequency) if among is None else _median([seconds for *_pair, seconds in steps])
         if cadence is None:
             return []
-        steps = self._intervals(self.times(frequency))
         return [(before, after) for before, after, seconds in steps if seconds > _GAP * cadence]
 
     def _which(self, frequency):
