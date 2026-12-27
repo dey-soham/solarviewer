@@ -24,24 +24,23 @@ second. What an end does not know of a message it leaves alone.
 import functools
 import itertools
 import json
-import math
 import os
 import posixpath
 import time
 from contextlib import suppress
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import NamedTuple
 
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
-from ..processing.companions import NAMED, frequency_folders, images_in, list_folder, name_frequency, usual_step
-from ..processing.image_meta import exposure_time, image_header, observation_time, plane_frequency
-from ..processing.series_frames import shared_frequencies
+from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency
+from ..processing.image_meta import image_header
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
+from .image_of_time import by_headers, by_names
 from .on_screen import images_on_screen
 
 ENV = "SOLARVIEWER_LINK"
@@ -49,10 +48,6 @@ _link_numbers = itertools.count(1)
 
 TELL_S = 0.1  # the spectrum viewer is told of the images on screen that often at most
 
-# Images this close in time (s) count as taken together (e.g. one per frequency)
-SAME_TIME = 1.0
-ROUNDED = 0.1  # s, as a header's time can be (WSClean writes tenths)
-MOST_LOOKS = 20  # how often the headers of the images about a time are asked, for the one of it
 REST_MS = 1000  # a time dragged along in a tool that has not moved for this long: its image is opened
 SERVER_LISTING_S = 60  # how long the listing of a server's folder serves (each takes a round trip or more)
 
@@ -83,39 +78,6 @@ class _Times(QThread):
             self.done.emit(e)
 
 
-def _nearest(target, times, freqs, exposure, freq_mhz):
-    """(seconds from its time to ``target``, index) of the image that was being
-    taken then, or of the nearest to it: they begin at the ``times`` (None: not
-    known) and last ``exposure`` seconds. Of the frequencies ``freqs`` (MHz, one
-    number for one channel) with an image about then it is of the one nearest
-    ``freq_mhz``, if that is given. None if no time is known."""
-    series = {}  # frequency -> [(time, index)]
-    for index, (when, freq) in enumerate(zip(times, freqs)):
-        if when is not None:
-            series.setdefault(freq if freq_mhz and freq else None, []).append((when, index))
-    if not series:
-        return None
-
-    def away(image):
-        since = (target - image[0]).total_seconds()
-        off = max(-since, since - exposure)
-        return off if off > ROUNDED else 0.0, abs(since)
-
-    best = {freq: min(images, key=away) for freq, images in series.items()}
-    least = min(map(away, best.values()))[0]
-
-    def about_then(freq):
-        # (frequencies that take turns: within half a step, each has one of any time)
-        step = usual_step(when for when, _ in series[freq]) or 0.0
-        return away(best[freq])[0] <= max(least + SAME_TIME, step / 2)
-
-    def order(freq):
-        return (math.inf if freq is None else abs(freq - freq_mhz)) if freq_mhz else 0.0, away(best[freq])
-
-    image = best[min(filter(about_then, best), key=order)]
-    return away(image)[1], image[1]
-
-
 def _header_of(path):
     """The FITS header of the image ``path`` on this computer, read without
     unpacking or exporting it; None if it cannot be read."""
@@ -128,13 +90,6 @@ def _header_of(path):
         return fits.Header.fromstring(casa_header(path)) if is_casa_image(path) else image_header(path)
     except Exception:
         return None
-
-
-def _header_frequency(header):
-    """Frequency (MHz) of an image from its header, or None: as in its title,
-    that of the channel it shows."""
-    frequency = plane_frequency(header)
-    return None if frequency is None else frequency / 1e6
 
 
 class _Tool(NamedTuple):
@@ -153,7 +108,7 @@ class ToolLink(QObject):
         self.main_window = main_window
         # One name per window: a process may make more than one
         self.name = f"solarviewer-{os.getpid()}-{next(_link_numbers)}"
-        self._times = {}  # (remote, folder files) -> (times, frequencies), of the last few
+        self._times = {}  # (remote, folder files) -> the Images, of the last few
         self._listings = {}  # (what lists it, remote, folder) -> (stamp, listing)
         self._request = 0  # the latest request (earlier ones are dropped)
         self._showing = False  # an image is being opened for one, waiting in an event loop
@@ -385,7 +340,7 @@ class ToolLink(QObject):
         self._request += 1
         request = self._request
         job = _Times(
-            lambda progress: self._candidates(
+            lambda progress: self._look_for(
                 remote, files, reference, target, freq_mhz, passing, progress, lambda: request != self._request
             )
         )
@@ -451,11 +406,11 @@ class ToolLink(QObject):
 
     # (These run in the background: listing and headers may be on a server.)
 
-    def _candidates(self, remote, files, reference, target, freq_mhz, passing, progress, superseded):
-        """(folder, images, times, frequencies, exposure) to choose the one of
-        the time ``target`` from: the tab's folder, or the frequency folder
-        beside it nearest ``freq_mhz``. Reading stops early once
-        ``superseded()``: a later click came in."""
+    def _look_for(self, remote, files, reference, target, freq_mhz, passing, progress, superseded):
+        """(folder, its images, which of them is the one of the time ``target``:
+        :class:`~.image_of_time.Found` or None): of the tab's folder, or of the
+        frequency folder beside it nearest ``freq_mhz``. It is given up once
+        ``superseded()``: a later time was asked for."""
         path = posixpath if remote else os.path
         folder = path.dirname(reference)
         images = files
@@ -468,45 +423,20 @@ class ToolLink(QObject):
                     images = self._images_in(remote, folder)
                     reference = images[len(images) // 2] if images else None
         if not images:
-            return folder, [], [], [], 0.0
+            return folder, images, None
         key = (remote, tuple(images))
-        known = self._times.get(key)
-        if known is None:
-            known = self._read_times(remote, images, reference, progress, superseded)
-            if superseded():
-                return folder, [], [], [], 0.0  # (some times unread: not to keep)
+        headers = functools.partial(self._headers, remote)
+        # (on a server, each is a way there and back: once a time dragged along is let go)
+        look = None if remote and passing else headers
+        known = self._times.get(key) or by_names(images, reference, headers)
+        found = known and known.find(target, freq_mhz, look, superseded)
+        if known is None or known.lacks_frequencies:
+            known = by_headers(images, headers, progress, superseded)
+            found = known and known.find(target, freq_mhz, look, superseded)
+        if known and known is not self._times.get(key):
             # (a folder that is being written to is another with every image)
             self._times = {**dict(list(self._times.items())[-7:]), key: known}
-        times, freqs, exposure, named = known
-        if named and not (remote and passing):  # (dragged along on a server: once it is let go)
-            times = self._times_of_headers(remote, images, times, freqs, exposure, target, freq_mhz, superseded)
-        return folder, images, times, freqs, exposure
-
-    def _times_of_headers(self, remote, images, times, freqs, exposure, target, freq_mhz, superseded):
-        """``times``, which are by the names of the ``images``, with those of the
-        headers in their place for the image of the time ``target`` and the one
-        before and after it. (A name may leave out the fraction of the second, or
-        have the middle of an exposure that is not always as long: by the names
-        the last second of one image was the next one's.)"""
-        times, asked = list(times), set()
-        for _ in range(MOST_LOOKS):  # (several can be of one second)
-            found = _nearest(target, times, freqs, exposure, freq_mhz)
-            if found is None or superseded():
-                break
-            at = found[1]
-            of_it = [i for i, when in enumerate(times) if when is not None and freqs[i] == freqs[at]]
-            of_it.sort(key=times.__getitem__)
-            place = of_it.index(at)
-            near = [i for i in of_it[max(place - 1, 0) : place + 2] if i not in asked]
-            if not near:
-                break
-            asked.update(near)
-            headers = self._headers(remote, [images[i] for i in near])
-            for i in near:
-                when = observation_time(headers.get(images[i]))
-                if when is not None and abs((when - times[i]).total_seconds()) <= NAMED:
-                    times[i] = when
-        return times
+        return folder, images, found
 
     def _frequency_folders(self, remote, parent):
         """[(MHz, folder)] of the folders in ``parent`` named for a frequency."""
@@ -526,44 +456,6 @@ class ToolLink(QObject):
             found = find(folder, self._server_files().listdir if remote else list_folder)
             self._listings[find, remote, folder] = stamp, found
         return found
-
-    def _read_times(self, remote, files, reference, progress, superseded):
-        """(times, frequencies, exposure in s, whether the times are by the
-        names) of ``files``: from their names when every name has a time that
-        agrees with ``reference``'s header (reading thousands of headers over SSH
-        takes minutes), else their headers: also where there are several
-        frequencies, and neither the names nor their folder's say which."""
-        path = posixpath if remote else os.path
-        names = [observation_time(None, p) for p in files]
-        freqs = [name_frequency(p) for p in files]
-
-        def shared(times, freqs):
-            """One number for one channel. Images without a frequency of their
-            own have their folder's."""
-            folders = (path.basename(path.dirname(p)) for p in files)
-            freqs = [name_frequency(folder) if f is None else f for f, folder in zip(freqs, folders)]
-            return [f and f / 1e6 for f in shared_frequencies(times, [f and f * 1e6 for f in freqs])]
-
-        if all(names):
-            asked = [reference]
-            if None in shared(names, freqs):  # (the ones before and after it, too: are they of its frequency?)
-                order = sorted(range(len(files)), key=names.__getitem__)
-                place = order.index(files.index(reference))
-                asked = [files[i] for i in order[max(place - 1, 0) : place + 2]]
-            headers = self._headers(remote, asked)
-            header = headers.get(reference)
-            real = observation_time(header, None) if header is not None else None
-            late = 0.0 if real is None else (names[files.index(reference)] - real).total_seconds()
-            own = {_header_frequency(headers.get(p)) for p in asked if len(asked) > 1}
-            if abs(late) <= NAMED and len(set(shared_frequencies([None] * len(own), [f and f * 1e6 for f in own]))) < 2:
-                # (where the names say a later time than the headers, it is the middle of the exposure)
-                exposure = exposure_time(header) or max(2 * late, 0.0)
-                times = [when - timedelta(seconds=late) for when in names]
-                return times, shared(times, freqs), exposure, True
-        headers = self._headers(remote, files, progress, superseded)
-        times = [observation_time(headers.get(p), p) for p in files]
-        freqs = [f if f is not None else _header_frequency(headers.get(p)) for p, f in zip(files, freqs)]
-        return times, shared(times, freqs), exposure_time(headers.get(reference)) or 0.0, False
 
     def _headers(self, remote, files, progress=None, cancelled=None):
         """{path: FITS header or None} of local or server ``files``; those
@@ -591,8 +483,8 @@ class ToolLink(QObject):
     # ---------- Back here ----------
 
     def _show_nearest(self, request, tab, files, target, freq_mhz, passing, result):
-        """Show the image nearest ``target`` of those found (``result``), a
-        cube at its channel nearest ``freq_mhz``."""
+        """Show the image of the time ``target``, as it was found (``result``,
+        of :meth:`_look_for`), a cube at its channel nearest ``freq_mhz``."""
         if request != self._request or sip.isdeleted(self):
             return  # a later click came in, or the window is closed
         if self._showing or is_busy():
@@ -605,13 +497,12 @@ class ToolLink(QObject):
             return
         if sip.isdeleted(tab) or tab.closed or getattr(tab, "_file_list", None) != files:
             return  # the tab moved on meanwhile, or was closed (a session opened in its place)
-        folder, images, times, freqs, exposure = result
-        found = _nearest(target, times, freqs, exposure, freq_mhz)
+        folder, images, found = result
         if found is None:
             self._status(f"The images in {folder} have no observation times")
             return
-        gap, index = found
-        freq = f", {freqs[index]:.2f} MHz" if freqs[index] is not None else ""
+        index, gap, freq = found
+        freq = f", {freq:.2f} MHz" if freq is not None else ""
         self._showing = True
         dragged = shown = False
         try:
