@@ -9,7 +9,10 @@ from PyQt5.QtWidgets import (
     QSpinBox,
 )
 
-from ..creator import boxes_in_coordinates, reference_shape
+from ...ui.background import Cancelled
+from ...ui.widgets import ElidedLabel, as_typed
+from ..creator import reference_boxes, reference_shape
+from ..titles import name_among
 from .helpers import controls_row, enable_with_reason, form_group, hint, tab_page
 
 
@@ -20,14 +23,15 @@ class RegionTabMixin:
         """Region tab: optional sub-region selection. Returns the tab's scroll area."""
         scroll, layout = tab_page()
         _, form = form_group("Region", layout)
+        self._region_form = form
 
         self.region_enabled = QCheckBox("Show only a part of the image")
         self.region_enabled.setToolTip(
             "A zoomed video: the frames show the pixels below, enlarged\n"
             "(as after dragging a box on the preview)"
         )
-        self.region_enabled.toggled.connect(self._follow_region_choices)
         self.region_enabled.toggled.connect(self._count_from_frame)
+        self.region_enabled.toggled.connect(self._follow_region_choices)
         form.addRow(self.region_enabled)
 
         def pixel(value):
@@ -44,6 +48,8 @@ class RegionTabMixin:
             form.addRow(
                 hint(f"{axis.upper()} range"), controls_row((low, 1), "to", (high, 1), "px")
             )
+        self.pixels_of_label = ElidedLabel(role="SecondaryText")
+        form.addRow(hint(""), self.pixels_of_label)
 
         presets = []
         for percent in (25, 50, 75):
@@ -101,7 +107,7 @@ class RegionTabMixin:
             self.show_status_message("There is no frame yet: choose the images on the Input tab")
             return
         # The image's size: known from the preview, or read now
-        geometry = getattr(self, "_preview_geometry", None)
+        geometry, image = self._preview_geometry, self._image_drawn()
         if geometry:
             left, right, bottom, top = geometry["whole"]
         else:
@@ -112,8 +118,7 @@ class RegionTabMixin:
         columns, rows = right - left + 1, top - bottom + 1
         wide, high = max(1, round(columns * share)), max(1, round(rows * share))
         left, bottom = left + (columns - wide) // 2, bottom + (rows - high) // 2
-        self._set_region((left, left + wide - 1, bottom, bottom + high - 1))
-        self.schedule_preview()
+        self._set_region((left, left + wide - 1, bottom, bottom + high - 1), of=image)
 
     def _follow_region_choices(self, *_):
         """Enable what a region uses, with tooltips that say why it is off."""
@@ -132,33 +137,85 @@ class RegionTabMixin:
             self.track_rotation_check,
             region and self._on_solar_xy(),
             "Move the region with the Sun's differential rotation, so that a\n"
-            "feature on the disk stays in view. Off, it stays at its Solar X and Y",
+            "feature on the disk stays in view. Off, it stays at its Solar X and Y,\n"
+            "or at its pixels in cut-outs that follow the rotation themselves",
             "Needs Solar X and Y: choose Helioprojective coordinates on the Display tab"
             if region
             else "Moves a region: show only a part of the image first",
         )
+        self._say_whose_pixels()
 
-    def _count_from_frame(self, chosen=True):
-        """A region, or a box of the line plot, was ``chosen`` where there was
-        neither: it is in pixels of the image of the frame shown."""
-        if chosen and self.curve_box is None:
-            self._region_image = self.reference_image or ""
+    def _say_whose_pixels(self):
+        """Under the boxes, which image their numbers are pixels of, where that
+        is not the one seen: in Solar XY the region is at others in that. (Its
+        row stays there from frame to frame, or those below it would jump.)"""
+        of, lost = self._counted_from() if self.region_enabled.isChecked() and self._on_solar_xy() else ("", "")
+        self._region_form.show_row(self.pixels_of_label, bool(of))
+        text = tip = ""
+        if of and of != self._image_drawn():
+            text = f"Pixels of {name_among(of, self._preview_files)}"
+            why = lost or "The region was chosen on this image; the others show the same part of the Sun"
+            tip = as_typed(f"{why}\n{of}")
+        self.pixels_of_label.setFullText(text)
+        self.pixels_of_label.setToolTip(tip)
+
+    def _counted_from(self):
+        """(the image whose pixels the region's numbers are, ""): the one it was
+        chosen on or, where that is gone, the frame that the preview counts them
+        from, and what is said of it."""
+        drawn = self._preview_geometry
+        region = drawn["region"] if drawn and drawn["asked"] == self._region_asked() else None
+        if region is None or region.frame is None:
+            return self._region_image, ""
+        return self._preview_files[region.frame], region.lost
+
+    def _count_from_frame(self, on):
+        """The region was turned ``on``: if none was chosen yet (the boxes say
+        how much there is to see), it is in pixels of the frame's image."""
+        if on and (not self._region_image or self._region_boxes() == self._extent):
+            self._region_image = self._image_drawn()
+
+    def _count_from_first(self, first):
+        """A region and a box of the line plot that do not say which image they
+        are in pixels of (as settings of 1.3) are of the ``first`` frame's, and
+        stay that when another one comes to be the first."""
+        if self.region_enabled.isChecked():
+            self._region_image = self._region_image or first
+        if self.curve_box:
+            self._box_image = self._box_image or first
 
     def _keep_boxes_on_sky(self, *_):
         """Other coordinates were chosen: the region and the line plot's box,
-        in pixels of the image as it was, go where they are on the sky."""
+        in pixels of their images as these were, go where they are on the sky.
+        Cancelled, all is as it was, the coordinates too."""
         before, self._boxes_are_in = self._boxes_are_in, self.coordinates_combo.currentData()
-        region, box, files = self._current_region(), self.curve_box, self._preview_files
-        if before == self._boxes_are_in or not files or not (region or box):
+        region, box = self._current_region(), self.curve_box
+        if before == self._boxes_are_in or not self._preview_files or not (region or box):
             return
         self._preview_timer.stop()  # (no frame of the region where it was)
-        chosen_in = self._region_image if self._region_image in files else files[0]
-        moved = self._reference_job(boxes_in_coordinates, before, [region, box], path=chosen_in, quiet=True)
-        if moved is not None:
-            if region:
-                self._set_region(moved[0])
-            if box:
-                self._set_curve_box(moved[1])
+
+        def moved(bounds, image):
+            """(where these are now, of which image): of their own, or, if that
+            cannot be read, the one they are counted from then (region.py)."""
+            found = bounds and files and self._reference_job(
+                reference_boxes, before, [bounds], path=image or files[0], frames=True, quiet=True
+            )
+            if found:
+                (now,), place = found
+                return now, image if place is None else files[place]
+
+        try:
+            files, _ = self._video_files(self._video_options())
+            region, box = moved(region, self._region_image), moved(box, self._box_image)
+        except Cancelled:
+            self._boxes_are_in = before
+            self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(before))
+            self.show_status_message("Cancelled")
+            return
+        if region:
+            self._set_region(*region)
+        if box:
+            self._set_curve_box(*box)
         self.schedule_preview()
 
     def _on_solar_xy(self):

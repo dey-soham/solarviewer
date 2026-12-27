@@ -26,6 +26,7 @@ from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, segmented
 from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
 from ..frame_data import UNITS, why_no_unit
+from ..remote_video import localize
 from ..titles import file_name
 from .composite_source import OWN_COLOURS, OWN_RANGES, RANGE_MODES
 from .helpers import (
@@ -537,12 +538,17 @@ class DisplayTabMixin:
         if not self._preview_files:
             self.show_status_message("There is no frame yet: choose the images on the Input tab")
             return None
-        return self._reference_job(reference_range, mode)
+        drawn = self._preview_geometry
+        if drawn and (drawn["image"], drawn["asked"]) == (self.reference_image, self._region_asked()):
+            return self._reference_job(reference_range, mode, 0, drawn["shown"])  # (exactly what is seen)
+        return self._reference_job(reference_range, mode, frames=True)
 
-    def _reference_job(self, job, *args, path=None, quiet=False):
+    def _reference_job(self, job, *args, path=None, frames=False, quiet=False):
         """``job(path, options, *args)`` (a function of creator) on the image
-        ``path``, else that of the frame shown, in the worker process; None if
-        it can't be read (and a message, unless ``quiet``) or was cancelled."""
+        ``path``, else that of the frame shown, in the worker process, given the
+        video's ``files``, too, with ``frames``; None if it can't be read (and a
+        message) or was cancelled. With ``quiet`` there is no message, and
+        Cancelled is raised: for one who goes on without what can't be read."""
         path, options = path or self.reference_image, self._video_options()
         try:
             # (with it, the image subtracted from it in a difference movie)
@@ -552,21 +558,29 @@ class DisplayTabMixin:
                 options["difference_files"] = [subtracted[files.index(path)]]
             if self.remote is not None:
                 # On the server: its local copy (fetched now if need be)
+                def copy_of(image):
+                    return self.remote.cached(image, ask=False) or image
+
                 wanted = [path, *options.get("difference_files", ())]
-                local = self._fetch_now(wanted, "the image")
-                if not local:
+                local = self._fetch_now(wanted, "the image", needed=not quiet)
+                if local is None:
                     return None
-                path, *subtracted = (local[p] for p in wanted)
+                path, *subtracted = (local.get(p) or copy_of(p) for p in wanted)
                 if subtracted:
                     options["difference_files"] = subtracted
+                # (what the region was chosen on the preview has fetched, and the first frame)
+                files, options = localize(files if frames else [], options, copy_of)
+            more = {"files": files} if frames else {}
             return run_in_background(
-                self, f"Reading {file_name(path)}…", job, path, options, *args
+                self, f"Reading {file_name(path)}…", job, path, options, *args, **more
             )
         except ValueError as e:
             if not quiet:
                 title = "Cannot convert" if isinstance(e, ConversionError) else "Could not read the image"
                 QMessageBox.warning(self, title, str(e))
         except Cancelled:
+            if quiet:
+                raise
             self.preview_panel.show_idle("Cancelled")
         return None
 

@@ -83,6 +83,8 @@ class PreviewMixin:
 
     def _preview_plan(self, plan):
         """Show what ``plan`` says, and render the frame of the slider."""
+        if plan.files:
+            self._count_from_first(plan.files[0])
         options = self._video_options()
         files, problem = self._use_plan(plan, options)
         panel = self.preview_panel
@@ -121,6 +123,7 @@ class PreviewMixin:
 
         if panel.image_label.pixmap() is None:
             panel.show_message("")  # (that there was nothing to show: there is now, and it is on its way)
+        self._requested = {"image": files[index], "asked": self._region_asked()}
         self._preview_request += 1
         self._preview_renderer.request(self._preview_request, files, index, options)
 
@@ -142,7 +145,8 @@ class PreviewMixin:
         if request_id != self._preview_request:
             return  # a newer frame is on its way
         self._preview_shown = request_id
-        self._preview_geometry = geometry or None
+        self._preview_geometry = {**geometry, **self._requested} if geometry else None
+        self._say_whose_pixels()
         panel = self.preview_panel
         self._update_remote_preview()
         panel.set_zoomable(bool(geometry), bool(geometry and geometry.get("pixel_scale_deg")))
@@ -216,15 +220,30 @@ class PreviewMixin:
         x_min, x_max, y_min, y_max = self._region_boxes()
         return *sorted((x_min, x_max)), *sorted((y_min, y_max))
 
-    def _set_region(self, bounds):
-        """Show ``bounds`` (x_min, x_max, y_min, y_max) of the image, or the
-        whole image for None."""
+    def _image_drawn(self):
+        """The image of the frame in the preview: while the slider has gone on
+        and the next is on its way, still the one that is seen."""
+        return self._preview_geometry["image"] if self._preview_geometry else self.reference_image or ""
+
+    def _region_asked(self):
+        """All that says which part of the images is shown."""
+        return (
+            self._current_region(), self._region_image, self._follows_rotation(),
+            self.coordinates_combo.currentData(), self._preview_files,
+        )
+
+    def _set_region(self, bounds, of=""):
+        """Show ``bounds`` (x_min, x_max, y_min, y_max), in pixels of the image
+        ``of``, or the whole image for None."""
         if bounds is None:
             self.region_enabled.setChecked(False)
             self.show_status_message("Whole image")
             return
         self._set_region_boxes(bounds)
         self.region_enabled.setChecked(True)
+        self._region_image = of
+        self._say_whose_pixels()
+        self.schedule_preview()  # (the same numbers can be of another image)
         x_min, x_max, y_min, y_max = bounds
         self.show_status_message(
             f"Region {x_max - x_min + 1:,} × {y_max - y_min + 1:,} px "
@@ -253,25 +272,36 @@ class PreviewMixin:
         if x_max - x_min < 1 or y_max - y_min < 1:
             self.show_status_message("Drag over the image to choose a part of it")
         elif self.choose_box_btn.isChecked():
-            self._choose_curve_box((x_min, x_max, y_min, y_max))
+            self._choose_curve_box((x_min, x_max, y_min, y_max), geometry["image"])
         else:
-            self._set_region((x_min, x_max, y_min, y_max))
+            self._set_region((x_min, x_max, y_min, y_max), geometry["image"])
+
+    def _region_to_zoom(self, geometry):
+        """(the region or None, the image it is in pixels of, what there is of
+        that: see creator._extent), the image being the one drawn, with this
+        ``geometry``, if that has no region yet."""
+        region, (of, _) = self._current_region(), self._counted_from()
+        if region is None or of == geometry["image"]:
+            return region, geometry["image"], geometry
+        return region, of, geometry["region_image"] or geometry
 
     def _zoom(self, factor):
         geometry = self._shown_geometry()
         if geometry:
-            self._set_region(zoom_region(self._current_region(), geometry["whole"], factor=factor))
+            region, of, image = self._region_to_zoom(geometry)
+            self._set_region(zoom_region(region, image["whole"], factor=factor), of)
 
     def _zoom_one_degree(self):
         geometry = self._shown_geometry()
         if not geometry:
             return
-        scale = geometry.get("pixel_scale_deg")
+        region, of, image = self._region_to_zoom(geometry)
+        scale = image["pixel_scale_deg"]
         if not scale:
             self.show_status_message("1° × 1° needs images with sky coordinates")
             return
         size = (1.0 / scale[0], 1.0 / scale[1])
-        self._set_region(zoom_region(self._current_region(), geometry["whole"], size=size))
+        self._set_region(zoom_region(region, image["whole"], size=size), of)
 
     # ---------- Going through the frames ----------
 

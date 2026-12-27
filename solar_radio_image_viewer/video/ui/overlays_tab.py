@@ -158,7 +158,8 @@ class OverlaysTabMixin:
             self.show_annotations_check,
             self.annotations is not None,
             "Shapes, text and arrows drawn in the main window, at the same\n"
-            "sky positions (and sizes in arcsec) in every frame",
+            "sky positions (and sizes in arcsec) in every frame, or at the same\n"
+            "pixels in cut-outs that follow the Sun's rotation",
             "Draw shapes, text or arrows in the main window, then press\n"
             "Copy from main window (Plot style)",
         )
@@ -307,6 +308,7 @@ class OverlaysTabMixin:
             y=self.line_plot_y_combo.currentData(),
             log=self.line_plot_log_check.isChecked(),
             box=tuple(self.curve_box) if self.curve_box else None,
+            box_image=self._box_image if self.curve_box else "",
             show_box=self.show_curve_box_check.isChecked(),
             height=self.line_plot_height_spin.value(),
             csv=self.line_plot_csv_check.isChecked(),
@@ -408,12 +410,12 @@ class OverlaysTabMixin:
         self._show_curves()
         self.schedule_preview()
 
-    def _set_curve_box(self, box):
-        """The box of the line plot (x_min, x_max, y_min, y_max), or None: the
-        curves of a box are then of the region shown."""
-        if box and not self.region_enabled.isChecked():
-            self._count_from_frame()
+    def _set_curve_box(self, box, of=""):
+        """The box of the line plot (x_min, x_max, y_min, y_max) in pixels of
+        the image ``of``, or None: the curves of a box are then of the region
+        shown."""
         self.curve_box = tuple(int(v) for v in box) if box else None
+        self._box_image = of
         if self.curve_box:
             x_min, x_max, y_min, y_max = self.curve_box
             self.curve_box_label.setText(f"x {x_min}–{x_max}, y {y_min}–{y_max} px")
@@ -445,10 +447,11 @@ class OverlaysTabMixin:
         if not choosing and self.curve_box is None:
             self._set_curve_box(None)  # (nor are there curves of one)
 
-    def _choose_curve_box(self, box):
-        """``box`` was dragged for the line plot. Where no curve is of a box
-        yet, those of the image are from now on: that is what it is for."""
-        self._set_curve_box(box)
+    def _choose_curve_box(self, box, of=""):
+        """``box`` was dragged for the line plot, over the image ``of``. Where no
+        curve is of a box yet, those of the image are from now on: that is what
+        it is for."""
+        self._set_curve_box(box, of)
         self.choose_box_btn.setChecked(False)
         if not any(curve["area"] == "box" for curve in self.line_plot_curves):
             if self._turn_curves("shown", "box"):

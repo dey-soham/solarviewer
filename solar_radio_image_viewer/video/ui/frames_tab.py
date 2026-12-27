@@ -270,8 +270,6 @@ class FramesTabMixin:
             return [], plan.problem
         options.update(plan.updates)
         options["contour_layers"] = [dict(layer) for layer in plan.updates["contour_layers"]]
-        chosen_in = self._region_image
-        options["region_frame"] = plan.files.index(chosen_in) if chosen_in in plan.files else 0
         return plan.files, None
 
     # ---------- The table ----------

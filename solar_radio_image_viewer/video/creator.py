@@ -6,6 +6,7 @@ import re
 import numpy as np
 from bisect import bisect_left
 from contextlib import contextmanager, suppress
+from functools import lru_cache
 import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
@@ -45,8 +46,7 @@ from ..processing.plot_style import (
     title_height,
 )
 from ..processing.ranges import about_no_change, compute_range, display_range
-from ..processing.series_frames import read_frames, turn_along
-from ..processing.sky_view import label_sky_axes, suns_middle
+from ..processing.sky_view import label_sky_axes
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
 from .composite import (
@@ -83,14 +83,27 @@ from .frame_data import (
 from .frame_difference import apply_difference, compare, is_ratio, name_of
 from .output import H264_EXTENSIONS, StagedFiles, png_frame, with_extension
 from .lightcurve import (
+    COLORS,
     MAX_CURVES,
     LightCurves,
     curve_label,
     curve_unit,
     curve_value,
+    curves_of,
     line_plot_options,
     lightcurve_csv_path,
     sum_scale,
+)
+from .region import (
+    at_its_pixels,
+    boxes_in_coordinates,
+    chosen_images,
+    crop_region,
+    cut_out,
+    own_image,
+    placed,
+    say_what_is_off,
+    settle_chosen,
 )
 from .titles import file_name, fit_lines, has_tenths, image_title
 from .utils import FrameContours, frame_levels, layer_file, level_scale
@@ -309,17 +322,32 @@ def _frame_contour_file(options, frame_idx):
     return None
 
 
-def reference_range(path, options, mode, i=0):
+def reference_range(path, options, mode, i=0, pixels=None, files=()):
     """(vmin, vmax) of what frame ``i``, of image ``path``, shows, for a range
-    mode of processing.ranges.compute_range. Raises ValueError for an image
-    without values. For a worker process: the image stays there."""
+    mode of processing.ranges.compute_range: the ``pixels`` (x_min, x_max, y_min,
+    y_max) if they are known, else those of the region in a video of ``files``.
+    Raises ValueError for an image without values. For a worker process: the
+    image stays there."""
+    options = dict(options)
     try:
         image, header = load_frame_data(path, options)
-        shown = crop_region(frame_values(i, path, options, image, header)[0], options, header)[0]
+        shown = frame_values(i, path, options, image, header)[0]
+        if pixels:
+            shown = cut_out(shown, pixels)[0]
+        elif options.get("region_enabled"):
+            files = files or [path]
+            first = _first_frame(files, options)
+            # (three frames tell where it is, and to read the headers of all takes a while; but one of an
+            # image of another kind is counted from the nearest in time)
+            settle_chosen([first[0], path, files[-1]], options, first)
+            if options["chosen"]["region"].own:
+                settle_chosen(files, options, first)
+            shown = crop_region(shown, options, header)[0]
         if not np.isfinite(shown).any():
             raise FrameError(why_blank(options.get("stokes", "I"), options))
     except FrameError as e:
-        raise ValueError(f"{file_name(path)} {e}.")
+        # (a region can be off the image that it is counted from)
+        raise ValueError(f"{file_name(path) if e.image == 'its image' else e.image} {e}.")
     return tuple(float(v) for v in _about_no_change(*compute_range(shown, mode), options))
 
 
@@ -333,6 +361,23 @@ def reference_shape(path, options):
         raise ValueError(f"{file_name(path)} {e}.")
     except Exception as e:
         raise ValueError(f"{file_name(path)} {why_unreadable(path, e)}.")
+
+
+def reference_boxes(path, options, before, boxes, files):
+    """(where ``boxes`` of the image ``path`` in the coordinates ``before`` are in
+    those of ``options``: region.boxes_in_coordinates; the place in the video's
+    ``files`` of the image that they are in pixels of then, None if that is no
+    frame). If ``path`` cannot be read it is the first, as in the video. For a worker
+    process. Raises ValueError if no image can be read."""
+    asked = dict(options, coordinates=before)
+    first, problem = _first_frame(files, asked), None
+    own = own_image(path, files, asked, first)[0]
+    for image in dict.fromkeys((own[0], first[0])):
+        try:
+            return boxes_in_coordinates(image, options, before, boxes), files.index(image) if image in files else None
+        except FrameError as e:
+            problem = problem or e
+    raise problem
 
 
 def frame_values(i, path, options, image, header, report=None):
@@ -429,17 +474,16 @@ def process_image(
 
         # The region shown, and its lower left corner in the full image (for
         # WCS and contours)
-        shift = _region_shift(options, header, report)
         whole = data
         drawing = None
         try:
             if painted:
                 # (it may reach beyond the image: nothing of that is seen itself)
-                x_min, x_max, y_min, y_max = region_bounds(options, data.shape, shift, beyond=True)
+                x_min, x_max, y_min, y_max = placed(options, "region", header, report)
                 data = np.broadcast_to(np.float32(0), (y_max - y_min + 1, x_max - x_min + 1))
                 region_origin = x_min, y_min
             else:
-                data, region_origin = crop_region(data, options, shift=shift)
+                data, region_origin = crop_region(data, options, header, report)
             if options.get("composite"):
                 drawing = drawing_of(
                     file_path, options, frame_idx, header, (region_origin, data.shape[::-1])
@@ -456,7 +500,7 @@ def process_image(
         with _frame_style():
             return _draw_frame(
                 file_path, options, frame_idx, image, header, whole, data, unit, region_origin,
-                shift, (width, height), global_stats, frame_contours, report, geometry, drawing, compared,
+                (width, height), global_stats, frame_contours, report, geometry, drawing, compared,
             )
     except Exception as e:
         logger.exception(f"Error drawing the frame of {file_path}")
@@ -467,7 +511,7 @@ def process_image(
 
 
 def _draw_frame(
-    file_path, options, frame_idx, image, header, whole, data, unit, region_origin, shift, size,
+    file_path, options, frame_idx, image, header, whole, data, unit, region_origin, size,
     global_range, frame_contours, report, geometry, drawing=None, compared=None,
 ):
     """The frame of ``size`` showing ``data`` (in ``unit``): the region at
@@ -532,7 +576,9 @@ def _draw_frame(
     overlays = dict(options, show_beam=False) if beams else options
     _draw_plot_overlays(ax, header, overlays, region_origin, report, file_path)
     if line_plot:
-        _draw_curve_box(ax, line_plot, region_origin, shift)
+        say_what_is_off(options, header, report)
+        with suppress(FrameError):  # (nor does the image show its place on the Sun)
+            _draw_curve_box(ax, line_plot, placed(options, "box", header, report), region_origin)
 
     if show_axes:
         _label_axes(ax, header, frame_wcs, data.shape, region_origin)
@@ -563,9 +609,9 @@ def _draw_frame(
         draw_beams(ax, drawing)
     frame.canvas.draw()
     if geometry is not None:
-        geometry.update(_frame_geometry(fig, ax, header, image.shape, region_origin, shift))
+        geometry.update(_frame_geometry(fig, ax, header, options, region_origin, data.shape))
         if painted:
-            geometry.update(whole=options["composite_shared"]["whole"], range=None)
+            geometry["range"] = None
         else:  # (ZScale has found its own)
             geometry["range"] = (norm.vmin, norm.vmax) if stretch == "zscale" else (vmin, vmax)
     return canvas_to_rgb_array(frame.canvas)
@@ -874,15 +920,34 @@ def _frame_figure(key, frame_wcs, reuse=True):
     return frame
 
 
-def _frame_geometry(fig, ax, header, image_shape, region_origin, shift):
+def _frame_geometry(fig, ax, header, options, region_origin, shape):
     """Where the image is in a rendered frame: the axes box in frame pixels
     (left, top, right, bottom, from the top left corner), the axes limits in
-    pixels of the region shown, its lower left corner in the full image
-    (``image_shape``, rows and columns), the first and the last pixels, across
-    and up, of all there is to see, the solar rotation shift of this frame's
-    region, and the pixel size in degrees (None without sky coordinates)."""
+    pixels of the region shown, its lower left corner in the full image, the
+    pixels (x_min, x_max, y_min, y_max) of that which it is, as it has ``shape``,
+    and what there is of the image; the "region" (region.Chosen); and, as
+    "region_image", what there is of the image that it is in pixels of (see _extent)."""
     box = ax.get_window_extent()
     height = fig.bbox.height
+    x, y = (int(v) for v in region_origin)
+    region = (options.get("chosen") or {}).get("region")
+    return {
+        "axes": (box.x0, height - box.y1, box.x1, height - box.y0),
+        "xlim": tuple(float(v) for v in ax.get_xlim()),
+        "ylim": tuple(float(v) for v in ax.get_ylim()),
+        "origin": (x, y),
+        "shown": (x, x + shape[1] - 1, y, y + shape[0] - 1),
+        **_extent(header, options),
+        "region": region,
+        "region_image": _extent(fits_header(region.own or region.file), options) if region else None,
+    }
+
+
+def _extent(header, options):
+    """What there is of the image with ``header``: its "image_shape" (rows and
+    columns), "whole", the first and the last pixels, across and up, of all there
+    is to see, and the "pixel_scale_deg" (None without sky coordinates)."""
+    columns, rows = header["NAXIS1"], header["NAXIS2"]
     scale = None
     try:
         from astropy.wcs import WCS
@@ -894,13 +959,8 @@ def _frame_geometry(fig, ax, header, image_shape, region_origin, shift):
     except Exception:
         pass
     return {
-        "axes": (box.x0, height - box.y1, box.x1, height - box.y0),
-        "xlim": tuple(float(v) for v in ax.get_xlim()),
-        "ylim": tuple(float(v) for v in ax.get_ylim()),
-        "origin": tuple(int(v) for v in region_origin),
-        "shift": tuple(int(v) for v in shift),
-        "image_shape": tuple(int(v) for v in image_shape[:2]),
-        "whole": (0, image_shape[1] - 1, 0, image_shape[0] - 1),
+        "image_shape": (rows, columns),
+        "whole": options["composite_shared"]["whole"] if paints(options) else (0, columns - 1, 0, rows - 1),
         "pixel_scale_deg": scale,
     }
 
@@ -938,29 +998,28 @@ def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
     if options.get("annotations"):
         from .annotations import draw_annotations
 
+        one = (options.get("chosen") or {}).get("annotations")
+        if one and at_its_pixels(one, header):
+            if one.lost:
+                report(one.lost)
+            else:
+                header = fits_header(one.file)
         draw_annotations(ax, options["annotations"], header, region_origin, report)
 
 
-def _draw_curve_box(ax, line_plot, region_origin, shift):
-    """The light-curve box on the image, if it is used and shown."""
+def _draw_curve_box(ax, line_plot, box, region_origin):
+    """The ``box`` of the line plot (None: no curve is of one) on the image, if
+    it is to be shown."""
     from matplotlib.patches import Rectangle
 
-    from .lightcurve import COLORS
-
-    box = line_plot.get("box")
-    users = [
-        k for k, c in enumerate(line_plot["curves"][:MAX_CURVES])
-        if c.get("source") == "image" and c.get("area") == "box"
-    ]
-    if not box or not users or not line_plot.get("show_box", True):
+    if box is None or not line_plot.get("show_box", True):
         return
     x_min, x_max, y_min, y_max = box
-    x0 = x_min + shift[0] - region_origin[0] - 0.5
-    y0 = y_min + shift[1] - region_origin[1] - 0.5
     ax.add_patch(
         Rectangle(
-            (x0, y0), x_max - x_min + 1, y_max - y_min + 1, fill=False,
-            edgecolor=COLORS[users[0] % len(COLORS)], linewidth=1.5, linestyle="--",
+            (x_min - region_origin[0] - 0.5, y_min - region_origin[1] - 0.5),
+            x_max - x_min + 1, y_max - y_min + 1, fill=False,
+            edgecolor=COLORS[curves_of(line_plot, "box")[0] % len(COLORS)], linewidth=1.5, linestyle="--",
         )
     )
 
@@ -1010,8 +1069,7 @@ _LAYER_LOOK = {
     f"{sign}_{what}" for sign in ("pos", "neg") for what in ("color", "linewidth", "linestyle")
 } | {"label", "show_labels"}
 _REGION_OPTIONS = {
-    "region_enabled", "region_frame", "x_min", "x_max", "y_min", "y_max", "sun_reference", "track_reference",
-    "track_rotation",
+    "region_enabled", "region_image", "x_min", "x_max", "y_min", "y_max", "track_rotation", "_chosen_files",
 }
 
 
@@ -1042,7 +1100,7 @@ def scan_keys(files, options):
     of_their_own = {
         "range": (options.get("lower_percentile"), options.get("upper_percentile")),
         "levels": levels,
-        "curves": (line_plot["curves"], line_plot["box"], levels) if line_plot else None,
+        "curves": (line_plot["curves"], line_plot["box"], line_plot["box_image"], levels) if line_plot else None,
         "composite": (  # (with the letters of its key, of which it says how wide it is)
             options.get("composite"), options.get("composite_files"), options.get("range_mode"),
             (options.get("plot_settings") or {}).get("colorbar_tick_fontsize"),
@@ -1123,7 +1181,6 @@ def _scan_one(args):
     except FrameError as e:
         logger.warning(f"{file_name(path)} {e}")
         return i, result
-    shift = _region_shift(options, header) if needs & {"range", "curves"} else (0, 0)
 
     if "levels" in needs:
         scales = result["levels"] = {}
@@ -1139,12 +1196,12 @@ def _scan_one(args):
                 logger.warning(f"Contour levels of frame {i + 1}: {e}")
 
     if "curves" in needs:
-        result["curves"] = _curve_values(i, path, data, header, shift, options)
+        result["curves"] = _curve_values(i, path, data, header, options)
 
     if "range" in needs:
         try:
             drawn = frame_values(i, path, options, data, header)[0]
-            result["range"] = percentile_range(crop_region(drawn, options, shift=shift)[0], options)
+            result["range"] = percentile_range(crop_region(drawn, options, header)[0], options)
         except Exception as e:
             logger.warning(f"Range of frame {i + 1}: {e}")
     return i, result
@@ -1449,187 +1506,14 @@ class _PngFrames:
         pass
 
 
-def _region_shift(options, header, report=None):
-    """(dx, dy) pixels by which the region, and the line plot's box, lie further
-    along in the image with ``header`` than in the one they were chosen in (see
-    _keep_on_sun): in Solar XY they stay at their place on the Sun, which moves
-    through images that are all of one place in the sky, or follow its rotation.
-    ``report(message)`` hears why they do not follow that."""
-    if not (options.get("track_rotation") and options.get("region_enabled")):
-        return _sun_shift(options, header)
-
-    def stays(reason):
-        if report:
-            report(f"Region not moved with the Sun's rotation: {reason}")
-        return 0, 0
-
-    reference = options.get("track_reference")
-    if not reference:
-        return stays("the images are not in helioprojective coordinates")
-    try:
-        from astropy.wcs import WCS
-        from sunpy.physics.differential_rotation import solar_rotate_coordinate
-
-        cx, cy = reference["center"]
-        start = WCS(fits_header(reference["file"]), naxis=2).pixel_to_world(cx, cy)
-        wcs = WCS(header, naxis=2)
-        frame = wcs.pixel_to_world(cx, cy).frame
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            # The observer carries its time; without one, rotate to the time
-            if frame.observer is not None:
-                moved = solar_rotate_coordinate(start, observer=frame.observer)
-            else:
-                moved = solar_rotate_coordinate(start, time=frame.obstime)
-        x, y = wcs.world_to_pixel(moved)
-        if not (np.isfinite(x) and np.isfinite(y)):
-            return stays("its centre is not on the Sun")
-        return int(round(float(x) - cx)), int(round(float(y) - cy))
-    except Exception as e:
-        logger.warning(f"Could not follow solar rotation: {e}")
-        return stays(str(e))
-
-
-def _sun_shift(options, header):
-    """How many pixels the Sun's middle is from where options["sun_reference"]
-    has it, in the image with ``header``; (0, 0) without that."""
-    before = options.get("sun_reference")
-    now = _suns_middle(header) if before else None
-    return tuple(round(new - old) for new, old in zip(now, before)) if now else (0, 0)
-
-
-def _suns_middle(header):
-    """The pixel (x, y) of the Sun's middle in an image in Solar XY, else None."""
-    from astropy.wcs import WCS
-
-    return suns_middle(WCS(header, naxis=2)) if coordinate_type(header) == "hpc" else None
-
-
-def _keep_on_sun(files, options, source, header):
-    """Say in ``options`` where on the Sun the region and the line plot's box
-    are: they are in pixels of the image options["region_frame"] of ``files``, else
-    of the first, ``source`` with ``header``. In images that go along with the
-    Sun's rotation themselves they stay at these."""
-    for known in ("track_reference", "sun_reference"):
-        options.pop(known, None)
-    chosen_in = options.get("region_frame") or 0
-    if coordinate_type(header) != "hpc" or not (
-        options.get("region_enabled") or (line_plot_options(options) or {}).get("box")
-    ):
-        return
-    if 0 < chosen_in < len(files):
-        with suppress(Exception):  # (one that cannot be read, or was not fetched yet)
-            another = frame_file(files[chosen_in], options)
-            source, header = another, fits_header(another)
-    if options.get("track_rotation") and options.get("region_enabled"):
-        options["track_reference"] = {
-            "file": source,
-            "center": (
-                (options["x_min"] + options["x_max"]) / 2,
-                (options["y_min"] + options["y_max"]) / 2,
-            ),
-        }
-        return
-    cubes = list(dict.fromkeys(cube_of(path)[0] for path in files))
-    if not (read_frames(cubes[:1])[0].pointing and turn_along(read_frames(cubes))):
-        options["sun_reference"] = _suns_middle(header)
-
-
-def region_bounds(options, shape, shift=(0, 0), beyond=False):
-    """(x_min, x_max, y_min, y_max), inclusive, of the region shown in an
-    image of ``shape`` (rows, columns), moved by ``shift`` pixels; None if
-    the whole image is shown. With region_width / region_height (set by
-    prepare_video_options) every frame's region has that size. Raises
-    FrameError for an image that has none of it. ``beyond``: all of it, also
-    where the image ends (a composite may show a corona round it)."""
-    if not options.get("region_enabled", False):
-        return None
-    rows, cols = shape[:2]
-    x_min, x_max = sorted((options.get("x_min", 0), options.get("x_max", cols - 1)))
-    y_min, y_max = sorted((options.get("y_min", 0), options.get("y_max", rows - 1)))
-    dx, dy = shift
-    x_min, x_max, y_min, y_max = x_min + dx, x_max + dx, y_min + dy, y_max + dy
-
-    if "region_width" in options and "region_height" in options:
-        x_max = x_min + options["region_width"] - 1
-        y_max = y_min + options["region_height"] - 1
-    if beyond:
-        return x_min, x_max, y_min, y_max
-    if x_min >= cols or y_min >= rows or x_max < 0 or y_max < 0:
-        raise FrameError(f"has nothing in the region shown (it is {cols:,} × {rows:,} pixels)")
-
-    x_min, x_max = (max(0, min(v, cols - 1)) for v in (x_min, x_max))
-    y_min, y_max = (max(0, min(v, rows - 1)) for v in (y_min, y_max))
-    return x_min, x_max, y_min, y_max
-
-
-def crop_region(data, options, header=None, shift=None):
-    """(data cut to the region shown, its lower left corner (x, y) in
-    ``data``). The region moves as _region_shift has it (which needs the
-    frame's ``header``, or gave the ``shift``): where it goes over the edge of the
-    image it is blank there, so that all frames are of one part of the Sun."""
-    if shift is None:
-        shift = _region_shift(options, header)
-    bounds = region_bounds(options, data.shape, shift)
-    if bounds is None:
-        return data, (0, 0)
-    x_min, x_max, y_min, y_max = bounds
-    shown = data[y_min : y_max + 1, x_min : x_max + 1]
-    if any(shift):
-        left, right, bottom, top = region_bounds(options, data.shape, shift, beyond=True)
-        beyond = (y_min - bottom, top - y_max), (x_min - left, right - x_max)
-        if np.any(beyond):
-            shown = np.pad(shown.astype(np.result_type(shown, np.float32)), beyond, constant_values=np.nan)
-            x_min, y_min = left, bottom
-    return shown, (x_min, y_min)
-
-
-def pixels_in_view(limits, size):
-    """(first, last) of an axis's ``size`` pixels that lie between ``limits``
-    (either way round; pixel n is the one from n - 0.5 to n + 0.5)."""
-    low, high = sorted(limits)
-    return max(0, round(low + 0.5)), min(size - 1, round(high - 0.5))
-
-
-def boxes_in_coordinates(path, options, before, boxes):
-    """Where ``boxes``, each (x_min, x_max, y_min, y_max) or None, of the image
-    ``path`` in the coordinates ``before`` are in it in the coordinates of
-    ``options``: around the same position on the sky and of the same size, as
-    the main window keeps its view (processing/sky_view.py). None for one
-    that is not in the image any more. Raises FrameError."""
-    from astropy.wcs import WCS
-
-    from ..processing.sky_view import KeptView, limits_for, wcs_kind
-
-    images = []
-    for coordinates in (before, options.get("coordinates")):
-        header = fits_header(frame_file(path, dict(options, coordinates=coordinates)))
-        wcs = WCS(header, naxis=2)
-        images.append(((header["NAXIS1"], header["NAXIS2"]), wcs_kind(wcs), wcs, dict(header)))
-    old, (shape, kind, wcs, header) = images
-    if kind == old[1]:
-        return list(boxes)
-    moved = []
-    for box in boxes:
-        limits = None
-        if box is not None:
-            x_min, x_max, y_min, y_max = box
-            view = KeptView(old[0], (x_min - 0.5, x_max + 0.5), (y_min - 0.5, y_max + 0.5), False, *old[1:])
-            limits = limits_for(view, shape, wcs, header)
-        moved.append(limits and tuple(
-            pixel for ends, size in zip(limits, shape) for pixel in pixels_in_view(ends, size)
-        ))
-    return moved
-
-
 class NothingToShow(ValueError):
     """No image of a video can be shown as chosen; the message says why."""
 
 
 def _first_frame(files, options):
-    """(FITS file, header) of the first image that can be shown: the frame
-    size and the region come from it; those that can't are reported when
-    drawn. Raises NothingToShow if none can."""
+    """(path, FITS file, header) of the first image that can be shown: the
+    frame size comes from it; those that can't are reported when drawn. Raises
+    NothingToShow if none can."""
     problem = None
     for path in files:
         try:
@@ -1639,7 +1523,7 @@ def _first_frame(files, options):
             if not why:
                 if converts_unit(options):
                     unit_factor(path, options["unit"])
-                return source, header
+                return path, source, header
         except FrameError as e:
             why = str(e)
         except Exception as e:
@@ -1659,41 +1543,23 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
     """
     _layers_from_contour_mode(options)
     options["total_frames"] = len(files)
-    source, header = _first_frame(files, options)
+    first = _first_frame(files, options)
+    header = first[-1]
     shape = header["NAXIS2"], header["NAXIS1"]
 
-    painted = paints(options)
     if options.get("composite") and "composite_shared" not in options:
         found = _scan_frames(files, options, {"composite"}, executor, scan_progress)
         found = [one["composite"] for one in found if "composite" in one]
         options["composite_shared"] = shared_by_all(found, options, shape)
-    whole_view = painted and not options.get("region_enabled", False)
-    if whole_view:
-        # (all there is to see is more than the image, or can be)
-        whole = zip(("x_min", "x_max", "y_min", "y_max"), options["composite_shared"]["whole"])
-        options.update(whole, region_enabled=True)
 
-    if options.get("region_enabled", False):
-        # The region as chosen (in order, inside the image), every frame's of
-        # one size, even as H.264 needs it: a pixel more where there is one
-        options.pop("region_width", None)
-        options.pop("region_height", None)
-        try:
-            x_min, x_max, y_min, y_max = region_bounds(options, shape, beyond=painted)
-        except FrameError as e:
-            raise NothingToShow(f"The first image {e}.")
-        rows, cols = (np.inf, np.inf) if painted else shape
-        x_min, x_max = _even(x_min, x_max, cols)
-        y_min, y_max = _even(y_min, y_max, rows)
-        options.update(
-            x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max,
-            region_width=x_max - x_min + 1, region_height=y_max - y_min + 1,
-        )
-        shape = options["region_height"], options["region_width"]
+    try:
+        settle_chosen(files, options, first)
+    except FrameError as e:
+        raise NothingToShow(f"{e.image} {e}.")
+    if "region" in options["chosen"]:
+        x_min, x_max, y_min, y_max = options["chosen"]["region"].box
+        shape = y_max - y_min + 1, x_max - x_min + 1
         logger.info(f"Region: {shape[1]}x{shape[0]} pixels")
-
-    if not whole_view:
-        _keep_on_sun(files, options, source, header)
 
     # One frame size for the whole video, from the first image (or region)
     if "frame_size" not in options:
@@ -1744,18 +1610,7 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
     return options
 
 
-def _even(first, last, size):
-    """The pixels ``first`` to ``last`` (inclusive) of ``size``, with one more
-    at an end if they are an odd number and there is one."""
-    if (last - first + 1) % 2:
-        if last < size - 1:
-            last += 1
-        elif first > 0:
-            first -= 1
-    return first, last
-
-
-def _curve_values(i, path, data, header, shift, options):
+def _curve_values(i, path, data, header, options):
     """(values, units) of the line plot curves options["_curves_now"] in
     frame ``i`` (image ``path`` with ``data``, before any difference or
     filter); NaN for the other curves and where a value can't be had."""
@@ -1763,24 +1618,23 @@ def _curve_values(i, path, data, header, shift, options):
     curves = line_plot["curves"][:MAX_CURVES]
     values, units = [np.nan] * len(curves), [""] * len(curves)
     layers = {layer.get("id"): layer for layer in options.get("contour_layers") or []}
+
+    @lru_cache(maxsize=None)
+    def part_of_image(area):
+        """What the image has of the line plot's box, or of the region shown."""
+        if area == "box":
+            box = placed(options, "box", header)
+            return box and cut_out(data, box)[0]
+        return crop_region(data, options, header)[0]
+
     for k in options.get("_curves_now", range(len(curves))):
         curve = curves[k]
         quantity = curve.get("quantity", "max")
         try:
             if curve.get("source", "image") == "image":
-                image_header = header
-                if curve.get("area") == "box":
-                    if not line_plot.get("box"):
-                        continue
-                    x_min, x_max, y_min, y_max = line_plot["box"]
-                    x0, x1, y0, y1 = region_bounds(
-                        dict(region_enabled=True, x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max),
-                        data.shape,
-                        shift,
-                    )
-                    part = data[y0 : y1 + 1, x0 : x1 + 1]
-                else:
-                    part = crop_region(data, options, shift=shift)[0]
+                part, image_header = part_of_image(curve.get("area")), header
+                if part is None:  # (there is no box)
+                    continue
             else:
                 layer = layers.get(curve.get("source"))
                 if layer is None or not layer.get("enabled", True):
@@ -1858,13 +1712,15 @@ def _steady_level_scales(layers, results, mode):
 
 
 def _convert_frames(files, options, progress_callback=None, status_callback=None, executor=None):
-    """Convert the frames to the video's coordinates, or export CASA images
-    to FITS (also those of a difference, which are laid on converted frames as
-    they are), up front, in parallel if allowed; the frames then read the
-    copies. Frames that can't be converted are left for process_image to
-    report. Returns False if cancelled through ``progress_callback``."""
+    """Convert the frames, and what their region was chosen on, to the video's
+    coordinates, or export CASA images to FITS (also those of a difference,
+    which are laid on converted frames as they are), up front, in parallel if
+    allowed; the frames then read the copies. Frames that can't be converted
+    are left for process_image to report. Returns False if cancelled through
+    ``progress_callback``."""
     target = options.get("coordinates") or "native"
-    paths = files_to_convert(files, options.get("difference_files") or [], target)
+    chosen = chosen_images(options, files)
+    paths = files_to_convert([*files, *chosen], options.get("difference_files") or [], target)
     if not paths:
         return True
     cache_dir = options.get("coordinate_cache")
@@ -1953,8 +1809,9 @@ def create_video(
         - lower_percentile, upper_percentile : what modes 1 and 2 span
         - region_enabled, x_min, x_max, y_min, y_max : only these pixels
           (inclusive) of the images
-        - region_frame : which image the region is in pixels of (0: the first);
-          in Solar XY it stays at its place on the Sun in the others
+        - region_image : the image, a frame or not, whose pixels these are
+          (without it the first); in Solar XY the others are shown at the same
+          place on the Sun
         - track_rotation : the region moves with the Sun's rotation
         - timestamp, frame_number, filename : lines over the image
         - show_solar_disk, show_beam, show_grid, show_sun_grid, show_scale_bar
@@ -2150,7 +2007,8 @@ def main(argv=None):
     if args.preset:
         try:
             with open(args.preset) as f:
-                video = json.load(f).get("video")
+                preset = json.load(f)
+            video = preset.get("video")
         except (OSError, ValueError, AttributeError) as e:
             parser.error(f"cannot read the preset: {e}")
         if not video:
@@ -2160,7 +2018,10 @@ def main(argv=None):
                 f"the preset's images are on {video['server']}: make this video in the "
                 "Create video window (it fetches them)"
             )
-        files, options = video["files"], video["options"]
+        # (the first 1.4 said beside the options which image the region is of, and the box with it)
+        files, options = video["files"], {"region_image": preset.get("region_image"), **video["options"]}
+        if options.get("line_plot"):
+            options["line_plot"] = {"box_image": options["region_image"], **options["line_plot"]}
         if args.files:
             parser.error("give either --preset or files, not both")
     elif args.files:

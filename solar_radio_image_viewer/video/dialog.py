@@ -144,8 +144,12 @@ class VideoCreationDialog(
         self._preview_files = []
         self._preview_request = 0
         self._preview_shown = 0
-        self._preview_geometry = None  # of the frame shown (creator.process_image)
-        self._region_image = ""  # the one the region is in pixels of, if that is not the first
+        # Of the frame drawn (creator.process_image), with the "image" it is of
+        # and the region "asked" for (_region_asked); of the one on its way, these
+        self._preview_geometry = None
+        self._requested = {}
+        # The images that the region and the line plot's box are in pixels of
+        self._region_image = self._box_image = ""
         self._last_preview_frame = None
         self._notice = "", 0  # see show_status_message
         self._facts = []  # what kinds of images there are (frame_data.ImageFacts)
@@ -338,7 +342,7 @@ class VideoCreationDialog(
             )
         region = self._current_region()
         if region is not None:
-            options.update(zip(("x_min", "x_max", "y_min", "y_max"), region))
+            options.update(zip(("x_min", "x_max", "y_min", "y_max"), region), region_image=self._region_image)
         options.update(self._composite_options())
         return options
 

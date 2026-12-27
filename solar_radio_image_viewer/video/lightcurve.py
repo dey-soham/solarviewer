@@ -54,6 +54,7 @@ def default_line_plot():
         "y": "shared",  # or "normalised": each curve / its largest |value|
         "log": False,
         "box": None,  # (x_min, x_max, y_min, y_max) image pixels, inclusive
+        "box_image": "",  # the image it was chosen on, whose pixels these are ("": the first)
         "show_box": True,
         "height": 12,  # % of the frame height
         "csv": False,
@@ -89,6 +90,15 @@ def line_plot_options(options):
     if not settings.get("enabled"):
         return None
     return dict(default_line_plot(), **settings)
+
+
+def curves_of(line_plot, area):
+    """Which of the curves drawn are of that ``area`` of the image (see
+    IMAGE_AREAS), by their places."""
+    return [
+        k for k, curve in enumerate(line_plot["curves"][:MAX_CURVES])
+        if curve.get("source", "image") == "image" and curve.get("area", "shown") == area
+    ]
 
 
 def lightcurve_csv_path(output_file):

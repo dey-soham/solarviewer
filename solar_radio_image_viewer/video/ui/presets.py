@@ -67,7 +67,9 @@ def _opened(state):
     """The ``state`` the window opened with as text, less what follows from the
     time that was on screen, the ranges, the files and the field of a composite,
     and from the plane of a cube."""
-    state, taken = {**state, "plane": None, "region_image": ""}, state.get("composite")
+    state, taken = {**state, "plane": None, "region_image": "", "box_image": ""}, state.get("composite")
+    if state["annotations"]:
+        state["annotations"] = {**state["annotations"], "image": ""}
     if taken:
         images = {
             name: [{**image, "path": ""} for image in taken["composite"][name]] for name in ("layers", "pictures")
@@ -172,6 +174,7 @@ class PresetsMixin:
             "line_plot_curves": self.line_plot_curves,
             "curve_box": self.curve_box,
             "region_image": self._region_image,
+            "box_image": self._box_image,
             "excluded_frames": sorted(self._excluded_frames),
             "solar_disk_style": self.solar_disk_style,
             "beam_style": self.beam_style,
@@ -221,14 +224,15 @@ class PresetsMixin:
         self._set_contour_layers(
             state.get("contour_layers", []), state.get("contour_options")
         )
+        self._region_image = state.get("region_image") or ""
         if "line_plot_curves" in state:
             self.line_plot_curves = [dict(c) for c in state["line_plot_curves"]]
-            self._set_curve_box(state.get("curve_box"))
+            # (the first 1.4 had one image for the region and the box)
+            self._set_curve_box(state.get("curve_box"), of=state.get("box_image", self._region_image))
         elif state.get("widgets", {}).get("minmax_timeline_check"):
             # Settings saved with the min/max timeline: its peak and minimum
             self.line_plot_check.setChecked(True)
             self.line_plot_curves = [dict(c) for c in default_line_plot()["curves"]]
-        self._region_image = state.get("region_image") or ""
         self._show_curves()
         for name, defaults in (
             ("solar_disk_style", DEFAULT_SOLAR_DISK_STYLE),
