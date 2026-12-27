@@ -90,10 +90,13 @@ def moved_to(path, files, there=None):
     is the one among them or beside them whose path ends as its own does, with as
     many of its folders as can be. None if there is none, or several: of images that
     all have one name (0800/image.fits, 0900/image.fits...) only its folder says
-    which it was. ``there(image)`` tells whether an image is there, by default
-    whether it is on this computer."""
-    frames, path = set(files), os.path.normpath(path)
-    there = there or (lambda image: image in frames or _is_here(image))
+    which it was. None as well for one of ``files``, which is where it was.
+    ``there(image)`` tells whether an image is there, by default whether it is on
+    this computer."""
+    frames = set(files)
+    if path in frames:
+        return None
+    path, there = os.path.normpath(path), there or (lambda image: image in frames or _is_here(image))
     # (a plane lies in its cube as in a folder)
     images = {os.path.normpath(image) for file in files for image in (file, cube_of(file)[0])}
     folders = {os.path.dirname(image) for image in images}
