@@ -89,6 +89,7 @@ class PlaneStepper(QWidget):
         self._text.set_words(*plane_words(planes, plane))
         ends = [plane_words(planes, at) for at in (0, len(planes) // 2, len(planes) - 1)]
         self._text.keep_room(*(max(texts, key=len) for texts in zip(*ends)))
+        self._pane.timeline.strip.give_way()
         self._text.setToolTip(f"{planes[plane].label}\nPress to go to another: {planes.asked_for}")
         self._text.setAccessibleName(f"{planes[plane].label}: go to another")
         self._field.setToolTip(f"{planes.asked_for[0].upper()}{planes.asked_for[1:]}. Enter goes there, Esc does not")

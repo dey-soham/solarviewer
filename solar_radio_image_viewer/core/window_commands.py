@@ -70,16 +70,17 @@ ALSO = {
     "Pixels one to one": "zoom 1:1 actual size",
     "Back to the view before": "zoom undo previous",
     "Move": "pan hand drag",
-    "First file in the folder": "image start",
-    "Last file in the folder": "image end",
-    "Next file in the folder": "image",
-    "Previous file in the folder": "image back",
+    "First image": "file start",
+    "Last image": "file end",
+    "Next image": "file",
+    "Previous image": "file back",
     "Next plane": "cube channel frequency",
     "Previous plane": "cube channel frequency back",
     "Go to plane…": "cube channel frequency",
-    "Follow the folder": "live watch new images",
+    "Show new images as they are written": "live watch follow the folder",
     "One range": "play each image own brightness scale movie",
-    "File list": "playlist",
+    "Find an image…": "file list playlist search",
+    "Which files…": "file filter pattern",
     "Keep for next images": "lock the range",
     "Reload": "refresh",
     "Image metadata…": "wcs info properties",
@@ -259,7 +260,11 @@ def _of_timeline(page, pane, in_menus):
             entry.place = "Timeline › Scale of the curve"
         if entry.text not in ELSEWHERE and entry.text not in in_menus:
             entries.append(entry)
-    return entries
+    return entries + [
+        Entry(button.text(), "Time › At the end", button.click, button.toolTip(), state="in use" if button.isChecked() else "",
+              also="play movie")
+        for button in pane._goes_group.buttons()
+    ]
 
 
 def _of_tools(pane):
@@ -276,7 +281,7 @@ def _of_tools(pane):
         for widget in widgets:
             lines = _said(widget.toolTip())
             name, _, tip = lines[0].partition(": ")
-            named = re.fullmatch(r"(.*) \((.{1,2})\)", name.removesuffix(", once an image is open"))
+            named = re.fullmatch(r"(.*) \((.{1,2}|Ctrl\+.)\)", name.removesuffix(", once an image is open"))
             name, keys = named.groups() if named else (name.removesuffix(", once an image is open"), "")
             button = isinstance(widget, QAbstractButton)
             if button and name != widget.accessibleName():  # (it says only that its server is not connected)

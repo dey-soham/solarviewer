@@ -83,10 +83,10 @@ class TimePageMixin:
         section.body.addLayout(lines)
 
         self._playlist_btn = QPushButton("Find an image…")
-        self._playlist_btn.setAccessibleName("Find an image (Ctrl+F)")
+        self._playlist_btn.setAccessibleName("Find an image…")
         self._playlist_btn.clicked.connect(lambda: self.find_image())
         self._filter_btn = QPushButton("Which files…")
-        self._filter_btn.setAccessibleName("Which files")
+        self._filter_btn.setAccessibleName("Which files…")
         self._filter_btn.clicked.connect(lambda: self.which_files())
         section.body.addLayout(self._line(self._playlist_btn, self._filter_btn, apart=SPACE_S))
         self.follow_switch = Switch("Show new images as they are written")
@@ -141,7 +141,7 @@ class TimePageMixin:
             ("Light curves and spectra…", "chart-line",
              "Light curves of several regions, spectra, time–distance maps and source positions from these images "
              "(Ctrl+Shift+T)", lambda: self.window().show_time_series()),
-            ("Save video…", "film", "A video file of these images", lambda: self.window().show_create_video_dialog()),
+            ("Save video…", "film", "", lambda: self.window().show_create_video_dialog()),
             ("All images", "layout-grid", "Small pictures of all of them, in the place of this one (O)", self.toggle_overview),
         ):
             button = QPushButton(text)
@@ -149,8 +149,9 @@ class TimePageMixin:
             button.clicked.connect(lambda _on, does=does: does())
             set_icon(button, icon)
             buttons.append(button)
-        section.body.addLayout(self._line(buttons[0]))
-        section.body.addLayout(self._line(*buttons[1:], apart=SPACE_S))
+        curves, self.video_button, images = buttons
+        section.body.addLayout(self._line(curves))
+        section.body.addLayout(self._line(self.video_button, images, apart=SPACE_S))
         return section
 
     # ------------------------------------------------------------ what it says
@@ -205,6 +206,9 @@ class TimePageMixin:
         self._part_label.setText(said)
         line.refresh_choices()
         self._curve_choice.setText(line.curves[line.quantity].text())
+        self.video_button.setToolTip(
+            f"A video file of the {kind}s of this cube" if line.along_planes else "A video file of the images of this folder"
+        )
 
     def _go_to_highest(self):
         line = self.timeline

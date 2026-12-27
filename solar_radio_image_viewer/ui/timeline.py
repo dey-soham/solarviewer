@@ -67,7 +67,9 @@ GRIP = 4  # px, the width of what an end of the part that plays is dragged by
 REACH = 7  # px: so near to a grip, or to the highest point, the mouse has hold of it
 DRAG_PX = 4  # a press that moves this far is a drag
 SPREAD = 20  # a curve whose highest point is so many times its middle one is drawn logarithmic
-NARROW = 900  # px of the whole strip: under this the button for all images has no words
+# px the track keeps: with less the button for all images gives up its words, and
+# then the arrows go that have a key each
+LONG, SHORT = 480, 300
 FEW = 5  # of the files that are left out, so many are named
 # The curve's name: px from the strip's upper edge to its base line and its lower
 # edge, left and right of its words, and of its arrow
@@ -884,6 +886,7 @@ class Arrows(QWidget):
     which way."""
 
     stepped = pyqtSignal(int)
+    wanted = True  # whether there is something to go to
 
     def __init__(self):
         super().__init__()
@@ -1104,8 +1107,8 @@ class TimelineStrip(QFrame):
         """The frequencies there are to choose from, and which is on screen;
         with one or none there is no choice, and no button."""
         button, arrows, there = self.frequency_button, self.frequency_arrows, 0 <= current < len(names)
-        for widget in (button, arrows):
-            widget.setVisible(len(names) > 1)
+        arrows.wanted = len(names) > 1
+        button.setVisible(arrows.wanted)
         if [action.text() for action in self.frequency_menu.actions()] != list(names):
             self.frequency_menu.clear()
             group = QActionGroup(self.frequency_menu)
@@ -1129,12 +1132,36 @@ class TimelineStrip(QFrame):
                 f"{name} ({key}): the image of the same time there" if arrow.isEnabled() or not there
                 else f"{name} ({key})\nThis is the {end}"
             )
+        self.give_way()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        # (a narrow window: the button for all images is its icon alone)
-        self.all_button.setText("All images" if event.size().width() >= NARROW else "")
+        self.give_way()
         self.curve_label.place()
+
+    def give_way(self):
+        """In a narrow window the track goes before what can be had by a key."""
+        arrows = self.findChildren(Arrows)
+        for words, there, least in ((True, True, LONG), (False, True, SHORT), (False, False, 0)):
+            self.all_button.setText("All images" if words else "")
+            for one in arrows:
+                one.setVisible(there and one.wanted)
+            if self.width() - self._without_track() >= least:
+                return
+
+    def _without_track(self):
+        """px that all beside the track needs."""
+        layout = self.layout()
+        margins, items = layout.contentsMargins(), [layout.itemAt(at) for at in range(layout.count())]
+        items += [self.channel_slot.itemAt(at) for at in range(self.channel_slot.count())]
+        needs = margins.left() + margins.right()
+        for item in items:
+            widget = item.widget()
+            if widget is None:
+                needs += item.sizeHint().width() if item.spacerItem() is not None else 0
+            elif widget is not self.track and not widget.isHidden():
+                needs += widget.sizeHint().width()
+        return needs
 
     def set_place_width(self):
         """What says which image is on screen has the room it takes at its
@@ -1143,6 +1170,7 @@ class TimelineStrip(QFrame):
         if last >= 0:
             self.place_button.keep_room(self._time_of(last), self._place_text(last))
         self._say_place()
+        self.give_way()
 
     def contextMenuEvent(self, event):
         """A right click anywhere on it opens its menu."""

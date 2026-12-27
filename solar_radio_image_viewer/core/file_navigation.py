@@ -764,12 +764,11 @@ class FileNavigationMixin:
                 )
             button.setToolTip(away or tip)
 
-        for button, use in (
-            (self._filter_btn, f"which files of the folder to go through (now {self._file_filter_pattern})"),
-            (self._playlist_btn, "by its time, its number, its frequency or a part of its name"),
+        for button, name, use in (
+            (self._filter_btn, "Which files…", f"which files of the folder to go through (now {self._file_filter_pattern})"),
+            (self._playlist_btn, "Find an image… (Ctrl+F)", "by its time, its number, its frequency or a part of its name"),
         ):
             button.setEnabled(opened)
-            name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
         self._refresh_overview_button()
         self.timeline.show_place()

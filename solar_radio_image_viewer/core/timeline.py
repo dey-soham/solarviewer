@@ -253,13 +253,14 @@ class PaneTimeline(QObject):
     @property
     def own_order(self):
         """Whether the image before or after one is another here than in the
-        file list, which has them by name and at every frequency."""
+        file list, which has them by name and at every frequency. (An image alone
+        at its frequency has none here: from that the list goes on.)"""
         if self._line is None or self._line is not self._ordered[0]:
             line, series = self._line, self._series
             listed = [] if line is None or self.along_planes else [
                 frame.path for frame in series.frames if not frame.error and frame.path not in self._growing
             ]
-            self._ordered = line, line is not None and line.steps != listed
+            self._ordered = line, line is not None and len(line.steps) > 1 and line.steps != listed
         return self._ordered[1]
 
     def place(self, step):
