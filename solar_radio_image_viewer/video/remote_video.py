@@ -8,6 +8,10 @@ copies in their place; the rest of the video code sees local files only.
 """
 
 import os
+from contextlib import suppress
+
+from ..processing.planes import cube_of
+from .region import chosen_images
 
 
 def frame_paths(files, options, indices):
@@ -34,9 +38,18 @@ def frame_paths(files, options, indices):
     return list(dict.fromkeys(p for p in needed if p))
 
 
+def fetch_chosen(options, fetch):
+    """Have ``fetch(paths)`` bring the images that the region and the line plot's
+    box were chosen on: they need not be frames. One that is not on the server
+    any more stops nothing: the video says that it is not there."""
+    for path in filter(_on_server, chosen_images(options)):
+        with suppress(OSError):
+            fetch([path])
+
+
 def _on_server(path):
     """A path that is not on this computer (a server path)."""
-    return bool(path) and not os.path.exists(path)
+    return bool(path) and not os.path.exists(cube_of(path)[0])
 
 
 def localize(files, options, local_of):
@@ -49,6 +62,11 @@ def localize(files, options, local_of):
         options["composite_files"] = [
             [local_of(p) if _on_server(p) else p for p in together] for together in options["composite_files"]
         ]
+    if _on_server(options.get("region_image")):
+        options["region_image"] = local_of(options["region_image"])
+    line_plot = options.get("line_plot") or {}
+    if _on_server(line_plot.get("box_image")):
+        options["line_plot"] = dict(line_plot, box_image=local_of(line_plot["box_image"]))
     layers = []
     for layer in options.get("contour_layers") or []:
         layer = dict(layer)

@@ -9,7 +9,8 @@ from PyQt5.QtWidgets import (
     QSpinBox,
 )
 
-from ..creator import boxes_in_coordinates, reference_shape
+from ..creator import reference_shape
+from ..region import boxes_in_coordinates
 from .helpers import controls_row, enable_with_reason, form_group, hint, tab_page
 
 
@@ -101,7 +102,7 @@ class RegionTabMixin:
             self.show_status_message("There is no frame yet: choose the images on the Input tab")
             return
         # The image's size: known from the preview, or read now
-        geometry = getattr(self, "_preview_geometry", None)
+        geometry, image = self._preview_geometry, self._image_drawn()
         if geometry:
             left, right, bottom, top = geometry["whole"]
         else:
@@ -112,8 +113,7 @@ class RegionTabMixin:
         columns, rows = right - left + 1, top - bottom + 1
         wide, high = max(1, round(columns * share)), max(1, round(rows * share))
         left, bottom = left + (columns - wide) // 2, bottom + (rows - high) // 2
-        self._set_region((left, left + wide - 1, bottom, bottom + high - 1))
-        self.schedule_preview()
+        self._set_region((left, left + wide - 1, bottom, bottom + high - 1), of=image)
 
     def _follow_region_choices(self, *_):
         """Enable what a region uses, with tooltips that say why it is off."""
@@ -138,27 +138,43 @@ class RegionTabMixin:
             else "Moves a region: show only a part of the image first",
         )
 
-    def _count_from_frame(self, chosen=True):
-        """A region, or a box of the line plot, was ``chosen`` where there was
-        neither: it is in pixels of the image of the frame shown."""
-        if chosen and self.curve_box is None:
-            self._region_image = self.reference_image or ""
+    def _count_from_frame(self, on):
+        """The region was turned ``on``: if none was chosen yet (the boxes say
+        how much there is to see), it is in pixels of the frame's image."""
+        if on and (not self._region_image or self._region_boxes() == self._extent):
+            self._region_image = self._image_drawn()
+
+    def _count_from_first(self, first):
+        """A region and a box of the line plot that do not say which image they
+        are in pixels of (as settings of 1.3) are of the ``first`` frame's, and
+        stay that when another one comes to be the first."""
+        if self.region_enabled.isChecked():
+            self._region_image = self._region_image or first
+        if self.curve_box:
+            self._box_image = self._box_image or first
 
     def _keep_boxes_on_sky(self, *_):
         """Other coordinates were chosen: the region and the line plot's box,
-        in pixels of the image as it was, go where they are on the sky."""
+        in pixels of their images as these were, go where they are on the sky."""
         before, self._boxes_are_in = self._boxes_are_in, self.coordinates_combo.currentData()
         region, box, files = self._current_region(), self.curve_box, self._preview_files
         if before == self._boxes_are_in or not files or not (region or box):
             return
         self._preview_timer.stop()  # (no frame of the region where it was)
-        chosen_in = self._region_image if self._region_image in files else files[0]
-        moved = self._reference_job(boxes_in_coordinates, before, [region, box], path=chosen_in, quiet=True)
-        if moved is not None:
-            if region:
-                self._set_region(moved[0])
-            if box:
-                self._set_curve_box(moved[1])
+
+        def moved(bounds, image):
+            """[where these are now]; None if neither their image can be read
+            nor the first, which they are counted from then."""
+            for path in dict.fromkeys((image or files[0], files[0])) if bounds else ():
+                now = self._reference_job(boxes_in_coordinates, before, [bounds], path=path, quiet=True)
+                if now is not None:
+                    return now
+
+        region, box = moved(region, self._region_image), moved(box, self._box_image)
+        if region:
+            self._set_region(*region, of=self._region_image)
+        if box:
+            self._set_curve_box(*box, of=self._box_image)
         self.schedule_preview()
 
     def _on_solar_xy(self):

@@ -210,37 +210,42 @@ class PreviewRenderer(QObject):
 
     def _fetch(self, request_id, files, index, options):
         """Fetch from the server what this preview needs (the sample frames
-        and frame ``index``, or all of them with render_all); (files,
-        options) with the local copies (where not fetched yet: paths that
-        can't be read)."""
-        from ..remote_video import frame_paths, localize, sample_indices
+        and frame ``index``, or all of them with render_all, and what the region
+        was chosen on); (files, options) with the local copies (where not
+        fetched yet: paths that can't be read)."""
+        from ..remote_video import fetch_chosen, frame_paths, localize, sample_indices
 
         remote = self.remote
         indices = range(len(files)) if self.render_all else sorted(
             set(sample_indices(len(files))) | {index}
         )
-        missing = [p for p in frame_paths(files, options, indices) if not remote.cached(p)]
-        if missing:
-            def report(done, total, fetched, count):
-                self._say(
-                    request_id,
-                    f"Fetching from {remote.label}: {fetched:,} of {count:,} images "
-                    f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
-                    int(done / 1e6),
-                    int(total / 1e6),
+
+        def report(done, total, fetched, count):
+            self._say(
+                request_id,
+                f"Fetching from {remote.label}: {fetched:,} of {count:,} images "
+                f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
+                int(done / 1e6),
+                int(total / 1e6),
+            )
+
+        def fetch(paths):
+            missing = [path for path in paths if not remote.cached(path)]
+            if missing:
+                remote.fetch(
+                    missing,
+                    progress=report,
+                    cancelled=self._superseded,
+                    checking=lambda done, total: self._say(
+                        request_id,
+                        f"Checking the images on {remote.label}: {done:,} of {total:,}",
+                        done,
+                        total,
+                    ),
                 )
 
-            remote.fetch(
-                missing,
-                progress=report,
-                cancelled=self._superseded,
-                checking=lambda done, total: self._say(
-                    request_id,
-                    f"Checking the images on {remote.label}: {done:,} of {total:,}",
-                    done,
-                    total,
-                ),
-            )
+        fetch(frame_paths(files, options, indices))
+        fetch_chosen(options, fetch)
 
         def copy_of(path):
             return remote.cached(path, ask=False)
@@ -260,9 +265,10 @@ class PreviewRenderer(QObject):
         """Convert the images this preview reads to the video's coordinates,
         and export CASA images to FITS, in the worker (not in the app): the
         first and shown frames, or all of them where all are read (see
-        creator.scan_keys)."""
+        creator.scan_keys), and what the region was chosen on."""
         from ..composite import frames_to_scan
         from ..creator import _convert_one, files_to_convert, scan_keys
+        from ..region import chosen_images
 
         target = options.get("coordinates") or "native"
         scans = set(scan_keys(files, options))
@@ -271,7 +277,10 @@ class PreviewRenderer(QObject):
         else:  # (of a composite one frame is read, unless all have one range)
             indices = sorted({0, index}.union(frames_to_scan(options) if scans else ()))
         others = options.get("difference_files") or []
-        paths = files_to_convert([files[i] for i in indices], [others[i] for i in indices if i < len(others)], target)
+        paths = files_to_convert(
+            [*(files[i] for i in indices), *chosen_images(options)],
+            [others[i] for i in indices if i < len(others)], target,
+        )
         cache_dir = options.get("coordinate_cache")
         todo = [p for p in paths if p not in self._converted.get((target, cache_dir), set())]
         if not todo:
@@ -403,16 +412,14 @@ class PreviewImage(QLabel):
 
 
 def frame_point_to_region(geometry, x, y):
-    """Point (x, y) of a rendered frame (pixels from its top left) as image
-    pixels in the region's coordinates (those of the region settings: the
-    first frame's, when the region follows solar rotation)."""
+    """Point (x, y) of a rendered frame (pixels from its top left) in pixels
+    of its image, which those of a region chosen on it are."""
     left, top, right, bottom = geometry["axes"]
     (x_lo, x_hi), (y_lo, y_hi) = geometry["xlim"], geometry["ylim"]
     data_x = x_lo + (x - left) / (right - left) * (x_hi - x_lo)
     data_y = y_lo + (bottom - y) / (bottom - top) * (y_hi - y_lo)
     origin_x, origin_y = geometry["origin"]
-    shift_x, shift_y = geometry["shift"]
-    return data_x + origin_x - shift_x, data_y + origin_y - shift_y
+    return data_x + origin_x, data_y + origin_y
 
 
 def zoom_region(bounds, whole, factor=None, size=None):

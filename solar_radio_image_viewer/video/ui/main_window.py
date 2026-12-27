@@ -247,8 +247,7 @@ class MainWindowMixin:
             zoomed = zoomed or seen != (first, last)
             bounds += [seen[0] * factor, seen[1] * factor + factor - 1]
         if zoomed:
-            self._set_region(bounds)
-            at = tab.place_on_screen()
-            self._region_image = tab._file_list[at] if at >= 0 else tab.source_path()
+            # (not the image that passes on the screen: the axes are those of the pane's own)
+            self._set_region(bounds, of=self.reference_image)
         else:
             self.region_enabled.setChecked(False)
