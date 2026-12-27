@@ -228,10 +228,11 @@ class CanvasMixin:
     ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
-    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
-    ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``, ``_profile_method``,
+    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``, ``nudge_chosen``,
+    ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``,
+    ``place_tool_card``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
-    ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
+    ``show_beam_checkbox``, ``show_status_message``, ``takes_hold``, ``_toggle_ruler_mode``,
     ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
     ``_zoom_timer``
     """
@@ -369,16 +370,6 @@ class CanvasMixin:
 
         if everywhere:
             self.share_tool()
-            # Status feedback (after the other panes' own)
-            if mode_id == RegionMode.PAN:
-                self.show_status_message("Move: drag to move the picture, scroll to zoom, double-click to go closer")
-            else:
-                shape, even = ("rectangle", "square") if mode_id == RegionMode.RECTANGLE else ("ellipse", "circle")
-                self.show_status_message(
-                    f"{shape.capitalize()}: drag to draw a region (Shift: a {even}); "
-
-                    "click a region to select it, then drag it or its handles"
-                )
 
     def share_tool(self):
         """On a compare page the tool is the page's, whichever pane is
@@ -491,11 +482,13 @@ class CanvasMixin:
         return timer is not None and timer.isActive()
 
     def handle_view_key(self, event):
-        """Act on a view key (R, 1, C, +/-, arrows) or a tool key (TOOL_KEYS).
-        True if it was one."""
+        """Act on a view key (R, 1, C, +/-, arrows, which move what is chosen
+        with its tool) or a tool key (TOOL_KEYS). True if it was one."""
         if event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
             return False
         key = event.key()
+        if self.nudge_chosen(event):
+            return True
         if key == Qt.Key_R:
             self.reset_view(animate=True)
         elif key == Qt.Key_1:
@@ -654,6 +647,7 @@ class CanvasMixin:
         for layer in self.series_layers:
             layer.refresh()
         self._annot_refresh()
+        self.place_tool_card()
 
     def _preview_view(self, ax):
         """Show the new view as the last drawn picture, redrawing once it settles."""
@@ -977,6 +971,8 @@ class CanvasMixin:
             return
 
         pan_mode = self._in_pan_mode()
+        if event.button == 1 and pan_mode and self.takes_hold(event):
+            return  # (of something drawn, not of the picture)
         if event.button == 1 and pan_mode and event.dblclick:
             shift = "shift" in getattr(event, "modifiers", ())
             factor = DOUBLE_CLICK_ZOOM if shift else 1 / DOUBLE_CLICK_ZOOM

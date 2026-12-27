@@ -890,6 +890,8 @@ class ImagePage(QWidget):
         self.sync = PaneSync(self)
         self.player = Player(self)
         self.sharing_tool = False  # (a pane is giving the others its tool)
+        self.tool_card = None  # of the tool in the hand (core/tool_card.py)
+        self.undo_offered = None  # (the notice with Undo, what it says of the last change)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -1322,8 +1324,7 @@ class ImagePage(QWidget):
         self._active = pane
         for stack, widget in self._chrome(pane):
             stack.setCurrentWidget(widget)
-        for other in self.panes:
-            other.refresh_annotation_bar()  # (the Annotate tool's strip: on this pane)
+        pane.refresh_tool_card()  # (it stands over this one)
         self._show_editing()
         self.refresh_pages()
         for other, frame in self.frames.items():

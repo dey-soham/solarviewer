@@ -18,7 +18,6 @@ from PyQt5.QtCore import QRectF, QSize, Qt, QTimer
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter
 from PyQt5.QtWidgets import QHBoxLayout, QSizePolicy, QStatusBar, QStyle, QStyleOption, QWidget
 
-from ..tools import RegionMode
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, text_font, theme_manager
 from ..ui.widgets import ElidedLabel, with_widest_digits
 from .compare_sync import format_value
@@ -33,22 +32,12 @@ NOTHING = "—"
 
 
 def tool_line(pane):
-    """What the tool in the hand of ``pane`` does, in a line; "" without an
-    image."""
+    """What to do with the tool in the hand of ``pane``, in a line; "" without
+    an image, and where a card over the picture says it."""
     if pane is None or pane.current_image_data is None:
         return ""
-    if pane.annotating:
-        return "Click or drag on the picture to put something on it; click on what is there to change it"
-    if pane._ruler_mode:
-        return "Click on two places to measure how far apart they are"
-    if pane._profile_mode:
-        if pane._profile_method == "radial":
-            return "Click on a place to plot the values around it"
-        return "Click on two places to plot the values between them"
-    if pane.region_mode != RegionMode.PAN:
-        even = "square" if pane.region_mode == RegionMode.RECTANGLE else "round"
-        return f"Drag to draw a region; Shift keeps it {even}"
-    return "Drag to move, scroll to zoom, double-click to go closer"
+    card = pane.page.tool_card
+    return "" if card is not None and card.isVisible() else pane.tool_line()
 
 
 def _line_of(widget):

@@ -811,7 +811,7 @@ SECTIONS = (
             "{Image → Regions → Edit…}, or **Edit…** beside its name in the **Statistics** tab.",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
             "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
-            "{Image → Regions → Clear all…} removes every region (it asks first).",
+            "{Image → Regions → Clear all} removes every region (Undo brings them back).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
         )),

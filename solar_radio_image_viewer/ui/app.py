@@ -28,6 +28,7 @@ from .activity import start_indicator
 from .focus_ring import start_focus_ring
 from .free_dialogs import watch_dialogs
 from .garbage import start_collecting
+from .popups import start_popups
 from .qt_exit import end_on_interrupt
 from .styles import theme_manager
 
@@ -277,13 +278,13 @@ def create_app(theme=None, argv=None):
         app.setProperty(UI_SCALE_PROPERTY, in_use)
         if app.platformName() == "wayland":
             qInstallMessageHandler(_quiet_wayland)
-        app.setStyle("Fusion")
         app.setDesktopFileName(DESKTOP_FILE_NAME)
         if not QSettings(*SETTINGS).value(LOOK_FOR_NEWER, True, type=bool):
             os.environ[NO_CASA_LOOK] = "1"  # (for the processes it starts too)
             configure_casa()
     theme_manager._current_theme = theme or saved_theme()
     theme_manager.initialize_fonts()
+    start_popups(app)
     apply_theme(app)
     theme_manager.register_callback(lambda _theme: apply_theme(app), owner=app)
     start_collecting(app)

@@ -177,7 +177,6 @@ class DisplayPageMixin:
         layout.setSpacing(6)
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(20)
         grid.setVerticalSpacing(0)
 
         self.show_beam_checkbox = QCheckBox("Beam")
@@ -239,9 +238,7 @@ class DisplayPageMixin:
             toggle_row(self.show_scale_bar_checkbox, self.scale_bar_settings_button),
         ]
         for index, row in enumerate(self._overlay_rows):
-            grid.addWidget(row, index // 2, index % 2)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
+            grid.addWidget(row, index, 0)
         layout.addLayout(grid)
         return block
 
