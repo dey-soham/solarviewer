@@ -337,8 +337,7 @@ class LayerRow(QFrame):
             return
         self.name.setText(line.name)
         set_tone(self.offset, "warning" if line.far else None)
-        # (numbers stand in columns, words do not)
-        self.value.setObjectName("Mono" if line.drawn else "Meta")
+        self.value.setObjectName("" if line.drawn else "Meta")
         set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
         self.stop_button.setVisible(line.busy)
         self.setToolTip(as_typed(line.tip))

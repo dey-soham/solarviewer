@@ -114,11 +114,11 @@ HELP = (
                        "in their time too, if the text has a colon (10:20)"),
             ("Regex", "The text is a regular expression: SB0(12|13) finds both"),
             ("Last", "The newest of the lines that pass the other filters"),
-        ), "Hint"),
+        ), "Strong"),
         ("While the log grows", (
             ("Auto-scroll", "Goes to new lines as they come, until you scroll up"),
             ("Auto-refresh", "Shows new lines as they are written"),
-        ), "Hint"),
+        ), "Strong"),
     ),
     (
         ("Lines", (
@@ -524,7 +524,7 @@ class LogLevelDelegate(CellDelegate):
             painter.fillRect(QRect(option.rect.left(), option.rect.top(), 4, option.rect.height()), QColor(palette[ground]))
 
         font = QFont(cell.font)
-        font.setBold(bold)
+        font.setWeight(QFont.DemiBold if bold else QFont.Normal)
         painter.setFont(font)
         painter.setPen(QColor(palette["text" if selected else text]))
         room = option.rect.adjusted(TEXT_LEFT, 0, 0, -1)  # (above the rule)
@@ -894,9 +894,9 @@ class LogTableModel:
                 texts = [entry[key].expandtabs() for entry in entries]
                 others = (text for text in texts if not text.isascii())
                 texts = [max(texts, key=len), *nlargest(20, others, key=lambda t: len(t.encode("utf-8", "replace")))]
-            bold = QFont(font)
-            bold.setBold(key == "level")
-            widths.append(max(widest, cell_width(texts, bold)))
+            strong = QFont(font)
+            strong.setWeight(QFont.DemiBold if key == "level" else QFont.Normal)
+            widths.append(max(widest, cell_width(texts, strong)))
         if widths != self._widths:
             self._widths = widths
             self.table.fit_columns(widths)
@@ -1108,7 +1108,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.log_table.typed.connect(self._search_for)
 
         # In the table's place while it has no rows
-        self.empty_label = ElidedLabel(role="Hint")
+        self.empty_label = ElidedLabel(role="Label")
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.open_button = QPushButton("Open…")
         self.open_button.setToolTip("Choose a log file (Ctrl+O)")
@@ -1230,7 +1230,7 @@ class PipelineLoggerGUI(QMainWindow):
 
         # Log level filter
         level_label = QLabel("Minimum level")
-        level_label.setObjectName("Hint")
+        level_label.setObjectName("Label")
         self.level_combo = QComboBox()
         self.level_combo.addItems(LEVELS)
         self.level_combo.setCurrentText("INFO")  # Default to INFO

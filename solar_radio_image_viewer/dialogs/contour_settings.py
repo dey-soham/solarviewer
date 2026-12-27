@@ -141,7 +141,7 @@ def _name(text):
     """A name inside a row, after a field: only as wide as itself (a row's
     first name has the width of the others)."""
     label = QLabel(text)
-    label.setObjectName("Hint")
+    label.setObjectName("Label")
     return label
 
 

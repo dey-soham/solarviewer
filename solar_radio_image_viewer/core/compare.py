@@ -1071,7 +1071,7 @@ class ImagePage(QWidget):
         self._editing_badge.setObjectName("PaneBadge")
         layout.addWidget(self._editing_badge)
         editing = QLabel("Editing")
-        editing.setObjectName("Hint")
+        editing.setObjectName("Label")
         layout.addWidget(editing)
         self._editing_name = _Name()
         layout.addWidget(self._editing_name)
