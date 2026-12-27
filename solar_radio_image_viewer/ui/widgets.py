@@ -57,6 +57,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .controls import Segments
 from .geometry import fit_width_to_text
 from .styles import RADIUS_LG, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
 
@@ -156,16 +157,17 @@ def kicker_row(text, aside=None, parent=None):
 
 def segmented(buttons, parent=None, stretch=False, role="Segmented"):
     """``buttons`` (QPushButtons or QToolButtons, checkable ones for a
-    choice) in one group, the Segmented role (outlined) or the
-    HeaderSegmented one (a filled track): the one checked has an accent
-    outline and the brightest text. ``stretch`` gives each the same share
+    choice) in one group: words on a track, a raised thumb under the one that
+    is checked, which glides to the next. ``stretch`` gives each the same share
     of the width (the presets row). Returns the group widget."""
-    group = QFrame(parent)
-    group.setObjectName(role)
+    group = Segments(parent)
+    group.setObjectName("Segmented")
     layout = QHBoxLayout(group)
     layout.setContentsMargins(2, 2, 2, 2)
-    layout.setSpacing(1)
+    layout.setSpacing(0)
     for button in buttons:
+        if hasattr(button, "toggled"):
+            group.take(button)
         button.setCursor(Qt.PointingHandCursor)
         if stretch:
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)

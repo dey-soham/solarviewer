@@ -1,5 +1,10 @@
 """
-Paths to package resources (icons, fonts) and theme-aware icon lookup.
+Paths to package resources (icons, fonts), and the icons.
+
+The icons of 2.0 are one family, a file each in ``assets/icons``: Lucide's
+(lucide.dev, ISC licence, beside them) and our own on the same grid of 24.
+They have no colour of their own: :func:`icon` draws one in the inks of the
+theme, :func:`set_icon` keeps a button's in step with the theme.
 """
 
 import os
@@ -22,6 +27,76 @@ def get_resource_path(*parts):
         Absolute path to the resource file
     """
     return os.path.join(PACKAGE_DIR, *parts)
+
+
+# The strokes of the family at the sizes it is drawn in: a thinner line where the
+# drawing is larger, so that all look equally heavy (pixels: width on the grid of 24)
+_STROKES = ((14, 2.25), (16, 2.0), (20, 1.75), (24, 1.75), (32, 1.5))
+
+
+@lru_cache(maxsize=None)
+def icon_pixmap(name, size, colour, stroke=None, ratio=2):
+    """The icon ``name`` ("ruler") drawn ``size`` pixels square in ``colour``
+    ("#rrggbb"), sharp on a screen scaled ``ratio`` times."""
+    from PyQt5.QtCore import QByteArray, Qt
+    from PyQt5.QtGui import QPainter, QPixmap
+    from PyQt5.QtSvg import QSvgRenderer
+
+    with open(get_resource_path("assets", "icons", f"{name}.svg"), encoding="utf-8") as handle:
+        markup = handle.read()
+    if stroke is None:
+        stroke = next((width for pixels, width in _STROKES if size <= pixels), 1.5)
+    markup = markup.replace("#000000", colour).replace('stroke-width="2"', f'stroke-width="{stroke:g}"')
+    pixmap = QPixmap(round(size * ratio), round(size * ratio))
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    QSvgRenderer(QByteArray(markup.encode("utf-8"))).render(painter)
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    return pixmap
+
+
+def icon(name, size=16, ink="text_2", on="accent_text"):
+    """A QIcon of ``name`` in the theme's colours (the names of tokens in
+    ui.styles): ``ink``, ``on`` while its button is checked, and the colour of
+    greyed text while it is disabled."""
+    from PyQt5.QtGui import QIcon
+
+    from .styles import theme_manager
+
+    palette = theme_manager.palette
+    drawn = QIcon()
+    for ratio in (1, 2, 3):
+        normal = icon_pixmap(name, size, palette[ink], ratio=ratio)
+        off = icon_pixmap(name, size, palette["text_off"], ratio=ratio)
+        chosen = icon_pixmap(name, size, palette[on], ratio=ratio)
+        for state, pixmap in ((QIcon.Off, normal), (QIcon.On, chosen)):
+            drawn.addPixmap(pixmap, QIcon.Normal, state)
+            drawn.addPixmap(off, QIcon.Disabled, state)
+    return drawn
+
+
+def set_icon(button, name, size=16, ink="text_2", on="accent_text"):
+    """``button`` (or an action) has the icon ``name`` from now on, drawn anew
+    whenever the theme changes. Given another name, it changes to that."""
+    from PyQt5.QtCore import QSize
+
+    from .styles import themed
+
+    first = getattr(button, "_icon_named", None) is None
+    button._icon_named = (name, size, ink, on)
+
+    def draw(_palette=None):
+        name, size, ink, on = button._icon_named
+        button.setIcon(icon(name, size, ink, on))
+        if hasattr(button, "setIconSize"):
+            button.setIconSize(QSize(size, size))
+
+    if first:
+        themed(button, draw)
+    else:
+        draw()
 
 
 def themed_icon(icon_name):

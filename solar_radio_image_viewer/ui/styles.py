@@ -13,6 +13,7 @@ from PyQt5.QtGui import QFontDatabase, QFont
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QWidget
 
+from ..utils.saved_settings import saved
 from .icons import PACKAGE_DIR, get_resource_path
 
 # Global flag to track if fonts are loaded
@@ -28,6 +29,12 @@ def load_bundled_fonts():
         return _inter_font_family
 
     font_files = [
+        # Inter with figures that are all of one width, so that numbers stand under
+        # each other (Qt 5 cannot turn the font's own ones on): the text of the
+        # window. Matplotlib and the emoji's neighbours still ask for "Inter".
+        "InterTabular-Regular.ttf",
+        "InterTabular-Medium.ttf",
+        "InterTabular-SemiBold.ttf",
         "Inter-Regular.ttf",
         "Inter-Medium.ttf",
         "Inter-SemiBold.ttf",
@@ -44,7 +51,8 @@ def load_bundled_fonts():
             if font_id != -1:
                 families = font_db.applicationFontFamilies(font_id)
                 if families:
-                    _inter_font_family = families[0]
+                    if not loaded_any:
+                        _inter_font_family = families[0]
                     loaded_any = True
         except Exception as e:
             print(f"Could not load font {font_file}: {e}")
@@ -71,17 +79,22 @@ def load_bundled_fonts():
 # 10px kickers): four sizes are enough for the whole application.
 FONT_META = 8  # kickers, status bar, the small second line of a row
 FONT_SMALL = 9  # buttons, tabs, table rows, hints
+FONT_CAPTION = 9  # units, hints, keys, dates, the heads of tables
 FONT_BODY = 10  # everything else
-FONT_SECTION = 11  # section titles inside a window
-FONT_TITLE = 18  # a window's or dialog's one title
+FONT_SECTION = 11  # headings inside a window
+FONT_TITLE = 18  # a window's or page's one title
+# (what Qt 5 draws for a font-weight of a style sheet is not what it says: 500 is
+# SemiBold, 600 Bold. These are Medium, for what is pressed, and SemiBold, for headings)
+WEIGHT_MEDIUM, WEIGHT_SEMIBOLD = 456, 504
 # Spacing steps, in pixels (scaled by Qt with the display)
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
 CONTROL_HEIGHT = 28  # of a button or input, border included, in pixels
 STATUS_DOT = 7  # the diameter of a status bar button's dot, in pixels
 TAB_APART = 18  # between a tab's word and the next one's, in pixels
-RADIUS = 6  # of every rounded corner (controls)
-RADIUS_LG = 8  # of containers: segmented groups, cards, menus
-FONT_FAMILY = "'Inter', 'Noto Emoji', 'Segoe UI', -apple-system, Arial, sans-serif"
+RADIUS_S = 4  # of boxes, thumbs, rows of a menu, key caps
+RADIUS = 6  # of every control
+RADIUS_LG = 10  # of cards and what floats over the page
+FONT_FAMILY = "'Inter Tabular', 'Inter', 'Noto Emoji', 'Segoe UI', -apple-system, Arial, sans-serif"
 MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed font
 
 # Roles a widget takes with ``widget.setObjectName(role)``:
@@ -292,167 +305,171 @@ CURVE_COLORS_LIGHT = (
 )
 
 # ===== Palettes =====
-# Every colour the application paints with, by role: the Nocturne design
-# system (bg #161826, surface #232532, text #e9e9ed, the blurple accent
-# #9184d9, with neutral and accent ramps on one lightness scale). The two
-# palettes have the same keys. The rgba entries are tints laid over
-# whatever is beneath (Nocturne's color-mix with transparent): for the
-# stylesheet only, as Matplotlib and QColor want the hex ones.
-DARK_PALETTE = {
-    "window": "#161826",  # window background
-    "base": "#232532",  # inputs, lists, tables
-    "surface": "#232532",  # group boxes, panels, menus
-    "surface_elevated": "#292b31",  # popups, tooltips
-    "canvas": "#161826",  # the empty canvas's ground
-    "canvas_glow": "#1b1d2e",  # the empty canvas's centre
-    "button": "#232532",
-    "button_hover": "#2d2f3d",
-    "button_pressed": "#363846",
-    "border": "#383a47",  # text at 16% over the window
-    "border_light": "#3f424d",  # separators, table grid (neutral-800)
-    "divider": "rgba(233, 233, 237, 0.16)",
-    "hover": "rgba(233, 233, 237, 0.07)",
-    "pressed": "rgba(233, 233, 237, 0.14)",
-    "row_rule": "rgba(233, 233, 237, 0.08)",
-    "text": "#e9e9ed",
-    "text_strong": "#cfd3e5",  # neutral-300: menus, values
-    "text_dim": "#b2b6ca",  # neutral-400: a switch's label while off
-    "text_secondary": "#9397ab",  # neutral-500: labels, hints
-    "text_faint": "#9497a6",  # folder icons, the path bar's separators, "—"
-    "input_text": "#e9e9ed",
-    "disabled": "#595d6c",  # neutral-700
-    "highlight": "#9b8fdc",  # the accent (a little above Nocturne's #9184d9, for AA on raised grounds)
-    "highlight_hover": "#b5abfc",  # accent-400
-    "highlight_soft": "#423a6a",  # accent-800: fills behind the accent, histogram bars within the range
-    "highlight_on_soft": "#b5abfc",  # accent-400: the accent as text on that (what is quiet there is text_strong)
-    "highlight_deep": "#5d5294",  # accent-700: a switch's track when on
-    "highlight_knob": "#e7e5fe",  # accent-200: a switch's knob when on
-    "slider_handle": "#e7e5fe",  # the gamma slider's knob, the histogram's range lines
-    "slider_groove": "#292b31",  # the part of the slider past the knob (neutral-900)
-    "hist_out": "#292b31",  # histogram bars outside the range (neutral-900)
-    "text_bright": "#f5f4ff",  # accent-100: the chosen segment's text
-    "link": "#d2cefd",  # accent-300: link buttons
-    "outline": "#595d6c",  # neutral-700: a bordered icon button's edge
-    "accent_hover": "rgba(155, 143, 220, 0.12)",
-    "accent_pressed": "rgba(155, 143, 220, 0.22)",
-    "highlight_text": "#161826",  # text on the accent
-    "success": "#4ade80",
-    "warning": "#fbbf24",
-    "error": "#f87171",
-    # Grounds behind a tone: a table row or cell, under ordinary text
-    "success_soft": "#1e3a2e",
-    "warning_soft": "#3f3319",
-    "error_soft": "#472730",
-    # A connection's dot, a cached file's check: on (green) and off (red),
-    # the green the brighter so they differ without hue
-    "status_on": "#6fbf8a",
-    "status_off": "#de7d70",
-    "secondary": "#a7a1db",
-    # A switch that is off: its track must show on a panel (neutral-900 on
-    # the surface colour left a knob with nothing round it)
-    "switch_track": "#3f424d",  # neutral-800
-    "switch_track_hover": "#595d6c",  # neutral-700
-    "switch_knob": "#b2b6ca",  # neutral-400 (assets/switch_off.svg)
-    # The splash screen's own golden sun look
-    "brand_gold": "#d4a535",
-    "brand_orange": "#f5a623",
-    "brand_glow": "#ffd700",
-    "brand_glow_mid": "#e8b84a",
-    "brand_glow_edge": "#d4a535",
-    "brand_ground": "#080810",
-    "brand_ground_edge": "#0c0c18",
-    "brand_text": "#f8f8fc",
-    "brand_text_dim": "#7a7a8c",
-    "brand_star": "#ffffff",
-    "brand_shadow": "#000000",
-    "plot_bg": "#161826",
-    "plot_text": "#e9e9ed",
-    "plot_grid": "#3f424d",
-    "toolbar_bg": "#161826",
-    # Kept for widgets not yet restyled: flat values of the old gradients
-    "highlight_glow": "rgba(155, 143, 220, 0.25)",
-    "button_gradient_start": "#9b8fdc",
-    "button_gradient_end": "#9b8fdc",
-    "shadow": "rgba(0, 0, 0, 0.55)",
-    "pane_colors": PANE_COLORS_DARK,
-    "curve_colors": CURVE_COLORS_DARK,
+# The colours of 2.0, by what they are for. Neutral greys of one hue round the
+# picture, so that they do not colour it; the owner's violet as the accent,
+# which has one meaning: the main action, and "on" (``accent``, a ground), or
+# what leads somewhere and has the keys (``accent_text``, text and lines).
+# Every pair that occurs has its contrast (tests/test_design_tokens.py): 4.5
+# for text, 3 for the part that says "this is a control" (``edge``).
+DARK_TOKENS = {
+    "canvas": "#0e0f12",  # behind the picture, nowhere else
+    "window": "#17181c",  # windows, panels, bars
+    "surface": "#1f2126",  # cards
+    "overlay": "#25272d",  # menus, cards over the page, tooltips, notices
+    "field": "#111215",  # what is typed into
+    "fill": "#2b2e35",  # what is pressed, at rest; tracks
+    "fill_hover": "#353941",  # under the pointer; the chosen row of a menu
+    "fill_press": "#40454f",  # pressed; the thumb of a segment; a slider's groove
+    "line": "#2f3238",  # the one line: between regions, round overlays, under rows
+    "edge": "#767c89",  # says "control": of a field, a box, a switch that is off, a handle
+    "text": "#eceef1",  # what is read
+    "text_2": "#b6bac4",  # labels, icons, tabs not open
+    "text_3": "#979da9",  # hints, units, keys, the heads of tables
+    "text_off": "#707682",  # not now
+    "accent": "#6d5fdb",  # the main button, a switch that is on, a tick
+    "accent_over": "#7365df",
+    "accent_press": "#6052c8",
+    "on_accent": "#ffffff",
+    "accent_text": "#aea4ff",  # links, the line under a tab, sliders, the ring of the keys, progress
+    "accent_soft": "#322e54",  # a chosen row, the tool in the hand, a main button that waits
+    "accent_soft_over": "#3a3562",
+    "success": "#4cc38a",
+    "success_soft": "#163024",
+    "warning": "#f0b849",
+    "warning_soft": "#3a2d12",
+    "error": "#ff8484",
+    "error_soft": "#43222a",
+    "error_fill": "#c9353f",  # a button that deletes, in the box that asks
+    "info": "#74b4ff",
+    "info_soft": "#1a2c44",
+    "thumb": "#40454f",  # the raised part of what is chosen of a few
+    "knob": "#ffffff",  # of a switch, a slider, a range
+}
+LIGHT_TOKENS = {
+    "canvas": "#ffffff",
+    "window": "#f4f5f7",
+    "surface": "#ffffff",
+    "overlay": "#ffffff",
+    "field": "#ffffff",
+    "fill": "#e6e8ec",
+    "fill_hover": "#dbdee4",
+    "fill_press": "#ced2da",
+    "line": "#dcdfe4",
+    "edge": "#7c8290",
+    "text": "#1b1d22",
+    "text_2": "#4d525d",
+    "text_3": "#5f6572",
+    "text_off": "#858b97",
+    "accent": "#5b4bcf",
+    "accent_over": "#4f40bd",
+    "accent_press": "#4335a6",
+    "on_accent": "#ffffff",
+    "accent_text": "#5040c4",
+    "accent_soft": "#e4e1fb",
+    "accent_soft_over": "#d8d4f7",
+    "success": "#17734a",
+    "success_soft": "#dcf2e5",
+    "warning": "#865500",
+    "warning_soft": "#fbeecb",
+    "error": "#bf2630",
+    "error_soft": "#fde4e4",
+    "error_fill": "#c9353f",
+    "info": "#1b5fbe",
+    "info_soft": "#e0ecfd",
+    "thumb": "#ffffff",
+    "knob": "#ffffff",
 }
 
-# The light theme: the colours of Claude Design's light suggestion
-# (design_screenshots/light_theme.png, 2026-10-24), sampled role by role.
-LIGHT_PALETTE = {
-    "window": "#f6f7fb",  # top bar, inspector, canvas bar, footer
-    "base": "#ffffff",
-    "surface": "#eceef5",  # menu bar, status bar, cards, recent rows, cursor block
-    "surface_elevated": "#ffffff",
-    "canvas": "#f0f1f8",  # a shade below the window
-    "canvas_glow": "#fcfcfd",
-    "button": "#ffffff",
-    "button_hover": "#f6f7fb",
-    "button_pressed": "#eceef5",
-    "border": "#d6d7d9",  # inputs, segmented groups
-    "border_light": "#d7d8de",  # separators, table grid
-    "divider": "rgba(29, 31, 43, 0.16)",
-    "hover": "rgba(29, 31, 43, 0.07)",
-    "pressed": "rgba(29, 31, 43, 0.14)",
-    "row_rule": "rgba(29, 31, 43, 0.08)",
-    "text": "#1d1f2b",
-    "text_strong": "#4a4e5e",  # menus, values
-    "text_dim": "#5b5f70",  # a segment's text while not chosen
-    "text_secondary": "#676a7c",  # labels, hints, placeholders
-    "text_faint": "#666a80",
-    "input_text": "#1d1f2b",
-    "disabled": "#b2b6ca",
-    "highlight": "#6a5fb8",  # the accent: outlines, kickers, the tab underline
-    "highlight_hover": "#5d5294",
-    "highlight_soft": "#c9c3f0",  # a chosen row, histogram bars within the range
-    "highlight_on_soft": "#4a4180",  # the accent as text on that (what is quiet there is text_strong)
-    "highlight_deep": "#9184d9",  # a switch's track when on
-    "highlight_knob": "#4a4180",  # a switch's knob when on (assets/switch_on_light.svg)
-    "slider_handle": "#4a4180",  # the gamma slider's knob, the histogram's range lines
-    "slider_groove": "#d6d9e6",
-    "hist_out": "#d6d9e6",  # histogram bars outside the range
-    "text_bright": "#6a5fb8",  # the chosen segment's text
-    "link": "#5d5294",
-    "outline": "#c6c8cd",  # a bordered button's edge
-    "accent_hover": "rgba(106, 95, 184, 0.10)",
-    "accent_pressed": "rgba(106, 95, 184, 0.20)",
-    "highlight_text": "#ffffff",
-    "success": "#117b38",
-    "warning": "#a15904",
-    "error": "#d02222",
-    "success_soft": "#d7f0e0",
-    "warning_soft": "#f9ebcd",
-    "error_soft": "#fbe0de",
-    "status_on": "#287a4d",
-    "status_off": "#bb4335",
-    "secondary": "#5c5783",
-    "switch_track": "#6f7386",  # a switch's track when off
-    "switch_track_hover": "#5b5f70",
-    "switch_knob": "#d6d9e6",  # a switch's knob when off (assets/switch_off_light.svg)
-    # The splash screen's own golden sun look
+
+def _with_old_names(t, **more):
+    """The tokens ``t`` with the names 1.4 had for them, for what still reads
+    those: a name goes from here once nothing does."""
+    old = {
+        "base": t["field"],
+        "surface_elevated": t["overlay"],
+        "canvas_glow": t["canvas"],
+        "button": t["fill"],
+        "button_hover": t["fill_hover"],
+        "button_pressed": t["fill_press"],
+        "border": t["line"],
+        "border_light": t["line"],
+        "divider": t["line"],
+        "row_rule": t["line"],
+        "hover": t["fill"],
+        "pressed": t["fill_hover"],
+        "text_strong": t["text"],
+        "text_dim": t["text_2"],
+        "text_secondary": t["text_3"],
+        "text_faint": t["text_3"],
+        "text_bright": t["text"],
+        "input_text": t["text"],
+        "disabled": t["text_off"],
+        "highlight": t["accent_text"],
+        "highlight_hover": t["accent_text"],
+        "highlight_soft": t["accent_soft"],
+        "highlight_on_soft": t["accent_text"],
+        "highlight_deep": t["accent"],
+        "highlight_knob": t["knob"],
+        "highlight_text": t["on_accent"],
+        "accent_hover": t["accent_soft"],
+        "accent_pressed": t["accent_soft_over"],
+        "slider_handle": t["knob"],
+        "slider_groove": t["fill_press"],
+        "hist_out": t["fill"],
+        "link": t["accent_text"],
+        "outline": t["edge"],
+        "status_on": t["success"],
+        "status_off": t["error"],
+        "secondary": t["accent_text"],
+        "switch_track": t["edge"],
+        "switch_track_hover": t["edge"],
+        "switch_knob": t["knob"],
+        "plot_bg": t["canvas"],
+        "plot_text": t["text_2"],
+        "plot_grid": t["line"],
+        "toolbar_bg": t["window"],
+        "highlight_glow": t["accent_soft"],
+        "button_gradient_start": t["accent"],
+        "button_gradient_end": t["accent"],
+    }
+    return {**old, **t, **more}
+
+
+# (the splash screen's own golden sun look, until it has the window's)
+_BRAND = {
     "brand_gold": "#d4a535",
     "brand_orange": "#f5a623",
-    "brand_glow": "#c47f17",
-    "brand_glow_mid": "#b8860b",
-    "brand_glow_edge": "#a67c00",
-    "brand_ground": "#ffffff",
-    "brand_ground_edge": "#faf8f5",
-    "brand_text": "#1a1a1a",
-    "brand_text_dim": "#6b6b7a",
     "brand_star": "#ffffff",
     "brand_shadow": "#000000",
-    "plot_bg": "#ffffff",
-    "plot_text": "#1d1f2b",
-    "plot_grid": "#d7d8de",
-    "toolbar_bg": "#f6f7fb",
-    "highlight_glow": "rgba(106, 95, 184, 0.15)",
-    "button_gradient_start": "#6a5fb8",
-    "button_gradient_end": "#6a5fb8",
-    "shadow": "rgba(29, 31, 43, 0.12)",
-    "pane_colors": PANE_COLORS_LIGHT,
-    "curve_colors": CURVE_COLORS_LIGHT,
 }
+DARK_PALETTE = _with_old_names(
+    DARK_TOKENS,
+    **_BRAND,
+    brand_glow="#ffd700",
+    brand_glow_mid="#e8b84a",
+    brand_glow_edge="#d4a535",
+    brand_ground="#080810",
+    brand_ground_edge="#0c0c18",
+    brand_text="#f8f8fc",
+    brand_text_dim="#7a7a8c",
+    shadow="rgba(0, 0, 0, 0.55)",
+    pane_colors=PANE_COLORS_DARK,
+    curve_colors=CURVE_COLORS_DARK,
+)
+LIGHT_PALETTE = _with_old_names(
+    LIGHT_TOKENS,
+    **_BRAND,
+    brand_glow="#c47f17",
+    brand_glow_mid="#b8860b",
+    brand_glow_edge="#a67c00",
+    brand_ground="#ffffff",
+    brand_ground_edge="#faf8f5",
+    brand_text="#1a1a1a",
+    brand_text_dim="#6b6b7a",
+    shadow="rgba(27, 29, 34, 0.18)",
+    pane_colors=PANE_COLORS_LIGHT,
+    curve_colors=CURVE_COLORS_LIGHT,
+)
 
 
 def palette_for(theme):
@@ -1011,62 +1028,141 @@ def get_stylesheet(palette, is_dark=True):
 
     /* A row of choices, one on: the group has the border, the one chosen
        an accent outline (never a fill) */
+    /* (its track and its thumb are painted: ui/controls.py) */
     QWidget#Segmented, QFrame#Segmented {{
         background-color: transparent;
-        border: 1px solid {p['divider']};
-        border-radius: {RADIUS_LG}px;
+        border: none;
     }}
     QWidget#Segmented QPushButton, QFrame#Segmented QPushButton,
     QWidget#Segmented QToolButton, QFrame#Segmented QToolButton {{
         background-color: transparent;
-        color: {p['text_secondary']};
-        border: 1px solid transparent;
-        border-radius: {RADIUS}px;
-        padding: 2px {SPACE_S}px;
-        min-height: 20px;
-        font-weight: 500;
+        color: {p['text_2']};
+        border: none;
+        border-radius: {RADIUS_S}px;
+        padding: 0px {SPACE_M}px;
+        min-height: 24px;
+        max-height: 24px;
+        font-weight: {WEIGHT_MEDIUM};
     }}
     QWidget#Segmented QPushButton:hover, QFrame#Segmented QPushButton:hover,
     QWidget#Segmented QToolButton:hover, QFrame#Segmented QToolButton:hover {{
         color: {p['text']};
-        background-color: {p['hover']};
+        background-color: transparent;
+    }}
+    QWidget#Segmented QPushButton:pressed:!checked, QFrame#Segmented QPushButton:pressed:!checked,
+    QWidget#Segmented QToolButton:pressed:!checked, QFrame#Segmented QToolButton:pressed:!checked {{
+        background-color: {p['fill_hover']};
     }}
     QWidget#Segmented QPushButton:checked, QFrame#Segmented QPushButton:checked,
     QWidget#Segmented QToolButton:checked, QFrame#Segmented QToolButton:checked {{
         background-color: transparent;
-        color: {p['text_bright']};
-        border-color: {p['highlight']};
+        color: {p['text']};
     }}
-    QFrame#HeaderSegmented {{
-        background-color: {p['surface_elevated']};
+
+    /* ===== The words of 2.0 ===== */
+    QLabel#Title {{
+        font-size: {FONT_TITLE}pt;
+        font-weight: {WEIGHT_SEMIBOLD};
+    }}
+    QLabel#Heading {{
+        font-size: {FONT_SECTION}pt;
+        font-weight: {WEIGHT_SEMIBOLD};
+    }}
+    QLabel#Strong {{
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QLabel#Label {{
+        color: {p['text_2']};
+    }}
+    QLabel#Caption {{
+        color: {p['text_3']};
+        font-size: {FONT_CAPTION}pt;
+    }}
+    QLabel#Heading:disabled, QLabel#Strong:disabled, QLabel#Label:disabled, QLabel#Caption:disabled {{
+        color: {p['text_off']};
+    }}
+    QToolButton#FoldHeading {{
+        background-color: transparent;
+        border: none;
+        border-radius: {RADIUS_S}px;
+        padding: 0px {SPACE_XS}px 0px 0px;
+        min-height: 24px;
+        color: {p['text']};
+        font-size: {FONT_SECTION}pt;
+        font-weight: {WEIGHT_SEMIBOLD};
+    }}
+    QToolButton#FoldHeading:hover {{
+        background-color: {p['fill']};
+    }}
+    /* A main action with an arrow for what belongs to it: two buttons, one look */
+    QPushButton#SplitMain, QToolButton#SplitArrow {{
+        background-color: {p['fill']};
+        color: {p['text']};
+        border: none;
+        min-height: 28px;
+        max-height: 28px;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QPushButton#SplitMain {{
+        padding: 0px 10px 0px 12px;
+        border-top-left-radius: {RADIUS}px;
+        border-bottom-left-radius: {RADIUS}px;
+        border-top-right-radius: 0px;
+        border-bottom-right-radius: 0px;
+    }}
+    QToolButton#SplitArrow {{
+        padding: 0px;
+        min-width: 24px;
+        max-width: 24px;
+        border-top-right-radius: {RADIUS}px;
+        border-bottom-right-radius: {RADIUS}px;
+        border-top-left-radius: 0px;
+        border-bottom-left-radius: 0px;
+    }}
+    QPushButton#SplitMain:hover, QToolButton#SplitArrow:hover {{
+        background-color: {p['fill_hover']};
+    }}
+    QPushButton#SplitMain:pressed, QToolButton#SplitArrow:pressed, QToolButton#SplitArrow:open {{
+        background-color: {p['fill_press']};
+    }}
+    QPushButton#SplitMain:disabled {{
+        color: {p['text_off']};
+    }}
+    QPushButton#SplitQuiet, QToolButton#SplitQuietArrow {{
+        background-color: transparent;
+        color: {p['text_2']};
         border: none;
         border-radius: {RADIUS}px;
         min-height: 28px;
         max-height: 28px;
+        font-weight: {WEIGHT_MEDIUM};
     }}
-    QFrame#HeaderSegmented QPushButton {{
-        background-color: transparent;
-        color: {p['text_secondary']};
-        border: 1px solid transparent;
-        border-radius: {RADIUS}px;
-        padding: 0px 9px;
-        min-height: 22px;
-        max-height: 22px;
-        font-size: {FONT_META}pt;
-        font-weight: 500;
+    QPushButton#SplitQuiet {{
+        padding: 0px {SPACE_XS}px 0px {SPACE_S}px;
     }}
-    QFrame#HeaderSegmented QPushButton:hover {{
+    QToolButton#SplitQuietArrow {{
+        padding: 0px;
+        min-width: 18px;
+        max-width: 18px;
+    }}
+    QPushButton#SplitQuiet:hover, QToolButton#SplitQuietArrow:hover {{
+        background-color: {p['fill']};
         color: {p['text']};
-        background-color: {p['hover']};
     }}
-    QFrame#HeaderSegmented QPushButton:checked {{
-        background-color: transparent;
-        color: {p['text_bright']};
-        border-color: {p['highlight']};
+    QPushButton#SplitQuiet:pressed, QToolButton#SplitQuietArrow:pressed, QToolButton#SplitQuietArrow:open {{
+        background-color: {p['fill_hover']};
     }}
-    QFrame#HeaderSegmented QPushButton:disabled {{
-        color: {p['disabled']};
+    QPushButton#SplitQuiet:checked {{
+        background-color: {p['accent_soft']};
+        color: {p['text']};
+    }}
+    QPushButton#SplitQuiet:disabled {{
         background-color: transparent;
+        color: {p['text_off']};
+    }}
+    QToolButton#SplitArrow::menu-indicator, QToolButton#SplitQuietArrow::menu-indicator {{
+        image: none;
+        width: 0px;
     }}
     QPushButton#LauncherButton {{
         background-color: transparent;
@@ -2176,6 +2272,21 @@ def themed(widget, style):
     plot, rich text)."""
     style(theme_manager.palette)
     theme_manager.register_callback(lambda _theme: style(theme_manager.palette), owner=widget)
+
+
+def text_font(points, weight="regular"):
+    """The window's font at ``points``, "regular", "medium" (what is pressed) or
+    "semibold" (headings), for what paints its own text."""
+    font = QFont("Inter Tabular")
+    font.setFamilies(["Inter Tabular", "Inter", "Noto Emoji"])
+    font.setPointSizeF(points)
+    font.setWeight({"regular": QFont.Normal, "medium": QFont.Medium, "semibold": QFont.DemiBold}[weight])
+    return font
+
+
+def reduce_motion():
+    """Whether things are to change without moving (Preferences)."""
+    return saved("ui/reduce_motion", False)
 
 
 def mono_font(points):
