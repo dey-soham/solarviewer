@@ -1,28 +1,36 @@
 """
-Modal dialogs that move on their own.
+What every dialog of the application gets as it opens.
 
-GNOME attaches a modal dialog to the window it belongs to: it opens glued to
-that window's title bar and can't be moved apart from it. The modal dialogs
-of a window passed to ``free_modal_dialogs`` are let go of it as they open:
-still modal and opened over it, but moved around freely, as the other
-windows of the application are. Short questions (message boxes, input
-prompts) and file pickers stay attached, as is usual for them.
+A message box gets the look of the program's (``ui.errors.dress``), whoever
+made it: Qt makes some itself, such as the question of its file dialog whether
+to replace a file.
+
+A modal dialog moves on its own: GNOME attaches it to the window it belongs
+to, where it opens glued to that window's title bar and can't be moved apart
+from it. The modal dialogs of a window passed to ``free_modal_dialogs`` are
+let go of it as they open: still modal and opened over it, but moved around
+freely, as the other windows of the application are. Short questions (message
+boxes, input prompts) and file pickers stay attached, as is usual for them.
 """
 
 from PyQt5.QtCore import QEvent, QObject
 from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox
 
+from .errors import dress
 from .qt_exit import before_qt_exit
 
 _ROOT = "freesModalDialogs"  # (property of the windows registered)
 _ATTACHED = (QMessageBox, QInputDialog, QFileDialog)
 
 
-class _Releaser(QObject):
+class _Watch(QObject):
     def eventFilter(self, obj, event):
-        if (
-            event.type() == QEvent.Show
-            and isinstance(obj, QDialog)
+        if event.type() != QEvent.Show:
+            return False
+        if isinstance(obj, QMessageBox):
+            dress(obj)
+        elif (
+            isinstance(obj, QDialog)
             and not isinstance(obj, _ATTACHED)
             and obj.isWindow()
             and obj.isModal()
@@ -42,23 +50,27 @@ def _registered(widget):
     return False
 
 
-_releaser = None
+_watch = None
+
+
+def watch_dialogs(app):
+    """See to the dialogs of ``app`` from now on."""
+    global _watch
+    if _watch is None:
+        _watch = _Watch(app)
+        app.installEventFilter(_watch)
+        # Destroying windows at exit must not run this filter (see qt_exit)
+        before_qt_exit(_stop_watching)
 
 
 def free_modal_dialogs(window):
     """Let the modal dialogs opened from ``window`` (or its children) be
     moved apart from it."""
-    global _releaser
     window.setProperty(_ROOT, True)
-    app = QApplication.instance()
-    if _releaser is None and app is not None:
-        _releaser = _Releaser(app)
-        app.installEventFilter(_releaser)
-        # Destroying windows at exit must not run this filter (see qt_exit)
-        before_qt_exit(_stop_releasing)
+    watch_dialogs(QApplication.instance())
 
 
-def _stop_releasing():
+def _stop_watching():
     app = QApplication.instance()
-    if _releaser is not None and app is not None:
-        app.removeEventFilter(_releaser)
+    if _watch is not None and app is not None:
+        app.removeEventFilter(_watch)

@@ -94,7 +94,7 @@ def _chip_colours(light):
     """(ground, text) of a small label over an image, ``light`` or dark: as
     the crosshair's."""
     over = palette_for("light" if light else "dark")
-    ground = QColor(over["plot_bg"])
+    ground = QColor(over["canvas"])
     ground.setAlphaF(0.86)
     return ground, QColor(over["text"])
 

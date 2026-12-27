@@ -123,8 +123,8 @@ class Rail(QFrame):
         """``part`` under those before it, there in these ``steps``: 0 where
         there is room for all, 2 where there is least."""
         self._parts.append((part, steps))
-        part.setVisible(0 in steps)
         self.layout().insertWidget(self.layout().count() - 1, part, 0, Qt.AlignHCenter)
+        part.setVisible(0 in steps)  # (not before it has its place: it would be a window of its own)
 
     def _need(self, step):
         """The height of what is there in this step."""

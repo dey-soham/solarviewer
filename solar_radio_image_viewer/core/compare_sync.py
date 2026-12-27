@@ -33,7 +33,6 @@ import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPen
 from PyQt5.QtWidgets import (
-    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -50,6 +49,7 @@ from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..tools.roi_stats import Region
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
+from ..ui.controls import Switch
 from ..ui.styles import SPACE_L, SPACE_M
 from ..ui.widgets import Popover, discard, kicker, kicker_row, link_button, rule, toggle_row
 from ..processing.regions import with_its_pixels
@@ -811,8 +811,7 @@ class SyncPopover(Popover):
         layout.addWidget(kicker("Panes follow each other on"))
         self.switches = {}
         for key, words, _default in SYNC_WAYS:
-            switch = QCheckBox(words.replace("&", "&&"))  # (one alone underlines the next letter)
-            switch.setObjectName("Switch")
+            switch = Switch(words.replace("&", "&&"))  # (one alone underlines the next letter)
             switch.setChecked(page.sync.on[key])
             switch.toggled.connect(lambda on, key=key: page.set_sync(key, on))
             self.switches[key] = switch

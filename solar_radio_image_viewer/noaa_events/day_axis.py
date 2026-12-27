@@ -11,7 +11,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSigna
 from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
-from ..ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
 
 
 def flare_size(label):
@@ -313,7 +313,7 @@ class DayBand(QWidget):
 
     def _paint_ruler(self, painter, palette, left, right, bottom):
         span = self.axis.end - self.axis.start
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         step = _tick_step(span, right - left)
         cursor = self.axis.cursor
         cursor_x = self.axis.x_of(cursor, self) if cursor is not None and self.axis.start <= cursor <= self.axis.end else None
@@ -323,29 +323,29 @@ class DayBand(QWidget):
         hour = math.ceil(self.axis.start / step - 1e-9) * step
         while hour <= self.axis.end + 1e-6:
             x = self.axis.x_of(hour, self)
-            painter.setPen(QColor(palette["plot_grid"]))
+            painter.setPen(QColor(palette["line"]))
             painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, bottom))
             if cursor_x is None or abs(x - cursor_x) > TICK_ROOM:  # its own label goes there
-                painter.setPen(QColor(palette["text_dim"]))
+                painter.setPen(QColor(palette["text_2"]))
                 # (24:00, at the end of the lanes, would touch the window's edge)
                 middle = min(x, self.width() - SPACE_S - painter.fontMetrics().horizontalAdvance("24:00") / 2)
                 painter.drawText(QRectF(middle - 28, 2, 56, 15), Qt.AlignCenter, _clock(hour))
             hour += step
-        painter.setFont(self._font(FONT_SMALL))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(self._font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(SPACE_L, 2, 32, 15), Qt.AlignVCenter, "UTC")
         if span < 24.0 and self._goes_height == self.GOES:  # where in the day the window is
             track = QRectF(SPACE_L + 36, 8, GUTTER - 52, 3)
-            painter.fillRect(track, QColor(palette["plot_grid"]))
+            painter.fillRect(track, QColor(palette["line"]))
             painter.fillRect(
                 QRectF(
                     track.left() + track.width() * self.axis.start / 24, track.top() - 1,
                     max(2.0, track.width() * span / 24), track.height() + 2,
                 ),
-                QColor(palette["highlight"]),
+                QColor(palette["accent_text"]),
             )
         if self.hasFocus():
-            painter.setPen(QColor(palette["highlight"]))
+            painter.setPen(QColor(palette["accent_text"]))
             painter.drawLine(QPointF(left, self.RULER - 2), QPointF(right, self.RULER - 2))
 
     def _say_goes_reach(self, painter, area):
@@ -353,7 +353,7 @@ class DayBand(QWidget):
         beside it looks like a quiet Sun."""
         reach = goes_reach(self.flux)
         if reach:
-            painter.setFont(self._font(FONT_META))
+            painter.setFont(self._font(FONT_CAPTION))
             painter.drawText(area.adjusted(SPACE_S, 0, -SPACE_S, 0), Qt.AlignTop | Qt.AlignRight, reach)
 
     @staticmethod
@@ -366,8 +366,8 @@ class DayBand(QWidget):
             painter.drawText(area, Qt.AlignCenter, text)
 
     def _paint_goes(self, painter, palette, left, right, top, height):
-        painter.setFont(self._font(FONT_SMALL))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(self._font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         name = "GOES" if self._goes_height == self.GOES_SMALL else "GOES 1–8 Å"  # beside Open plot
         painter.drawText(QRectF(SPACE_L, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, name)
         area = QRectF(left, top, right - left, height)
@@ -383,15 +383,15 @@ class DayBand(QWidget):
         high = max(math.ceil(math.log10(max(known))), low + 2)
         y_of = lambda value: top + height - 1 - (math.log10(value) - low) / (high - low) * (height - 2)
 
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         room = height / (high - low) >= 11
         for name, power in (("A", -8), ("B", -7), ("C", -6), ("M", -5), ("X", -4)):
             if low <= power <= high:
                 y = y_of(10.0 ** power)
-                painter.setPen(QPen(QColor(palette["plot_grid"]), 1, Qt.DotLine))
+                painter.setPen(QPen(QColor(palette["line"]), 1, Qt.DotLine))
                 painter.drawLine(QPointF(left, y), QPointF(right, y))
                 if room:
-                    painter.setPen(QColor(palette["text_faint"]))
+                    painter.setPen(QColor(palette["text_3"]))
                     painter.drawText(QRectF(left - 14, y - 7, 11, 14), Qt.AlignRight | Qt.AlignVCenter, name)
 
         painter.save()
@@ -410,16 +410,16 @@ class DayBand(QWidget):
 
     def _paint_lane(self, painter, palette, name, y, left, right):
         height = self.LANE
-        painter.setFont(self._font(FONT_SMALL))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(self._font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(SPACE_L, y, GUTTER - SPACE_S, height), Qt.AlignVCenter, LANE_NAMES.get(name, name))
-        painter.setPen(QColor(palette["plot_grid"]))
+        painter.setPen(QColor(palette["line"]))
         painter.drawLine(QPointF(left, y + height + 0.5), QPointF(right, y + height + 0.5))
 
         fill, tick = {
             "X-ray": ("warning_soft", "warning"),
-            "H-alpha": ("highlight_soft", "highlight"),
-            "Radio": ("link", None),
+            "H-alpha": ("accent_soft", "accent_text"),
+            "Radio": ("accent_text", None),
             "CME": ("text", None),
         }[name]
         painter.save()
@@ -453,7 +453,7 @@ class DayBand(QWidget):
     def _paint_labels(self, painter, palette, spots, y, height, left, right):
         """The largest flare is labelled first, and always; then the rest, in
         time order, where they leave each other and the bars room."""
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         metrics = painter.fontMetrics()
         first = max(spots, key=lambda spot: flare_size(spot[3]), default=None)
         order = sorted(spots, key=lambda spot: -flare_size(spot[3]))  # (stable: in time order)
@@ -493,8 +493,8 @@ class DayBand(QWidget):
         """One thin curve on a fixed log scale, with S1 marked: flat and low
         on nearly every day, and filled over S1 on a day that matters."""
         height = self.PROTONS
-        painter.setFont(self._font(FONT_SMALL))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(self._font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(SPACE_L, y, GUTTER - SPACE_S, height), Qt.AlignVCenter, self._proton_label())
         area = QRectF(left, y, right - left, height)
         if self.protons is None:
@@ -504,10 +504,10 @@ class DayBand(QWidget):
             (max(math.log10(max(flux, 1e-3)), PROTON_LOW) - PROTON_LOW) / (PROTON_HIGH - PROTON_LOW)
         )
         s1 = y_of(S1_PFU)
-        painter.setPen(QPen(QColor(palette["plot_grid"]), 1, Qt.DotLine))
+        painter.setPen(QPen(QColor(palette["line"]), 1, Qt.DotLine))
         painter.drawLine(QPointF(left, s1), QPointF(right, s1))
-        painter.setFont(self._font(FONT_META, mono=True))
-        painter.setPen(QColor(palette["text_faint"]))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(left - 18, s1 - 7, 15, 14), Qt.AlignRight | Qt.AlignVCenter, "S1")
 
         painter.save()
@@ -525,7 +525,7 @@ class DayBand(QWidget):
             if flux is not None and flux >= S1_PFU:
                 x = origin + index * step * per_hour
                 painter.drawRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
-        painter.setPen(QPen(QColor(palette["text_secondary"]), 1))
+        painter.setPen(QPen(QColor(palette["text_3"]), 1))
         painter.setBrush(Qt.NoBrush)
         for index, flux in enumerate(self.protons["values"]):
             if flux is not None:
@@ -542,7 +542,7 @@ class DayBand(QWidget):
     def _paint_proton_peak(self, painter, palette, peak, x, y, height, right):
         level = sum(peak[1] >= S1_PFU * 10 ** n for n in range(5))
         text = f"{peak[1]:.0f} pfu S{level}"
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         width = painter.fontMetrics().horizontalAdvance(text) + 4
         box = QRectF(x + SPACE_XS if x + SPACE_XS + width <= right else x - SPACE_XS - width, y, width, height)
         painter.fillRect(box.adjusted(0, 3, 0, -3), QColor(palette["surface"]))
@@ -569,14 +569,14 @@ class DayBand(QWidget):
         if hours is None or not self.axis.start <= hours <= self.axis.end:
             return
         x = self.axis.x_of(hours, self)
-        painter.setPen(QPen(QColor(palette["text_strong"]), 1))
+        painter.setPen(QPen(QColor(palette["text"]), 1))
         painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, self.height()))
         # Over the tick labels, on a ground of its own
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         text = self.axis.cursor_text()
         width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
         box = QRectF(min(max(x - width / 2, left - 20), right + 12 - width), 2, width, 15)
-        painter.fillRect(box, QColor(palette["highlight_soft"]))
+        painter.fillRect(box, QColor(palette["accent_soft"]))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(box, Qt.AlignCenter, text)
 
@@ -586,14 +586,14 @@ class DayBand(QWidget):
         hours = self.axis.cursor
         if hours is None or self.axis.start <= hours <= self.axis.end:
             return None
-        width = QFontMetricsF(self._font(FONT_META, mono=True)).horizontalAdvance("00:00") + 2 * SPACE_S + EDGE_ARROW
+        width = QFontMetricsF(self._font(FONT_CAPTION, mono=True)).horizontalAdvance("00:00") + 2 * SPACE_S + EDGE_ARROW
         if hours < self.axis.start:
             return QRectF(self.axis.x_of(self.axis.start, self) - EDGE_INSET, 2, width, 15)
         return QRectF(self.axis.x_of(self.axis.end, self) + EDGE_INSET - width, 2, width, 15)
 
     def _paint_edge_marker(self, painter, palette, box):
         before = self.axis.cursor < self.axis.start
-        painter.fillRect(box, QColor(palette["highlight_soft"]))
+        painter.fillRect(box, QColor(palette["accent_soft"]))
         tip = box.left() + SPACE_XS if before else box.right() - SPACE_XS
         back = tip + EDGE_ARROW if before else tip - EDGE_ARROW
         middle = box.center().y()
@@ -602,7 +602,7 @@ class DayBand(QWidget):
         painter.drawPolygon(
             QPolygonF([QPointF(tip, middle), QPointF(back, middle - 4), QPointF(back, middle + 4)])
         )
-        painter.setFont(self._font(FONT_META, mono=True))
+        painter.setFont(self._font(FONT_CAPTION, mono=True))
         painter.setPen(QColor(palette["text"]))
         text = box.adjusted(EDGE_ARROW, 0, 0, 0) if before else box.adjusted(0, 0, -EDGE_ARROW, 0)
         painter.drawText(text, Qt.AlignCenter, self.axis.cursor_text())
@@ -611,7 +611,7 @@ class DayBand(QWidget):
         if self._drag is None:
             return
         x0, x1 = sorted((max(left, min(right, self._press)), max(left, min(right, self._drag))))
-        colour = QColor(palette["highlight"])
+        colour = QColor(palette["accent_text"])
         colour.setAlpha(60)
         painter.fillRect(QRectF(x0, self.RULER - 2, x1 - x0, bottom - self.RULER + 2), colour)
 

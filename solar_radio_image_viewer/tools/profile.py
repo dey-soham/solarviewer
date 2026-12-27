@@ -549,14 +549,14 @@ class ProfileMixin:
             )
 
         def colour(palette):
-            curve.set_color(palette["highlight"])
-            filled.set_facecolor(palette["highlight"])
+            curve.set_color(palette["accent_text"])
+            filled.set_facecolor(palette["accent_text"])
             for mark in half_marks:
                 mark.set_color(palette["warning"])
             if half_marks:
                 ax.legend(loc="best", fontsize=9)  # (it copies the colours)
             if note is not None:
-                note.set_color(palette["text_secondary"])
+                note.set_color(palette["text_3"])
 
         ax.set_xlim(distances[0], distances[-1])
         if wcs_available:
