@@ -84,8 +84,10 @@ next one as `processing/sky_view.py` has it: at the same pixels in RA/Dec, with
 the Sun's middle in Solar XY, and at the same pixels in images that follow the
 Sun's rotation themselves (`series_frames.turn_along()`). Between images taken
 from two places in space (`layer_geometry.two_places()`) it goes over the Sun's
-surface. What an image has no place for is `away` (`core/marks.py`): neither
-drawn nor measured, and back on the first image that has one. The curve under
+surface. In Solar XY it goes straight from the image the user put it on, however
+many steps ago (`core/marks.py`): from image to image a little would add up. What
+an image has no place for is `away`: neither drawn nor measured, and back on the
+first image that has one. The curve under
 the image, the pictures that pass, the Time series window and Create video
 (`video/region.py`) ask the same functions.
 
