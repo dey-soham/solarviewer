@@ -32,6 +32,7 @@ from .lightcurve import curves_of, line_plot_options
 from .titles import file_name, name_among
 
 NAMES = {"region": "The region", "box": "The line plot's box"}  # in what is said of them
+OTHER_COORDINATES = "is in other coordinates"
 
 
 class Chosen(NamedTuple):
@@ -155,11 +156,16 @@ def settle_chosen(files, options, first):
     if painted and "region" not in chosen:
         # (all there is to see is more than the image, or can be)
         chosen["region"] = Chosen(_even_box(options["composite_shared"]["whole"], 0, 0, beyond=True), first[1])
-    if solar and _annotated(options):
-        (image, file, _header), why = own_image(_annotated(options), files, options, first)
+    path = solar and _annotated(options)
+    if path:
+        (image, file, _header), why = own_image(path, files, options, first)
         of, along = _going_along(frames, image, first[0])
-        if along and of == image and not why:
-            chosen["annotations"] = Chosen((), file, True, along)
+        if along and of == image and why != OTHER_COORDINATES:
+            lost = why and (
+                "The annotations stay at their Solar X and Y and do not follow the Sun's rotation: "
+                f"their own image, {name_among(path, files)}, {why}"
+            )
+            chosen["annotations"] = Chosen((), file, True, along, lost=lost)
     options["chosen"] = chosen
 
 
@@ -187,7 +193,7 @@ def own_image(path, files, options, first):
                 why = why or (str(e) if isinstance(e, FrameError) else why_unreadable(image, e))
             continue
         if coordinate_type(header) != coordinates:
-            why = "is in other coordinates"  # (the settings of other images)
+            why = OTHER_COORDINATES  # (the settings of other images)
             break
         return (image, file, header), ""
     return first, why

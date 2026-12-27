@@ -999,7 +999,10 @@ def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
 
         one = (options.get("chosen") or {}).get("annotations")
         if one and at_its_pixels(one, header):
-            header = fits_header(one.file)
+            if one.lost:
+                report(one.lost)
+            else:
+                header = fits_header(one.file)
         draw_annotations(ax, options["annotations"], header, region_origin, report)
 
 
