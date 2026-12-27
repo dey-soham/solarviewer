@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import FONT_BODY, FONT_META, RADIUS, RADIUS_LG, SPACE_M, SPACE_S, _qt_deleted, theme_manager
+from .styles import FONT_BODY, FONT_CAPTION, RADIUS, RADIUS_LG, SPACE_M, SPACE_S, _qt_deleted, theme_manager
 from .widgets import ElidedLabel, rule
 
 WIDTH = 660
@@ -275,7 +275,7 @@ class _Row(QStyledItemDelegate):
     def _fonts(self, option):
         name, small = QFont(option.font), QFont(option.font)
         name.setPointSizeF(FONT_BODY)
-        small.setPointSizeF(FONT_META)
+        small.setPointSizeF(FONT_CAPTION)
         return name, small
 
     def sizeHint(self, option, index):
@@ -291,15 +291,15 @@ class _Row(QStyledItemDelegate):
         painter.setRenderHint(QPainter.Antialiasing)
         if chosen:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(palette["button_hover" if dead else "highlight_soft"]))
+            painter.setBrush(QColor(palette["fill_hover" if dead else "accent_soft"]))
             painter.drawRoundedRect(QRectF(option.rect), RADIUS, RADIUS)
         rect = option.rect.adjusted(self.PAD, 0, -self.PAD, 0)
         lit = chosen and not dead
-        quiet = QColor(palette["text_strong" if lit else "text_dim" if chosen else "text_secondary"])
+        quiet = QColor(palette["text" if lit else "text_2" if chosen else "text_3"])
 
         # From the right: the keys, the state, the colormap
         painter.setFont(small_font)
-        for text, colour in ((entry.keys, quiet), (entry.state, QColor(palette["highlight_on_soft" if lit else "link"]))):
+        for text, colour in ((entry.keys, quiet), (entry.state, QColor(palette["accent_text"]))):
             if text:
                 painter.setPen(quiet if dead or text == "off" else colour)
                 painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
@@ -314,8 +314,8 @@ class _Row(QStyledItemDelegate):
         room = rect.width() - min(smalls.horizontalAdvance(beside) + SPACE_M, rect.width() // 3)
         text = names.elidedText(entry.text, Qt.ElideMiddle, room)
         painter.setFont(name_font)
-        colour = QColor(palette["disabled" if dead else "text"])
-        accent = QColor(palette["highlight_on_soft" if lit else "highlight_hover"])
+        colour = QColor(palette["text_off" if dead else "text"])
+        accent = QColor(palette["accent_text"])
         after = self._paint_name(painter, rect, names, text, entry, index.model().words, colour, accent)
         rect.setLeft(after + SPACE_M)
         painter.setFont(small_font)
@@ -359,7 +359,7 @@ def _paint_colormap(painter, rect, name):
     path.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)
     painter.fillPath(path, gradient)
     # (an end in the colour of the row would leave the strip open)
-    painter.strokePath(path, QColor(theme_manager.palette["border_light"]))
+    painter.strokePath(path, QColor(theme_manager.palette["line"]))
 
 
 class _Field(QLineEdit):

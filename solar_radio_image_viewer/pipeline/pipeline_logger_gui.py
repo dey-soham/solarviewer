@@ -42,7 +42,6 @@ from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAction,
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -71,12 +70,13 @@ from PyQt5.QtWidgets import (
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
+from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import add_icon, as_search_field, set_icon
 from ..ui.saving import ask_save_path
 from ..ui.styles import (
-    FONT_SMALL,
+    FONT_CAPTION,
     MONO_FAMILY,
     SPACE_L,
     SPACE_M,
@@ -502,7 +502,7 @@ class LogLevelDelegate(CellDelegate):
 
     # by rank: (text, ground, bold)
     LOOKS = (
-        ("text_secondary", None, False),
+        ("text_3", None, False),
         ("text", None, False),
         ("text", "warning_soft", False),
         ("text", "error_soft", False),
@@ -643,7 +643,7 @@ class MessageDelegate(CellDelegate):
         themed(self, self._update_colors)
 
     def _update_colors(self, palette):
-        self.colors = {"default": palette["text"], "value": palette["text_strong"]}
+        self.colors = {"default": palette["text"], "value": palette["text"]}
         self._html_cache.clear()
 
     def _text_to_html(self, text):
@@ -729,9 +729,9 @@ class LogRows(QAbstractTableModel):
         super().__init__()
         self.log_model = log_model
         names = QApplication.font()
-        names.setPointSize(FONT_SMALL)
+        names.setPointSize(FONT_CAPTION)
         # As logs are written: a traceback's marks stand under its code
-        fixed = QFont(MONO_FAMILY, FONT_SMALL)
+        fixed = QFont(MONO_FAMILY, FONT_CAPTION)
         fixed.setFamilies([MONO_FAMILY])  # (or the stylesheet's families win)
         fixed.setStyleHint(QFont.Monospace)
         self.fonts = (fixed, names, names, fixed)
@@ -1219,8 +1219,7 @@ class PipelineLoggerGUI(QMainWindow):
         layout.setSpacing(SPACE_S)
 
         def switch(text, tip):
-            box = QCheckBox(text)
-            box.setObjectName("Switch")
+            box = Switch(text)
             box.setToolTip(tip)
             layout.addWidget(box)
             return box

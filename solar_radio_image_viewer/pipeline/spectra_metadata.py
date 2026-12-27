@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import as_search_field
-from ..ui.styles import FONT_SMALL, mono_font, theme_manager, themed
+from ..ui.styles import FONT_CAPTION, mono_font, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
 
 
@@ -60,7 +60,7 @@ class _HeaderTable(QTableWidget):
         self._share()
 
     def _fill(self, header):
-        mono = mono_font(FONT_SMALL)
+        mono = mono_font(FONT_CAPTION)
         bold = QFont(mono)
         bold.setBold(True)
         cards = header.cards
@@ -76,7 +76,7 @@ class _HeaderTable(QTableWidget):
 
     def tint_comments(self, palette):
         for row in range(self.rowCount()):
-            self.item(row, 2).setForeground(QColor(palette["text_secondary"]))
+            self.item(row, 2).setForeground(QColor(palette["text_3"]))
 
     def show_matching(self, text):
         """Only the rows that hold ``text``."""

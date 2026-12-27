@@ -151,7 +151,7 @@ def _titled(figure, table, choice, title, palette, marker="+"):
         figure.legend(
             [Line2D([], [], color=colour, marker=marker, linestyle="") for colour in COLOURS],
             names, loc="upper right", ncols=2, frameon=False, fontsize=NOTE_SIZE,
-            labelcolor=palette["plot_text"], handletextpad=0.1, columnspacing=1.2,
+            labelcolor=palette["text_2"], handletextpad=0.1, columnspacing=1.2,
             borderpad=0.2, borderaxespad=0.4,
         )
     figure.suptitle(title)
@@ -237,12 +237,12 @@ def _antenna_grid(figure, table, choice, palette, xlabel, ylabel, what, plot):
             ax.text(
                 0.5, 0.5, "All flagged" if _blank(choice, antenna) == "flagged" else "No solutions",
                 transform=ax.transAxes, ha="center", va="center",
-                fontsize=NOTE_SIZE, color=palette["text_secondary"],
-                backgroundcolor=palette["plot_bg"],  # (over the line between two windows)
+                fontsize=NOTE_SIZE, color=palette["text_3"],
+                backgroundcolor=palette["canvas"],  # (over the line between two windows)
             )
         if antenna + columns >= count:  # (the lowest plot of its column)
             ax.tick_params(labelbottom=True)
-    names = {"color": palette["text_secondary"], "fontsize": FONT_SIZE}
+    names = {"color": palette["text_3"], "fontsize": FONT_SIZE}
     figure.supxlabel(xlabel, **names)
     figure.supylabel(ylabel, **names)
     return axes
@@ -312,7 +312,7 @@ def _per_channel(figure, table, choice, palette, ylabel, what, values_of, joined
         values = np.concatenate([values_of(run) for run in np.split(gain, channels.gaps)])
         for column, colour in zip(values.T, COLOURS):
             ax.plot(x, np.insert(column, channels.gaps, np.nan), color=colour, **style)
-        channels.number(ax, max(2, 7 - choice.grid), 10, color=palette["text_dim"], linewidth=0.8)
+        channels.number(ax, max(2, 7 - choice.grid), 10, color=palette["text_2"], linewidth=0.8)
         ax.set_xlim(channels.places[0] - margin, channels.places[-1] + margin)
 
         def reading(x, _y):
@@ -375,9 +375,9 @@ def _maps(figure, table, choice, palette, maps, names, label, unit="", extend="n
             )
 
         ax.format_coord = reading
-        channels.number(ax, 5, 40, color=palette["plot_bg"], linewidth=2)
+        channels.number(ax, 5, 40, color=palette["canvas"], linewidth=2)
     _name_antennas(axes[0].yaxis, table)
-    figure.supxlabel(channels.name, color=palette["text_secondary"], fontsize=FONT_SIZE)
+    figure.supxlabel(channels.name, color=palette["text_3"], fontsize=FONT_SIZE)
     scale = figure.colorbar(image, ax=list(axes), label=label, extend=extend)
     scale.ax.format_coord = lambda _x, value: f"{value:.4g}{unit}"
 
@@ -388,7 +388,7 @@ def _gains(choice):
 
 
 def _dark(palette):
-    return np.mean(to_rgb(palette["plot_bg"])) < 0.5
+    return np.mean(to_rgb(palette["canvas"])) < 0.5
 
 
 def _phase_colours(palette):
@@ -413,7 +413,7 @@ def median_deviation(figure, table, choice, palette):
     colours = colormaps["RdBu_r"]
     if not _dark(palette):
         # (their middle is white too: a flagged channel would look like one at the median)
-        colours = colours.with_extremes(bad=palette["outline"])
+        colours = colours.with_extremes(bad=palette["edge"])
     _maps(
         figure, table, choice, palette, np.moveaxis(values, 2, 0), table.polarizations,
         f"Δ {_axis_name(choice.what)} from median", _unit(choice.what),
@@ -474,11 +474,11 @@ def rms_per_antenna(figure, table, choice, palette):
     limit = np.nanmedian(rms) + 2 * np.nanstd(rms)
     top = 1.15 * max(limit, np.nanmax(rms))  # (above the limit there is room for its name)
     ax.set_ylim(0, top or 1)
-    ax.axhline(limit, color=palette["text_secondary"], linestyle="--", linewidth=1)
+    ax.axhline(limit, color=palette["text_3"], linestyle="--", linewidth=1)
     ax.annotate(
         f"Median + 2σ ({limit:.2g})", (1, limit), xycoords=("axes fraction", "data"),
         xytext=(-4, 3), textcoords="offset points", ha="right",
-        fontsize=NOTE_SIZE, color=palette["text_secondary"],
+        fontsize=NOTE_SIZE, color=palette["text_3"],
     )
 
     def reading(x, _y):
@@ -571,12 +571,12 @@ def crossphase(figure, result, palette):
     ax = figure.add_subplot()
     ax.plot(freq[used], phase[used], "+", color=COLOURS[0], label="Data")
     if not used.all():
-        ax.plot(freq[~used], phase[~used], "+", color=palette["text_dim"], label="Not in the fit")
+        ax.plot(freq[~used], phase[~used], "+", color=palette["text_2"], label="Not in the fit")
     ax.plot(freq[used], fitted, "-", color=COLOURS[1], label=f"Fit ($R^2 = {result['r_squared']:.3f}$)")
     spread = 3 * result["std_residuals"]
     ax.fill_between(
         freq[used], fitted - spread, fitted + spread,
-        color=palette["text_secondary"], alpha=0.3, linewidth=0, label=r"Fit error ($3\sigma$)",
+        color=palette["text_3"], alpha=0.3, linewidth=0, label=r"Fit error ($3\sigma$)",
     )
     ax.set_xlabel("Frequency (MHz)")
     ax.set_ylabel("Crossphase (°)")

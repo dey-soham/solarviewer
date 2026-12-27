@@ -393,7 +393,7 @@ class PreviewImage(QLabel):
     def paintEvent(self, event):
         palette = theme_manager.palette
         painter = QPainter(self)
-        painter.setPen(QColor(palette["border"]))
+        painter.setPen(QColor(palette["line"]))
         painter.setBrush(QColor(palette["surface"]))
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         if self._frame is not None:
@@ -408,11 +408,11 @@ class PreviewImage(QLabel):
         if self._fitted is None or self._fitted.size() != size:
             self._fitted = self._frame.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         painter.drawPixmap(shown, self._fitted, QRectF(self._fitted.rect()))
-        painter.setPen(QColor(palette["border"]))
+        painter.setPen(QColor(palette["line"]))
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(shown.toRect().adjusted(-1, -1, 0, 0))
         if self._box is not None:
-            colour = QColor(palette["highlight"])
+            colour = QColor(palette["accent_text"])
             painter.setPen(QPen(colour, 2, Qt.DashLine))
             colour.setAlpha(40)
             painter.setBrush(colour)
@@ -473,7 +473,7 @@ class PreviewPanel(QWidget):
         header_row = QHBoxLayout()
         header_row.setSpacing(SPACE_M)
         self.title = QLabel("Preview")
-        self.title.setObjectName("SectionTitle")
+        self.title.setObjectName("Heading")
         header_row.addWidget(self.title)
         # In its place, what a drag on the frame is for when it is not for the
         # region (on two lines where the window is small)

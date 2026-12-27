@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..ui.controls import Switch
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS, set_tone, theme_manager
 from ..ui.widgets import button_bar, dialog_layout
@@ -64,7 +65,7 @@ class Mark(QWidget):
     """A 7px dot, or a check, in one palette colour (a profile's state, a
     result's), read when painted so that it follows the theme."""
 
-    def __init__(self, colour="border_light", check=False, size=7, parent=None):
+    def __init__(self, colour="edge", check=False, size=7, parent=None):
         super().__init__(parent)
         self._colour = colour
         self._check = check
@@ -106,7 +107,7 @@ class ServerRow(QFrame):
     def __init__(self, index, profile, state, parent=None):
         super().__init__(parent)
         self.index = index
-        self.setObjectName("ProfileRow")
+        self.setObjectName("ServerRow")
         self.setCursor(Qt.PointingHandCursor)
         layout = QGridLayout(self)
         layout.setContentsMargins(6, 7, 6, 7)
@@ -114,13 +115,13 @@ class ServerRow(QFrame):
         layout.setVerticalSpacing(1)
         layout.setColumnStretch(1, 1)
 
-        mark = Mark({"connected": "status_on", "failed": "status_off"}.get(state, "border_light"))
+        mark = Mark({"connected": "success", "failed": "error"}.get(state, "edge"))
         layout.addWidget(mark, 0, 0)
 
         self._where = account(profile.host, profile.port, profile.username)
         self._used = relative_time(profile.last_used)
         self.name = ElidedLabel(profile.name)
-        self.name.setObjectName("DetailValue")
+        self.name.setObjectName("Strong")
         self.sub = ElidedLabel(self._used)
         self.sub.setObjectName("Meta")
         layout.addWidget(self.name, 0, 1)
@@ -320,8 +321,7 @@ class AskDialog(SnugDialog):
         layout.addWidget(self.error)
         self.switch = None
         if switch:
-            self.switch = QCheckBox(switch)
-            self.switch.setObjectName("Switch")
+            self.switch = Switch(switch)
             self.switch.setChecked(switch_on)
             layout.addWidget(self.switch)
         layout.addStretch()
@@ -360,7 +360,7 @@ class TrustDialog(SnugDialog):
         super().__init__(parent)
         self.setWindowTitle("Unknown server")
         layout = dialog_layout(self)
-        layout.addWidget(WrappedLabel(f"Is this {error.hostname}?", "SectionTitle"))
+        layout.addWidget(WrappedLabel(f"Is this {error.hostname}?", "Heading"))
         what = f"the gateway to {on_the_way_to}" if on_the_way_to else "this server"
         kind = error.key.get_name()  # ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa
         layout.addWidget(WrappedLabel(

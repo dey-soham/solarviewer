@@ -9,7 +9,7 @@ from PyQt5.QtGui import QColor, QPen, QPolygonF
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
 from ..solar_context.realtime_data import g_scale
-from ..ui.styles import FONT_META, FONT_SMALL, SPACE_S, SPACE_XS
+from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS
 from .radio_spectra_tab import TimeRow, _font
 
 STRIP_GAP = 2
@@ -17,7 +17,7 @@ GUTTER_LINE = 15
 KP_HEIGHT = 56
 LABEL_HEIGHT = 14  # of a bar's
 STRIP_HEIGHT = 42
-LINE_COLOUR = "link"  # data on the page's ground, as the band's radio lane
+LINE_COLOUR = "accent_text"  # data on the page's ground, as the band's radio lane
 KP_MOST = 9
 
 
@@ -81,21 +81,21 @@ class IndexStrip(TimeRow):
         painter.setRenderHint(painter.Antialiasing)
         body = QRectF(left, 0, right - left, height - STRIP_GAP - 1)
         gutter = QRectF(0, 0, left - SPACE_S, body.height())
-        painter.setFont(_font(FONT_SMALL, bold=True))
+        painter.setFont(_font(FONT_CAPTION, bold=True))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(gutter, Qt.AlignTop | Qt.AlignLeft, self.name)
-        painter.setPen(QColor(palette["plot_grid"]))
+        painter.setPen(QColor(palette["line"]))
         painter.drawRect(body)
         if not self.has_values():
-            painter.setFont(_font(FONT_SMALL))
-            painter.setPen(QColor(palette["warning" if self.trouble else "text_secondary"]))
+            painter.setFont(_font(FONT_CAPTION))
+            painter.setPen(QColor(palette["warning" if self.trouble else "text_3"]))
             painter.drawText(body.adjusted(SPACE_S, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text)
             return
-        painter.setFont(_font(FONT_META))
-        painter.setPen(QColor(palette["text_secondary"]))
+        painter.setFont(_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
         painter.drawText(gutter.adjusted(0, GUTTER_LINE, 0, 0), Qt.AlignTop | Qt.AlignLeft, self.reading())
         top, bottom = self.scale()
-        painter.setFont(_font(FONT_META, mono=True))
+        painter.setFont(_font(FONT_CAPTION, mono=True))
         painter.drawText(gutter, Qt.AlignTop | Qt.AlignRight, top)
         painter.drawText(gutter, Qt.AlignBottom | Qt.AlignRight, bottom)
         painter.save()
@@ -156,10 +156,10 @@ class SeriesStrip(IndexStrip):
         y = lambda value: body.bottom() - 2 - (value - self.low) / (self.high - self.low) * (body.height() - 4)
         for level in self.levels:
             if self.low <= level <= self.high:
-                painter.setPen(QPen(QColor(palette["plot_grid"]), 1, Qt.DotLine))
+                painter.setPen(QPen(QColor(palette["line"]), 1, Qt.DotLine))
                 painter.drawLine(QPointF(body.left(), y(level)), QPointF(body.right(), y(level)))
         if self.zero and self.low <= 0 <= self.high:
-            painter.setPen(QPen(QColor(palette["text_faint"]), 1))
+            painter.setPen(QPen(QColor(palette["text_3"]), 1))
             painter.drawLine(QPointF(body.left(), y(0)), QPointF(body.right(), y(0)))
         painter.setPen(QPen(QColor(palette[LINE_COLOUR]), 1.2))
         hours = self.step / 60
@@ -222,13 +222,13 @@ class KpStrip(IndexStrip):
 
     def paint_values(self, painter, body, x, palette):
         y = lambda value: body.bottom() - 1 - value / self.top * (body.height() - 2)
-        painter.setFont(_font(FONT_META, mono=True))
+        painter.setFont(_font(FONT_CAPTION, mono=True))
         for index, value in enumerate(self.kp):
             if value is None:
                 continue
             left, right = x(index * 3) + 1, x((index + 1) * 3) - 1
             tone = storm_tone(value)
-            colour = QColor(palette[tone or "highlight_soft"])
+            colour = QColor(palette[tone or "accent_soft"])
             if tone:
                 colour.setAlpha(170)
             bar = QRectF(left, y(value), right - left, body.bottom() - y(value))

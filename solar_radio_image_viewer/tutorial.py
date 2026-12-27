@@ -49,7 +49,7 @@ from PyQt5.QtWidgets import (
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
 from .ui.icons import as_search_field
-from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, text_font, theme_manager
 from .ui.widgets import empty_note, foot_buttons, key_caps, kicker, rule
 
 # ---------------------------------------------------------------------------
@@ -1669,7 +1669,7 @@ def key_html(key, palette):
     borders, so the cap is a filled box)."""
     text = html.escape(key).replace(" ", "&nbsp;")
     return (
-        f'<span style="font-weight:600; background-color:{palette["border_light"]}; '
+        f'<span style="font-weight:600; background-color:{palette["line"]}; '
         f'color:{palette["text"]};">&nbsp;{text}&nbsp;</span>'
     )
 
@@ -1724,7 +1724,7 @@ def to_html(text, palette):
             parts.append(key_html(match.group("key"), palette))
         elif match.group("code"):
             parts.append(
-                f'<span style="font-family:monospace; color:{palette["text_strong"]};">'
+                f'<span style="font-family:monospace; color:{palette["text"]};">'
                 f"{html.escape(match.group('code'), quote=False).replace(' ', '&nbsp;').replace('/', '/&#8288;')}"
                 "</span>"
             )
@@ -1741,7 +1741,7 @@ def to_html(text, palette):
         else:
             parts.append(
                 f'<a href="section:{match.group("link")}">'
-                f'<span style="color:{palette["link"]}; text-decoration:underline;">'
+                f'<span style="color:{palette["accent_text"]}; text-decoration:underline;">'
                 f"{html.escape(_link_label(match))}</span></a>"
             )
     parts.append(_plain(text[last:]))
@@ -1904,8 +1904,8 @@ class MainWindowFigure(QWidget):
         return width
 
     def _draw_window(self, painter, p, scale):
-        line, dim, text = p["border_light"], p["text_secondary"], p["text"]
-        accent, soft, off = p["highlight"], p["highlight_soft"], p["disabled"]
+        line, dim, text = p["line"], p["text_3"], p["text"]
+        accent, soft, off = p["accent_text"], p["accent_soft"], p["text_off"]
         r = self.MARKER / scale  # a number's radius, on the plan
         gap = 6 / scale
         marks = {}
@@ -1925,7 +1925,7 @@ class MainWindowFigure(QWidget):
         # Top bar: path, Stokes, Threshold, Within, colormap, stretch
         top, height, middle = 43, 27, 57
         self._line(painter, line, 0, 78, 1000, 78)
-        self._box(painter, (12, top, 238, height), p["base"], line, 5)
+        self._box(painter, (12, top, 238, height), p["field"], line, 5)
         self._text(painter, scale, 24, middle, "…/FREQ_110MHz/image.fits", dim, 12)
         marks[3] = (250 - gap - r, middle)
         x = 262
@@ -1935,7 +1935,7 @@ class MainWindowFigure(QWidget):
         for i, name in enumerate("IQUV"):
             self._text(painter, scale, x + 14.5 + 27 * i, middle, name, text if i == 0 else dim, 12, align=Qt.AlignHCenter)
         x += 108 + 8
-        self._box(painter, (x, top, 58, height), p["base"], line, 5)
+        self._box(painter, (x, top, 58, height), p["field"], line, 5)
         self._text(painter, scale, x + 9, middle, "More", text, 12)
         self._arrow(painter, dim, x + 48, middle)
         x += 58 + 12
@@ -1947,7 +1947,7 @@ class MainWindowFigure(QWidget):
         x += 2
         rest = 988 - x - 30
         viridis = round(rest * 0.54)
-        self._box(painter, (x, top, viridis, height), p["base"], line, 5)
+        self._box(painter, (x, top, viridis, height), p["field"], line, 5)
         self._text(painter, scale, x + 10, middle, "viridis", text, 12, kept=True)
         self._arrow(painter, dim, x + viridis - 12, middle)
         x += viridis + 15
@@ -1957,11 +1957,11 @@ class MainWindowFigure(QWidget):
         painter.drawEllipse(QPointF(x - 2, middle - 2), 5, 5)
         self._line(painter, dim, x + 2, middle + 2, x + 6, middle + 6, 1.8)
         x += 15
-        self._box(painter, (x, top, 988 - x, height), p["base"], line, 5)
+        self._box(painter, (x, top, 988 - x, height), p["field"], line, 5)
         self._text(painter, scale, x + 10, middle, "Power", text, 12, kept=True)
         self._arrow(painter, dim, 976, middle)
         # The image and its colorbar
-        self._box(painter, (0, 79, 700, 453), p["plot_bg"])
+        self._box(painter, (0, 79, 700, 453), p["canvas"])
         plot = QRectF(150, 106, 380, 380)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(_VIRIDIS[0]))
@@ -1971,7 +1971,7 @@ class MainWindowFigure(QWidget):
             glow.setColorAt(stop, QColor(color))
         painter.setBrush(QBrush(glow))
         painter.drawEllipse(QPointF(340, 296), 120, 120)
-        painter.setPen(QPen(QColor(p["plot_text"]), 1.2))
+        painter.setPen(QPen(QColor(p["text_2"]), 1.2))
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(plot)
         bar = QLinearGradient(0, 486, 0, 106)
@@ -1979,7 +1979,7 @@ class MainWindowFigure(QWidget):
             bar.setColorAt(i / (len(_VIRIDIS) - 1), QColor(color))
         painter.setBrush(QBrush(bar))
         painter.drawRect(QRectF(556, 106, 18, 380))
-        self._text(painter, scale, 340, 508, "Right Ascension", p["plot_text"], 12, align=Qt.AlignHCenter)
+        self._text(painter, scale, 340, 508, "Right Ascension", p["text_2"], 12, align=Qt.AlignHCenter)
         marks[4] = (120, 120)
         # Bar under the image: tools, files, zoom, layouts
         self._line(painter, line, 0, 532, 700, 532)
@@ -2034,8 +2034,8 @@ class MainWindowFigure(QWidget):
         for i in range(22):
             height = 34 - abs(i - 6) * 1.6 if i < 14 else 12
             painter.drawRect(QRectF(714 + 12 * i, 300 - max(height, 6), 9, max(height, 6)))
-        self._box(painter, (712, 306, 134, 20), p["base"], line, 4)
-        self._box(painter, (854, 306, 134, 20), p["base"], line, 4)
+        self._box(painter, (712, 306, 134, 20), p["field"], line, 4)
+        self._box(painter, (854, 306, 134, 20), p["field"], line, 4)
         self._box(painter, (712, 334, 276, 20), None, line, 5)
         self._box(painter, (714, 336, 88, 16), None, accent, 4)
         self._text(painter, scale, 758, 344, "Auto", text, 11, align=Qt.AlignHCenter)
@@ -2063,7 +2063,7 @@ class MainWindowFigure(QWidget):
         width = self._text(painter, scale, 986, 594, "Not connected", dim, 11, align=Qt.AlignRight, kept=True)
         dot = max(3.5, 2.5 / scale)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(p["text_faint"]))
+        painter.setBrush(QColor(p["text_3"]))
         painter.drawEllipse(QPointF(986 - width - 6 - dot, 594), dot, dot)
         marks[9] = (330, 594)
         self._marks = [marks[number] for number in sorted(marks)]
@@ -2080,9 +2080,9 @@ class MainWindowFigure(QWidget):
             centre.setX(min(max(centre.x(), r + 1), self.width() - r - 1))
             centre.setY(min(max(centre.y(), r + 1), self.height() - r - 1))
             painter.setPen(QPen(QColor(p["window"]), 2))
-            painter.setBrush(QColor(p["highlight"]))
+            painter.setBrush(QColor(p["accent"]))
             painter.drawEllipse(centre, r, r)
-            painter.setPen(QColor(p["highlight_text"]))
+            painter.setPen(QColor(p["on_accent"]))
             painter.drawText(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r), Qt.AlignCenter, str(number))
 
 
@@ -2150,7 +2150,7 @@ class TutorialDialog(TryIt, QDialog):
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         for group in GROUPS:
-            heading = QListWidgetItem(group.upper())
+            heading = QListWidgetItem(group)
             heading.setData(_GROUP_ROLE, group)
             heading.setFlags(Qt.NoItemFlags)
             self.nav.addItem(heading)
@@ -2176,18 +2176,15 @@ class TutorialDialog(TryIt, QDialog):
         return sidebar
 
     def _style_headings(self):
-        """The group headings as the inspector's kickers: small capitals in the accent."""
+        """The group headings: small, as the heads of a table."""
         palette = theme_manager.palette
-        font = QFont(self.nav.font())
-        font.setPointSize(FONT_META)
-        font.setBold(True)
-        font.setLetterSpacing(QFont.PercentageSpacing, 110)
+        font = text_font(FONT_CAPTION, "medium")
         line = self.nav.fontMetrics().height()
         for row in range(self.nav.count()):
             item = self.nav.item(row)
             if item.data(_GROUP_ROLE):
                 item.setFont(font)
-                item.setForeground(QColor(palette["highlight"]))
+                item.setForeground(QColor(palette["text_3"]))
                 # Room above, to set the group off from the one before
                 item.setSizeHint(QSize(0, line + (2 * SPACE_S if row else SPACE_S)))
                 item.setTextAlignment(Qt.AlignLeft | Qt.AlignBottom)
@@ -2263,7 +2260,7 @@ class TutorialDialog(TryIt, QDialog):
             return self._label(block.text)
         if isinstance(block, Heading):
             label = QLabel(block.text)
-            label.setObjectName("SectionTitle")
+            label.setObjectName("Heading")
             label.setWordWrap(True)
             return label
         if isinstance(block, Tip):
@@ -2320,7 +2317,6 @@ class TutorialDialog(TryIt, QDialog):
         """The page of ``section``: a column of its blocks, scrolled
         vertically only."""
         scroll = QScrollArea()
-        scroll.setObjectName(f"page-{section.id}")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

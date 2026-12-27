@@ -356,7 +356,7 @@ class LineLayer(SeriesLayer):
             whole = Line([(place.x(), place.y()) for place in places])
             at = QPointF(*(float(np.interp(self.dot * whole.along[-1], whole.along, axis)) for axis in (whole.x, whole.y)))
             painter.setPen(QPen(QColor("white"), 1.6))
-            painter.setBrush(QColor(theme_manager.palette["highlight"]))
+            painter.setBrush(QColor(theme_manager.palette["accent_text"]))
             painter.drawEllipse(at, DOT, DOT)
 
     def draw_in(self, drawing, ax):

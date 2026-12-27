@@ -17,10 +17,10 @@ from typing import NamedTuple
 import matplotlib
 from matplotlib.patches import Ellipse, Rectangle
 
+from ..processing.figure_colours import figure_params
 from ..tools.preview import contrast_colors, halo
 from ..tools.roi_stats import Region, name_place, names_shown
 from ..ui.busy import busy
-from ..ui.styles import get_matplotlib_params, palette_for
 
 
 class Shown(NamedTuple):
@@ -63,9 +63,9 @@ def there_is(pane):
 
 @contextmanager
 def look(dark):
-    """Matplotlib's settings for a figure in the ``dark`` or the light theme's
-    colours, whichever the application is in: to draw it, and to write it."""
-    with matplotlib.rc_context(get_matplotlib_params(palette_for("dark" if dark else "light"), dark)):
+    """Matplotlib's settings for a figure with the ``dark`` look or for paper,
+    whichever theme the application is in: to draw it, and to write it."""
+    with matplotlib.rc_context(figure_params(dark)):
         yield
 
 

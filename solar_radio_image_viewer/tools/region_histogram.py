@@ -137,12 +137,12 @@ class RegionHistogram(QDialog):
             counts, edges, _bars = ax.hist(
                 self.values,
                 bins=self.bins.value(),
-                color=palette["highlight"],
-                edgecolor=palette["highlight_soft"],
+                color=palette["accent_text"],
+                edgecolor=palette["accent_soft"],
                 alpha=0.7,
             )
             if self.marks.isChecked():
-                line = dict(color=palette["plot_text"], linewidth=1.5)
+                line = dict(color=palette["text_2"], linewidth=1.5)
                 ax.axvline(self.mean, linestyle="-", label="Mean", **line)
                 ax.axvline(np.median(self.values), linestyle="--", label="Median", **line)
                 for value, label in ((self.mean - self.std, "Mean ± σ"), (self.mean + self.std, None)):
@@ -166,7 +166,7 @@ class RegionHistogram(QDialog):
                     ncols=5,
                     frameon=False,
                     fontsize=FONT_SIZE,
-                    labelcolor=palette["plot_text"],
+                    labelcolor=palette["text_2"],
                 )
             style_figure(self.figure)
             self.canvas.draw()

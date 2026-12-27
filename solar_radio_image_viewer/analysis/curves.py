@@ -13,7 +13,7 @@ GREY = "#676a7c"  # on white, of what stands back
 
 def whole_image_grey(on_white=False):
     """The colour of the whole image's curve."""
-    return GREY if on_white else theme_manager.palette["text_secondary"]
+    return GREY if on_white else theme_manager.palette["text_3"]
 
 
 class CurvesPage(Page):

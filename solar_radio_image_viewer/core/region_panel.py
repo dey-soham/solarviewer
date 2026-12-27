@@ -28,7 +28,7 @@ from ..processing.image_meta import flux_scale, pixel_scales_deg
 from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
 from ..tools.roi_stats import NO_REGION_HINT, REGION_DELETED
-from ..ui.widgets import ElidedLabel, kicker, link_button
+from ..ui.widgets import ElidedLabel, link_button
 
 FLUX = "Flux density"
 ROWS = 4  # of the table at once: it scrolls in itself
@@ -51,12 +51,11 @@ NOTHING = Measured(dict.fromkeys(STATISTICS, np.nan), 0, np.nan)
 
 def _heading(text, *links):
     """(the row of a block's heading, its label, what its links are in):
-    ``text`` as a kicker, shortened if it is long, and ``links`` with dots
+    ``text`` as a heading, shortened if it is long, and ``links`` with dots
     between them."""
     row = QHBoxLayout()
     row.setSpacing(6)
-    label = ElidedLabel(text.upper(), "Kicker", Qt.ElideRight, least=5)
-    label.setFont(kicker("").font())
+    label = ElidedLabel(text, "Heading", Qt.ElideRight, least=5)
     row.addWidget(label, 1)
     beside = QWidget()
     keep = beside.sizePolicy()
@@ -301,7 +300,7 @@ class RegionPanelMixin:
         table follows, and the heading of the selected one."""
         region = self.selected_region
         self._region_links.setVisible(region is not None)
-        self.region_heading.setFullText((region.name if region else "Region").upper())
+        self.region_heading.setFullText(region.name if region else "Region")
         # (one that is not selected can be, there)
         self.regions_block.setVisible(len(self.regions) > (region is not None))
         self.region_table.refresh()

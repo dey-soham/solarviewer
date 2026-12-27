@@ -102,7 +102,7 @@ class HelpMixin:
     ]
 
     TOOL_KEYS = [
-        ("H", "Pan tool"),
+        ("H", "Move tool"),
         ("B", "Rectangle tool"),
         ("E", "Ellipse tool"),
         ("L", "Ruler tool (measure a distance)"),
@@ -140,9 +140,9 @@ class HelpMixin:
 
     MOUSE_GESTURES = [
         ("Scroll  or  Pinch", "Zoom about the pointer (View > Scroll to zoom turns this off)"),
-        ("Middle-drag", "Pan (left-drag too, with the Pan tool)"),
+        ("Middle-drag", "Move the picture (left-drag too, with the Move tool)"),
         ("Right-drag", "Zoom to the box drawn"),
-        ("Double-click", "Zoom in (with the Pan tool); Shift: zoom out. Change an annotation (Annotate tool)"),
+        ("Double-click", "Zoom in (with the Move tool); Shift: zoom out. Change an annotation (Annotate tool)"),
         ("Shift+Drag", "A square or circle (Rectangle, Ellipse); 15° steps when turning a region, a shape or an arrow"),
         ("Right-click", "What can be done at that spot, or with the region or (Annotate tool) the annotation there"),
     ]
