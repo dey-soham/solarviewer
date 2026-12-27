@@ -158,7 +158,7 @@ class Images:
         nearest to it; None if no time is known, or it :attr:`lacks_frequencies`.
         Of the frequencies with an image about then it is of the one nearest
         ``freq_mhz``, if that is given. ``headers`` are read as for
-        :func:`by_names`; without that, or once it is ``superseded()``, it is
+        :func:`by_headers`; without that, or once it is ``superseded()``, it is
         the one by what is known already."""
         sure = np.full(len(self.files), headers is None)  # its header was read, or is not to be
         for looks in range(MOST_LOOKS + 1):  # (several can be of one second by their names)
@@ -168,16 +168,20 @@ class Images:
             sure |= known
             if looks == MOST_LOOKS or superseded():
                 sure[:] = True
-            found = self._nearest(self._seconds(target), freq_mhz, known, sure)
-            unread = [i for i in _around(found.index, self._places[found.frequency]) if not sure[i]]
+            those = self._nearest(self._seconds(target), freq_mhz, known, sure)
+            if not looks:  # (once it is not that one, all in one go: on a server each look is a way there and back)
+                those = those[:1]
+            unread = [i for one in those for i in _around(one.index, self._places[one.frequency]) if not sure[i]]
             if not unread:
-                return found
+                return those[0]
             sure[unread] = True
-            self.note(unread, headers([self.files[i] for i in unread]))
+            self.note(unread, headers([self.files[i] for i in unread], None, superseded))
 
     def _nearest(self, target, freq_mhz, known, sure):
-        """What :meth:`find` finds with the headers that are ``known`` now
-        (those of the others that are not ``sure`` can still be read)."""
+        """[:class:`Found`]: the last is the one :meth:`find` is after by the headers
+        that are ``known`` now. Those before it are of frequencies nearer to
+        ``freq_mhz`` that have none about then by these; but their own headers, not
+        ``sure`` yet, may say that they have: a name can be out by as much."""
         best = {}  # frequency -> of its nearest image: s outside its exposure, s from its beginning, index
         for freq, places in self._places.items():
             begun, lasts = self._taken(places, known)
@@ -187,21 +191,20 @@ class Images:
             near = np.flatnonzero(off == off.min())
             at = near[np.argmin(np.abs(since[near]))]
             best[freq] = float(off[at]), float(abs(since[at])), int(places[at])
-        least = min(best.values())[0]
-
-        def about_then(freq):
-            off, _seconds, index = best[freq]
-            # (frequencies that take turns: within half a step, each has one of any time)
-            most = max(least + SAME_TIME, self._steps[freq] / 2)
-            # (its own header may still say that it has: a name can be out by as much)
-            return off <= (most if sure[index] else max(most, NAMED))
+        least, those = min(best.values())[0], []
 
         def order(freq):
             return (math.inf if freq is None else abs(freq - freq_mhz)) if freq_mhz else 0.0, best[freq]
 
-        freq = min(filter(about_then, best), key=order)
-        _off, seconds, index = best[freq]
-        return Found(index, seconds, freq)
+        for freq in sorted(best, key=order):
+            off, seconds, index = best[freq]
+            # (frequencies that take turns: within half a step, each has one of any time)
+            about_then = off <= max(least + SAME_TIME, self._steps[freq] / 2)
+            if about_then or off <= NAMED and not sure[index]:
+                those.append(Found(index, seconds, freq))
+            if about_then:
+                break
+        return those
 
     def _taken(self, places, known):
         """(when the exposures of the images at ``places`` began, how long they
