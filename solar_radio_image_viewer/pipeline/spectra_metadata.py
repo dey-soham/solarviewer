@@ -6,7 +6,7 @@ the file shown, in tabs, with a filter over them.
 import os
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor, QFont
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -19,6 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.geometry import fit_to_screen
+from ..ui.icons import as_search_field
 from ..ui.styles import FONT_CAPTION, mono_font, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
 
@@ -60,17 +61,13 @@ class _HeaderTable(QTableWidget):
 
     def _fill(self, header):
         mono = mono_font(FONT_CAPTION)
-        bold = QFont(mono)
-        bold.setBold(True)
         cards = header.cards
         self.setRowCount(len(cards))
         for row, card in enumerate(cards):
             value = "" if card.value is None else str(card.value)
-            for column, (text, font) in enumerate(
-                ((str(card.keyword), bold), (value, mono), (str(card.comment or ""), mono))
-            ):
+            for column, text in enumerate((str(card.keyword), value, str(card.comment or ""))):
                 item = QTableWidgetItem(text)
-                item.setFont(font)
+                item.setFont(mono)
                 self.setItem(row, column, item)
 
     def tint_comments(self, palette):
@@ -116,7 +113,7 @@ class MetadataWindow(QDialog):
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Filter keywords, values and comments…")
         self.filter_edit.setToolTip("Only the rows that hold this text, in every tab")
-        self.filter_edit.setClearButtonEnabled(True)
+        as_search_field(self.filter_edit)
         self.filter_edit.textChanged.connect(self._filter)
         layout.addWidget(self.filter_edit)
         self.tabs = QTabWidget()

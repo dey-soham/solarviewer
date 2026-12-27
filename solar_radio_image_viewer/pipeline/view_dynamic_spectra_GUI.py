@@ -60,6 +60,7 @@ from ..ui.styles import (
     SPACE_L,
     SPACE_M,
     palette_for as get_palette,
+    strong,
     theme_manager,
     themed,
 )
@@ -67,6 +68,7 @@ from ..dialogs.form import readable_number
 from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.histogram import LevelsHistogram
+from ..ui.icons import add_icon, set_icon
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.widgets import (
     DecimalSpinBox,
@@ -80,6 +82,7 @@ from ..ui.widgets import (
     take_comma,
     vrule,
 )
+from .colormap_strip import colormap_strip
 from .image_position import ImagePositionMixin
 from .spectra_common import (
     PERCENTILES,
@@ -98,7 +101,6 @@ from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_navigation import SpectraNavigationMixin
 from .spectra_saving import SpectraSavingMixin
-from .spectra_icons import colormap_swatch, icon as spectra_icon
 from .spectrum_canvas import OverviewStrip, PyQtGraphSpectrumCanvas, frequency_text
 from .viewer_link import ViewerLink
 from ..ui.free_dialogs import free_modal_dialogs
@@ -702,7 +704,6 @@ class MainWindow(
         self.current_filename = ""
         palette = get_palette(self.current_theme)
         self._palette = palette
-        self._icon_buttons = []  # (button, icon name): redrawn on a theme change
         self._image_time = None  # (t, f) the Image button asks SolarViewer for
         self._image_time_pinned = False  # by a click on the spectrum
 
@@ -893,10 +894,7 @@ class MainWindow(
         )
         self.gotoEdit.setMinimumWidth(120)
         self.gotoEdit.setMaximumWidth(180)
-        self._gotoIcon = self.gotoEdit.addAction(
-            spectra_icon("clock", self._palette, 13), QLineEdit.LeadingPosition
-        )
-        self._gotoIcon.setText("Go to time")
+        add_icon(self.gotoEdit, "clock", "Go to time")
         self.gotoEdit.returnPressed.connect(self.onGoToTime)
         layout.addWidget(self.gotoEdit)
         # (the times shown are in the status bar too, and Enter does what Show does)
@@ -918,12 +916,12 @@ class MainWindow(
         self.prevBtn.setToolTip("Previous page ([)")
         self.nextBtn.setToolTip("Next page (])")
         for button, name in (
-            (self.firstBtn, "first"), (self.prevBtn, "prev"), (self.nextBtn, "next"), (self.lastBtn, "last"),
+            (self.firstBtn, "chevron-first"), (self.prevBtn, "chevron-left"),
+            (self.nextBtn, "chevron-right"), (self.lastBtn, "chevron-last"),
         ):
             button.setAccessibleName(button.toolTip().split(" (")[0])
             button.setObjectName("IconOnlyNBGButton")
-            button.setIcon(spectra_icon(name, self._palette))
-            self._icon_buttons.append((button, name))
+            set_icon(button, name)
         self.pageLabel = QLabel()
         self.pageLabel.setAlignment(Qt.AlignCenter)
         self.pageLabel.setTextFormat(Qt.RichText)
@@ -955,9 +953,7 @@ class MainWindow(
             # (a button's own shortcut acts a tenth of a second late: a drag
             # begun meanwhile would go to the tool before)
             QShortcut(QKeySequence(key), self, button.click)
-        button.setIcon(spectra_icon(icon_name, self._palette))
-        button.setIconSize(QSize(16, 16))
-        self._icon_buttons.append((button, icon_name))
+        set_icon(button, icon_name)
         return button
 
     def _tool_toolbar(self):
@@ -970,15 +966,15 @@ class MainWindow(
         layout.setContentsMargins(14, 0, 14, 0)
 
         self.panBtn = self._tool_button(
-            "pan", "Pan",
+            "hand", "Pan",
             "Drag to move, scroll to zoom: over an axis, along it only. "
             "The middle button moves the spectrum with any tool (Esc)",
         )
         self.roiButton = self._tool_button(
-            "mask", "Mask", "Drag a box over what to blank; click one and press Delete to remove it (M)", "M"
+            "region-blank", "Mask", "Drag a box over what to blank; click one and press Delete to remove it (M)", "M"
         )
         self.keepBtn = self._tool_button(
-            "keep", "Keep",
+            "region-keep", "Keep",
             "Drag a box over what the RFI flagging must leave alone; click one and press Delete to remove it (K)", "K",
         )
         self.crossBtn = self._tool_button(
@@ -1015,17 +1011,17 @@ class MainWindow(
         # A command, not a mode: SolarViewer's image at the cursor's time
         # (or the time last clicked)
         self.imageAtTimeBtn = self._tool_button(
-            "sun", "Image at cursor", "", checkable=False, kind=_ImageTimeButton
+            "image", "Image at cursor", "", checkable=False, kind=_ImageTimeButton
         )
         self.imageAtTimeBtn.clicked.connect(self.onImageAtTime)
         layout.addWidget(self.imageAtTimeBtn)
         layout.addStretch()
 
-        zoomIn = self._tool_button("zoom_in", "", "Zoom in (+)", checkable=False)
+        zoomIn = self._tool_button("zoom-in", "", "Zoom in (+)", checkable=False)
         zoomIn.clicked.connect(lambda: self.canvas.zoom_by(0.8))
-        zoomOut = self._tool_button("zoom_out", "", "Zoom out (-)", checkable=False)
+        zoomOut = self._tool_button("zoom-out", "", "Zoom out (-)", checkable=False)
         zoomOut.clicked.connect(lambda: self.canvas.zoom_by(1.25))
-        reset = self._tool_button("reset", "", "Reset view (R)", checkable=False)
+        reset = self._tool_button("maximize", "", "Reset view (R)", checkable=False)
         reset.clicked.connect(self.canvas.reset_view)
         zoom = segmented([zoomIn, zoomOut, reset])
         zoom.setFixedHeight(CONTROL_HEIGHT)
@@ -1071,7 +1067,7 @@ class MainWindow(
         }
         for row, name in enumerate(("Start", "End", "Δt", "Δf", "Drift", "Fundamental", "Harmonic"), start=1):
             label = QLabel(name)
-            label.setObjectName("Hint")
+            label.setObjectName("Label")
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance("Solar XY"))
             value = QLabel()
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -1122,7 +1118,7 @@ class MainWindow(
             "inferno", "viridis", "plasma", "magma", "cividis", "turbo", "jet",
             "gray", "gray_r", "bone", "afmhot", "cubehelix", "Greens", "gist_heat",
         ):
-            self.cmapCombo.addItem(colormap_swatch(name), name)
+            self.cmapCombo.addItem(colormap_strip(name), name)
         self.cmapCombo.setCurrentText("inferno")
         self.cmapCombo.setToolTip("The colours of the spectrum, from its low values to its high ones")
         self.cmapCombo.currentTextChanged.connect(self.onCmapChanged)
@@ -1147,7 +1143,7 @@ class MainWindow(
 
         # γ, indented under Scale (Gamma only)
         self.gammaLabel = QLabel("γ")
-        self.gammaLabel.setObjectName("Hint")
+        self.gammaLabel.setObjectName("Label")
         self.gammaLabel.setContentsMargins(8, 0, 0, 0)
         self.gammaSlider = QSlider(Qt.Horizontal)
         self.gammaSlider.setRange(1, 300)
@@ -1319,7 +1315,7 @@ class MainWindow(
         self.maskSummary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         head.addWidget(self.maskSummary, 1)
         hint = QLabel(
-            'Draw with <span style="font-weight:600">Mask</span> in the toolbar to blank time or frequency ranges'
+            f"Draw with {strong('Mask')} in the toolbar to blank time or frequency ranges"
         )
         hint.setToolTip("Masks hold for the whole file, and come back when it is opened again")
         hint.setObjectName("Hint")
@@ -1768,12 +1764,9 @@ class MainWindow(
         self._restyle(get_palette(self.current_theme))
 
     def _restyle(self, palette):
-        """The window's own colours, and the icons drawn in them."""
+        """The window's own colours."""
         self.current_theme = theme_manager.current_theme
         self._palette = palette
-        for button, name in self._icon_buttons:
-            button.setIcon(spectra_icon(name, self._palette))
-        self._gotoIcon.setIcon(spectra_icon("clock", self._palette, 13))
         self._set_page_label(self._current_page + 1, self._total_pages)
         self.canvas._apply_canvas_theme_colors()
         self.minimap.update()

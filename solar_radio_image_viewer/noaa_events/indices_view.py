@@ -9,8 +9,8 @@ from PyQt5.QtGui import QColor, QPen, QPolygonF
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
 from ..solar_context.realtime_data import g_scale
-from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS
-from .radio_spectra_tab import TimeRow, _font
+from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, text_font
+from .radio_spectra_tab import TimeRow
 
 STRIP_GAP = 2
 GUTTER_LINE = 15
@@ -81,21 +81,21 @@ class IndexStrip(TimeRow):
         painter.setRenderHint(painter.Antialiasing)
         body = QRectF(left, 0, right - left, height - STRIP_GAP - 1)
         gutter = QRectF(0, 0, left - SPACE_S, body.height())
-        painter.setFont(_font(FONT_CAPTION, bold=True))
+        painter.setFont(text_font(FONT_CAPTION, "medium"))
         painter.setPen(QColor(palette["text"]))
         painter.drawText(gutter, Qt.AlignTop | Qt.AlignLeft, self.name)
         painter.setPen(QColor(palette["line"]))
         painter.drawRect(body)
         if not self.has_values():
-            painter.setFont(_font(FONT_CAPTION))
+            painter.setFont(text_font(FONT_CAPTION))
             painter.setPen(QColor(palette["warning" if self.trouble else "text_3"]))
             painter.drawText(body.adjusted(SPACE_S, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text)
             return
-        painter.setFont(_font(FONT_CAPTION))
+        painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(gutter.adjusted(0, GUTTER_LINE, 0, 0), Qt.AlignTop | Qt.AlignLeft, self.reading())
         top, bottom = self.scale()
-        painter.setFont(_font(FONT_CAPTION, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         painter.drawText(gutter, Qt.AlignTop | Qt.AlignRight, top)
         painter.drawText(gutter, Qt.AlignBottom | Qt.AlignRight, bottom)
         painter.save()
@@ -222,7 +222,7 @@ class KpStrip(IndexStrip):
 
     def paint_values(self, painter, body, x, palette):
         y = lambda value: body.bottom() - 1 - value / self.top * (body.height() - 2)
-        painter.setFont(_font(FONT_CAPTION, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         for index, value in enumerate(self.kp):
             if value is None:
                 continue

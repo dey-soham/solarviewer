@@ -28,9 +28,9 @@ from PyQt5.QtWidgets import (
 
 from ...processing.image_meta import file_signature
 from ...processing.planes import cube_of
-from ...remote.browser_parts import ElidedLabel, WrappedLabel, icon
+from ...remote.browser_parts import ElidedLabel, WrappedLabel
 from ...ui.activity import ActivityLabel
-from ...ui.icons import launcher_icon
+from ...ui.icons import set_icon
 from ...ui.styles import SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
 from ...ui.widgets import as_typed, segmented
 
@@ -485,27 +485,23 @@ class PreviewPanel(QWidget):
         header_row.addStretch()
         # Zoom buttons as in the main window; they set the video's region
         self.zoom_buttons = {}
-        self._zoom_icons = {}
         self._zoom_tips = {}
         self.play_button = QToolButton()
-        for name, picture, title, tip in (
-            ("in", "zoom_in.png", "Zoom in", "show the middle half of the region"),
-            ("out", "zoom_out.png", "Zoom out", "show twice the region"),
-            ("reset", "reset.png", "Whole image", "show all of it, no region"),
-            ("degree", "zoom_60arcmin.png", "1° × 1°", "show 1° × 1° around the middle of the region"),
+        for name, icon, title, tip in (
+            ("in", "zoom-in", "Zoom in", "show the middle half of the region"),
+            ("out", "zoom-out", "Zoom out", "show twice the region"),
+            ("reset", "maximize", "Whole image", "show all of it, no region"),
+            ("degree", "sun", "1° × 1°", "show 1° × 1° around the middle of the region"),
         ):
             button = QToolButton()
             button.setAutoRaise(True)
-            button.setIconSize(QSize(16, 16))
+            set_icon(button, icon)
             button.setAccessibleName(title)
-            self._zoom_icons[name] = picture
             self._zoom_tips[name] = f"{title}: {tip}"
             self.zoom_buttons[name] = button
         header_row.addWidget(segmented(list(self.zoom_buttons.values())))
         layout.addLayout(header_row)
         self.set_zoomable(False)
-        self._update_icons()
-        theme_manager.register_callback(self._update_icons)
 
         self.image_label = PreviewImage()
         self.image_label.setObjectName("Hint")
@@ -558,9 +554,9 @@ class PreviewPanel(QWidget):
         self.play_button.setCheckable(True)
         self.play_button.setAutoRaise(True)
         self.play_button.setCursor(Qt.PointingHandCursor)
-        self.play_button.setIconSize(QSize(15, 15))
+        set_icon(self.play_button, "play")
         self.play_button.setAccessibleName("Play")
-        self.play_button.toggled.connect(self._update_icons)
+        self.play_button.toggled.connect(lambda on: set_icon(self.play_button, "pause" if on else "play"))
         self.set_playable("There are no frames to play")
         controls.addWidget(self.play_button)
         self.slider = QSlider(Qt.Horizontal)
@@ -570,7 +566,7 @@ class PreviewPanel(QWidget):
         self.slider.setAccessibleName("Frame")
         controls.addWidget(self.slider, 1)
         self.frame_label = QLabel()
-        self.frame_label.setObjectName("DetailMono")
+        self.frame_label.setObjectName("SecondaryText")
         self.frame_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.frame_label.setMinimumWidth(110)
         controls.addWidget(self.frame_label)
@@ -657,15 +653,3 @@ class PreviewPanel(QWidget):
         """List what could not be drawn (or hide the list if nothing)."""
         self.problems_label.setText("\n".join(message for message in problems))
         self.problems_label.setVisible(bool(problems))
-
-    def _update_icons(self, *_):
-        """Icons for the current (light or dark) theme."""
-        for name, button in self.zoom_buttons.items():
-            button.setIcon(launcher_icon(self._zoom_icons[name]))
-        self.play_button.setIcon(
-            icon("pause" if self.play_button.isChecked() else "play", theme_manager.palette)
-        )
-
-    def release(self):
-        """Stop following theme changes (the window is closing)."""
-        theme_manager.unregister_callback(self._update_icons)
