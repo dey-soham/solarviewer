@@ -629,7 +629,9 @@ class RenderingMixin:
 
         stored_xlim = None
         stored_ylim = None
-        if preserve_view and self.figure.axes:
+        # (in a step to another image, or plane, that image's own: below)
+        kept_view = getattr(self, "_step_view", None)
+        if preserve_view and self.figure.axes and kept_view is None:
             try:
                 stored_xlim, stored_ylim = self._view_to_keep(data.shape[:2])
             except Exception:
@@ -665,8 +667,8 @@ class RenderingMixin:
         # The view of the image this one replaces (the file before it in
         # a series, or itself before it was converted), where this one
         # has it: sky_view's limits_for
-        kept_view, there = getattr(self, "_step_view", None), (data.shape[:2], wcs_obj, self._sky_header())
-        if kept_view is not None and stored_xlim is None:
+        there = data.shape[:2], wcs_obj, self._sky_header()
+        if kept_view is not None:
             limits = self.limits_asked() or self._limits_kept(kept_view, *there)
             if limits is not None:
                 stored_xlim, stored_ylim = limits

@@ -196,11 +196,12 @@ class PlanesMixin:
     ``compared``, ``contour_layers``, ``_conversion_failed``,
     ``converted_to``, ``_copy_in``, ``current_image_data``,
     ``difference_suffix``, ``difference_words``, ``_drop_copies``,
-    ``end_passing``, ``image_file``, ``imagename``,
+    ``end_passing``, ``image_file``, ``imagename``, ``_marks_carried``,
     ``on_visualization_changed``, ``page``, ``passing``, ``_prefetch_neighbour_files``,
     ``range_locked``, ``range_rule``, ``show_own``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``_shown_display``, ``shown_name``,
-    ``source_path``, ``step_by_key``, ``_taken_range``, ``_view_kind``
+    ``source_path``, ``step_by_key``, ``_step_view``, ``_taken_range``,
+    ``_view_kind``, ``_view_shown``
     """
 
     plane = 0  # the number of the one shown, from 0
@@ -319,11 +320,15 @@ class PlanesMixin:
 
     def _show_plane_asked(self):
         """Read the plane asked for; what on_visualization_changed returns.
-        In another sky frame than the file's, that is turned first."""
+        In another sky frame than the file's, that is turned first: to where the
+        Sun was at its own time, so that the view, and what is marked, go on to it
+        as to another file."""
         view, before = self._view_kind(), self.imagename
         if self.converted_to()[0] is None:
             return self.on_visualization_changed()
+        shown = self._view_shown(turned=True)
         with busy(CONVERTING[view[0]], self):
+            self._step_view = shown and shown._replace(another=True)
             try:
                 self.imagename = self._copy_in(view, self.source_path())
                 done = self.on_visualization_changed()
@@ -333,6 +338,8 @@ class PlanesMixin:
             except Exception as e:
                 self._conversion_failed(FAILED[view[0]], e, quiet=False)
                 done = False
+            finally:
+                self._step_view = self._marks_carried = None
             if not done:
                 self.imagename = before
             self._drop_copies(view)
