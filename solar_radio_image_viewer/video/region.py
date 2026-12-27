@@ -7,7 +7,8 @@ frame of the video. In Solar XY they are a part of the Sun: as what is marked in
 the main window does (processing/sky_view.py), they go with it through images
 that are all of one place in the sky, or follow its rotation if that is asked
 for. In RA/Dec, and in cut-outs that follow the rotation themselves, they stay at
-their pixels.
+their pixels; where these are of another size, as at another frequency, they are
+at the same place on the Sun.
 
 A box is (x_min, x_max, y_min, y_max), the last pixels included. No Qt: frames
 are drawn in worker processes.
@@ -22,7 +23,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from ..processing.image_meta import fits_header
+from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.planes import cube_of
 from ..processing.series_frames import header_frame, read_frames, same_places, turn_along
 from ..processing.sky_view import KeptView, limits_for, marks_map, moved_boxes, wcs_kind
@@ -64,9 +65,11 @@ def _asked_for(options):
 
 
 def _annotated(options):
-    """The image that the annotations of a video at Solar X and Y were made on,
-    None for none or if it is not known."""
-    return (options.get("annotations") or {}).get("image")
+    """The image that the annotations of a video were made on, None for none, if it
+    is not known, or if the video is in other coordinates (they are not drawn then)."""
+    annotations = options.get("annotations") or {}
+    if options.get("coordinates") in (None, "native", annotations.get("frame")):
+        return annotations.get("image")
 
 
 def chosen_images(options, files=()):
@@ -118,8 +121,8 @@ def moved_to(path, files, there=None):
 def settle_chosen(files, options, first):
     """Put what is ``Chosen`` for the video of ``files`` into options["chosen"]:
     the "region", inside its image and of an even size as H.264 needs it, the
-    "box" of the line plot, and the "annotations" if they stay at their pixels in
-    some images. ``first`` is the first frame that can be shown (its path, its
+    "box" of the line plot, and the image of the "annotations", where that tells how
+    they go on. ``first`` is the first frame that can be shown (its path, its
     FITS file and header): what was chosen on no image that is known, or on one
     that cannot be read, is counted from it. Raises FrameError for a region that
     has nothing of its image."""
@@ -159,15 +162,15 @@ def settle_chosen(files, options, first):
     if painted and "region" not in chosen:
         # (all there is to see is more than the image, or can be)
         chosen["region"] = Chosen(_even_box(options["composite_shared"]["whole"], 0, 0, beyond=True), first[1])
-    path = solar and _annotated(options)
+    path = _annotated(options)
     if path:
         (image, file, _header), why = own_image(path, files, options, first)
-        of, along = _going_along(frames, image, first[0])
+        of, along = _going_along(frames, image, first[0]) if solar else (image, ())
         lost = why and (
             "The annotations stay at their Solar X and Y and do not follow the Sun's rotation: "
             f"their own image, {name_among(path, files)}, {why}"
         )
-        one = Chosen((), file, True, along, lost=lost)
+        one = Chosen((), file, solar, along, lost=lost)
         with suppress(FrameError):
             if of != image:
                 one = one._replace(file=frame_file(of, options), own=file)
@@ -179,8 +182,7 @@ def settle_chosen(files, options, first):
 def own_image(path, files, options, first):
     """((the image ``path`` that something was chosen on, its FITS file, its
     header), ""), or the ``first`` frame's for none. If it cannot be read, those of
-    where it was moved to, else the first's, too, and what is wrong with it, if that
-    matters."""
+    where it was moved to, else the first's, too, and what is wrong with it."""
     if not path:
         return first, ""
     coordinates, why = coordinate_type(first[-1]), ""
@@ -196,8 +198,7 @@ def own_image(path, files, options, first):
             file = frame_file(image, options)
             header = fits_header(file)
         except Exception as e:
-            if coordinates == "hpc":  # (else it is at the same pixels in all of them)
-                why = why or (str(e) if isinstance(e, FrameError) else why_unreadable(image, e))
+            why = why or (str(e) if isinstance(e, FrameError) else why_unreadable(image, e))
             continue
         if coordinate_type(header) != coordinates:
             why = OTHER_COORDINATES  # (the settings of other images)
@@ -273,26 +274,39 @@ def placed(options, name, header, report=None):
         if report:
             report(f"{NAMES[name]} {message}")
 
-    if coordinate_type(header) != "hpc":
+    frame, box = coordinate_type(header), one.box
+    if frame != "hpc":
         if one.rotates:
             say("does not follow the Sun's rotation: the images are not in helioprojective coordinates")
-        if one.lost and report:
+        if frame == coordinate_type(fits_header(one.file)) == "radec":
+            move = _way_in_radec(one, header, lambda why: say(f"stays at its pixels: {why}"))
+            box = _by_whole_pixels(*_on_the_sun(one, move))
+        # (if its image is gone: at the same pixels in every one it does not matter which it was)
+        if report and one.lost and (box != one.box or one.lost.endswith(OTHER_COORDINATES)):
             report(one.lost)
-        return one.box
+        return box
     still, middle = at_its_pixels(one, header), None
     if one.rotates:
         try:
             middle = _rotated(one, header)
+        except FrameError:
+            raise
         except Exception as e:
             stays = "pixels" if still else "Solar X and Y"
             say(f"stays at its {stays} and does not follow the Sun's rotation: {e}")
     if still and not middle:
-        return one.box
+        return box
     if one.lost and report:
         report(one.lost)
-    x, y, columns, rows = _on_the_sun(one, header)
-    x, y = middle or (x, y)
-    # By whole pixels, half of one always the same way: a region and a box keep their distance
+    # (with the rotation, as large as it was chosen: for another spacecraft the place it had then can be by the
+    # limb, or behind the Sun)
+    x, y, columns, rows = _on_the_sun(one, _way(one, header, on_surface=not middle))
+    return _by_whole_pixels(*(middle or (x, y)), columns, rows)
+
+
+def _by_whole_pixels(x, y, columns, rows):
+    """The box of so many ``columns`` and ``rows`` round the middle ``x`` and ``y``.
+    Half a pixel goes always the same way: a region and a box keep their distance."""
     columns, rows = max(1, round(columns)), max(1, round(rows))
     left, bottom = (math.floor(at - (count - 1) / 2 + 0.5 + 1e-6) for at, count in ((x, columns), (y, rows)))
     return left, left + columns - 1, bottom, bottom + rows - 1
@@ -309,29 +323,58 @@ def _middle(box):
     return (box[0] + box[1]) / 2, (box[2] + box[3]) / 2
 
 
-def _way(one, header):
-    """How what is marked goes from the image of ``one``, a Chosen in Solar XY, to
-    another with ``header``, as in the main window: with the Sun, and where the
-    pixels are of another size, or it was seen from elsewhere, to the same place. A
-    function of arrays of pixels xs and ys, or None (sky_view.marks_map)."""
+def _way(one, header, on_surface=True):
+    """How what is marked goes from the image of ``one``, a Chosen, to another with
+    ``header`` in the same coordinates, as in the main window: with the Sun in Solar
+    XY, at its pixels in RA/Dec; and where these are of another size, or the Sun was
+    seen from elsewhere, to the same place on its surface or, if not ``on_surface``,
+    to the same Solar X and Y. A function of arrays of pixels xs and ys, or None
+    (sky_view.marks_map)."""
+    from ..coordinates.observer import names_its_observer
     from ..coordinates.sky_grid import sky_wcs
 
     own = fits_header(one.file)
     before, now = sky_wcs(own), sky_wcs(header)
-    # (turned: two that were converted can differ by a pixel or two in their size)
+    # (two that were converted can differ by a pixel or two in their size)
+    turned = one.with_sun or names_its_observer(own)
     view = KeptView(
-        (own["NAXIS1"], own["NAXIS2"]), None, None, True, wcs_kind(before), before, own, turns=bool(one.along)
+        (own["NAXIS1"], own["NAXIS2"]), None, None, turned, wcs_kind(before), before, own, turns=bool(one.along)
     )
-    return marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header)
+    return marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header, on_surface)
+
+
+def _way_in_radec(one, header, report):
+    """_way for two images in RA/Dec. None, too, if it is not known how one of them
+    lies on the sky: what is marked stays at its pixels then, as in the main window,
+    and ``report(why)`` hears that if the pixels of the two are not alike."""
+    from astropy.wcs import WcsError
+
+    both = fits_header(one.file), header
+    try:
+        if all("-" in image["CTYPE1"] for image in both):
+            return _way(one, header)
+        why = "The image has no sky coordinates"  # (its axes, RA and DEC, are plain numbers)
+    except WcsError:
+        why = "The image's coordinates could not be read"
+    except ValueError as e:
+        why = e
+    grids = [header_frame("", image).grid for image in both]
+    if not (all(grids) and same_places(*grids)):
+        report(why)
+    return None
 
 
 def way_of_annotations(options, header, report):
     """How the annotations of a video go to the image with ``header``: (the header
     of the one that they were made on; the function from its pixels to those of
-    that, see _way). None if they are at their Solar X and Y, or in RA/Dec."""
+    that, or None if they are the same, see _way). None if they are at their
+    coordinates."""
     one = (options.get("chosen") or {}).get("annotations")
-    if one is None or coordinate_type(header) != "hpc":
+    if one is None or coordinate_type(header) != ("hpc" if one.with_sun else "radec"):
         return None
+    if not one.with_sun:
+        move = _way_in_radec(one, header, lambda why: report(f"The annotations stay at their pixels: {why}"))
+        return fits_header(one.file), move
     still = at_its_pixels(one, header)
     if one.lost:
         if still:
@@ -351,10 +394,9 @@ def way_of_annotations(options, header, report):
     return fits_header(one.own or one.file), go
 
 
-def _on_the_sun(one, header):
-    """Where ``one``, a Chosen of an image in Solar XY, is on another with
-    ``header``: its middle x and y, and how many pixels it has across and up."""
-    move = _way(one, header)
+def _on_the_sun(one, move):
+    """Where ``one``, a Chosen, is on the image that ``move`` (see _way) leads to: its
+    middle x and y, and how many pixels it has across and up."""
     x_min, x_max, y_min, y_max = one.box
     box = *_middle(one.box), x_max - x_min + 1, y_max - y_min + 1, 0.0
     if move is not None:
@@ -367,26 +409,52 @@ def _on_the_sun(one, header):
 
 def _rotated(one, header):
     """The middle x and y of ``one``, a Chosen of an image in Solar XY, on that
-    with ``header``, the Sun having turned since. Raises an exception that says
-    why it is not known."""
-    from astropy.wcs import WCS
+    with ``header``, the Sun having turned since. Raises FrameError if it is behind
+    the Sun by then, and another exception that says why if it is not known."""
     from sunpy.physics.differential_rotation import solar_rotate_coordinate
 
-    middle = _middle(one.box)
-    start = WCS(fits_header(one.file), naxis=2).pixel_to_world(*middle)
-    wcs = WCS(header, naxis=2)
-    frame = wcs.pixel_to_world(*middle).frame
+    middle, wcs = _middle(one.box), _as_seen(header)
+    start = _as_seen(fits_header(one.file)).pixel_to_world(*middle)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        # The observer carries its time; without one, rotate to the time
-        if frame.observer is not None:
-            moved = solar_rotate_coordinate(start, observer=frame.observer)
-        else:
-            moved = solar_rotate_coordinate(start, time=frame.obstime)
+        # (the observer carries its time)
+        moved = solar_rotate_coordinate(start, observer=wcs.pixel_to_world(*middle).frame.observer)
     x, y = (float(value) for value in wcs.world_to_pixel(moved))
     if not (math.isfinite(x) and math.isfinite(y)):
         raise ValueError("its middle is not on the Sun")
+    if not moved.is_visible():
+        raise FrameError("does not show that part of the Sun")
     return x, y
+
+
+def _as_seen(header):
+    """The WCS of an image in Solar XY with ``header`` that tells sunpy, too, when
+    and from where the Sun was seen. What sunpy cannot read is told it as the rest of
+    the program has it: a clock that stands apart from the day (image_meta.header_time),
+    the axes SOLAR-X and SOLAR-Y, a unit that is missing or spelled in another way, and
+    an image that names no observer, which was taken from the Earth
+    (layer_geometry.place_of)."""
+    from astropy.wcs import WCS
+
+    from ..processing.layer_geometry import place_of
+
+    when = utc_time(header_time(header))
+    units = {str(header.get(f"CUNIT{axis}")).strip() for axis in (1, 2)}
+    wcs = WCS(header, naxis=2) if units <= {"arcsec", "deg"} else None
+    if wcs is not None and wcs.has_celestial:
+        if when is not None:  # (of the day alone sunpy takes midnight)
+            wcs.wcs.dateobs, wcs.wcs.dateavg = when.isoformat(), ""
+        frame = wcs.pixel_to_world(0, 0).frame
+        if frame.observer is not None and frame.obstime is not None:
+            return wcs
+    if when is None:
+        raise ValueError("one of the images does not say when it was taken")
+    place = place_of(header)
+    lon, lat, distance = place.observer
+    seen = place.wcs.wcs
+    seen.dateobs = when.isoformat()
+    seen.aux.hgln_obs, seen.aux.hglt_obs, seen.aux.dsun_obs = math.degrees(lon), math.degrees(lat), distance
+    return place.wcs
 
 
 def cut_out(data, box, blank=False):
@@ -404,13 +472,13 @@ def cut_out(data, box, blank=False):
 
 def crop_region(data, options, header, report=None):
     """(what the region shows of ``data``, that of the image with ``header``; the
-    pixel (x, y) at its lower left corner): all of it without a region. One in
-    Solar XY is blank past the edge of the image, so that all frames are of the
+    pixel (x, y) at its lower left corner): all of it without a region. Past the
+    edge of an image with sky coordinates it is blank, so that all frames are of the
     same part of the Sun. Raises FrameError; ``report``: see placed."""
     region = placed(options, "region", header, report)
     if region is None:
         return data, (0, 0)
-    return cut_out(data, region, blank=options["chosen"]["region"].with_sun)
+    return cut_out(data, region, blank=options["chosen"]["region"].with_sun or coordinate_type(header) == "radec")
 
 
 def say_what_is_off(options, header, report):

@@ -1805,8 +1805,8 @@ def create_video(
         - region_enabled, x_min, x_max, y_min, y_max : only these pixels
           (inclusive) of the images
         - region_image : the image, a frame or not, whose pixels these are
-          (without it the first); in Solar XY the others are shown at the same
-          place on the Sun
+          (without it the first); in Solar XY, and where the pixels are of
+          another size, the others are shown at the same place on the Sun
         - track_rotation : the region moves with the Sun's rotation
         - timestamp, frame_number, filename : lines over the image
         - show_solar_disk, show_beam, show_grid, show_sun_grid, show_scale_bar

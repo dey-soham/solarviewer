@@ -5,17 +5,20 @@ When copied from the main window they are tied to the sky: positions become
 coordinates (helioprojective or RA/Dec, through the main window image's
 WCS) and sizes arcseconds, so each frame draws them where they belong in
 its own image, whatever its grid, region or pointing. An image without sky
-coordinates keeps pixel positions, and so do cut-outs that follow the Sun's
-rotation, as in the main window: those of the image they were made on. In an
-image taken from elsewhere in space they are at the same place on the Sun, too.
+coordinates keeps pixel positions, and so do, as in the main window, images in
+RA/Dec, which may be pointed at the Sun, and cut-outs that follow its rotation:
+those of the image they were made on. In an image with other pixels, or taken from
+elsewhere in space, they are at the same place on the Sun, too.
 
 No Qt here (frames are drawn in worker processes).
 """
 
 import logging
+from contextlib import suppress
 
 import numpy as np
 
+from ..processing.planes import plane_path
 from ..processing.sky_view import moved_boxes, place_of_shape, put_shape
 
 logger = logging.getLogger(__name__)
@@ -62,8 +65,9 @@ def annotations_from_viewer(tab):
         return float(value) if unit == "arcsec" else float(value) * arcsec_per_pixel
 
     converted = {"frame": frame, "shapes": [], "texts": [], "arrows": []}
-    if frame == "hpc":
-        converted["image"] = tab.source_path()  # (see region.settle_chosen)
+    if frame != "pixel":
+        image = tab.source_path()  # (see region.settle_chosen; of a cube its plane alone, for a video may convert it)
+        converted["image"] = plane_path(image, tab.plane, tab.planes().kind) if tab.plane_count > 1 else image
     for s in shapes:
         width = s["width"]
         converted["shapes"].append(
@@ -111,9 +115,9 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None,
     frame, (made_on, go) = annotations.get("frame", "pixel"), way or (header, None)
     to_pixel, scales = tuple, (1.0, 1.0)  # (pixels per arcsec in the image they were made on, and in the frame's)
     if frame != "pixel":
-        from astropy.wcs import WCS
         from astropy.wcs.utils import proj_plane_pixel_scales
 
+        from ..coordinates.sky_grid import sky_wcs
         from .coordinates import coordinate_type
 
         own = coordinate_type(header or {})
@@ -125,7 +129,9 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None,
                     f"frame is {names.get(own, 'without sky coordinates')}"
                 )
             return
-        wcs = [WCS(one, naxis=2) for one in (made_on, header)]
+        wcs = [sky_wcs(made_on)] * 2
+        with suppress(ValueError):  # (at the same pixels, where the frame's coordinates cannot be read)
+            wcs[1] = sky_wcs(header)
         scales = [1.0 / (float(abs(proj_plane_pixel_scales(one.celestial)[0])) * 3600) for one in wcs]
 
         def to_pixel(point):
