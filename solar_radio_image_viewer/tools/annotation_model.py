@@ -25,6 +25,7 @@ videos by ``video/annotations.py``.
 
 import copy
 
+from ..processing.sky_view import EVEN, TURNS
 from .geometry import box_outline
 
 TEXT, ARROW, SHAPE = "text", "arrow", "shape"
@@ -43,9 +44,6 @@ TOOL_NAMES = {"text": "Text", "arrow": "Arrow", "rectangle": "Rectangle", "ellip
 
 COLORS = ["yellow", "white", "red", "cyan", "lime", "magenta", "orange", "blue", "black"]
 SHAPE_TYPES = ["circle", "ellipse", "square", "rectangle"]
-# The shapes with both sides always the same, and those that can be turned
-EVEN = ("circle", "square")
-TURNS = ("ellipse", "rectangle")
 SOLAR_RADII = (1, 1.5, 2, 2.5, 3, 5, 10)
 
 # How a new annotation looks until the user chooses otherwise

@@ -134,7 +134,7 @@
 ### Create Video
 *   **Frames as the Main Window Draws Them**: Every Stokes product with its threshold, in K or Jy/beam, in RA/Dec or Solar XY, with the background taken away, the radial filters, and the same stretches, title, axes and colorbar.
 *   **Starts From the View**: The window opens with the images of the open image's folder and its display, and **Use current view** takes them again at any time, with the contours and the part of the image in view.
-*   **A Part of the Image**: In Solar XY the region stays at its place on the Sun, also through images that are all of one place in RA/Dec, or follows the rotation, as you choose.
+*   **A Part of the Image**: In Solar XY the region stays at its place on the Sun, also through images that are all of one place in RA/Dec, or follows the rotation, as you choose. In EUV cut-outs that follow it themselves the region and the annotations stay on the active region, as in the main window.
 *   **Annotations**: Drawn as in the main window. A turned rectangle was turned round its corner, beside its place; in a video of a part of the image texts ran on over the axes and the colorbar, and an arrow that pointed out of the part was not drawn.
 *   **Difference Movies**: Running over so many frames or seconds, minus a base you choose, or divided by it, among images of one frequency and laid on each other by the Sun. A running one took the frame before in the list, whatever its frequency.
 *   **Earlier Videos Are Safe**: A video that is cancelled or fails leaves the earlier one of that name as it was; it used to be deleted.

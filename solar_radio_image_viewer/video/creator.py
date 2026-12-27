@@ -95,7 +95,6 @@ from .lightcurve import (
     sum_scale,
 )
 from .region import (
-    at_its_pixels,
     boxes_in_coordinates,
     chosen_images,
     crop_region,
@@ -104,6 +103,7 @@ from .region import (
     placed,
     say_what_is_off,
     settle_chosen,
+    way_of_annotations,
 )
 from .titles import file_name, fit_lines, has_tenths, image_title
 from .utils import FrameContours, frame_levels, layer_file, level_scale
@@ -998,13 +998,8 @@ def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
     if options.get("annotations"):
         from .annotations import draw_annotations
 
-        one = (options.get("chosen") or {}).get("annotations")
-        if one and at_its_pixels(one, header):
-            if one.lost:
-                report(one.lost)
-            else:
-                header = fits_header(one.file)
-        draw_annotations(ax, options["annotations"], header, region_origin, report)
+        way = way_of_annotations(options, header, report)
+        draw_annotations(ax, options["annotations"], header, region_origin, report, way)
 
 
 def _draw_curve_box(ax, line_plot, box, region_origin):

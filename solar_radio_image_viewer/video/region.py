@@ -163,12 +163,16 @@ def settle_chosen(files, options, first):
     if path:
         (image, file, _header), why = own_image(path, files, options, first)
         of, along = _going_along(frames, image, first[0])
-        if along and of == image and why != OTHER_COORDINATES:
-            lost = why and (
-                "The annotations stay at their Solar X and Y and do not follow the Sun's rotation: "
-                f"their own image, {name_among(path, files)}, {why}"
-            )
-            chosen["annotations"] = Chosen((), file, True, along, lost=lost)
+        lost = why and (
+            "The annotations stay at their Solar X and Y and do not follow the Sun's rotation: "
+            f"their own image, {name_among(path, files)}, {why}"
+        )
+        one = Chosen((), file, True, along, lost=lost)
+        with suppress(FrameError):
+            if of != image:
+                one = one._replace(file=frame_file(of, options), own=file)
+        if not why or along and why != OTHER_COORDINATES:
+            chosen["annotations"] = one
     options["chosen"] = chosen
 
 
@@ -216,7 +220,8 @@ def _going_along(frames, image, first):
     def like(one):
         return [
             frame for frame in frames()
-            if frame.pointing and frame.time and frame.origin == one.origin and _alike(frame.grid, one.grid)
+            if frame.pointing and frame.time and frame.origin == one.origin
+            and same_places(frame.grid, one.grid, along=True)
         ]
 
     kin = like(own) if own.pointing else []
@@ -228,15 +233,6 @@ def _going_along(frames, image, first):
         near = min(kin, key=lambda frame: abs(frame.time - (own.time or frame.time)))
         return near.path, near.grid
     return image, ()
-
-
-def _alike(grid, other):
-    """Whether images with these Frame.grid may be cut-outs of one series: they are
-    of one size on the Sun, for which some often have a pixel or two more."""
-    return (
-        all(abs(one - another) <= 2 for one, another in zip(grid[:2], other[:2]))
-        and same_places((*other[:2], *grid[2:]), other)
-    )
 
 
 def _even_box(box, columns, rows, beyond):
@@ -306,25 +302,59 @@ def at_its_pixels(one, header):
     """Whether ``one``, a Chosen, is at the same pixels in the image with ``header``
     as in its own, unless it follows the Sun's rotation."""
     grid = one.along and header_frame("", header).grid
-    return not one.with_sun or bool(grid) and _alike(grid, one.along)
+    return not one.with_sun or bool(grid) and same_places(grid, one.along, along=True)
 
 
 def _middle(box):
     return (box[0] + box[1]) / 2, (box[2] + box[3]) / 2
 
 
-def _on_the_sun(one, header):
-    """Where ``one``, a Chosen of an image in Solar XY, is on another with
-    ``header``: its middle x and y, and how many pixels it has across and up. As
-    the main window moves a region: with the Sun, and where the pixels are of
-    another size to the same place, as large as it was."""
+def _way(one, header):
+    """How what is marked goes from the image of ``one``, a Chosen in Solar XY, to
+    another with ``header``, as in the main window: with the Sun, and where the
+    pixels are of another size, or it was seen from elsewhere, to the same place. A
+    function of arrays of pixels xs and ys, or None (sky_view.marks_map)."""
     from ..coordinates.sky_grid import sky_wcs
 
     own = fits_header(one.file)
     before, now = sky_wcs(own), sky_wcs(header)
     # (turned: two that were converted can differ by a pixel or two in their size)
-    view = KeptView((own["NAXIS1"], own["NAXIS2"]), None, None, True, wcs_kind(before), before, own)
-    move = marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header)
+    view = KeptView(
+        (own["NAXIS1"], own["NAXIS2"]), None, None, True, wcs_kind(before), before, own, turns=bool(one.along)
+    )
+    return marks_map(view, (header["NAXIS1"], header["NAXIS2"]), now, header)
+
+
+def way_of_annotations(options, header, report):
+    """How the annotations of a video go to the image with ``header``: (the header
+    of the one that they were made on; the function from its pixels to those of
+    that, see _way). None if they are at their Solar X and Y, or in RA/Dec."""
+    one = (options.get("chosen") or {}).get("annotations")
+    if one is None or coordinate_type(header) != "hpc":
+        return None
+    still = at_its_pixels(one, header)
+    if one.lost:
+        if still:
+            report(one.lost)
+        return None
+    ways = []
+    if one.own:
+        ways.append(_way(one._replace(file=one.own, along=()), fits_header(one.file)))
+    if not still:
+        ways.append(_way(one, header))
+
+    def go(xs, ys):
+        for way in filter(None, ways):
+            xs, ys = way(xs, ys)
+        return xs, ys
+
+    return fits_header(one.own or one.file), go
+
+
+def _on_the_sun(one, header):
+    """Where ``one``, a Chosen of an image in Solar XY, is on another with
+    ``header``: its middle x and y, and how many pixels it has across and up."""
+    move = _way(one, header)
     x_min, x_max, y_min, y_max = one.box
     box = *_middle(one.box), x_max - x_min + 1, y_max - y_min + 1, 0.0
     if move is not None:

@@ -15,13 +15,21 @@ annotations and a session keep that with it.
 """
 
 import logging
-import math
 from functools import partial
 
 import numpy as np
 
-from ..processing.sky_view import OFF, PASSING, KeptView, limits_for, marks_map, moved_boxes, wcs_kind
-from ..tools.annotation_model import EVEN, TURNS
+from ..processing.sky_view import (
+    OFF,
+    PASSING,
+    KeptView,
+    limits_for,
+    marks_map,
+    moved_boxes,
+    place_of_shape,
+    put_shape,
+    wcs_kind,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,32 +94,10 @@ class _Shape(_Named):
         self.name = f"The {of['type']}"
 
     def box(self):
-        shape = self.of
-        # (a size in arcsec stays: only how it lies changes)
-        sized = shape.get("unit", "pixels") != "arcsec"
-        width = shape["width"] if sized else 10.0
-        height = shape.get("height", shape["width"]) if sized else 10.0
-        turns = shape["type"] in TURNS
-        return (
-            shape["center_x"], shape["center_y"], width, height if turns else width,
-            shape.get("angle", 0.0) if turns else 0.0,
-        )
+        return place_of_shape(self.of)
 
     def go(self, box):
-        shape = self.of
-        shape["center_x"], shape["center_y"], width, height, angle = box
-        if shape["type"] in EVEN:  # (it holds as much as before, there and back)
-            width = height = math.sqrt(width * height)
-        if shape.get("unit", "pixels") != "arcsec":
-            shape["width"] = width
-            if "height" in shape:
-                shape["height"] = height
-        if shape["type"] == "square" and abs(angle) % 90 > 1e-6:
-            # A square is drawn upright: turned, it is a rectangle
-            shape["type"] = "rectangle"
-            shape["height"] = shape["width"]
-        if shape["type"] in TURNS:
-            shape["angle"] = angle
+        put_shape(self.of, box)
 
 
 class _Points(_Named):

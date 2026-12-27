@@ -522,6 +522,39 @@ def moved_boxes(move, boxes):
     return moved
 
 
+# The shape annotations with both sides always the same, and those that can be turned
+EVEN, TURNS = ("circle", "square"), ("ellipse", "rectangle")
+
+
+def place_of_shape(shape):
+    """The box of a ``shape`` annotation (tools/annotation_model.py), as
+    ``moved_boxes`` takes it."""
+    # (a size in arcsec stays: only how it lies changes)
+    sized, turns = shape.get("unit", "pixels") != "arcsec", shape["type"] in TURNS
+    width = shape["width"] if sized else 10.0
+    height = shape.get("height", shape["width"]) if sized else 10.0
+    return (
+        shape["center_x"], shape["center_y"], width, height if turns else width,
+        shape.get("angle", 0.0) if turns else 0.0,
+    )
+
+
+def put_shape(shape, box):
+    """The ``shape`` annotation goes to ``box``, one that ``moved_boxes`` gave."""
+    shape["center_x"], shape["center_y"], width, height, angle = box
+    if shape["type"] == "square" and abs(angle) % 90 > 1e-6:
+        # A square is drawn upright: turned, it is a rectangle
+        shape["type"], shape["height"] = "rectangle", shape["width"]
+    elif shape["type"] in EVEN:  # (it holds as much as before, there and back)
+        width = height = math.sqrt(width * height)
+    if shape.get("unit", "pixels") != "arcsec":
+        shape["width"] = width
+        if "height" in shape:
+            shape["height"] = height
+    if shape["type"] in TURNS:
+        shape["angle"] = angle
+
+
 def keeps_view(method):
     """The image ``method`` (of a pane) leaves shown, a conversion of the one
     it started with, keeps its view: see ``limits_for``. Inside a step to
