@@ -32,6 +32,9 @@ PASSING = "passing"
 # The x and the y, in pixels, of what is marked where the image has no place for
 # it (core/marks.py): further off than any image is wide
 OFF = -1e6
+# How far to either side of the middle of what is marked moved_boxes looks, in
+# pixels: half a pixel away the Sun's surface is another one by the limb
+BESIDE = 1 / 256
 
 
 class KeptView(NamedTuple):
@@ -547,8 +550,8 @@ def moved_boxes(move, boxes):
     xs, ys = [], []
     for cx, cy, _width, _height, angle in boxes:
         t = math.radians(angle)
-        dx, dy = math.cos(t) / 2, math.sin(t) / 2
-        # Its middle, and half a pixel to either side of it along its width and its height
+        dx, dy = BESIDE * math.cos(t), BESIDE * math.sin(t)
+        # Its middle, and a hair to either side of it along its width and its height
         xs += [cx, cx - dx, cx + dx, cx + dy, cx - dy]
         ys += [cy, cy - dy, cy + dy, cy - dx, cy + dx]
     xs, ys = move(xs, ys)
@@ -558,7 +561,9 @@ def moved_boxes(move, boxes):
         if not all(map(math.isfinite, x + y)):
             moved.append(None)
             continue
-        along, across = (x[2] - x[1], y[2] - y[1]), (x[4] - x[3], y[4] - y[3])
+        along, across = (
+            ((x[b] - x[a]) / (2 * BESIDE), (y[b] - y[a]) / (2 * BESIDE)) for a, b in ((1, 2), (3, 4))
+        )
         longer, higher = math.hypot(*along), math.hypot(*across)
         if width:
             angle = math.degrees(math.atan2(along[1], along[0]))
