@@ -430,20 +430,23 @@ def _rotated(one, header):
 def _as_seen(header):
     """The WCS of an image in Solar XY with ``header`` that tells sunpy, too, when
     and from where the Sun was seen. What sunpy cannot read is told it as the rest of
-    the program has it (layer_geometry.place_of): the axes SOLAR-X and SOLAR-Y, a unit
-    that is missing or spelled in another way, and an image that names no observer,
-    which was taken from the Earth."""
+    the program has it: a clock that stands apart from the day (image_meta.header_time),
+    the axes SOLAR-X and SOLAR-Y, a unit that is missing or spelled in another way, and
+    an image that names no observer, which was taken from the Earth
+    (layer_geometry.place_of)."""
     from astropy.wcs import WCS
 
     from ..processing.layer_geometry import place_of
 
+    when = utc_time(header_time(header))
     units = {str(header.get(f"CUNIT{axis}")).strip() for axis in (1, 2)}
     wcs = WCS(header, naxis=2) if units <= {"arcsec", "deg"} else None
     if wcs is not None and wcs.has_celestial:
+        if when is not None:  # (of the day alone sunpy takes midnight)
+            wcs.wcs.dateobs, wcs.wcs.dateavg = when.isoformat(), ""
         frame = wcs.pixel_to_world(0, 0).frame
         if frame.observer is not None and frame.obstime is not None:
             return wcs
-    when = utc_time(header_time(header))
     if when is None:
         raise ValueError("one of the images does not say when it was taken")
     place = place_of(header)
