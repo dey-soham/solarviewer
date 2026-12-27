@@ -56,7 +56,7 @@ from ..processing.stokes import STANDARD_STOKES, get_available_stokes
 from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
-from .errors import show_error
+from .errors import make_room_for_names, show_error
 from .styles import SPACE_L, SPACE_M, theme_manager, themed
 from .widgets import PathEdit, ScrollPage, as_typed, foot_buttons
 
@@ -1240,6 +1240,7 @@ class BatchWindow(QDialog):
         them = "it" if one else "them"
         box = QMessageBox(QMessageBox.Question, f"Replace {them}?", text, QMessageBox.Cancel, self)
         box.setInformativeText(f"In {_short_home(os.path.dirname(path))}")
+        make_room_for_names(box)
         skip = box.addButton(f"Skip {them}", QMessageBox.AcceptRole) if some else None
         replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
         box.setDefaultButton(skip or box.button(QMessageBox.Cancel))

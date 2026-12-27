@@ -47,6 +47,17 @@ def word_details_button(box):
     )
 
 
+def make_room_for_names(box):
+    """The text under the subject of ``box`` gets the width its longest word
+    needs, the name of a file say (up to what Qt lets a box have on the
+    screen). The style sheet gives it a least width, for short texts, and Qt
+    asks for no more than that: a name longer than it was cut at the edge."""
+    label = box.findChild(QLabel, "qt_msgbox_informativelabel")
+    label.ensurePolished()
+    if label.minimumSizeHint().width() > label.minimumWidth():
+        label.setMinimumWidth(0)
+
+
 def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.Ok, modality=None):
     """A box saying ``title`` (what it is about, which stands out) over
     ``message``, with ``detail`` (an exception or text) for a bug report. The
@@ -60,6 +71,7 @@ def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.O
     box.setInformativeText(message)
     # A path or a command in it is there to be copied
     box.findChild(QLabel, "qt_msgbox_informativelabel").setTextInteractionFlags(Qt.TextBrowserInteraction)
+    make_room_for_names(box)
     if detail:
         box.setDetailedText(str(detail))
         word_details_button(box)
