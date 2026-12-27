@@ -242,7 +242,6 @@ def main():
     # as it was last) and fonted, before the viewer is imported so
     # Matplotlib's colours are right from the start
     app = create_app(args.theme)
-    end_on_interrupt()
     settings = QSettings("SolarViewer", "SolarViewer")
 
     # === STANDARD VIEWER LAUNCH SEQUENCE ===
