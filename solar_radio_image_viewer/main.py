@@ -11,6 +11,7 @@ os.environ["CASARC"] = "/dev/null"  # Prevent CASA config loading
 os.environ.setdefault("OPENSSL_CONF", "/dev/null")
 
 import sys
+from contextlib import contextmanager
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings, Qt, QTimer, QUrl
 
@@ -80,10 +81,17 @@ class LoaderThread(QThread):
         from matplotlib import cbook
 
         lock = getattr(cbook, "_lock_path", None)  # (a Matplotlib without it calls none)
+        written = "Matplotlib has written its list of fonts"
 
+        @contextmanager
         def told(path):
-            self.ends_when.emit("Matplotlib has written its list of fonts")
-            return lock(path)
+            # (a lock that is there already, another program's or one left
+            # behind, is only waited for: nothing is written here meanwhile)
+            if not os.path.exists(f"{path}.matplotlib-lock"):
+                self.ends_when.emit(written)
+            with lock(path):
+                self.ends_when.emit(written)
+                yield
 
         cbook._lock_path = told
         try:
