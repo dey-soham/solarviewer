@@ -636,7 +636,7 @@ class EmptyCanvas(QWidget):
         self.start.lay_out(width, CARD_HEIGHT, beside, APART, len(self.start.rows))
         page.setFixedWidth(width + 2 * SPACE_L)
         self._sentence.setFixedHeight(self._sentence.heightForWidth(min(width, self._sentence.maximumWidth())))
-        self._help.layout().setContentsMargins(SPACE_L - 13, SPACE_XL, 0, 0)  # (their words begin where the cards do)
+        self._help.layout().setContentsMargins(SPACE_L - 10, SPACE_XL, 0, 0)  # (their words begin where the cards do)
         tiles = len(self.recent.rows)
         across = max(1, min(PER_ROW, (width + APART) // (PICTURE_LEAST + APART)))
         for rows, helps, drop in ((2, True, True), (1, True, True), (0, True, True), (0, False, True), (0, False, False)):
