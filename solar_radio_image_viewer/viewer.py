@@ -61,17 +61,13 @@ from .tools import (
 )
 from .core.presets import display_range
 from .processing.colormaps import ensure_solar_colormaps
-from .core import (
-    CanvasMixin,
-    ContoursMixin,
-    FileNavigationMixin,
-    PresetsMixin,
-    RenderingMixin,
-    ExportsMixin,
-    ExternalToolsMixin,
-    PresetMenuMixin,
-    RemoteModeMixin,
-)
+from .core.canvas import CanvasMixin
+from .core.contours import ContoursMixin
+from .core.exports import ExportsMixin
+from .core.external_tools import ExternalToolsMixin
+from .core.file_navigation import FileNavigationMixin
+from .core.presets import PresetMenuMixin, PresetsMixin
+from .core.rendering import RenderingMixin
 from .core.compare import PAGES, ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
@@ -100,7 +96,7 @@ from .core.timeline import PaneTimeline
 from .core.canvas_menu import CanvasMenuMixin
 from .core.region_commands import RegionCommandsMixin
 from .core.region_panel import RegionPanelMixin
-from .core.remote_mode import NOT_CONNECTED
+from .core.remote_mode import NOT_CONNECTED, RemoteModeMixin
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
 from .core.window_commands import CommandPaletteMixin
