@@ -550,11 +550,7 @@ class NOAAEventsViewer(
 
         # Always there, whatever the tab: the date and the day it is about
         top = QFrame()
-        top.setObjectName("DayHeader")
-        themed(top, lambda palette: top.setStyleSheet(
-            f"QFrame#DayHeader {{ background-color: {palette['surface']}; border: none;"
-            f" border-bottom: 1px solid {palette['line']}; }}"
-        ))
+        top.setObjectName("TopBar")
         top_layout = QVBoxLayout(top)
         top_layout.setContentsMargins(0, SPACE_M, 0, 0)
         top_layout.setSpacing(SPACE_S)

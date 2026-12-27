@@ -99,7 +99,7 @@ class LayersBlock(QWidget):
         self.image_button.clicked.connect(lambda: self.composite_wanted.emit(False))
         head.addWidget(kicker("Layers"))
         head.addStretch()
-        head.addWidget(self._choice(self.composite_button, self.image_button, role="HeaderSegmented"))
+        head.addWidget(self._choice(self.composite_button, self.image_button))
         layout.addLayout(head)
 
         self.fold_button = link_button("", self._fold, flush=True)

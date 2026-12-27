@@ -411,10 +411,10 @@ def _of_inspector(root, tab):
 def _heading(widget, root):
     """The heading of the block of ``root`` that ``widget`` is in."""
     block = widget.parentWidget()
-    while block is not root and not block.findChild(QLabel, "Kicker"):
+    while block is not root and not block.findChild(QLabel, "Heading"):
         block = block.parentWidget()
-    heading = block.findChild(QLabel, "Kicker")
-    return heading.text().capitalize() if heading is not None else ""
+    heading = block.findChild(QLabel, "Heading")
+    return heading.text() if heading is not None else ""
 
 
 # --------------------------------------------------------------- tabs and files

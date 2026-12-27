@@ -15,7 +15,7 @@ import time
 from datetime import datetime
 
 from PyQt5.QtCore import (
-    QAbstractTableModel, QByteArray, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal,
+    QAbstractTableModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal,
 )
 from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
@@ -48,6 +48,7 @@ from PyQt5.QtWidgets import (
 from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.controls import Switch
+from ..ui.icons import icon as drawn_icon, icon_pixmap
 from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, STATUS_DOT, mono_font, theme_manager
 from ..ui.widgets import as_typed, kicker, kicker_row, rule
 
@@ -55,80 +56,22 @@ _ROOT = QModelIndex()  # the one parent of a flat table model
 
 # ---------------------------------------------------------------- icons ----
 
-# The inside of each 24x24 SVG (the handoff's line icons) and its stroke width
-_SHAPES = {
-    "back": ('<path d="M15 6l-6 6 6 6"/>', 1.8),
-    "up": ('<path d="M12 19V5M6 11l6-6 6 6"/>', 1.8),
-    "home": ('<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', 1.6),
-    "search": ('<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>', 1.8),
-    "refresh": ('<path d="M20 12a8 8 0 11-2.3-5.7M20 4v4h-4"/>', 1.6),
-    "place": ('<path d="M3 7h6l2 2h10v10H3z"/>', 1.6),
-    "recent": ('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', 1.6),
-    "file": ('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>', 1.6),
-    "spectrum": ('<path d="M6 3h8l4 4v14H6z"/><path d="M3 15h4M3 18h6M3 12h2"/>', 1.6),
-    "check": ('<path d="M5 12l5 5 9-10"/>', 2.4),
-    "sort_down": ('<path d="M6 9l6 6 6-6"/>', 2.0),
-    "sort_up": ('<path d="M6 15l6-6 6 6"/>', 2.0),
-    "plus": ('<path d="M12 5v14M5 12h14"/>', 1.8),
-    "close": ('<path d="M6 6l12 12M18 6L6 18"/>', 1.8),
+# The names this window has for its icons (ui/icons.py), where the family has others
+_NAMES = {
+    "back": "arrow-left", "up": "arrow-up", "home": "house", "refresh": "refresh-cw", "place": "folder",
+    "recent": "history", "sort_down": "chevron-down", "sort_up": "chevron-up", "close": "x", "more": "ellipsis",
 }
-# Filled shapes
-_FILLED = {
-    "folder": '<path d="M3 6h6l2 2h10v11H3z"/>',
-    "play": '<path d="M7 4.5l13 7.5-13 7.5z"/>',
-    "pause": '<path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z"/>',
-    "more": '<circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/>',
-}
-
-_pixmaps = {}
-
-
-def _render(name, colour, pixels):
-    """The icon ``name`` in ``colour``, ``pixels`` square."""
-    key = (name, colour, pixels)
-    if key not in _pixmaps:
-        from PyQt5.QtSvg import QSvgRenderer
-
-        if name in _FILLED:
-            inside, paint = _FILLED[name], f'fill="{colour}" stroke="none"'
-        else:
-            inside, width = _SHAPES[name]
-            paint = (
-                f'fill="none" stroke="{colour}" stroke-width="{width}" '
-                'stroke-linecap="round" stroke-linejoin="round"'
-            )
-        markup = (
-            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
-            f'viewBox="0 0 24 24" {paint}>{inside}</svg>'
-        )
-        renderer = QSvgRenderer(QByteArray(markup.encode("utf-8")))
-        pixmap = QPixmap(pixels, pixels)
-        pixmap.fill(Qt.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.Antialiasing)
-        renderer.render(painter)
-        painter.end()
-        _pixmaps[key] = pixmap
-    return _pixmaps[key]
 
 
 def pixmap(name, colour, size, ratio=1.0):
     """The icon ``name`` in ``colour`` (a palette value), ``size`` px
     square, sharp on a display of device pixel ratio ``ratio``."""
-    result = QPixmap(_render(name, colour, max(1, round(size * ratio))))
-    result.setDevicePixelRatio(result.width() / size)
-    return result
+    return icon_pixmap(_NAMES.get(name, name), size, colour, ratio=ratio)
 
 
-def icon(name, palette, size=15):
-    """``name`` as a button's icon: in the values' colour, the text's when
-    hovered, greyed when disabled."""
-    result = QIcon()
-    for pixels in (size, size * 2):
-        result.addPixmap(_render(name, palette["text"], pixels), QIcon.Normal)
-        result.addPixmap(_render(name, palette["text"], pixels), QIcon.Active)
-        result.addPixmap(_render(name, palette["text_off"], pixels), QIcon.Disabled)
-    return result
+def icon(name, palette, size=16):
+    """``name`` as a button's icon."""
+    return drawn_icon(_NAMES.get(name, name), size)
 
 
 def qcolor(value):
@@ -1175,7 +1118,7 @@ class PlacesPanel(QFrame):
         self.spinner = Spinner(STATUS_DOT + 3)
         names.addWidget(self.spinner, 0, 0, Qt.AlignCenter)
         self.host_label = ElidedLabel()
-        self.host_label.setObjectName("DetailValue")
+        self.host_label.setObjectName("Strong")
         names.addWidget(self.host_label, 0, 1)
         self.user_label = ElidedLabel()
         self.user_label.setObjectName("Meta")
@@ -1898,8 +1841,8 @@ class DetailsPanel(QFrame):
         grid.setColumnMinimumWidth(0, self.LABEL_WIDTH)
         grid.setColumnStretch(1, 1)
         self._rows = {}
-        self.size_value = self._add_row(grid, "Size", QLabel(), "DetailValue")
-        self.modified_value = self._add_row(grid, "Modified", QLabel(), "DetailMono")
+        self.size_value = self._add_row(grid, "Size", QLabel())
+        self.modified_value = self._add_row(grid, "Modified", QLabel())
         cache = QWidget()
         line = QHBoxLayout(cache)
         line.setContentsMargins(0, 0, 0, 0)
@@ -1907,9 +1850,8 @@ class DetailsPanel(QFrame):
         self.cache_check = QLabel()
         line.addWidget(self.cache_check)
         self.cache_text = QLabel()
-        self.cache_text.setObjectName("DetailValue")
         line.addWidget(self.cache_text, 1)
-        self._add_row(grid, "Cache", cache, None)
+        self._add_row(grid, "Cache", cache)
         self.path_value = self._add_row(grid, "Path", QLabel(), "DetailMono")
         self.path_value.setTextFormat(Qt.PlainText)
         self.path_value.setProperty("muted", "true")
@@ -1960,7 +1902,7 @@ class DetailsPanel(QFrame):
         panel.addWidget(self.auto_switch)
         self.show_nothing()
 
-    def _add_row(self, grid, name, value, role):
+    def _add_row(self, grid, name, value, role=None):
         row = grid.rowCount()
         label = QLabel(name)
         label.setObjectName("Hint")
@@ -2044,7 +1986,7 @@ class DetailsPanel(QFrame):
             label.setObjectName("Hint")
             self.header_grid.addWidget(label, n, 0, Qt.AlignLeft | Qt.AlignTop)
             shown = QLabel(breakable(value) if mono else value)
-            shown.setObjectName("DetailMono" if mono else "DetailValue")
+            shown.setObjectName("DetailMono" if mono else "")
             shown.setWordWrap(True)
             shown.setToolTip(value)
             self.header_grid.addWidget(shown, n, 1, Qt.AlignTop)

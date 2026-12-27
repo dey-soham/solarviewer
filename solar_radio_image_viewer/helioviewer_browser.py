@@ -693,14 +693,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _build_header(self):
         top = QFrame()
-        top.setObjectName("DayHeader")
+        top.setObjectName("TopBar")
         # The window may be dragged narrower than the row's full labels: the
         # labels shorten (_fit_labels) and the window stops where the short ones end
         top.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        themed(top, lambda palette: top.setStyleSheet(
-            f"QFrame#DayHeader {{ background-color: {palette['surface']}; border: none;"
-            f" border-bottom: 1px solid {palette['line']}; }}"
-        ))
         column = QVBoxLayout(top)
         column.setContentsMargins(0, SPACE_M, 0, SPACE_S)
         column.setSpacing(SPACE_S)
@@ -959,7 +955,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.filter_edit.ensurePolished()
         caption.addStrut(self.filter_edit.sizeHint().height())  # (level with the filter; the image, with the list)
         self.caption_name = ElidedLabel("")
-        self.caption_name.setObjectName("SectionTitle")
+        self.caption_name.setObjectName("Heading")
         caption.addWidget(self.caption_name, 1)
         self.caption_time = QLabel("")
         self.caption_time.setObjectName("Mono")

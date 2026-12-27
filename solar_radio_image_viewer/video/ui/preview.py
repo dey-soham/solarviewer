@@ -473,7 +473,7 @@ class PreviewPanel(QWidget):
         header_row = QHBoxLayout()
         header_row.setSpacing(SPACE_M)
         self.title = QLabel("Preview")
-        self.title.setObjectName("SectionTitle")
+        self.title.setObjectName("Heading")
         header_row.addWidget(self.title)
         # In its place, what a drag on the frame is for when it is not for the
         # region (on two lines where the window is small)

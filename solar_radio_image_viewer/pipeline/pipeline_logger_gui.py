@@ -1211,7 +1211,7 @@ class PipelineLoggerGUI(QMainWindow):
         self._browse.setIcon(QIcon(themed_icon("fd_folder.svg")))
         self._search_icon.setIcon(QIcon(themed_icon("search.png")))
         for action, name in (
-            (self.action_refresh, "reset"), (self.action_prev_error, "up"), (self.action_next_error, "down"),
+            (self.action_refresh, "refresh"), (self.action_prev_error, "up"), (self.action_next_error, "down"),
             (self.action_scroll_top, "top"), (self.action_scroll_bottom, "bottom"),
         ):
             action.setIcon(line_icon(name, palette))

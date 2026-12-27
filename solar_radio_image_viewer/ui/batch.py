@@ -510,7 +510,7 @@ class BatchWindow(QDialog):
 
         for button in buttons:
             button.clicked.connect(lambda _=False, b=button: pick(b))
-        return segmented(buttons, role="HeaderSegmented"), buttons
+        return segmented(buttons), buttons
 
     @staticmethod
     def chosen(buttons):
@@ -922,7 +922,7 @@ class BatchWindow(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(14)
         head, self.elapsed_label = kicker_row(self.RUNNING, "0:00 elapsed")
-        self.progress_kicker = head.findChild(QLabel, "Kicker")
+        self.progress_kicker = head.findChild(QLabel, "Heading")
         layout.addWidget(head)
         block = QVBoxLayout()
         block.setSpacing(6)
@@ -1275,7 +1275,7 @@ class BatchWindow(QDialog):
         self._worked = []
         self._total = len(tasks)
         self._started = time.time()
-        self.progress_kicker.setText(self.RUNNING.upper())
+        self.progress_kicker.setText(self.RUNNING)
         self.side_pages.setCurrentIndex(1)
         self.form.setEnabled(False)
         self.ok_button.setEnabled(False)
@@ -1346,7 +1346,7 @@ class BatchWindow(QDialog):
         if self._batch is not None and not self._batch.aborted:
             self._batch.abort()
             self.log("Stopping…")
-            self.progress_kicker.setText("STOPPING…")
+            self.progress_kicker.setText("Stopping…")
             self._render_progress()
             self.cancel_button.setEnabled(False)
 
@@ -1423,7 +1423,7 @@ class BatchWindow(QDialog):
             heading = f"Done · {self._failed:,} failed"
         else:
             heading = "Done"
-        self.progress_kicker.setText(heading.upper())
+        self.progress_kicker.setText(heading)
         self._render_progress(finished=True)
         self.folder_button.setVisible(bool(self._done and self.output_folder))
         self._offer_to_open([runner.tasks[index] for index in sorted(self._worked)])

@@ -140,7 +140,7 @@ def _segments(labels):
         button.setCheckable(True)
         button.setAutoDefault(False)
         buttons.append(button)
-    return segmented(buttons, role="HeaderSegmented"), buttons
+    return segmented(buttons), buttons
 
 
 def _switch(checked=True):

@@ -16,11 +16,11 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont
+from PyQt5.QtGui import QColor
 import matplotlib.pyplot as plt
 from ..dialogs.form import readable_number
 from ..ui.busy import busy
-from ..ui.styles import FONT_CAPTION, mono_font, palette_for as get_palette
+from ..ui.styles import FONT_CAPTION, mono_font, palette_for as get_palette, text_font
 from ..ui.value_axis import ValueAxis, value_width
 import pyqtgraph as pg
 
@@ -1691,7 +1691,7 @@ class OverviewStrip(QWidget):
         return get_palette(getattr(parent, "current_theme", "dark"))
 
     def set_span(self, seconds):
-        """The file's length, for the kicker ("WHOLE FILE · 12.5 h")."""
+        """The file's length, for the words over it ("Whole file · 12.5 h")."""
         self._span = ""
         if seconds is not None and np.isfinite(seconds) and seconds > 0:
             for unit, length in (("days", 86400), ("h", 3600), ("min", 60), ("s", 1)):
@@ -1829,18 +1829,15 @@ class OverviewStrip(QWidget):
             colour.setAlphaF(1.0 if active else 0.5)
             painter.fillRect(QRectF(round(rect.left() + place * rect.width()), rect.top(), 1, rect.height()), colour)
 
-        # The kicker
+        # What it is
         if self._image is not None:
-            font = QFont(self.font().family(), FONT_CAPTION)
-            font.setLetterSpacing(QFont.PercentageSpacing, 110)
-            painter.setFont(font)
-            text = "WHOLE FILE" + (f" · {self._span}" if self._span else "")
+            painter.setFont(text_font(FONT_CAPTION))
+            text = "Whole file" + (f" · {self._span}" if self._span else "")
             box = painter.fontMetrics().boundingRect(text)
             backing = QColor(Qt.black)
             backing.setAlphaF(self.VEIL)
             painter.setPen(Qt.NoPen)
             painter.setBrush(backing)
-            # (the advance counts the letter spacing; the bounding box does not)
             advance = painter.fontMetrics().horizontalAdvance(text)
             painter.drawRoundedRect(QRectF(rect.left() + 3, rect.top() + 3, advance + 10, box.height() + 2), 3, 3)
             painter.setPen(QColor(over_image["text"]))

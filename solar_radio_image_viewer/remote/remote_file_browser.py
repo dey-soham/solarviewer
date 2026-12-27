@@ -848,7 +848,7 @@ class RemoteFileBrowser(QDialog):
             button.clicked.connect(lambda _checked, s=source: self._set_source(s))
         self.remote_button.setChecked(True)
         self.local_button.setToolTip("Open an image on this computer instead")
-        self.source_switch = segmented([self.remote_button, self.local_button], role="HeaderSegmented")
+        self.source_switch = segmented([self.remote_button, self.local_button])
         # (picking a server path, there is nothing to take from here)
         self.source_switch.setVisible(self.pick is None)
         row.addWidget(self.source_switch)

@@ -106,7 +106,7 @@ class ServerRow(QFrame):
     def __init__(self, index, profile, state, parent=None):
         super().__init__(parent)
         self.index = index
-        self.setObjectName("ProfileRow")
+        self.setObjectName("ServerRow")
         self.setCursor(Qt.PointingHandCursor)
         layout = QGridLayout(self)
         layout.setContentsMargins(6, 7, 6, 7)
@@ -120,7 +120,7 @@ class ServerRow(QFrame):
         self._where = account(profile.host, profile.port, profile.username)
         self._used = relative_time(profile.last_used)
         self.name = ElidedLabel(profile.name)
-        self.name.setObjectName("DetailValue")
+        self.name.setObjectName("Strong")
         self.sub = ElidedLabel(self._used)
         self.sub.setObjectName("Meta")
         layout.addWidget(self.name, 0, 1)
@@ -360,7 +360,7 @@ class TrustDialog(SnugDialog):
         super().__init__(parent)
         self.setWindowTitle("Unknown server")
         layout = dialog_layout(self)
-        layout.addWidget(WrappedLabel(f"Is this {error.hostname}?", "SectionTitle"))
+        layout.addWidget(WrappedLabel(f"Is this {error.hostname}?", "Heading"))
         what = f"the gateway to {on_the_way_to}" if on_the_way_to else "this server"
         kind = error.key.get_name()  # ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa
         layout.addWidget(WrappedLabel(

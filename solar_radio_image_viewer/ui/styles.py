@@ -22,8 +22,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from ..utils.saved_settings import saved
-from .icons import get_resource_path
-from .sheet_images import icon_url, shape_url
+from .icons import get_resource_path, icon_url, svg_url
 
 # Global flag to track if fonts are loaded
 _fonts_loaded = False
@@ -120,18 +119,15 @@ ROLES = {
     "Hint": "a QLabel with a sentence that explains, in small type",
     "Caption": "a QLabel with a unit, a date, a size: the smallest and faintest",
     "DialogTitle": "Title, as 1.4 named it",
-    "SectionTitle": "Heading, as 1.4 named it",
-    "Kicker": "Heading, as 1.4 named it",
     "SecondaryText": "a QLabel with a fact in small type, one step stronger than a Hint",
     "Meta": "Caption, as 1.4 named it",
     "Mono": "a QLabel in the monospace font: a path, a command (numbers need none)",
     "DetailName": "a QLabel naming the file a panel tells of",
-    "DetailValue": "a QLabel value in a column of details",
-    "DetailMono": "the same for a path, in monospace (muted=\"true\")",
+    "DetailMono": "a QLabel with a path in small type, monospace (muted=\"true\")",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
     "Key": "a QLabel drawn as a key of the keyboard",
     "Tip": "a QLabel of advice, on a ground of its own",
-    "StepNumber": "a QLabel with the number of a step in a circle",
+    "StepNumber": "a QLabel with the number of a step in a circle (small=\"true\"; on=\"true\": the step is taken)",
     "NoticeText": "the QLabel of a Notice",
     # What is pressed
     "PrimaryButton": "the one main action of a window or dialog, filled with the accent",
@@ -217,6 +213,7 @@ ROLES = {
     "PathEdit": "the QLineEdit the path bar turns into, no frame of its own",
     "PathSuggestions": "the QFrame that drops down under it: the folders that complete what is typed, or a note",
     "PlaceRow": "a quiet row of its column of places (current=\"true\": the folder shown)",
+    "ServerRow": "a QFrame row of a saved server (selected=\"true\"; focused=\"true\": it has the keys)",
 }
 
 # The panes of a compare page, A to F: (background, letter) of each badge.
@@ -277,6 +274,7 @@ DARK_TOKENS = {
     "accent_text": "#aea4ff",  # links, the line under a tab, sliders, the ring of the keys, progress
     "accent_soft": "#322e54",  # a chosen row, the tool in the hand, a main button that waits
     "accent_soft_over": "#3a3562",
+    "accent_soft_press": "#443e72",
     "success": "#4cc38a",
     "success_soft": "#163024",
     "warning": "#f0b849",
@@ -313,6 +311,7 @@ LIGHT_TOKENS = {
     "accent_text": "#5040c4",
     "accent_soft": "#e4e1fb",
     "accent_soft_over": "#d8d4f7",
+    "accent_soft_press": "#cac4f2",
     "success": "#17734a",
     "success_soft": "#dcf2e5",
     "warning": "#865500",
@@ -429,6 +428,15 @@ def _of(selectors, state=""):
     """Each of the ``selectors`` ("QToolButton, QPushButton#NavButton") in
     ``state`` (":hover"), as the head of a rule."""
     return ", ".join(selector.strip() + state for selector in selectors.split(","))
+
+
+def _circles(name, width, height, *circles):
+    """The address of a drawing ``name`` of so many pixels for a rule's
+    ``image``: ``circles``, each (x, radius, fill, more attributes), in the
+    middle of its height. (Of a circle by border-radius Qt draws a rough edge.)"""
+    drawn = "".join(f'<circle cx="{x}" cy="{height / 2:g}" r="{r}" fill="{fill}" {more}/>' for x, r, fill, more in circles)
+    size = f'viewBox="0 0 {width} {height}" width="{width}" height="{height}"'
+    return svg_url(name, f'<svg xmlns="http://www.w3.org/2000/svg" {size}>{drawn}</svg>')
 
 
 def get_stylesheet(palette):
@@ -602,7 +610,7 @@ def _words(p):
         font-size: {FONT_TITLE}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
-    QLabel#Heading, QLabel#SectionTitle, QLabel#Kicker {{
+    QLabel#Heading {{
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
@@ -658,6 +666,18 @@ def _words(p):
         max-width: 28px;
         min-height: 28px;
         max-height: 28px;
+    }}
+    QLabel#StepNumber[small="true"] {{
+        font-size: {FONT_CAPTION}pt;
+        border-radius: 10px;
+        min-width: 20px;
+        max-width: 20px;
+        min-height: 20px;
+        max-height: 20px;
+    }}
+    QLabel#StepNumber[on="true"] {{
+        background-color: {p['accent']};
+        color: {p['on_accent']};
     }}
     QFrame#Field {{
         background-color: {p['field']};
@@ -716,11 +736,13 @@ def _buttons(p):
     {_of("QPushButton, QToolButton#SplitArrow", ":pressed")}, QToolButton#SplitArrow:open {{
         background-color: {p['fill_press']};
     }}
-    QPushButton:checked {{
-        background-color: {p['accent_soft']};
-    }}
-    QPushButton:checked:hover {{
+    /* (a step stronger than what is chosen on the page: beside another button
+       it is told by more than its hue) */
+    QPushButton:checked, QPushButton[held="true"] {{
         background-color: {p['accent_soft_over']};
+    }}
+    QPushButton:checked:hover, QPushButton:checked:pressed, QPushButton[held="true"]:hover {{
+        background-color: {p['accent_soft_press']};
     }}
     {_of("QPushButton, QToolButton#SplitArrow", ":disabled")} {{
         background-color: {p['fill']};
@@ -789,6 +811,9 @@ def _buttons(p):
     }}
     {_of(_QUIET, ":checked:hover")} {{
         background-color: {p['accent_soft_over']};
+    }}
+    {_of(_QUIET, ":checked:pressed")} {{
+        background-color: {p['accent_soft_press']};
     }}
     {_of(_QUIET, ":disabled")} {{
         background-color: transparent;
@@ -866,6 +891,10 @@ def _buttons(p):
     QToolButton::menu-indicator {{
         image: none;
         width: 0px;
+    }}
+    /* (its menu has a part of its own: setPopupMode(MenuButtonPopup)) */
+    QToolButton[popupMode="1"] {{
+        padding-right: 20px;
     }}
     QToolButton::menu-button {{
         border: none;
@@ -1004,6 +1033,10 @@ def _choices(p):
     {_of(words, ":disabled")} {{
         color: {p['text_off']};
         background-color: transparent;
+    }}
+    /* (a bar too narrow for all that is in it: pipeline/view_dynamic_spectra_GUI.py) */
+    QFrame#CanvasBar[tight="true"] QWidget#Segmented QPushButton {{
+        padding: 0px 6px;
     }}
     QWidget#Segmented QLabel {{
         color: {p['text_3']};
@@ -1169,7 +1202,10 @@ def _fields(p):
 def _ticks(p):
     """Check boxes, round buttons, switches."""
     tick = f"url({icon_url('check', p['on_accent'], 14, 3)})"
-    knob, off = p["knob"], p["text_off"]
+
+    def knob(on, ink):
+        return "url({})".format(_circles(f"knob-{on:d}-{p[ink][1:]}", 32, 18, (23 if on else 9, 6.5, p[ink], "")))
+
     boxes = "QCheckBox::indicator, QRadioButton::indicator, QAbstractItemView::indicator"
     return f"""
     /* ===== What is ticked ===== */
@@ -1204,7 +1240,7 @@ def _ticks(p):
         image: {tick};
     }}
     QRadioButton::indicator:checked {{
-        image: url({shape_url('dot', p['on_accent'])});
+        image: url({icon_url('dot', p['on_accent'], 14)});
     }}
     QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {{
         image: url({icon_url('minus', p['on_accent'], 14, 3)});
@@ -1224,10 +1260,10 @@ def _ticks(p):
     {_of(boxes, ":checked:disabled")} {{
         border-color: {p['fill_hover']};
         background-color: {p['fill_hover']};
-        image: url({icon_url('check', off, 14, 3)});
+        image: url({icon_url('check', p['text_off'], 14, 3)});
     }}
     QRadioButton::indicator:checked:disabled {{
-        image: url({shape_url('dot', off)});
+        image: url({icon_url('dot', p['text_off'], 14)});
     }}
     QCheckBox#SmallCheck {{
         font-size: {FONT_CAPTION}pt;
@@ -1251,10 +1287,10 @@ def _ticks(p):
     }}
     QCheckBox#Chip:checked {{
         color: {p['text']};
-        background-color: {p['accent_soft']};
+        background-color: {p['accent_soft_over']};
     }}
     QCheckBox#Chip:checked:hover {{
-        background-color: {p['accent_soft_over']};
+        background-color: {p['accent_soft_press']};
     }}
     QCheckBox#SmallCheck:disabled {{
         color: {p['text_off']};
@@ -1271,27 +1307,31 @@ def _ticks(p):
         border: none;
         border-radius: 9px;
         background-color: {p['edge']};
-        image: url({shape_url('knob-off', knob)});
+        image: {knob(False, 'knob')};
     }}
     QCheckBox#Switch::indicator:checked {{
         background-color: {p['accent']};
-        image: url({shape_url('knob-on', knob)});
+        image: {knob(True, 'knob')};
     }}
     QCheckBox#Switch::indicator:disabled {{
         background-color: {p['fill_hover']};
-        image: url({shape_url('knob-off', off)});
+        image: {knob(False, 'text_off')};
     }}
     QCheckBox#Switch::indicator:checked:disabled {{
-        image: url({shape_url('knob-on', off)});
+        image: {knob(True, 'text_off')};
     }}
 """
 
 
 def _sliders(p):
-    """The handle is a picture: Qt gives a rule's circle a rough edge."""
+    """A groove, how far it is set, and a handle with a halo under the pointer."""
 
-    def handle(name, ground="knob"):
-        return f"url({shape_url(name, p[ground], p['edge'], p['accent_text'])})"
+    def handle(halo=0, ground="knob"):
+        """``halo``: how strong it is, in per cent."""
+        circles = [(12, 6.5, p[ground], f'stroke="{p["edge"]}"')]
+        if halo:
+            circles.insert(0, (12, 12, p["accent_text"], f'fill-opacity="{halo / 100:g}"'))
+        return "url({})".format(_circles(f"handle-{halo}-{p[ground][1:]}-{p['edge'][1:]}", 24, 24, *circles))
 
     return f"""
     /* ===== Sliders ===== */
@@ -1316,16 +1356,16 @@ def _sliders(p):
         height: 24px;
         margin: -10px -5px;
         background-color: transparent;
-        image: {handle('handle')};
+        image: {handle()};
     }}
     QSlider::handle:horizontal:hover {{
-        image: {handle('handle-over')};
+        image: {handle(22)};
     }}
     QSlider::handle:horizontal:pressed {{
-        image: {handle('handle-pressed')};
+        image: {handle(32)};
     }}
     QSlider::handle:horizontal:disabled {{
-        image: {handle('handle', 'fill_press')};
+        image: {handle(ground='fill_press')};
     }}
 """
 
@@ -1494,7 +1534,7 @@ def _lists(p):
 
 def _rows(p):
     """Rows that are widgets: a ground under the pointer, another when chosen."""
-    rows = "QFrame#StartRow, QFrame#RecentRow, QFrame#ChoiceRow, QFrame#LayerRow, QPushButton#PlaceRow"
+    rows = "QFrame#StartRow, QFrame#RecentRow, QFrame#ChoiceRow, QFrame#LayerRow, QFrame#ServerRow, QPushButton#PlaceRow"
     return f"""
     /* ===== Rows that are pressed ===== */
     {rows} {{
@@ -1503,17 +1543,18 @@ def _rows(p):
         border-radius: {RADIUS}px;
     }}
     QFrame#StartRow:hover, QFrame#RecentRow:hover, QFrame#ChoiceRow[live="true"]:hover, QFrame#LayerRow:hover,
-    QPushButton#PlaceRow:hover {{
+    QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{
         background-color: {p['fill']};
     }}
-    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[own="true"], QPushButton#PlaceRow[current="true"] {{
+    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[own="true"], QFrame#ServerRow[selected="true"],
+    QPushButton#PlaceRow[current="true"] {{
         background-color: {p['accent_soft']};
     }}
     /* (rows lie close: the one that has the keys has its line inside) */
-    QFrame#LayerRow, QFrame#ChoiceRow {{
+    QFrame#LayerRow, QFrame#ChoiceRow, QFrame#ServerRow {{
         border: 2px solid transparent;
     }}
-    QFrame#LayerRow:focus {{
+    QFrame#LayerRow:focus, QFrame#ServerRow[focused="true"] {{
         border-color: {p['accent_text']};
     }}
     QPushButton#PlaceRow {{

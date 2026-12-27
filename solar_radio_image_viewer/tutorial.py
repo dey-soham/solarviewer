@@ -48,7 +48,7 @@ from PyQt5.QtWidgets import (
 
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
-from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, text_font, theme_manager
 from .ui.widgets import empty_note, foot_buttons, key_caps, kicker, rule
 
 # ---------------------------------------------------------------------------
@@ -2149,7 +2149,7 @@ class TutorialDialog(TryIt, QDialog):
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         for group in GROUPS:
-            heading = QListWidgetItem(group.upper())
+            heading = QListWidgetItem(group)
             heading.setData(_GROUP_ROLE, group)
             heading.setFlags(Qt.NoItemFlags)
             self.nav.addItem(heading)
@@ -2175,18 +2175,15 @@ class TutorialDialog(TryIt, QDialog):
         return sidebar
 
     def _style_headings(self):
-        """The group headings as the inspector's kickers: small capitals in the accent."""
+        """The group headings: small, as the heads of a table."""
         palette = theme_manager.palette
-        font = QFont(self.nav.font())
-        font.setPointSize(FONT_CAPTION)
-        font.setBold(True)
-        font.setLetterSpacing(QFont.PercentageSpacing, 110)
+        font = text_font(FONT_CAPTION, "medium")
         line = self.nav.fontMetrics().height()
         for row in range(self.nav.count()):
             item = self.nav.item(row)
             if item.data(_GROUP_ROLE):
                 item.setFont(font)
-                item.setForeground(QColor(palette["accent_text"]))
+                item.setForeground(QColor(palette["text_3"]))
                 # Room above, to set the group off from the one before
                 item.setSizeHint(QSize(0, line + (2 * SPACE_S if row else SPACE_S)))
                 item.setTextAlignment(Qt.AlignLeft | Qt.AlignBottom)
@@ -2262,7 +2259,7 @@ class TutorialDialog(TryIt, QDialog):
             return self._label(block.text)
         if isinstance(block, Heading):
             label = QLabel(block.text)
-            label.setObjectName("SectionTitle")
+            label.setObjectName("Heading")
             label.setWordWrap(True)
             return label
         if isinstance(block, Tip):
@@ -2319,7 +2316,6 @@ class TutorialDialog(TryIt, QDialog):
         """The page of ``section``: a column of its blocks, scrolled
         vertically only."""
         scroll = QScrollArea()
-        scroll.setObjectName(f"page-{section.id}")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
