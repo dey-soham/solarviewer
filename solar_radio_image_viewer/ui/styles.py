@@ -124,6 +124,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   Surface         a QFrame on the surface colour, no border (toggle rows)
 #   SidePanel       a QFrame column on the surface colour with a line on its left
 #   Field           a QFrame drawn like a read-only input, holding monospace labels
+#   Value           the QLineEdit at the right of a slider: no frame until it is to be changed
 #   Tile            a small QFrame on the window colour, no border (a figure with its name)
 #   ThinProgress    a QProgressBar drawn as a 4px bar, no border or text
 #   Rule            a QFrame drawn as a 1px horizontal line, fading at the ends
@@ -226,6 +227,7 @@ ROLES = (
     "Surface",
     "SidePanel",
     "Field",
+    "Value",
     "Tile",
     "ThinProgress",
     "Rule",
@@ -1120,6 +1122,19 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QFrame#MessageBanner[tone="error"] {{
         background-color: {p['error_soft']};
+    }}
+    /* The value at the right of a slider: words until one is to change them */
+    QLineEdit#Value {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        padding: 0px {SPACE_XS}px;
+    }}
+    QLineEdit#Value:hover {{
+        border-color: {p['line']};
+    }}
+    QLineEdit#Value:focus {{
+        background-color: {p['window']};
+        border-color: {p['accent']};
     }}
     QLabel#Title {{
         font-size: {FONT_TITLE}pt;
