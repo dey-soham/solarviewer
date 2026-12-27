@@ -13,7 +13,6 @@ from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -23,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .controls import Switch
 from .icons import launcher_icon, themed_icon
 from .styles import SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import PercentEdit, as_typed, kicker, link_button, segmented
@@ -156,15 +156,14 @@ class LayersBlock(QWidget):
         line = QHBoxLayout(widget)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(SPACE_XS)
-        self.colour_switch = QCheckBox("Colour from")
+        self.colour_switch = Switch("Colour from")
         self.colour_entry = PercentEdit(0, 95)
-        self.contours_switch = QCheckBox("Contours at")
+        self.contours_switch = Switch("Contours at")
         self.contours_entry = PercentEdit(1, 99, 5, several=True)
         for switch, entry, field in (
             (self.colour_switch, self.colour_entry, "colour"),
             (self.contours_switch, self.contours_entry, "contours"),
         ):
-            switch.setObjectName("Switch")
             switch.clicked.connect(lambda on, field=field: self.changed.emit(field, on))
             line.addWidget(switch)
             line.addWidget(entry)

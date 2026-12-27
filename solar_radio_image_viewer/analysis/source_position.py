@@ -7,11 +7,12 @@ import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QCheckBox, QLabel, QVBoxLayout
+from PyQt5.QtWidgets import QLabel, QVBoxLayout
 
 from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
 from ..processing.series import BEYOND, SOURCE_QUANTITIES, UNPLACED
+from ..ui.controls import Switch
 from ..ui.styles import SPACE_L, SPACE_M
 from ..ui.widgets import kicker
 from ..utils.saved_settings import saved
@@ -146,9 +147,8 @@ class SourcePositionPage(CurvesPage):
         for widget in (methods, units):
             column.addWidget(widget)
         self.build_region_box(column)
-        self.line_switch, self.places_switch = QCheckBox("Straight line"), QCheckBox("Show on the image")
+        self.line_switch, self.places_switch = Switch("Straight line"), Switch("Show on the image")
         for switch, setting in ((self.line_switch, STRAIGHT_LINE), (self.places_switch, ON_IMAGE)):
-            switch.setObjectName("Switch")
             switch.setChecked(saved(*setting))
             switch.toggled.connect(lambda on, name=setting[0]: self._switched(name, on))
             column.addWidget(switch)

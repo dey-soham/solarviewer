@@ -46,7 +46,6 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QGridLayout,
     QButtonGroup,
-    QCheckBox,
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
@@ -55,6 +54,7 @@ from PyQt5.QtGui import QCursor, QKeySequence
 from ..processing.plasma import drift_rate, speed_text
 from ..ui.app import apply_theme
 from ..ui.busy import busy
+from ..ui.controls import Switch
 from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_META,
@@ -1369,8 +1369,7 @@ class MainWindow(
         self.rfiSettingsBtn = link_button("Settings…", self.openRfiSettings)
         self.rfiSettingsBtn.setToolTip("What counts as RFI, what flagged pixels become and how they show")
         head.addWidget(self.rfiSettingsBtn)
-        self.rfiBtn = QCheckBox()
-        self.rfiBtn.setObjectName("Switch")
+        self.rfiBtn = Switch()
         self.rfiBtn.setAccessibleName("RFI flagging")
         self.rfiBtn.setToolTip(
             "Flag interference by itself (spikes, narrow lines, sharp edges), in all that is shown and saved"
@@ -1407,8 +1406,7 @@ class MainWindow(
         # 3. Background: each channel's median over time, divided out or
         # subtracted (the switch replaces the old Normalise button)
         self.bgCard, head, body = self._step_card(3, "Background")
-        self.normBtn = QCheckBox()
-        self.normBtn.setObjectName("Switch")
+        self.normBtn = Switch()
         self.normBtn.setAccessibleName("Background")
         self.normBtn.setToolTip("Take out each channel's median over time: the receiver's response and the quiet Sun")
         self.normBtn.toggled.connect(self.onBandpassNorm)

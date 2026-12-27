@@ -31,7 +31,6 @@ from multiprocessing.reduction import ForkingPickler
 from PyQt5.QtCore import QCoreApplication, QEvent, QThread, QTimer, QUrl, Qt, pyqtSignal
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
-    QCheckBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -56,6 +55,7 @@ from ..processing.stokes import STANDARD_STOKES, get_available_stokes
 from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
+from .controls import Switch
 from .errors import show_error
 from .styles import SPACE_L, SPACE_M, theme_manager, themed
 from .widgets import PathEdit, ScrollPage, as_typed, foot_buttons
@@ -642,8 +642,7 @@ class BatchWindow(QDialog):
         row = QHBoxLayout(self.parallel_row)
         row.setContentsMargins(10, 8, 10, 8)
         row.setSpacing(8)
-        self.multiprocessing_check = QCheckBox()
-        self.multiprocessing_check.setObjectName("Switch")
+        self.multiprocessing_check = Switch()
         self.multiprocessing_check.setAccessibleName("Several images at once")
         self.multiprocessing_check.setToolTip("Off: one image after the other, which takes the least memory")
         self.multiprocessing_check.setChecked(True)

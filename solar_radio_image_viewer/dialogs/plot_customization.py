@@ -20,6 +20,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon, QPixmap
 
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
+from ..ui.controls import Switch
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
 from ..ui.styles import SPACE_M, set_hand_cursor, theme_manager, themed
 from .form import field_label, form_block, swatch_icon, width_spin
@@ -161,8 +162,7 @@ class PlotCustomizationDialog(QDialog):
 
     def _margins_page(self):
         page, layout = self._page()
-        auto = QCheckBox("Fit margins automatically")
-        auto.setObjectName("Switch")
+        auto = Switch("Fit margins automatically")
         auto.setToolTip("Leave just the room the labels, the numbers and the colorbar need")
         self.fields["use_tight_layout"] = auto
         layout.addWidget(auto)

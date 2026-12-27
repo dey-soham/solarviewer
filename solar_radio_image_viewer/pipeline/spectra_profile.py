@@ -15,7 +15,6 @@ from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -26,6 +25,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
+from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import FONT_META, themed
@@ -386,8 +386,7 @@ class ProfileWindow(QWidget):
         layout.addWidget(self.stack, 1)
 
         foot = QHBoxLayout()
-        self.followSwitch = QCheckBox("Follow clicks")
-        self.followSwitch.setObjectName("Switch")
+        self.followSwitch = Switch("Follow clicks")
         self.followSwitch.setChecked(True)
         self.followSwitch.setToolTip(
             "The next click on the spectrum is shown here, and so is what cleaning changes.\n"

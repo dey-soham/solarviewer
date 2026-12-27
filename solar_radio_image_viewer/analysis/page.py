@@ -38,6 +38,7 @@ from ..processing.fits_io import image_stem
 from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
+from ..ui.controls import Switch
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, link_button, segmented
 from ..utils.saved_settings import saved
@@ -352,8 +353,7 @@ class Page(QWidget):
         self._whose_kelvin.setObjectName("Hint")
         self._whose_kelvin.setWordWrap(True)
         column.addWidget(self._whose_kelvin)
-        self.follow_switch = QCheckBox(self.follow_text)
-        self.follow_switch.setObjectName("Switch")
+        self.follow_switch = Switch(self.follow_text)
         self.follow_switch.toggled.connect(model.choose_follow)
         self.build_controls(column)
         column.addWidget(self.follow_switch)

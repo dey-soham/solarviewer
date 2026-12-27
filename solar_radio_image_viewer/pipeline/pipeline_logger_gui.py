@@ -42,7 +42,6 @@ from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAction,
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -71,6 +70,7 @@ from PyQt5.QtWidgets import (
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
+from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import themed_icon
@@ -1223,8 +1223,7 @@ class PipelineLoggerGUI(QMainWindow):
         layout.setSpacing(SPACE_S)
 
         def switch(text, tip):
-            box = QCheckBox(text)
-            box.setObjectName("Switch")
+            box = Switch(text)
             box.setToolTip(tip)
             layout.addWidget(box)
             return box

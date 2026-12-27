@@ -13,7 +13,6 @@ from PyQt5.QtCore import QEvent, QObject, Qt, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QLabel,
     QPushButton,
@@ -26,6 +25,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .background import Cancelled, run_in_thread
+from .controls import Switch
 from .styles import set_mono, theme_manager
 from .widgets import segmented
 
@@ -144,8 +144,7 @@ def _segments(labels):
 
 
 def _switch(checked=True):
-    switch = QCheckBox()
-    switch.setObjectName("Switch")
+    switch = Switch()
     switch.setChecked(checked)
     return switch
 

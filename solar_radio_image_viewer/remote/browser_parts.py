@@ -20,7 +20,6 @@ from PyQt5.QtCore import (
 from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QDialog,
     QFrame,
     QGridLayout,
@@ -48,6 +47,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
+from ..ui.controls import Switch
 from ..ui.styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, STATUS_DOT, mono_font, theme_manager
 from ..ui.widgets import as_typed, kicker, kicker_row, rule
 
@@ -1959,8 +1959,7 @@ class DetailsPanel(QFrame):
         layout.addWidget(self.header_block)
         layout.addStretch()
 
-        self.auto_switch = QCheckBox("Read headers automatically")
-        self.auto_switch.setObjectName("Switch")
+        self.auto_switch = Switch("Read headers automatically")
         self.auto_switch.setCursor(Qt.PointingHandCursor)
         self.auto_switch.setToolTip("Read the header of each FITS file as it is selected")
         panel.addWidget(self.auto_switch)

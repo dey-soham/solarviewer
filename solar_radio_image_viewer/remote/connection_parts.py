@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..ui.controls import Switch
 from ..ui.styles import SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.widgets import button_bar, dialog_layout
 from .browser_parts import ElidedLabel, SmallLink, WrappedLabel, icon
@@ -320,8 +321,7 @@ class AskDialog(SnugDialog):
         layout.addWidget(self.error)
         self.switch = None
         if switch:
-            self.switch = QCheckBox(switch)
-            self.switch.setObjectName("Switch")
+            self.switch = Switch(switch)
             self.switch.setChecked(switch_on)
             layout.addWidget(self.switch)
         layout.addStretch()

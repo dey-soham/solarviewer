@@ -29,7 +29,6 @@ from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -46,6 +45,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import RADIUS, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, themed
@@ -519,8 +519,7 @@ class ConnectionDialog(SnugDialog):
         )
         row.addWidget(self._label("Name", buddy=self.name_edit))
         row.addWidget(self.name_edit, 1)
-        self.save_switch = QCheckBox("Save to list")
-        self.save_switch.setObjectName("Switch")
+        self.save_switch = Switch("Save to list")
         self.save_switch.setChecked(True)
         self.save_switch.setToolTip("Keep the server under Saved servers once it is connected")
         row.addWidget(self.save_switch)
@@ -626,8 +625,7 @@ class ConnectionDialog(SnugDialog):
         self.keyring_status.label.setObjectName("Meta")
         self.keyring_status.hide()
         box.addWidget(self.keyring_status)
-        self.remember_switch = QCheckBox("Remember in system keyring")
-        self.remember_switch.setObjectName("Switch")
+        self.remember_switch = Switch("Remember in system keyring")
         self.remember_switch.setEnabled(keyring is not None)
         self.remember_switch.setToolTip(
             "Keep the password in this computer's keyring once it has connected. Off: it is removed there"

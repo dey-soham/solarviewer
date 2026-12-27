@@ -12,7 +12,6 @@ from PyQt5.QtCore import QObject, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
-    QCheckBox,
     QDialog,
     QHBoxLayout,
     QPlainTextEdit,
@@ -20,6 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from . import app_logging
+from .ui.controls import Switch
 from .ui.geometry import fit_to_screen
 from .ui.styles import SPACE_S, set_hand_cursor, theme_manager
 from .ui.widgets import ElidedLabel, dialog_layout, foot_buttons, link_button
@@ -144,8 +144,7 @@ class LogConsole(QDialog):
         self.btn_close = QPushButton("Close")
         self.btn_close.setToolTip("Close this window; it goes on listening")
         self.btn_close.clicked.connect(self.close)
-        self.auto_scroll_switch = QCheckBox("Auto-scroll")
-        self.auto_scroll_switch.setObjectName("Switch")
+        self.auto_scroll_switch = Switch("Auto-scroll")
         self.auto_scroll_switch.setChecked(True)
         self.auto_scroll_switch.setToolTip(
             "Keep the latest message in view (scrolling up turns it off, scrolling to the end on)"

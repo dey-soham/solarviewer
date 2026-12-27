@@ -29,7 +29,6 @@ import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, QSettings, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
-    QCheckBox,
     QFrame,
     QGraphicsRectItem,
     QGraphicsView,
@@ -43,6 +42,7 @@ from PyQt5.QtWidgets import (
 from .helioviewer_api import RSUN_ARCSEC, earth_correction
 from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
+from .ui.controls import Switch
 from .ui.styles import FONT_META, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import kicker, link_button
 
@@ -1104,8 +1104,7 @@ class OverlayToggles(QWidget):
         grid.setVerticalSpacing(SPACE_S)
         self.switches = {}
         for i, name in enumerate(OVERLAYS):
-            switch = QCheckBox(OVERLAY_NAMES[name])
-            switch.setObjectName("Switch")
+            switch = Switch(OVERLAY_NAMES[name])
             switch.setCursor(Qt.PointingHandCursor)
             switch.setChecked(view.overlays.get(name, True))
             switch.toggled.connect(lambda on, name=name: view.set_overlay(name, on))
