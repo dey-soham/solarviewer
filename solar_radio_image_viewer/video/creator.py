@@ -950,12 +950,11 @@ def _extent(header, options):
     columns, rows = header["NAXIS1"], header["NAXIS2"]
     scale = None
     try:
-        from astropy.wcs import WCS
         from astropy.wcs.utils import proj_plane_pixel_scales
 
-        wcs = WCS(header, naxis=2)
-        if wcs.has_celestial:
-            scale = tuple(float(abs(v)) for v in proj_plane_pixel_scales(wcs.celestial))
+        from ..coordinates.sky_grid import sky_wcs
+
+        scale = tuple(float(abs(v)) for v in proj_plane_pixel_scales(sky_wcs(header)))
     except Exception:
         pass
     return {

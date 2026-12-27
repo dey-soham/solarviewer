@@ -507,16 +507,16 @@ def boxes_in_coordinates(path, options, before, boxes):
     it in the coordinates of ``options``: around the same position on the sky and
     of the same size, as the main window keeps its view (processing/sky_view.py).
     None for one that is not in the image any more. Raises FrameError."""
-    from astropy.wcs import WCS
+    from ..coordinates.sky_grid import sky_wcs
 
     images = []
     for coordinates in (before, options.get("coordinates")):
         file = frame_file(path, dict(options, coordinates=coordinates))
         try:
             header = fits_header(file)
+            wcs = sky_wcs(header)
         except Exception as e:
             raise FrameError(why_unreadable(path, e))
-        wcs = WCS(header, naxis=2)
         images.append(((header["NAXIS1"], header["NAXIS2"]), wcs_kind(wcs), wcs, dict(header)))
     old, (shape, kind, wcs, header) = images
     if kind == old[1]:
