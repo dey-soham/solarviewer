@@ -86,8 +86,8 @@ Sun's rotation themselves (`series_frames.turn_along()`). Between images taken
 from two places in space (`layer_geometry.two_places()`) it goes over the Sun's
 surface. What an image has no place for is `away` (`core/marks.py`): neither
 drawn nor measured, and back on the first image that has one. The curve under
-the image, the pictures that pass, the Time series window and Create video ask
-the same functions.
+the image, the pictures that pass, the Time series window and Create video
+(`video/region.py`) ask the same functions.
 
 **Large images** of 4096 × 4096 pixels are why some things are done in one way
 only. An image's plane, `[x, y]`, lies in memory column after column: go through
