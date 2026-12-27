@@ -519,14 +519,6 @@ def get_stylesheet(palette, is_dark=True):
     QMainWindow, QDialog, QMessageBox {{
         background-color: {p['window']};
     }}
-    QToolTip {{
-        background-color: {p['surface_elevated']};
-        color: {p['text']};
-        border: 1px solid {p['border_light']};
-        border-radius: {RADIUS}px;
-        padding: {SPACE_XS}px {SPACE_S}px;
-        font-size: {FONT_SMALL}pt;
-    }}
     QScrollArea {{
         background-color: transparent;
         border: none;
@@ -2029,7 +2021,7 @@ def get_stylesheet(palette, is_dark=True):
         background-color: {p['hover']};
         color: {p['text']};
     }}
-    /* (menus and the lists of drop-down boxes paint themselves: ui/popups.py) */
+    /* (menus, tooltips and the lists of drop-down boxes paint themselves: ui/popups.py) */
 
     /* ===== Progress, status ===== */
     QProgressBar {{

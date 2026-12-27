@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QFrame,
+    QLabel,
     QMenu,
     QMenuBar,
     QProxyStyle,
@@ -37,6 +38,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from . import tooltips
 from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark
 from .qt_exit import before_qt_exit
 from .styles import FONT_CAPTION, RADIUS_LG, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, reduce_motion, text_font, theme_manager
@@ -139,10 +141,11 @@ class Shade(QWidget):
 
 
 class _Open:
-    """A popup that is open: how much of it is seen yet, and its shades."""
+    """A popup that is open: how much of it is seen yet, its shades, and for a
+    tooltip the ``card`` that is painted in it."""
 
-    def __init__(self, popup, shades):
-        self.popup, self.shades, self.seen = popup, shades, 1.0
+    def __init__(self, popup, card=None):
+        self.popup, self.card, self.shades, self.seen = popup, card, [], 1.0
 
 
 class Popups(QObject):
@@ -154,6 +157,7 @@ class Popups(QObject):
         self.setObjectName("Popups")
         self._open = {}  # by their addresses: Qt hands us most of them, and not always as the same object
         self._coming = None  # the _Open that fades in
+        self._placing = False  # a tooltip is being laid out
         self._fade = QVariantAnimation(self)
         self._fade.setDuration(FADE_MS)
         self._fade.setEasingCurve(QEasingCurve.OutCubic)
@@ -167,7 +171,9 @@ class Popups(QObject):
         setWindowFlags: that gives it a parent and a style anew, while the style
         sheet is busy with it.)"""
         if not popup.testAttribute(Qt.WA_WState_Created):
-            popup.overrideWindowFlags(popup.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+            flags = popup.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
+            # (the mouse goes through a tooltip, which goes when it leaves the control)
+            popup.overrideWindowFlags(flags | Qt.WindowTransparentForInput if _is_tip(popup) else flags)
             popup.setAttribute(Qt.WA_TranslucentBackground, see_through())
         popup.installEventFilter(self)
 
@@ -186,17 +192,43 @@ class Popups(QObject):
         elif kind == QEvent.Hide:
             self._closed(popup)
         elif kind in (QEvent.Move, QEvent.Resize):
-            found = self._open.get(sip.unwrapinstance(popup))
-            if found is not None:
-                for shade in found.shades:
-                    if not sip.isdeleted(shade):
-                        shade.lie_under(popup.geometry())
-        elif kind == QEvent.Paint and isinstance(popup, QFrame) and _is_list(popup):
-            painter = QPainter(popup)
-            painter.setOpacity(self.seen(popup))
-            paint_card(painter, popup.rect(), popup.testAttribute(Qt.WA_TranslucentBackground))
-            return True
+            self._moved(popup)
+        elif kind == QEvent.Paint and not isinstance(popup, QMenu):
+            return self._paint(popup)
         return False
+
+    def _paint(self, popup):
+        """The ground of a list or a tooltip, and what a tooltip says. (A menu's
+        style draws all of it.)"""
+        found = self._open.get(sip.unwrapinstance(popup))
+        if found is None:
+            return False
+        if found.card is not None and found.card.text != popup.text():  # (another one of the same size)
+            self._moved(popup)
+        painter = QPainter(popup)
+        painter.setOpacity(found.seen)
+        paint_card(painter, popup.rect(), popup.testAttribute(Qt.WA_TranslucentBackground))
+        if found.card is not None:
+            found.card.paint(painter, QRectF(popup.rect()))
+        return True
+
+    def _moved(self, popup):
+        found = self._open.get(sip.unwrapinstance(popup))
+        if found is None or self._placing:
+            return
+        if found.card is not None:  # (Qt has put the tooltip of the next control in the same window)
+            found.card = self._lay_out(popup)
+            popup.update()
+        for shade in found.shades:
+            if not sip.isdeleted(shade):
+                shade.lie_under(popup.geometry())
+
+    def _lay_out(self, tip):
+        self._placing = True
+        try:
+            return tooltips.lay_out(tip)
+        finally:
+            self._placing = False
 
     def _opened(self, popup):
         self._closed(popup)
@@ -204,9 +236,10 @@ class Popups(QObject):
             _stand_apart(popup)
         elif _is_list(popup):
             _place_list(popup)
-        shades = [Shade(window) for window in self._windows_under(popup)]
-        opened = self._open[sip.unwrapinstance(popup)] = _Open(popup, shades)
-        for shade in shades:
+        opened = _Open(popup, self._lay_out(popup) if _is_tip(popup) else None)
+        opened.shades = [Shade(window) for window in self._windows_under(popup)]
+        self._open[sip.unwrapinstance(popup)] = opened
+        for shade in opened.shades:
             shade.lie_under(popup.geometry())
         if reduce_motion():
             return
@@ -272,13 +305,18 @@ def popups():
     return app.findChild(Popups, "Popups", Qt.FindDirectChildrenOnly) or Popups(app)
 
 
-# ------------------------------------------------------------- the lists
-
-
+# (two classes that Qt keeps to itself)
 def _is_list(widget):
-    """Whether ``widget`` is the window that the list of a QComboBox drops
-    down in (a class that Qt keeps to itself)."""
+    """Whether ``widget`` is the window that the list of a QComboBox drops down in."""
     return widget.metaObject().className() == "QComboBoxPrivateContainer"
+
+
+def _is_tip(widget):
+    """Whether ``widget`` is the window that Qt shows tooltips in."""
+    return widget.metaObject().className() == "QTipLabel"
+
+
+# ------------------------------------------------------------- the lists
 
 
 def _dress_list(container):
@@ -563,6 +601,8 @@ class _Style(QProxyStyle):
         elif type(what) is QFrame and _is_list(what):
             self._popups.dress(what)
             _dress_list(what)
+        elif type(what) is QLabel and _is_tip(what):
+            self._popups.dress(what)
         return super().polish(what)
 
 
@@ -571,3 +611,5 @@ def start_popups(app):
     if app.property("popups") is None:
         app.setProperty("popups", True)
         app.setStyle(_Style(app))
+        for effect in (Qt.UI_FadeMenu, Qt.UI_AnimateMenu, Qt.UI_AnimateCombo, Qt.UI_FadeTooltip, Qt.UI_AnimateTooltip):
+            app.setEffectEnabled(effect, False)  # (a desktop's own wish for them: Qt then shows a picture in their place)
