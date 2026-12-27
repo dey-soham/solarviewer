@@ -16,7 +16,7 @@ Tab to Cancel and Enter had the settings applied, or the download begun.
 """
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QObject, QRect, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractScrollArea,
     QAbstractSpinBox,
@@ -101,14 +101,16 @@ class FocusRing(QFrame):
         self.settle()
 
     def leave(self):
-        """Lie round nothing."""
-        for widget in self._watched:
+        """Lie round nothing. Returns the widgets it held on to."""
+        held = self._watched
+        for widget in held:
             if not sip.isdeleted(widget):
                 widget.removeEventFilter(self)
         if isinstance(self._control, QTabBar) and not sip.isdeleted(self._control):
             self._control.currentChanged.disconnect(self.settle)
         self._control, self._watched = None, []
         self.hide()
+        return held
 
     def settle(self, *_):
         """Take its place as things are now."""
@@ -150,17 +152,23 @@ class _Keys(QObject):
         self._leave()
 
     def _leave(self):
+        held = []
         if self._ring is not None and not sip.isdeleted(self._ring):
-            self._ring.leave()
+            held += self._ring.leave()
         if self._button is not None and not sip.isdeleted(self._button):
             self._button.removeEventFilter(self)
         self._button = None
+        return held
 
     def _clicked(self):
         self._keyed = False
 
     def _moved(self, _old, now):
-        self._leave()
+        # Qt is in the middle of taking the keys from one window to another. If
+        # the one they leave is closed and nobody else holds it, letting go of
+        # it here would delete it under Qt's hands, which ended the program
+        held = self._leave()
+        QTimer.singleShot(0, lambda: held.clear())
         if now is None:  # (another application's turn)
             return
         name_field(now)
