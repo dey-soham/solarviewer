@@ -111,6 +111,8 @@ class ToolLink(QObject):
         self._times = {}  # (remote, folder files) -> the Images, of the last few
         self._listings = {}  # (what lists it, remote, folder) -> (stamp, listing)
         self._request = 0  # the latest request (earlier ones are dropped)
+        self._looking = None  # the request of a time dragged along whose image is looked for
+        self._waits = None  # the last time it was dragged to since then, which is asked for after that
         self._showing = False  # an image is being opened for one, waiting in an event loop
         self._dragged = None  # the pane and the step a time dragged along in a tool is at
         self._rests = QTimer(self, singleShot=True, interval=REST_MS)
@@ -305,6 +307,11 @@ class ToolLink(QObject):
             target = datetime.fromisoformat(iso)
         except ValueError:
             return
+        self._waits = None
+        if passing and self._looking == self._request:
+            # (each would drop the one before it: where finding one takes longer than the next is away, none passed)
+            self._waits = iso, freq_mhz, passing
+            return
         tab = self.main_window.tab_widget.currentWidget()
         plane = self._plane_about(tab, target, freq_mhz)
         if plane is not None:
@@ -339,6 +346,7 @@ class ToolLink(QObject):
         reference = files[current] if 0 <= current < len(files) else files[0]
         self._request += 1
         request = self._request
+        self._looking = request if passing else None
         job = _Times(
             lambda progress: self._look_for(
                 remote, files, reference, target, freq_mhz, passing, progress, lambda: request != self._request
@@ -348,9 +356,7 @@ class ToolLink(QObject):
         job.progress.connect(
             lambda done, total: task.update(label="Reading the images' times…", done=done, total=total)
         )
-        job.done.connect(
-            lambda result: self._show_nearest(request, tab, files, target, freq_mhz, passing, result)
-        )
+        job.done.connect(lambda result: self._found(request, tab, files, target, freq_mhz, passing, result))
         job.start()
 
     @staticmethod
@@ -482,6 +488,17 @@ class ToolLink(QObject):
 
     # ---------- Back here ----------
 
+    def _found(self, request, *found):
+        """The image of a time is found: it is shown, and that of the time it
+        was dragged to meanwhile is looked for."""
+        if sip.isdeleted(self):
+            return
+        if request == self._looking:
+            self._looking = None
+        self._show_nearest(request, *found)
+        if self._waits is not None and self._looking is None:
+            self.show_time(*self._waits)
+
     def _show_nearest(self, request, tab, files, target, freq_mhz, passing, result):
         """Show the image of the time ``target``, as it was found (``result``,
         of :meth:`_look_for`), a cube at its channel nearest ``freq_mhz``."""
@@ -563,7 +580,7 @@ class ToolLink(QObject):
         tab, step = self._dragged
         if sip.isdeleted(tab) or not tab.page.player.scrubbing:
             return  # (the user has gone on here)
-        if is_busy() or tab.page.player.going_over:
+        if is_busy() or tab.page.player.going_over or self._looking == self._request:
             self._rests.start()
         else:
             tab.page.player.let_go(tab, step)
