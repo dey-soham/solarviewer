@@ -95,7 +95,7 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None)
     """Draw ``annotations`` (see annotations_from_viewer) on frame axes
     ``ax``, whose image has ``header`` (``region_origin``: the lower left
     corner of the region shown)."""
-    from matplotlib.patches import Circle, Ellipse, Rectangle
+    from ..shape_annotations import draw_arrow, draw_shape, draw_text
 
     frame = annotations.get("frame", "pixel")
     x0, y0 = region_origin
@@ -126,76 +126,27 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None)
             x, y = wcs.wcs_world2pix([list(point)], 0)[0]
             return x - x0, y - y0
 
+    def shape(s):
+        (x, y), width = to_pixel(s["center"]), s["width"]
+        sizes = dict(width=width * pixels_per_unit, height=s.get("height", width) * pixels_per_unit, unit="pixels")
+        draw_shape(None, ax, dict(s, center_x=x, center_y=y, **sizes))
+
+    def text(t):
+        x, y = to_pixel(t["position"])
+        draw_text(ax, dict(t, x=x, y=y))
+
+    def arrow(a):
+        (x1, y1), (x2, y2) = to_pixel(a["start"]), to_pixel(a["end"])
+        draw_arrow(ax, dict(a, x1=x1, y1=y1, x2=x2, y2=y2))
+
     # Annotations partly outside the image must not widen the view
     limits = ax.get_xlim(), ax.get_ylim()
-    for s in annotations.get("shapes", []):
-        try:
-            cx, cy = to_pixel(s["center"])
-            w, h = s["width"] * pixels_per_unit, s.get("height", s["width"]) * pixels_per_unit
-            style = dict(
-                fill=s.get("fill", False),
-                facecolor=s.get("facecolor", "none") if s.get("fill") else "none",
-                edgecolor=s.get("color", "white"),
-                linestyle=s.get("linestyle", "-"),
-                linewidth=s.get("linewidth", 1.5),
-                alpha=s.get("alpha", 0.8),
-            )
-            kind = s["type"]
-            if kind == "circle":
-                patch = Circle((cx, cy), radius=w / 2.0, **style)
-            elif kind == "ellipse":
-                patch = Ellipse((cx, cy), width=w, height=h, angle=s.get("angle", 0.0), **style)
-            elif kind == "square":
-                patch = Rectangle((cx - w / 2.0, cy - w / 2.0), w, w, **style)
-            elif kind == "rectangle":
-                patch = Rectangle(
-                    (cx - w / 2.0, cy - h / 2.0), w, h, angle=s.get("angle", 0.0), **style
-                )
-            else:
-                continue
-            ax.add_patch(patch)
-            if s.get("label"):
-                ax.text(
-                    cx, cy, f"  {s['label']}", color=style["edgecolor"], fontsize=9,
-                    alpha=style["alpha"], verticalalignment="center", clip_on=True,
-                )
-        except Exception as e:
-            logger.warning(f"Shape annotation not drawn: {e}")
-    for t in annotations.get("texts", []):
-        try:
-            x, y = to_pixel(t["position"])
-            ax.text(
-                x, y, t["text"],
-                color=t.get("color", "yellow"),
-                fontsize=t.get("fontsize", 12),
-                fontweight=t.get("fontweight", "normal"),
-                fontstyle=t.get("fontstyle", "normal"),
-                bbox=(
-                    dict(boxstyle="round,pad=0.3", facecolor=t["background"], alpha=0.7)
-                    if t.get("background")
-                    else None
-                ),
-                alpha=t.get("alpha", 1.0),
-                clip_on=True,
-            )
-        except Exception as e:
-            logger.warning(f"Text annotation not drawn: {e}")
-    for a in annotations.get("arrows", []):
-        try:
-            ax.annotate(
-                "",
-                xy=to_pixel(a["end"]),
-                xytext=to_pixel(a["start"]),
-                arrowprops=dict(
-                    arrowstyle="-|>",
-                    color=a.get("color", "red"),
-                    lw=a.get("linewidth", 2.0),
-                    mutation_scale=a.get("head_width", 8),
-                ),
-                alpha=a.get("alpha", 1.0),
-            )
-        except Exception as e:
-            logger.warning(f"Arrow annotation not drawn: {e}")
+    for kind, draw in (("shapes", shape), ("texts", text), ("arrows", arrow)):
+        for one in annotations.get(kind, []):
+            try:
+                draw(one)
+            except Exception as e:
+                logger.warning(f"Annotation not drawn: {e}")
     ax.set_xlim(*limits[0])
     ax.set_ylim(*limits[1])
 
