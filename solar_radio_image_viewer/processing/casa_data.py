@@ -142,14 +142,17 @@ def why_no_start(error):
     if kind in ("NoReadme", "BadReadme", "BadLock"):
         # (what is left of a download that was ended half way; CASA goes
         # neither on with it nor over it, at this start or any later one)
-        return _broken_off(folder, "start SolarViewer again")
+        return _broken_off(config)
     return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
 
 
-def _broken_off(folder, then):
+def _broken_off(config):
+    # (CASA fills an empty folder as it loads only with both of its switches on)
+    looks = config.measures_auto_update and config.data_auto_update
+    then = "start SolarViewer again" if looks else "run python -m casaconfig --update-all"
     return (
-        f"CASA cannot use the tables it computes with, in {folder}: a download of them seems to have been "
-        f"broken off. Empty that folder and {then}: CASA then downloads them anew, about 870 MB."
+        f"CASA cannot use the tables it computes with, in {config.measurespath}: a download of them seems to have "
+        f"been broken off. Empty that folder and {then}: CASA then downloads them anew, about 870 MB."
     )
 
 
@@ -172,10 +175,8 @@ def cut_short():
             return "", ""
     except Exception:  # (no CASA, no lock yet, or another program's)
         return "", ""
-    looks = config.measures_auto_update
     return which, (
-        _broken_off(config.measurespath, "start SolarViewer again" if looks else "run python -m casaconfig --update-all")
-        + " SolarViewer shows and measures images without them; other work with CASA may fail."
+        _broken_off(config) + " SolarViewer shows and measures images without them; other work with CASA may fail."
     )
 
 
