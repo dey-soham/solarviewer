@@ -48,9 +48,11 @@ import os
 import struct
 from functools import lru_cache
 
-from PyQt5.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, qRegisterResourceData
-from PyQt5.QtGui import QIcon, QIconEngine, QPainter, QPixmap
-from PyQt5.QtWidgets import QPushButton, QSizePolicy, QWidget
+from PyQt5.QtCore import QByteArray, QPointF, QRectF, QSize, QSizeF, Qt, qRegisterResourceData
+from PyQt5.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPixmap
+from PyQt5.QtWidgets import QAbstractButton, QAction, QLineEdit, QPushButton, QSizePolicy, QWidget
+
+from .icon_fit import best_move
 
 # Package root (solar_radio_image_viewer/), where assets/ lives
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,67 +94,93 @@ def _drawing(name, colour, stroke):
     return _markup(name).replace("#000000", colour).replace('stroke-width="2"', f'stroke-width="{stroke:g}"')
 
 
-@lru_cache(maxsize=None)
-def icon_pixmap(name, size, colour, stroke=None, ratio=2):
+def icon_pixmap(name, size, colour, stroke=None, ratio=None):
     """The icon ``name`` ("ruler") drawn ``size`` pixels square in ``colour``
-    ("#rrggbb"), for a screen scaled ``ratio`` times. (``stroke``: how wide its
-    lines are on the grid of 24, if not as the size wants it.)"""
+    ("#rrggbb"), for a screen scaled ``ratio`` times (as the sharpest there is,
+    if not given: shown at another scale it is not sharp). ``stroke``: how wide
+    its lines are on the grid of 24, if not as the size wants it."""
+    ratio = ratio or QGuiApplication.instance().devicePixelRatio()
+    return _drawn(name, colour, stroke or _stroke(size), max(1, round(size * ratio)), ratio)
+
+
+@lru_cache(maxsize=None)
+def _drawn(name, colour, stroke, pixels, ratio):
     from PyQt5.QtSvg import QSvgRenderer
 
-    pixels = max(1, round(size * ratio))
     pixmap = QPixmap(pixels, pixels)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
-    markup = _drawing(name, colour, stroke or _stroke(size))
-    QSvgRenderer(QByteArray(markup.encode("utf-8"))).render(painter)
+    # (in a small one a line is about as wide as a pixel)
+    right, down = best_move(_markup(name), pixels, stroke) if pixels < 32 else (0, 0)
+    drawing = QSvgRenderer(QByteArray(_drawing(name, colour, stroke).encode("utf-8")))
+    drawing.render(painter, QRectF(right, down, pixels, pixels))
     painter.end()
     pixmap.setDevicePixelRatio(ratio)
     return pixmap
+
+
+def _put(painter, pixmap, middle):
+    """``pixmap`` round the point ``middle``, on whole pixels of the screen:
+    between two of them it would be smoothed."""
+    size = QSizeF(pixmap.size()) / pixmap.devicePixelRatioF()
+    to_screen = painter.deviceTransform()
+    corner = to_screen.map(QPointF(middle.x() - size.width() / 2, middle.y() - size.height() / 2))
+    corner = QPointF(round(corner.x()), round(corner.y()))
+    painter.drawPixmap(to_screen.inverted()[0].map(corner), pixmap)
 
 
 def draw_icon(painter, name, rect, colour):
     """``name`` in ``colour`` ("#rrggbb") in the middle of ``rect``, as large
     as its shorter side: for a widget or a row that paints itself."""
     rect = QRectF(rect)
-    size = min(rect.width(), rect.height())
-    pixmap = icon_pixmap(name, size, colour, ratio=painter.device().devicePixelRatioF())
-    # (put on whole pixels of the screen, not smoothed over two)
-    smooth = painter.testRenderHint(QPainter.SmoothPixmapTransform)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
-    painter.drawPixmap(QPointF(rect.center().x() - size / 2, rect.center().y() - size / 2), pixmap)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform, smooth)
+    ratio = painter.device().devicePixelRatioF()
+    _put(painter, icon_pixmap(name, min(rect.width(), rect.height()), colour, ratio=ratio), rect.center())
+
+
+@lru_cache(maxsize=None)
+def _beside_words(name, width, pixels, colour, stroke, after):
+    """The picture of ``name`` at the left end of one ``width`` wide, or at its
+    right end if it stands ``after`` the words: the rest is their distance."""
+    pixmap = QPixmap(width, pixels)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.drawPixmap(width - pixels if after else 0, 0, icon_pixmap(name, pixels, colour, stroke, 1))
+    painter.end()
+    return pixmap
 
 
 class _Engine(QIconEngine):
     """Draws an icon as large as Qt asks for it, in the theme's colours of that
     moment. (It must not raise: Qt calls it while it paints.)"""
 
-    def __init__(self, name, size, ink, on, over):
+    def __init__(self, name, size, ink, on, over, after):
         super().__init__()
-        self._what = name, size, ink, on, over
+        self._what = name, size, ink, on, over, after
 
     def pixmap(self, size, mode, state):
         from .styles import theme_manager
 
-        name, drawn_for, ink, on, over = self._what
+        name, drawn_for, ink, on, over, after = self._what
         if mode == QIcon.Disabled:
             token = "text_off"
         elif state == QIcon.On or mode == QIcon.Selected:
             token = on
         else:
             token = over if mode == QIcon.Active else ink
+        colour = theme_manager.palette[token]
         # (``size`` is in the screen's pixels: the stroke goes by the size in the window)
-        pixels = max(1, min(size.width(), size.height()))
-        return icon_pixmap(name, pixels, theme_manager.palette[token], _stroke(drawn_for), 1)
+        pixels, stroke = max(1, min(size.width(), size.height())), _stroke(drawn_for)
+        if size.width() > pixels:
+            return _beside_words(name, size.width(), pixels, colour, stroke, after)
+        return icon_pixmap(name, pixels, colour, stroke, 1)
 
     def paint(self, painter, rect, mode, state):
         ratio = painter.device().devicePixelRatioF()
         pixels = round(min(rect.width(), rect.height()) * ratio)
         pixmap = QPixmap(self.pixmap(QSize(pixels, pixels), mode, state))
         pixmap.setDevicePixelRatio(ratio)
-        middle, half = QRectF(rect).center(), pixels / ratio / 2
-        painter.drawPixmap(QPointF(middle.x() - half, middle.y() - half), pixmap)
+        _put(painter, pixmap, QRectF(rect).center())
 
     def clone(self):
         return _Engine(*self._what)
@@ -163,27 +191,56 @@ def icon(name, size=16, ink="text_2", on="accent_text", over="text"):
     colours (the names of tokens in ui.styles): ``ink``, ``over`` under the
     pointer, ``on`` while its button is checked or its row chosen, and the
     colour of greyed text while it is disabled."""
-    return _icon(name, size, ink, on, over)
+    return _icon(name, size, ink, on, over, False)
 
 
 @lru_cache(maxsize=None)
-def _icon(name, size, *inks):
+def _icon(name, size, ink, on, over, after):
     from .styles import theme_manager
 
     _markup(name)  # (a name there is not is told here, not while Qt paints)
-    for token in inks:
+    for token in (ink, on, over):
         theme_manager.palette[token]
-    return QIcon(_Engine(name, size, *inks))
+    return QIcon(_Engine(name, size, ink, on, over, after))
 
 
 def set_icon(button, name, size=16, ink="text_2", on="accent_text"):
     """``button`` (or an action) has the icon ``name`` from now on. It follows
-    the theme by itself."""
+    the theme by itself. Set the button's words first, if it has some."""
     # (what is under the pointer is brighter; a push button is that for Qt while it has the keys)
     still = isinstance(button, QPushButton) or ink not in ("text_2", "text_3")
-    button.setIcon(icon(name, size, ink, on, ink if still else "text"))
-    if hasattr(button, "setIconSize"):
-        button.setIconSize(QSize(size, size))
+    after = isinstance(button, QWidget) and button.layoutDirection() == Qt.RightToLeft
+    button.setIcon(_icon(name, size, ink, on, ink if still else "text", after))
+    if isinstance(button, QAbstractButton):
+        # Qt leaves 4 pixels to the words: 4 more
+        button.setIconSize(QSize(size + 4 if button.text() else size, size))
+
+
+def add_icon(field, name, said):
+    """The icon ``name`` before the words of the QLineEdit ``field``: the
+    action it is for, called ``said``."""
+    action = field.addAction(icon(name), QLineEdit.LeadingPosition)
+    action.setText(said)
+    field.setTextMargins(-5, 0, 0, 0)  # (Qt leaves more room beside it than there is on a button)
+    return action
+
+
+def add_clear_button(field):
+    """The QLineEdit ``field`` has a cross at its end that empties it, seen
+    while there is something in it."""
+    field.setClearButtonEnabled(True)
+    cross = field.findChild(QAction, "_q_qlineeditclearaction")
+    button = next(widget for widget in cross.associatedWidgets() if widget is not field)
+    seen = button.isVisibleTo(field)
+    set_icon(cross, "x")  # (Qt's own is of one grey in both themes)
+    button.setVisible(seen)  # (a change of its action shows it)
+
+
+def as_search_field(field):
+    """The QLineEdit ``field`` is one to find something with: the glass stands
+    before its words, and a cross at its end empties it."""
+    add_icon(field, "search", "Search")
+    add_clear_button(field)
 
 
 class IconLabel(QWidget):
