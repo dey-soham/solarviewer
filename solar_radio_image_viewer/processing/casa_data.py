@@ -149,6 +149,19 @@ def why_no_start(error):
     return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
 
 
+def until_replaced():
+    """What Ctrl+C waits for while CASA replaces its tables ("SolarViewer ends
+    when ..."), and the way out, as a server that takes a request and does not
+    answer puts it off for ever. What that costs is said here: the next start
+    does not say it, since CASA loads with tables cut short, too."""
+    from casaconfig import config
+
+    return (
+        f"CASA has replaced its tables. Ctrl+\\ ends it now, but then empty {config.measurespath}: "
+        "CASA has to download them all anew, about 870 MB"
+    )
+
+
 def _checking(original, report, state):
     """``original`` (asks a server what it has), reported while it runs."""
 

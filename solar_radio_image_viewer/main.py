@@ -99,7 +99,7 @@ class LoaderThread(QThread):
         from .processing import casa_data
 
         if event == casa_data.REPLACE:
-            self.ends_when.emit("CASA has replaced its tables")
+            self.ends_when.emit(casa_data.until_replaced())
         else:
             self.waiting.emit(*casa_data.describe(event, what, megabytes))
 
