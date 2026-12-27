@@ -377,13 +377,13 @@ class Model(QObject):
 
     def want(self, finds, channels=None, of_one_time=False):
         """The page on screen shows what a job ``finds``, in the images chosen
-        or, ``of_one_time``, in those of the time on screen. All channels of a
-        cube are measured too, while there is a spectrum of them to look at:
-        ``channels`` is "on screen" for those of the image on screen, "mean"
-        for those of all images chosen, None for none."""
-        self._of_one_time = of_one_time
-        if (finds, channels) != (self.finds, self._channels_wanted):
-            self.finds, self._channels_wanted = finds, channels
+        or, ``of_one_time``, in those of the time on screen, which are measured
+        then, too, where they are not chosen. All channels of a cube are measured
+        while there is a spectrum of them to look at: ``channels`` is "on screen"
+        for those of the image on screen, "mean" for those of all images chosen,
+        None for none."""
+        if (finds, channels, of_one_time) != (self.finds, self._channels_wanted, self._of_one_time):
+            self.finds, self._channels_wanted, self._of_one_time = finds, channels, of_one_time
             self._subjects.takes_cuts = finds == LINE
             self._look_soon.start()
             self.measure()
@@ -503,7 +503,7 @@ class Model(QObject):
         """Whether each image of ``series`` is one of those that the page on
         screen is of: those of the time on screen, if it is of one time; else of
         those chosen, along a line the ones at the frequency on screen."""
-        of_that_time = self._of_time_on_screen() if self._of_one_time and self.on_screen is not None else []
+        of_that_time = self._of_time_on_screen()
         if of_that_time:
             there = np.zeros(len(self.series), bool)
             there[of_that_time] = True
@@ -514,13 +514,16 @@ class Model(QObject):
         return there
 
     def _of_time_on_screen(self):
-        """The images of the time on screen, chosen or not: at each frequency all
-        that there are (a map in K is beside the image it was made of). Of the
-        channels of a cube it is the one on screen."""
+        """The images that a page of one time is of, those of the time on screen,
+        be it in the part chosen or not: at each frequency all that there are (a
+        map in K is beside the image it was made of). Of the channels of a cube it
+        is the one on screen. None for another page."""
+        if not self._of_one_time or self.on_screen is None:
+            return []
         if self._channels_wanted is not None:
             return [self.on_screen]
         there = {self.series.frequency_of(place): place for place in self.series.spectrum(self.on_screen)}
-        tracks = [track for track in self.tracks if track.frequency is not None and track.frequency in there]
+        tracks = [track for track in self.chosen if track.frequency is not None and track.frequency in there]
         return [place for track in tracks for place in self._beside(track, there[track.frequency]).tolist()]
 
     def shown_for(self, track, place, unit):
@@ -554,7 +557,7 @@ class Model(QObject):
         return self.subject.unit == "k" and flux_scale(unit) == "jy"
 
     def measure(self):
-        """Find what is not known yet of the images chosen (or only tell how
+        """Find what is not known yet of the images ``wanted`` (or only tell how
         much that is, while the user has stopped it)."""
         if self.series is None or self.measurer.reading:
             return
@@ -619,7 +622,7 @@ class Model(QObject):
         return self._named(None)
 
     def lacks(self, quantity):
-        """Whether ``quantity`` is known of none of the images chosen, though
+        """Whether ``quantity`` is known of none of the images ``wanted``, though
         all of them are measured."""
         tables, wanted = [table for _name, table in self.tables()], self.wanted
         return bool(tables) and tables[0].done[wanted].all() and not any(
@@ -627,7 +630,7 @@ class Model(QObject):
         )
 
     def is_off(self, region):
-        """Whether ``region`` has no pixel in any of the images chosen, which
+        """Whether ``region`` has no pixel in any of the images ``wanted``, which
         are all measured."""
         table = self.table(region) if region is not None else None
         if table is None or not table.said[OFF]:
@@ -636,7 +639,7 @@ class Model(QObject):
         return bool(table.done[wanted].all()) and all(OFF in table.notes.get(place, ()) for place in wanted.tolist())
 
     def unmeasured(self, quantity=None):
-        """What to say of the images chosen that were not measured, or whose
+        """What to say of the images ``wanted`` that were not measured, or whose
         ``quantity`` is not shown, and which they are and why; two empty texts
         if there is none."""
         if self.series is None:
@@ -688,28 +691,30 @@ class Model(QObject):
         )
 
     def _apart(self, table):
-        """In how many of the images chosen what ``table`` is of was left out
+        """In how many of the images ``wanted`` what ``table`` is of was left out
         for their size (Job.why_not_there)."""
         return int(np.count_nonzero(table.apart & self.wanted)) if table.apart.any() else 0
 
     @property
     def all_apart(self):
-        """Whether all of the images chosen are of another size than those
+        """Whether all of the images ``wanted`` are of another size than those
         that what is measured in them was drawn on."""
-        tables, count = self.tables(), self.count
+        tables, count = self.tables(), np.count_nonzero(self.wanted)
         return bool(tables) and count > 0 and all(self._apart(table) == count for _name, table in tables)
 
     @property
     def wanted(self):
-        """Whether each image of ``series`` is one of those chosen."""
+        """Whether each image of ``series`` is one of those to measure: those
+        chosen, and those of the time on screen, if the page on screen is of it."""
         wanted = np.zeros(len(self.series), bool)
+        wanted[self._of_time_on_screen()] = True
         for track in self.chosen:
             places = self.places_in(track)
             wanted[track.places[places.start : places.stop]] = True
         return wanted
 
     def _order(self):
-        """The images chosen, the ones on screen first, then some spread over
+        """The images ``wanted``, the ones on screen first, then some spread over
         the whole of them, then those between."""
         wanted = self.wanted
         order = np.array(self.series.times(), int)
@@ -719,7 +724,7 @@ class Model(QObject):
         if self.finds == LINE and self.track_on_screen() is not None:
             first = np.isin(order, self.track_on_screen().places)  # (whose map is on screen)
         elif self.on_screen is not None:
-            first = np.isin(order, self.series.spectrum(self.on_screen))
+            first = np.isin(order, self._of_time_on_screen() or self.series.spectrum(self.on_screen))
         return np.concatenate([order[first], order[~first]])
 
     def stop(self):
@@ -838,7 +843,8 @@ class Model(QObject):
         if place != self.on_screen:
             before, self.on_screen = self.on_screen, place
             others = self.finds == LINE and self.measurer.measuring and not self._at_one_frequency(before, place)
-            if others or self._channels_wanted == "on screen" and self.subject.channels:
+            apart = self._of_one_time and self.part is not None  # (it may be outside of that)
+            if others or apart or self._channels_wanted == "on screen" and self.subject.channels:
                 self._measure_soon.start()
             self.moved.emit()
 

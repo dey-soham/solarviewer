@@ -29,7 +29,7 @@ from .line_cut import Line, values_at
 from .maps import beam_shape, flux_density, kelvin_by, kelvin_in_beam, unit_kind
 from .planes import image_planes
 from .regions import put_on_pixels, region_pixels, statistics
-from .rms import calm_noise, noise_box
+from .rms import calm_noise, least_noise, noise_box
 from .series import BEHIND, BEYOND, QUANTITIES, SOURCE_QUANTITIES, UNPLACED, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, turned_between, why
 from .sky_view import OFF, moved_boxes, snap
@@ -376,9 +376,10 @@ class _Image:
     @property
     def least_noise(self):
         """How much its values are apart where there is nothing to see. (Of an
-        image of light those in the RMS box are the quiet Sun's: that is no
-        noise. See differences.pixels_compared.)"""
-        return calm_noise(self.pix) if self.frame.of_light else self.noise
+        image of light those in the RMS box are the quiet Sun's, as they are
+        where that fills the field of a radio image: that is no noise. See
+        differences.pixels_compared.)"""
+        return calm_noise(self.pix) if self.frame.of_light else least_noise(self.pix, self.rms_box)
 
     @cached_property
     def beam_spread(self):

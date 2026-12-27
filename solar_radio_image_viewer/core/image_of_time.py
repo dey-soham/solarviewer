@@ -141,13 +141,23 @@ class Images:
 
     def agree(self, reference, headers):
         """Whether the times here are about those in the headers: by that of
-        the image at ``reference`` or, if it has none, by one near it."""
+        the image at ``reference`` or, if it has none, by one near it. Nor are
+        they where several images have one time here and others in their headers:
+        names can have that at which the whole observation began."""
         near = sorted(range(len(self.files)), key=lambda i: abs(i - reference))[:MOST_TRIED]
         first = [reference]
         if None in self._places:  # (the ones before and after it, too: are they of its frequency?)
             first = _around(reference, np.argsort(self._times, kind="stable"))
-        for asked in (first, near):
+        alike = {}
+        for i, named in enumerate(zip(self._times.tolist(), self._freqs)):
+            alike.setdefault(named, []).append(i)
+        most = max(alike.values(), key=len)
+        some = [most[0], most[len(most) // 2], most[-1]] if len(most) > 1 else []  # (one may have been cut short)
+        for asked in (list(dict.fromkeys(first + some)), near):
             self.note(asked, headers([self.files[i] for i in asked]))
+            late = [self._late[i] for i in some if not math.isnan(self._late[i])]
+            if late and max(late) - min(late) > SAME_TIME:
+                return False
             late = [self._late[i] for i in near if not math.isnan(self._late[i])]
             if late:
                 return abs(late[0]) <= NAMED

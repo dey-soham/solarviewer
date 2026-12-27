@@ -33,8 +33,7 @@ import numpy as np
 from .image_data import default_rms_box
 from .image_meta import file_signature
 from .line_cut import Line
-from .regions import statistics
-from .rms import noise_box
+from .rms import least_noise
 from .series_frames import (  # (Series, read_frame and read_frames are of this interface)
     LOST,
     MEASURE,
@@ -477,8 +476,9 @@ def difference(plane, reference, kind, floor=None):
       ``plane`` - ``reference``, in the unit they are in;
     - "ratio": ``plane`` / ``reference``, blank (NaN) where the reference is
       not above ``floor``, or 0. None is three times the noise of the
-      reference: the RMS in the box a new image gets, or in the band the
-      viewer takes when that is blank; 0 when it cannot be measured.
+      reference (rms.least_noise): the RMS in the box a new image gets, or in
+      the band the viewer takes when that is blank, but where the Sun fills the
+      field how much its calmest parts vary; 0 when it cannot be measured.
 
     Blank wherever either is blank (NaN or infinite). Neither is changed.
     """
@@ -493,10 +493,8 @@ def difference(plane, reference, kind, floor=None):
     plane, reference = plane.astype(exact), reference.astype(exact)
     if kind == "ratio":
         if floor is None:
-            box, _note = noise_box(reference, default_rms_box(reference.shape))
-            if box is not None:
-                floor = 3 * statistics(reference[box[0] : box[1], box[2] : box[3]])[0]["RMS"]
-        blank |= ~(reference > (floor or 0)) | (reference == 0)
+            floor = float(np.nan_to_num(3 * least_noise(reference, default_rms_box(reference.shape))))
+        blank |= ~(reference > floor) | (reference == 0)
         found = np.divide(plane, reference, out=np.empty_like(plane), where=~blank)
     else:
         with np.errstate(invalid="ignore"):  # (infinity less infinity)

@@ -10,12 +10,17 @@ from .dependencies import IA
 from .fits_io import readable_image_path
 from .image_data import default_rms_box
 from .image_meta import axis_degrees, casa_obs_time, header_frame, pixel_steps, sky_axes
+from .regions import statistics
 from .stokes import casa_stokes_labels, plane_index, rms_in_box
 
 MIN_BOX_PIXELS = 25  # a noise box with fewer measured pixels than this is not used
 # Of calm_noise: along a side as many parts, of at least so many pixels; of
 # them this percentile
 PARTS, MIN_SIDE, CALMEST = 24, 5, 5
+# The mean of the values in a noise box is at most this many times as high as they
+# are apart, or they are no noise: about 0 for a map of a Stokes parameter, 2 to 3
+# for one of a polarized intensity, which is never below zero
+ABOVE_ZERO = 5
 
 
 def estimate_rms_near_Sun(imagename, stokes="I", box=(0, 200, 0, 130)):
@@ -98,9 +103,10 @@ def edge_noise(data):
 
 
 def calm_noise(data):
-    """The noise of an image of light [x, y] (EUV, white light), whose values
-    reach to its edges and are hardly ever below zero: how much they differ
-    from one another in the calmest of its small parts. 0 if in none they do."""
+    """The noise of an image [x, y] whose values reach to its edges and are
+    hardly ever below zero, as those of an image of light do (EUV, white
+    light): how much they differ from one another in the calmest of its small
+    parts. 0 if in none they do."""
     step = max(1, int(np.sqrt(data.size / 1e6)))  # (some of a large image's pixels say it as well)
     data = data[::step, ::step]
     size = max(MIN_SIDE, min(data.shape) // PARTS)
@@ -109,6 +115,17 @@ def calm_noise(data):
     apart = parts[np.isfinite(parts).all(axis=1)].std(axis=1, dtype=float)
     apart = apart[apart > 0]  # (one value fills what a disk hides, or the corners)
     return float(np.percentile(apart, CALMEST)) if apart.size else 0.0
+
+
+def least_noise(data, rms_box):
+    """The noise of a radio image [x, y]: the RMS where noise_box has it, NaN if
+    that is nowhere. Where the Sun fills the field there is no empty sky in it:
+    the values there lie far above zero, and it is the calm_noise."""
+    box, _note = noise_box(data, rms_box)
+    if box is None:
+        return np.nan
+    found, _count = statistics(data[box[0] : box[1], box[2] : box[3]])
+    return calm_noise(data) if found["Mean"] > ABOVE_ZERO * found["Std dev"] else found["RMS"]
 
 
 def sun_pixel(csys, shape, header=None):
