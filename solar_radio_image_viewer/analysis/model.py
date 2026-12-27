@@ -16,7 +16,7 @@ from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 
 from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
-from ..processing.image_meta import file_signature, flux_scale
+from ..processing.image_meta import file_signature, flux_scale, unit_of_most
 from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, pixel_sizes, read_frame
 from ..processing.temp_files import session_folder
 from ..tools.roi_stats import RegionMark
@@ -484,14 +484,13 @@ class Model(QObject):
     def unit_of(self, table=None):
         """The unit of the images that what is shown of ``table`` is in: that of
         most of those the page is of, as its first table has them, so that all of
-        the page is in one. Where as many are in K as in Jy/beam it is the latter:
-        a map in K is made of an image, and saved beside it."""
+        the page is in one."""
         first = self._first_table() or table
-        units = list(first.common) if first is not None else []
-        if len(units) > 1:
+        counts = dict(first.common) if first is not None else {}
+        if len(counts) > 1:
             of = Counter(first.units[self._on_page()].tolist())
-            units = [max(units, key=lambda unit: (of[unit], flux_scale(unit) == "jy", unit))]
-        return units[0] if units else ""
+            counts = {unit: of[unit] for unit in counts}
+        return unit_of_most(counts)
 
     def _first_table(self):
         """The first of the ``tables`` that has a value of an image, or None."""

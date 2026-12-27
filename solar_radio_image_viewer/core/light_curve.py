@@ -14,7 +14,7 @@ import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, Qt, pyqtSignal
 
-from ..processing.image_meta import file_signature
+from ..processing.image_meta import file_signature, unit_of_most
 from ..processing.series import QUANTITIES, RegionSpec, Settings, measure_series, same_places
 from ..processing.series_pool import WORKERS
 
@@ -73,8 +73,7 @@ class Curve:
 
     def unit_of(self, name):
         """The unit of ``name``, by that of most images' values."""
-        known = Counter(unit for unit in self.units if unit is not None)
-        return QUANTITIES[name].unit(known.most_common(1)[0][0] if known else "")
+        return QUANTITIES[name].unit(unit_of_most(Counter(unit for unit in self.units if unit is not None)))
 
     def in_one_unit(self, name):
         """The values of ``name`` in its one unit: NaN for an image in another,

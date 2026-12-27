@@ -136,6 +136,14 @@ def flux_scale(unit):
     return "k" if is_kelvin(unit) else None if jansky_per_beam(unit) is None else "jy"
 
 
+def unit_of_most(counts):
+    """The unit that the values of several images are shown in, "" without any:
+    ``counts`` says how many are in which, and it is that of most. Where as many
+    are in K as in Jy/beam it is the latter: a map in K is made of an image, and
+    saved beside it."""
+    return max(counts, key=lambda unit: (counts[unit], flux_scale(unit) == "jy", unit), default="")
+
+
 def own_view(path):
     """(sky frame, flux_scale) that the image ``path`` is in itself."""
     return sky_frame(path), flux_scale(brightness_unit(path))
