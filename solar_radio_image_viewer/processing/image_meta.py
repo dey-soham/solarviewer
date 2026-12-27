@@ -507,6 +507,14 @@ def image_header(imagename):
     return header.copy()
 
 
+def casa_header(folder):
+    """Header text of the CASA image in ``folder``, read in a worker process
+    (CASA's tools may not be used on two threads at once)."""
+    from .series_pool import series_pool
+
+    return series_pool.submit(f"{__package__}.metadata", "casa_header_text", folder).result()
+
+
 # Where headers say when an image was taken: the first that gives a whole time
 # counts (images of the Nancay Radioheliograph have the day in DATE-OBS and
 # the time in DATE_OBS). DATE-BEG is the standard's word for the start,

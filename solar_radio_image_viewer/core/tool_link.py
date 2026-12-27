@@ -37,7 +37,8 @@ from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
 from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency
-from ..processing.image_meta import exposure_time, image_header
+from ..processing.fits_io import is_casa_image
+from ..processing.image_meta import casa_header, exposure_time, image_header
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
@@ -83,9 +84,6 @@ def _header_of(path):
     """The FITS header of the image ``path`` on this computer, read without
     unpacking or exporting it; None if it cannot be read."""
     from astropy.io import fits
-
-    from ..processing.fits_io import is_casa_image
-    from ..remote.remote_files import casa_header
 
     try:
         return fits.Header.fromstring(casa_header(path)) if is_casa_image(path) else image_header(path)
