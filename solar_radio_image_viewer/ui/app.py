@@ -26,6 +26,7 @@ from ..processing.casa_data import LOOK_FOR_NEWER
 from ..utils.saved_settings import saved
 from .activity import start_indicator
 from .focus_ring import start_focus_ring
+from .free_dialogs import watch_dialogs
 from .garbage import start_collecting
 from .qt_exit import end_on_interrupt
 from .styles import theme_manager
@@ -288,6 +289,7 @@ def create_app(theme=None, argv=None):
     start_collecting(app)
     start_indicator()
     start_focus_ring(app)
+    watch_dialogs(app)
     return app
 
 
