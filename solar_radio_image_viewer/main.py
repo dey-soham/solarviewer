@@ -73,6 +73,25 @@ class LoaderThread(QThread):
         self.message.emit(message)
         self.progress.emit(percent)
 
+    def _load_fonts(self):
+        """Matplotlib's list of the fonts there are. Where it has none yet it
+        writes one, under a lock: a program that ended in the middle would leave
+        the lock, and each later start would wait for it."""
+        from matplotlib import cbook
+
+        lock = getattr(cbook, "_lock_path", None)  # (a Matplotlib without it calls none)
+
+        def told(path):
+            self.ends_when.emit("Matplotlib has written its list of fonts")
+            return lock(path)
+
+        cbook._lock_path = told
+        try:
+            import matplotlib.font_manager  # noqa: F401
+        finally:
+            cbook._lock_path = lock
+            self.ends_when.emit("")
+
     def _casa_told(self, event, what, megabytes):
         """CASA asks its servers for newer data, or downloads them
         (processing.casa_data): the splash says so while it lasts, and Ctrl+C
@@ -101,10 +120,7 @@ class LoaderThread(QThread):
             use_local_tables()
 
             self._step("Loading Matplotlib…", 30)
-            self.ends_when.emit("Matplotlib has written its list of fonts")  # (at the first start)
-            import matplotlib.font_manager  # noqa: F401
-
-            self.ends_when.emit("")
+            self._load_fonts()
             import matplotlib.backends.backend_qt5agg  # noqa: F401
 
             self._step("Loading CASA tools…", 45)
