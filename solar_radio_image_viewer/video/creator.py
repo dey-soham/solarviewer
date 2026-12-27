@@ -1057,7 +1057,7 @@ _LAYER_LOOK = {
     f"{sign}_{what}" for sign in ("pos", "neg") for what in ("color", "linewidth", "linestyle")
 } | {"label", "show_labels"}
 _REGION_OPTIONS = {
-    "region_enabled", "region_image", "x_min", "x_max", "y_min", "y_max", "track_rotation",
+    "region_enabled", "region_image", "x_min", "x_max", "y_min", "y_max", "track_rotation", "_chosen_files",
 }
 
 

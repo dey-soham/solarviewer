@@ -26,6 +26,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ...processing.image_meta import file_signature
+from ...processing.planes import cube_of
 from ...remote.browser_parts import ElidedLabel, icon
 from ...ui.activity import ActivityLabel
 from ...ui.icons import launcher_icon
@@ -140,10 +142,14 @@ class PreviewRenderer(QObject):
             process_image_wrapper,
             scan_keys,
         )
+        from ..region import chosen_images
 
         asked = scan_keys(files, options)
         if self.remote is not None:
             files, options = self._fetch(request_id, files, index, options)
+        # (what the region was chosen on need not be a frame: it can go, and come back, meanwhile)
+        chosen = [file_signature(cube_of(path)[0]) for path in chosen_images(options, files)]
+        options = dict(options, _chosen_files=chosen)
 
         frame_key = (_setup_key(files, options), index)
         if frame_key in self._frames:
