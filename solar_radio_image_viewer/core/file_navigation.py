@@ -242,6 +242,8 @@ class FileNavigationMixin:
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
     _step_view = None  # what the pane showed when the step under way began (a sky_view.KeptView)
+    _view_due = None  # (the file shown, the sky frame and unit it could not be converted to: the next ones are)
+    _passing_image = False  # the marks wait for the converted image (MarksMixin._carry_marks)
     state_before = None  # ...and all of it, as a session has it, if that ends in a converted view
     _last_step_end = 0.0  # when the last step ended
     _step_settling = False  # ...with the keys pressed during it yet to come
@@ -978,7 +980,8 @@ class FileNavigationMixin:
         server's file that would not open before, is left alone, and
         PASSED_OVER returned. ``display``: the one it is kept in, lock or
         none (a _shown_display). ``view``: the (sky frame, unit) it is converted
-        to, as converted_to gives them; None: those of the image before."""
+        to, as converted_to gives them; None: those of the image before, or, if
+        that could not be converted, those that it was to be shown in."""
         listed_path = new_path = self._file_list[new_index]
         server_image = None
         if self._is_remote_mode:
@@ -1011,7 +1014,8 @@ class FileNavigationMixin:
         # sky frame and unit it was converted to, and with the range lock
         # on the display (read here: a converted image is loaded twice, as
         # the file is and then converted)
-        frame, unit = view or self.converted_to()
+        due = self._view_due
+        frame, unit = view or (due[1:] if due and due[0] == self.imagename else self.converted_to())
         self._step_view = self._view_left(turned=frame is not None)
         self._step_display = display or (self._shown_display() if self.range_locked else None)
         # The file as it is stays unseen when a converted view follows it
@@ -1027,7 +1031,12 @@ class FileNavigationMixin:
         try:
             shown = self._open_from(new_path, server_image, keep_plane=True)
             self.composite_waits = False
+            if frame is not None and not self._passing_image:
+                # (the image before is in its own frame, too: the view and what is marked go on from this one)
+                self._step_view = None
             converted = not shown or self.show_view(frame, unit, quiet=True)
+            if shown:
+                self._view_due = (self.imagename, frame, unit) if converted is False else None
             if not shown and self.imagename == before[1]:
                 self._file_list_index = before[0]  # the image stayed
             self._note_readable(listed_path, shown, new_path)
@@ -1040,7 +1049,7 @@ class FileNavigationMixin:
             self._step_display = None
             self._marks_carried = None
             # (still on the file as it is: its conversion did not come)
-            unconverted, self._passing_image = getattr(self, "_passing_image", False), False
+            unconverted, self._passing_image = self._passing_image, False
             if held:
                 self.canvas.setUpdatesEnabled(True)
                 self.canvas.update()
@@ -1133,6 +1142,14 @@ class FileNavigationMixin:
         has been tried and would not open."""
         tried = (self._unreadable or {}).get(listed_path)
         return tried is not None and tried == file_signature(copy)
+
+    def is_passed_over(self, path):
+        """Whether the image ``path``, of the folder on screen or one beside it,
+        has been tried, would not open, and is the same as it was then."""
+        if path not in (self._unreadable or {}):
+            return False
+        copy = self.window().remote_cache.copy_of(self._server_image.server, path) if self._is_remote_mode else path
+        return copy is not None and self._would_not_open(path, copy)
 
     def _say_of_step(self, message):
         """The status bar says ``message`` of a step, unless the pane only

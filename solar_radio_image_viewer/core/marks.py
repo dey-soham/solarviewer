@@ -20,7 +20,7 @@ from functools import partial
 
 import numpy as np
 
-from ..processing.sky_view import OFF, PASSING, KeptView, marks_map, moved_boxes, wcs_kind
+from ..processing.sky_view import OFF, PASSING, KeptView, limits_for, marks_map, moved_boxes, wcs_kind
 from ..tools.annotation_model import EVEN, TURNS
 
 logger = logging.getLogger(__name__)
@@ -218,6 +218,7 @@ class MarksMixin:
     _marks_from = None  # the view of the image that a file just opened replaces
     _marks_carried = None  # the view they were carried on from last
     _sky_left = None  # the view of the last image gone on from that has coordinates
+    _unplaced = None  # (the image shown, the view of the one before it), where nobody knows what is where on it
 
     # ------------------------------------------------- the image gone on from
     def _view_shown(self, turned=False):
@@ -245,12 +246,15 @@ class MarksMixin:
         """The same for another image, one ``beside`` it or of another folder. One
         that has no coordinates lies as the image before it did, for all that is
         known: what is marked, and the view, stay at their pixels on it, and go on
-        from there as from that one."""
+        from there as from that one. So does one without a time, or the like, that
+        could not be converted as the others are: that is shown whole."""
         view, before = self._view_shown(turned), self._sky_left
         if view is not None:
             view = view._replace(another=True, still=view.still and beside)
             if view.kind is None and before is not None and before.shape == view.shape:
                 return before._replace(xlim=view.xlim, ylim=view.ylim, turned=turned)
+            if turned and self._unplaced is not None and self._unplaced[0] == self.imagename:
+                return self._unplaced[1]
         self._sky_left = view
         return view
 
@@ -279,35 +283,42 @@ class MarksMixin:
     def _carry_marks(self, view, shape, wcs, header):
         """What is marked on the image the pane showed (that of ``view``) goes
         where it lies on the one drawn now, of ``shape``, ``wcs`` and ``header``.
-        Once for a view; an image only passed through leaves it for the next."""
+        Once for a view; an image only passed through leaves it for the next.
+        Returns whether it is known where that is."""
         self._passing_image = False
         if view is None or self._marks_carried is view:
-            return
+            return True
         onto = partial(marks_map, shape=shape, wcs=wcs, header=header)
         try:
             move = onto(view)
             if move is PASSING:
                 self._passing_image = True
-                return
+                return True
             self._marks_carried = view
             self._move_marks(self.marks_asked() or move, view, onto)
         except ValueError as e:  # (an image without a time, say)
             logger.info("The regions and annotations stay at their pixels: %s", e)
+            return False
         except Exception:
             logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
             self._marks_carried = view
+        return True
 
     def _settle_marks(self, view):
         """A step through converted images ended on the file as it is (its
         conversion failed, or was cancelled): what was marked on the
-        converted image before it goes where it lies on this one, and the
-        regions are measured."""
+        converted image before it goes where it lies on this one, the same
+        part of the sky is shown, and the regions are measured."""
         ax = self._nav_axes()
         if ax is None or view is None:
             return
         shown = self.current_image_data.shape[:2], getattr(ax, "wcs", None), getattr(self, "current_header", None) or {}
         self._marks_carried = None
-        self._carry_marks(view._replace(turned=False), *shown)
+        placed = self._carry_marks(view._replace(turned=False), *shown)
+        self._unplaced = None if placed else (self.imagename, view)
+        limits = limits_for(view._replace(turned=False), *shown) if placed else None
+        if limits is not None:
+            self._set_view(ax, *limits)
         self.init_region_editor(ax)
         self.schedule_plot()
 

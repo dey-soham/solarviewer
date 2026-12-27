@@ -1116,11 +1116,16 @@ class PaneTimeline(QObject):
 
     def at_next_frequency(self, way):
         """The same at the next frequency up (``way`` 1) or down (-1), None
-        where there is none."""
+        where there is none. One that would not open is passed over from then on,
+        if there is another."""
         if self._line is None or self._frequency is None:
             return None
-        which = self._series.frequencies.index(self._frequency) + way
-        return self.at_frequency(which) if 0 <= which < len(self._series.frequencies) else None
+        which, count = self._series.frequencies.index(self._frequency), len(self._series.frequencies)
+        steps = map(self.at_frequency, _others_of(count, which, way))
+        first = next(steps, None)
+        if first is None or not self._pane.is_passed_over(first):
+            return first
+        return next((step for step in steps if step is not None and not self._pane.is_passed_over(step)), first)
 
     def step_frequency(self, way):
         """Go to that image, or to the one in the next of the folders beside.
@@ -1131,7 +1136,7 @@ class PaneTimeline(QObject):
         elif len(self.frequencies) < 2 and self._folders:
             which = self._own_folder()
             if 0 <= which + way < len(self._folders):
-                self._pane.step_when_ready(lambda: self._go_to_folder(which + way))
+                self._pane.step_when_ready(lambda: self._go_to_folder(*_others_of(len(self._folders), which, way)))
             else:
                 self._pane.show_status_message(f"{self._folder_names()[which]} is the {most} frequency there is")
         elif self._frequency is not None:
@@ -1146,22 +1151,30 @@ class PaneTimeline(QObject):
         if step is not None:
             self._player.go_to(self._pane, step, on=True)
 
-    def _go_to_folder(self, which):
+    def _go_to_folder(self, which, *beyond):
         """The pane goes to the image of the same time in another of the folders
-        beside, and through that from then on."""
-        pane, name, folder = self._pane, self._folder_names()[which], self._folders[which][1]
+        beside, and through that from then on: past one that would not open to
+        the first ``beyond`` that is not known not to."""
+        pane, names, folders, first = self._pane, self._folder_names(), self._folders, None
         plays, follows = self._plays(), self.following
         self._player.stop()  # (on the image on screen)
         files, path = pane.composite_files()
-        try:
-            found = run_in_thread(pane, f"Looking for the image at {name}…", of_that_time, path, folder, files)
-        except Cancelled:
-            return
-        except (OSError, ValueError) as e:  # (the second: what a server says)
-            pane.show_status_message(f"The folder of {name} could not be read: {getattr(e, 'strerror', None) or e}")
-            return
-        if pane.closed:
-            return
+        for at in (which, *beyond):
+            name, look = names[at], f"Looking for the image at {names[at]}…"
+            try:
+                found = run_in_thread(pane, look, of_that_time, path, folders[at][1], files)
+            except Cancelled:
+                return
+            except (OSError, ValueError) as e:  # (the second: what a server says)
+                pane.show_status_message(f"The folder of {name} could not be read: {getattr(e, 'strerror', None) or e}")
+                return
+            if pane.closed:
+                return
+            if found is None or not pane.is_passed_over(found):
+                break
+            first = first or found
+        else:
+            found = first
         if found is None:
             pane.show_status_message(f"The folder of {name} has no image any more")
             self._look_for_folders()
@@ -1272,6 +1285,11 @@ def _small(picture, side):
     height, width = pixels.shape[:2]
     image = QImage(pixels.data, width, height, 4 * width, QImage.Format_RGBA8888)
     return image.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
+
+def _others_of(count, which, way):
+    """Which there are of ``count`` beyond ``which`` one ``way`` (1 up, -1 down), the next first."""
+    return range(which + way, count if way > 0 else -1, way)
 
 
 def _mhz(frequency, digits=2):
