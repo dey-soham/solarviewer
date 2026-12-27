@@ -22,6 +22,7 @@ from ..ui.command_palette import CommandPalette, Entry, FolderFiles
 from ..ui.controls import Section
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
+from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
@@ -403,7 +404,7 @@ def _of_inspector(root, tab):
         switch = isinstance(widget, QCheckBox)
         if not _is_there(widget, root) or not (switch or (
             isinstance(widget, QPushButton) and not widget.isCheckable() and widget.menu() is None
-        )):
+        )) or isinstance(widget.parentWidget(), ColormapSelector):  # (every colormap is an entry of its own)
             continue
         lines = _said(widget.toolTip()) or [""]
         # (a settings button is a mark alone: "Grid settings: its colour and lines")
