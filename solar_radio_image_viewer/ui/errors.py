@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import QLabel, QMessageBox
 from .widgets import as_typed
 
 IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
-REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool under the image"
+REGION_NEEDED = "Draw a region first, with the tool Region (B) beside the image"
 REGIONS_NEEDED = "There are no regions on this image: draw one, or import a region file"
 SELECTION_NEEDED = "Select a region first: draw one, or click one with the Rectangle (B) or Ellipse (E) tool"
 COMPOSITE_NEEDED = "Make a composite first: press C over the image, or choose one in Image > Composite"
