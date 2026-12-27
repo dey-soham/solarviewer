@@ -55,6 +55,7 @@ class SeriesPool:
         self._size = 0
         self._shutdowns = 0
         self._lock = threading.Lock()
+        self._apart = set()  # the pools that runs have for their suspects alone
         self._going = 0  # jobs sent and not done
         self._used = 0.0  # when the last one was sent, or done
         self._clock = None  # looks whether the processes have rested long enough
@@ -82,18 +83,19 @@ class SeriesPool:
         workers = max(1, int(workers or WORKERS))
         shutdowns = self._shutdowns if since is None else since
         waiting = deque(range(len(items)))
-        running = {}  # job -> (the places in it, its executor)
+        running = {}  # job -> (the places in it, its pool, its executor)
         # The items that were in the pool when a process ended: they run again
-        # one at a time, which shows whose fault it was
-        suspects, alone = deque(), None
+        # one at a time, which shows whose fault it was: in a process apart, as
+        # an item of another run may end those that all runs share
+        suspects, alone, apart = deque(), None, None
         ended = Counter()
         lost = 0  # in a row
         pace = None  # seconds an item takes
 
-        def send(places):
+        def send(places, pool, since):
             part = [items[place] for place in places]
-            job, executor = self._submit(shutdowns, workers, _work, module, name, part, shared)
-            running[job] = places, executor
+            job, executor = pool._submit(since, workers, _work, module, name, part, shared)
+            running[job] = places, pool, executor
 
         try:
             while waiting or suspects or running:
@@ -106,23 +108,26 @@ class SeriesPool:
                     return
                 if suspects and not running:
                     alone = suspects.popleft()
-                    send([alone])
+                    apart = apart or self._set_apart(shutdowns)
+                    send([alone], apart, 0)
                 # (as many jobs wait as run, so that no process idles)
                 room = 2 * workers if workers >= self._size else workers
                 while waiting and alone is None and not suspects and len(running) < room:
                     count = max(1, most // 8) if pace is None else JOB_SECONDS / max(pace, 1e-6)
                     # (small parts at the end, or one process works on alone)
                     count = min(count, most, math.ceil(len(waiting) / (2 * workers)))
-                    send([waiting.popleft() for _ in range(max(1, int(count)))])
+                    send([waiting.popleft() for _ in range(max(1, int(count)))], self, shutdowns)
 
                 done, _ = wait(running, timeout=LOOK_SECONDS, return_when=FIRST_COMPLETED)
                 for job in done:
-                    places, executor = running.pop(job)
+                    places, pool, executor = running.pop(job)
                     was_alone, alone = places == [alone], None
                     try:
                         results, seconds = job.result()
                     except (CancelledError, BrokenProcessPool):
-                        self._drop(executor)
+                        pool._drop(executor)
+                        if self._shutdowns != shutdowns:
+                            return  # (it was not the item that ended it)
                         if not was_alone:
                             suspects.extend(places)
                             continue
@@ -144,6 +149,19 @@ class SeriesPool:
         finally:
             for job in running:
                 job.cancel()
+            if apart is not None:
+                apart.shutdown()
+                with self._lock:
+                    self._apart.discard(apart)
+
+    def _set_apart(self, shutdowns):
+        """A pool for one run alone, which ends with this one."""
+        with self._lock:
+            if self._shutdowns != shutdowns:
+                raise _ShutDown
+            pool = SeriesPool()
+            self._apart.add(pool)
+            return pool
 
     def submit(self, module, name, *args):
         """The future of one call of the function ``name`` of ``module`` in
@@ -225,6 +243,9 @@ class SeriesPool:
         with self._lock:
             self._shutdowns += 1
             executor, self._executor = self._executor, None
+            apart = list(self._apart)
+        for pool in apart:
+            pool.shutdown()
         if executor is not None:
             stop_at_once(executor)
 
