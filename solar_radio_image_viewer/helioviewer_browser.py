@@ -73,7 +73,7 @@ from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
-from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
+from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
 from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .utils.saved_settings import saved
 from .video.ui.progress import WorkDialog
@@ -561,7 +561,7 @@ class SourceDelegate(QStyledItemDelegate):
         super().initStyleOption(option, index)
         palette = theme_manager.palette
         if index.data(GROUP_ROLE):
-            option.font.setBold(True)
+            option.font.setWeight(QFont.DemiBold)
             option.palette.setColor(option.palette.Text, QColor(palette["text"]))
         elif index.data(DIM_ROLE):
             option.palette.setColor(option.palette.Text, QColor(palette["text_off"]))
@@ -710,7 +710,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             now=("Until now", "Moves the whole range, so that it ends now", self._until_now))
         row.addWidget(self.start_edit)
         self.to_label = QLabel("–")
-        self.to_label.setObjectName("Hint")
+        self.to_label.setObjectName("Label")
         row.addWidget(self.to_label)
         self.end_edit = self._time_field("End", "The images end here, UTC: YYYY-MM-DD HH:MM:SS")
         row.addWidget(self.end_edit)
@@ -722,7 +722,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row.addWidget(self.from_image_btn)
         row.addSpacing(SPACE_XS)
         self.span_label = QLabel("Span")
-        self.span_label.setObjectName("Hint")
+        self.span_label.setObjectName("Label")
         row.addWidget(self.span_label)
         self.span_group, self.span_buttons = self._choice(SPANS, "This far each side of the middle of the range, or of the time just typed")
         self.span_buttons[-2].setToolTip("The whole UTC day of the middle of the range, or of the time just typed")
@@ -732,7 +732,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row.addWidget(segmented(self.span_buttons))
         row.addSpacing(SPACE_XS)
         self.step_label = QLabel("Step")
-        self.step_label.setObjectName("Hint")
+        self.step_label.setObjectName("Label")
         row.addWidget(self.step_label)
         self.step_group, self.step_buttons = self._choice(STEPS, "One frame per step, the archive's image nearest each; Every image keeps them all")
         self.step_group.buttonClicked.connect(lambda button: self._ask_for_load(f"Step: {STEPS[self.step_group.id(button)][0]}"))
@@ -783,7 +783,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         field.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
         # Room for a whole time and the calendar button, and little more:
         # there are two of them
-        set_mono(field, small=True)
+        field.ensurePolished()
         room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + FIELD_ROOM
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)
@@ -894,7 +894,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.opacity_slider.valueChanged.connect(self._opacity_changed)
         chip.addWidget(self.opacity_slider, 1)
         self.opacity_label = QLabel(f"{OVERLAY_OPACITY}%")
-        self.opacity_label.setObjectName("DetailMono")
+        self.opacity_label.setObjectName("SecondaryText")
         chip.addWidget(self.opacity_label)
         self.overlay_remove = link_button("Remove", self.remove_overlay)
         self.overlay_remove.setToolTip("Load the instrument alone again")
@@ -958,14 +958,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.caption_name.setObjectName("Heading")
         caption.addWidget(self.caption_name, 1)
         self.caption_time = QLabel("")
-        self.caption_time.setObjectName("Mono")
         caption.addWidget(self.caption_time)
         self.caption_offset = QLabel("")
-        self.caption_offset.setObjectName("DetailMono")
-        self.caption_offset.setProperty("muted", "true")
+        self.caption_offset.setObjectName("SecondaryText")
         caption.addWidget(self.caption_offset)
         self.diff_hint = QLabel("")
-        self.diff_hint.setObjectName("DetailMono")
+        self.diff_hint.setObjectName("SecondaryText")
         self.diff_hint.hide()
         caption.addWidget(self.diff_hint)
         self.set_base_link = link_button("Set base here", self.set_base_here)

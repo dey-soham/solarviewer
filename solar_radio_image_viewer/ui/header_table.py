@@ -4,7 +4,7 @@ and names with what goes with them.
 """
 
 from PyQt5.QtCore import QRect, Qt
-from PyQt5.QtGui import QColor, QFont, QFontMetrics
+from PyQt5.QtGui import QColor, QFontMetrics
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -112,18 +112,14 @@ class HeaderTable(_WrappingTable):
 
     def _fill(self, header):
         mono = mono_font(FONT_CAPTION)
-        bold = QFont(mono)
-        bold.setBold(True)
         for row, card in enumerate(header.cards):
             value = card.value
             if isinstance(value, bool):
                 value = "T" if value else "F"  # (as in the file)
             value = "" if value is None else str(value)
-            for column, (text, font) in enumerate(
-                ((card.keyword, bold), (value, mono), (card.comment or "", mono))
-            ):
+            for column, text in enumerate((card.keyword, value, card.comment or "")):
                 item = QTableWidgetItem(text)
-                item.setFont(font)
+                item.setFont(mono)
                 self.setItem(row, column, item)
 
     def _tint(self, palette):

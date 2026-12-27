@@ -21,7 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .icons import painted_icon
-from .styles import CONTROL_HEIGHT, FONT_CAPTION, RADIUS, set_mono, set_tone, theme_manager
+from .styles import CONTROL_HEIGHT, FONT_CAPTION, RADIUS, set_tone, theme_manager
 from .widgets import Popover
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -339,7 +339,6 @@ class TimeEdit(QLineEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setInputMask("99:99:99")
-        set_mono(self, small=True)
         self.setAlignment(Qt.AlignCenter)
         self.setFixedWidth(self.fontMetrics().horizontalAdvance("00:00:00") + 28)
         self.setToolTip("Hours : minutes : seconds (UTC)\nThe arrow keys or the wheel step the part under the cursor")
@@ -427,7 +426,7 @@ class DateTimePopup(Popover):
         foot = QHBoxLayout()
         foot.setSpacing(8)
         label = QLabel("Time")
-        label.setObjectName("Hint")
+        label.setObjectName("Label")
         foot.addWidget(label)
         self.time_edit = TimeEdit()
         foot.addWidget(self.time_edit)

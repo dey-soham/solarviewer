@@ -60,6 +60,7 @@ from ..ui.styles import (
     SPACE_L,
     SPACE_M,
     palette_for as get_palette,
+    strong,
     theme_manager,
     themed,
 )
@@ -1072,7 +1073,7 @@ class MainWindow(
         }
         for row, name in enumerate(("Start", "End", "Δt", "Δf", "Drift", "Fundamental", "Harmonic"), start=1):
             label = QLabel(name)
-            label.setObjectName("Hint")
+            label.setObjectName("Label")
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance("Solar XY"))
             value = QLabel()
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -1148,7 +1149,7 @@ class MainWindow(
 
         # γ, indented under Scale (Gamma only)
         self.gammaLabel = QLabel("γ")
-        self.gammaLabel.setObjectName("Hint")
+        self.gammaLabel.setObjectName("Label")
         self.gammaLabel.setContentsMargins(8, 0, 0, 0)
         self.gammaSlider = QSlider(Qt.Horizontal)
         self.gammaSlider.setRange(1, 300)
@@ -1320,7 +1321,7 @@ class MainWindow(
         self.maskSummary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         head.addWidget(self.maskSummary, 1)
         hint = QLabel(
-            'Draw with <span style="font-weight:600">Mask</span> in the toolbar to blank time or frequency ranges'
+            f"Draw with {strong('Mask')} in the toolbar to blank time or frequency ranges"
         )
         hint.setToolTip("Masks hold for the whole file, and come back when it is opened again")
         hint.setObjectName("Hint")

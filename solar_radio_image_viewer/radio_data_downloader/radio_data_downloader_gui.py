@@ -70,7 +70,7 @@ from ..ui.download_window import (
     show_downloader,
     window_text,
 )
-from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, set_mono, set_tone, text_font, theme_manager
+from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, set_tone, text_font, theme_manager
 from ..ui.widgets import kicker, kicker_row, rule
 from ..utils.network import plain_reason
 
@@ -289,7 +289,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         grid.setHorizontalSpacing(SPACE_S)
         grid.setVerticalSpacing(SPACE_XS)
         grid.addWidget(_label("Day", "Meta"), 0, 0)
-        self.day_edit = set_mono(QLineEdit(day.strftime(DAY_FORMAT)), small=True)
+        self.day_edit = QLineEdit(day.strftime(DAY_FORMAT))
         self.day_edit.setPlaceholderText(DAY_HINT)
         self.day_edit.setToolTip(f"UTC, as {DAY_HINT} (Alt+Down: calendar)")
         self.day_edit.setAccessibleName("Day, UTC")

@@ -2077,6 +2077,12 @@ def text_font(points, weight="regular"):
     return font
 
 
+def strong(words):
+    """``words`` (rich text) as the names of things are written in a label: of
+    a <b> Qt would make a Bold of its own, as the font has none."""
+    return f'<span style="font-weight:{WEIGHT_SEMIBOLD}">{words}</span>'
+
+
 def reduce_motion():
     """Whether things are to change without moving (Preferences)."""
     return saved("ui/reduce_motion", False)
