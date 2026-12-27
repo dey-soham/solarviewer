@@ -23,7 +23,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from ..processing.image_meta import fits_header
+from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.planes import cube_of
 from ..processing.series_frames import header_frame, read_frames, same_places, turn_along
 from ..processing.sky_view import KeptView, limits_for, marks_map, moved_boxes, wcs_kind
@@ -389,26 +389,44 @@ def _rotated(one, header):
     """The middle x and y of ``one``, a Chosen of an image in Solar XY, on that
     with ``header``, the Sun having turned since. Raises FrameError if it is behind
     the Sun by then, and another exception that says why if it is not known."""
-    from astropy.wcs import WCS
     from sunpy.physics.differential_rotation import solar_rotate_coordinate
 
-    middle = _middle(one.box)
-    start = WCS(fits_header(one.file), naxis=2).pixel_to_world(*middle)
-    wcs = WCS(header, naxis=2)
-    frame = wcs.pixel_to_world(*middle).frame
+    middle, wcs = _middle(one.box), _as_seen(header)
+    start = _as_seen(fits_header(one.file)).pixel_to_world(*middle)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        # The observer carries its time; without one, rotate to the time
-        if frame.observer is not None:
-            moved = solar_rotate_coordinate(start, observer=frame.observer)
-        else:
-            moved = solar_rotate_coordinate(start, time=frame.obstime)
+        # (the observer carries its time)
+        moved = solar_rotate_coordinate(start, observer=wcs.pixel_to_world(*middle).frame.observer)
     x, y = (float(value) for value in wcs.world_to_pixel(moved))
     if not (math.isfinite(x) and math.isfinite(y)):
         raise ValueError("its middle is not on the Sun")
-    if frame.observer is not None and not moved.is_visible():
+    if not moved.is_visible():
         raise FrameError("does not show that part of the Sun")
     return x, y
+
+
+def _as_seen(header):
+    """The WCS of an image in Solar XY with ``header``, which tells sunpy when and
+    from where the Sun was seen, too. sunpy does not know the axes SOLAR-X and
+    SOLAR-Y, nor an image that names no observer: that is as seen from the Earth, as
+    in all of the program (layer_geometry.place_of)."""
+    from astropy.wcs import WCS
+
+    from ..coordinates.sky_grid import sky_wcs
+    from ..processing.layer_geometry import place_of
+
+    wcs = WCS(header, naxis=2)
+    if wcs.has_celestial:
+        frame = wcs.pixel_to_world(0, 0).frame
+        if frame.observer is not None and frame.obstime is not None:
+            return wcs
+    when = utc_time(header_time(header))
+    if when is None:
+        raise ValueError("one of the images does not say when it was taken")
+    wcs, observer = sky_wcs(header), place_of(header).observer
+    wcs.wcs.dateobs, aux = when.isoformat(), wcs.wcs.aux
+    aux.hgln_obs, aux.hglt_obs, aux.dsun_obs = math.degrees(observer.lon), math.degrees(observer.lat), observer.distance
+    return wcs
 
 
 def cut_out(data, box, blank=False):
