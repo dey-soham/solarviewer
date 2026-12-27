@@ -247,24 +247,29 @@ def _replacing(original, report, _state):
     was there to replace: after a first download that was broken off CASA does
     not load, and ``why_no_start`` says what to do."""
 
-    def opens(*args, **kwargs):
-        import fcntl  # (not on Windows, where CASA is not either)
-
-        lock = open(*args, **kwargs)
-        fcntl.lockf(lock, fcntl.LOCK_EX)  # (as ``original`` does next: it has it then)
-        report(REPLACE)
-        return lock
-
     @functools.wraps(original)
     def wrapper(*args, **kwargs):
         if "pull_data" in (*args, *kwargs.values()):  # (which of its functions asks)
             return original(*args, **kwargs)
+        reported = []
+
+        def opens(*args, **kwargs):
+            import fcntl  # (not on Windows, where CASA is not either)
+
+            lock = open(*args, **kwargs)
+            fcntl.lockf(lock, fcntl.LOCK_EX)  # (as ``original`` does next: it has it then)
+            reported.append(report(REPLACE))
+            return lock
+
         module = importlib.import_module("casaconfig.private.get_data_lock")
         module.open = opens  # (goes before Python's own there; the lock is all it opens)
         try:
-            return original(*args, **kwargs)
+            lock = original(*args, **kwargs)
         finally:
             del module.open
+        if not reported:  # (a casaconfig that opens it in another way)
+            report(REPLACE)
+        return lock
 
     return wrapper
 
