@@ -567,6 +567,13 @@ _NAMED_TIMES = [re.compile(pattern) for pattern in (
 )]
 
 
+def says_the_fraction(path):
+    """Whether the time in the name of the file ``path`` has a fraction of the
+    second: "13_26_05.0", not "13_26_05"."""
+    found = [pattern.search(os.path.basename(path)) for pattern in _NAMED_TIMES[:2]]
+    return any(one and one["part"] for one in found)
+
+
 def _time_in_name(name, plain_date):
     for pattern in _NAMED_TIMES:
         found = pattern.search(name)

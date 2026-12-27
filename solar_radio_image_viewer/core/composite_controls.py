@@ -263,14 +263,18 @@ class CompositeControlsMixin:
             no_place = ""
         except ValueError as e:
             no_place = str(e)
-        path, frequency = self.composite_files()[1], self.image_frequency()
-        kind = self.image_kind()
+        path, kind = self.composite_files()[1], self.image_kind()
+        frequency = self.image_frequency()
+        hertz = frequency and frequency * 1e6
+        around = self._around_known() if self._is_remote_mode else None
+        if around is not None and not around.own.channels:
+            hertz = around.own.frequency or hertz  # (as its series has it: by the name, which may have it rounded)
         return Shown(
             path=path,
             kind=kind,
             name=self._name_of_kind(kind),
             time=self._time_of_image(),
-            frequency=frequency and frequency * 1e6,
+            frequency=hertz,
             plane=self.plane,
             product=self.stokes_combo.currentText(),
             stokes=tuple(self._available_stokes),
@@ -391,7 +395,7 @@ class CompositeControlsMixin:
 
     def composite_with(self, paths):
         """Make what the image and those in these files are together."""
-        if self._around_known() is None and self.composite_files()[0] is HERE and not self._look_now():
+        if self._around_known() is None and not self._look_now():
             return  # (that says which of them are of the image's series: these go along with it)
         shown, around = self._shown_image(), self._around_known()
         self._make("Composite", around, lambda: composite_of(in_files(paths), shown, around))

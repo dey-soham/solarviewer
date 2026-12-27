@@ -236,8 +236,7 @@ class RemoteFiles:
         for attr in listing:
             path = posixpath.join(directory, attr.filename)
             is_dir = stat.S_ISDIR(attr.st_mode)
-            self._stats[path] = (attr.st_mtime, attr.st_size, is_dir)
-            self._dates.pop(path, None)
+            self._note(path, (attr.st_mtime, attr.st_size, is_dir))
             entries.append((attr.filename, path, is_dir))
         return sorted(entries)
 
@@ -248,10 +247,21 @@ class RemoteFiles:
         listed = at_once.names(self.connection, directories) if directories else []
         if listed is None:
             return self._map(self.listdir, directories)
-        return [
-            sorted((name, posixpath.join(directory, name), is_dir) for name, is_dir in there)
-            for directory, there in zip(directories, listed)
-        ]
+        found = []
+        for directory, there in zip(directories, listed):
+            found.append(sorted((name, posixpath.join(directory, name), is_dir) for name, is_dir, _ in there))
+            for name, is_dir, seen in there:  # (what has changed there is read anew)
+                self._note(posixpath.join(directory, name), seen and (*seen, is_dir))
+        return found
+
+    def _note(self, path, seen):
+        """What a listing said of ``path``: (date, size, whether it is a folder),
+        None for what is to be asked."""
+        self._dates.pop(path, None)
+        if seen is None:
+            self._stats.pop(path, None)
+        else:
+            self._stats[path] = seen
 
     def is_dir(self, path):
         try:

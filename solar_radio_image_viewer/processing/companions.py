@@ -23,7 +23,7 @@ from functools import lru_cache
 from typing import NamedTuple, Optional
 
 from .fits_io import named_as_fits
-from .image_meta import file_signature, image_header, observation_time, plane_frequency
+from .image_meta import file_signature, image_header, observation_time, plane_frequency, says_the_fraction
 from .instruments import detect_instrument
 from .series_frames import NOT_READ, Frame, Series, header_frame, read_frames
 
@@ -108,7 +108,7 @@ class OnServer:
     def __init__(self, files):
         self.files = files
         self.listdir = files.listdir
-        self._late = {}  # (where the folders are, the names less their numbers) -> as _late() has it
+        self._off = {}  # (folder, the names less their numbers, the frequency in them) -> as _off() has it
 
     def images(self, folders):
         listed = dict(zip(folders, self.files.listdirs(folders)))
@@ -128,23 +128,28 @@ class OnServer:
         return [frames[path] for path in paths]
 
     def _by_names(self, paths, cancelled):
-        """{path: its Frame} of the FITS files ``paths`` by their names, where
-        those do in the place of the headers: no two say the same, and one of
-        each kind says what is in its header. {} if not."""
-        frames = {path: _by_name(path) for path in paths}
-        if None in frames.values() or len({(one.time, one.frequency) for one in frames.values()}) < len(frames):
+        """{path: its Frame} of those FITS files of ``paths`` whose names do in the
+        place of their headers. They say the frequency, and the time with the
+        fraction of the second: which images belong together can depend on that. No
+        two say the same. And the header of one of each frequency in a folder says
+        how far off the names are."""
+        named = {path: _by_name(path) for path in paths if says_the_fraction(path)}
+        named = {path: frame for path, frame in named.items() if frame is not None}
+        if len({(one.time, one.frequency) for one in named.values()}) < len(named):
             return {}
-        for path, frame in frames.items():
-            kind = posixpath.dirname(posixpath.dirname(path)), _kind(path)
-            if kind not in self._late:
-                header = self.files.headers([path], cancelled=cancelled).get(path)
-                if header is None:
-                    return {}
-                self._late[kind] = _late(frame, header_frame(path, header))
-            if self._late[kind] is None:
-                return {}
-            frames[path] = frame._replace(time=frame.time - self._late[kind])
-        return frames
+        kinds, asked = {}, {}
+        for path, frame in named.items():
+            kinds[path] = kind = posixpath.dirname(path), _kind(path), frame.frequency
+            if kind not in self._off:
+                asked.setdefault(kind, path)
+        headers = self.files.headers(list(asked.values()), cancelled=cancelled) if asked else {}
+        for kind, path in asked.items():
+            if headers[path] is not None:
+                self._off[kind] = _off(named[path], header_frame(path, headers[path]))
+        return {
+            path: named[path]._replace(time=named[path].time - self._off[kind][0], frequency=self._off[kind][1])
+            for path, kind in kinds.items() if self._off.get(kind) is not None
+        }
 
     def copies(self, paths, progress=None, cancelled=None):
         """The same, fetched. Raises ValueError, in words for the user, if they
@@ -191,17 +196,18 @@ def _by_name(path):
     return None if None in (when, mhz) else Frame(path, when, mhz * 1e6)
 
 
-def _late(named, frame):
-    """How much later than in its header, the ``frame``, the time of an image is
-    in its name, by which its Frame is ``named`` (a timedelta: that can be the
-    middle of the exposure). None if the name is of another time or frequency;
-    nor can that of a cube say which frequencies it has."""
+def _off(named, frame):
+    """(How much later than in its header, the ``frame``, the time of an image is in
+    its name, by which its Frame is ``named``: a timedelta, for that can be the
+    middle of the exposure; its frequency, which the name may have rounded). None if
+    the name is of another time or frequency; nor can that of a cube say which
+    frequencies it has."""
     if frame.error or frame.time is None or frame.channels:
         return None
     if frame.frequency is not None and abs(named.frequency / frame.frequency - 1) > 0.01:
         return None
     late = named.time - frame.time
-    return late if abs(late.total_seconds()) <= NAMED else None
+    return (late, frame.frequency or named.frequency) if abs(late.total_seconds()) <= NAMED else None
 
 
 def _changed(folder):

@@ -10,10 +10,13 @@ for the headers. What does not come this way is for the caller to ask by SFTP
 """
 
 import logging
+import math
+import os
 import shlex
 import socket
 import struct
 import time
+import weakref
 import zlib
 from contextlib import closing
 
@@ -23,20 +26,23 @@ from .ssh_manager import SSHConnectionError
 
 logger = logging.getLogger(__name__)
 
-SAID_WITHIN = 30  # s: a command that says nothing for so long is given up
-LONGEST = 60_000  # characters of names in one command, less than any server takes
+SAID_WITHIN = 30  # s: a command that says nothing for so long is given up...
+AGAIN_AFTER = 600  # s: ...and that server is not given another before this
+LONGEST = 60_000  # bytes of names in one command, less than any server takes
 # What ends a command early, or an answer that is none
 FAILURES = SSHConnectionError, paramiko.SSHException, EOFError, OSError, zlib.error
 
-# For sh: of each of the folders given to it a "/" and then the names in it, each after
-# its type ("d": a folder, or a link to one); after the last of all "//". A zero byte
-# ends each, and whatever a login says before.
-_NAMES = r"""printf '\0'
-for folder do
-  printf '/\0'
-  find "$folder/" -mindepth 1 -maxdepth 1 -printf '%Y%f\0' || exit 1
-done
-printf '//\0'"""
+# Both go to the server as one line: csh ends a text in quotes at a line break, and
+# takes what follows for commands.
+#
+# For sh: of each of the folders given to it a "/" and then of all that is in it its type
+# ("l": a link) and that of what it leads to ("d": a folder), when it was changed, its
+# size and its name; after the last of all "//". A zero byte ends each, and whatever a
+# login says before.
+_NAMES = (
+    r"""printf '\0'; for folder do printf '/\0'; """
+    r"""find "$folder/" -mindepth 1 -maxdepth 1 -printf '%y%Y%T@ %s %f\0' || exit 1; done; printf '//\0'"""
+)
 
 # For python3 (3.4 will do): after a word that no login says, packed, of each of the files
 # given to it when it was changed, how long it is and how long the blocks of its header
@@ -76,7 +82,7 @@ def entry(path):
     return struct.pack('{_ENTRY}', int(seen.st_mtime), seen.st_size, len(said)) + said
 
 out = getattr(sys.stdout, 'buffer', sys.stdout)
-out.write({_MARK!r})
+out.write(bytes(1) + {_MARK[1:]!r})
 pack = zlib.compressobj()
 for said in ThreadPoolExecutor(8).map(entry, sys.argv[1:]):
     out.write(pack.compress(said) + pack.flush(zlib.Z_SYNC_FLUSH))
@@ -84,16 +90,32 @@ for said in ThreadPoolExecutor(8).map(entry, sys.argv[1:]):
 """
 
 
+_silent = weakref.WeakKeyDictionary()  # a connection -> when a command said nothing there
+
+
+def _is_silent(connection):
+    return time.monotonic() - _silent.get(connection, -math.inf) < AGAIN_AFTER
+
+
+def _given_up(connection, error):
+    if isinstance(error, socket.timeout):
+        _silent[connection] = time.monotonic()
+
+
 def names(connection, folders):
-    """[[(name, whether it is a folder)]] of what is in each of the ``folders`` of
-    the server. None if that is not known in the end: there are no commands there,
-    no such find, a folder that cannot be read."""
+    """[[(name, whether it is a folder, (when it was changed (s), its size), or None
+    for a link)]] of what is in each of the ``folders`` of the server. None if that
+    is not known in the end: there are no commands there, no such find, a folder
+    that cannot be read."""
+    if _is_silent(connection):
+        return None
     try:
         _, stdout, _ = connection.exec_command(_command(["sh", "-c", _NAMES, "sh"], folders), timeout=SAID_WITHIN)
         with closing(stdout.channel):  # (here, not on the thread that would collect it)
             said = stdout.read().split(b"\0")
     except FAILURES as e:
         logger.debug(f"The folders are not listed by a command: {e}")
+        _given_up(connection, e)
         return None
     if b"//" not in said:
         return None
@@ -103,9 +125,11 @@ def names(connection, folders):
             listed.append([])
             continue
         try:
-            listed[-1].append((word[1:].decode(), word[:1] == b"d"))
-        except UnicodeDecodeError:
-            pass  # (SFTP has text alone, too)
+            changed, size, name = word[2:].split(b" ", 2)
+            seen = None if word[:1] == b"l" else (int(changed.split(b".")[0]), int(size))
+            listed[-1].append((name.decode(), word[1:2] == b"d", seen))
+        except ValueError:
+            pass  # (no text: SFTP has that alone, too)
     return listed
 
 
@@ -113,11 +137,12 @@ def headers(connection, paths, cancelled=None):
     """Of each of the FITS files ``paths`` of the server, as they come: (path, when
     it was changed (s), its size, the blocks of its header; none if it could not be
     read). Ends early once ``cancelled()``, and where the server does not go on."""
-    for part in _parts(paths):
+    for part in _parts(paths) if not _is_silent(connection) else ():
         try:
             yield from _headers_of(connection, part, cancelled)
         except FAILURES as e:
             logger.debug(f"The headers do not come by a command: {e}")
+            _given_up(connection, e)
             return
         if cancelled is not None and cancelled():
             return
@@ -127,7 +152,7 @@ def _parts(paths):
     """The ``paths`` in as many lists as it takes commands to name them all."""
     part, length = [], 0
     for path in paths:
-        more = len(shlex.quote(path)) + 1
+        more = len(os.fsencode(shlex.quote(path))) + 1
         if part and length + more > LONGEST:
             yield part
             part, length = [], 0
@@ -138,7 +163,8 @@ def _parts(paths):
 
 
 def _headers_of(connection, paths, cancelled):
-    _, stdout, _ = connection.exec_command(_command(["python3", "-c", _HEADERS], paths), timeout=SAID_WITHIN)
+    command = _command(["python3", "-c", f"exec({_HEADERS!r})"], paths)
+    _, stdout, _ = connection.exec_command(command, timeout=SAID_WITHIN)
     with closing(stdout.channel):
         stdout.channel.settimeout(0.5)  # (then it asks whether that is cancelled)
         said = _Said(stdout.channel, cancelled)
