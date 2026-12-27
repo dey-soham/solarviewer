@@ -26,6 +26,7 @@ that a window starts do not look in any case.
 """
 
 import functools
+import glob
 import importlib
 import inspect
 import logging
@@ -176,18 +177,35 @@ def _lock_says(folder):
         return ""
 
 
+def _written_since_locked(folder):
+    """Whether a measures table in ``folder`` was written since CASA's lock
+    was: by the time that unpacking does not set back to the archive's."""
+    locked = os.stat(os.path.join(folder, "data_update.lock")).st_mtime_ns
+    return any(
+        os.stat(path).st_ctime_ns >= locked
+        for of in ("geodetic", "ephemerides")
+        for path in glob.iglob(os.path.join(glob.escape(folder), of, "*", "*"))
+    )
+
+
 def cut_short():
     """``(which download was broken off, what to do)`` where CASA has loaded
     with tables that were being replaced when their program was killed, or the
     computer went off; ("", "") otherwise. CASA says in its lock who replaces
     them, and takes a readme away before it writes: both stay so, and it neither
-    repairs such tables nor looks for newer ones any more."""
+    repairs such tables nor looks for newer ones any more. The readme of the
+    measures tables goes before their download is asked for: where that failed
+    at once, the tables are whole."""
     try:
         from casaconfig import config
 
         folder = os.path.expanduser(config.measurespath)
         which = _lock_says(folder)
-        if not which or all(os.path.exists(os.path.join(folder, of, "readme.txt")) for of in ("", "geodetic")):
+        if not which:
+            return "", ""
+        if os.path.exists(os.path.join(folder, "readme.txt")) and (
+            os.path.exists(os.path.join(folder, "geodetic", "readme.txt")) or not _written_since_locked(folder)
+        ):
             return "", ""
     except Exception:  # (no CASA, or no folder of its own)
         return "", ""
