@@ -924,8 +924,8 @@ def _frame_geometry(fig, ax, header, options, region_origin, shape):
     (left, top, right, bottom, from the top left corner), the axes limits in
     pixels of the region shown, its lower left corner in the full image, the
     pixels (x_min, x_max, y_min, y_max) of that which it is, as it has ``shape``,
-    and what there is of the image; and, as "region_image", of the one that the
-    region is in pixels of (see _extent)."""
+    and what there is of the image; the "region" (region.Chosen); and, as
+    "region_image", what there is of the image that it is in pixels of (see _extent)."""
     box = ax.get_window_extent()
     height = fig.bbox.height
     x, y = (int(v) for v in region_origin)
@@ -937,6 +937,7 @@ def _frame_geometry(fig, ax, header, options, region_origin, shape):
         "origin": (x, y),
         "shown": (x, x + shape[1] - 1, y, y + shape[0] - 1),
         **_extent(header, options),
+        "region": region,
         "region_image": _extent(fits_header(region.own or region.file), options) if region else None,
     }
 

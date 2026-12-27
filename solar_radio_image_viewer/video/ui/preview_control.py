@@ -228,7 +228,8 @@ class PreviewMixin:
     def _region_asked(self):
         """All that says which part of the images is shown."""
         return (
-            self._current_region(), self._region_image, self._follows_rotation(), self.coordinates_combo.currentData()
+            self._current_region(), self._region_image, self._follows_rotation(),
+            self.coordinates_combo.currentData(), self._preview_files,
         )
 
     def _set_region(self, bounds, of=""):
@@ -279,10 +280,10 @@ class PreviewMixin:
         """(the region or None, the image it is in pixels of, what there is of
         that: see creator._extent), the image being the one drawn, with this
         ``geometry``, if that has no region yet."""
-        region = self._current_region()
-        if region is None or self._region_image == geometry["image"]:
+        region, (of, _) = self._current_region(), self._counted_from()
+        if region is None or of == geometry["image"]:
             return region, geometry["image"], geometry
-        return region, self._region_image, geometry["region_image"] or geometry
+        return region, of, geometry["region_image"] or geometry
 
     def _zoom(self, factor):
         geometry = self._shown_geometry()

@@ -18,7 +18,7 @@ import os
 import warnings
 from contextlib import suppress
 from functools import cache
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -45,6 +45,7 @@ class Chosen(NamedTuple):
     rotates: bool = False  # it follows the Sun's rotation, where it can
     own: str = ""  # the file of the image it was chosen on, if that is another
     lost: str = ""  # what is said of it if that image cannot be used
+    frame: Optional[int] = None  # the place among the video's images of the one whose pixels its numbers are
 
 
 def _asked_for(options):
@@ -134,7 +135,8 @@ def settle_chosen(files, options, first):
         )
         ends = 0, header["NAXIS1"] - 1, 0, header["NAXIS2"] - 1
         box = [end if at is None else at for at, end in zip(box, ends)]
-        one = Chosen((*sorted(box[:2]), *sorted(box[2:])), file, solar, rotates=follow, lost=lost)
+        place = files.index(image) if image in files else None
+        one = Chosen((*sorted(box[:2]), *sorted(box[2:])), file, solar, rotates=follow, lost=lost, frame=place)
         of, along = _going_along(frames, image, first[0]) if solar else (image, ())
         with suppress(FrameError):  # (that one does not show its place on the Sun: nor will the frames)
             if of != image:  # (it is where that one has it, and stays there)

@@ -149,14 +149,25 @@ class RegionTabMixin:
         """Under the boxes, which image their numbers are pixels of, where that
         is not the one seen: in Solar XY the region is at others in that. (Its
         row stays there from frame to frame, or those below it would jump.)"""
-        of = self._region_image if self.region_enabled.isChecked() and self._on_solar_xy() else ""
+        of, lost = self._counted_from() if self.region_enabled.isChecked() and self._on_solar_xy() else ("", "")
         self._region_form.show_row(self.pixels_of_label, bool(of))
         text = tip = ""
         if of and of != self._image_drawn():
             text = f"Pixels of {name_among(of, self._preview_files)}"
-            tip = as_typed(f"The region was chosen on this image; the others show the same part of the Sun\n{of}")
+            why = lost or "The region was chosen on this image; the others show the same part of the Sun"
+            tip = as_typed(f"{why}\n{of}")
         self.pixels_of_label.setFullText(text)
         self.pixels_of_label.setToolTip(tip)
+
+    def _counted_from(self):
+        """(the image whose pixels the region's numbers are, ""): the one it was
+        chosen on or, where that is gone, the frame that the preview counts them
+        from, and what is said of it."""
+        drawn = self._preview_geometry
+        region = drawn["region"] if drawn and drawn["asked"] == self._region_asked() else None
+        if region is None or region.frame is None:
+            return self._region_image, ""
+        return self._preview_files[region.frame], region.lost
 
     def _count_from_frame(self, on):
         """The region was turned ``on``: if none was chosen yet (the boxes say
