@@ -32,7 +32,7 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, say_region_needed, show_error
-from ..ui.notice import Notice
+from ..ui.messages import notice_of
 
 logger = logging.getLogger(__name__)
 
@@ -315,7 +315,7 @@ class ExportsMixin:
     ``statusBar``, ``tab_widget``
     """
 
-    _notice = None  # over the image, of the file saved last
+    _notice = property(notice_of)  # over the image, of the file saved last
 
     def _tab_to_export(self):
         """The current tab, or None if it has no image, having said so."""
@@ -419,8 +419,6 @@ class ExportsMixin:
     def _saved(self, what, path, *notes):
         """Say that ``what`` is saved, and what the user may not expect of it."""
         logger.info(f"{what} saved to {path}")
-        if self._notice is None:
-            self._notice = Notice(self, self._image_area)
         self._notice.saved(what, path, *notes)
 
     def _image_area(self):
