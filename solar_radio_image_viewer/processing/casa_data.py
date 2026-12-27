@@ -157,8 +157,8 @@ def until_replaced():
     from casaconfig import config
 
     return (
-        f"CASA has replaced its tables. Ctrl+\\ ends it now, but then empty {config.measurespath}: "
-        "CASA has to download them all anew, about 870 MB"
+        f"CASA has replaced its tables. Ctrl+\\ ends it now, but then {config.measurespath} has to be emptied, "
+        "and CASA downloads them all anew, about 870 MB"
     )
 
 
