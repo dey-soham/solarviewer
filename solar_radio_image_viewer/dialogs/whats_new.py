@@ -74,13 +74,21 @@ NEW = (
 # What 1.3 gave wrong, for whoever measured with it
 CHANGED = (
     "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar XY",
+    "Gaussian fits in Solar XY: the position angle, and with it the size without the beam. The flux of Stokes Q, U and V "
+    "was 0",
+    "Contours in σ: up to 9% too low, and more where the RMS box had been moved",
     "Contours of a STEREO or Solar Orbiter image over one taken from Earth",
-    "Brightness temperatures of images in mJy/beam",
+    "Brightness temperatures of images in mJy/beam, and of channels cut out of a cube",
     "Colorbars with the Square root or Arcsinh stretch, or with a gamma: each colour stood beside the number of "
     "another value",
+    "The solar disk on images from SOHO, STEREO and Solar Orbiter: it had the size the Sun has from the Earth",
+    "Positions after a solar phase centre shift: up to half a pixel off",
+    "Light curves of a region, and differences, in videos of images through which the Sun moves",
     "The brightness of EUVI and EIT images downloaded with 1.3: download them again",
     "Times that the image gives in TAI or GPS: those of HMI were 37 s late",
     "The channels at the ends of dynamic spectra made from a part of the frequencies",
+    "Cleaned dynamic spectra: good channels beside blank ones were taken out, and the header's frequencies were wrong "
+    "across a gap",
 )
 
 
