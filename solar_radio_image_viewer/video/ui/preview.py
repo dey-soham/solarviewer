@@ -28,7 +28,7 @@ from PyQt5.QtWidgets import (
 
 from ...processing.image_meta import file_signature
 from ...processing.planes import cube_of
-from ...remote.browser_parts import ElidedLabel, icon
+from ...remote.browser_parts import ElidedLabel, WrappedLabel, icon
 from ...ui.activity import ActivityLabel
 from ...ui.icons import launcher_icon
 from ...ui.styles import SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
@@ -36,6 +36,8 @@ from ...ui.widgets import as_typed, segmented
 
 logger = logging.getLogger(__name__)
 
+# So much of the height of a frame in the smallest window can go to what is said under it
+SHARED = 120
 # Rendered frames are kept up to this much memory (100 frames of 1000 x 1000)
 FRAMES_KEPT_BYTES = 300e6
 
@@ -510,7 +512,7 @@ class PreviewPanel(QWidget):
         self.image_label.setWordWrap(True)
         self.image_label.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         self.image_label.setAlignment(Qt.AlignCenter)
-        self.image_label.setMinimumSize(320, 240)
+        self.image_label.setMinimumSize(320, 240 - SHARED)
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.image_label, 1)
 
@@ -526,8 +528,7 @@ class PreviewPanel(QWidget):
         layout.addWidget(self.progress_bar)
 
         # What could not be drawn on the frame shown
-        self.problems_label = QLabel()
-        self.problems_label.setWordWrap(True)
+        self.problems_label = WrappedLabel()
         set_tone(self.problems_label, "warning")
         self.problems_label.hide()
         layout.addWidget(self.problems_label)
@@ -576,6 +577,13 @@ class PreviewPanel(QWidget):
         layout.addLayout(controls)
 
         self.show_message("Choose the images on the Input tab to see the video's frames here")
+
+    def minimumSizeHint(self):
+        """With room for a frame 240 px high. What is said under it takes its lines
+        from that, so that the window does not grow for it."""
+        smallest, said = super().minimumSizeHint(), self.problems_label
+        line = said.minimumSizeHint().height() + SPACE_S if said.isVisibleTo(self) else 0
+        return QSize(smallest.width(), smallest.height() - line + SHARED)
 
     def show_working(self, text, done=0, total=0):
         """Something is under way for the preview: ``text``, a spinner, and a
