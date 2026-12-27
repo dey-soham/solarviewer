@@ -94,6 +94,7 @@ def composite_of(images, shown, around=None):
         layers = chosen.values()
     if radio or kind == "frequencies":
         pictures = disks[:1]
+    if kind != "channels":  # (each of which goes on to the nearest of its own kind, wherever that is)
         layers = [layer if _is_beside(layer, shown, around) else layer._replace(like=layer.path) for layer in layers]
     pictures = _pictures([*pictures, *coronas])
     settings = {} if kind == "frequencies" else dict(contours=False)
