@@ -303,8 +303,8 @@ SECTIONS = (
              "the open folder by a part of their names. What cannot be used now is greyed, and says why."),
         Button("Find a command… (Ctrl+K)", "Help > Find a command…"),
         Tip("{View > Dark theme|Ctrl+D} switches SolarViewer, and the windows opened from it, "
-            "between the dark and the light theme. {Edit > Preferences…|Ctrl+,} has the theme too, the size of text and controls "
-            "(**UI scale**), how images open, and what SolarViewer looks for as it starts."),
+            "between the dark and the light theme. {Edit > Preferences…|Ctrl+,} has the theme too, the size of "
+            "text and controls, how images open, how SolarViewer starts, and where it saves."),
     )),
     # ------------------------------------------------------------ Images
     Section("opening", "Images", "Opening and browsing", (
@@ -502,8 +502,8 @@ SECTIONS = (
             "{File > Reopen last session} brings it back.",
             "If SolarViewer did not close as it should, the next start offers **Restore what was open** "
             "under **Recent**.",
-            "{Edit > Preferences…|Ctrl+,}, **Startup**, **Start with**: **The last session** opens it at "
-            "every start, unless SolarViewer is started with a file.",
+            "{Edit > Preferences…|Ctrl+,}, **Starting**, **SolarViewer opens with**: **The last session** opens "
+            "it at every start, unless SolarViewer is started with a file.",
         )),
     )),
     Section("display", "Images", "Display", (
@@ -553,7 +553,7 @@ SECTIONS = (
             "{Image > Colormap > HMI magnetogram|F9}.",
             "An image from a known instrument opens with its preset, unless "
             "**Images** in {Edit > Preferences…} says otherwise.",
-            "{Edit > Preferences…|Ctrl+,}, **Images**, has the colormap, stretch and gamma that images "
+            "{Edit > Preferences…|Ctrl+,}, **Images**, has the colormap, the stretch and the range that images "
             "without a preset open with.",
         )),
         Heading("Radial filter"),
@@ -1452,7 +1452,7 @@ SECTIONS = (
             "The path field shows where a server's image is, as %%me@server:/folder/image.fits%%. "
             "While connected, a path typed or pasted like that opens too.",
             "The copies stay on this computer until you clear them: **Clear…** in the window of the "
-            "server's files, or {Edit > Preferences…}, **Storage**.",
+            "server's files, or {Edit > Storage…}.",
             "**Save video** can take its images over the same connection. The "
             "dynamic spectrum viewer's **Open from a server…** and **Dynamic spectra from Measurement Sets** "
             "connect to the same server by themselves when you sign in with a key, or with a password that "
@@ -1487,7 +1487,7 @@ SECTIONS = (
             "With an image of the same day open, **Its place on your image** draws a ring on it where an "
             "active region or a flare was when the image was taken: the Sun's turning since the time of the "
             "list is counted in. **Show all on your image**, on the page **Regions**, does so for all of them.",
-            "{Edit > Preferences…} in the main window, **Storage**, clears what was fetched.",
+            "{Edit > Storage…} in the main window clears what was fetched.",
         )),
     ), "other"),
     Section("helioviewer", "Other windows", "Images of the Sun (Helioviewer)", (
@@ -1628,7 +1628,7 @@ SECTIONS = (
         Bullets((
             "**SolarViewer waits as it starts.** CASA looks for newer data once a day as it starts, "
             "and the start waits for it: the splash screen says so, and the status bar says afterwards "
-            "how long it took. {Edit > Preferences…|Ctrl+,}, **Startup**, turns the look off for "
+            "how long it took. {Edit > Preferences…|Ctrl+,}, **Starting**, turns the look off for "
             "SolarViewer; CASA's data then stay as they are until something else updates them, such as "
             "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
@@ -1653,20 +1653,20 @@ SECTIONS = (
             "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
             "calibration tables and log files) are programs of their own: their messages are not in this "
             "window, but in log files beside SolarViewer's (**Show folder** there).",
-            Item("**The disk fills up.** {Edit > Preferences…}, **Storage**, "
-                 "says how much SolarViewer keeps, and lists it: server files, spectrum slices, the masks "
-                 "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
-                 "Helioviewer frames, the pictures of the recent files, calibration tables and other "
-                 "small downloads, and SunPy's data. "
-                 "It clears what you tick. What you download with {File > Get data} is not in it: "
+            Item("**The disk fills up.** {Edit > Storage…} "
+                 "says how much SolarViewer keeps, and clears each of it, or all: server files, spectrum "
+                 "slices, solar activity data, Helioviewer frames, the pictures of the recent files, "
+                 "unpacked copies of images, calibration tables and other small downloads, which come back "
+                 "when they are needed; and what does not: the masks drawn on dynamic spectra, and "
+                 "SunPy's data. What you download with {File > Get data} is not in it: "
                  "delete that from its folder (%%~/solar_data%% at first).",
-                 "Edit > Preferences…"),
+                 "Edit > Storage…"),
             "**Is there a newer version?** {Help > Check for updates…} says so, and can update "
             "SolarViewer. When one is found at start-up, **Update available** appears in the status "
-            "bar; {Edit > Preferences…}, **Startup**, turns that look off.",
+            "bar; {Edit > Preferences…}, **Starting**, turns that look off.",
             Item("**The window is too large or too small, or its text is blurred.** "
-                 "{Edit > Preferences…|Ctrl+,}, **Appearance**, sets the **UI scale** and, on Linux, the "
-                 "**Window system** (**Automatic**, **X11 (XWayland)** or **Wayland**: Wayland gives "
+                 "{Edit > Preferences…|Ctrl+,}, **Look**, has the **Size of text and controls** and, on "
+                 "Linux, **Advanced** the **Window system** (**Automatic**, **X11** or **Wayland**: Wayland gives "
                  "sharper text on a scaled screen, but its windows cannot bring themselves to the "
                  "front). Both change when SolarViewer starts again.",
                  "Edit > Preferences…"),

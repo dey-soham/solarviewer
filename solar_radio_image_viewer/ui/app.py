@@ -83,6 +83,7 @@ _WAYLAND_NOISE = ("Wayland does not support QWindow::requestActivate()",)
 # The application's property holding the QT_SCALE_FACTOR it started with
 # (the variable itself is not left in the environment)
 UI_SCALE_PROPERTY = "solarviewerUiScale"
+WINDOW_SYSTEM_PROPERTY = "solarviewerWindowSystem"
 
 
 def saved_theme():
@@ -192,6 +193,12 @@ def saved_window_system():
     return value if value in WINDOW_SYSTEMS else "auto"
 
 
+def window_system_in_use():
+    """The choice in Preferences that the running application started with."""
+    app = QApplication.instance()
+    return (app.property(WINDOW_SYSTEM_PROPERTY) if app is not None else None) or "auto"
+
+
 def _measure_display_scale(platform=None, scales=None):
     """The display's scale before there is an application, on ``platform``
     (as the application will run). On Wayland, GNOME's ``scales`` count if
@@ -253,9 +260,8 @@ def create_app(theme=None, argv=None):
             found[:] = monitor_scales() or []
             return found
 
-        platform = choose_platform(
-            os.environ, saved_window_system(), scales, argv, sys.platform.startswith("linux")
-        )
+        window_system = saved_window_system()
+        platform = choose_platform(os.environ, window_system, scales, argv, sys.platform.startswith("linux"))
         users_scale = os.environ.get("QT_SCALE_FACTOR")
         _setup_scaling(platform, found)
         # Numbers have a point and months English names in all windows,
@@ -277,6 +283,7 @@ def create_app(theme=None, argv=None):
         for what in (locale.LC_NUMERIC, locale.LC_TIME):  # (Qt sets the system's, for C's functions and Python's)
             locale.setlocale(what, "C")
         app.setProperty(UI_SCALE_PROPERTY, in_use)
+        app.setProperty(WINDOW_SYSTEM_PROPERTY, window_system)
         if app.platformName() == "wayland":
             qInstallMessageHandler(_quiet_wayland)
         app.setDesktopFileName(DESKTOP_FILE_NAME)
