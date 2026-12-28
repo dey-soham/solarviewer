@@ -9,6 +9,7 @@ from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import QFrame
 
+from ..ui.geometry import uncovered
 from ..ui.styles import RADIUS_LG, SPACE_S, theme_manager
 
 
@@ -68,11 +69,11 @@ class Floating(QFrame):
         area = canvas.rect()
         if self.pane._nav_axes() is not None:
             area = self.pane._region_layer.axes_rect().toAlignedRect() & area
-        return self.over_canvas(area)
+        return self.over_canvas(area) & uncovered(self.parentWidget())
 
     def kept_in(self, corner):
         """The upper left ``corner``, or the nearest with all of it in the page."""
-        host = self.parentWidget()
+        host = uncovered(self.parentWidget())
         right, foot = host.width() - SPACE_S - self.width(), host.height() - SPACE_S - self.height()
         return QPoint(max(SPACE_S, min(corner.x(), right)), max(SPACE_S, min(corner.y(), foot)))
 
