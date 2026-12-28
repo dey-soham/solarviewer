@@ -35,7 +35,6 @@ from ..processing.sky_view import label_sky_axes, wcs_kind
 from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import ITSELF_NEEDED
 from ..ui.styles import theme_manager
 from .screen_plot import BAR_GAP, BAR_WIDTH, STRIP_GAP, STRIP_HEIGHT, ScreenPlotMixin, as_in_window
 
@@ -521,7 +520,7 @@ class RenderingMixin(ScreenPlotMixin):
             self.show_status_message(f"Radial filter: {name.lower() if mode != 'off' else 'off'}")
 
     def on_radial_filter_changed(self, index):
-        """The Display tab's radial filter choice."""
+        """The page Display's choice of a radial filter."""
         from .radial_filter import MODES
 
         self.set_radial_filter(list(MODES)[index])
@@ -534,21 +533,6 @@ class RenderingMixin(ScreenPlotMixin):
         return self.current_image_data is not None and is_coronagraph(
             getattr(self, "current_header", {}) or {}, self.source_path() or ""
         )
-
-    def show_radial_row(self):
-        """The Display tab's radial filter row: shown for coronagraph
-        images and while a filter is on, hidden otherwise (the Presets
-        menu offers the filter for any image)."""
-        row = getattr(self, "radial_row", None)
-        if row is None:
-            return
-        row.setVisible(self.current_image_data is not None and (self.radial_filter != "off" or self.is_coronagraph()))
-        background_row = getattr(self, "background_row", None)
-        if background_row is not None:
-            background_row.setVisible(self.has_background())
-        for widget, tip in getattr(self, "_image_filters", {}).items():
-            widget.setEnabled(self.compared is None)
-            widget.setToolTip(tip if self.compared is None else ITSELF_NEEDED)
 
     def _draw_label(self):
         name = self.shown_name()
