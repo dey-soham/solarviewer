@@ -84,7 +84,7 @@
 ### 🧭 The Application
 
 - **Sessions** — Save and reopen the whole workspace; after a crash, SolarViewer offers it back
-- **Command palette** (Ctrl+K) — Find any command, colormap, tab or recent file by its name
+- **Find a command…** (Ctrl+K) — Any command, setting, colormap, tab or image by its name, an everyday word, or what 1.4 called it
 - **Dark and light theme**, a list of all keys (F1), and commands that say why they cannot act
 
 ---
@@ -320,20 +320,21 @@ Options:
 <summary><b>SolarViewer Controls</b></summary>
 
 #### Files
-- **Open image…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), or a CASA image by opening its folder
+- **Open…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), a CASA image by opening its folder, or a dynamic spectrum
 - **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on Create dynamic spectra
 - **Open recent** — The images, spectra and sessions opened last, up to thirty
-- **Export figure…** (Ctrl+S), **Export image as**, **Export region as** — In the File menu; **Copy picture** (Ctrl+C) and **Copy as Python** in the Image menu
+- **Save figure…** (Ctrl+S), **Save image data**, **Save regions**, **Save video…** — In the File menu; **Copy picture** (Ctrl+C), **Copy numbers** and **Copy as Python** in the Edit menu
 - **Save session…** — All tabs as they are now; opened again like an image
 
 #### Going Through Images
 - **[ and ]** — Previous / next image of the folder ({ and } for the first / last); images written meanwhile are found
 - **Timeline** — The strip under the image: click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
 - **Alt+Up / Alt+Down** — The image of the same time at a higher / lower frequency
-- **, and .** — Previous / next plane of a cube
-- **O** — Overview: the folder as small pictures; a double-click goes to an image
-- **C** — Composite image: choose what to put into one picture; then C shows the one image, and the composite again
-- **Image > Difference** — Running, base and ratio difference images
+- **, and .** — Previous / next channel of a cube
+- **All images** (O) — The folder as small pictures; a double-click goes to an image
+- **Find an image…** (Ctrl+F) — By its name, or by its time or number in the finder
+- **Composite…** (C) — Choose what to put into one picture; then C shows the one image, and the composite again
+- **Combine > Less the image before** (D) — Running difference images; base differences and ratios are beside it
 
 #### Navigating the Image
 - **Scroll or pinch** — Zoom about the pointer
@@ -341,9 +342,9 @@ Options:
 - **Right-drag** — Zoom to the box drawn
 - **Double-click** — Zoom in with the Pan tool (Shift+double-click zooms out)
 - **Right-click** — What can be done at that spot, or with the region there
-- **R / 1 / + / -** — Reset the view, zoom to 1° × 1°, zoom in, zoom out
+- **R / 1 / + / -** — The whole image, 1° × 1°, zoom in, zoom out
 - **Arrow keys** — Pan
-- **Command palette** (Ctrl+K) and **Keyboard shortcuts** (F1) — Every command and every key
+- **Find a command…** (Ctrl+K), **Keyboard shortcuts** (F1) and **Where is it now?** — Every command, every key, and what was called otherwise in 1.4
 
 #### Display
 - **Colormap and stretch** — In the bar above the image; the presets are in the Image menu
@@ -354,8 +355,8 @@ Options:
 
 #### Measuring
 - **Rectangle and ellipse** — Select a region: its statistics, histogram and Gaussian fit are in the Statistics tab
-- **Image > Regions** — Region files of CASA and DS9 opened and saved, a region's place typed in, the names on the image; all regions stand in a table in the Statistics tab
-- **Time series…** (Ctrl+Shift+T) — Light curves, spectra, dynamic spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
+- **Measure > Regions from a file…** and **File > Save regions** — Region files of CASA and DS9; all regions of an image stand in a table with their numbers
+- **Light curves and spectra…** (Ctrl+Shift+T) — Light curves, spectra, dynamic spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
 - **Ruler and Profile** — A distance, a cut through the image; Esc gives up
 - **Ctrl+Z / Ctrl+Shift+Z** — Undo and redo, for regions and annotations
 

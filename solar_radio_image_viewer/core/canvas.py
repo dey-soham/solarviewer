@@ -20,6 +20,7 @@ from ..tools.geometry import pixel_at
 from ..tools.roi_stats import CanvasOverlay, RegionLayer
 from .curtain import Curtain
 from .picture_notes import PictureNotesMixin
+from .places import menu_path
 
 logger = logging.getLogger(__name__)
 
@@ -1035,13 +1036,13 @@ class CanvasMixin(PictureNotesMixin):
             self.canvas.setCursor(Qt.ArrowCursor)
 
     def _scroll_zooms(self):
-        """Whether scrolling and pinching zoom the image (View > Scroll to
-        zoom, which stays off once it is switched off: the status bar says
-        so)."""
+        """Whether scrolling and pinching zoom the image (a switch of
+        Preferences, which stays off once it is switched off: the status bar
+        says so)."""
         switch = getattr(self.window(), "scroll_zoom_action", None)
         if switch is None or switch.isChecked():
             return True
-        self.show_status_message("Scroll to zoom is off (View > Scroll to zoom)", timeout=2000, flush=False)
+        self.show_status_message(f"Scroll to zoom is off ({menu_path('preferences')}, Images)", timeout=2000, flush=False)
         return False
 
     def _on_mouse_scroll(self, event):
