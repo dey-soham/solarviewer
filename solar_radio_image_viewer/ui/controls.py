@@ -196,6 +196,7 @@ class Segments(QFrame):
         button.toggled.connect(lambda _on: self.follow())
         button.clicked.connect(lambda: self.chosen.emit(number))
         button.installEventFilter(self)
+        self._bring_tab()
 
     def take_rest(self, widget, is_on):
         """``widget``, at the end of the track, stands for what has no word on it
@@ -245,6 +246,15 @@ class Segments(QFrame):
             following.click()
         following.setFocus(Qt.OtherFocusReason)
 
+    def _bring_tab(self):
+        """Tab comes to the word that is chosen. (Qt sees to that only once one of
+        them has had the keys.)"""
+        chosen = self._chosen()
+        for button in self._buttons if chosen is not None else ():
+            if button.isCheckable():
+                policy = int(button.focusPolicy())
+                button.setFocusPolicy(Qt.FocusPolicy(policy | Qt.TabFocus if button is chosen else policy & ~Qt.TabFocus))
+
     # --- the thumb
 
     def _target(self):
@@ -256,6 +266,7 @@ class Segments(QFrame):
     def follow(self, at_once=False):
         """Another one is chosen: the thumb goes there, ``at_once`` where what is
         done for it leaves no time to glide."""
+        self._bring_tab()
         self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
         if target is None or self._thumb is None or at_once:
