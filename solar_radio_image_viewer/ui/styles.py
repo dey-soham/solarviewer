@@ -1088,6 +1088,13 @@ def _buttons(p):
     QToolButton#FoldHeading:disabled {{
         color: {p['text_off']};
     }}
+    /* (that it is open is nothing that is on) */
+    QToolButton#FoldHeading:checked {{
+        background-color: transparent;
+    }}
+    QToolButton#FoldHeading:checked:hover {{
+        background-color: {p['fill']};
+    }}
 
     /* One order everywhere: other actions, Cancel, then the main action. None narrower than 72 */
     QDialogButtonBox {{
@@ -1154,6 +1161,12 @@ def _choices(p):
     QWidget#Segmented QLabel {{
         color: {p['text_3']};
         padding: 0px {SPACE_XS}px;
+    }}
+    /* (a box at the end of the track, for the rest: it paints itself) */
+    QWidget#Segmented QComboBox {{
+        min-height: 24px;
+        max-height: 24px;
+        padding: 0px;
     }}
     QToolButton#SizeCard {{
         background-color: {p['surface']};
@@ -1903,8 +1916,8 @@ def _popups(p):
         border: 2px solid {p['accent_text']};
         border-radius: {RADIUS + 4}px;
     }}
-    /* (menus, tooltips and the lists of drop-down boxes paint their own ground: ui/popups.py) */
-    QComboBox QAbstractItemView {{
+    /* (menus, tooltips, and what a list drops down in, paint their own ground: ui/popups.py) */
+    QComboBox QAbstractItemView, QFrame#Popover QListView {{
         background-color: transparent;
         border: none;
         border-radius: 0px;
