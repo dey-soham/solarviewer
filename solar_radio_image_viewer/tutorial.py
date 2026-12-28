@@ -243,7 +243,7 @@ SECTIONS = (
             "**Previous** and **Next** at the bottom go through the topics in order. The tutorial "
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
-            "{Measure > Fit a source} means the **Fit 2D Gaussian** item of the **Image** menu.",
+            "{Measure > Fit a source} means the item **Fit a source** of the menu **Measure**.",
             "Most controls say what they do when the pointer rests on them, and a greyed command says "
             "what it needs: an image, or a region.",
         )),
@@ -278,9 +278,9 @@ SECTIONS = (
             "stretch in the top bar. More in [[display]].",
             "Look closer: scroll over the image to zoom at the pointer, drag with the middle button to "
             "move it, and press `R` to see all of it again. More in [[navigation]].",
-            "Measure a source: press `B` for the **Region** tool and drag a box round it, then "
-            "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std dev, Sum "
-            "and RMS of the pixels inside. More in [[regions]].",
+            "Measure a source: press `B` for the **Region** tool and drag a box round it. The page "
+            "**Measure** opens with its numbers: the flux density, the peak and where it is, the mean, how "
+            "much the values vary. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
             "before, with the same view, and `Space` plays them all. More in [[opening]] and "
             "[[timeline]].",
@@ -372,9 +372,10 @@ SECTIONS = (
         )),
         Heading("Good to know"),
         Bullets((
-            Item("{Image > Image information…|Ctrl+M} tells what the file says of the image: observation, "
-                 "frequency, beam and coordinates, and every line of the header under **Header**, with "
-                 "a filter. **Copy** copies it all.",
+            Item("The page **Info** has the file, what it says of the image (telescope, time, frequency, beam) "
+                 "and where the Sun was at that time: a click on a value copies it. "
+                 "{Image > Image information…|Ctrl+M} has every line of the header too, with one search over "
+                 "all of it; **Copy all** takes it along.",
                  "Image > Image information…"),
             "An image with several frequency or time planes (a cube) opens at its first; `,` and `.` "
             "step through them ([[planes]]).",
@@ -415,7 +416,7 @@ SECTIONS = (
         Bullets((
             "It is measured while you work, and grows as it is. The **…** menu chooses what it shows: "
             "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
-            "**Statistics** tab gives them for each image.",
+            "page **Measure** gives them for each image.",
             "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
             "say what it shows. In **Solar XY** the region stays at its place on the Sun, in **RA/Dec** "
             "it has the same pixels in every image; only where the pixels are of another size, as another "
@@ -586,7 +587,7 @@ SECTIONS = (
                  "and what the dynamic ranges are over, so choose a part with no source in it. It applies to the "
                  "image shown: each new image, the next one with `]` too, starts again with the usual box.",
                  "Measure > Where the noise is measured…"),
-            "**Read again** reads the file again from disk, after it was written anew.",
+            "**Read again**, on the page **Info**, reads the file again from disk, after it was written anew.",
         )),
     )),
     Section("stokes", "Images", "Stokes and polarization", (
@@ -642,7 +643,7 @@ SECTIONS = (
              "either: **Copy coordinates** (\"J2000 23h20m11.7s -4d08m37s\", as CASA takes them) or "
              "**Copy value**."),
         Tip("For a value to keep, such as the exact peak of a source, draw a region round it: the "
-            "**Statistics** tab gives its Max ([[regions]])."),
+            "page **Measure** gives its **Peak** and where that is ([[regions]])."),
     )),
     Section("planes", "Images", "Cubes and differences", (
         Para("Two ways to choose what is shown of the data. Everything after it is of what is on "
@@ -798,54 +799,59 @@ SECTIONS = (
         )),
     )),
     # ------------------------------------------------------------ Measure and annotate
-    Section("regions", "Measure and annotate", "Regions and statistics", (
+    Section("regions", "Measure and annotate", "Regions and their numbers", (
         Para("A region is a rectangle or an ellipse drawn on the image to measure what is inside it."),
         Steps((
             "Choose **Region** (`B`) at the left of the image, and on its card **Rectangle** or "
             "**Ellipse** (`E`), and drag on the image. Hold `Shift` for a square or a circle. Then the "
             "tool goes back to **Move**, unless **Keep drawing** is on.",
-            "The **Statistics** tab of the inspector shows the region's Min, Max, Mean, Std dev, Sum "
-            "and RMS, of the pixels whose middles it holds, its flux density where the image says "
-            "enough for it, and above them its centre and size on the sky and how many pixels that "
-            "is; the status bar repeats the main ones.",
+            "The page **Measure** opens with the region's numbers, of the pixels whose middles it holds: "
+            "its **Flux density** where the image says enough for it, its **Peak** and where that is "
+            "(**Show** marks it on the picture), **Mean**, **RMS**, **Standard deviation**, **Lowest**, "
+            "**Sum** and **Pixels**. A click on a number copies it with all its digits. They follow while "
+            "you drag the region, and the line at the foot of the window repeats the main ones.",
             "Click a region to select it: drag its line to move it, its handles to resize it and the "
             "round handle to turn it (`Shift`: in 15° steps). With **Region** in the hand the arrow keys "
             "move it by a pixel, with `Shift` by ten.",
-            "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
-            "**Name, place, size and angle** on the page Measure of the inspector.",
+            "To type where it is, its size and its angle, use the fields under its numbers, in RA/Dec, "
+            "Solar XY or pixels: `Enter` moves the region. A click on its name changes that.",
             "`Delete` or `Backspace` removes the selected region and `Esc` deselects it; **Delete**, "
             "beside its name, does the same, and "
             "{Measure > Delete all regions} removes every region (Undo brings them back).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
         )),
-        Para("With more than one region, a table at the top of the **Statistics** tab has them all, with "
-             "their peak, mean and flux density: a click selects one, a double-click on its name changes "
-             "that, and **Copy table** and **Save table…** take the numbers along, with the units (`Ctrl+C` in "
-             "the table: those of the selected region). The names stand on the image, too: {Measure > "
-             "Names on the picture} takes them off."),
+        Para("With more than one region, a table at the top of the page has them all, with their peak and "
+             "flux density: a click selects one, a double-click on its name changes that, and **Copy** and "
+             "**Save…** take all the numbers along, with the units (`Ctrl+C` in the table: those of the "
+             "selected region). The names stand on the picture, too: {Measure > Names on the picture} takes "
+             "them off."),
         Para("Under the region's numbers:"),
         Bullets((
-            "**Histogram**: the region's pixel values in a window of their own, with the number of "
-            "bins, a log scale, and a Gaussian or Poisson fit.",
             "**Fit a source**: a 2D Gaussian fitted in the region ([[measuring]]).",
-            "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
+            "**Histogram**: how many of its pixels have which value. It follows the region and the image. "
+            "**Large…** opens it in a window of its own, with the number of bars and a Gaussian or Poisson "
+            "curve.",
+            "**Light curve**: the region measured in all images ([[time-series]]).",
+            "**Copy**: its numbers, for a spreadsheet or a text.",
+            "**Save…**: its pixels as an image, or the region as a file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
              "one box follows a source through a series; annotations stay too. On an image that another "
              "spacecraft took they lie on the same part of the Sun's surface. A region that is off "
              "the new image, or behind the Sun there, has no numbers, and has them again on the next image "
-             "that reaches it. The [[time-series|Time series window]] measures all the images at once."),
+             "that reaches it. The window [[time-series|Light curves and spectra]] measures all the images at once."),
         Heading("The whole image"),
-        Para("Under **Whole image**, the page **Measure** gives the same of the whole image, then the "
+        Para("Under **Whole image**, the page **Measure** gives the same of the whole image, with the "
              "**Noise**, which is the RMS in the noise box, and the **Dynamic range**: the peak over that "
-             "noise. {Measure > Where the noise is measured…} moves the box ([[display]])."),
+             "noise. **Move the box…** puts the box on the picture, to be dragged; **Back to the usual "
+             "place** undoes that ([[display]])."),
         Tip("An exported figure is without the regions, unless you turn on **Regions** under **Shown** "
             "in {File > Save figure…}. For a box of another colour or with a label, use the "
             "**Annotate** tool ([[annotations]])."),
     )),
     Section("measuring", "Measure and annotate", "Fitting, profiles and the ruler", (
-        Heading("Fit a 2D Gaussian"),
+        Heading("Fit a source: a 2D Gaussian"),
         Steps((
             "Draw a region round the source, a little larger than it ([[regions]]).",
             Item("{Measure > Fit a source|Ctrl+G}, or **Fit a source** on the page **Measure**.",
@@ -898,32 +904,45 @@ SECTIONS = (
             "it back."),
     )),
     Section("time-series", "Measure and annotate", "Light curves and spectra", (
-        Para("The **Time series** window measures all the images of the folder, or all the planes of a "
-             "cube of times: a curve for each region and one for the whole image. It stays open beside "
-             "the main window, and the two follow each other. Two more of its pages, **Time–distance** "
-             "and **Source position**, are for what moves ([[speeds]])."),
+        Para("The window **Light curves and spectra** measures all the images of the folder, or all the "
+             "planes of a cube of times: a curve for each region and one for the whole image. It stays open "
+             "beside the main window, and the two follow each other. Over the plot stand the ways to look at "
+             "it that these images can give; two of them, **Along a line** and **Position of the source**, "
+             "are for what moves ([[speeds]])."),
         Steps((
             "Open an image of the folder, and draw a region round each source ([[regions]]).",
-            Item("{Time > Light curves and spectra…|Ctrl+Shift+T} opens the window. It measures while you go on "
+            Item("{Time > Light curves and spectra…|Ctrl+Shift+T} opens the window; **Light curve**, under the "
+                 "numbers of a region, opens it on the curve of that region. It measures while you go on "
                  "working, and again by itself when you draw, move or delete a region, choose another "
                  "Stokes product, or go to another folder, pane or tab.",
                  "Time > Light curves and spectra…"),
-            "Choose under **Quantity** what the curves show: **Peak**, **Mean**, **Flux density**, **Peak "
-            "brightness temperature**, **RMS**, where the peak is, and more. The regions on the image "
+            "Choose under **Value** what the curves show: **Peak**, **Mean**, **Flux density**, **Peak "
+            "brightness temperature**, **RMS**, where the peak is, and more. The regions on the picture "
             "have the colours and the names of their curves meanwhile.",
+        )),
+        Heading("What is measured"),
+        Bullets((
+            "The first line says it: of what, in which images, at which frequencies, from when to when. "
+            "**Change…** beside it chooses a part of the times, one of the frequencies, or another image.",
+            "Where each frequency has a folder of its own beside the others, named for it "
+            "(FREQ_110.74MHz), the list **Frequency** there offers all of them, and says how many images "
+            "they are and how long that takes. **Stop** keeps what is measured; **Go on** measures the rest.",
         )),
         Heading("Light curves"),
         Bullets((
-            "The mark is at the image on screen. Drag it along, or click a point, and the main window "
+            "The mark is at the image on the picture. Drag it along, or click a point, and the main window "
             "goes to that image. The left and right arrow keys step from image to image, `Home` and "
             "`End` go to the first and the last, and `Space` plays them.",
             "Rest the pointer on the plot for the values of all the curves there. The tick before a "
             "curve's name hides it, or shows it again.",
-            "Drag over the plot, turn the wheel, or type a time at the top, and only the images of that "
-            "time are measured and shown. **Whole range**, or a double-click on the plot, takes them "
-            "all again.",
-            "**÷ median** divides each curve by its median over the time shown, to compare how much "
-            "they change.",
+            "Drag over the plot, turn the wheel, or type a time under **Change…**, and only the images of "
+            "that time are measured and shown. **Show all times**, or a double-click on the plot, takes "
+            "them all again.",
+            "**Divided by the median** shows each curve over its median in the time shown, to compare how "
+            "much they change.",
+            "An image with more than 10 times the value of those before and after it is mostly a broken one. "
+            "It sets no scale: a small triangle at the edge marks it, and the last line says which it is. "
+            "**Show it** takes it in, where it is a burst after all.",
             "**Regions follow the Sun**: the Sun moves through images in RA/Dec, and each region with "
             "it. Off, the regions stay at the same pixels, and are not measured in images of another size. "
             "EUV cut-outs that go along with the Sun's rotation keep them at the same pixels, too: there "
@@ -931,48 +950,45 @@ SECTIONS = (
         )),
         Heading("Several frequencies"),
         Bullets((
-            "Images at several frequencies have a curve for each, of the region chosen under "
-            "**Region**. The menu at the top chooses one of the frequencies.",
-            "Where each frequency has a folder of its own beside the others, named for it "
-            "(FREQ_110.74MHz), that menu measures them all together.",
-            "**Spectrum** shows the quantity against frequency, in the images of the time on screen or "
-            "as the **Mean** over the time range, with a **Power law** through the points and its index "
+            "Images at several frequencies have a curve for each, of the region chosen under **Region**.",
+            "**Spectrum** shows the value against frequency, in the images of **This time**, the one on the "
+            "picture, or as the **Mean of all**, with a **Power law** through the points and its index "
             "under each curve's name. Drag over the plot, or type two frequencies, for the band it "
             "goes through.",
             "A cube has a spectrum of its channels; click one to show it ([[planes]]).",
         )),
         Heading("Dynamic spectrum of a region"),
-        Para("With several frequencies and several times, **Dynamic spectrum** shows the quantity as the "
+        Para("With several frequencies and several times, **Dynamic spectrum** shows the value as the "
              "colours of a map, time across and frequency up: of the whole image, or of the region "
              "chosen under **Region** alone, so that two sources seen at once have a dynamic spectrum "
              "each."),
         Bullets((
             "Click on it, and the main window shows the image of that time and frequency. The ring is "
-            "at the image on screen. The up and down arrow keys go to the next frequency.",
-            "**Logarithmic** shows what is faint beside a burst. **÷ median** divides each frequency by "
-            "its median over the time shown: what stays the same fades.",
+            "at the image on the picture. The up and down arrow keys go to the next frequency.",
+            "**Logarithmic** shows what is faint beside a burst. **Divided by the median**, what stays "
+            "the same at a frequency fades.",
             "**Open in the dynamic spectrum viewer** takes it there, for drift rates, profiles, and to "
-            "take out interference and the background ([[spectrum-viewer]]). **Save data…** writes it as FITS "
-            "for that viewer, or as a table.",
+            "take out interference and the background ([[spectrum-viewer]]). **Save numbers…** writes it "
+            "as FITS for that viewer, or as a table.",
         )),
         Heading("Save the numbers, or a figure"),
         Bullets((
-            "**Save data…** writes the numbers shown, or those of every quantity, as a table (CSV) "
+            "**Save numbers…** writes the numbers shown, or those of every value, as a table (CSV) "
             "whose first lines say what was measured, in which files and how.",
-            "**Export figure…** draws the plot for a paper, as PNG, PDF or SVG.",
+            "**Save figure…** (`Ctrl+S`) shows the plot as it will be in a paper or on a slide, and writes it.",
             "**Copy** (`Ctrl+C`) puts the numbers shown on the clipboard, for a spreadsheet.",
         )),
         Tip("The images are measured as the main window reads them: with **Fast load** on, at its "
             "reduced resolution. Of a difference, the images themselves are measured."),
     ), "other"),
     Section("speeds", "Measure and annotate", "Speeds and places of a source", (
-        Para("Two pages of the **Time series** window ([[time-series]]) follow what moves through the "
-             "images: **Time–distance** along a line that you draw, **Source position** by finding the "
-             "source in each image. Their speeds are those in the plane of the sky: what moves towards "
-             "us or away is faster."),
-        Heading("Along a line: Time–distance"),
+        Para("Two pages of the window **Light curves and spectra** ([[time-series]]) follow what moves "
+             "through the images: **Along a line** that you draw, and **Position of the source**, which "
+             "finds the source in each image. Their speeds are those in the plane of the sky: what moves "
+             "towards us or away is faster."),
+        Heading("Along a line"),
         Steps((
-            "Press **Draw a line on the image** and click the points of a line along the way of what "
+            "Press **Draw a line on the picture** and click the points of a line along the way of what "
             "moves; a double-click or `Enter` ends it. A straight one can be dragged in one go, and "
             "the line of the **Profile** tool counts as well ([[measuring]]).",
             "The map has the time across and the distance along the line up, so that what moves is a "
@@ -981,31 +997,31 @@ SECTIONS = (
             "map, as `Delete` does the one clicked last.",
         )),
         Bullets((
-            "**Map**: **Running difference**, each image minus the one before, brings out what moves; "
-            "**Divided by the median** makes what stays the same fade.",
+            "Under **Value**, **Running difference**, each image minus the one before, brings out what "
+            "moves; with **Divided by the median** what stays the same fades.",
             "**Width** averages that many pixels across the line, for less noise. The distance is in "
             "**arcsec**, **R☉** or **Mm**.",
-            "The place under the pointer on the map is marked on the line on the image, and the other "
+            "The place under the pointer on the map is marked on the line on the picture, and the other "
             "way round.",
-            "Drag a point of the line on the image, or all of it, for another map. The speeds along "
+            "Drag a point of the line on the picture, or all of it, for another map. The speeds along "
             "the line before go with it; `Ctrl+Z` brings both back.",
-            "With **Drag: time** a drag over the map chooses a part of the time, not a speed.",
+            "With **Choose a time range** a drag over the map chooses a part of the time, not a speed.",
         )),
-        Heading("Image by image: Source position"),
+        Heading("Position of the source"),
         Steps((
             "Draw a region that holds all the places the source goes to ([[regions]]). Without one it "
             "is the brightest source of the whole image that is followed.",
-            "Choose under **Quantity** what to plot: the **Distance from the Sun's centre**, the "
+            "Choose under **Value** what to plot: the **Distance from Sun centre**, the "
             "**Position angle**, **Solar X** or **Solar Y**, a size, or the **Peak**.",
             "Choose **Centroid**, that of what is brighter than half the peak, or **Gaussian**, one that "
             "is fitted to the source.",
             "With **Straight line** on, the slope of each curve stands under its name, and how fast and "
-            "in which direction the source moves. **Show on the image** draws its places on the image, "
+            "in which direction the source moves. **Show on the picture** draws its places there, "
             "coloured by their time.",
         )),
         Bullets((
-            "**Frequency**, under **Plot against**, has the places at each frequency, at the time on "
-            "screen: how far out a burst is at each.",
+            "**Against** **Frequency** it has the places at each frequency, at the time on the picture: "
+            "how far out a burst is at each.",
             "A size is **without the beam**, where the images say theirs; 0 is a source no wider than "
             "the beam.",
             "Where nothing is 5 times as bright as the noise in the noise box there is no point.",
@@ -1013,10 +1029,10 @@ SECTIONS = (
             "more in a low-frequency image, is not in them: {Tools > Move the Sun to its place…|Ctrl+P} "
             "puts it back ([[tools-menu]]).",
             "**more than one source?** under a curve's name: the brightest one is now here, now there; "
-            "draw a region round one of them. **cut by the region**: the source goes on beyond it; make "
-            "it larger.",
+            "draw a region round one of them. **source larger than the region**: it goes on beyond it; "
+            "make the region larger.",
         )),
-        Tip("**Save data…** also saves the speeds alone, with their errors and what they were measured "
+        Tip("**Save numbers…** also saves the speeds alone, with their errors and what they were measured "
             "on."),
     ), "other"),
     Section("contours", "Measure and annotate", "Contours", (
@@ -1189,8 +1205,7 @@ SECTIONS = (
             "(.crtf), for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is "
             "saved in RA/Dec, to use on the image itself.",
             "{File > Save regions > The selected one, for DS9…}: the same for SAOImage DS9 (.reg).",
-            "These are under **Export** in the **Statistics** tab too. Draw the region first "
-            "([[regions]]).",
+            "**Save…** under the region's numbers has these too. Draw the region first ([[regions]]).",
             "{File > Save regions > All regions…} saves all the regions in one file, for CASA or DS9, in "
             "RA/Dec or pixels, for DS9 in Solar XY too, and {Measure > Regions from a file…} puts the "
             "rectangles and ellipses of such a file on the image, whatever coordinates they are in: so "
@@ -1461,7 +1476,7 @@ SECTIONS = (
             "more, and **What is this?** says what the words on a page mean.",
             "The line under them says what was on at the time marked, or what is known of an event, and "
             "leads on from there: to your own image nearest to it, to [[helioviewer|Images of the Sun]], "
-            "to the data.",
+            "to the data, and from a radio burst to **Its spectrum**, as a station of e-CALLISTO saw it.",
             "The band lays the whole day on one time axis: the GOES X-ray curve and lanes of events. "
             "Click it to mark a time, drag across it to zoom, double-click it for the whole day; `[` and "
             "`]` go to the previous or next event.",

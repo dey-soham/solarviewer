@@ -17,7 +17,7 @@ import math
 from datetime import datetime, timedelta
 
 import numpy as np
-from PyQt5.QtCore import QPoint, QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QActionGroup,
@@ -497,14 +497,16 @@ class Track(QWidget):
         painter.drawEllipse(QPointF(x, y), HANDLE, HANDLE)
 
     def _paint_flag(self, painter, palette):
-        """A small flag at the image that is taken away from the others."""
+        """A small flag at the image that is taken away from the others. It flies
+        away from the one on screen, whose mark may be a pixel or two beside it."""
         x, top, base = round(self.x_of(self.base)) + 0.5, self.HEAD - 2.0, self._base()
+        flies = -8 if self.current > self.base else 8
         ink = QColor(palette["text_2"])
         painter.setPen(QPen(ink, 1))
         painter.drawLine(QPointF(x, top), QPointF(x, base))
         painter.setPen(Qt.NoPen)
         painter.setBrush(ink)
-        painter.drawPolygon(QPolygonF([QPointF(x, top), QPointF(x + 8, top + 3), QPointF(x, top + 6)]))
+        painter.drawPolygon(QPolygonF([QPointF(x, top), QPointF(x + flies, top + 3), QPointF(x, top + 6)]))
 
     def _span(self):
         """(left, right) of the part that is played, or is being marked, None
@@ -526,7 +528,7 @@ class Track(QWidget):
         painter.setBrush(QColor(palette["accent_text"]))
         for x in (left - GRIP, right):
             painter.drawRoundedRect(QRectF(x, top, GRIP, base - top), 2, 2)
-        painter.drawRect(QRectF(left, top, right - left, 1.5))
+        painter.drawRect(QRectF(left - 1, top, right - left + 2, 1.5))  # (into both grips: there was a gap at a finer screen)
 
     def text_of(self, index):
         """What names an image among the ruler's labels: its time, its day where
@@ -847,6 +849,28 @@ class Bubble(QWidget):
         painter.end()
 
 
+class _StillLabel(QLabel):
+    """As large as its words need, and no narrower than ``room``. It has a fixed size, as
+    any other has all of the window laid out anew with each word it is given: 25 times a
+    second while images play."""
+
+    room = 0
+
+    def setText(self, text):
+        super().setText(text)
+        self.fix()
+
+    def fix(self):
+        letters = self.fontMetrics()  # (its own hint is never smaller than the size it has)
+        words = letters.boundingRect(QRect(0, 0, 2000, 2000), int(self.alignment()), self.text())
+        self.setFixedSize(max(words.width(), self.room), letters.height())
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange:
+            self.fix()
+
+
 class Words(QPushButton):
     """Two lines to press: what is shown, and under it in small which of how
     many that is."""
@@ -859,12 +883,12 @@ class Words(QPushButton):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
         layout.setSpacing(0)
-        self.first, self.second = QLabel(), QLabel()
+        self.first, self.second = _StillLabel(), _StillLabel()
         for label, role in ((self.first, "Strong"), (self.second, "Caption")):
             label.setObjectName(role)
             label.setTextInteractionFlags(Qt.NoTextInteraction)
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
-            layout.addWidget(label)
+            layout.addWidget(label, 0, Qt.AlignLeft)
 
     def text(self):
         return self.first.text()
@@ -880,7 +904,8 @@ class Words(QPushButton):
         for label, texts in ((self.first, first), (self.second, second)):
             metrics = QFontMetricsF(label.font())
             widths = (metrics.horizontalAdvance(with_widest_digits(metrics, text)) for text in texts)
-            label.setMinimumWidth(math.ceil(max(widths, default=0)))
+            label.room = math.ceil(max(widths, default=0))
+            label.fix()
         self.updateGeometry()
 
     def sizeHint(self):

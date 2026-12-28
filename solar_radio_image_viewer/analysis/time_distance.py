@@ -244,8 +244,8 @@ class TimeDistancePage(MapPage):
         if self.model.subject.line is None:
             return Missing(
                 "No line yet",
-                "Draw one across what moves: the map shows it against time, and the slope of its streak is its speed. "
-                "One that is cut with the Profile tool counts, too.",
+                "Draw one across what moves: the slope of its streak on the map is its speed. A cut made with the "
+                "Profile tool counts, too.",
                 DRAW, self._draw_line,
             )
         return None
