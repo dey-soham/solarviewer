@@ -6,13 +6,12 @@ to ask.
 import platform
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QPainter, QPainterPath, QPixmap
 from PyQt5.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from .. import __version__
 from ..crash_handler import get_library_versions
 from ..ui.geometry import needed_height
-from ..ui.icons import get_resource_path
+from ..ui.icons import logo_pixmap
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_XS, themed
 from ..ui.widgets import button_bar, dialog_layout
 from ..utils.update_checker import ISSUES_PAGE, PROJECT_PAGE
@@ -20,25 +19,6 @@ from .form import field_label, form_block
 
 AUTHOR = "Soham Dey"
 EMAIL = "sohamd943@gmail.com"
-
-
-def _round_logo(path, size, widget):
-    """The logo at ``size``, cut to its disc as on the splash screen (the
-    picture has a white square round the sun)."""
-    ratio = widget.devicePixelRatioF()
-    pixels = round(size * ratio)
-    round_logo = QPixmap(pixels, pixels)
-    round_logo.fill(Qt.transparent)
-    painter = QPainter(round_logo)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
-    disc = QPainterPath()
-    disc.addEllipse(0, 0, pixels, pixels)
-    painter.setClipPath(disc)
-    painter.drawPixmap(0, 0, QPixmap(path).scaled(pixels, pixels, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-    painter.end()
-    round_logo.setDevicePixelRatio(ratio)
-    return round_logo
 
 
 def runs_on():
@@ -83,7 +63,7 @@ class AboutDialog(QDialog):
         row.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
         row.setSpacing(SPACE_M)
         logo = QLabel()
-        logo.setPixmap(_round_logo(get_resource_path("assets/icon.png"), 56, self))
+        logo.setPixmap(logo_pixmap(56, self.devicePixelRatioF()))
         row.addWidget(logo)
         names = QVBoxLayout()
         names.setSpacing(SPACE_XS)
