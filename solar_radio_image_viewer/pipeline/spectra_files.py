@@ -743,7 +743,7 @@ class SpectraFilesMixin:
         of a menu gives, is none). With ``remote`` (a RemoteFits), the file is on
         a server and ``fileName`` names it."""
         if not fileName:
-            fileName = choose_image(self, "Open dynamic spectrum", self._open_folder())
+            fileName = choose_image(self, "Open dynamic spectrum", self._open_folder(), "Open")
         if not fileName:
             return
         if remote is None and self._is_an_image(fileName):

@@ -191,7 +191,7 @@ class DifferenceMixin:
         if self.current_image_data is None:
             say_image_needed(self)
             return False
-        path = choose_image(self, "Minus which image?", self.source_folder())
+        path = choose_image(self, "Minus which image?", self.source_folder(), "Subtract")
         return self.compare_with(path) if path else False
 
     def base_shown(self):

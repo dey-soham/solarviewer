@@ -496,7 +496,7 @@ class CombineMixin:
 
     def choose_beside(self):
         """Show images that the user chooses side by side with that of the pane."""
-        paths = choose_images(self, "Images side by side with this one", self.source_folder())
+        paths = choose_images(self, "Images side by side with this one", self.source_folder(), "Add")
         if paths:
             self.window().open_beside(self, [Placed(path) for path in paths])
 
@@ -545,7 +545,8 @@ class CombineMixin:
         elif kind == "this" or option.path == self.source_path():
             self.use_as_base(ratio=kind == "ratio")
         else:
-            path = option.path or choose_image(self, "Minus which image?" if kind == "other" else "Divided by which image?", self.source_folder())
+            asked = ("Minus which image?", "Subtract") if kind == "other" else ("Divided by which image?", "Divide")
+            path = option.path or choose_image(self, asked[0], self.source_folder(), asked[1])
             if path:
                 self.compare_with(path, ratio=kind == "ratio")
 
