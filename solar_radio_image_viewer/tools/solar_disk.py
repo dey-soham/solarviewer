@@ -139,15 +139,6 @@ class SolarDiskMixin:
                 "its settings can put it on the Sun"
             )
 
-    def _apply_solar_disk(self, style, own):
-        """Draw the disk in ``style``, at the user's ``own`` ((x, y), diameter
-        in arcmin), or if that is None where the image says the Sun is."""
-        self.solar_disk_style.update(style)
-        self.solar_disk_auto_compute = own is None
-        if own is not None:
-            self.solar_disk_center, self.solar_disk_diameter_arcmin = own
-        self.restyle_overlay("solar_disk")
-
     def _draw_solar_disk(self, ax):
         """Place the disk on the image, and draw it on ``ax`` if it is shown,
         in place of the one there."""

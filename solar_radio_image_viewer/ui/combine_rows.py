@@ -32,7 +32,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.colour_mixing import palette
 from ..processing.combine_choices import AGO_SAID, ago_from, so_far
-from ..processing.composite_choices import TITLES, Option, counted
+from ..processing.composite_choices import TITLES, Option, title_with
 from .icons import IconLabel
 from .sketches import SKY, disk, glow, sun
 from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
@@ -69,14 +69,14 @@ class ChoiceRow(QFrame):
         name.addWidget(self.tick)
         name.addStretch()
         self.said = QLabel()
-        self.said.setObjectName("Meta")
+        self.said.setObjectName("Caption")
         self.said.setWordWrap(True)
         words.addLayout(name)
         words.addWidget(self.said)
         layout.addLayout(words, 1)
         self.box = None  # an OptionBox, a TickBox or an AgoBox, once there is something to choose
         self.only = QLabel()  # with one option alone there is not: it says which that is
-        self.only.setObjectName("Meta")
+        self.only.setObjectName("Caption")
         self.only.setFixedWidth(OPTIONS_WIDTH)
         self.only.setContentsMargins(SPACE_M - 1, 0, 0, 0)  # (in line with what the boxes say)
         layout.addWidget(self.only)
@@ -120,7 +120,7 @@ class ChoiceRow(QFrame):
         choice = self.choice
         option = choice.option if choice.possible else None
         said = option.said if option is not None and option.said else choice.said
-        title = counted(choice, len(choice.chosen)) if choice.most else (option and option.title) or choice.title
+        title = title_with(choice, len(choice.chosen)) if choice.most else (option and option.title) or choice.title
         only = option.name if option is not None and len(choice.options) == 1 and not choice.typed else ""
         self.only.setText("" if only in title or title.endswith("…") else only)
         self.only.setVisible(bool(self.only.text()))

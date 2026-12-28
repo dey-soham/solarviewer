@@ -43,7 +43,7 @@ from ..ui.plot_theme import letters_as_drawn_by_qt, style_figure
 from ..ui.plot_window import HOW_TO_MOVE, add_moves, zoom_buttons, zoom_keys
 from ..ui.recent_files import TABLES
 from ..ui.status_line import UnderPointer
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
@@ -187,7 +187,6 @@ class VisualizationApp(FileViewer):
         ))
         self._set_keys()
         themed(self, lambda _palette: self.redraw() if self.path is not None else None)
-        set_hand_cursor(self)
 
     def activity_area(self):
         """What is going on is said over the plots, clear of the controls."""

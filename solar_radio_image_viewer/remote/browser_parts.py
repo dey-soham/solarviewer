@@ -435,7 +435,6 @@ class PathBar(QFrame):
         self.setCursor(Qt.IBeamCursor)
         self.setToolTip("Click to type a path (Ctrl+L)")
         self._path = "/"
-        self._split = posixpath.split
         self._sep = "/"
         self._typed = ""  # the path as the user typed it (the arrows put a folder offered in the field)
         self._head = ""  # the part of it before the folder being typed
@@ -490,7 +489,6 @@ class PathBar(QFrame):
         ``split`` (posixpath.split on a server, os.path.split here), its
         folders parted by ``sep``."""
         self._path = path
-        self._split = split
         self._sep = sep
         self.stop_editing()
         while self._row.count():
@@ -943,7 +941,7 @@ class HeaderDialog(QDialog):
         as_search_field(self.search)
         self.search.textChanged.connect(self._show_matching)
         self.head.add_step(self.search)
-        self.head.add_step("Copy all", self._copy).setToolTip("Copy the header as the file has it")
+        self.head.add_step("Copy all", self._copy, icon="copy").setToolTip("Copy the header as the file has it")
         self.table = HeaderTable(fits.Header.fromstring(self._lines, sep="\n"))
         self.nothing = empty_note("")
         self._pages = QStackedWidget()

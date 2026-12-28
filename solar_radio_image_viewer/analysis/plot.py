@@ -22,6 +22,7 @@ from ..ui.plot_theme import name_style, style_plot
 from ..ui.styles import FONT_CAPTION, RADIUS, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.value_axis import ValueAxis, raised_html
 from ..ui.value_rows import true_minus
+from ..utils.words import superscript
 from .time_map import spans
 
 LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
@@ -30,10 +31,6 @@ NEAR = 8  # px from the mark, or from a point, that count as on it
 ROOM = 0.06  # of the values' range, above and below
 NAMED = 6  # curves have their names beside them, at most: more are told apart in the list
 PALE = 0.2  # how much of the other curves is seen while one of them is pointed out
-
-
-def superscript(power):
-    return str(power).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
 
 def even_texts(values, spacing):

@@ -80,7 +80,7 @@ class PanelsMixin:
         if not hasattr(self, "cursor_readout"):
             return  # (the inspector is still being built)
         loaded = self.current_image_data is not None
-        self.show_header_context(time)
+        self.show_header_context()
         self.show_info_context(time)
         self.range_unit_label.setText(self.display_unit() if loaded else "")
         self.show_radial_row()

@@ -45,6 +45,7 @@ from ..ui.styles import (
     text_font,
     theme_manager,
 )
+from ..ui.timeline import time_text
 from ..ui.widgets import as_typed, with_widest_digits
 from .figure_toolbar import _CanvasBar
 
@@ -89,6 +90,16 @@ def clock_text(time, decimals=0):
     if not found:
         return ""
     return found[1] + (f".{(found[2] or '')[:decimals]:0<{decimals}}" if decimals else "")
+
+
+def _clock_in_strip(time, track, place):
+    """The time of the day of ``time`` with the digits that tell the images of the
+    strip apart, whose ``track`` has that image at ``place``. ``time`` is that of a
+    title, cut to a tenth of a second: what comes after that only the track knows."""
+    if not track.decimals or not 0 <= place < track.count:
+        return clock_text(time)
+    clock, whole = clock_text(time, 1), time_text(track.times[place], track.decimals)
+    return whole if clock and whole.startswith(clock) else clock
 
 
 def shorter_forms(first):
@@ -146,8 +157,7 @@ def what_is_shown(pane):
     cube = [of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube = "" if of_times else " · ".join(filter(None, cube))
-    decimals = line.strip.track.decimals if place >= 0 else 0  # (that tell the images of the strip apart)
-    day, clock = day_text(time), clock_text(time, decimals)
+    day, clock = day_text(time), _clock_in_strip(time, line.strip.track, place)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()
@@ -155,7 +165,8 @@ def what_is_shown(pane):
         kind, cube = "Composite", ""
         caption = pane.composite_caption(whole=True).split(" · ")
         of_what = [part for part in caption if not re.fullmatch(r"\d\d:\d\d:\d\d", part)]
-        clock = next((f"{part} UTC" for part in caption if part not in of_what), clock)
+        own = next((part for part in caption if part not in of_what), "")  # (to the second)
+        clock = clock if clock.startswith(own) else f"{own} UTC"
         first = [*of_what, clock]
     elif compared is not None:
         kind, words = DIFFERENCES[compared.kind], in_words(compared)
@@ -525,11 +536,8 @@ class HeaderMixin:
         stokes.addWidget(self.stokes_picker)
         row.addLayout(stokes)
 
-        # The loaders set the action these offer ("TB" / "FLUX", "HPC" /
-        # "RA/DEC"), which is the other state than the one on
         self.tb_btn = ConversionControl(
             ("Jy/beam", "K"),
-            {"TB": 0, "FLUX": 1},
             ("The values as flux density for each beam (Jy/beam)",
              "The values as brightness temperature (K), worked out with the size of the beam"),
             "This needs an image in Jy/beam or K, with beam information",
@@ -539,7 +547,6 @@ class HeaderMixin:
         row.addWidget(self.tb_btn)
         self.hpc_btn = ConversionControl(
             ("RA/Dec", "Solar XY"),
-            {"HPC": 0, "RA/DEC": 1},
             ("As on the sky, in right ascension and declination",
              "As on the Sun, in arcseconds from the middle of its disk, solar north up (helioprojective)"),
             "This needs an image with sky coordinates" if CASA_AVAILABLE else f"This needs CASA, which {NO_CASA}",
@@ -557,8 +564,8 @@ class HeaderMixin:
             return ()
         return tuple(self._available_stokes)
 
-    def show_header_context(self, time):
-        """What the header says of the image shown, at ``time``."""
+    def show_header_context(self):
+        """What the header says of the image shown."""
         loaded = self.current_image_data is not None
         if not loaded:
             self.tb_btn.clear()

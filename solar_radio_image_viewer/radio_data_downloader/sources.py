@@ -70,7 +70,6 @@ class Source:
     unit = "files"  # what a download counts
     seconds_each = 1.0  # requests and processing per unit, for the time estimate
     bursts = "ecallisto"  # the burst list that goes with it: "noaa" (its station's reports) or "ecallisto"
-    observing_day = False  # a whole day is the instrument's observing day, not 00 to 24 UTC
     switch = None
     options = ()
     timeline = False  # the files are shown across the window
@@ -169,7 +168,6 @@ class Rstn(Source):
     setting = "rstn_station"
     seconds_each = 4.0
     bursts = "noaa"
-    observing_day = True
     sooner = "ecallisto"
     switch = Switch(
         "clean", True, "Clean the spectrum", ("as recorded", "cleaned"),
@@ -362,7 +360,6 @@ class OvroLwa(Source):
     picks = "Product"
     unit = "channels"
     seconds_each = 0.03
-    observing_day = True
     sooner = "ecallisto"
 
     def choices(self):

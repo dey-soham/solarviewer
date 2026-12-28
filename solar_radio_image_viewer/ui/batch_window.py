@@ -34,6 +34,7 @@ from ..processing.outputs import CASA_EXTENSIONS, output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES
 from ..processing.workers import reason
 from ..remote.browser_parts import elide_name
+from ..utils.words import counted
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .batch import BatchRunner, discard_output, existing_outputs, processes_at_once, stokes_planes
@@ -44,11 +45,11 @@ from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .geometry import bring_forward
 from .icons import icon
-from .images_choice import FOLDER, ImagesChoice, base, how_many
+from .images_choice import FOLDER, ImagesChoice, base
 from .saving import told_path
 from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PathEdit, as_typed, kicker, segmented
+from .widgets import PathEdit, as_typed, hint, kicker, segmented
 from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
@@ -95,14 +96,6 @@ class NameEdit(PathEdit):
     """The name of a new file: one too long is shown with both its ends."""
 
     shorten = staticmethod(lambda metrics, name, width: elide_name(name, metrics, width))
-
-
-def hint():
-    """A line of small text under a setting."""
-    note = role_label(role="Hint")
-    note.setTextFormat(Qt.PlainText)  # (it may name a unit as a file writes it)
-    note.setWordWrap(True)
-    return note
 
 
 def with_asides(text, asides, palette):
@@ -588,7 +581,7 @@ class BatchWindow(WorkWindow):
 
     def verb(self, files):
         """The words of the main button."""
-        return f"{self.VERB} {'the image' if len(files) == 1 else how_many(files)}" if files else self.VERB
+        return f"{self.VERB} {'the image' if len(files) == 1 else counted(len(files), 'image')}" if files else self.VERB
 
     def promise(self, files):
         """What stands in the foot."""
@@ -602,15 +595,15 @@ class BatchWindow(WorkWindow):
         said = " · ".join(filter(None, (self._facts, self._how_large(kinds, files))))
         said = said[:1].upper() + said[1:]
         if waits is None:
-            page.say_ready(how_many(tasks, noun), said, tasks)
+            page.say_ready(counted(len(tasks), *noun), said, tasks)
         elif waits.count:
             page.say_waits(waits.count, waits.said, waits.tone, waits.busy)
         else:
-            page.say_problem(how_many(tasks or files, noun), waits.said or said, waits.tone if waits.said else None)
+            page.say_problem(counted(len(tasks or files), *noun), waits.said or said, waits.tone if waits.said else None)
         self._say_folder(files if waits is None else [])
         page.put("There already")
         left = self.left_out
-        page.put("Left out", how_many(left) if left else "", "an earlier run made it" if left == 1 else "an earlier run made them")
+        page.put("Left out", counted(left, "image") if left else "", "an earlier run made it" if left == 1 else "an earlier run made them")
         self.table.show_lines(
             [Line(image, output) for image, output, *_ in tasks] if waits is None else [Line(path) for path in files])
 
@@ -799,7 +792,7 @@ class BatchWindow(WorkWindow):
     def _say_count(self, heading):
         failed = f"{len(self._failed):,} could not be {self.DONE}" if self._failed else ""
         self.files_page.say(
-            heading, f"{self._made:,} of {how_many(self._total, FILES)}", " · ".join(filter(None, (self._facts, failed))))
+            heading, f"{self._made:,} of {counted(self._total, *FILES)}", " · ".join(filter(None, (self._facts, failed))))
 
     def _on_result(self, index, value):
         self._made += 1
@@ -849,7 +842,7 @@ class BatchWindow(WorkWindow):
             self.cancel_button.setText("Close")  # (there is nothing that it would take back)
 
     def _done(self):
-        made, failed = how_many(self.made_images, FILES), len(self._failed)
+        made, failed = counted(len(self.made_images), *FILES), len(self._failed)
         self.files_page.say("Done", made, self._facts)
         path = self.made_images[0] if len(self.made_images) == 1 else os.path.dirname(self.made_images[0])
         self.finish(f"{made} saved", path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
@@ -858,7 +851,7 @@ class BatchWindow(WorkWindow):
             self.banner.say(self._could_not(them), "warning", self._again())
 
     def _not_one(self):
-        self.files_page.say("Not done", f"None of the {how_many(self._total, FILES)}" if self._total > 1 else "No file", self._facts)
+        self.files_page.say("Not done", f"None of the {counted(self._total, *FILES)}" if self._total > 1 else "No file", self._facts)
         them = base(self._left[0][0][0]) if self._total == 1 else f"The {self._total:,} files"
         self.fail(self._could_not(them), self._again())
 
@@ -915,7 +908,7 @@ class BatchWindow(WorkWindow):
         """What closing the window stops, for SolarViewer to ask about as it closes."""
         if self._runner is None or self._runner.aborted:
             return ""
-        return f"{super().work_to_stop()}: {self._made:,} of {how_many(self._total, FILES)} done (they stay)"
+        return f"{super().work_to_stop()}: {self._made:,} of {counted(self._total, *FILES)} done (they stay)"
 
     def may_leave(self):
         """Whether the window may close now. One that is at work asks, and closes when

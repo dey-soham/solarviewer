@@ -2,11 +2,6 @@
 A conversion of the image shown as its state: "Jy/beam | K", "RA/Dec |
 Solar XY". The segment on is what the image is in now; clicking the other
 asks for the conversion.
-
-The loaders and the conversions drive it with the QPushButton calls they
-made on the old TB and HPC buttons (``setText`` of the action offered,
-"TB" / "FLUX" and "HPC" / "RA/DEC"; ``setChecked``; ``setEnabled``;
-``setToolTip``), so they need not know it is a pair of segments.
 """
 
 from PyQt5.QtCore import pyqtSignal
@@ -16,20 +11,15 @@ from .widgets import segmented
 
 
 class ConversionControl(QWidget):
-    """``segments`` are the two states' labels, in order; ``actions`` maps
-    the action text the host sets (what a click would convert *to*) to
-    the index of the state the image is in while that action is offered.
-    ``clicked`` asks the host for the conversion."""
+    """``segments`` are the names of the two states, in order, and ``tips``
+    says what each is. ``clicked`` asks the host for the other one."""
 
-    clicked = pyqtSignal(bool)
+    clicked = pyqtSignal()
 
-    def __init__(self, segments, actions, tips, reason, parent=None):
-        """``tips`` says what each state is; ``reason`` is the tooltip while
-        the conversion is unavailable."""
+    def __init__(self, segments, tips, reason, parent=None):
+        """``reason`` is the tooltip while no conversion is available."""
         super().__init__(parent)
-        self._actions = actions
         self._available = True
-        self._text = ""
         self._index = None  # the state on (None: no image); the clicked
         # button is checked by the group before the control sees the click
         self._tips = tips
@@ -48,6 +38,10 @@ class ConversionControl(QWidget):
             self._group.addButton(button)
             self._buttons.append(button)
         layout.addWidget(segmented(self._buttons))
+
+    def show_state(self, name):
+        """The image is in the state called ``name``."""
+        self._show([button.text() for button in self._buttons].index(name))
 
     def _show(self, index):
         self._index = index
@@ -93,28 +87,4 @@ class ConversionControl(QWidget):
         current = self._index
         self._show(current)
         if current is not None and index != current:
-            self.clicked.emit(False)
-
-    # ----------------------------------------- the QPushButton calls used
-    def setText(self, text):
-        self._text = text
-        index = self._actions.get(text)
-        if index is not None and self._available:
-            self._show(index)
-
-    def text(self):
-        return self._text
-
-    def setChecked(self, checked):
-        """Checked meant "converted by the viewer" on the old button, not
-        which state the image is in (an image loaded in K is not
-        converted): kept for ``isChecked``, the segments follow setText."""
-        self._checked = bool(checked)
-
-    def isChecked(self):
-        return getattr(self, "_checked", False)
-
-    def setToolTip(self, tip):
-        """The hosts' action tips ("Convert to ...") are not shown: each
-        segment has its own, which says what the image is then."""
-        self._action_tip = tip
+            self.clicked.emit()

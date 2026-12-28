@@ -38,6 +38,7 @@ from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
+from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .large_view import FullImageViewer
 from .pages import IMAGES, SharedLine
@@ -1263,7 +1264,7 @@ class ContextImagesTabMixin:
         elif self.images_failed:
             self.images_status.stop(f"{self.images_loaded} of {self.images_total} images")
         else:
-            self.images_status.stop(f"{self.images_total} image{'' if self.images_total == 1 else 's'}")
+            self.images_status.stop(counted(self.images_total, "image"))
 
     def show_high_res_image(self, img_obj):
         """The image large, in a window of its own."""

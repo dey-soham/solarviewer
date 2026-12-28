@@ -28,7 +28,7 @@ import re
 from collections import namedtuple
 from functools import cached_property, lru_cache
 
-from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt
 from PyQt5.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import (
     QAbstractSlider,
@@ -62,7 +62,6 @@ from .ui.styles import (
     SPACE_S,
     SPACE_XL,
     WEIGHT_MEDIUM,
-    set_hand_cursor,
     strong,
     text_font,
     theme_manager,
@@ -1467,7 +1466,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
     one read last."""
 
     back_to = "the tutorial"
-    sectionShown = pyqtSignal(str)
 
     def __init__(self, parent=None, section=None):
         super().__init__(parent)
@@ -1491,7 +1489,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
 
         QShortcut(QKeySequence(QKeySequence.Find), self, self._to_search)
         theme_manager.register_callback(self._on_theme_changed, owner=self)
-        set_hand_cursor(self)
         if not isinstance(section, str) or section_by_id(section) is None:
             section = self._remembered()
         self.show_section(section or SECTIONS[0].id)
@@ -1681,7 +1678,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         row.setContentsMargins(SPACE_XL, SPACE_L, SPACE_XL, SPACE_XL)
         row.addWidget(column, 1)
         row.addStretch(0)
-        set_hand_cursor(body)
         return ScrollPage(body, fades=True, parent=self.stack)
 
     # -- from one topic to another
@@ -1711,7 +1707,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         self.next_button.setEnabled(index < len(SECTIONS) - 1)
         self.refresh_try_links()
         self._remember(section_id)
-        self.sectionShown.emit(section_id)
         return True
 
     def step(self, by):

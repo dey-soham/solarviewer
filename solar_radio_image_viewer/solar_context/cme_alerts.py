@@ -70,11 +70,6 @@ class CMEEvent:
         return link if link.startswith(("https://", "http://")) else ""
 
     @property
-    def start_time_str(self) -> str:
-        """Format start time."""
-        return self.start_time.strftime("%Y-%m-%d %H:%M")
-
-    @property
     def arrival_str(self) -> str:
         """Format Earth arrival time."""
         if self.earth_arrival_time:
