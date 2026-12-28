@@ -94,7 +94,7 @@ class ListRows(QStyledItemDelegate):
             painter.restore()
             return
         offered = bool(index.flags() & Qt.ItemIsEnabled)
-        if offered and told.state & (QStyle.State_Selected | QStyle.State_MouseOver):
+        if offered and told.state & QStyle.State_Selected:  # (the one under the mouse becomes it)
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(palette["fill_hover"]))
             painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)

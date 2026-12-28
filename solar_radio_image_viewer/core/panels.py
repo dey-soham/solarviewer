@@ -96,7 +96,7 @@ class PanelsMixin:
             for control in (
                 self.stokes_combo, self.reset_display_btn, self.rms_settings_btn, self.plot_button,
                 self.plot_style_btn, self.keep_range_switch,
-                self.stretch_combo, self.cmap_combo, self.cmap_combo.search_button,
+                self.stretch_combo, self.cmap_combo,
                 *(control for row in self._overlay_rows for control in row.findChildren(QAbstractButton)),
             )
             if control is not self.show_beam_checkbox  # (the loaders': not every image has a beam)
