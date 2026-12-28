@@ -32,9 +32,10 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.colour_mixing import palette
+from .card import Popover
 from .icons import launcher_icon
 from .styles import SPACE_M, SPACE_S, theme_manager, themed
-from .widgets import Popover, kicker_row, link_button, rule
+from .widgets import kicker_row, link_button, rule
 
 WIDTH = 452
 OPTIONS_WIDTH = 112

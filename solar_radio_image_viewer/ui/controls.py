@@ -213,6 +213,7 @@ class ToolButton(QToolButton):
     for a press on it, or for a long press."""
 
     moreRequested = pyqtSignal()
+    tip_side = "right"  # its tooltip stands beside it: below, it would cover the next tool (ui.tooltips)
     SIZE = QSize(76, 48)
     CORNER = 14  # pixels at the lower right that ask for more
 

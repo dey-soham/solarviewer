@@ -20,9 +20,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .card import Popover
 from .icons import painted_icon
 from .styles import CONTROL_HEIGHT, FONT_CAPTION, RADIUS, set_tone, theme_manager
-from .widgets import Popover
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 FIRST_YEAR = 1990  # before any of the archives

@@ -2,34 +2,212 @@
 A card at the thing: the few settings of one thing (the beam, the noise box),
 beside what was pressed for them. They act at once. Esc, or a click anywhere
 else, puts the card away.
+
+``Popover`` is the small window itself, round and with a soft shadow, for what
+a button opens over the page: a card, the calendar, the list of the colormaps.
+``Card`` is one with a heading and rows.
 """
 
-from PyQt5.QtCore import QPoint, Qt
-from PyQt5.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt5.QtGui import QPainter
+from PyQt5.QtWidgets import (
+    QAbstractButton,
+    QAbstractItemView,
+    QAbstractSlider,
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenuBar,
+    QPushButton,
+    QTabBar,
+    QVBoxLayout,
+    QWidget,
+)
 
+from . import geometry
+from .popups import RISE, paint_card, popups
 from .styles import SPACE_L, SPACE_M, SPACE_S
-from .widgets import Popover
+from .widgets import link_button
+
+WIDTH = 300  # of a card, in pixels; 280 to 340 is what reads well
+
+# What a click acts on that also puts a card away. On the picture, or on a plot,
+# it would draw or move something that nobody meant to.
+_PRESSED = (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit, QMenuBar, QTabBar)
+
+
+class _Picture(QWidget):
+    """What a popover looks like, over the popover itself, while it comes up:
+    the many widgets in it cannot fade, one picture can."""
+
+    def __init__(self, popover):
+        self._picture = popover.grab()
+        super().__init__(popover)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)  # (so nothing under it is painted)
+        self.seen = 0.0
+        self.setGeometry(popover.rect())
+        self.raise_()
+        self.show()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setCompositionMode(QPainter.CompositionMode_Source)
+        painter.fillRect(self.rect(), Qt.transparent)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        painter.setOpacity(self.seen)
+        painter.drawPixmap(QPointF(0, RISE * (1 - self.seen)), self._picture)
+
+
+class Popover(QFrame):
+    """A small window over the page with what a button is about. It goes with a
+    click beside it and with Esc; Tab goes round in it. What it belongs to
+    (``of``) stays pressed as long as it is open. A click on another control does
+    there what it always does, so that one goes from card to card; one on the
+    picture only puts the popover away. There is one at a time, and one more
+    where that comes out of the first."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent, Qt.Popup)
+        self.setObjectName("Popover")
+        self.of = None  # the widget it belongs to
+        self._picture = None  # while it comes up
+        popups().dress(self)
+
+    def paintEvent(self, _event):
+        paint_card(QPainter(self), self.rect(), self.testAttribute(Qt.WA_TranslucentBackground))
+
+    # --- where it stands
+
+    def place_over(self, button, height, right=False):
+        """Stand over the ``button``, ``height`` high, with their left edges in
+        line, or the ``right`` ones."""
+        self.of = button
+        corner = button.mapToGlobal(QPoint(button.width() if right else 0, 0))
+        self._move_to(QPoint(corner.x() - (self.width() if right else 0), corner.y() - height - SPACE_S), height)
+
+    def place_at(self, widget, side="left", apart=SPACE_S):
+        """Stand beside ``widget``, on its ``side`` ("left", "right", "below",
+        "above"), or on the other where there is no room."""
+        self.of = widget
+        at, width, height = widget.mapToGlobal(QPoint(0, 0)), self.width(), self.height()
+        places = {
+            # (its heading in line with what was pressed)
+            "left": QPoint(at.x() - width - apart, at.y() - SPACE_M),
+            "right": QPoint(at.x() + widget.width() + apart, at.y() - SPACE_M),
+            "below": QPoint(at.x(), at.y() + widget.height() + apart),
+            "above": QPoint(at.x(), at.y() - height - apart),
+        }
+        room = self._room()
+
+        def fits(side):
+            place = places[side]
+            if side in ("left", "right"):
+                return room.left() <= place.x() and place.x() + width <= room.right() + 1
+            return room.top() <= place.y() and place.y() + height <= room.bottom() + 1
+
+        other = {"left": "right", "right": "left", "below": "above", "above": "below"}[side]
+        self._move_to(places[side if fits(side) or not fits(other) else other], height)
+
+    def _room(self):
+        """The screen that what it belongs to is on."""
+        return geometry.screen_round(self.of.mapToGlobal(self.of.rect().center()))
+
+    def _move_to(self, place, height):
+        """To ``place``, or as near as it is wholly on the screen."""
+        room = self._room()
+        self.move(
+            max(min(place.x(), room.right() + 1 - self.width()), room.left()),
+            max(min(place.y(), room.bottom() + 1 - height), room.top()),
+        )
+
+    # --- coming and going
+
+    def come(self, seen):
+        """Be seen as far as ``seen``, from 0 to 1, as it comes up (ui.popups)."""
+        if seen < 1:
+            if self._picture is None:
+                self._picture = _Picture(self)
+            self._picture.seen = seen
+            self._picture.update()
+        elif self._picture is not None:
+            self._picture.hide()
+            self._picture.deleteLater()
+            self._picture = None
+
+    def showEvent(self, event):
+        self._put_others_away()
+        self._mark(True)
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        self.come(1.0)
+        self._mark(False)
+        super().hideEvent(event)
+
+    def resizeEvent(self, event):
+        self.come(1.0)  # (its picture no longer is what it looks like)
+        super().resizeEvent(event)
+
+    def _mark(self, open_):
+        if isinstance(self.of, QAbstractButton) and not sip.isdeleted(self.of):
+            self.of.setDown(open_)
+
+    def _put_others_away(self):
+        """Those that are open, but for the one that this comes out of."""
+        out_of, widget = [], self.of or self.parentWidget()
+        while widget is not None:
+            out_of.append(widget)
+            widget = widget.parentWidget()
+        for other in QApplication.topLevelWidgets():
+            if isinstance(other, Popover) and other.isVisible() and other is not self and other not in out_of:
+                other.close()
+
+    def mousePressEvent(self, event):
+        if not self.rect().contains(event.pos()):
+            # Qt has what lies under the mouse pressed next, unless it is told not to
+            under = QApplication.widgetAt(event.globalPos())
+            self.setAttribute(Qt.WA_NoMouseReplay, not self._goes_on_to(under))
+        super().mousePressEvent(event)
+
+    def _goes_on_to(self, under):
+        """Whether the click that puts this away is one on ``under`` as well: on
+        a control, but for the one that opened this, which would open it again."""
+        if under is None or under is self.of:
+            return False
+        in_list = isinstance(under.parentWidget(), QAbstractItemView) and under is under.parentWidget().viewport()
+        return in_list or isinstance(under, _PRESSED)
 
 
 class Card(Popover):
-    """``body`` is a layout to fill, under the card's ``title``; ``reset`` is
-    what the quiet button at the right of that does. ``add_row`` puts a name
-    and its field in line with those before."""
+    """A popover with a ``title``, and at the right of it a quiet button for what
+    ``reset`` does. ``add_row`` puts a name and its field in line with those
+    before, ``add_wide`` something across the whole card, ``add_note`` a sentence
+    and ``add_link`` words that lead on. ``body`` is the layout they are in."""
 
-    def __init__(self, title, parent=None, reset=None, width=300):
+    def __init__(self, title, parent=None, reset=None, width=WIDTH):
         super().__init__(parent)
+        self.setAccessibleName(title)
         self.setFixedWidth(width)
+        self._side = "left"  # of what it belongs to
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_L)
         layout.setSpacing(SPACE_M)
-        head = QHBoxLayout()
+        head = self._head = QHBoxLayout()
         head.setSpacing(SPACE_S)
         self.heading = QLabel(title)
         self.heading.setObjectName("Heading")
         head.addWidget(self.heading)
         head.addStretch()
         self.reset_button = QPushButton("Reset")
-        self.reset_button.setObjectName("GhostButton")
+        self.reset_button.setObjectName("SmallLink")
+        self.reset_button.setAccessibleName(f"Reset: {title}")
         self.reset_button.setVisible(reset is not None)
         if reset is not None:
             self.reset_button.clicked.connect(lambda: reset())
@@ -38,10 +216,16 @@ class Card(Popover):
         self.body = QVBoxLayout()
         self.body.setSpacing(SPACE_S)
         layout.addLayout(self.body)
-        self._rows = None
+        self._rows = None  # the grid of the names and fields that stand under each other
+
+    def set_title(self, title):
+        self.heading.setText(title)
+        self.setAccessibleName(title)
+
+    # --- what is on it
 
     def add_row(self, name, field):
-        """``field`` (a widget, or a layout) after its ``name``. Returns the
+        """``field``, a widget or a layout, after its ``name``. Returns the
         name's label."""
         if self._rows is None:
             self._rows = QGridLayout()
@@ -52,30 +236,80 @@ class Card(Popover):
         label, row = QLabel(name), self._rows.rowCount()
         label.setObjectName("Label")
         self._rows.addWidget(label, row, 0)
-        if hasattr(field, "setLayoutDirection"):
+        if isinstance(field, QWidget):
             label.setBuddy(field)
             self._rows.addWidget(field, row, 1)
         else:
             self._rows.addLayout(field, row, 1)
         return label
 
+    def add_wide(self, widget):
+        """``widget`` across the card: a switch with its words, a slider."""
+        if self._rows is None:
+            self.body.addWidget(widget)
+        else:  # (more rows may follow, whose names stay in line)
+            self._rows.addWidget(widget, self._rows.rowCount(), 0, 1, 2)
+        return widget
+
+    def add_note(self, text):
+        """A sentence in small on what is over it. Returns its label."""
+        note = QLabel(text)
+        note.setObjectName("Hint")
+        note.setWordWrap(True)
+        return self.add_wide(note)
+
+    def add_link(self, text, slot):
+        """``text`` that leads on ("Plot style…"): the card makes way, then
+        ``slot`` is called. Returns its button."""
+        button = link_button(text, lambda: self._leave_for(slot), flush=True)
+        self.body.addWidget(button, 0, Qt.AlignLeft)
+        return button
+
+    def _leave_for(self, slot):
+        self.close()
+        slot()
+
+    def ask(self, question):
+        """What ``question()`` returns, which asks in a window of its own (a
+        colour): the card makes way for it, and is there again after it."""
+        self.close()
+        try:
+            return question()
+        finally:
+            if self.of is not None and not sip.isdeleted(self.of) and self.of.isVisible():
+                self.open_at(self.of, self._side)
+
+    # --- coming up
+
     def open_at(self, widget, side="left"):
         """Open beside ``widget``, on its ``side`` ("left", "right", "below",
         "above"), or on the other where there is no room, wholly on the screen."""
-        self.adjustSize()
-        at = widget.mapToGlobal(QPoint(0, 0))
-        screen = QApplication.screenAt(at + QPoint(widget.width() // 2, widget.height() // 2)) or QApplication.primaryScreen()
-        room = screen.availableGeometry()
-        places = {
-            "left": QPoint(at.x() - self.width() - SPACE_S, at.y() - SPACE_M),
-            "right": QPoint(at.x() + widget.width() + SPACE_S, at.y() - SPACE_M),
-            "below": QPoint(at.x(), at.y() + widget.height() + SPACE_S),
-            "above": QPoint(at.x(), at.y() - self.height() - SPACE_S),
-        }
-        other = {"left": "right", "right": "left", "below": "above", "above": "below"}[side]
-        place = next((places[way] for way in (side, other) if room.contains(self.rect().translated(places[way]))), places[side])
-        x = min(max(place.x(), room.left()), room.right() + 1 - self.width())
-        y = min(max(place.y(), room.top()), room.bottom() + 1 - self.height())
-        self.move(x, y)
+        self._side = side
+        self._reset_comes_last()
+        self._fit()
+        self.place_at(widget, side)
         self.show()
         self.setFocus(Qt.PopupFocusReason)
+
+    def _reset_comes_last(self):
+        """Tab goes to the fields first: the button joins the window anew.
+        (Qt's setTabOrder puts nothing behind the last widget of a window.)"""
+        button = self.reset_button
+        if button.isHidden() or button.nextInFocusChain() is self:
+            return
+        button.setParent(None)
+        self._head.addWidget(button)
+        button.show()
+
+    def _fit(self):
+        """As high as what is on it."""
+        layout = self.layout()
+        layout.activate()
+        self.setFixedHeight(layout.heightForWidth(self.width()) if layout.hasHeightForWidth() else layout.sizeHint().height())
+
+    def event(self, event):
+        done = super().event(event)
+        if event.type() == QEvent.LayoutRequest and self.isVisible():  # (a row came, or went)
+            self._fit()
+            self._move_to(self.pos(), self.height())
+        return done
