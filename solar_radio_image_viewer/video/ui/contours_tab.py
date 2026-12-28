@@ -132,7 +132,6 @@ class ContoursTabMixin:
                 self,
                 layers,
                 self.contour_options,
-                for_video=True,
                 # Images on a server: a contour series there too (a fixed file
                 # is fetched when chosen, as in the main window)
                 series_folder_picker=(

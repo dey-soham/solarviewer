@@ -81,6 +81,9 @@ def new_contour_layer(index=0, **settings):
         "label": "",  # empty: named after its source and Stokes
         "source": "same",
         "external_image": "",
+        # Whether, of the folder of an external image, that of its kind is drawn
+        # which is the nearest in time to the image shown
+        "follows": False,
         "plane": 0,  # of an external image that is a cube: the number of the one drawn
         "stokes": "I",
         "threshold": 5.0,
@@ -117,6 +120,7 @@ def default_contour_options():
         "legend_loc": "upper right",
         "legend_fontsize": 8,
         "legend_show_negative": False,  # entries for negative contours too
+        "legend_levels": True,  # which levels they are at (in the viewer)
         "show_full_extent": True,  # If False, only contours within 1.5x the base image
         "downsample": True,
     }
@@ -173,10 +177,53 @@ def _of_plane(path, plane):
     return f" · {shown.value or shown.name}" if shown.name else ""
 
 
-def _in_legend(layer):
+# What the products are called that are worked out of the Stokes planes
+_PRODUCTS = {"Lfrac": "L/I", "Vfrac": "V/I", "PANG": "Polarization angle"}
+
+
+def product_words(product):
+    """"Stokes V", "L/I": what is drawn of an image."""
+    return f"Stokes {product}" if product in ("I", "Q", "U", "V") else _PRODUCTS.get(product, product)
+
+
+def _few(levels):
+    """Up to eight numbers in full, of more the first and the last."""
+    from .composite_words import figure_text
+
+    numbers = [figure_text(level) for level in levels]
+    return ", ".join(numbers) if len(numbers) <= 8 else f"{', '.join(numbers[:3])} … {numbers[-1]}"
+
+
+def level_words(layer, above=None, below=None, of=None):
+    """At which levels the contours of ``layer`` are: "±10, 30, 50% of the peak",
+    "3, 6, 12 × noise", "500, 1,000 Jy/beam". ``above`` and ``below`` zero: those
+    that are drawn, in the numbers of the layer (None: all it has). ``of``: what
+    they are parts of, as (its value, its unit), or of absolute ones their unit;
+    "" leaves the peak out."""
+    scale = 100 if layer["level_type"] == "fraction" else 1
+    above, below = (
+        sorted({scale * abs(level) for level in (layer[key] if drawn is None else drawn)})
+        for key, drawn in (("pos_levels", above), ("neg_levels", below))
+    )
+    if above == below:
+        numbers = f"±{_few(above)}" if above else ""
+    else:
+        numbers = " and ".join(filter(None, [_few(above), ", ".join(f"−{one}" for one in _few(below).split(", ")) if below else ""]))
+    if not numbers:
+        return "No levels"
+    if layer["level_type"] == "absolute":
+        return f"{numbers} {of or ''}".rstrip()
+    value = f"{_few(of[:1])} {of[1]}".rstrip() if of else ""
+    if layer["level_type"] == "sigma":
+        return f"{numbers} × noise" + (f" ({value})" if value else "")
+    return f"{numbers}%" if of == "" else f"{numbers}% of {value or 'the peak'}"
+
+
+def in_legend(layer):
     """What the legend says of the image of ``layer``, which is another than the
     one shown: its telescope and frequency ("LOFAR · 110.74 MHz · I"), of light
-    its wavelength; and when it was taken, None where its file does not say."""
+    its wavelength ("SDO AIA 171 Å"); and when it was taken, None where its file
+    does not say."""
     path, number = layer["external_image"], layer.get("plane", 0)
     record = casa_info(path).csys_record if os.path.isdir(path) else None
     header = fits_header(path) if record is None else header_of_record(record)
@@ -187,7 +234,10 @@ def _in_legend(layer):
         of_plane = f"{frequency * 1e-6:.2f} MHz"
     telescope = _short_source_name(path)
     source = f"{telescope} · {of_plane}" if of_plane else image_source(header) or telescope
-    return f"{source} · {layer.get('stokes', 'I')}", plane.time or observation_time(header, path, plain_date=True)
+    stokes = layer.get("stokes", "I")
+    if of_plane or stokes != "I":  # (there is no Stokes I to tell from others in a picture of light)
+        source = f"{source} · {stokes}"
+    return source, plane.time or observation_time(header, path, plain_date=True)
 
 
 def contour_layer_settings(layer):
@@ -259,20 +309,24 @@ def contour_levels(layer, contour_data, abs_max=None, rms=None):
     return positive, negative
 
 
-def legend_handles(layer, drawn, image_name="Current image"):
+def legend_handles(layer, drawn, image_name="Current image", name=None, levels=()):
     """Legend entries for a layer's drawn positive/negative contours: the first
-    has the time (``_taken``, for contour_legend) of an image that is not the one
-    shown, unless the user has named the layer."""
+    has the time of an image that is not the one shown, for contour_legend, unless
+    the user has named the layer. ``name``: what they are called in place of
+    their image and product; ``levels``: words for those of each of ``drawn``."""
     from matplotlib.lines import Line2D
 
-    name, taken = contour_layer_name(layer, image_name), None
-    if layer.get("source") == "external" and not layer.get("label"):
-        try:
-            name, taken = _in_legend(layer)
-        except Exception as e:  # (its contours are there: the file has gone since)
-            logger.warning(f"No time and frequency for the legend of {name}: {e}")
+    taken = None
+    if name is None:
+        name = contour_layer_name(layer, image_name)
+        if layer.get("source") == "external" and not layer.get("label"):
+            try:
+                name, taken = in_legend(layer)
+            except Exception as e:  # (its contours are there: the file has gone since)
+                logger.warning(f"No time and frequency for the legend of {name}: {e}")
     handles = []
-    for sign in drawn:
+    for sign, at in zip(drawn, levels or [""] * len(drawn)):
+        says = name if sign == "pos" or at else f"{name} (−)"  # (levels have their own minus)
         handles.append(
             Line2D(
                 [],
@@ -280,11 +334,15 @@ def legend_handles(layer, drawn, image_name="Current image"):
                 color=layer.get(f"{sign}_color", "white"),
                 linewidth=layer.get(f"{sign}_linewidth", 1.0),
                 linestyle=layer.get(f"{sign}_linestyle", "-" if sign == "pos" else "--"),
-                label=name if sign == "pos" else f"{name} (−)",
+                label=_lines(says, at),
             )
         )
-        handles[-1]._taken, taken = taken, None
+        handles[-1]._says, taken = (says, taken, at), None
     return handles
+
+
+def _lines(*words):
+    return "\n".join(filter(None, words))
 
 
 LEGEND_ALPHA = 0.6  # (the image is seen through its ground)
@@ -301,8 +359,8 @@ def contour_legend(ax, handles, options, shown=None):
     )
     legend.set_zorder(10)
     colour_legend(legend)
-    if any(handle._taken for handle in handles):
-        legend._of = [(handle.get_label(), handle._taken) for handle in handles]
+    if any(taken for _name, taken, _levels in (handle._says for handle in handles)):
+        legend._of = [handle._says for handle in handles]
         say_times(legend, shown)
     return legend
 
@@ -311,9 +369,9 @@ def say_times(legend, shown):
     """The ``legend`` of contours says of those of other images when these were
     taken, and how long before or after the image they lie on (``shown``: when
     that was taken, None where it is not known)."""
-    for text, (name, taken) in zip(legend.get_texts(), legend._of):
+    for text, (name, taken, levels) in zip(legend.get_texts(), legend._of):
         if taken is not None:
-            text.set_text(f"{name}\n{_time_text(taken, shown)}")
+            text.set_text(_lines(name, _time_text(taken, shown), levels))
 
 
 def _time_text(taken, shown):

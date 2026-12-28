@@ -5,6 +5,7 @@ Matplotlib as a figure to save.
 """
 
 import math
+from typing import NamedTuple
 
 import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
@@ -65,11 +66,25 @@ def sky_scale(profile):
     return second, unit, (lat0, lat1)
 
 
-def limits(profile, found):
+class Kept(NamedTuple):
+    """A profile that stays in the plot, for the next ones to be compared with."""
+
+    profile: object
+    found: object  # what was measured on it (profile.Found)
+    words: str  # what it is of
+
+    def goes_with(self, profile):
+        """Whether the axes of ``profile`` are those of this one, too."""
+        return all(getattr(self.profile, of) == getattr(profile, of) for of in ("unit", "quantity", "value_unit"))
+
+
+def limits(profile, found, kept=None):
     """The lowest and the highest place on the axis of the values."""
     values = profile.values[np.isfinite(profile.values)]
     if found.gaussian is not None:
         values = np.append(values, found.gaussian.at(profile.distances))
+    if kept is not None:
+        values = np.append(values, kept.profile.values[np.isfinite(kept.profile.values)])
     if not len(values):
         return 0.0, 1.0
     low, high = float(values.min()), float(values.max())
@@ -86,16 +101,18 @@ class ProfileCurve(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.profile = self.found = self.at = None
+        self.profile = self.found = self.kept = self.at = None
         self._pointer = QPointF()
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.NoFocus)
         self.setMinimumHeight(5 * ROW + 40)
         self.setAccessibleName("Plot of the profile")
 
-    def show_profile(self, profile, found):
-        """``profile``, and what was ``found`` on it (profile.measure)."""
+    def show_profile(self, profile, found, kept=None):
+        """``profile``, and what was ``found`` on it (profile.measure), over the
+        one that is ``kept``, if the axes are those of that too."""
         self.profile, self.found = profile, found
+        self.kept = kept if kept is not None and kept.goes_with(profile) else None
         self.update()
 
     def nothing(self):
@@ -109,7 +126,7 @@ class ProfileCurve(QWidget):
         """The box of the plot, in the widget's pixels, and the axis of the
         values: (box, low, high, its numbers, their texts, its unit)."""
         profile = self.profile
-        low, high = limits(profile, self.found)
+        low, high = limits(profile, self.found, self.kept)
         by, unit = scaled((low, high), profile.value_unit)
         top = ROW + (ROW + TICK if profile.sky_ends is not None else SPACE_XS)
         foot = self.height() - 2 * ROW - TICK
@@ -148,11 +165,16 @@ class ProfileCurve(QWidget):
             y = box.bottom() - (np.asarray(values) - low) / (high - low) * box.height()
             return x, y
 
+        if self.kept is not None and last > first:
+            of = self.kept.profile
+            painter.setClipRect(box.adjusted(0, -1, 0, 1))
+            self._paint_curve(painter, QColor(palette["edge"]), box, *place(of.distances, of.values), ground=False)
+            painter.setClipping(False)
         if self.nothing():
             painter.setPen(QColor(palette["text_2"]))
             painter.drawText(box, Qt.AlignCenter | Qt.TextWordWrap, self.nothing())
         elif last > first:
-            self._paint_curve(painter, palette, box, *place(profile.distances, profile.values))
+            self._paint_curve(painter, QColor(palette["curve"]), box, *place(profile.distances, profile.values))
             if found.peak is not None:
                 half, left, right = found.peak
                 self._paint_width(painter, palette, box, *place([left, right], [half, half]))
@@ -213,21 +235,21 @@ class ProfileCurve(QWidget):
             painter.drawText(QRectF(left, y + TICK if way > 0 else y - TICK - ROW, width, ROW), Qt.AlignCenter, text)
 
     @staticmethod
-    def _paint_curve(painter, palette, box, x, y):
-        """The line, broken where nothing is known, over a ground of its colour."""
-        colour = QColor(palette["curve"])
-        ground = QColor(colour)
-        ground.setAlphaF(0.16)
+    def _paint_curve(painter, colour, box, x, y, ground=True):
+        """The line, broken where nothing is known, over a ``ground`` of its colour."""
+        shade = QColor(colour)
+        shade.setAlphaF(0.16)
         known = np.flatnonzero(np.isfinite(y))
         for run in np.split(known, np.flatnonzero(np.diff(known) > 1) + 1):
             if not len(run):
                 continue
             points = _polygon(x[run], y[run])
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(ground)
-            painter.drawPolygon(QPolygonF([
-                QPointF(points[0].x(), box.bottom()), *points, QPointF(points[-1].x(), box.bottom()),
-            ]))
+            if ground:
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(shade)
+                painter.drawPolygon(QPolygonF([
+                    QPointF(points[0].x(), box.bottom()), *points, QPointF(points[-1].x(), box.bottom()),
+                ]))
             painter.setBrush(Qt.NoBrush)
             painter.setPen(QPen(colour, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             if len(run) == 1:
@@ -272,12 +294,16 @@ class ProfileCurve(QWidget):
             painter.setBrush(QColor(palette["curve"]))
             painter.drawEllipse(QPointF(x, y), DOT + 1.5, DOT + 1.5)
         rows = [
-            text.replace("-", "−") for text in (
-                f"{readable_number(value)} {profile.value_unit}".rstrip() if math.isfinite(value) else "No value",
-                f"{readable_number(distance)} {profile.unit}",
-                f"Pixel {profile.x[which]:.0f}, {profile.y[which]:.0f}",
-            )
+            f"{readable_number(value)} {profile.value_unit}".rstrip() if math.isfinite(value) else "No value",
+            f"{readable_number(distance)} {profile.unit}",
+            f"Pixel {profile.x[which]:.0f}, {profile.y[which]:.0f}",
         ]
+        if self.kept is not None:
+            of = self.kept.profile
+            there = float(np.interp(distance, of.distances, of.values, left=np.nan, right=np.nan))
+            if math.isfinite(there):
+                rows.insert(1, f"Kept: {readable_number(there)} {of.value_unit}".rstrip())
+        rows = [text.replace("-", "−") for text in rows]
         letters = QFontMetricsF(painter.font(), self)
         width = max(map(letters.horizontalAdvance, rows)) + 2 * SPACE_S
         height = len(rows) * ROW + 2 * SPACE_XS
@@ -322,7 +348,7 @@ def _polygon(x, y):
 
 
 # ---------------------------------------------------------------- as a figure
-def profile_figure(profile, found):
+def profile_figure(profile, found, kept=None):
     """The plot on white, with a title and what its marks are: a Matplotlib
     Figure of 8 by 5 inches."""
     from matplotlib.figure import Figure
@@ -337,7 +363,10 @@ def profile_figure(profile, found):
         ax = figure.add_subplot(111)
         colour, ink, second = LIGHT_PALETTE["curve"], LIGHT_PALETTE["text_2"], LIGHT_PALETTE["curve_colors"][1]
         distances, values = profile.distances, profile.values
-        low, high = limits(profile, found)
+        kept = kept if kept is not None and kept.goes_with(profile) else None
+        low, high = limits(profile, found, kept)
+        if kept is not None:
+            ax.plot(kept.profile.distances, kept.profile.values, "-", color=ink, alpha=0.6, linewidth=1.2, label=kept.words)
         ax.fill_between(distances, values, low, color=colour, alpha=0.16, linewidth=0)
         ax.plot(distances, values, "-", color=colour, linewidth=1.5)
         ax.set_xlabel(f"Distance from {'centre' if profile.radial else 'start'} ({profile.unit})")

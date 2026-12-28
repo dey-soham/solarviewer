@@ -134,25 +134,6 @@ def opacity_spin(value):
     return spin
 
 
-def settings_applied(name, settings, switch):
-    """What the status bar says of ``settings`` ("Grid settings") that were
-    applied to what ``switch`` shows, called ``name`` beside it."""
-    if not switch.isEnabled():
-        return f"{settings} saved · {switch.toolTip()}"  # (why it is greyed)
-    if switch.isChecked():
-        return f"{settings} applied"
-    return f"{settings} saved: turn on {name} to see them"
-
-
-def apply_overlay_style(viewer, key, name, style):
-    """Draw the overlay ``key`` ("grid"), called ``name``, in ``style`` on
-    ``viewer``: an image tab, or the Create Video window."""
-    getattr(viewer, f"{key}_style").update(style)
-    viewer.schedule_plot()
-    switch = getattr(viewer, f"show_{key}_checkbox", None) or getattr(viewer, f"show_{key}_check")
-    viewer.show_status_message(settings_applied(name, f"{name} settings", switch))
-
-
 LINE_STYLES = (("Solid", "-"), ("Dashed", "--"), ("Dotted", ":"), ("Dash-dot", "-."))
 
 

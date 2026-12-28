@@ -29,6 +29,7 @@ from ..processing.stokes import (
     unit_name,
     uses_rms,
 )
+from ..ui.product_names import product_words
 from .coordinates import FrameError, coordinate_type, frame_file, why_unreadable
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def why_no_product(stokes, available):
     only = f"(only {', '.join(available)})"
     if missing == [stokes]:
         return f"has no Stokes {stokes} plane {only}"
-    return f"has no Stokes {' or '.join(missing)} plane {only}, which {stokes} is made from"
+    return f"has no Stokes {' or '.join(missing)} plane {only}, which {product_words(stokes)} is made from"
 
 
 def why_no_unit(unit, own):
@@ -192,7 +193,8 @@ def _read_ratio(source, header, stokes, options):
 def why_blank(stokes, options):
     """What is said of an image whose ``stokes`` product has no values."""
     if uses_rms(stokes):
-        return f"has no {stokes} above the threshold ({options.get('threshold', THRESHOLD):g} σ)"
+        threshold = options.get("threshold", THRESHOLD)
+        return f"has nothing above the threshold ({threshold:g} σ) for {product_words(stokes)}"
     return "is blank"
 
 

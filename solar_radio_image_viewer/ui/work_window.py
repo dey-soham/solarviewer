@@ -39,8 +39,8 @@ who knows one of them knows them all:
 - What is wrong with a setting is said in ``self.banner``, a ui.messages.Banner,
   and what the program works out for itself over the result (ui.activity finds
   it by itself, given a widget of the window).
-- Esc and the window's own X leave it. While a job goes on they ask first, and
-  where ``would_be_lost()`` says that something would be lost.
+- Esc, Ctrl+W and the window's own X leave it. While a job goes on they ask
+  first, and where ``would_be_lost()`` says that something would be lost.
 - It opens as large as ``size`` says, at most OPENS_AT and no larger than the
   screen has room for, and the next time as it was left (``remembers`` is the
   name for that, and for which blocks were open).
@@ -48,12 +48,18 @@ who knows one of them knows them all:
 There is no title in it (the window's own says it), no tab and no third level:
 what does not fit in seven rows and a few blocks belongs in another window.
 
+``WorkSides`` is a window with a choice at the left of its head ("Images of the
+Sun | Radio spectra"), and under it a ``WorkSide`` for each: all of the above but
+the head, with a foot and a job of its own.
+
 ``ViewWindow`` is the form for a viewer, which makes nothing: ``set_subject()``
-says what is open in it, ``add_step()`` puts its next steps at the right of the
-same line, ``set_view()`` fills the rest, and there is no foot.
+says what is open in it, after what chooses that (``head.add_lead()``: a day and
+its arrows), ``add_step()`` puts its next steps at the right of the same line,
+``set_view()`` fills the rest, and there is no foot. Ctrl+W closes it.
 """
 
 from PyQt5.QtCore import QSettings, QSize, Qt
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QDialog,
     QFrame,
@@ -63,7 +69,9 @@ from PyQt5.QtWidgets import (
     QLayout,
     QMainWindow,
     QPushButton,
+    QShortcut,
     QSizePolicy,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -77,7 +85,7 @@ from .icons import icon_pixmap, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
-from .widgets import ElidedLabel, ScrollPage, link_button
+from .widgets import ElidedLabel, ScrollPage, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
@@ -123,6 +131,14 @@ class Rows(QGridLayout):
         if not isinstance(field, QLayout):
             label.setBuddy(field)
         return label
+
+    def show_row(self, label, shown):
+        """The row that ``label`` names, a widget in one line, is there only while
+        ``shown``: what it sets has a meaning."""
+        row = self.getItemPosition(self.indexOf(label))[0]
+        for widget in (label, self.itemAtPosition(row, 1).widget()):
+            widget.setVisible(shown)
+        self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
 
 
 class Block(Section):
@@ -177,6 +193,11 @@ class WindowHead(QFrame):
         self._changes = change
         self.change_button.setText(verb)
         self.change_button.setVisible(change is not None)
+
+    def add_lead(self, widget):
+        """``widget`` before the subject, after any other: what chooses it."""
+        self._row.insertWidget(self._row.indexOf(self.subject), widget)
+        return widget
 
     def add_step(self, step, slot=None, icon=None, main=False):
         """A next step at the right end: a widget, or the words of a button
@@ -236,7 +257,7 @@ class _Foot(QFrame):
     """The last line: what is going to happen, how far it is, or what came of
     it, and what to press."""
 
-    def __init__(self, verb):
+    def __init__(self, verb, leave):
         super().__init__()
         self.setObjectName("WorkFoot")
         self.setFixedHeight(FOOT)
@@ -268,7 +289,8 @@ class _Foot(QFrame):
             done.addWidget(widget)
         done.addStretch(1)
 
-        self.cancel_button = QPushButton("Cancel")
+        self._leave = leave
+        self.cancel_button = QPushButton(leave)
         self.cancel_button.setObjectName("GhostButton")
         self.next_button = QPushButton()
         self.next_button.setObjectName("PrimaryButton")
@@ -281,6 +303,8 @@ class _Foot(QFrame):
             button.setProperty("foot", "true")
             button.setAutoDefault(False)
 
+        self._enters = self.main_button  # what Enter presses
+        self._leads = []
         self._row = QHBoxLayout(self)
         self._row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         self._row.setSpacing(SPACE_S)
@@ -302,18 +326,33 @@ class _Foot(QFrame):
         self.actions.append(button)
         return button
 
+    def add_lead(self, widget):
+        """``widget`` at the left end, before what is said there, until the job
+        is done: a switch ("Open when done")."""
+        self._row.insertWidget(len(self._leads), widget)
+        self._leads.append(widget)
+
+    def take_enter(self):
+        """Enter presses the main button, or what comes after it. (In a window
+        with two sides that of the one that is seen.)"""
+        if self.isVisibleTo(self.window()):
+            self._enters.setDefault(True)
+
     def _show(self, line, *buttons):
         for each in (self.will, self.job, self.done):
             each.setVisible(each is line)
+        for widget in self._leads:
+            widget.setVisible(line is not self.done)
         for button in (*self.actions, self.cancel_button, self.main_button, self.next_button):
             button.setVisible(button in buttons)
 
     def ready(self):
-        self.cancel_button.setText("Cancel")
+        self.cancel_button.setText(self._leave)
         set_role(self.cancel_button, "GhostButton")
         set_role(self.main_button, "PrimaryButton")
         self._show(self.will, *self.actions, self.cancel_button, self.main_button)
-        self.main_button.setDefault(True)
+        self._enters = self.main_button
+        self.take_enter()
 
     def at_work(self, text, stop):
         self.job.start(text, stop)
@@ -338,9 +377,9 @@ class _Foot(QFrame):
         set_role(self.main_button, "")
         set_role(self.cancel_button, "GhostButton" if go_on else "PrimaryButton")
         self._show(self.done, *self.actions, self.cancel_button, self.main_button, *([self.next_button] if go_on else []))
-        comes_next = self.next_button if go_on else self.cancel_button
-        comes_next.setDefault(True)
-        return comes_next
+        self._enters = self.next_button if go_on else self.cancel_button
+        self.take_enter()
+        return self._enters
 
     def _go_on(self):
         self._deed()
@@ -358,12 +397,20 @@ def _under(banner, rest):
     return column
 
 
+def closes_with_its_key(window):
+    """Ctrl+W closes ``window``, as it does a tab of the main one."""
+    QShortcut(QKeySequence("Ctrl+W"), window, window.close)
+
+
 class _KeepsItsSize:
-    """Of a window: it opens as large as it was left."""
+    """Of a window: it opens as large as it was left, and its key closes it."""
+
+    least = LEAST  # (that of one which stands beside the picture is smaller)
 
     def _open_as_left(self, name, size):
+        closes_with_its_key(self)
         self._size_key = f"windows/{name}"
-        self.setMinimumSize(LEAST)
+        self.setMinimumSize(self.least)
         left = saved(self._size_key, QSize())
         size = left if left.isValid() else QSize(*size).boundedTo(OPENS_AT)
         fit_to_screen(self, size.width(), size.height())
@@ -374,17 +421,46 @@ class _KeepsItsSize:
             QSettings("SolarViewer", "SolarViewer").setValue(self._size_key, self.size())
 
 
-class WorkWindow(_KeepsItsSize, QDialog):
-    """See the module. ``title`` is the window's, ``verb`` that of its main
-    button, which ``go()`` answers."""
+def _laid_out(layout):
+    """The widgets of ``layout`` in its order."""
+    for item in map(layout.itemAt, range(layout.count())):
+        if item.widget() is not None:
+            yield item.widget()
+        elif item.layout() is not None:
+            yield from _laid_out(item.layout())
 
-    def __init__(self, parent, title, verb, remembers, size=(1080, 680)):
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        self.setWindowFlag(Qt.WindowMaximizeButtonHint)
-        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+
+def _as_read(widget):
+    """``widget`` and all that is in it, in the order of its layouts; what
+    stands in none (the calendar in a field) comes last."""
+    inside = [] if widget.layout() is None else list(_laid_out(widget.layout()))
+    inside += [child for child in widget.children() if isinstance(child, QWidget) and child not in inside]
+    yield widget
+    for child in inside:
+        if not child.isWindow():
+            yield from _as_read(child)
+
+
+def _order_tabs(parts):
+    """Tab goes through the ``parts`` of a window as one reads them, whatever
+    was made first."""
+    ordered = [
+        widget for part in parts for widget in _as_read(part)
+        if widget.focusPolicy() & Qt.TabFocus and widget.focusProxy() is None
+    ]
+    for before, after in zip(ordered, ordered[1:]):
+        QWidget.setTabOrder(before, after)
+
+
+class _WorkParts:
+    """All that is under the head: the banner, the result, the settings and the
+    foot, and the job they are for."""
+
+    def _furnish(self, whole, verb, remembers, leave="Cancel"):
+        """Put the parts in ``whole``, a column with the head in it, if there is
+        one. ``verb`` is that of the main button, which ``go()`` answers, and
+        ``leave`` that of the button that closes the window."""
         self._remembers = remembers
-        self.head = WindowHead()
         self.banner = Banner()
         self.result_area = QFrame()
         self.result_area.setObjectName("WorkResult")
@@ -404,17 +480,13 @@ class WorkWindow(_KeepsItsSize, QDialog):
         self.settings = ScrollPage(self.column)
         self.settings.setFixedWidth(REACH + COLUMN + SPACE_L)
 
-        self.foot = _Foot(verb)
+        self.foot = _Foot(verb, leave)
         self.main_button, self.cancel_button = self.foot.main_button, self.foot.cancel_button
         self.main_button.clicked.connect(lambda: self.go())
-        self.cancel_button.clicked.connect(self.reject)
+        self.cancel_button.clicked.connect(lambda: self.window().reject())
         self._job = ""  # what goes on
         self._stop = None
 
-        whole = QVBoxLayout(self)
-        whole.setContentsMargins(0, 0, 0, 0)
-        whole.setSpacing(0)
-        whole.addWidget(self.head)
         middle = QHBoxLayout()
         middle.setContentsMargins(SPACE_L, 0, 0, SPACE_L)
         middle.setSpacing(SPACE_XL - REACH)
@@ -422,15 +494,9 @@ class WorkWindow(_KeepsItsSize, QDialog):
         middle.addWidget(self.settings)
         whole.addLayout(_under(self.banner, middle), 1)
         whole.addWidget(self.foot)
-        self.foot.ready()  # (in the dialog by now, which else does not know its default button)
-        self._open_as_left(remembers, size)
+        self.parts = (self.banner, self.result_area, self.settings, self.foot)  # as one reads them
 
     # ------------------------------------------------------------ to fill it
-    def set_subject(self, text, change=None, verb="Change…"):
-        """What the window works on, in one line; ``change()`` is what "Change…"
-        after it does."""
-        self.head.set_subject(text, change, verb)
-
     def set_result(self, widget):
         """``widget`` is the result, in the large part at the left."""
         self.result_area.layout().addWidget(widget)
@@ -442,6 +508,12 @@ class WorkWindow(_KeepsItsSize, QDialog):
         label = self._rows.add(name, field, wide)
         self.rows[name] = label, field
         return label
+
+    def show_row(self, label, shown):
+        """The row that ``label`` names is there only while ``shown``: what it sets
+        has a meaning."""
+        rows = next(rows for rows in self.findChildren(Rows) if rows.indexOf(label) >= 0)
+        rows.show_row(label, shown)
 
     def add_block(self, title, name, says=""):
         """A block of what few people set, closed until somebody opens it, and
@@ -485,8 +557,7 @@ class WorkWindow(_KeepsItsSize, QDialog):
         which the window says ``stopped()``."""
         self._job, self._stop = text, stop
         self.banner.hide()
-        self.settings.setEnabled(False)
-        self.head.change_button.setEnabled(False)
+        self._lock(True)
         self.foot.at_work(text, stop)
         self.setFocus()  # (not on Stop: a second Enter would press it)
 
@@ -498,10 +569,13 @@ class WorkWindow(_KeepsItsSize, QDialog):
         """The job has come to ``text`` ("Adding the sound")."""
         self.foot.job.say(text)
 
+    def _lock(self, locked):
+        """What a job was asked stays as it is until it is over."""
+        self.settings.setEnabled(not locked)
+
     def _job_over(self):
         self._job, self._stop = "", None
-        self.settings.setEnabled(True)
-        self.head.change_button.setEnabled(True)
+        self._lock(False)
 
     def _not_done(self):
         self._job_over()
@@ -536,6 +610,39 @@ class WorkWindow(_KeepsItsSize, QDialog):
         if self._stop is not None:
             self._stop()
 
+    def activity_area(self):
+        """Where ui.activity and ui.messages.toast say something."""
+        return self.result_area
+
+
+class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
+    """See the module. ``title`` is the window's, ``verb`` that of its main
+    button, which ``go()`` answers."""
+
+    def __init__(self, parent, title, verb, remembers, size=(1080, 680)):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.head = WindowHead()
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        whole.addWidget(self.head)
+        self._furnish(whole, verb, remembers)
+        self.foot.ready()  # (in the dialog by now, which else does not know its default button)
+        self._open_as_left(remembers, size)
+
+    def set_subject(self, text, change=None, verb="Change…"):
+        """What the window works on, in one line; ``change()`` is what "Change…"
+        after it does."""
+        self.head.set_subject(text, change, verb)
+
+    def _lock(self, locked):
+        super()._lock(locked)
+        self.head.change_button.setEnabled(not locked)
+
+    # -------------------------------------------------------------- to leave it
     def would_be_lost(self):
         """For a window in which something is made that is not kept anywhere:
         the question to ask before it closes, as ``ui.errors.ask`` takes it
@@ -558,28 +665,79 @@ class WorkWindow(_KeepsItsSize, QDialog):
         if self.may_leave():
             super().reject()
 
-    def activity_area(self):
-        """Where ui.activity and ui.messages.toast say something."""
-        return self.result_area
-
-    # --------------------------------------------------------------- its order
     def showEvent(self, event):
         super().showEvent(event)
         if not event.spontaneous():
-            self._order_tabs()
+            _order_tabs((self.head, *self.parts))
             self.main_button.setFocus()
 
-    def _order_tabs(self):
-        """Tab goes through the window as one reads it, whatever was made first."""
-        chain, widget = [], self.nextInFocusChain()
-        while widget is not self:
-            if widget.focusPolicy() & Qt.TabFocus and widget.focusProxy() is None:
-                chain.append(widget)
-            widget = widget.nextInFocusChain()
-        parts = (self.head, self.banner, self.result_area, self.settings, self.foot)
-        ordered = [widget for part in parts for widget in chain if part.isAncestorOf(widget)]
-        for before, after in zip(ordered, ordered[1:]):
-            QWidget.setTabOrder(before, after)
+
+class WorkSide(_WorkParts, QWidget):
+    """One side of a WorkSides: a WorkWindow without a head and a title. What is
+    set on it is kept while the window is closed, which is why that is "Close"."""
+
+    def __init__(self, verb, remembers):
+        super().__init__()
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        self._furnish(whole, verb, remembers, leave="Close")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.foot.take_enter()
+
+
+class WorkSides(_KeepsItsSize, QDialog):
+    """A window with a side for each of the ``choices`` at the left of its head.
+    ``make_side(number)`` gives the WorkSide of one, or None if there is none to
+    be had, when it is wanted for the first time."""
+
+    def __init__(self, title, choices, remembers, parent=None, size=(1080, 680)):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.head = WindowHead()
+        self.choice = self.head.add_lead(segmented(choices))
+        self.choice.chosen.connect(self.show_side)
+        self.sides = {}  # number -> its WorkSide, once it was wanted
+        self._pages = QStackedWidget()
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        whole.addWidget(self.head)
+        whole.addWidget(self._pages, 1)
+        self._open_as_left(remembers, size)
+
+    def make_side(self, number):
+        raise NotImplementedError
+
+    def side(self):
+        """The one that is seen, None before the first."""
+        return self._pages.currentWidget()
+
+    def show_side(self, number):
+        """Go over to the side ``number``. Returns it, or None where there is
+        none to be had: then the one before stays."""
+        side = self.sides.get(number)
+        if side is None:
+            side = self.make_side(number)
+            if side is not None:
+                self.sides[number] = side
+                self._pages.addWidget(side)
+                side.foot.ready()
+                _order_tabs((self.head, *(part for each in self.sides.values() for part in each.parts)))
+        if side is not None:
+            self._pages.setCurrentWidget(side)
+        for shown, each in self.sides.items():
+            if each is self.side():
+                self.choice.choose(shown)
+        return side
+
+    def activity_area(self):
+        """Where ui.activity and ui.messages.toast say something."""
+        return self.side().result_area if self.side() is not None else self
 
 
 class ViewWindow(_KeepsItsSize, QMainWindow):
