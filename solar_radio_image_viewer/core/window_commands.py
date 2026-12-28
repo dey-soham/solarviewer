@@ -37,7 +37,7 @@ from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .menus import shown_key
 from .moved import MOVED, PREFERENCES, Now
-from .places import BETWEEN, CHOICES, COMMANDS, menu_path
+from .places import BETWEEN, CHOICES, COMMANDS, CONVERSIONS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
 from .session import SUFFIX
@@ -86,6 +86,12 @@ IN_ONE = {
 BESIDE_IT = {
     "spectrum": "multi frequency four six panels", "three": "panels series evolution", "peak": "burst evolution panels",
     "next": "compare two panes",
+}
+# What new files can be made of files for, and what else that may be looked for as
+CONVERT = {
+    "unit": "units jy/beam k kelvin brightness temperature flux density",
+    "frame": "transform ra/dec solar xy helioprojective hpc",
+    "format": "image fits casa importfits exportfits",
 }
 # What is done most: this the finder has before anything is typed, after what was used lately
 OFTEN = frozenset((
@@ -216,6 +222,7 @@ def window_entries(window):
     entries += _of_choices(pane)
     entries += _of_looks(pane)
     entries += _of_combinations(pane)
+    entries += _of_conversions(window)
     entries += _of_fields(page, pane)
     entries += _of_inspector_tabs(page)
     entries += _of_sections(page, pane)
@@ -447,6 +454,15 @@ def _of_combinations(pane):
     ]
 
 
+def _of_conversions(window):
+    """The window Convert files, with what is to be changed chosen."""
+    return [
+        Entry(name, menu_path("convert files"), lambda what=what: window.show_convert_files(what),
+              window.commands["convert files"].statusTip(), also=CONVERT[what])
+        for what, name in CONVERSIONS.items()
+    ]
+
+
 def _of_fields(page, pane):
     """The numbers to type: the keyboard goes to the field, its number
     selected."""
@@ -538,8 +554,10 @@ def _of_inspector(root, tab):
         if not name:  # (a link that has nothing to lead to now)
             continue
         opens = (not widget.text() or widget.text().endswith("…")) and not name.endswith("…")  # (a mark opens settings)
+        tip = " ".join(lines)
         entries.append(Entry(
-            name + "…" * opens, BETWEEN.join(filter(None, (tab, _heading(widget, root)))), widget.click, " ".join(lines),
+            name + "…" * opens, BETWEEN.join(filter(None, (tab, _heading(widget, root)))), widget.click,
+            "" if tip == name else tip,  # (that of a mark is its name)
             why_not="" if widget.isEnabledTo(root) else lines[-1],
             state=("on" if widget.isChecked() else "off") if switch else "", name=_plain(widget.text())))
     return entries

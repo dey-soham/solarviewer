@@ -19,9 +19,11 @@ from PyQt5.QtWidgets import (
     QSizePolicy,
     QStyle,
     QStyleOption,
+    QToolTip,
+    QWidget,
 )
-from PyQt5.QtCore import QLineF, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QFontMetrics, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QEvent, QLineF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QBrush, QColor, QContextMenuEvent, QFontMetrics, QPainter, QPen, QPixmap
 from ..ui.activity import ActivityLabel
 from ..ui.icons import set_icon
 from ..ui.styles import (
@@ -31,18 +33,21 @@ from ..ui.styles import (
     SPACE_L,
     SPACE_S,
     SPACE_XS,
+    SPACE_XXL,
     text_font,
     theme_manager,
     themed,
 )
 from ..ui.widgets import empty_note
 
+from .day_events import on_at
 from .workers import MOVIE_NO_STILL, NO_ANSWER
 
 TONE_ROLE = Qt.UserRole + 1  # the palette key of a table cell's text
 SORT_ROLE = Qt.UserRole + 2  # what a cell sorts by, when not its text
 EVENT_ROLE = Qt.UserRole + 3  # of the first cell of a row: the number of its event
 GIVE_WAY_WIDTH = 120  # the narrowest a column giving way goes
+ON_BAR = 3  # pixels: the bar at the left of what was on at the time marked
 FACTS_APART = " · "
 LEAST_HEADLINE = 120  # pixels
 NUMBER = re.compile(r"([-−]?\d[\d,]*(?:\.\d+)?(?:[Ee][+-]?\d+)?)(?:–[\d.,]+)?(?:\s*([^\d\s:/.–-].*))?")  # and its unit
@@ -378,6 +383,80 @@ class _EventItem(QTableWidgetItem):
         return self.data(SORT_ROLE) is None and self.text().startswith("—")
 
 
+class Tiles(QWidget):
+    """Pictures that open large, together one stop for Tab: the arrow keys go
+    from one to the next, Enter opens the one with the ring, and the menu key
+    asks what else there is. ``shown()`` says which they are, as one reads them;
+    each has ``open()`` and ``ask(place)``. They scroll in ``area``, if in any."""
+
+    keys_moved = pyqtSignal()  # to another one (ui/focus_ring.py)
+    area = None
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys with the time marked)
+        self._at = None
+
+    def shown(self):
+        raise NotImplementedError
+
+    def tile_with_keys(self):
+        """The first, until the keys were moved to another one."""
+        shown = self.shown()
+        return self._at if self._at in shown else shown[0] if shown else None
+
+    def part_with_keys(self):
+        tile = self.tile_with_keys()
+        return self.rect() if tile is None else tile.geometry()
+
+    def _from(self, tile, key):
+        """Where ``key`` leads from ``tile``: to the one before or after it, to
+        the nearest in the row over or under it, to the first or the last."""
+        shown = self.shown()
+        if key in (Qt.Key_Home, Qt.Key_End):
+            return shown[0 if key == Qt.Key_Home else -1]
+        if key in (Qt.Key_Left, Qt.Key_Right):
+            place = shown.index(tile) + (1 if key == Qt.Key_Right else -1)
+            return shown[min(max(place, 0), len(shown) - 1)]
+        way = 1 if key == Qt.Key_Down else -1
+        middle = tile.geometry().center().x()
+        beyond = [other for other in shown if (other.y() - tile.y()) * way > 0]
+        return min(
+            beyond, key=lambda other: (abs(other.y() - tile.y()), abs(other.geometry().center().x() - middle)), default=tile,
+        )
+
+    def _bring_in_sight(self):
+        tile = self.tile_with_keys()
+        if self.area is not None and tile is not None:
+            self.area.ensureWidgetVisible(tile, 0, SPACE_XXL)  # (with the heading over it)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._bring_in_sight()
+
+    def keyPressEvent(self, event):
+        tile, key = self.tile_with_keys(), event.key()
+        if tile is None or event.modifiers() & ~Qt.KeypadModifier:
+            super().keyPressEvent(event)
+        elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            if not event.isAutoRepeat():
+                tile.open()
+        elif key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End):
+            self._at = self._from(tile, key)
+            self._bring_in_sight()
+            self.keys_moved.emit()
+        else:
+            super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event):
+        """The menu key: a right click comes to the tile that it is on."""
+        tile = self.tile_with_keys()
+        if event.reason() == QContextMenuEvent.Keyboard and tile is not None:
+            tile.ask(self.mapToGlobal(tile.geometry().center()))
+        else:
+            super().contextMenuEvent(event)
+
+
 class EventTable(QTableWidget):
     """Custom table widget for displaying events. ``open_column`` is the one
     whose cells say Open, if the rows have a page or an image of their own."""
@@ -395,6 +474,8 @@ class EventTable(QTableWidget):
         self.clicked.connect(lambda index: index.column() == self.open_column and self._open(index.row()))
         self.doubleClicked.connect(lambda index: self._open(index.row()))
         self._events = []  # what the rows are about, in the order they were added
+        self._moment = None, None  # the day and the hours of the time marked
+        self._on = []  # the rows with a bar for it, as they were painted
         self.itemSelectionChanged.connect(self._say_chosen)
         self.clicked.connect(self._say_chosen)  # a row selected already, after Esc
         self.setColumnCount(len(columns))
@@ -415,6 +496,7 @@ class EventTable(QTableWidget):
         self.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
         self.setSortingEnabled(True)
         self.setShowGrid(False)
+        self.setTabKeyNavigation(False)  # (Tab goes on to what is beside it)
 
         # Allow table to grow
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -427,6 +509,16 @@ class EventTable(QTableWidget):
         self.model().rowsRemoved.connect(self._show_empty_note)
 
         follow_cell_tones(self)
+
+    def viewportEvent(self, event):
+        """A cell that is cut short and has no tooltip says all of it there."""
+        if event.type() == QEvent.ToolTip:
+            cell = self.indexAt(event.pos())
+            cut = cell.isValid() and self.sizeHintForIndex(cell).width() > self.columnWidth(cell.column())
+            if cut and not cell.data(Qt.ToolTipRole):
+                QToolTip.showText(event.globalPos(), cell.data(), self.viewport(), self.visualRect(cell))
+                return True
+        return super().viewportEvent(event)
 
     def _open(self, row):
         if row != self._opened_row:
@@ -452,6 +544,34 @@ class EventTable(QTableWidget):
     def event_of(self, row):
         """What ``row`` is about, wherever it was sorted to; None if it has none."""
         return self._events[self.item(row, 0).data(EVENT_ROLE)]
+
+    def mark_time(self, day, hours):
+        """What was on at ``hours`` of ``day`` has a bar at the left of its row;
+        ``None``: no time is marked."""
+        self._moment = day, hours
+        if self.rows_on() != self._on:
+            self.viewport().update(0, 0, ON_BAR, self.viewport().height())
+
+    def rows_on(self):
+        """The rows of what was on at the time marked."""
+        day, hours = self._moment
+        if hours is None:
+            return []
+        events = ((row, self.event_of(row)) for row in range(self.rowCount()))
+        return [row for row, event in events if event is not None and event["day"] == day and on_at([event], hours)]
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        self._on = self.rows_on()
+        if self._on:
+            painter = QPainter(self.viewport())
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(theme_manager.palette["accent_text"]))
+            for row in self._on:
+                if not self.isRowHidden(row):
+                    height = self.rowHeight(row) - 2 * SPACE_XS
+                    painter.drawRoundedRect(QRectF(0, self.rowViewportPosition(row) + SPACE_XS, ON_BAR, height), 1.5, 1.5)
 
     def mark_event(self, event):
         """The row of ``event`` is the selected one, with nothing more said about

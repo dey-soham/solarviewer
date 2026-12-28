@@ -118,6 +118,12 @@ OPTION_TEXTS = {
 }
 
 
+def without_server(why):
+    """``why`` an archive gave nothing, without the address of its server, which
+    the log has."""
+    return re.sub(r"^(?!\S+\.fits: )[\w.-]+\.\w+: ", "", str(why))
+
+
 # ---------------------------------------------------------------- workers
 class DownloadWorker(QThread):
     """Downloads and converts in a thread; ``done`` gives the FITS files
@@ -147,10 +153,10 @@ class DownloadWorker(QThread):
             self.done.emit(sources.SOURCES[p["source"]].download(p, **hooks))
         except rdd.Cancelled:
             self.error.emit(CANCELLED)
-        except rdd.ArchiveUnreachable as e:
-            self.error.emit(f"The archive could not be reached ({e})")
-        except rdd.NotSent as e:
-            self.error.emit(f"The archive did not send a file it lists ({e})")
+        except (rdd.ArchiveUnreachable, rdd.NotSent) as e:
+            what = "could not be reached" if isinstance(e, rdd.ArchiveUnreachable) else "did not send a file it lists"
+            self.progress.emit(str(e))
+            self.error.emit(f"{first_up(sources.SOURCES[p['source']].archive)} {what}: {without_server(e)}")
         except Exception as e:
             logger.exception("Download from %s", p["source"])
             self.error.emit(plain_reason(e))
@@ -679,8 +685,10 @@ class RadioSide(DownloadSide):
         self._count_worker = None
         source = sources.SOURCES[key[0]]
         if isinstance(answer, Exception):
-            why = str(answer)
-            self._not_answered(key, f"{source.name}: the archive could not be reached" + (f" ({why})" if why else ""))
+            said = f"{first_up(source.archive)} could not be reached"
+            logger.warning("%s: %s", said, answer)
+            why = without_server(answer)
+            self._not_answered(key, said + (f": {why}" if why else ""))
             combo = self.choice_combos[key[0]]
             if source.listed and not combo.currentData():
                 combo.setItemText(combo.currentIndex(), "Not known")
@@ -718,7 +726,7 @@ class RadioSide(DownloadSide):
 
     def _waits(self):
         """A failed question is asked again first."""
-        return f"Asking the archive of {self.source().name}" if self._failed is not None else ""
+        return f"Asking {self.source().archive}" if self._failed is not None else ""
 
     def _fill_stations(self, answer):
         """What the archive lists for the window (e-CALLISTO's stations with
@@ -847,7 +855,7 @@ class RadioSide(DownloadSide):
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
         source, on = self.source(), self.process_switch.isChecked()
         last = self._last_day is not None and self.day() == self._last_day
-        self.mode_note.setText("The last day that is published" if last else first_up(source.day_note(self.choice())))
+        self.mode_note.setText("The last day that is published" if last else source.day_note(self.choice()))
         switch = source.switch
         count = {key for key in source.options if on or switch is None or key not in switch.governs}
         self.processing.set_aside(source.processed(on, {key for key in count if self.option_boxes[key].isChecked()}))
@@ -882,7 +890,7 @@ class RadioSide(DownloadSide):
         failed = self._failed is not None
         est = self._estimate = self.estimate()
         start, end, spectra = est["start"], est["end"], est["spectra"]
-        night = "" if bad or self.whole_day() or start > datetime.utcnow() else source.night(station, start, end)
+        night = "" if bad else self._night(start, end)
         checking = not bad and est["files"] is None and not failed
 
         # the count and its line
@@ -895,9 +903,7 @@ class RadioSide(DownloadSide):
             count, said = "Spectra", "Asking the archive what it has…"
         elif not spectra:
             count, said, tone = "No spectra", _escape(self._no_data_reason()), "warning"
-            ways, night = self._ways_out(start, end, night), ""  # (that it is night is the reason)
-            if ways:
-                said = f"{said}. {ways}"
+            said, night = f"{said}{self._ways_out(start, end, night)}", ""  # (that it is night is the reason)
         else:
             count = plural(spectra, self.RESULTS)
             said = _escape(f"About {_size_text(est['size_mb'])} · {how_long(est['seconds'])}")
@@ -911,7 +917,7 @@ class RadioSide(DownloadSide):
             self.timeline.set_times([start + (end - start) * p for p in positions])
 
         trouble = "" if bad or spectra == 0 else self._folder_trouble(est["size_mb"])
-        self._say_note(trouble or (f"{_escape(night)}. {self._ways_out(start, end, night)}" if night else ""), "warning" if trouble else None)
+        self._say_note(trouble or (f"{_escape(night)}{self._ways_out(start, end, night)}" if night else ""), "warning" if trouble else None)
 
         # the button (e-CALLISTO with no station listed yet would mean every station)
         nothing = "Nothing to download" if not (bad or failed or checking or spectra) else ""
@@ -922,24 +928,29 @@ class RadioSide(DownloadSide):
         self._ask_bursts(start, end)
         self._render_bursts()
 
+    def _night(self, start, end):
+        """Said of a range that is night at the station, else ""."""
+        return "" if self.whole_day() or start > datetime.utcnow() else self.source().night(self.choice(), start, end)
+
     def _ways_out(self, start, end, night):
         """The ways, if there are any, from a time that the archive has nothing of or
         that is ``night`` at the station: to a station that observes then, or to a
-        day of this one."""
-        source = self.source()
+        day of this one. It is the next sentence after the one that says why."""
+        source, ways = self.source(), []
         if start > datetime.utcnow():
             return ""
         if not night and self._last_published() is not None:
-            that_day = link("latest", "Go to that day")
+            ways.append(link("latest", "Go to that day"))
             other = sources.SOURCES.get(source.sooner)
-            return that_day if other is None else (
-                f"{that_day}, or {link(f'source:{other.key}', f'take {other.name}')}, which has the days since")
-        other = next((name for name in source.at_work(start, end) if name != self.choice()), "")
-        there = other and link(f"station:{other}", f"Take {other}") + ("" if self.whole_day() else ", which observes then")
-        if not night:
-            return there
-        own_day = link("day", f"{self.choice()}'s observing day" if other else "Take its observing day")
-        return f"{there}, or {own_day}" if other else own_day
+            if other is not None:
+                ways.append(f"{link(f'source:{other.key}', f'take {other.name}')}, which has the days since")
+        else:
+            other = next((name for name in source.at_work(start, end) if name != self.choice()), "")
+            if other:
+                ways.append(link(f"station:{other}", f"Take {other}") + ("" if self.whole_day() else ", which observes then"))
+            if night:
+                ways.append(link("day", f"{self.choice()}'s observing day" if other else "Take its observing day"))
+        return ". " + ", or ".join(ways) if ways else ""
 
     def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]
@@ -1019,7 +1030,7 @@ class RadioSide(DownloadSide):
                 message, status = message[len(prefix):], mark
         m = re.match(r"Could not (download|read) \S+: (.+)", whole)
         if m:
-            self._missed[m.group(1)].append(m.group(2))
+            self._missed[m.group(1)].append(without_server(m.group(2)))
             status = "failed"
         self._last_said = whole
         self._log(message, status, whole=whole)
@@ -1038,8 +1049,12 @@ class RadioSide(DownloadSide):
         trouble = self._trouble()
         if files:
             self._succeeded(files, trouble)
+        elif trouble:  # (the archive has files, and none came whole)
+            self.download_error(trouble)
         else:
-            self._nothing_came(trouble or self._last_said or "The archive has no spectrum for this time")
+            start, end = self.times()
+            why = _escape(self._last_said or "The archive has none for this time")
+            self._nothing_came(why + self._ways_out(start, end, self._night(start, end)))
 
     def _nearest_to_image(self, files):
         return files[0]  # (the higher band first)

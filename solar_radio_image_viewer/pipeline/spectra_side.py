@@ -12,19 +12,20 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QPushButton,
+    QSizePolicy,
     QSlider,
     QSpinBox,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ..ui.controls import Section, Switch
+from ..ui.controls import Section, SplitButton, Switch
 from ..ui.folding_page import APART
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import ElidedLabel, ScrollPage, link_button, quiet_button
 from ..ui.work_window import Block, Rows
-from .spectra_common import set_usable
+from .spectra_common import NAMES, set_usable
 
 INDENT = 28  # pixels: what a step sets stands under its name, not under its number
 WHAT_IT_REMOVES = (
@@ -105,10 +106,10 @@ class SpectraSideMixin:
     ``_measured_section``, ``_nav_mode``, ``_range_section``, ``_redisplay``,
     ``_rfi_enabled``, ``_rfi_settings_changed``, ``_set_frequency_axis``,
     ``_undivided_text``, ``_update_status_summary``, ``extendAllAct``,
-    ``extendSelectedAct``, ``onBandpassMethodChanged``, ``onBandpassNorm``,
-    ``onBandpassScopeChanged``, ``onClearMasks``, ``onExtendDefault``,
-    ``onImageAtTime``, ``onRfiToggled``, ``openRfiSettings``,
-    ``showActivityAtTime``, ``showHelioviewerAtTime``
+    ``extendSelectedAct``, ``leave_edges_in``, ``onBandpassMethodChanged``,
+    ``onBandpassNorm``, ``onBandpassScopeChanged``, ``onClearMasks``,
+    ``onExtendDefault``, ``onImageAtTime``, ``onRfiToggled``,
+    ``openRfiSettings``, ``showActivityAtTime``, ``showHelioviewerAtTime``
     """
 
     def _side_panel(self):
@@ -166,8 +167,16 @@ class SpectraSideMixin:
         self.rfiNote.setObjectName("Hint")
         self.rfiNote.setWordWrap(True)
         section.body.addWidget(self.rfiNote)
+        # (when part of a burst seems to be among it)
+        self.leaveEdgesBtn = link_button("Leave sharp edges in", self.leave_edges_in, flush=True)
+        self.leaveEdgesBtn.setAutoDefault(False)
+        self.leaveEdgesBtn.setToolTip("Look for spikes and narrow lines alone, in this and in other files")
+        self.leaveEdgesBtn.hide()
+        section.body.addWidget(self.leaveEdgesBtn, 0, Qt.AlignLeft)
 
         self.stepsBlock = Block("Steps", "", "spectrum/steps")
+        self.stepsBlock.heading.setProperty("small", "true")  # (a part of this section)
+        self.stepsBlock.folded.connect(lambda _closed: self._sum_up_steps())
         self.stepsBlock.body.setContentsMargins(0, 0, 0, 0)
         self.stepsBlock.body.setSpacing(SPACE_M)
         for step in (self._masks_step(), self._interference_step(), self._background_step()):
@@ -185,15 +194,12 @@ class SpectraSideMixin:
         menu.setToolTipsVisible(True)
         menu.addAction(self.extendSelectedAct)
         menu.addAction(self.extendAllAct)
-        self.extendMaskBtn = QToolButton()
-        self.extendMaskBtn.setPopupMode(QToolButton.MenuButtonPopup)
-        self.extendMaskBtn.setMenu(menu)
-        self.extendMaskBtn.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        self.extendMaskBtn.setFixedHeight(CONTROL_HEIGHT)
-        self.extendMaskBtn.setText("Hide at all times")
-        self.extendMaskBtn.clicked.connect(self.onExtendDefault)
-        self.clearMaskBtn = quiet_button("Clear", self.onClearMasks)
+        self.extendMaskBtn = SplitButton("Hide at all times", slot=self.onExtendDefault, menu=menu)
+        self.clearMaskBtn = QPushButton("Clear")
+        self.clearMaskBtn.setAutoDefault(False)
+        self.clearMaskBtn.setAccessibleName("Clear the masks")
         self.clearMaskBtn.setToolTip("Remove all masks and Keep boxes. Undo brings them back")
+        self.clearMaskBtn.clicked.connect(self.onClearMasks)
         deeds = QHBoxLayout()
         deeds.setSpacing(SPACE_S)
         deeds.addWidget(self.extendMaskBtn)
@@ -285,11 +291,12 @@ class SpectraSideMixin:
         set_usable(self.strengthRow, "" if self._rfi_enabled else "How much interference is taken once that is on")
 
     def _sum_up_steps(self):
-        """Beside "Steps" what of them is on, where the switch does not say it."""
+        """Beside "Steps", while they are closed, what of them is on that the
+        switch over them does not say."""
         on = self._mask_words()
         if self._rfi_enabled != self._is_bandpass_enabled:
             on.append("interference" if self._rfi_enabled else "background")
-        self.stepsBlock.set_aside(" · ".join(on))
+        self.stepsBlock.set_aside("" if self.stepsBlock.is_open() else " · ".join(on))
         self.masksCard.set_on(bool(self._mask_words()))
 
     # -------------------------------------------------- averaging, the axis
@@ -297,6 +304,7 @@ class SpectraSideMixin:
         self.averagingBlock = block = Block("Averaging and axis", "", "spectrum/averaging")
         block.body.setContentsMargins(0, 0, 0, 0)
         rows = Rows()
+        rows.setColumnMinimumWidth(0, NAMES)
         block.body.addLayout(rows)
         # (flags and masks are applied before it, the background after)
         self.timeBinSpin, self.freqBinSpin = QSpinBox(), QSpinBox()
@@ -324,7 +332,7 @@ class SpectraSideMixin:
         self.frequencyAxisCombo.activated.connect(
             lambda number: self._set_frequency_axis(self.frequencyAxisCombo.itemData(number))
         )
-        rows.add("Frequency", self.frequencyAxisCombo)
+        rows.add("Frequency axis", self.frequencyAxisCombo)
         self._sum_up_averaging()
         return block
 
@@ -370,20 +378,22 @@ class SpectraSideMixin:
 
 
 class _Readout(QWidget):
-    """The time, the frequency and the intensity under the pointer."""
+    """The time, the frequency and the value under the pointer."""
 
-    ROWS = ("Time", "Frequency", "Intensity")
+    ROWS = ("Time", "Frequency", "Value")
 
     def __init__(self):
         super().__init__()
         rows = Rows()
+        rows.setColumnMinimumWidth(0, NAMES)
         rows.setVerticalSpacing(SPACE_XS)
         self.setLayout(rows)
         self.values = {}
         for name in self.ROWS:
             value = QLabel()
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            rows.add(name, value)
+            value.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)  # (no value moves the panel's edge)
+            self.what = rows.add(name, value)  # (at last: what the value is of)
             rows.setRowMinimumHeight(rows.rowCount() - 1, 0)
             self.values[name] = value
         self.show_cursor("", "", "")
@@ -392,6 +402,3 @@ class _Readout(QWidget):
         """A dash for what there is none of: the pointer is not on the spectrum."""
         for name, value in zip(self.ROWS, values):
             self.values[name].setText(value or "—")
-
-    def text(self, name):
-        return self.values[name].text()

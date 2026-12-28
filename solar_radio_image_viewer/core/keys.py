@@ -44,6 +44,7 @@ HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, OPEN, CONNECT, CALIBRATION,
     "helioviewer", "solar activity", "spectrum", "light curves", "open", "connect", "calibration", "log files", "video")
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 GET_DATA = "get data"
+CONVERT = "convert files"
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
@@ -51,6 +52,7 @@ WINDOWS = {
     "TimeSeriesWindow": LIGHT_CURVES, "OpenWindow": OPEN, "RemoteFileBrowser": OPEN, "ConnectionDialog": CONNECT,
     "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
+    "ConvertFiles": CONVERT,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
@@ -84,11 +86,16 @@ GROUPS = (
         Row(("Esc",), "Drop what is being drawn, or put the tool away; with the tool Move, deselect. "
                       "It also stops the images that play, leaves a field, and ends the full screen"),
     )),
-    Group("Colours and range", ("full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look")),
+    Group("Colours and range", (
+        "full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look",
+        Row(("Drag",), "On the histogram: an end of the range; a double-click takes the full one", "limits min max handle"),
+    )),
     Group("Combine", (
         "composite",
         Row(("D",), "The difference from the image before, or the one shown last; again, the image itself",
             "minus the image before running base difference subtract"),
+        Row(("Double-click",), "On the line over one of several images: that one alone, large; again, all of them",
+            "enlarge pane head side by side"),
     )),
     Group("Files", (
         "open", "paste path", "connect", "save figure", "save fits", "save solar xy", "save part", "save region casa")),
@@ -97,6 +104,8 @@ GROUPS = (
         "new tab", "close tab",
         Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next tab"),
         Row(("Ctrl+Shift+Tab", "Ctrl+PgUp"), "Previous tab"),
+        Row(("Double-click",), "On a tab: give it a name of your own", "rename"),
+        Row(("Middle-click",), "On a tab: close it"),
         "inspector", "full screen", "dark theme", "image information", "light curves", "move the sun", "preferences", "messages",
         "exit",
     )),
@@ -105,6 +114,7 @@ GROUPS = (
         Row(("Arrow keys", "Home", "End", "Page"), "Go from picture to picture; with Shift, select them on the way", "overview"),
         Row(("Enter", "Double-click"), "Show that image", "overview"),
         Row(("Esc",), "Go back to the image it was opened from", "overview"),
+        Row(("Digits",), "Type a time or a number: find that image and go to it", "overview"),
         Row(("Ctrl+Space", "Ctrl+Click"), "Select one more, or one less", "overview"),
         Row(("Ctrl+A", "Drag"), "Select all of them, or those the box touches", "overview"),
         Row(("Ctrl+C",), "Copy the names of the selected images", "overview"),
@@ -181,6 +191,7 @@ GROUPS = (
         Row(("Left", "Right"), "Mark the minute before or after"),
         Row(("[", "]"), "Mark the time of the event before or after"),
         Row(("Enter", "Double-click"), "Mark the time of the event in the list"),
+        Row(("Arrow keys",), "On the pictures of a page: to the next one. Enter opens it large"),
         Row(("Drag",), "Zoom to a part of the day; a double-click shows all of it again"),
         Row(("Esc",), "Leave the event; then the time marked; then the zoom"),
         Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next page"),
@@ -219,6 +230,9 @@ GROUPS = (
         Row(("Ctrl+F",), "Show the names with some letters in them only"),
         Row(("Ctrl+Tab",), "The files of the server that is connected, or those of this computer", "remote ssh"),
         Row(("F5",), "Read the folder again"),
+        Row(("Esc",), "Stop fetching; else empty the filter, or close the window"),
+        Row(("Ctrl+W",), "Close the window"),
+        Row(("F1",), "These keys"),
     ), OPEN),
     Group("Connect to a server", (
         Row(("Enter",), "Connect", "remote ssh"),
@@ -226,6 +240,8 @@ GROUPS = (
         Row(("F2",), "Give that server another name", "remote ssh rename"),
         Row(("Delete",), "Take that server out of the list", "remote ssh remove"),
         Row(("Esc",), "Stop connecting; else close the window", "remote ssh cancel"),
+        Row(("Ctrl+W",), "Close the window"),
+        Row(("F1",), "These keys"),
     ), CONNECT),
     Group("Calibration tables", (
         Row(("T",), "Amplitude or phase"),
@@ -262,6 +278,11 @@ GROUPS = (
         Row(("Ctrl+Enter",), "Make the video"),
         Row(("Space",), "Take the frame of the list, or leave it out"),
     ), VIDEO),
+    Group("Convert files", (
+        Row(("Enter",), "Convert the images"),
+        Row(("Double-click",), "Open a new file, on its row, in a new tab"),
+        Row(("Ctrl+C",), "Copy the names of the files, of the selected rows or of all"),
+    ), CONVERT),
 )
 
 # The few that are shown on the picture, for who begins

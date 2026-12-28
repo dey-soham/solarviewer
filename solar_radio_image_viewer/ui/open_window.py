@@ -64,6 +64,7 @@ from PyQt5.QtWidgets import (
 from ..processing.fits_io import (
     IMAGE,
     SPECTRUM,
+    casa_table_type,
     is_casa_image,
     named_as_casa_image,
     named_as_fits,
@@ -115,6 +116,7 @@ ICONS = {
     FOLDER: "folder", CASA: "image", IMAGE: "image", SPECTRUM: "spectrum", SESSION: "app-window", REGIONS: "region",
     OTHER: "file",
 }
+TABLES = {"Measurement Set": "Measurement Set", "Calibration": "calibration table"}  # by their type: in words
 OPENS = (CASA, IMAGE, SPECTRUM, SESSION, REGIONS)
 KINDS = {IMAGES: (CASA, IMAGE, SPECTRUM), SESSIONS: (SESSION,), EVERYTHING: OPENS}  # of files, by what is asked for
 NAME, TIME, FREQUENCY, SIZE, CHANGED = range(5)
@@ -147,7 +149,7 @@ _ROOT = QModelIndex()  # the one parent of a flat table model
 class File:
     """A row of the list: a file, or a folder."""
 
-    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "holds", "here")
+    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "holds", "here", "table")
 
     def __init__(self, name, path, kind, size, changed):
         self.name, self.path, self.kind, self.size, self.changed = name, path, kind, size, changed
@@ -155,6 +157,15 @@ class File:
         self.read = False
         self.holds = ""  # of a folder: "208 images"; how large a CASA image is, where that is known
         self.here = ""  # of a server's file: the copy of it on this computer
+        self.table = False  # a folder that holds a table of CASA, and no image
+
+    def has_table(self, kind):
+        """The folder holds a table of CASA of this ``kind``, and no image."""
+        self.table, self.holds = True, TABLES.get(kind, "CASA table")
+
+    @property
+    def icon(self):
+        return "table" if self.table else ICONS[self.kind]
 
     def said(self):
         """What is known of it."""
@@ -203,6 +214,7 @@ class Disk:
     paths = os.path
     read_at_once = READ_AT_ONCE
     counted = (FOLDER,)  # what it is asked how much there is in
+    steps_to_hidden = True  # whether an image whose name begins with a dot is one of those stepped through
 
     # (at once)
     def whole(self, path):
@@ -292,15 +304,18 @@ def list_files(folder, opens=EVERYTHING):
     with os.scandir(folder) as found:
         for entry in found:
             try:
-                kind, stat = _kind(entry, opens), entry.stat()
+                table = casa_table_type(entry.path) if entry.is_dir() else ""
+                kind, stat = _kind(entry, table, opens), entry.stat()
             except OSError:
                 continue  # (a link to what is gone)
             files.append(File(entry.name, entry.path, kind, stat.st_size, stat.st_mtime))
+            if table and kind == FOLDER:
+                files[-1].has_table(table)
     return files
 
 
-def _kind(entry, opens):
-    if entry.is_dir() and not is_casa_image(entry.path):
+def _kind(entry, table, opens):
+    if entry.is_dir() and "Image" not in table:
         return FOLDER
     if entry.is_dir():
         kind = CASA
@@ -473,7 +488,7 @@ def say_of_row(file):
     """The same by what the list has of it: of a folder that is only gone into, and of
     a file for as long as the disk has not answered."""
     if file.kind == FOLDER:
-        return Said(file.name, file.holds, "", (("Changed", full_day(file.changed)),), "", "folder")
+        return Said(file.name, file.holds, "", (("Changed", full_day(file.changed)),), "", file.icon)
     return say_by_header(file, file.said(), None)
 
 
@@ -784,8 +799,7 @@ class _Cell(QStyledItemDelegate):
         if column == NAME:
             ink = "accent_text" if chosen else "text_2" if file.kind == FOLDER else "text_3"
             place = QRect(rect.left(), rect.center().y() - 7, 16, 16)
-            table = file.kind == FOLDER and file.name.lower().endswith(".ms")  # (a Measurement Set)
-            draw_icon(painter, "table" if table else ICONS[file.kind], place, palette[ink if there else "text_off"])
+            draw_icon(painter, file.icon, place, palette[ink if there else "text_off"])
             rect.setLeft(rect.left() + 16 + SPACE_S)
             text = elide_name(text, metrics, rect.width())
         elif column == SIZE and file.kind == FOLDER and metrics.horizontalAdvance(text) > rect.width():
@@ -1416,9 +1430,9 @@ class OpenWindow(QDialog):
         self._list(chosen=[file.path for file in self.files_chosen()])
 
     def _show_places(self):
-        home = self.disk.home()
-        recent = [folder for folder in self.disk.recent() if folder != home][:RECENT_FOLDERS]
-        self.places.show_folders(home, self._pinned(), recent, self.folder)
+        home, pinned = self.disk.home(), self._pinned()
+        recent = [folder for folder in self.disk.recent() if folder not in (home, *pinned)][:RECENT_FOLDERS]
+        self.places.show_folders(home, pinned, recent, self.folder)
         for before, after in pairwise(self._in_order()):
             self.setTabOrder(before, after)
 
@@ -1620,6 +1634,17 @@ class OpenWindow(QDialog):
     def _images_here(self):
         return sum(file.kind in (CASA, IMAGE) for file in self.model.files)
 
+    def _beside(self, image):
+        """How many others of the folder are stepped through with ``image``: those named like it."""
+        from ..core.file_navigation import _own_pattern
+
+        like_it = re.compile(fnmatch.translate(_own_pattern(image.path))).match
+        return sum(
+            file.kind in (CASA, IMAGE) and like_it(file.name) is not None
+            and (self.disk.steps_to_hidden or not file.name.startswith("."))
+            for file in self.model.files if file.path != image.path
+        )
+
     def _settle(self):
         """The main button and the line beside it say what opening does now, and the
         column at the right what is chosen."""
@@ -1670,8 +1695,8 @@ class OpenWindow(QDialog):
                 SPECTRUM: "Opens in the dynamic spectrum viewer", SESSION: "Opens the tabs as they were left",
                 REGIONS: "Its regions are drawn on the image that is open",
             }.get(files[0].kind, "")
-            beside = self._images_here() - 1
-            if files[0].kind in (CASA, IMAGE) and beside > 0:
+            beside = self._beside(files[0]) if files[0].kind in (CASA, IMAGE) else 0
+            if beside:
                 says = f"{BESIDE} {'image' if beside == 1 else count_text(beside, 'image')} of this folder can then be stepped through"
         return verb, able, says
 

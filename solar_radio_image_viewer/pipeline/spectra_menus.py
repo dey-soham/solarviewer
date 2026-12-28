@@ -9,19 +9,20 @@ import sys
 
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QActionGroup, QHBoxLayout, QInputDialog, QMenu, QWidget
+from PyQt5.QtWidgets import QAction, QActionGroup, QHBoxLayout, QMenu, QWidget
 
 from ..ui.busy import busy
+from ..ui.card import Card
 from ..ui.command_palette import CommandPalette, Entry, FindField
 from ..ui.errors import show_error
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.stretch_combo import STRETCHES
-from ..ui.styles import SPACE_M
+from ..ui.styles import SPACE_XS
 from ..ui.widgets import as_typed
 from ..utils.own_process import own_environment
 from ..utils.saved_settings import saved
 from .spectra_colours import COLORMAPS, MODES, OTHER_RULES, RULES
-from .spectra_common import folder_apart
+from .spectra_common import ShortSpinBox, clock, folder_apart
 
 BETWEEN = " > "  # in the place of a command
 REMEMBERED = 20  # commands that were chosen in the finder last
@@ -41,6 +42,69 @@ ALSO = {
 }
 
 
+class _TypedTime:
+    """What the finder finds of a time typed in it ("13:05"): the way there in the
+    spectrum of ``viewer``, or why there is none."""
+
+    def __init__(self, viewer):
+        self._viewer = viewer
+
+    def found(self, words):
+        viewer, typed = self._viewer, " ".join(words)
+        if ":" not in typed:
+            return
+        try:
+            when = viewer._parse_time(typed)
+        except ValueError:
+            return
+        first, last = viewer._full_time_axis[[0, -1]]
+        yield 120, Entry(
+            f"{clock(when, 0, viewer._runs_on())} UTC", viewer.gotoAct.text().rstrip("…"), lambda: viewer._go_to(when),
+            tip="It comes to the middle of the view", lasting=False,
+            why_not="" if first <= when <= last else f"That time is outside the file, which {viewer._file_span()}",
+        )
+
+
+def _percentile():
+    field = ShortSpinBox()
+    field.setRange(0, 100)
+    field.setSuffix("%")
+    return field
+
+
+class StripCard(Card):
+    """The strip of the whole file between percentiles of one's own. They act at
+    once."""
+
+    def __init__(self, viewer, percentiles):
+        super().__init__("Strip of the whole file", viewer, reset=self._as_the_spectrum)
+        self.reset_button.setToolTip("Draw it as the spectrum over it")
+        self._viewer = viewer
+        self.lowest, self.highest = _percentile(), _percentile()
+        for name, field, value, tip in (
+            ("Lowest", self.lowest, percentiles[0], "What is below this percentile has the first colour"),
+            ("Highest", self.highest, percentiles[1], "What is above this percentile has the last colour"),
+        ):
+            field.setValue(value)
+            field.setToolTip(tip)
+            field.valueChanged.connect(self._changed)
+            self.add_row(name, field)
+        self._keep_apart()
+        self.add_note("Percentiles of its values, each channel over its median.")
+
+    def _keep_apart(self):
+        self.lowest.setMaximum(self.highest.value() - 0.1)
+        self.highest.setMinimum(self.lowest.value() + 0.1)
+
+    def _changed(self):
+        self._keep_apart()
+        self._viewer._choose_strip((self.lowest.value(), self.highest.value()))
+
+    def _as_the_spectrum(self):
+        self._viewer._choose_strip(None)
+        self.close()
+
+
 class SpectraMenusMixin:
     """The menu bar of :class:`MainWindow`, and what is chosen in it alone.
 
@@ -52,14 +116,14 @@ class SpectraMenusMixin:
     ``chooseStretch``, ``choose_range``, ``cleanSwitch``, ``cmapCombo``,
     ``compareOriginalCleaned``, ``current_theme``, ``deleteSelectedRegion``,
     ``emptyCanvas``, ``exportFigure``, ``hdul``, ``link``, ``loadMasks``,
-    ``normBtn``, ``onClearMasks``, ``onExtendMask``, ``onExtendSelectedMask``,
-    ``onImageAtTime``, ``onNextPage``, ``onOverviewToggled``, ``onPrevPage``,
-    ``openFile``, ``openRemote``, ``openRfiSettings``, ``redo``,
-    ``revertToOriginal``, ``rfiBtn``, ``saveCleanedData``,
-    ``saveCleanedToServer``, ``saveMasks``, ``showActivityAtTime``,
-    ``showGoTo``, ``showHelioviewerAtTime``, ``showRangeControls``,
-    ``stepBack``, ``stretchCombo``, ``swapTimeAndFrequency``, ``toolActs``,
-    ``undo``, ``viewMetadata``
+    ``minimap``, ``normBtn``, ``onClearMasks``, ``onExtendMask``,
+    ``onExtendSelectedMask``, ``onImageAtTime``, ``onNextPage``,
+    ``onOverviewToggled``, ``onPrevPage``, ``openFile``, ``openRemote``,
+    ``openRfiSettings``, ``redo``, ``revertToOriginal``, ``rfiBtn``,
+    ``saveCleanedData``, ``saveCleanedToServer``, ``saveMasks``,
+    ``showActivityAtTime``, ``showGoTo``, ``showHelioviewerAtTime``,
+    ``showRangeControls``, ``stepBack``, ``stretchCombo``,
+    ``swapTimeAndFrequency``, ``toolActs``, ``undo``, ``viewMetadata``
     """
 
     def _action(self, text, slot, tip, *keys, checked=None):
@@ -249,7 +313,7 @@ class SpectraMenusMixin:
         corner = QWidget()  # (which the bar puts at its upper edge, as small as it can be)
         corner.setFixedHeight(29)
         beside = QHBoxLayout(corner)
-        beside.setContentsMargins(0, 3, SPACE_M, 4)
+        beside.setContentsMargins(0, 3, SPACE_XS, 4)  # (and the 8 of the bar itself, as in the main window)
         beside.addWidget(self.findField)
         menubar.setCornerWidget(corner, Qt.TopRightCorner)
 
@@ -385,7 +449,10 @@ class SpectraMenusMixin:
 
     def _choose_strip(self, how):
         if how == "custom":
-            how = self._ask_percentiles()
+            how = self._strip_percentiles() or (1.0, 99.0)
+            card = StripCard(self, how)
+            card.setAttribute(Qt.WA_DeleteOnClose)
+            card.open_at(self.minimap if self.minimap.isVisible() else self.canvas, "above")
         settings = QSettings("SolarViewer", "DynamicSpectrumViewer")
         if how is None:
             settings.remove("overview_low")
@@ -396,23 +463,7 @@ class SpectraMenusMixin:
         self._tick_the_strip()
         self._draw_strip()
 
-    def _ask_percentiles(self):
-        """The two typed; those that are set now if they are none."""
-        now = self._strip_percentiles()
-        text, ok = QInputDialog.getText(
-            self, "Strip of the whole file", "The lowest and the highest percentile",
-            text="{:g}, {:g}".format(*(now or (1.0, 99.0))),
-        )
-        try:
-            values = tuple(float(v) for v in text.replace("%", "").replace("–", ",").replace(";", ",").split(","))
-        except ValueError:
-            values = ()
-        if ok and len(values) == 2 and 0.0 <= values[0] < values[1] <= 100.0:
-            return values
-        if ok:
-            self.statusBar().showMessage("Type two numbers from 0 to 100, the lower one first: 1, 99", 5000)
-        return now
-
+    # ------------------------------------------------- where spectra come from
     # ------------------------------------------------- where spectra come from
     def downloadSpectra(self):
         """The window that downloads them, on its side with the radio spectra; what
@@ -458,7 +509,12 @@ class SpectraMenusMixin:
             return
         self._fill_recent_menu()
         used = saved("commands_used", [], QSettings("SolarViewer", "DynamicSpectrumViewer"))
-        palette = CommandPalette(self, self._entries(), self._run_entry, used, links=((self.keysAct.text(), self.showKeys),))
+        there = self.hdul is not None
+        palette = CommandPalette(
+            self, self._entries(), self._run_entry, used, _TypedTime(self) if there else None,
+            links=((self.keysAct.text(), self.showKeys),),
+            asks="What do you want to do? A command, a colormap, a time…" if there else "What do you want to do?",
+        )
         palette.closed.connect(self._palette_closed)
         self.commandPalette = palette
         self.activateWindow()

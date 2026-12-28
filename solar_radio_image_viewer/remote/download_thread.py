@@ -14,6 +14,7 @@ import time
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
+from ..ui.saving import NO_ROOM
 from .file_cache import server_name
 from .ssh_manager import SSHConnection
 
@@ -29,6 +30,16 @@ def look_up(connection, cache, path):
     info = connection.get_file_info(path)
     copy = cache.get_cached_path(server_name(connection), path, info.mtime, info.size)
     return info, str(copy) if copy else None
+
+
+def why_not_fetched(error):
+    """Why a file of the server could not be copied, in words that end a sentence:
+    no numbers, and no paths of the cache."""
+    if getattr(error, "errno", None) in NO_ROOM:
+        return "the disk of this computer is full"
+    why = getattr(error, "strerror", None) or str(error) or type(error).__name__
+    # (only an error of this computer names a file)
+    return f"its copy could not be written ({why})" if getattr(error, "filename", None) else why
 
 
 class DownloadThread(QThread):
@@ -137,6 +148,6 @@ class DownloadThread(QThread):
                     "Check the network connection and try again."
                 )
             else:
-                self.error.emit(str(e) or type(e).__name__)
+                self.error.emit(why_not_fetched(e))
         finally:
             ended.set()
