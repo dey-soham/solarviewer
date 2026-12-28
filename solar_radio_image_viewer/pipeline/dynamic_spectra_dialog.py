@@ -497,6 +497,12 @@ def default_output_path(paths, remote=False, writable=True, home=None):
     return mod.join(folder or home or ".", f"{stem}_dynspec.fits")
 
 
+def range_text(low, high, unit=""):
+    """The two ends of a range in words, of which one may be ""; "" for none."""
+    return (f"{low} to {high}{unit}" if low and high else f"from {low}{unit}" if low
+            else f"to {high}{unit}" if high else "")
+
+
 def told_folder(folder):
     """``folder`` as a message says it."""
     told = told_path(folder)
@@ -2911,12 +2917,17 @@ class DynamicSpectraDialog(WorkWindow):
             return
         low, high = (f"{spin.value():g}" if spin.value() else "" for spin in (self.startfreq_spin, self.endfreq_spin))
         first, last = (edit.text().strip() for edit in (self.tstart_edit, self.tend_edit))
-        parts = [f"{a} to {b}{unit}" if a and b else f"from {a}{unit}" if a else f"to {b}{unit}"
-                 for a, b, unit in ((low, high, " MHz"), (first, last, "")) if a or b]
-        averaged = self.chanavg_spin.value()
-        if averaged > 1 and self.chanavg_spin.isEnabled():
-            parts.append(f"{averaged:,} channels averaged")
-        self.range_block.set_aside(", ".join(parts) or "all of it")
+        averaged = self.chanavg_spin.value() if self.chanavg_spin.isEnabled() else 0
+        limits = {"frequency": range_text(low, high, " MHz"), "time": range_text(first, last),
+                  "averaging": f"averaged by {averaged:,}" if averaged > 1 else ""}
+        names = [name for name, text in limits.items() if text]
+        if not names:
+            said = "all of it"
+        elif len(names) == 1 and len(limits[names[0]]) <= 18:  # (there is room for about so many letters)
+            said = limits[names[0]]
+        else:
+            said = ", ".join(names) if len(names) < 3 else "3 settings"
+        self.range_block.set_aside(said)
         files = "FITS and plot" if self.plot_check.isChecked() else "FITS alone"
         if self._is_server():
             files += ", copied here" if self.download_check.isChecked() else ", on the server"
