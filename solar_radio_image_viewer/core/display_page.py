@@ -29,7 +29,7 @@ from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.image_stats import IMAGE_STATISTICS_TIPS
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.controls import Section, Switch
-from ..ui.errors import say_image_needed
+from ..ui.errors import ITSELF_NEEDED, say_image_needed
 from ..ui.folding_page import APART, FoldingPage
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
@@ -221,28 +221,36 @@ class DisplayPageMixin:
         self._gamma_timer.setSingleShot(True)
         self._gamma_timer.setInterval(PREVIEW_MS)
         self._gamma_timer.timeout.connect(self._draw_gamma_preview)
-        # (for a stretch without a gamma the row is empty: what is under it stays where it is)
         self.gamma_row = _row("Gamma", self.gamma_slider, self.gamma_entry)
-        keeps_its_place = self.gamma_row.sizePolicy()
-        keeps_its_place.setRetainSizeWhenHidden(True)
-        self.gamma_row.setSizePolicy(keeps_its_place)
         section.body.addWidget(self.gamma_row)
 
-        # Radial filter: coronagraph images drawn relative to the median at each
-        # distance from the Sun (core/radial_filter.py). There for those, and
-        # while one is on (the Image menu offers it for any image)
-        self.radial_combo = QComboBox()
-        self.radial_combo.addItems([name for name, _ in MODES.values()])
-        # (its longest entry asked for more than the inspector has)
-        self.radial_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.radial_combo.setAccessibleName("Even out the fall-off with distance")
-        self.radial_combo.setToolTip(
-            "Even out how the corona gets fainter with its distance from the Sun: divide by the median "
-            "brightness at each distance, or show how many standard deviations a place is from it. "
+        # Coronagraph images drawn relative to the median at each distance from
+        # the Sun, by a radial filter (core/radial_filter.py). There for those,
+        # and while one is on (the Image menu offers it for any image)
+        self.radial_switch = Switch("Even out the fall-off with distance")
+        self.radial_switch.setToolTip(
+            "The corona gets fainter with its distance from the Sun, by more than one range of colours can "
+            "show: show how bright a place is among those as far from the Sun. "
             "Values and statistics keep the image's unit."
         )
+        self.radial_switch.toggled.connect(self._on_fall_off_switched)
+        self.radial_combo = QComboBox()
+        self.radial_combo.addItems([name for name, _ in MODES.values()])
+        self.radial_combo.view().setRowHidden(0, True)  # ("Off", which is the switch's)
+        # (its longest entry asked for more than the inspector has)
+        self.radial_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.radial_combo.setAccessibleName("Radial filter")
+        self.radial_combo.setToolTip(
+            "How the fall-off is evened out: divided by the median brightness at each distance from the Sun, "
+            "in standard deviations from it, or from a background that varies round the Sun too"
+        )
         self.radial_combo.currentIndexChanged.connect(self.on_radial_filter_changed)
-        self.radial_row = _row("Fall-off", self.radial_combo)
+        self._radial_used = list(MODES).index("nrgf")  # what the switch turns on: the one that was on last
+        self.radial_row = QWidget()
+        rows = _rows_of(self.radial_row, SPACE_S)
+        rows.addWidget(self.radial_switch)
+        self.filter_row = _row("Radial filter", self.radial_combo)
+        rows.addWidget(self.filter_row)
         self.radial_row.hide()
         section.body.addWidget(self.radial_row)
 
@@ -260,9 +268,35 @@ class DisplayPageMixin:
         section.body.addWidget(self.background_row)
         # (greyed for a difference, with their tooltips: show_radial_row)
         self._image_filters = {
-            widget: widget.toolTip() for widget in (self.radial_combo, self.background_checkbox)
+            widget: widget.toolTip() for widget in (self.radial_switch, self.radial_combo, self.background_checkbox)
         }
         return section
+
+    def _on_fall_off_switched(self, on):
+        self.radial_combo.setCurrentIndex(self._radial_used if on else 0)
+
+    def show_radial_row(self):
+        """Evening out the fall-off is offered for a coronagraph's image, and
+        while it is on; taking the background away where the file has one."""
+        if not hasattr(self, "_image_filters"):
+            return  # (the page is still being built)
+        on = self.radial_filter != "off"
+        if on:
+            self._radial_used = list(MODES).index(self.radial_filter)
+        self.radial_switch.blockSignals(True)
+        self.radial_switch.setChecked(on)
+        self.radial_switch.blockSignals(False)
+        self.filter_row.setVisible(on)
+        self.radial_row.setVisible(self.current_image_data is not None and (on or self.is_coronagraph()))
+        self.background_row.setVisible(self.has_background())
+        for widget, tip in self._image_filters.items():
+            widget.setEnabled(self.compared is None)
+            widget.setToolTip(tip if self.compared is None else ITSELF_NEEDED)
+        # For a stretch without a gamma its row is empty: what is under the
+        # block stays where it is. Within the block it would be a hole
+        keeps_its_place = self.gamma_row.sizePolicy()
+        keeps_its_place.setRetainSizeWhenHidden(self.radial_row.isHidden() and self.background_row.isHidden())
+        self.gamma_row.setSizePolicy(keeps_its_place)
 
     # ------------------------------------------------- the stretch, the gamma
     def put_gamma(self, gamma):
