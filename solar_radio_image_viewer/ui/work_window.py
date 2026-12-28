@@ -71,6 +71,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QShortcut,
     QSizePolicy,
+    QSpacerItem,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -325,13 +326,17 @@ class _Foot(QFrame):
             button.setAutoDefault(False)
 
         self._enters = self.main_button  # what Enter presses
-        self._leads = []
+        self._leads = QWidget()  # what stands before what is said
+        leads = QHBoxLayout(self._leads)
+        leads.setContentsMargins(0, 0, SPACE_L, 0)
         self._row = QHBoxLayout(self)
         self._row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         self._row.setSpacing(SPACE_S)
+        self._row.addWidget(self._leads)
         for widget in (self.will, self.job, self.done):
             self._row.addWidget(widget, 1)
-        self._row.addSpacing(SPACE_S)
+        self._before_buttons = QSpacerItem(SPACE_S, 0)
+        self._row.addItem(self._before_buttons)
         for button in (self.cancel_button, self.main_button, self.next_button):
             self._row.addWidget(button)
 
@@ -351,8 +356,8 @@ class _Foot(QFrame):
     def add_lead(self, widget):
         """``widget`` at the left end, before what is said there, until the job
         is done: a switch ("Open when done")."""
-        self._row.insertWidget(len(self._leads), widget)
-        self._leads.append(widget)
+        self._leads.layout().addWidget(widget)
+        self._leads.show()
 
     def take_enter(self):
         """Enter presses the main button, or what comes after it. (In a window
@@ -364,10 +369,11 @@ class _Foot(QFrame):
     def _show(self, line, *buttons):
         for each in (self.will, self.job, self.done):
             each.setVisible(each is line)
-        for widget in self._leads:
-            widget.setVisible(line is not self.done)
+        self._leads.setVisible(line is not self.done and self._leads.layout().count() > 0)
         for button in (*self.actions, self.cancel_button, self.main_button, self.next_button):
             button.setVisible(button in buttons)
+        self._before_buttons.changeSize(SPACE_S if buttons else 0, 0)  # (the last button ends where the settings do)
+        self._row.invalidate()
 
     def ready(self):
         self.cancel_button.setText(self._leave)

@@ -848,11 +848,11 @@ class RadioSide(DownloadSide):
         if bad:
             count, said = "Spectra", ""
         elif failed:
-            count, said = "Spectra", ""
+            count, said = "Spectra", "Not known until the archive answers"
         elif checking:
             count, said = "Spectra", "Asking the archive what it has…"
         elif not spectra:
-            count, said, tone = "No spectrum", _escape(self._no_data_reason()), "warning"
+            count, said, tone = "No spectra", _escape(self._no_data_reason()), "warning"
             if night:  # (that is the reason)
                 said, night = f"{said}. {self._ways_out(start, end)}", ""
         else:
@@ -882,8 +882,11 @@ class RadioSide(DownloadSide):
     def _ways_out(self, start, end):
         """Out of the night of a station: another that sees the Sun then, or the
         day of this one."""
-        ways = [link(f"station:{name}", f"Take {name}, which does") for name in self.source().at_work(start, end)[:1]]
-        return " · ".join([*ways, link("day", "Use its observing day")])
+        other = next(iter(self.source().at_work(start, end)), "")
+        if not other:
+            return link("day", "Take its observing day")
+        day = link("day", f"{self.choice()}'s observing day")
+        return f"{link(f'station:{other}', f'Take {other}')}, which observes then, or {day}"
 
     def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]

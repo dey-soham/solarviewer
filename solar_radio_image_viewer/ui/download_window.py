@@ -919,6 +919,7 @@ class DownloadSide(WorkSide):
 
     def _nothing_came(self, why):
         self._ended("nothing found")
+        self.progress_count.setText(f"No {self.RESULTS[1]}")
         self._not_done()
         self.banner.say(why, "warning")
         self.over.emit(f"{self.request_name()}: {why[:1].lower()}{why[1:]}", "warning")
@@ -935,8 +936,8 @@ class DownloadSide(WorkSide):
         left = f"{left}. {link('folder', 'Show in folder')}" if left else ""
         if message == CANCELLED:
             self._log("Stopped")
-            self._ended("stopped", left or "Nothing was saved")
-            self.stopped()
+            self._ended("stopped", left)
+            self.stopped("")  # (it is said above)
             return
         self._log(message, "failed")
         self._ended("failed", left)
