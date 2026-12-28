@@ -200,12 +200,18 @@ once.
 records reach the log window and `~/.solarviewer/logs/solarviewer.log`.
 What the user is told has one way for each kind (`ui/messages.py`): `toast()`
 for what is done and has a result elsewhere (a file saved, a region deleted,
-with Undo), `say()` for the status line, a `Banner` in the window for what is
-wrong there, with the way out as its link. A box stops people, so it is for a
-command that failed, `ui/errors.show_error()`: what went wrong and what to try
-in the message, the exception and traceback as details; and for a question,
-`ask()`, before something would be lost: the title asks, the message says what
-would be lost, and the buttons are verbs ("Delete them", "Keep them"). When a
+with Undo; `copy_picture()` copies a picture and says so); `say()` for the
+status line, which has only what is not to be seen anyway (that an image was
+loaded is); and `fault()` for what went wrong, in the banner of the window where
+it happened, until that is put right or closed: "sun.png could not be saved: the
+disk is full", with the way out as its link. `not_saved()` has the one for
+another place, and `not_opened()` is for a window that could not be made. Why
+comes from `utils/reasons.why_failed(error)`, which has the same words for the
+same fault wherever it is met; `str(error)` is for the log. Work that was
+stopped says so, and how things are then: "Stopped: nothing was saved". A box
+stops people, so it is for a question only, `ui/errors.ask()`, before something
+would be lost: the title asks, the message says what would be lost, and the
+buttons are verbs ("Delete them", "Keep them"). When a
 fallback changes a result (a guessed position, a skipped step), say so in the
 status bar instead of failing silently. A name that is not ours (of a file, a
 server, a column) may hold `<b>` or `&`: it goes into a tooltip through

@@ -24,11 +24,10 @@ from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, ask, message_box
 from ..ui.file_facts import by_name, facts_of, joined
-from ..ui.messages import THE_IMAGE, fault, not_saved, toast
+from ..ui.messages import KEEPING, THE_IMAGE, clear_fault, fault, not_saved, toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path, told_path
-from ..utils.reasons import clause
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .compare import IMAGES, MAX_PANES
@@ -685,7 +684,9 @@ class SessionsMixin:
         if why_not:
             self._kept = None
             if why_not != self._not_kept:
-                self.statusBar().showMessage(f"What is open is not being kept for the next start: {clause(why_not)}")
+                fault(self, "What is open is not being kept for the next start", why_not, about=KEEPING)
+        else:
+            clear_fault(self, KEEPING)
         self._not_kept = why_not
 
     def close_session(self):

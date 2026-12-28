@@ -45,7 +45,7 @@ from .indicator import STOP, Pace, pill_text
 from .notice import TONE_ICONS, Notice
 from .saving import ELSEWHERE, could_not_save
 from .styles import SPACE_M, SPACE_S, SPACE_XS, set_tone
-from .widgets import ElidedLabel, link_button
+from .widgets import ElidedLabel, WrappedLabel, link_button
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,8 @@ NOT_SAVED = "Stopped: nothing was saved"
 AS_BEFORE = "Stopped: the image is shown as before"
 # What a fault is about: a file saved after all, or another image shown, takes it away
 SAVING, THE_IMAGE = "saving", "the image"
+KEEPING = "keeping"  # ...but not this one: what is open is not kept for the next start
+THE_PAGE = "the page"  # (of a spectrum)
 
 
 def notice_of(widget):
@@ -176,9 +178,7 @@ class Banner(QFrame):
         row.setContentsMargins(SPACE_M, SPACE_S, SPACE_S, SPACE_S)
         row.setSpacing(SPACE_S)
         self._icon = IconLabel()
-        self.text = QLabel()
-        self.text.setTextFormat(Qt.PlainText)  # (it names files)
-        self.text.setWordWrap(True)
+        self.text = WrappedLabel()  # (it names files)
         self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.link = link_button("", self._go)
@@ -243,7 +243,7 @@ class FaultsOf(Banner):
 
     def follow(self):
         """Something else may be shown now."""
-        if self.about and not self.isHidden() and self._shown() != self._of:
+        if self.about in (SAVING, THE_IMAGE) and not self.isHidden() and self._shown() != self._of:
             self.hide()
 
 
