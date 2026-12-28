@@ -51,7 +51,6 @@ from .download_parts import (
     LinkText,
     QuietText,
     Timeline,
-    _duration_text,
     abandon,
     add_log_line,
     ask_in_background,
@@ -147,11 +146,6 @@ def shortened(name, most=30):
     """``name`` in ``most`` letters, its middle left out: one word of a file's
     name would make a column wider."""
     return name if len(name) <= most else f"{name[:most // 2]}…{name[-(most // 2 - 1):]}"
-
-
-def how_long(seconds):
-    """About how long a download takes: "a few seconds", "about 2 min"."""
-    return "a few seconds" if seconds < 15 else f"about {_duration_text(seconds)}"
 
 
 def apart_text(seconds, name):
@@ -868,9 +862,7 @@ class DownloadSide(WorkSide):
             label.linkActivated.connect(self._summary_link)
         column.addLayout(said)
         head = QHBoxLayout()
-        self.log_link = link_button("Full log", self.open_log)
-        self.log_link.setObjectName("SmallLink")
-        self.log_link.setAutoDefault(False)
+        self.log_link = link_button("Full log", self.open_log, small=True)
         head.addWidget(kicker("Log"))
         head.addStretch(1)
         head.addWidget(self.log_link)
@@ -1167,7 +1159,6 @@ class GetData(WorkSides):
             ("Images of the Sun", "Look at those of this time before anything is downloaded", self.open_helioviewer),
         ):
             way = link_button(name, lambda _checked=False, slot=slot: slot(), flush=True)
-            way.setAutoDefault(False)
             way.setToolTip(tip)
             row.addWidget(way)
             self.way_links.append(way)

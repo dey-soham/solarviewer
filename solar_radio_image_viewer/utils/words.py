@@ -1,6 +1,6 @@
 """
 Numbers in words, as every window, message and program writes them: with the word
-for what is counted, and as a power.
+for what is counted, how large a file is, how long something lasts, and a power.
 """
 
 
@@ -8,6 +8,36 @@ def counted(number, one, several=""):
     """"1 image", "1,200 images". ``several`` is the word for more than one, or for
     none, where that is not ``one`` with an "s"."""
     return f"{number:,} {one if number == 1 else several or one + 's'}"
+
+
+def duration(seconds):
+    """How long it lasts: "0.3 s", "45 s", "3 min 05 s", "1 h 20 min", "5 days"."""
+    if seconds < 9.95:
+        return f"{round(seconds, 1):g} s"
+    minutes, rest = divmod(round(seconds), 60)
+    if not minutes:
+        return f"{rest} s"
+    if minutes < 60:
+        return f"{minutes} min {rest:02d} s" if rest else f"{minutes} min"
+    hours, rest = divmod(round(seconds / 60), 60)
+    if hours >= 48 and hours % 24 == 0 and not rest:
+        return f"{hours // 24} days"
+    return f"{hours} h {rest:02d} min" if rest else f"{hours} h"
+
+
+def roughly(seconds):
+    """How long something may take, a guess: "a few seconds", "about 40 s", "about 9 min",
+    "about 35 min", "about 1 h 20 min", "about 14 h", "about 3 days"."""
+    if seconds < 15:
+        return "a few seconds"
+    if seconds < 55:
+        return f"about {round(seconds, -1):.0f} s"
+    minutes = seconds / 60
+    step = 1 if minutes < 10 else 5 if minutes < 58 else 10 if minutes < 600 else 60
+    hours, rest = divmod(step * round(minutes / step), 60)
+    if hours >= 48:
+        return f"about {round(hours / 24)} days"
+    return "about " + " ".join(([f"{hours} h"] if hours else []) + ([f"{rest} min"] if rest else []))
 
 
 def superscript(power):

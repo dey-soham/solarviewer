@@ -1186,10 +1186,9 @@ class DHSpectraWorker(StoppableThread):
     SWAVES_URL = 'https://cdaw.gsfc.nasa.gov/images/stereo/swaves/'
     SWAVES_URL_NEW = 'https://cdaw.gsfc.nasa.gov/images/stereo/swaves_new/'
 
-    def __init__(self, event_datetime: datetime, force_refresh: bool = False, sources=None):
+    def __init__(self, event_datetime: datetime, sources=None):
         super().__init__()
         self.event_datetime = event_datetime
-        self.force_refresh = force_refresh
         self.sources = sources  # only these, for Try again; None for all
         self._sources_done = 0
         self._count_lock = threading.Lock()
@@ -1226,7 +1225,7 @@ class DHSpectraWorker(StoppableThread):
         def one_source(source):
             self.check_stop()
             name = SPECTRA_NAMES[source]
-            cached = None if self.force_refresh or source in OVSA_SOURCES else cache.load_spectra(event_date, source)
+            cached = None if source in OVSA_SOURCES else cache.load_spectra(event_date, source)
             cached = cached if cached and whole_on_disk(cached) else None
             # (Learmonth's file is its station's whole day from the first)
             if cached and (source == "learmonth" or not saved_early(cached, event_date)):
@@ -1339,7 +1338,7 @@ class DHSpectraWorker(StoppableThread):
         cached = _noaa_cache.load_spectra(day, source)
         cached = cached if cached and whole_on_disk(cached) else None
         settled = not still_growing(day)
-        if cached and settled and not self.force_refresh:
+        if cached and settled:
             return cached
         try:
             data = self._get_or_none(url, kinds, timeout=60)

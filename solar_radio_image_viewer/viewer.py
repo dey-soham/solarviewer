@@ -164,13 +164,8 @@ class CheckUpdateThread(QThread):
             pass  # Silently fail for updates
 
 
-def update_matplotlib_theme():
-    """Update matplotlib rcParams based on current theme."""
-    rcParams.update(theme_manager.matplotlib_params)
-
-
 leave_users_settings()
-update_matplotlib_theme()
+rcParams.update(theme_manager.matplotlib_params)  # (apply_theme did not, if Matplotlib was not there yet)
 mplstyle.use("fast")
 
 
@@ -1444,16 +1439,12 @@ class SolarRadioImageViewerApp(
             dialog.show_page(page, setting)
 
     def _on_theme_changed(self, new_theme):
-        """Handle theme change events."""
-        # Update matplotlib rcParams
-        update_matplotlib_theme()
-
-        # The tools' windows follow
+        """The application, its plots and the tools' windows follow."""
         link = getattr(self, "_tool_link", None)
         if link is not None:
             link.broadcast({"theme": new_theme})
 
-        self._update_application_palette()
+        apply_theme(QApplication.instance())
 
         for pane in self.all_panes():
             pane.recolour()
@@ -1465,10 +1456,6 @@ class SolarRadioImageViewerApp(
         tabs = getattr(self, "tab_widget", None)
         page = tabs.currentPage() if tabs is not None else None
         return page._grid_host if page is not None else None
-
-    def _update_application_palette(self):
-        """Restyle the application (palette and stylesheet) for the theme."""
-        apply_theme(QApplication.instance())
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):

@@ -216,7 +216,6 @@ class WindowHead(QFrame):
         self.subject = ElidedLabel(role="Strong")
         self.subject.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.change_button = link_button("Change…", self._change)
-        self.change_button.setAutoDefault(False)
         self.change_button.hide()
         self._changes = None
         self._icons = []  # of the steps: (the button, set_icon's name, its ink)
@@ -341,7 +340,6 @@ class _Done(QWidget):
         for label in (self.said, self.where):
             label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.folder_link = link_button("Show in folder", lambda: show_in_folder(self.path))
-        self.folder_link.setAutoDefault(False)
         self.close_line = QToolButton()
         self.close_line.setObjectName("RowButton")
         self.close_line.setFixedSize(24, 24)

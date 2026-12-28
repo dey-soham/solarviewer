@@ -526,17 +526,19 @@ def _show_message(heading, text, **more):
     if _error_dialog is not None:
         return  # Already showing one; the report is saved regardless
 
+    from PyQt5 import sip
     from PyQt5.QtCore import Qt
 
+    window = _main_window if _main_window is not None and not sip.isdeleted(_main_window) else None  # (closed: over none)
     try:
         from .dialogs.went_wrong import WentWrong
 
-        dialog = WentWrong(heading, text, _main_window, **more)
+        dialog = WentWrong(heading, text, window, **more)
     except Exception:  # (whatever is broken here, the message must come)
         from PyQt5.QtWidgets import QMessageBox
 
         traceback.print_exc()
-        dialog = QMessageBox(QMessageBox.Warning, heading, f"{heading}\n\n{text}", QMessageBox.Ok, _main_window)
+        dialog = QMessageBox(QMessageBox.Warning, heading, f"{heading}\n\n{text}", QMessageBox.Ok, window)
         dialog.setDetailedText(more.get("details", ""))
         dialog.setWindowModality(Qt.NonModal)
     dialog.setAttribute(Qt.WA_DeleteOnClose)

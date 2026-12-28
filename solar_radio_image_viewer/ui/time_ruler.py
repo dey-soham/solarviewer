@@ -1,7 +1,8 @@
 """
 The labels of a time ruler: how far apart they stand, and what they say. For
-the Helioviewer browser's band (helioviewer_timeline.py) and the timeline
-under an image (ui/timeline.py). Times are in hours.
+the bands of Images of the Sun (helioviewer_timeline.py) and Solar Activity
+(noaa_events/day_axis.py), and the timeline under an image (ui/timeline.py).
+Times are in hours.
 """
 
 TICK_STEPS = (1 / 60, 1 / 30, 1 / 12, 1 / 6, 0.25, 0.5, 1, 2, 3, 4, 6, 12)

@@ -40,11 +40,11 @@ def _wait_text(seconds):
     return f"{seconds} s" if seconds < 120 else f"{seconds // 60} min"
 
 
-def _folder_size(folder, pattern="*"):
-    """(bytes, files) in ``folder``, below it too, of names like ``pattern``."""
+def _folder_size(folder):
+    """(bytes, files) in ``folder``, below it too."""
     size = count = 0
     if folder.exists():
-        for f in folder.rglob(pattern):
+        for f in folder.rglob("*"):
             if f.is_file():
                 size += f.stat().st_size
                 count += 1
