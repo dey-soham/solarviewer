@@ -1056,6 +1056,16 @@ def _buttons(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
+    /* (that it is open its arrow says, and what is under it) */
+    QToolButton#FoldHeading:checked {{
+        background-color: transparent;
+    }}
+    QToolButton#FoldHeading:hover {{
+        background-color: {p['fill']};
+    }}
+    QToolButton#FoldHeading:pressed {{
+        background-color: {p['fill_hover']};
+    }}
     QToolButton#FoldHeading:disabled {{
         color: {p['text_off']};
     }}
@@ -1118,9 +1128,9 @@ def _choices(p):
         padding: 0px {SPACE_XS}px;
     }}
     QToolButton#SizeCard {{
-        background-color: transparent;
+        background-color: {p['surface']};
         color: {p['text_2']};
-        border: 1px solid {p['line']};
+        border: none;
         border-radius: {RADIUS}px;
         padding: {SPACE_S}px 0px {SPACE_XS}px 0px;
         font-size: {FONT_CAPTION}pt;
@@ -1130,9 +1140,8 @@ def _choices(p):
         background-color: {p['fill']};
     }}
     QToolButton#SizeCard:checked {{
-        background-color: {p['accent_soft']};
+        background-color: {p['accent_soft_over']};
         color: {p['text']};
-        border-color: {p['accent_text']};
     }}
     QToolButton#SizeCard:disabled {{
         color: {p['text_off']};
