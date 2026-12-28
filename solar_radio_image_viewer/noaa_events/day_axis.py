@@ -17,6 +17,7 @@ from ..ui.painted_plot import paint_part, paint_pointer, paint_reading
 from ..ui.plot_moves import AxisMoves, within
 from ..ui.plot_window import ZOOM_KEYS, add_moves, how_to_go_about
 from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
+from ..ui.time_ruler import tick_step
 from ..ui.value_rows import true_minus
 from .day_events import clock, flare_class, flare_size
 
@@ -225,7 +226,9 @@ class DayAxis(QObject):
 
 
 GUTTER = 132  # the labels' column, right of the window's margin
+END_ROOM = SPACE_L  # px after the column at least, for the last time written over it
 SCALE_INSET = 3  # between the numbers of a scale and the column they are for
+TICK_STEPS = (1 / 6, 0.25, 0.5, 1, 2, 3, 4, 6)  # hours between them
 TICK_ROOM = 44  # no tick label nearer than this to the cursor's own
 EDGE_TIP = "The time marked is outside this zoom. Click to bring it into view"
 GOES_COLOUR = "#d62728"  # the plot's colour for 1–8 Å: data, not chrome
@@ -259,13 +262,6 @@ def paint_tag(painter, palette, box):
     painter.setBrush(QColor(palette["accent_soft"]))
     painter.drawRoundedRect(box, RADIUS_S, RADIUS_S)
     painter.restore()
-
-
-def _tick_step(hours, width):
-    for step in (1 / 6, 0.25, 0.5, 1, 2, 3, 4, 6):
-        if step / hours * width >= 56:
-            return step
-    return 6
 
 
 def _has_flux(value):
@@ -354,21 +350,161 @@ class KeptPicture:
         painter.restore()
 
 
-class DayBand(QWidget):
+class Band(QWidget):
+    """Lanes under a ruler with the times of ``axis``, whose column it owns: what
+    the day's band and that of the frames in Images of the Sun have in common.
+    The cursor has its time on the ruler; one outside the zoom is a marker at the
+    edge that it lies beyond, and a click there brings it into view."""
+
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
+    RULER, LANE = 20, 16
+    WIDEST = "00:00"  # a time, as the marker has it
+
+    def __init__(self, axis, parent=None, inset=SPACE_L):
+        super().__init__(parent)
+        self.axis = axis
+        self.inset = inset  # the band's own margin at each side
+        self._pointer = None  # where on it that is, while it is over it
+        axis.shown_on(self, self._column)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+
+    # The column
+
+    def _publish_column(self):
+        offset = self.mapTo(self.window(), QPoint(0, 0)).x()
+        self.axis.set_column(offset + self.inset + GUTTER, offset + self.width() - max(self.inset, END_ROOM))
+        self.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._publish_column()
+        self._place_button()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._publish_column()
+        self._place_button()
+
+    def _in_column(self, x):
+        return self.axis.x_of(self.axis.start, self) - 1 <= x <= self.axis.x_of(self.axis.end, self) + 1
+
+    def _column(self):
+        """The lanes with the ruler over them, all that has a time."""
+        left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
+        return QRectF(left, 0, right - left, self.height())
+
+    # The cursor
+
+    def _cursor_label(self):
+        """The time that the cursor has on the ruler."""
+        return self.axis.cursor_text()
+
+    def _cursor_box(self, left, right):
+        """Where the ruler has the time of the cursor, or the marker of one
+        outside the zoom; None without either."""
+        hours = self.axis.cursor
+        if hours is None or not self.axis.start <= hours <= self.axis.end:
+            return self._edge_marker()
+        x = self.axis.x_of(hours, self)
+        width = QFontMetricsF(text_font(FONT_CAPTION)).horizontalAdvance(self._cursor_label()) + SPACE_S
+        return QRectF(min(max(x - width / 2, left - 20), right + 12 - width), 2, width, 15)
+
+    def _edge_marker(self):
+        """Where the ruler says the cursor is, if it is outside the zoom: at
+        the edge it lies beyond, and ``None`` otherwise."""
+        hours = self.axis.cursor
+        if hours is None or self.axis.start <= hours <= self.axis.end:
+            return None
+        width = QFontMetricsF(text_font(FONT_CAPTION)).horizontalAdvance(self.WIDEST) + 2 * SPACE_S + EDGE_ARROW
+        if hours < self.axis.start:
+            return QRectF(self.axis.x_of(self.axis.start, self) - EDGE_INSET, 2, width, 15)
+        return QRectF(self.axis.x_of(self.axis.end, self) + EDGE_INSET - width, 2, width, 15)
+
+    def _paint_cursor(self, painter, palette, left, right):
+        edge = self._edge_marker()
+        if edge is not None:
+            self._paint_edge_marker(painter, palette, edge)
+        elif self.axis.cursor is not None:
+            x = self.axis.x_of(self.axis.cursor, self)
+            painter.setPen(QPen(QColor(palette["text"]), 1))
+            painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, self.height()))
+            # Over the tick labels, on a ground of its own
+            box = self._cursor_box(left, right)
+            painter.setFont(text_font(FONT_CAPTION))
+            paint_tag(painter, palette, box)
+            painter.setPen(QColor(palette["text"]))
+            painter.drawText(box, Qt.AlignCenter, self._cursor_label())
+
+    def _paint_edge_marker(self, painter, palette, box):
+        before = self.axis.cursor < self.axis.start
+        paint_tag(painter, palette, box)
+        tip = box.left() + SPACE_XS if before else box.right() - SPACE_XS
+        back = tip + EDGE_ARROW if before else tip - EDGE_ARROW
+        middle = box.center().y()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(palette["text"]))
+        painter.drawPolygon(QPolygonF([QPointF(tip, middle), QPointF(back, middle - 4), QPointF(back, middle + 4)]))
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text"]))
+        text = box.adjusted(EDGE_ARROW, 0, 0, 0) if before else box.adjusted(0, 0, -EDGE_ARROW, 0)
+        painter.drawText(text, Qt.AlignCenter, self._cursor_label())
+
+    # The pointer
+
+    def _on_edge_marker(self, pos):
+        edge = self._edge_marker()
+        return edge is not None and edge.contains(QPointF(pos))
+
+    def mousePressEvent(self, event):
+        super().mousePressEvent(event)
+        if event.button() == Qt.LeftButton and self._on_edge_marker(event.pos()):
+            self.axis.moves.cancel()  # (none begins there, nor a click)
+            self.axis.set_cursor(self.axis.cursor)
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        self._pointer = event.pos()
+        if not event.buttons():
+            if self._on_edge_marker(event.pos()):
+                self.setCursor(Qt.PointingHandCursor)
+            else:
+                self.unsetCursor()
+        self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._pointer = None
+        self.update()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            QToolTip.showText(event.globalPos(), self._tip_at(event.pos()), self)
+            return True
+        return super().event(event)
+
+
+class DayBand(Band):
     """The day at a glance, the same on every tab: ruler, GOES 1–8 Å and one
-    lane per kind of event. It owns the time column; everything aligned to
-    the day reads it through ``DayAxis``."""
+    lane per kind of event. Everything aligned to the day reads its column
+    through ``DayAxis``."""
 
     event_pressed = pyqtSignal(object)  # the row of an event that was clicked
     image_pressed = pyqtSignal()  # the mark of the open image was
     menu_asked = pyqtSignal(object, QPoint)  # and one that was right-clicked, with the place on the screen
 
-    marks_focus = True  # (ui.focus_ring lays no ring round it)
-    RULER, GOES, GOES_SMALL, LANE, PROTONS = 20, 52, 28, 16, 16
+    GOES, GOES_SMALL, PROTONS = 52, 28, 16
 
     def __init__(self, axis, plot_button, whole_day_button, parent=None):
-        super().__init__(parent)
-        self.axis = axis
+        super().__init__(axis, parent)
         self.lanes = {}  # lane -> [(begin, end, peak or None, label, tooltip, its row)]
         self.unknown = ()  # the lanes whose lists are not here
         self.chosen = ()  # the rows of the event that is chosen
@@ -381,10 +517,6 @@ class DayBand(QWidget):
         self.protons_text = ""  # what the proton lane says while it has no curve
         self._goes_height = self.GOES
         self._goes_curve, self._proton_curve = KeptPicture(), KeptPicture()
-        self._pointer = None  # where on it that is, while it is over it
-        self.axis.shown_on(self, self._column)
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setMouseTracking(True)
         self.setAccessibleName("Day band")
         self._set_height()
 
@@ -468,13 +600,6 @@ class DayBand(QWidget):
         if times:
             self.axis.set_cursor(times[0] if direction > 0 else times[-1])
 
-    # The column
-
-    def _publish_column(self):
-        offset = self.mapTo(self.window(), QPoint(0, 0)).x()
-        self.axis.set_column(offset + SPACE_L + GUTTER, offset + self.width() - SPACE_L)
-        self.update()
-
     def _place_button(self):
         hint = self.plot_button.sizeHint()
         fits_below = self._goes_height >= hint.height() + self.LANE
@@ -490,23 +615,6 @@ class DayBand(QWidget):
         y = self.plot_button.geometry().bottom() + 1 if fits_below else 0
         x = SPACE_L - LINK_INSET if fits_below else SPACE_L + 36 - LINK_INSET
         self.whole_day_button.setGeometry(x, y, self.whole_day_button.sizeHint().width(), self.RULER - 2)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._publish_column()
-        self._place_button()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._publish_column()
-
-    def _in_column(self, x):
-        return self.axis.x_of(self.axis.start, self) - 1 <= x <= self.axis.x_of(self.axis.end, self) + 1
-
-    def _column(self):
-        """The lanes with the ruler over them, all that has a time."""
-        left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
-        return QRectF(left, 0, right - left, self.height())
 
     # Painting
 
@@ -539,7 +647,7 @@ class DayBand(QWidget):
     def _paint_ruler(self, painter, palette, left, right, bottom):
         span = self.axis.end - self.axis.start
         painter.setFont(text_font(FONT_CAPTION))
-        step = _tick_step(span, right - left)
+        step = tick_step(span, right - left, TICK_STEPS)
         cursor = self.axis.cursor
         cursor_x = self.axis.x_of(cursor, self) if cursor is not None and self.axis.start <= cursor <= self.axis.end else None
         edge = self._edge_marker()
@@ -816,52 +924,6 @@ class DayBand(QWidget):
             + (f"\n{record['note']}." if record.get("note") else "")
         )
 
-    def _paint_cursor(self, painter, palette, left, right):
-        hours = self.axis.cursor
-        edge = self._edge_marker()
-        if edge is not None:
-            self._paint_edge_marker(painter, palette, edge)
-        if hours is None or not self.axis.start <= hours <= self.axis.end:
-            return
-        x = self.axis.x_of(hours, self)
-        painter.setPen(QPen(QColor(palette["text"]), 1))
-        painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, self.height()))
-        # Over the tick labels, on a ground of its own
-        painter.setFont(text_font(FONT_CAPTION))
-        text = self.axis.cursor_text()
-        width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
-        box = QRectF(min(max(x - width / 2, left - 20), right + 12 - width), 2, width, 15)
-        paint_tag(painter, palette, box)
-        painter.setPen(QColor(palette["text"]))
-        painter.drawText(box, Qt.AlignCenter, text)
-
-    def _edge_marker(self):
-        """Where the ruler says the cursor is, if it is outside the zoom:
-        at the edge it lies beyond, and ``None`` otherwise."""
-        hours = self.axis.cursor
-        if hours is None or self.axis.start <= hours <= self.axis.end:
-            return None
-        width = QFontMetricsF(text_font(FONT_CAPTION)).horizontalAdvance("00:00") + 2 * SPACE_S + EDGE_ARROW
-        if hours < self.axis.start:
-            return QRectF(self.axis.x_of(self.axis.start, self) - EDGE_INSET, 2, width, 15)
-        return QRectF(self.axis.x_of(self.axis.end, self) + EDGE_INSET - width, 2, width, 15)
-
-    def _paint_edge_marker(self, painter, palette, box):
-        before = self.axis.cursor < self.axis.start
-        paint_tag(painter, palette, box)
-        tip = box.left() + SPACE_XS if before else box.right() - SPACE_XS
-        back = tip + EDGE_ARROW if before else tip - EDGE_ARROW
-        middle = box.center().y()
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(palette["text"]))
-        painter.drawPolygon(
-            QPolygonF([QPointF(tip, middle), QPointF(back, middle - 4), QPointF(back, middle + 4)])
-        )
-        painter.setFont(text_font(FONT_CAPTION))
-        painter.setPen(QColor(palette["text"]))
-        text = box.adjusted(EDGE_ARROW, 0, 0, 0) if before else box.adjusted(0, 0, -EDGE_ARROW, 0)
-        painter.drawText(text, Qt.AlignCenter, self.axis.cursor_text())
-
     def told_at(self, pos):
         """What the curve under ``pos`` says (DayAxis.paint_told), None where there is none."""
         if not self._in_column(pos.x()):
@@ -879,16 +941,6 @@ class DayBand(QWidget):
         return None
 
     # Pointer and keys
-
-    def _on_edge_marker(self, pos):
-        edge = self._edge_marker()
-        return edge is not None and edge.contains(QPointF(pos))
-
-    def mousePressEvent(self, event):
-        super().mousePressEvent(event)
-        if event.button() == Qt.LeftButton and self._on_edge_marker(event.pos()):
-            self.axis.moves.cancel()  # (none begins there, nor a click)
-            self.axis.set_cursor(self.axis.cursor)
 
     def clicked(self, point):
         """(DayAxis)"""
@@ -908,32 +960,9 @@ class DayBand(QWidget):
         else:
             self.axis.show_menu(self, point)
 
-    def mouseMoveEvent(self, event):
-        super().mouseMoveEvent(event)
-        self._pointer = event.pos()
-        if not event.buttons():
-            if self._on_edge_marker(event.pos()):
-                self.setCursor(Qt.PointingHandCursor)
-            else:
-                self.unsetCursor()
-        self.update()
-
-    def leaveEvent(self, event):
-        super().leaveEvent(event)
-        self._pointer = None
-        self.update()
-
     def keyPressEvent(self, event):
         if not self.axis.take_key(event):
             super().keyPressEvent(event)
-
-    def focusInEvent(self, event):
-        super().focusInEvent(event)
-        self.update()
-
-    def focusOutEvent(self, event):
-        super().focusOutEvent(event)
-        self.update()
 
     def _item_at(self, pos):
         """The item of a lane at ``pos``: of several there the shortest, which
@@ -970,9 +999,3 @@ class DayBand(QWidget):
         if protons <= pos.y() < protons + self.PROTONS and self._in_column(pos.x()):
             return self._proton_tip()
         return HINT.format(how_to_go_about(self.axis.moves)) if self._in_column(pos.x()) else ""
-
-    def event(self, event):
-        if event.type() == QEvent.ToolTip:
-            QToolTip.showText(event.globalPos(), self._tip_at(event.pos()), self)
-            return True
-        return super().event(event)
