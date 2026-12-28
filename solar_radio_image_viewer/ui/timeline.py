@@ -374,9 +374,9 @@ class Track(QWidget):
             painter.drawLine(QPointF(left, base), QPointF(right, base))
         painter.setPen(QPen(QColor(palette["edge"]), 1))
         for (_left, end), (start, _right) in zip(pieces, pieces[1:]):
-            if start - end >= 12:  # two strokes: time is left out here
+            if start - end >= 12:  # two strokes: time is left out here (more over than under, where the labels are)
                 for middle in ((end + start) / 2 - 2, (end + start) / 2 + 2):
-                    painter.drawLine(QPointF(middle - 2, base + 4), QPointF(middle + 2, base - 4))
+                    painter.drawLine(QPointF(middle - 2, base + 2), QPointF(middle + 2, base - 6))
         if self.measured < 1:
             painter.setPen(QPen(QColor(palette["accent_text"]), 1.5))
             left, right = self.INSET, self.width() - self.INSET
