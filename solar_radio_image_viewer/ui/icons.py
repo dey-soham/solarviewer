@@ -42,7 +42,7 @@ DRAWINGS = {
     "house": "the home folder: lists of files",
     "file": "a file of no kind that SolarViewer opens: lists of files",
     "image": "an image: lists of files, recent files, the image at a time of a spectrum",
-    "images": "several images: a folder of them, the Open window",
+    "images": "several images: a folder of them, the example of the start page",
     "spectrum": "a dynamic spectrum: lists of files, recent files",
     "table": "a table of CASA: lists of files on a server",
     "app-window": "a session: lists of files, recent files",

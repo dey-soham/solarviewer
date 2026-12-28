@@ -48,7 +48,7 @@ from PyQt5.QtWidgets import (
 
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
-from .ui.icons import as_search_field
+from .ui.icons import as_search_field, set_icon
 from .ui.styles import (
     FONT_CAPTION,
     SPACE_L,
@@ -2225,11 +2225,14 @@ class TutorialDialog(TryIt, QDialog):
         footer = QHBoxLayout()
         footer.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
         footer.setSpacing(SPACE_S)
-        self.prev_button = QPushButton("‹ Previous")
+        self.prev_button = QPushButton("Previous")
+        set_icon(self.prev_button, "chevron-left", 14)
         self.prev_button.setToolTip("The topic before this one")
         self.prev_button.setAutoDefault(False)
         self.prev_button.clicked.connect(lambda: self.step(-1))
-        self.next_button = QPushButton("Next ›")
+        self.next_button = QPushButton("Next")
+        self.next_button.setLayoutDirection(Qt.RightToLeft)  # (its arrow is after the word)
+        set_icon(self.next_button, "chevron-right", 14, "on_accent")
         self.next_button.setObjectName("PrimaryButton")
         self.next_button.setToolTip("The topic after this one")
         self.next_button.setAutoDefault(False)
