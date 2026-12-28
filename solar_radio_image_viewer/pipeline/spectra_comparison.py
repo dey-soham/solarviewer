@@ -28,6 +28,7 @@ class ComparisonWindow(PlotWindow):
     Moved and zoomed, they stay together."""
 
     figure_tip = "both, over the times and frequencies in view, for a paper, a slide or the web"
+    edits = True
 
     def __init__(self, viewer, picture, pair):
         self._file, self._stem = os.path.basename(viewer.current_filename), viewer._shown_stem()
@@ -79,5 +80,5 @@ class ComparisonWindow(PlotWindow):
         with busy("Drawing the figure…", self):
             pair = [(title, in_view(parts, picture.view), *colours) for title, parts, *colours in self._pair]
         what = f"{self._file} · {' and '.join(title.lower() for title, *_ in pair)}"
-        subject = OfComparison(self.canvas, what, f"Dynamic spectrum · {self._file}", picture, pair)
+        subject = OfComparison(self.canvas, what, f"Dynamic spectrum · {self._file}", picture, pair, self.moves.repeat_on)
         save_plot(self, subject, self._viewer.path_to_save("_comparison", self._stem))

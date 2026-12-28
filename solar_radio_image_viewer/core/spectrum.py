@@ -27,6 +27,7 @@ from ..processing.image_meta import observation_time
 from ..processing.series_frames import Frame, Series, read_frames
 from ..ui.busy import is_busy
 from ..ui.timeline import FREQUENCY_STEPS, in_powers, is_logarithmic
+from ..utils.words import counted
 from .finding import frequency_typed
 from .light_curve import LightCurve
 
@@ -290,7 +291,7 @@ class Frequencies(Spectrum):
     def beside(self):
         """How many images there are, where they are not as many at each."""
         several = len(set(self.counts)) > 1
-        return [f"{count:,} image{'' if count == 1 else 's'}" for count in self.counts] if several else [""] * len(self.names())
+        return [counted(count, "image") for count in self.counts] if several else [""] * len(self.names())
 
     def go_to(self, which):
         self._pane.timeline.go_to_frequency(which)

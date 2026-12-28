@@ -248,7 +248,7 @@ def _ticks(around, most):
     )
 
 
-def counted(choice, count):
+def title_with(choice, count):
     """The title of a ``choice`` of frequencies of which ``count`` are ticked: where
     these are not all there are, it says how many."""
     if not choice.most or count == len(choice.options):

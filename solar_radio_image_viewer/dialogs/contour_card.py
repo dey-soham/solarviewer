@@ -86,7 +86,7 @@ class ContourCard(OverlayCard):
             button = self.type_buttons[kind] = QPushButton(name)
             button.setToolTip(tip)
             button.clicked.connect(lambda _on, kind=kind: self._type_chosen(kind))
-        self._types = self._one_of(*self.type_buttons.values())
+        self._one_of(*self.type_buttons.values())
         self.add_row("Levels", segmented(self.type_buttons.values(), stretch=True))
         self.chips = LevelChips(
             lambda level: level_text(level, self._type()), lambda number: level_of(number, self._type())

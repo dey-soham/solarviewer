@@ -32,7 +32,7 @@ from ..ui.card import Card
 from ..ui.controls import Switch
 from ..ui.icons import set_icon
 from ..ui.product_names import product_words
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, link_button, segmented
 from ..utils.saved_settings import saved
 from .measuring import PROFILE, ends_of, point_text
@@ -98,7 +98,6 @@ class ProfilePanel(PlotFiles, Floating):
         layout.addLayout(self._middle, 1)
         layout.addLayout(self._build_lines())
         layout.addLayout(self._build_foot())
-        set_hand_cursor(self)
         for button in self.findChildren(QAbstractButton):
             button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
         kept = QSettings("SolarViewer", "SolarViewer").value(SIZE)

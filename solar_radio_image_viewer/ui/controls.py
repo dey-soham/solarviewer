@@ -176,6 +176,14 @@ class Switch(QCheckBox):
         painter.end()
 
 
+def show_state(control, on):
+    """``control``, a switch or a button that stays pressed, is on or off as it was
+    chosen elsewhere: nothing is done, as it would be if it were pressed."""
+    blocked = control.blockSignals(True)
+    control.setChecked(bool(on))
+    control.blockSignals(blocked)
+
+
 class Segments(QFrame):
     """One of a few: words on a track, and a raised thumb under the one that is
     chosen, which glides to the next. The words are buttons, drawn by the style
@@ -910,4 +918,6 @@ class Section(QWidget):
         self.body.setEnabled(True)
         self.body.invalidate()
         self.content.setVisible(self.is_open())
+        if self.content.isVisible():
+            self.body.activate()  # (while it was off it heard nothing of what came onto it, and Qt says that once)
         self.heading.turn(float(self.is_open()))

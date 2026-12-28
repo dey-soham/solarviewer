@@ -15,16 +15,13 @@ from ..dialogs.form import readable_number
 from ..processing.figure_names import is_low, names_over
 from ..ui.painted_plot import ROW, PaintedPlot, paint_pointer, paint_reading
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, palette_for, text_font, theme_manager
+from ..utils.words import superscript
 from .profile import spread
 
 ALL = 0.0, 1.0  # of a cut
 TICK = 4  # pixels from the plot to the numbers of its axes
 NUMBERS = 44  # the least room at the left for those of the values: the plot stands still under most
 DOT = 3.0  # the radius of the ends of the width, and of the point under the pointer
-
-
-def superscript(power):
-    return str(power).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
 
 def number_shown(value, digits=4):

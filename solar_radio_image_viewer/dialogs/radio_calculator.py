@@ -15,6 +15,7 @@ import math
 import os
 import re
 from datetime import datetime, timezone
+from functools import partial
 from typing import NamedTuple
 
 from PyQt5 import sip
@@ -52,11 +53,12 @@ from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.file_facts import day_text
 from ..ui.icons import set_icon
 from ..ui.messages import toast
-from ..ui.styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone
+from ..ui.styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S, set_tone
 from ..ui.tab_order import ReadingOrder
 from ..ui.value_rows import ValueRows, true_minus
-from ..ui.widgets import NumberEdit, ScrollPage, inline_unit, link_button, segmented
+from ..ui.widgets import NumberEdit, ScrollPage, hint, inline_unit, link_button, segmented, stacked
 from ..ui.work_window import Block, Rows, _KeepsItsSize
+from ..utils.typed_times import TYPE_A_TIME, typed_time
 from .form import readable_number
 from .overlay_cards import density_model_combo, density_times_spin
 
@@ -265,7 +267,6 @@ class _Part(Block):
         self._rows = self._new_rows()
         self.body.addLayout(self._rows)
         self._make_rows()
-        set_hand_cursor(self)
 
     def _make_rows(self):
         raise NotImplementedError
@@ -349,14 +350,6 @@ def _mhz(frequency):
     return f"{frequency:,.2f} MHz"
 
 
-def _note(text=""):
-    """A line under a field, about it."""
-    note = QLabel(text)
-    note.setObjectName("Hint")
-    note.setWordWrap(True)
-    return note
-
-
 def _segments(*choices):
     """A choice between a few, each (its name, its tooltip)."""
     segments = segmented([name for name, _tip in choices], stretch=True)
@@ -392,7 +385,7 @@ class _Corona(QObject):
 
     def add_to(self, part):
         """The row of ``part`` in which it is chosen, over what the model is of."""
-        combo, spin, says = density_model_combo(self.name), density_times_spin(self.times), _note()
+        combo, spin, says = density_model_combo(self.name), density_times_spin(self.times), hint()
         spin.setPrefix("density × ")
         combo.setAccessibleName("Model")
         spin.setAccessibleName("Density, times the model's")
@@ -453,7 +446,7 @@ class _Plasma(_Part):
             (HARMONICS[1][2], "Emission at twice the plasma frequency (H)"),
         )
         self.emission.chosen.connect(lambda _number: self._follow())
-        self._emission_note = _note()
+        self._emission_note = hint()
         self.add_row("Emission", self.emission, note=self._emission_note)
         self._corona.add_to(self)
         self._corona.changed.connect(self._follow)
@@ -529,8 +522,9 @@ class _Drift(_Part):
             self._ways.addWidget(page)
         self._corona.add_to(self)
         self.found = self.add_results(
-            {"rate": "Drift rate", 1: "Speed, fundamental", 2: "Speed, harmonic"},
+            {"apart": "Time between", "rate": "Drift rate", 1: "Speed, fundamental", 2: "Speed, harmonic"},
             {
+                "apart": "As the two times are read: 13:25:10 is of the day, and 25:10 minutes and seconds",
                 "rate": "The change in frequency over the time it took",
                 1: _SPEED_TIP.format("the plasma frequency"), 2: _SPEED_TIP.format("twice the plasma frequency"),
             },
@@ -571,7 +565,7 @@ class _Drift(_Part):
         """Work the speeds out of the points or the rate, whichever is chosen."""
         way, corona = self.way.index(), self._corona
         self._ways.setCurrentIndex(way)
-        self.found.show_only(("rate", 1, 2) if way == self.TWO_POINTS else (1, 2))  # (else it is typed)
+        self.found.show_only(("apart", "rate", 1, 2) if way == self.TWO_POINTS else (1, 2))  # (else it is typed)
         if way == self.RATE:
             rate, frequency = self.read(self.rate, signed=True), self.read(self.frequency)
             speeds = {n: drift_speed(rate, frequency, n, corona.name, corona.times) for n in (1, 2)}
@@ -583,6 +577,8 @@ class _Drift(_Part):
             for edit in self.times:  # (both if it is the time between them that is wrong)
                 wrong = edit.text().strip() and (seconds == 0 or seconds_of(edit.text()) is None)
                 set_tone(edit, "error" if wrong else None)
+            apart = f"{seconds:.6g}" if seconds else ""
+            self.found.say("apart", apart, "s", f"{apart} s")
             drift = drift_rate(0.0, frequency, seconds or 0.0, end, corona.name, corona.times)
             rate, speeds = drift["rate"], {1: drift["v_f"], 2: drift["v_h"]}
         none = math.isnan(rate) or math.isnan(frequency)
@@ -630,7 +626,7 @@ class _Beam(_Part):
         self.baseline = self.add_value("Baseline", "km", _RESOLUTION_TIP, self._resolve)
         self.resolution = self.add_value(
             "Resolution", "arcsec", _RESOLUTION_TIP, self._resolve,
-            note=_note("What the longest baseline of an array resolves: λ / B"),
+            note=hint("What the longest baseline of an array resolves: λ / B"),
         )
         self._resolved, self._heated = self.baseline, self.flux  # (those given last)
 
@@ -694,11 +690,14 @@ class _Sun(_Part):
         self.date.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
         self.date.setToolTip("UTC, as YYYY-MM-DD HH:MM[:SS], or the day alone (Alt+Down: calendar)")
         self.date.textEdited.connect(self._typed)
-        attach_date_picker(self.date, self._typed)
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        self.add_row(
-            "Time (UTC)", self.date, note=self.of_image("time", self._written, self._take_time, example=now)
-        )
+        self.date.editingFinished.connect(self._write_day)
+        attach_date_picker(self.date, self._typed, read=lambda _text: self._moment())
+        self._day = now = datetime.now(timezone.utc).replace(tzinfo=None)  # (of a time that is typed alone)
+        self.how = hint(TYPE_A_TIME)
+        set_tone(self.how, "error")
+        self.how.hide()
+        of_image = self.of_image("time", self._written, self._take_time, example=now)
+        self.add_row("Time (UTC)", self.date, note=stacked(self.how, of_image))
         names = {key: SUN_NAMES.get(key, key) for key in ("Distance", "Radius", "P", "B0", "L0")}
         self.found = self.add_results(
             {**names, "rotation": "Carrington rotation"},
@@ -707,19 +706,22 @@ class _Sun(_Part):
                 "rotation": f"Its number, and how much of it has passed.\n{_BY_SUNPY}",
             },
         )
-        self.why_not = _note("The Sun could not be worked out for that time")
+        self.why_not = hint("The Sun could not be worked out for that time")
         self.why_not.hide()
         self.body.addWidget(self.why_not)
 
     def _moment(self):
-        """The time in the field, or None if it says none."""
-        text = self.date.text().strip().replace("T", " ")
-        for form in (TIME_FORMAT, f"{TIME_FORMAT}.%f", "%Y-%m-%d %H:%M", DAY_FORMAT):
-            try:
-                return datetime.strptime(text, form)
-            except ValueError:
-                continue
-        return None
+        """The time in the field, one alone of the day it had, or None if it says none."""
+        typed = typed_time(self.date.text())
+        when = typed and typed.on(self._day)
+        self._day = when or self._day
+        return when
+
+    def _write_day(self):
+        """A time that was typed alone, with its day."""
+        typed = typed_time(self.date.text())
+        if typed is not None and typed.day is None:
+            self.date.setText(self._written(self._moment()))
 
     @staticmethod
     def _written(when):
@@ -739,7 +741,9 @@ class _Sun(_Part):
         if not self.made:
             return
         when = self._moment()
-        set_tone(self.date, "error" if self.date.text().strip() and when is None else None)
+        unread = bool(self.date.text().strip()) and when is None
+        set_tone(self.date, "error" if unread else None)
+        self.how.setVisible(unread)
         self.sum_up(day_text(when) if when else "")
         if when is None:
             self._asked = None
@@ -800,7 +804,7 @@ class _Lengths(_Part):
     def _make_rows(self):
         self.angle = self.add_value("Angle", "arcsec", _LENGTH_TIP, self._measure, 1.0)
         self.length = self.add_value("Length", "km", _LENGTH_TIP, self._measure)
-        self._day = _note()
+        self._day = hint()
         self.radii = self.add_value("In solar radii", "R☉", _LENGTH_TIP, self._measure, note=self._day)
         self._measured = self.angle
         self._sun.changed.connect(lambda: self._measure(self._measured))
@@ -894,7 +898,7 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
         # what takes another place)
         self.page = ScrollPage(column, fades=True)
         whole.addWidget(self.page)
-        self.says = _note()
+        self.says = hint()
         blocks.addWidget(self.says)
 
         pane = viewer.tab_widget.currentWidget()
@@ -909,6 +913,7 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
         for part in self.parts:
             blocks.addWidget(part)
             self.page.follow(part)
+            part.heading.pressed.connect(partial(self._make, part))  # (it may be opened before its turn comes)
         blocks.addStretch(1)
 
         self._image = None  # what the one looked at last says, a _Said
@@ -937,6 +942,8 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
             self._make(part)
 
     def _make(self, part):
+        if part.made:
+            return
         part.make()
         for line in part.from_image:
             line.asked.connect(lambda line=line: self._take(line))

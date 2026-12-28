@@ -20,9 +20,7 @@ current page's active pane.
 
 import logging
 import os
-import re
 from contextlib import contextmanager
-from datetime import datetime, timedelta
 
 from PyQt5.QtCore import (
     QAbstractAnimation,
@@ -59,14 +57,16 @@ from PyQt5.QtWidgets import (
 
 from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
+from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
+from ..ui.controls import show_state
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.image_rows import Note, in_whole_parts
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, theme_manager
+from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
@@ -326,10 +326,7 @@ def draw_overlay(pane, name, on):
     if name == "solar_disk":
         pane.set_disk(bool(on))
         return
-    box = overlay_box(pane, name)
-    blocked = box.blockSignals(True)
-    box.setChecked(bool(on))
-    box.blockSignals(blocked)
+    show_state(overlay_box(pane, name), on)
 
 
 def overlay_style(pane, name):
@@ -385,9 +382,9 @@ def pane_words(pane):
 
 
 def _taken(pane):
-    """When the image on the screen of ``pane`` was taken, None if it does not say."""
-    found = re.match(r"([\d-]{10})[T ](\d\d:\d\d:\d\d)(\.\d+)?", str(pane.image_on_screen()[2] or ""))
-    return found and datetime.fromisoformat(f"{found[1]}T{found[2]}") + timedelta(seconds=float(found[3] or 0))
+    """When the image on the screen of ``pane`` was taken, None if it does not say (or
+    says what is no time: 25:61)."""
+    return utc_time(pane.image_on_screen()[2])
 
 
 def words_of(panes):
@@ -503,7 +500,7 @@ class PaneFrame(QFrame):
         row.addWidget(self.badge)
         self.caption = _Words()
         row.addWidget(self.caption)
-        self.name = _Name("Meta")
+        self.name = _Name("Caption")
         row.addWidget(self.name)
         row.addStretch()
         self.notice = Note()  # why it does not follow the image being edited
@@ -618,9 +615,7 @@ class PaneFrame(QFrame):
         pane = self.pane
         page = self._page
         on = pane.linked
-        self.link_button.blockSignals(True)
-        self.link_button.setChecked(not on)
-        self.link_button.blockSignals(False)
+        show_state(self.link_button, not on)
         set_icon(self.link_button, "link-2" if on else "link-2-off")
         word, why, cannot = goes_alone(pane, page)
         self.notice.say(word, why, cannot)
@@ -738,7 +733,6 @@ class EmptySlot(QFrame):
             self._offered = others
             start = Start("", "Open…", "An image to show here", lambda: self.addRequested.emit(self.index))
             self._form.offer(Small("image", "No image here yet", "", start, "or drop an image here", others))
-            set_hand_cursor(self)
             self._fit()
 
     def _fit(self):
@@ -1119,7 +1113,6 @@ class ImagePage(QWidget):
         pane.content_changed.connect(self.header.refresh)  # (its place among the files is known after the image)
         self.frames[pane] = PaneFrame(pane, self)
         pane.take_range_switch()
-        set_hand_cursor(self.frames[pane])
         if slot is None:
             self._resize_slots(self._fitting_layout(len(self.panes) + 1))
             slot = self.free_slot()
@@ -1169,9 +1162,9 @@ class ImagePage(QWidget):
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
-            stack.removeWidget(widget)
-            theme_manager.forget_with(widget)  # (each may be the last to go)
-            discard(widget)
+            stack.removeWidget(widget)  # (it stays its child until it is deleted: without a parent Qt would
+            theme_manager.forget_with(widget)  # give all in it their look once more. Each may be the last to go)
+            widget.deleteLater()
         if self._active is pane:
             self._active = None
             # The nearest pane after it takes over, else the nearest before
@@ -1180,8 +1173,9 @@ class ImagePage(QWidget):
             self.set_active_pane(after[0] if after else before[-1])
         pane.cleanup()
         self._grid.removeWidget(frame)
+        frame.hide()
         theme_manager.forget_with(frame)
-        discard(frame)
+        frame.deleteLater()
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
         if len(self.panes) == 1 and not self._active.linked:

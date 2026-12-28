@@ -325,6 +325,7 @@ class CompositeMixin:
         if had is None or whole:
             self._composite_view = before if had is None else self._composite_view[0], self._limits()
         if self.shown_composite() is not None:
+            self.close_overview()
             return True
         note = self._composite_note  # (cancelled, or it cannot be made)
         if had is None:

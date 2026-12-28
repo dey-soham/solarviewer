@@ -118,6 +118,13 @@ def unit_factor(path, unit):
     return factor, UNITS[unit]
 
 
+def unit_apart(path, _options, before, after):
+    """What the values of image ``path`` in the unit ``before`` (of UNITS) are multiplied
+    by to be in the unit ``after``."""
+    own, now = (1.0 if unit == "native" else unit_factor(path, unit)[0] for unit in (before, after))
+    return now / own
+
+
 def load_frame_data(path, options, source=None):
     """(plane, header) of frame image ``path``: the Stokes product
     options["stokes"] in the video's coordinates and unit (options

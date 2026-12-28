@@ -7,6 +7,8 @@ now"): nothing is converted until another word is chosen. What cannot be convert
 so in place of the words. The new files are made by processing/conversions.py.
 """
 
+from operator import attrgetter
+
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
@@ -14,9 +16,9 @@ from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds
 from ..processing.maps import in_unit
 from ..processing.stokes import unit_name
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import APART, TOGETHER, BatchWindow, hint
+from ..ui.batch_window import APART, TOGETHER, BatchWindow
 from ..ui.styles import CONTROL_HEIGHT
-from ..ui.widgets import discard, segmented
+from ..ui.widgets import discard, hint, segmented
 
 NAME = "Convert files"
 UNIT, FRAME, FORMAT = "unit", "frame", "format"  # what it can be opened for
@@ -37,6 +39,19 @@ FORMATS = {
     FITS: (FITS, "One file, which nearly every program reads", "converted_fits", ""),
     CASA: (CASA, "A folder, for the tasks of CASA. It is always in RA/Dec: a CASA image has no Solar XY", "converted_casa", ""),
 }
+
+
+def _cannot(kinds, choices, now, lacks):
+    """{a choice: why none of the ``kinds`` can be made that, in words for the user}.
+    ``choices`` is {a choice: what ``now(kind)`` is of one that is that already}, and
+    ``lacks(kind)`` is what it does not say that is needed for the other."""
+    cannot = {}
+    for choice, there in choices.items():
+        others = [kind for kind in kinds if now(kind) not in (None, there)]
+        if others and all(map(lacks, others)) and not any(now(kind) == there for kind in kinds):
+            why = lacks(others[0])
+            cannot[choice] = why if len(kinds) == 1 else f"Not one of them can be: {why[:1].lower()}{why[1:]}"
+    return cannot
 
 
 def _listed(words, last="and"):
@@ -70,7 +85,7 @@ class Change(QWidget):
         they are now, and ``but`` are choices that cannot be made: {value: why not}."""
         first = [] if now is None and usual is not None else [None]
         values = first + [value for value in self.choices if value != now]
-        chosen = next(value for value in (*self._wish, usual, *values) if value in values and value not in but)
+        chosen = next((value for value in (*self._wish, usual, *values) if value in values and value not in but), values[0])
         others = self._offered != (now, values)
         if others:
             self._offered = now, values
@@ -127,7 +142,11 @@ class Change(QWidget):
             self.chosen.emit()
 
     def can(self, value):
-        return self.track is not None and value in self.buttons and self.buttons[value].isEnabled()
+        return self.track is not None and value in self.buttons and self.buttons[value].isEnabledTo(self)
+
+    def can_change(self):
+        """Whether they can be anything but what they are now."""
+        return any(map(self.can, self.choices))
 
 
 class ConvertFiles(BatchWindow):
@@ -163,10 +182,13 @@ class ConvertFiles(BatchWindow):
 
     # ------------------------------------------------------------- the images decide
     def follow(self, kinds):
+        known = kinds if len(kinds) == len(self.images.files()) else ()  # (else one of the rest may have what these lack)
+        no_unit = _cannot(known, {"Jy/beam": "jy", "K": "k"}, attrgetter("scale"), attrgetter("no_unit"))
+        no_frame = _cannot(known, {frame: frame for frame in FRAMES}, attrgetter("frame"), attrgetter("no_turn"))
         kinds = [kind for kind in kinds if not kind.trouble] or kinds
-        self._follow_format(kinds)
-        self._follow_unit(kinds)
-        self._follow_frame(kinds)
+        self._follow_format(kinds, no_frame.get("radec"))
+        self._follow_unit(kinds, no_unit)
+        self._follow_frame(kinds, no_frame)
         self.follow_stokes(kinds)
         what, self._what = self._what, ""
         if what:
@@ -176,7 +198,7 @@ class ConvertFiles(BatchWindow):
             if wanted is not None and change.value is None:
                 change.wish_for(wanted)
 
-    def _follow_unit(self, kinds):
+    def _follow_unit(self, kinds, cannot):
         scales = {kind.scale for kind in kinds}
         units = sorted({unit_name(kind.unit) for kind in kinds}, key=lambda unit: (not unit, unit.lower()))
         if scales == {None}:
@@ -186,32 +208,37 @@ class ConvertFiles(BatchWindow):
                 "Only Jy/beam and K can be converted" if any(units) else "The images do not say what their unit is")
             return
         now = [unit for unit in UNITS if all(in_unit(kind.unit, unit) for kind in kinds)]
-        self.unit.offer(now[0] if now else None)
+        self.unit.offer(now[0] if now else None, but=cannot)
         units = _listed([unit or "no unit" for unit in units], "or")
-        self.unit_note.setText("K is the brightness temperature" if now else f"Now in {units}")
+        said = "K is the brightness temperature" if now else f"Now in {units}"
+        self.unit_note.setText(said if self.unit.can_change() else next(iter(cannot.values())))
 
-    def _follow_frame(self, kinds):
+    def _follow_frame(self, kinds, cannot):
         frames = {kind.frame for kind in kinds}
         if frames == {None}:
             self.frame.say("None")
             self.frame_note.setText("The images do not say where on the sky they are")
             return
-        no_solar = {"solar": "A CASA image is always in RA/Dec"} if self.format.value == CASA or self._stay_casa() else {}
         now = frames.pop() if len(frames) == 1 else None
-        if no_solar and now == "solar":
-            self.frame.offer(None, usual="radec", but=no_solar)
+        said = "In Solar XY the north of the Sun is up" if now else "Now in RA/Dec or in Solar XY"
+        if self.makes_casa_images():
+            cannot = {**cannot, "solar": "A CASA image is always in RA/Dec"}
+            self.frame.offer(None if now == "solar" else now, usual="radec" if now == "solar" else None, but=cannot)
         else:
-            self.frame.offer(now, but=no_solar)
-        self.frame_note.setText("In Solar XY the north of the Sun is up" if now else "Now in RA/Dec or in Solar XY")
+            self.frame.offer(now, but=cannot)
+            said = said if self.frame.can_change() else next(iter(cannot.values()))
+        self.frame_note.setText(said)
 
-    def _follow_format(self, kinds):
+    def _follow_format(self, kinds, no_radec):
+        """``no_radec``: why they cannot be in RA/Dec, as a CASA image is."""
         casa, packed = {kind.casa for kind in kinds}, any(kind.packed for kind in kinds)
+        cannot = {CASA: no_radec} if no_radec else {}
         if casa == {True}:
             self.format.offer(CASA, usual=FITS)
         elif casa == {False} and not packed:
-            self.format.offer(FITS)
+            self.format.offer(FITS, but=cannot)
         else:
-            self.format.offer(None, usual=FITS)
+            self.format.offer(None, usual=FITS, but=cannot)
         self.format_note.setText("They are compressed now, the new files are not" if packed else "A CASA image is a folder, in RA/Dec")
 
     # -------------------------------------------------------------- what was chosen
@@ -236,11 +263,11 @@ class ConvertFiles(BatchWindow):
     def idle(self):
         if self._changes() or self.stokes() != TOGETHER:
             return ""
-        ways = ["another unit"] if self.unit.track is not None else []
-        ways += ["other coordinates"] if self.frame.track is not None else []
+        ways = ["another unit"] if self.unit.can_change() else []
+        ways += ["other coordinates"] if self.frame.can_change() else []
         ways += ["single Stokes planes"] if not self.stokes_label.isHidden() else []
-        ways.append("another file format")
-        return f"Choose {_listed(ways, 'or')}"
+        ways += ["another file format"] if self.format.can_change() else []
+        return f"Choose {_listed(ways or ['other images'], 'or')}"
 
     def suggested(self):
         """Those of 1.4 for each conversion alone; of several, the names say all of them."""

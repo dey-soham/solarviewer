@@ -10,17 +10,9 @@ from PyQt5.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from ..ui.controls import Switch
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
-from ..ui.widgets import ScrollPage, kicker, rule
+from ..ui.widgets import ScrollPage, hint, kicker, rule
 
 WIDEST = 640  # pixels: the eye still finds the control that belongs to the words
-
-
-def hint(text):
-    """A sentence that explains, over as many lines as it needs."""
-    label = QLabel(text)
-    label.setObjectName("Hint")
-    label.setWordWrap(True)
-    return label
 
 
 class Beside(QWidget):

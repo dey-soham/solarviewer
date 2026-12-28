@@ -10,6 +10,7 @@ from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, QSizeF,
 from PyQt5.QtGui import QIcon, QPainter, QPen
 from PyQt5.QtWidgets import QAction, QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget
 
+from ..utils.typed_times import typed_time
 from .card import Popover
 from .controls import theme_colour
 from .icons import set_icon
@@ -547,7 +548,7 @@ class _Picker(QObject):
     def __init__(self, field, on_change, band, fmt, now, read):
         super().__init__(field)
         self.fmt = fmt
-        self.read = read or self._in_its_form
+        self.read = read or self._in_the_field
         self.now = now
         self.with_time = "%H" in fmt
         self.field = field
@@ -578,11 +579,10 @@ class _Picker(QObject):
         self.popup.set_value(value, self.band() if self.band else None)
         self.popup.show_under(self.field)
 
-    def _in_its_form(self, text):
-        try:
-            return datetime.strptime(text.strip(), self.fmt)
-        except ValueError:
-            return None
+    @staticmethod
+    def _in_the_field(text):
+        typed = typed_time(text)
+        return typed and typed.on()
 
     def _picked(self, value):
         text = value.strftime(self.fmt)
@@ -599,6 +599,6 @@ def attach_date_picker(field, on_change, band=None, fmt=TIME_FORMAT, now=None, r
     Each pick sets its text and calls ``on_change(text)``, as typing calls
     a textEdited slot. ``band()`` returns the other end of the window (a
     datetime or None), which is not shown for now; ``now`` replaces the button
-    Now (see DateTimePopup). ``read(text)`` is the datetime that a field which
-    takes more than its form understands, or None."""
+    Now (see DateTimePopup). ``read(text)`` is the datetime in a field that knows
+    the day of a time without one, or None."""
     return _Picker(field, on_change, band, fmt, now, read)

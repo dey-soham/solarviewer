@@ -13,11 +13,11 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from ..utils.typed_times import typed_time
+
 DAY = 86_400
 DAYS = 1000  # of images spread over more of them a time goes with those of the first
 WITHIN = 60  # seconds: of a time typed without its day, any day that has an image as near will do
-_CLOCK = re.compile(r"(?:(\d{4})-(\d\d?)-(\d\d?)[T ]+)?(\d{1,2}):(\d{0,2})(?::(\d{0,2}(?:\.\d*)?))?(?: ?(?:UTC|Z))?", re.I)
-_DIGITS = re.compile(r"([01]\d|2[0-3])([0-5]\d)([0-5]\d)?")
 _FREQUENCY = re.compile(r"(\d+(?:[.,]\d+)?) ?([kMG])Hz", re.I)
 _IN_MHZ = {"k": 1e-3, "m": 1.0, "g": 1e3}
 OR = "|"  # between the names in a filter for files that were chosen one by one
@@ -61,27 +61,10 @@ def frequency_typed(text):
 
 
 def time_typed(text):
-    """(the day as a date or None, seconds since midnight) of "13:27", "1327",
-    "13:27:05.5" or "2023-03-10 13:27", also of the beginning of one ("13:2" is
-    13:20); None of anything else."""
-    text = text.strip()
-    clock = _CLOCK.fullmatch(text)
-    if clock:
-        day, (hour, minute, second) = clock.groups()[:3], clock.groups()[3:]
-        minute, second = (part.ljust(2, "0") if part else "0" for part in (minute, second))
-    else:
-        clock, day = _DIGITS.fullmatch(text), (None,) * 3
-        if not clock:
-            return None
-        hour, minute, second = clock[1], clock[2], clock[3] or "0"
-    hour, minute, second = int(hour), int(minute), float(second)
-    if hour > 23 or minute > 59 or second >= 60:
-        return None
-    try:
-        day = None if day[0] is None else date(*map(int, day))
-    except ValueError:  # (the 31st of February)
-        return None
-    return day, 3600 * hour + 60 * minute + second
+    """(the day as a date or None, seconds since midnight) of a time as people type
+    it, also of the beginning of one ("13:2" is 13:20); None of anything else."""
+    typed = typed_time(re.sub(r"(?<=\d:)\d?$", lambda begun: begun[0].ljust(2, "0"), text.strip()))
+    return None if typed is None or typed.clock is None else (typed.day, typed.clock.total_seconds())
 
 
 def nearest(times, day, seconds, here=-1):

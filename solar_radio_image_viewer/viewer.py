@@ -30,7 +30,6 @@ from .ui.styles import (
     SPACE_M,
     SPACE_S,
     theme_manager,
-    set_hand_cursor,
     set_tone,
 )
 from .ui.app import apply_theme, start_again_at_exit
@@ -40,7 +39,6 @@ from .ui.widgets import StatusDotButton, to_type_over
 from .ui.looks import LOWER_RESOLUTION
 from .utils.saved_settings import saved
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
-from .version import __version__
 from .tools import (
     RegionMode,
     RoiStatsMixin,
@@ -159,7 +157,7 @@ class CheckUpdateThread(QThread):
 
     def run(self):
         try:
-            is_available, latest_ver, error = check_for_updates(__version__)
+            is_available, latest_ver, error = check_for_updates()
             if is_available and latest_ver:
                 self.update_available.emit(latest_ver)
         except Exception:
@@ -367,12 +365,6 @@ class SolarRadioImageTab(
         on_stage = on_stage or (lambda text, percent: None)
         self.setup_ui(on_stage)
         on_stage("Setting up the controls…", 96)
-        self._set_button_cursors()
-
-    def _set_button_cursors(self):
-        """Set pointing hand cursor on all buttons and interactive widgets for better UX"""
-        for widget in self.chrome():
-            set_hand_cursor(widget)
 
     def show_status_message(self, message, timeout=0, flush=True):
         """Helper method to show messages in the status bar
@@ -1225,9 +1217,6 @@ class SolarRadioImageViewerApp(
         self._place_tab_strip()  # (first: a strip in no window would stand on the screen as one)
         self.tab_widget.put_beside(self.make_find_field())
 
-        # Set hand cursor for all interactive elements programmatically
-        self._set_hand_cursor_recursive(self)
-
         on_stage("Building the first tab…", 81)
         first = self.add_new_tab(EMPTY_TAB, on_stage)
         if self._start_paths:
@@ -1324,7 +1313,6 @@ class SolarRadioImageViewerApp(
     def _on_update_available(self, latest_ver):
         """Show the update button when an update is found (one the user
         asked not to hear of again stays unannounced)."""
-        self.latest_version = latest_ver
         if latest_ver == self.settings.value(SKIPPED_UPDATE, ""):
             return
         self.update_btn.setText(f"Update available: {latest_ver}")
@@ -1379,9 +1367,6 @@ class SolarRadioImageViewerApp(
             self.tabs.insert(place, page)
             self.tab_widget.insertTab(place, page, name)
         pane.downsample_toggle.setChecked(self.fast_preview)
-
-        # Apply hand cursors to the new tab
-        self._set_hand_cursor_recursive(page)
         return pane
 
     def all_panes(self):
@@ -1456,13 +1441,6 @@ class SolarRadioImageViewerApp(
 
         for pane in self.all_panes():
             pane.recolour()
-
-        # Re-apply hand cursors to any recreated or theme-affected widgets
-        self._set_hand_cursor_recursive(self)
-
-    def _set_hand_cursor_recursive(self, widget):
-        """Show the pointing hand over the links under ``widget``."""
-        set_hand_cursor(widget)
 
 
     def activity_area(self):

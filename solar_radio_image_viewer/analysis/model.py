@@ -21,6 +21,7 @@ from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measu
 from ..processing.temp_files import session_folder
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
+from ..ui.product_names import product_words
 from ..ui.styles import palette_for, theme_manager
 from ..utils.saved_settings import saved
 from .beside import look_beside
@@ -296,14 +297,14 @@ class Model(QObject):
     @property
     def facts(self):
         """What the images chosen are, besides when they were taken: (at which
-        frequency, the rest), "110.74 MHz" and "Stokes I". Of cubes the plane
+        frequency, the rest), "110.74 MHz" and "Stokes I" or "V/I". Of cubes the plane
         is among the rest, and of one with channels the first is ""."""
         return self.facts_of(self.chosen)
 
     def facts_of(self, tracks):
         """The same of the images on ``tracks``."""
         known, plane, rest = [track.name for track in tracks if track.frequency is not None], self.subject.plane, self.subject.settings.stokes
-        rest = " · ".join(filter(None, [plane and plane.label, f"Stokes {rest}"]))
+        rest = " · ".join(filter(None, [plane and plane.label, product_words(rest)]))
         if len(tracks) > 1:
             said = f"{len(known)} frequencies, {known[0]} to {known[-1]}" if len(known) > 1 else known[0]
             return said + ", and images without one" * (len(known) < len(tracks)), rest

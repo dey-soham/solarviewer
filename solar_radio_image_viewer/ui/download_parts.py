@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
 from .background import Cancelled, run_in_thread
 from .icons import set_icon
 from .item_delegates import KIND_ROLE, NOTE_ROLE
+from .saving import told_path
 from .styles import FIELD_INSET, FONT_CAPTION, SPACE_S, SPACE_XS, text_font, theme_manager
 from .timeline import EPOCH, Scale
 from .widgets import LinkedLabel, elided_path
@@ -174,13 +175,6 @@ def _duration_text(seconds):
     return f"{hours:.1f} h" if hours < 48 else f"{round(hours / 24)} days"
 
 
-def _short_home(path):
-    home = os.path.expanduser("~")
-    if path == home or path.startswith(home + os.sep):
-        return "~" + path[len(home):]
-    return path
-
-
 def escaped(text):
     """``text`` as it is, within rich text."""
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -286,7 +280,7 @@ class FolderField(QFrame):
 
     def _write(self):
         metrics, room = self.label.fontMetrics(), max(0, self.label.width() - 2)
-        base = _short_home(self._base)
+        base = told_path(self._base)
         for added in (self._added, f"{os.sep}…{os.sep}{os.path.basename(self._added)}"):
             if metrics.horizontalAdvance(base + added) <= room:
                 break

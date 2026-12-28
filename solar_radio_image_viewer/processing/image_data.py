@@ -14,7 +14,7 @@ import numpy as np
 
 from .casa_tasks import CasaMissing
 from .dependencies import CASA_AVAILABLE, CASA_ERROR, IA
-from .fits_io import is_casa_image, is_fits, readable_image_path
+from .fits_io import is_casa_image, is_fits, readable_image_path, what_is_wrong
 from .image_meta import (
     CasaInfo,
     beam_shown,
@@ -50,8 +50,16 @@ class ImageUnreadable(Exception):
 
 
 class ImageNotShown(ImageUnreadable):
-    """A file that cannot be opened at all, or that is whole but holds no image
-    the viewer can show. Its text says why, as a sentence for the user."""
+    """A file that cannot be opened at all, or that holds no image the viewer
+    can show. Its text says why, as a sentence for the user, and ``advice`` in
+    another what one can do, if anything."""
+
+    def __init__(self, why, advice=""):
+        super().__init__(why, advice)  # (as it is sent from one process to another)
+        self.advice = advice
+
+    def __str__(self):
+        return self.args[0]
 
 
 class ImageRead(NamedTuple):
@@ -434,21 +442,23 @@ def read_image(
         except (StokesUnavailable, PlaneUnavailable):
             raise
         except Exception as fits_err:
-            logger.error(f"Error loading FITS data: {fits_err}")
             # Last resort: the raw pixels of a 2D image, as [x, y]
             try:
                 raw = np.squeeze(fits.getdata(readable_image_path(imagename)))
             except IndexError:
                 raw = np.empty(0)  # a FITS file without data
             except Exception as e2:
-                raise ImageUnreadable(
+                why, advice = what_is_wrong(imagename)
+                raise ImageNotShown(why, advice) if why else ImageUnreadable(
                     f"Neither CASA nor the FITS reader can read it. CASA: {e}. "
                     f"FITS: {e2}"
                 ) from e2
             if raw.ndim != 2:
+                why, advice = what_is_wrong(imagename)
                 raise ImageNotShown(
-                    "It is a FITS file, but there is no image of two dimensions in it."
+                    why or "It is a FITS file, but there is no image of two dimensions in it.", advice
                 ) from fits_err
+            logger.warning(f"Only the pixels of {imagename} could be read: {fits_err}")
             pix = raw.T
 
     header = None

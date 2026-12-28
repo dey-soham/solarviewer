@@ -19,8 +19,9 @@ from ...processing.contour_layers import contour_layer_name
 from ...ui.icons import set_icon
 from ...ui.styles import CONTROL_HEIGHT, SPACE_S
 from ...ui.widgets import discard, quiet_button
+from ...utils.words import counted
 from ..lightcurve import IMAGE_AREAS, LAYER_AREAS, MAX_CURVES, QUANTITIES, default_line_plot
-from .helpers import beside, counted, enable_with_reason, offer
+from .helpers import beside, enable_with_reason, offer
 
 # As the choices call them (the plot itself writes the words of 1.4)
 AREAS = {"shown": "All that is shown", "box": "A box", "all": "Whole image", "contour": "Inside the contours"}

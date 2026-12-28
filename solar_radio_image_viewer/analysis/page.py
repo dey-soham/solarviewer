@@ -40,13 +40,13 @@ from ..processing.fits_io import image_stem
 from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
-from ..ui.controls import Section, Switch
+from ..ui.controls import Section, Switch, show_state
 from ..ui.geometry import bring_forward
 from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
 from ..ui.value_rows import true_minus
-from ..ui.widgets import ScrollPage, empty_note, link_button, segmented
+from ..ui.widgets import ScrollPage, empty_note, hint, link_button, segmented
 from ..ui.work_window import COLUMN, Block, Rows
 from ..utils.saved_settings import saved
 from ..version import __version__
@@ -243,14 +243,6 @@ def one_of(names, tip=""):
     return box
 
 
-def show_state(switch, on):
-    """The ``switch`` is on or off, as it was chosen elsewhere."""
-    switch.blockSignals(True)
-    switch.setChecked(on)
-    switch.blockSignals(False)
-    switch.update()
-
-
 def way(words, does, tip=""):
     """A link in a column, as wide as its ``words``, that ``does`` something."""
     link = link_button(words, lambda: does(), flush=True)
@@ -258,15 +250,6 @@ def way(words, does, tip=""):
     link.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
     link.setToolTip(tip)
     return link
-
-
-def hint(text="", tip=""):
-    """A line of small text about what is over it."""
-    label = QLabel(text)
-    label.setObjectName("Hint")
-    label.setWordWrap(True)
-    label.setToolTip(tip)
-    return label
 
 
 def _line_icon(curve):
@@ -352,9 +335,7 @@ class CurveList(Section):
             box.setText(curve.name.replace("&", "&&"))
             box.setIcon(_line_icon(curve))
             box.setToolTip(f"Show or hide the curve of {within(curve.name)}")
-            box.blockSignals(True)
-            box.setChecked(on)
-            box.blockSignals(False)
+            show_state(box, on)
         self._curves = [curve if on else None for _key, curve, on in entries]
         self._tell()
 
@@ -389,7 +370,7 @@ class CurveList(Section):
         box.toggled.connect(lambda _on: self._toggled(box.key))
         value, note = QLabel(), QLabel()
         value.setToolTip("Its value in the image on the picture")
-        note.setObjectName("Meta")
+        note.setObjectName("Caption")
         note.setAlignment(Qt.AlignRight)
         note.setWordWrap(True)
         note.hide()
@@ -417,7 +398,7 @@ class Nothing(QWidget):
         self.takes.setObjectName("Hint")
         for label in (self.title, self.takes):
             label.setAlignment(Qt.AlignCenter)
-        self.title.setWordWrap(True)
+            label.setWordWrap(True)
         self.remedy = QPushButton()
         self.remedy.setObjectName("PrimaryButton")
         self.remedy.setAutoDefault(False)
@@ -434,16 +415,29 @@ class Nothing(QWidget):
 
     def say(self, instead):
         self._instead = instead
-        for label, text in ((self.title, instead.title), (self.note, instead.note)):
+        for label, text in ((self.title, instead.title), (self.note, instead.note), (self.takes, instead.takes)):
             label.setText(text)
-            label.setFixedSize(NOTE_WIDTH, label.heightForWidth(NOTE_WIDTH))  # (a layout asks only for one line)
+        self._make_room()
         self.remedy.setText(instead.button)
-        self.takes.setText(instead.takes)
         self.other.setText(instead.other[0] if instead.other else "")
         for widget, there in (
             (self.note, instead.note), (self.remedy, instead.button), (self.takes, instead.takes), (self.other, instead.other)
         ):
             widget.setVisible(bool(there))
+
+    def _make_room(self):
+        """The words go into as many lines as they take. (A layout asks only for one.)"""
+        sides = self.layout().contentsMargins()
+        wide = min(NOTE_WIDTH, max(1, self.width() - sides.left() - sides.right()))
+        for label in (self.title, self.note, self.takes):
+            label.setFixedSize(wide, max(0, label.heightForWidth(wide)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._make_room()
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())  # (however wide the words are now)
 
 
 class AtThisTime(Section):
@@ -480,7 +474,8 @@ class Page(QWidget):
     """One way to look at what the images measure. The window has a button
     for each (``word``, ``tip``), and asks it for its ``sheet``."""
 
-    name = word = tip = ""  # (its name is that in files; ``word`` is what it is called on screen)
+    name = word = tip = ""  # (its name is that in files; ``word`` is what it is called on screen ...)
+    short = ""  # ... and this where there is no room for all of that
     # What there is to choose from: {name: (what it is called, what a menu says
     # of it)}
     quantities = {name: (QUANTITIES[name].label, tip) for name, tip in TIPS.items()}
@@ -582,7 +577,7 @@ class Page(QWidget):
         110.74 MHz · 13:25:00 to 13:29:54 UTC · Stokes I"."""
         model, (count, (frequency, rest)), when = self.model, self.shown_images(), ""
         if self.channel_names:
-            frequency, rest = self.said_channels(), f"Stokes {model.subject.settings.stokes}"
+            frequency, rest = self.said_channels(), product_words(model.subject.settings.stokes)
         if self.of_one_time:
             count, when = self.axis.count(), self.axis.when()
         elif model.timed:

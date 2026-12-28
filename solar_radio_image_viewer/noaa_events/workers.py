@@ -22,6 +22,7 @@ from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
+from ..ui.saving import why_not_written
 from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason
 from .cache import _noaa_cache, keep
 from ..version import __version__
@@ -104,6 +105,7 @@ OVSA_SOURCES = ("eovsa", "lwa", "context")
 IMAGE_KINDS = (b"\x89PNG", b"\xff\xd8", b"GIF8")
 # (ENOENT: the date's folder could not be made, for one of the others)
 DISK_FAULTS = (errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.ENOENT)
+NOT_WRITTEN = "The file could not be written: "  # so begins what a saver says of this computer's disk
 
 
 def eovsa_latest(data):
@@ -126,6 +128,11 @@ def _failure_kind(error):
         return "no_room"
     code = getattr(error, "code", None) or getattr(getattr(error, "response", None), "status_code", None)
     return "no_file" if code in (403, 404, 410) else "unreachable"
+
+
+def _why_not_saved(error, path):
+    """Why a download did not become the file ``path``."""
+    return f"{NOT_WRITTEN}{why_not_written(error, path)}" if _failure_kind(error) == "no_room" else str(error)
 
 
 def cut_short(data):
@@ -521,7 +528,7 @@ class ImageSaver(ImageLoader):
             pass
         except Exception as e:
             self.discard(partial)
-            self.error.emit(str(e))
+            self.error.emit(_why_not_saved(e, self.path))
 
     @staticmethod
     def discard(path):
@@ -556,7 +563,7 @@ class FileSaver(ImageLoader):
             ImageSaver.discard(partial)
         except Exception as e:
             ImageSaver.discard(partial)
-            self.error.emit(str(e))
+            self.error.emit(_why_not_saved(e, self.path))
         finally:
             self.parts.discard(partial)
 
@@ -1271,7 +1278,9 @@ class DHSpectraWorker(StoppableThread):
             self.progress.emit(err_msg)
             errors.append(err_msg)
             logger.info("No spectrum of %s for %s: %s", name, self.event_datetime.date(), e)
-            self.source_failed.emit(source, _failure_kind(e), plain_reason(e))
+            kind = _failure_kind(e)
+            why = why_not_written(e, _noaa_cache.cache_dir / source) if kind == "no_room" else plain_reason(e)
+            self.source_failed.emit(source, kind, why)
 
     @staticmethod
     def _refuse_bad_file(source, data):

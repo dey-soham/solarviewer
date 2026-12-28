@@ -10,6 +10,7 @@ from datetime import timedelta
 from math import inf
 from typing import NamedTuple, Optional
 
+from ..utils.words import counted
 from .companions import spread
 from .composite_choices import (
     A_FILE,
@@ -352,7 +353,7 @@ def _said_of(shown, there, asked):
 def ago_text(asked):
     """How far back a running difference goes: "10 s", "1.5 min", "5 images"."""
     if not asked.seconds:
-        return f"{asked.steps} image{'' if asked.steps == 1 else 's'}"
+        return counted(asked.steps, "image")
     for size, unit in UNITS[:-1]:
         count = round(asked.seconds / size, 1)
         if count >= 1 and abs(count * size - asked.seconds) < 1e-6:
