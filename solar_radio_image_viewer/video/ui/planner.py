@@ -30,7 +30,7 @@ from ...processing.companions import HERE, OnServer, files_of, look
 from ...processing.composite import from_saved
 from ...processing.fits_io import is_casa_image, is_spectrum
 from ...processing.image_meta import observation_time
-from ...processing.instruments import detect_instrument
+from ...processing.instruments import detect_instrument, image_source
 from ...processing.planes import Planes, cube_of, header_planes, plane_path, plane_to_show
 from ...processing.series_frames import Frame, header_frame
 from ...processing.stokes import uses_rms
@@ -78,11 +78,13 @@ class PlanResult:
 
     ``files`` and ``problem`` (title, message) as _video_files returns them,
     ``updates`` for the video's options, ``plan`` as creator.frame_plan gives
-    it; ``input_files`` and ``input_problem`` are what the Input tab's folder
-    and pattern gave on their own, with ``casa`` how many of those are CASA
+    it; ``input_files`` and ``input_problem`` are what the folder and the
+    files asked for gave on their own, with ``casa`` how many of those are CASA
     images, ``others`` how many files there are no images,
     ``out_of_order`` whether they go back in time and ``planes`` which planes
-    of cubes among them the frames are, in words. ``apart`` has the images of
+    of cubes among them the frames are, in words. ``span`` is when the first and
+    the last of the images were seen, if any says it, and ``source`` where they
+    are from, in words ("110.74 MHz"). ``apart`` has the images of
     the ``plan`` that a difference is only made with, or cannot be made of:
     {their place in it: what they are}. ``facts`` are the ImageFacts
     of the images, one for each kind of image there is, ``grids`` what pixels
@@ -100,6 +102,8 @@ class PlanResult:
         self.others = 0
         self.out_of_order = False
         self.planes = ""
+        self.span = ()
+        self.source = ""
         self.apart = {}
         self.facts = []
         self.grids = []
@@ -115,6 +119,7 @@ class _Read(NamedTuple):
     spectrum: bool = False  # it is a dynamic spectrum, no image
     planes: Planes = Planes()  # of a cube
     frame: Frame = None  # what tells which images it follows
+    source: str = ""  # where it is from: "110.74 MHz", "SDO/AIA 171 Å"
 
     @classmethod
     def of(cls, path, header, when):
@@ -123,7 +128,8 @@ class _Read(NamedTuple):
         spectrum = is_spectrum(header)
         planes = Planes() if spectrum else header_planes(header)
         return cls(
-            when, image_facts(header), detect_instrument(header, path), spectrum, planes, header_frame(path, header)
+            when, image_facts(header), detect_instrument(header, path), spectrum, planes, header_frame(path, header),
+            image_source(header),
         )
 
 
@@ -159,7 +165,7 @@ def parse_time(text, day=None, last=False):
     """The time ``text`` says, in UTC (None for no text): a date, a date and a
     time, or a time alone, of the date of ``day`` (a datetime). With ``last``,
     the end of what it names, that day, minute, second or tenth, so that a To
-    copied from the Frames table keeps the frame it was copied from. Raises
+    copied from the table of the images keeps the one it was copied from. Raises
     ValueError."""
     text = text.strip()
     if not text:
@@ -217,6 +223,15 @@ def _server_sort_key(path, when):
     return when is None, when or datetime.max, path
 
 
+def _where_from(sources):
+    """Where images are from that say these ``sources``, in words: that of all of
+    them, or how many different ones there are."""
+    each = {source for source in sources if source}
+    if len(each) < 2:
+        return "".join(each)
+    return f"{len(each):,} {'frequencies' if all(one.endswith(' MHz') for one in each) else 'instruments'}"
+
+
 def _goes_back(times):
     """Whether images at ``times`` (datetimes, or None) go back in time."""
     known = [when for when in times if when is not None]
@@ -269,7 +284,7 @@ class FramePlanner(QObject):
         return future
 
     def forget(self):
-        """Read everything again next time (e.g. new files, Scan)."""
+        """Read everything again next time (new files, "Read again")."""
         with self._condition:
             self._forget_all = True
 
@@ -348,8 +363,8 @@ class FramePlanner(QObject):
     def _plan(self, job):
         spec = job.spec
         # A file added or removed shows in its folder's time, so one stat a
-        # folder tells that the plan still holds. (Scan reads all again, for
-        # images changed in place.)
+        # folder tells that the plan still holds. ("Read again" reads all
+        # anew, for images changed in place.)
         key = repr(
             (
                 spec._replace(excluded=sorted(spec.excluded), remote=id(spec.remote)),
@@ -387,7 +402,7 @@ class FramePlanner(QObject):
             if spec.remote is not None:
                 self._say(job, f"Checking the image on {spec.remote.label}…", at_once=True)
             if not path or not on_disk(path):
-                result.problem = ("No image", "Choose the image shown in every frame.")
+                result.problem = ("No image", "Choose the image that is in every frame")
                 return result
             image_files, is_series = [path], False
         else:
@@ -456,7 +471,7 @@ class FramePlanner(QObject):
 
         keep = [i for i, f in enumerate(plan["driver_files"]) if f not in spec.excluded]
         if not keep:
-            result.problem = ("No frames", "All frames are unticked in the Frames tab.")
+            result.problem = ("No frames", "Every image is left out: tick some under Leave out images")
             return result
         layers = []
         for layer in plan["layers"]:
@@ -495,7 +510,7 @@ class FramePlanner(QObject):
             return files, updates
         is_there = is_image if spec.remote is None else spec.remote.is_image
         if spec.difference_base and not is_there(spec.difference_base):
-            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose the base on the Display tab.")
+            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another base under Difference.")
         times = updates["frame_times"]
         if spec.remote is None:
             frames = frames_of(files, times, lambda: self._superseded(job))
@@ -588,7 +603,7 @@ class FramePlanner(QObject):
             return self._superseded(job)
 
         for count, path in enumerate(paths):
-            self._say(job, f"Looking for the images of each time: {count:,} of {len(paths):,}", count, len(paths))
+            self._say(job, "Looking for the images of each time…", count, len(paths))
             if around is None:
                 around = look(path, files, spec.composite_folder, stop)
             else:  # (whether files came is asked once: the first of them)
@@ -627,6 +642,9 @@ class FramePlanner(QObject):
         result.facts = list(dict.fromkeys(one.facts for one in found if one.facts is not None))
         result.grids = list(dict.fromkeys(one.frame.grid for one in found if one.frame and one.frame.grid))
         result.instrument = found[0].instrument
+        result.source = _where_from(one.source for one in found)
+        known = [when for when in self._times_of(job, paths) if isinstance(when, datetime)]
+        result.span = (min(known), max(known)) if known else ()
 
     @staticmethod
     def _why_not_shown(spec, facts, paths):
@@ -647,7 +665,7 @@ class FramePlanner(QObject):
         return None
 
     def _time_range(self, job, driver):
-        """(from, to) of the Frames tab, for frames following the files
+        """(from, to) as they were typed, for frames following the files
         ``driver``. Raises ValueError with what to type instead."""
         spec, day = job.spec, None
         if any(":" in text and not re.match(r"\s*\d{4}", text) for text in (spec.start, spec.end)):
@@ -658,7 +676,7 @@ class FramePlanner(QObject):
                 bounds.append(parse_time(text, day, last))
             except (ValueError, OverflowError):
                 raise ValueError(
-                    f"{name}: type a time as 2023-03-10 13:25:00, or 13:25:00 for the day of the first frame."
+                    f"{name}: type a time as 2023-03-10 13:25:00, or 13:25:00 for the day of the first image"
                 ) from None
         start, end = bounds
         if start and end and end < start and not re.match(r"\s*\d{4}", spec.end):
@@ -666,17 +684,17 @@ class FramePlanner(QObject):
         return start, end
 
     def _input_files(self, job):
-        """(files, how many others match, problem): the Input tab's images in
+        """(files, how many others match, problem): the images of the folder in
         the chosen order, or none and a message saying why."""
         spec = job.spec
         if spec.remote is not None:
             return self._server_input_files(job)
         if not spec.folder:
-            return [], 0, ("No folder", "Choose the folder of the images on the Input tab.")
+            return [], 0, ("No folder", "Choose the folder of the images")
         if not os.path.isdir(spec.folder):
             return [], 0, ("Folder not found", f"There is no folder {spec.folder}")
         if not spec.pattern.strip():
-            return [], 0, ("No pattern", "Enter a file pattern, for example *.fits or *.image")
+            return [], 0, ("No files", "Say which files of the folder, for example *.fits or *.image")
         pattern = spec.pattern.strip()
         found = glob.glob(os.path.join(glob.escape(spec.folder), pattern))
         if not found:
@@ -696,7 +714,7 @@ class FramePlanner(QObject):
         return [path for path in paths if not self._read[path][1].spectrum]
 
     def _in_order(self, job, files):
-        """``files`` as Sort by says."""
+        """``files`` in the order asked for."""
         if job.spec.sort == "date/time":
             # Observation time (header or file name), not file dates
             return self._sorted_by_time(job, files)
@@ -710,9 +728,9 @@ class FramePlanner(QObject):
         spec = job.spec
         folder, pattern = spec.folder, spec.pattern.strip()
         if not folder:
-            return [], 0, ("No folder", "Choose the folder of the images on the server.")
+            return [], 0, ("No folder", "Choose the folder of the images on the server")
         if not pattern:
-            return [], 0, ("No pattern", "Enter a file pattern, for example *.fits or *.image")
+            return [], 0, ("No files", "Say which files of the folder, for example *.fits or *.image")
         files, error = self._server_list(job, folder, pattern)
         if error:
             return [], 0, ("Could not read the folder", error)
@@ -753,9 +771,7 @@ class FramePlanner(QObject):
         if todo:
             headers = remote.headers(
                 todo,
-                progress=lambda done, total: self._say(
-                    job, f"Reading headers: {done:,} of {total:,}", done, total
-                ),
+                progress=lambda done, total: self._say(job, "Reading the headers…", done, total),
                 cancelled=lambda: self._superseded(job),
             )
             self._check(job)
@@ -780,7 +796,7 @@ class FramePlanner(QObject):
             except Exception:
                 header = None  # (its frame says why)
             self._read[path] = (signature, _Read.of(path, header, when))
-            self._say(job, f"Reading headers: {count:,} of {len(fits):,}", count, len(fits))
+            self._say(job, "Reading the headers…", count, len(fits))
         if casa:
             signatures = dict(casa)
 
@@ -830,7 +846,7 @@ class FramePlanner(QObject):
                 lost.append(path)
         pending, count = set(futures), total - len(paths)
         if total > 1:
-            self._say(job, f"Reading CASA images: {count:,} of {total:,}", count, total, at_once=True)
+            self._say(job, "Reading the CASA images…", count, total, at_once=True)
         try:
             while pending:
                 self._check(job)
@@ -847,7 +863,7 @@ class FramePlanner(QObject):
                         failed.append(path)
                     count += 1
                     if total > 1:
-                        self._say(job, f"Reading CASA images: {count:,} of {total:,}", count, total)
+                        self._say(job, "Reading the CASA images…", count, total)
         finally:
             for future in pending:
                 future.cancel()

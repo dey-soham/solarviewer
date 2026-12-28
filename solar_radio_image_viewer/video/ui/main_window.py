@@ -1,30 +1,26 @@
 """
-Starting from the main window's image, view and display settings.
+Starting from what the main window shows: its images, its view, its colours and all
+that lies on them.
 """
 
 import glob
 import os
 
-from PyQt5.QtWidgets import QMessageBox
-
 from ...core.file_navigation import _own_pattern, images_beside
+from ...core.presets import AUTO_RANGES
 from ...processing.image_data import default_rms_box
 from ...processing.planes import plane_path
 from ...ui.background import Cancelled, run_in_thread
-from .display_tab import PER_FRAME
+from ...ui.timeline import moment
+from ..titles import has_tenths, time_text
+from .colours import GLOBAL
 from .helpers import is_image, viewer_image, viewer_tab
-
-# The percentiles between which a range lies that one of the main window's
-# buttons has set
-PERCENTILES = {
-    "auto_minmax_button": (0, 100),
-    "auto_percentile_button": (1, 99),
-    "auto_wide_percentile_button": (0.1, 99.9),
-}
 
 
 class MainWindowMixin:
     """Starting from the main window's image, view and display settings. Mixed into VideoCreationDialog."""
+
+    _taken_over = None  # what the main window showed when its view was taken (_on_screen)
 
     def _viewer_file(self):
         """The image open in the main window, if a video can be made of it,
@@ -36,32 +32,90 @@ class MainWindowMixin:
         return path if path and is_image(path) else None
 
     def _start_with_view(self):
-        """Begin with the image open in the main window, its folder and its
-        look, or with the image the window was given; else with the images of
-        the working folder."""
-        main_window, path = self._main_window, self._viewer_file()
-        if path is not None:
-            tab = viewer_tab(main_window)
-            source = self._take_main_window_source(tab)
-            if source is None:
-                self._take_files(path)
-            if source is not False:  # (connecting to its server cancelled)
-                self._copy_viewer_settings(main_window)
-                self._copy_viewer_look(main_window)
-                self._take_viewer_composite(tab)
-                self._begin_with_field(tab)
-                self.preview_input_files()
+        """Begin with what the main window shows, or with the images beside the one
+        that the window was given; else with those of the working folder, if there
+        are any."""
+        if self._viewer_file() is not None:
+            if self._take_view():
                 return
         elif self.current_file:
             self._take_files(self.current_file)
             self.preview_input_files()
             return
         folder = self.get_smart_start_directory()  # (the working folder)
-        self._suggest_output(folder)
-        self.input_directory_edit.setText(folder)
         self._suggest_pattern(folder)
         if self.input_pattern_edit.text():
-            self.preview_input_files()
+            self.input_directory_edit.setText(folder)
+        self.preview_input_files()
+
+    def _take_view(self):
+        """Take over all of what the main window shows: the images, the part of them
+        that is in view, their colours and range, what is made of them, what lies on
+        them, and of the strip the part that is marked. False if connecting to
+        its server was cancelled."""
+        tab = viewer_tab(self._main_window)
+        source = self._take_main_window_source(tab)
+        if source is False:
+            return False
+        if source is None:
+            if self.remote is not None:
+                self._use_server(None)  # the main window's image is on this computer
+            self._take_files(self._viewer_file())
+        self._copy_viewer_settings(tab)
+        self._copy_viewer_look(tab)
+        self._take_viewer_composite(tab)
+        self._copy_visible_area(tab)
+        self._take_viewer_contours(tab)
+        self._take_marked_part(tab)
+        self._excluded_frames = set()
+        self._taken_over = self._on_screen()
+        self.preview_input_files()
+        return True
+
+    def _use_current_view(self, *_):
+        """Take over what the main window shows now, in the place of all that it
+        showed before."""
+        if self._viewer_file() is not None:
+            self._take_view()
+
+    def _on_screen(self):
+        """All that _take_view takes, as text, to know whether the main window shows
+        something else later; None while it shows no image. (Not which image of
+        its folder: that is where one is, not what the video is of.)"""
+        path, tab = self._viewer_file(), viewer_tab(self._main_window)
+        if path is None:
+            return None
+        composite, contours = tab.shown_composite(), tab.show_contours_checkbox.isChecked()
+        by_rule = tab.range_rule in AUTO_RANGES and not tab.range_by_hand
+        return repr((
+            os.path.dirname(path), _own_pattern(path), viewer_image(self._main_window)[1:],
+            tab.stokes_combo.currentText(), tab.cmap_combo.currentText(), tab.stretch_combo.currentText(),
+            tab.gamma_entry.text(), tab.range_rule if by_rule else self._viewer_range(tab), tab.difference,
+            tab.radial_filter, tab.background_subtracted, composite and composite.facts._replace(time=None),
+            contours and (tab.contour_layers, tab.contour_options), self._view_of(tab), self._marked_part(tab),
+            [
+                (switch.isChecked(), style) for switch, style in (
+                    (tab.show_solar_disk_checkbox, tab.solar_disk_style), (tab.show_beam_checkbox, tab.beam_style),
+                    (tab.show_grid_checkbox, tab.grid_style), (tab.show_sun_grid_checkbox, tab.sun_grid_style),
+                    (tab.show_scale_bar_checkbox, tab.scale_bar_style),
+                )
+            ],
+            tab.plot_settings,
+        ))
+
+    def _look_at_main_window(self):
+        """The window came to the front: if the main window shows something else than
+        what was taken over from it, a line says so, once for each."""
+        now = self._on_screen()
+        if now is None or self._making_video() or now == self._taken_over:
+            return
+        self._taken_over = now
+        if self.banner.isHidden():
+            self.banner.say(
+                "The main window shows something else now", "info", ("Take it over", self._use_current_view)
+            )
+
+    # ---------- The images ----------
 
     def _take_files(self, path):
         """The images named like ``path`` in its folder, it shown first: the
@@ -75,15 +129,13 @@ class MainWindowMixin:
             self.viewer_plane = tab.plane, tab.plane_count
             if tab.timeline.along_planes:
                 pattern = glob.escape(os.path.basename(path))
-        folder = os.path.dirname(path)
-        self.input_directory_edit.setText(folder)
+        self.input_directory_edit.setText(os.path.dirname(path))
         self.input_pattern_edit.setText(pattern)
-        self._suggest_output(folder)
 
     def take_only(self, paths, limits=None):
         """Make the video of the images ``paths``, all of one folder, in the
-        order they were taken: the others there are unticked in the Frames
-        tab, where they can be ticked again. ``limits``: the range they are all
+        order they were taken: the others there are left out, and can be taken
+        again under Leave out images. ``limits``: the range they are all
         in in the main window, which is that of the frames then, too."""
         paths = {os.path.abspath(path) for path in paths}
         first, patterns = min(paths), {_own_pattern(path) for path in paths}
@@ -97,7 +149,7 @@ class MainWindowMixin:
         self._take_viewer_composite(viewer_tab(self._main_window), keep_range=True)
         self._take_files(first)
         self.input_pattern_edit.setText(pattern)
-        self.sort_combo.setCurrentText("Date/Time")
+        self.sort_combo.setCurrentIndex(self.sort_combo.findData("date/time"))
         self.frame_start_edit.clear()
         self.frame_end_edit.clear()
         self.frame_every_spinbox.setValue(1)
@@ -105,6 +157,30 @@ class MainWindowMixin:
         if limits is not None and self._has_values_of(viewer_tab(self._main_window)):
             self._set_fixed_range(limits)
         self.preview_input_files()
+
+    @staticmethod
+    def _marked_part(tab):
+        """(the time of the first, the time of the last) of the images between
+        which the strip under the picture plays, None if that is all of them."""
+        line, part = tab.timeline, tab.timeline.strip.track.part
+        if part is None or line.along_planes or max(part) >= len(line.steps):
+            return None
+        seconds = [line.time_of(line.steps[place]) for place in sorted(part)]
+        return None if None in seconds else tuple(map(moment, seconds))
+
+    def _take_marked_part(self, tab):
+        """From and To are those of the part that is marked on the strip."""
+        part, texts = self._marked_part(tab), ("", "")
+        if part is not None:
+            texts = [time_text(when, has_tenths(part)) for when in part]
+            if not tab.timeline.strip.over_days:
+                texts = [text[11:] for text in texts]
+        for edit, text in zip((self.frame_start_edit, self.frame_end_edit), texts):
+            edit.setText(text)
+            edit.setCursorPosition(0)
+        self.frame_every_spinbox.setValue(1)
+
+    # ---------- How they are shown ----------
 
     def _has_values_of(self, tab):
         """Whether the frames are of the values ``tab`` shows: this window may
@@ -118,33 +194,6 @@ class MainWindowMixin:
             max(0, self.radial_combo.findData(tab.radial_filter)), tab.background_subtracted and tab.has_background(),
         )
 
-    def _use_current_view(self):
-        """Take the files, the display settings, the range, the visible area,
-        the overlays and the contours of the main window's current image."""
-        main_window, path = self._main_window, self._viewer_file()
-        if path is None:
-            QMessageBox.information(
-                self, "No image", "Open an image in the main window first."
-            )
-            return
-        tab = viewer_tab(main_window)
-        source = self._take_main_window_source(tab)
-        if source is False:
-            return  # cancelled
-        if source is None:
-            if self.remote is not None:
-                self._use_server(None)  # the main window's image is on this computer
-            self._take_files(path)
-        self._copy_viewer_settings(main_window)
-        if tab.difference is None or tab.compared is not None:  # (else its range is of no difference)
-            self._set_fixed_range(self._viewer_range(tab))
-        self._copy_viewer_look(main_window)
-        self._take_viewer_composite(tab)
-        self._copy_visible_area(tab)
-        if tab.show_contours_checkbox.isChecked() and getattr(tab, "contour_layers", None):
-            self._take_viewer_contours(tab)
-        self.preview_input_files()
-
     @staticmethod
     def _viewer_range(tab):
         """(low, high) that ``tab`` is drawn with."""
@@ -153,28 +202,20 @@ class MainWindowMixin:
             return drawn[:2]
         return float(tab.vmin_entry.text()), float(tab.vmax_entry.text())
 
-    def _copy_viewer_settings(self, main_window):
-        """Show the images as the main window's current tab shows its image:
-        the colormap, stretch, gamma and range (one a button set is found again
-        in each frame, as it is in each image opened there), the Stokes product, the
+    def _copy_viewer_settings(self, tab):
+        """Show the images as the main window's ``tab`` shows its image: the
+        colormap, stretch, gamma and range (by the rule it is found with there, one
+        for all of them; or the one that was set by hand), the Stokes product, the
         filters, the coordinates and the unit."""
-        tab = viewer_tab(main_window)
-        colormap = tab.cmap_combo.currentText()
-        if self.colormap_combo.findText(colormap) < 0:
-            self.colormap_combo.addItem(colormap)
-        self.colormap_combo.setCurrentText(colormap)
+        self.colormap_combo.setCurrentText(tab.cmap_combo.currentText())
         self.stretch_combo.setCurrentText(tab.stretch_combo.currentText())
         try:
             self.gamma_spinbox.setValue(float(tab.gamma_entry.text()))
         except ValueError:
             pass  # (half typed)
 
-        span = next((ends for name, ends in PERCENTILES.items() if getattr(tab, name).isChecked()), None)
-        if span and not tab.keep_range_switch.isChecked():
-            low, high = span
-            self.lower_percentile_spinbox.setValue(low)
-            self.upper_percentile_spinbox.setValue(high)
-            self.range_mode_combo.setCurrentIndex(PER_FRAME)
+        if tab.range_rule in AUTO_RANGES and not tab.range_by_hand:
+            self._set_range_mode(GLOBAL, tab.range_rule)
         else:
             self._set_fixed_range(self._viewer_range(tab))
 
@@ -192,7 +233,7 @@ class MainWindowMixin:
         self.background_check.setChecked(tab.background_subtracted and tab.has_background())
         self._take_viewer_difference(tab)
 
-        _, coordinates, unit = viewer_image(main_window)
+        _, coordinates, unit = viewer_image(self._main_window)
         self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(coordinates))
         self.unit_combo.setCurrentIndex(self.unit_combo.findData(unit))
         self.wcs_coords_check.setChecked(tab.current_wcs is not None)
@@ -221,33 +262,32 @@ class MainWindowMixin:
             base = plane_path(base, plane, tab.planes().kind)
         self.difference_base_edit.setText(base)
 
-    def _begin_with_field(self, tab):
-        """The view that a composite in ``tab`` begins with is the region at
-        first: where its images show something."""
-        field = tab.composite_field() if self._paints_composite() else None
-        if field is not None:
-            self._show_region_of(tab, field)
+    # ---------- The part of them that is in view ----------
+
+    @staticmethod
+    def _view_of(tab):
+        """The ends of x and of y in the axes of ``tab``, None if it has none."""
+        if not tab.figure.axes:
+            return None
+        ax = tab.figure.axes[0]
+        return ax.get_xlim(), ax.get_ylim()
 
     def _copy_visible_area(self, tab):
-        """The part of the image in view in ``tab`` as the region."""
-        if tab.figure.axes:
-            ax = tab.figure.axes[0]
-            self._show_region_of(tab, (ax.get_xlim(), ax.get_ylim()))
-
-    def _show_region_of(self, tab, view):
-        """The region is ``view``, the ends of x and of y in the axes of ``tab``, in
-        the pixels of the file (Fast load shows every n-th); none, if that is all
-        there is to see."""
-        factor, (columns, rows) = getattr(tab, "_downsample", 1) or 1, tab.current_image_data.shape
-        edges = tab.whole_extent() if self._paints_composite() else (-0.5, columns - 0.5, -0.5, rows - 0.5)
-        bounds, zoomed = [], False
-        for ends, *whole in zip(view, edges[::2], edges[1::2]):
-            (low, high), (first, last) = sorted(ends), (round(whole[0] + 0.5), round(whole[1] - 0.5))
-            seen = max(first, round(low + 0.5)), min(last, round(high - 0.5))
-            zoomed = zoomed or seen != (first, last)
-            bounds += [seen[0] * factor, seen[1] * factor + factor - 1]
-        if zoomed:
-            # (not the image that passes on the screen: the axes are those of the pane's own)
-            self._set_region(bounds, of=self.reference_image)
-        else:
-            self.region_enabled.setChecked(False)
+        """The part of the image in view in ``tab`` is the region, in the pixels of
+        the file (Fast load shows every n-th); none, if that is all there is to
+        see."""
+        view, self._screen_part = self._view_of(tab), None
+        if view is not None:
+            factor, (columns, rows) = getattr(tab, "_downsample", 1) or 1, tab.current_image_data.shape
+            edges = tab.whole_extent() if self._paints_composite() else (-0.5, columns - 0.5, -0.5, rows - 0.5)
+            bounds, zoomed = [], False
+            for ends, *whole in zip(view, edges[::2], edges[1::2]):
+                (low, high), (first, last) = sorted(ends), (round(whole[0] + 0.5), round(whole[1] - 0.5))
+                seen = max(first, round(low + 0.5)), min(last, round(high - 0.5))
+                zoomed = zoomed or seen != (first, last)
+                bounds += [seen[0] * factor, seen[1] * factor + factor - 1]
+            if zoomed:
+                # (not the image that passes on the screen: the axes are those of the pane's own)
+                self._screen_part = tuple(bounds), self.reference_image
+        self._set_region(*(self._screen_part or (None,)))
+        self._follow_region_choices()

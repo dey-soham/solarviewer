@@ -77,9 +77,9 @@ def cannot_save(output_file):
         return f"{output_file} is a folder. Add the video's file name to it."
     folder = existing_folder(output_file)
     if not os.path.isdir(folder):
-        return f"{folder} is a file, not a folder. Choose another output folder."
+        return f"{folder} is a file, not a folder. Choose another folder."
     if not os.access(folder, os.W_OK | os.X_OK):
-        return f"Files cannot be written in {folder}. Choose another output folder."
+        return f"Files cannot be written in {folder}. Choose another folder."
     return None
 
 
@@ -98,12 +98,11 @@ def replace_question(files):
     frames = [name for name in names if name.lower().endswith(".png")]
     if len(frames) > 2:
         names = [f"{frames[0]} to {frames[-1]} ({len(frames):,} frames)", *names[len(frames):]]
-    what = "it" if len(files) == 1 else "them"
-    return (
-        "Replace the file?" if len(files) == 1 else "Replace the files?",
-        f"Already in {os.path.dirname(files[0])}:\n\n" + "\n".join(names)
-        + f"\n\nReplace {what}? Until the new video is complete, nothing is changed.",
-    )
+    folder = os.path.dirname(files[0])
+    if len(files) == 1:
+        return "Replace the file?", f"{names[0]} is already in {folder}. It stays as it is until the new video is complete."
+    listed = "\n".join(names)
+    return "Replace the files?", f"Already in {folder}:\n\n{listed}\n\nThey stay as they are until the new video is complete."
 
 
 class StagedFiles:
