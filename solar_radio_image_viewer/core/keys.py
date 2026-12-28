@@ -42,12 +42,14 @@ class Group(NamedTuple):
 # The other windows that have keys of their own, by what calls for their keys
 HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, SERVER_FILES, CALIBRATION, LOG_FILES, VIDEO = (
     "helioviewer", "solar activity", "spectrum", "light curves", "server files", "calibration", "log files", "video")
+LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
     "HelioviewerBrowser": HELIOVIEWER, "NOAAEventsViewer": SOLAR_ACTIVITY, "MainWindow": SPECTRUM,
     "TimeSeriesWindow": LIGHT_CURVES, "RemoteFileBrowser": SERVER_FILES, "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO,
+    "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
 GROUPS = (
@@ -167,6 +169,16 @@ GROUPS = (
         Row(("Ctrl+W",), "Close the window"),
         Row(("F1", "?"), "These keys"),
     ), SOLAR_ACTIVITY),
+    Group("Solar activity: a picture, large", (
+        Row(("F", "R"), "The whole picture"),
+        Row(("1",), "One pixel of it to one of the screen"),
+        Row(("+", "-"), "Zoom in or out"),
+        Row(("Scroll", "Drag"), "Zoom about the pointer, and move it"),
+        Row(("Left", "Right"), "The radio spectrum before or after"),
+        Row(("Ctrl+S",), "Save it"),
+        Row(("Esc", "Ctrl+W"), "Close the window"),
+        Row(("F1", "?"), "These keys"),
+    ), LARGE_PICTURE),
     Group("Images on a server", (
         Row(("Alt+Left",), "Back to the folder before"),
         Row(("Alt+Up",), "The folder above"),
