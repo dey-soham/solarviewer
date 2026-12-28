@@ -211,6 +211,18 @@ def _same_place(files, other):
     return getattr(files, "files", None) is getattr(other, "files", None)
 
 
+def _beside(paths, few, left_out):
+    """{path: (the image before it, the one after it)} for ``few`` of the ``paths``, but the
+    first and the last of these. One that was ``left_out`` by hand can be a broken image: the
+    next to it is taken, if that was not."""
+    found = {}
+    for place in range(1, len(paths) - 1):
+        if paths[place] in few:
+            sides = paths[max(0, place - 2) : place][::-1], paths[place + 1 : place + 3]
+            found[paths[place]] = tuple(next((p for p in side if p not in left_out), side[0]) for side in sides)
+    return found
+
+
 class _Superseded(Exception):
     """Nobody is waiting for this plan any more."""
 
@@ -504,8 +516,7 @@ class FramePlanner(QObject):
                 updates[given] = [plan[given][i] for i in keep]
         files = [plan["image_files"][i] for i in keep]
         if is_series and len(files) < len(image_files) and spec.remote is None:
-            few, threes = set(files), zip(image_files, image_files[1:], image_files[2:])
-            updates["beside_files"] = {path: (before, after) for before, path, after in threes if path in few}
+            updates["beside_files"] = _beside(image_files, set(files), spec.excluded)
         try:
             files, options = self._compared(job, files, updates, keep, result)
         except NoDifference as e:
