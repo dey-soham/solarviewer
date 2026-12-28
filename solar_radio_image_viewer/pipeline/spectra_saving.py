@@ -624,7 +624,7 @@ class SpectraSavingMixin:
         file = os.path.basename(self.current_filename)
         what = " · ".join([file, *([times_text(*picture.view[0])] if picture.timed else [])])
         subject = OfSpectrum(
-            what, f"Dynamic spectrum · {file}", canvas.graphics_widget, picture, parts, (canvas._vmin, canvas._vmax),
+            canvas.graphics_widget, what, f"Dynamic spectrum · {file}", picture, parts, (canvas._vmin, canvas._vmax),
             self._values_name(), tuple(drift) if len(drift) == 2 else None, tinted,
         )
         save_plot(self, subject, self.path_to_save("_spectrum"))

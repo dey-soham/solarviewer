@@ -11,6 +11,7 @@ import numpy as np
 from PyQt5.QtCore import Qt
 
 from ..core.timeline import frequency_names
+from ..pipeline.spectra_common import time_axis_name
 from ..processing.planes import decimals
 from .plot import Reading
 
@@ -124,8 +125,7 @@ class TimeAxis(Axis):
     def name(self):
         if not self.model.timed:
             return "Image"
-        first, last = (self.page.time_text(x, dated=True)[:10] for x in self.model.whole)
-        return f"UTC · {first}" + (f" – {last}" if last != first else "")
+        return time_axis_name(*(self.model.part or self.model.whole))
 
     def text_at(self, x):
         return self.page.time_text(x) if self.model.timed else f"{x:.0f}"

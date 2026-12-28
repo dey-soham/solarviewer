@@ -27,7 +27,7 @@ from ..ui.file_facts import by_name, facts_of, joined
 from ..ui.messages import toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
-from ..ui.saving import ask_save_path
+from ..ui.saving import ask_save_path, why_not_written
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .compare import IMAGES, MAX_PANES
@@ -147,11 +147,13 @@ class SessionsMixin:
         if not path:
             return
         files = Files(os.path.dirname(os.path.abspath(path)))
+        state = self.session_state(files)
         try:
-            state = self.session_state(files)
             write_session(path, state)
-        except SessionError as e:
-            show_error(self, "Could not save the session", str(e))
+        except OSError as e:
+            why = f"{os.path.basename(path)} could not be written: {why_not_written(e, path)}."
+            if ask(self, "Could not save the session", why, "Save elsewhere…", icon=QMessageBox.Critical, harmless=True):
+                self.save_session()
             return
         self._session_path = path
         remember_session(path)

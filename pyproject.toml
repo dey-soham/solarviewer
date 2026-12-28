@@ -38,7 +38,7 @@ dependencies = [
     "contourpy>=1.0.1",
     # Not on macOS: it has no wheels there, so pip would compile it, which
     # needs the casacore C++ libraries and fails on most Macs. Only Calibration
-    # tables and Create dynamic spectra (run on this computer) use it, and both
+    # tables and dynamic spectra from Measurement Sets (run on this computer) use it, and both
     # say so when it is missing; CASA carries its own casacore. On a Mac it
     # comes from conda-forge (see INSTALLATION.md).
     "python-casacore; sys_platform != 'darwin'",

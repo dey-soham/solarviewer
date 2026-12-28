@@ -558,7 +558,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.flag_plot.setMaximumWidth(0)
         self.flag_plot.hide()
 
-        # The name of the time axis, with the date ("Time on 2022-03-28 (UTC)")
+        # The name of the time axis, with the date ("UTC · 2022-03-28")
         self.date_label = pg.LabelItem("", justify="center")
         self.share_label = pg.LabelItem("", justify="center")
         for column, label in ((0, self.date_label), (2, self.share_label)):
