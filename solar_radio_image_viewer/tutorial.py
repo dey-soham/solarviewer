@@ -1308,9 +1308,9 @@ class MainWindowFigure(QWidget):
             ink = "accent_text" if index == 0 else "text_2"
             plan.icon(icon, self.RAIL / 2, y + 18, 20, ink)
             plan.words(self.RAIL / 2, y + 39, name, ink, 12, at="middle")
-        plan.icon("minus", 16, top + 434, 14)
+        plan.icon("minus", 16, top + 434)
         plan.words(self.RAIL / 2, top + 434, "100%", "text_2", 12, at="middle")
-        plan.icon("plus", self.RAIL - 16, top + 434, 14)
+        plan.icon("plus", self.RAIL - 16, top + 434)
 
     def _draw_picture(self, plan, painter):
         """The Sun at radio wavelengths, with a burst at its edge, and the colorbar."""

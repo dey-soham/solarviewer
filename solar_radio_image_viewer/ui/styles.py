@@ -121,7 +121,6 @@ ROLES = {
     "Label": "a QLabel naming the field beside it",
     "Hint": "a QLabel with a sentence that explains, in small type",
     "Caption": "a QLabel with a unit, a date, a size: the smallest and faintest",
-    "DialogTitle": "Title, as 1.4 named it",
     "SecondaryText": "a QLabel with a fact in small type, one step stronger than a Hint",
     "Meta": "Caption, as 1.4 named it",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
@@ -559,7 +558,7 @@ def _words(p):
     QLabel {{
         background-color: transparent;
     }}
-    QLabel#Title, QLabel#DialogTitle {{
+    QLabel#Title {{
         font-size: {FONT_TITLE}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}

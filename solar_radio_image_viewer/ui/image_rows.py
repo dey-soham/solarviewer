@@ -9,14 +9,13 @@ What is done to a row it says by the number of its image; the page does it.
 from typing import NamedTuple
 
 from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from .icons import IconLabel, set_icon
+from .icons import TILE, IconLabel, draw_tile, set_icon
 from .styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import ElidedLabel, as_typed
 
-SWATCH = 14
 BUTTON = CONTROL_SMALL  # a button in a row, wide and high
 LINE = 2  # round the row that has the keys, inside it
 # From the right edge of a row to that of its value: the eye and the x come after it
@@ -224,15 +223,44 @@ class _Row(QFrame):
             super().keyPressEvent(event)
 
 
+class _Swatch(QToolButton):
+    """The colour of an image as a small tile, or those it has from left to right; an
+    outline alone where it is not seen. It paints itself: the icon of a button lies
+    between two pixels of the screen at some scales, and one edge of a tile is gone."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("RowButton")
+        self.setFixedSize(BUTTON, BUTTON)
+        self.line = None
+
+    def show_line(self, line):
+        """The colour is that of the image that ``line``, a :class:`Line`, is about."""
+        self.line = line
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)  # (its ground, under the pointer)
+        line = self.line
+        if line is None:
+            return
+        tile = QRectF(0, 0, TILE, TILE)
+        tile.moveCenter(QRectF(self.rect()).center())
+        painter = QPainter(self)
+        if line.shown and line.drawn:
+            draw_tile(painter, tile, line.colours or [line.colour])
+        else:
+            draw_tile(painter, tile, [], line.colour or theme_manager.palette["text_2"])
+        painter.end()
+
+
 class LayerRow(_Row):
     """An image of the composite: its colour, its name, how far it is in time, its
     value; the eye that hides it, and the x that takes it out."""
 
     def __init__(self, rows):
         super().__init__(rows)
-        self.swatch = QToolButton()
-        self.swatch.setObjectName("RowButton")
-        self.swatch.setFixedSize(BUTTON, BUTTON)
+        self.swatch = _Swatch()
         self.swatch.setFocusPolicy(Qt.NoFocus)  # (under the rows are the same colours)
         self.swatch.setAccessibleName("Its colour")
         self.swatch.clicked.connect(self._ask_colour)
@@ -301,7 +329,7 @@ class LayerRow(_Row):
         shown = self.line.shown
         set_icon(self.eye, "eye" if shown else "eye-off")
         self.eye.setToolTip(f"{'Hide' if shown else 'Show'} it (Space). With Alt: it alone, or all again")
-        self.swatch.setIcon(_swatch(self.line, self.devicePixelRatioF()))
+        self.swatch.show_line(self.line)
         self.swatch.setEnabled(bool(self.line.colour))
         self.swatch.setToolTip("Another colour…" if self.line.colour else self.line.given)
 
@@ -495,30 +523,3 @@ class _Mark(QWidget):
 
     def paintEvent(self, _event):
         QPainter(self).fillRect(self.rect(), QColor(theme_manager.palette["accent_text"]))
-
-
-def _swatch(line, ratio):
-    """The colour of an image as a small tile, or those it has from left to
-    right; an outline alone where it is not seen."""
-    side = round(SWATCH * ratio)
-    pixmap = QPixmap(side, side)
-    pixmap.setDevicePixelRatio(ratio)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    fill = QColor(line.colour)
-    if line.colours:
-        fill = QLinearGradient(0, 0, SWATCH, 0)
-        for place, colour in enumerate(line.colours):
-            fill.setColorAt(place / (len(line.colours) - 1), QColor(colour))
-    if line.shown and line.drawn:
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(fill)
-        painter.drawRoundedRect(QRectF(0, 0, SWATCH, SWATCH), 4, 4)
-    else:
-        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_2"]), 1.2))
-        painter.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3.5, 3.5)
-    painter.end()
-    icon = QIcon(pixmap)
-    icon.addPixmap(pixmap, QIcon.Disabled)  # (one that cannot be chosen is no fainter for it)
-    return icon

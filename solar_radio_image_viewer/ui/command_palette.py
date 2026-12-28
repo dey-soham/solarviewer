@@ -104,10 +104,21 @@ class Entry:
         self.low = _low(self.text)
         self.begins = _begins(self.low)
 
-    @property
+    # (each letter typed asks for these of every entry there is)
+    @functools.cached_property
     def words(self):
         """All the words that it is called by, or its place."""
         return set(re.findall(r"\w+", f"{self.low} {self.also} {self.place}".lower()))
+
+    @functools.cached_property
+    def name_alone(self):
+        """Its text without what explains it ("Stokes I · the total intensity")."""
+        return self.low.partition(" · ")[0].rstrip("…")
+
+    @functools.cached_property
+    def places(self):
+        """Where it is and was, and what the last menu on the way to it is called."""
+        return f"{self.place} {self.was}".lower(), _low(self.place.rpartition(" > ")[2])
 
     @property
     def key(self):
@@ -237,12 +248,13 @@ def _points(words, entry):
     told = " ".join(telling) or typed
     if typed in entry.first or told in entry.first:
         return 130 + AFTER * entry.shows, AS_TYPED
-    if entry.low.partition(" · ")[0].rstrip("…") in (typed, told):  # ("Stokes I · the total intensity")
+    if entry.name_alone in (typed, told):
         return 125, AS_TYPED
     if typed in entry.once:
         return 115 + AFTER * entry.shows, AS_TYPED
-    in_that_menu = _low(entry.place.rpartition(" > ")[2]) in (typed, told)
-    total, counted, little, place, how, of_its_place = 0, 0, 0, f"{entry.place} {entry.was}".lower(), AS_TYPED, True
+    place, menu = entry.places
+    in_that_menu = menu in (typed, told)
+    total, counted, little, how, of_its_place = 0, 0, 0, AS_TYPED, True
     for word in words:
         if telling and word not in telling:
             little += _names(word, words, entry)
@@ -705,8 +717,10 @@ class CommandPalette(QWidget):
         self.list.setFixedHeight(rows * self._row_height)
         self.list.setVisible(self.model.rowCount() > 0)
         self.frame.layout().activate()
+        before = self.frame.geometry()
         self.frame.setGeometry((window.width() - width) // 2, top, width, self.frame.sizeHint().height())
-        self.update()
+        if self.frame.geometry() != before:
+            self.update()  # (its shadow, and with that all of the window under it: not with each letter)
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Resize:
