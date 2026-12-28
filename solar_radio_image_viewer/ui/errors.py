@@ -106,6 +106,10 @@ def dress(box):
         grid.addWidget(details, 3, 0, 1, 2)
     grid.setRowMinimumHeight(4, SPACE_XL)
     grid.addWidget(box.findChild(QDialogButtonBox), 5, 0, 1, 2)
+    for button in box.buttons():
+        # (Qt gave it the look of a button without a role as the box got it: what deletes was not red)
+        button.style().unpolish(button)
+        button.style().polish(button)
 
 
 def word_details_button(box):
