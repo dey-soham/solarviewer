@@ -214,6 +214,8 @@ COMMANDS = {
     "three images": Command("Combine > Three", (), "panel pane layout row", full="Three images side by side"),
     "four images": Command("Combine > Four", (), "compare split panel pane layout grid", full="Four images side by side"),
     "six images": Command("Combine > Six", (), "panel pane layout grid", full="Six images side by side"),
+    "other images beside": Command("Combine > With other images…", (), "open file add compare beside panel pane",
+                                   full="Side by side with other images…"),
     "image itself": Command("Combine > The image itself", (), "difference off end"),
     "running difference": Command("Combine > Minus the image before", ("D",), "running difference subtract change",
                                   first=("subtract", "difference", "running difference")),

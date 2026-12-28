@@ -15,6 +15,7 @@ from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAction, QApplication, QMessageBox
 
+from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
@@ -851,6 +852,9 @@ class MenusMixin:
                 "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
                 tick=lambda pane, size=size: pane.page.layout_size == size,
                 why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
+        add("other images beside", self._with_pane(lambda pane: pane.choose_beside()),
+            "Choose them from any folder: each has a picture of its own, beside this one", IMAGE_NEEDED,
+            why=lambda pane: NO_ROOM if len(pane.page.panes) >= MOST_BESIDE else "")
         self._heading(menu, "Difference")
         self.difference_actions = {}
         for kind, name in DIFFERENCES.items():

@@ -305,7 +305,7 @@ class CombineMixin:
         composite = self.composite
         apart = [name for name, _image in self.images_of_composite()] if composite is not None else ()
         offers = {
-            COMPOSITE: offered(choices(shown, around, self._picked, why)),
+            COMPOSITE: offered(choices(shown, around, self._picked, why))._replace(no_files=shown.no_place),
             BESIDE: beside(
                 shown, around, Page(len(self.page.panes), self.page.layout_size, tuple(apart)),
                 timeline.steps[peak] if 0 <= peak < len(timeline.steps) else "",
@@ -313,7 +313,7 @@ class CombineMixin:
             ),
             LESS: less(shown, self._stepped_through()),
         }
-        self._composite_card.show_offers(subject, offers, {*self._kinds_there(), *self._differences_there()}, shown.no_place)
+        self._composite_card.show_offers(subject, offers, {*self._kinds_there(), *self._differences_there()})
         return offers
 
     def _kinds_there(self):
@@ -468,7 +468,11 @@ class CombineMixin:
         """Images that the user chooses, with that of the pane."""
         if part == COMPOSITE:
             self._make_of_files()
-            return
+        else:
+            self.choose_beside()
+
+    def choose_beside(self):
+        """Show images that the user chooses side by side with that of the pane."""
         paths = choose_images(self, "Images side by side with this one", self.source_folder())
         if paths:
             self.window().open_beside(self, [Placed(path) for path in paths])

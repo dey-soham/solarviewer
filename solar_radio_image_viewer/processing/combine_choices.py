@@ -30,6 +30,7 @@ from .differences import Difference, NotAlike, base_for, image_before
 
 COMPOSITE, BESIDE, LESS = PARTS = "composite", "beside", "less"  # of the card
 MOST_BESIDE = 6  # images on one page
+NO_ROOM = f"A tab has room for {MOST_BESIDE} images: close one of them first"
 PLACES = "2", "3", "4", "6"
 SIDE_BY_SIDE = {
     "next": "With an image that is open",
@@ -60,6 +61,7 @@ class Offer(NamedTuple):
     why: str = ""  # why there are not more
     whole: str = ""  # the same in full, where that is longer
     elsewhere: bool = False  # they may be in another folder
+    no_files: str = ""  # why no images can be chosen by hand
 
 
 def offered(rows):
@@ -98,7 +100,7 @@ def beside(shown, around=None, page=None, peak="", count=0):
     why = ""
     if around is not None and not any(row.kind in ("spectrum", "three") for row in rows):
         why = "The folder has no image of another time or frequency"
-    return Offer(tuple(rows), why)
+    return Offer(tuple(rows), why, no_files=NO_ROOM if page.images >= MOST_BESIDE else "")
 
 
 def _open(shown, page):
