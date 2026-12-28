@@ -26,11 +26,11 @@ from PyQt5.QtWidgets import (
 from ...processing.composite_rules import frequency_text
 from ...ui.background import wait_for
 from ...ui.busy import busy
-from ...ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS
-from ...ui.widgets import as_typed, link_button
+from ...ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
+from ...ui.widgets import as_typed, quiet_button
 from ..titles import file_name, has_tenths, of_one_day, time_text
 from .helpers import _format_duration, counted, hint
-from .planner import PlanSpec
+from .planner import PlanSpec, is_time
 
 TABLE_ROWS = 8  # of its images to be seen at a time, at most
 TICK, TIME, IMAGE, CONTOURS, LAYERS = range(5)  # the table's columns
@@ -265,7 +265,7 @@ class FramesMixin:
         table.rowChosen.connect(self._preview_row)
         block.body.addWidget(table)
 
-        self.include_all_btn = link_button("Take all again", self._include_all_frames, flush=True)
+        self.include_all_btn = quiet_button("Take all again", self._include_all_frames)
         self.include_all_btn.setToolTip("Tick every image again")
         block.body.addWidget(self.include_all_btn, 0, Qt.AlignLeft)
         self._show_no_frames("")
@@ -306,10 +306,14 @@ class FramesMixin:
 
     def _use_plan(self, plan, options):
         """``plan`` (see planner.PlanResult) as _video_files returns it."""
+        for edit in self.times_fields.edits:
+            tone = None if is_time(edit.text()) else "error"
+            if edit.property("tone") != tone:
+                set_tone(edit, tone)
         if plan.plan is not None:
             self._show_frames(plan.plan, plan.apart)
         else:
-            self._show_no_frames(plan.problem[1])
+            self._show_no_frames(plan.problem[1], plan.span)
         if plan.problem:
             return [], plan.problem
         options.update(plan.updates)
@@ -328,14 +332,15 @@ class FramesMixin:
         for edit, text in zip((self.frame_start_edit, self.frame_end_edit), ends):
             edit.setPlaceholderText(text[11:] if one_day else text)
 
-    def _show_no_frames(self, why):
+    def _show_no_frames(self, why, span=()):
+        """No frames, and ``why``; the images there are, if any, are of the ``span``."""
         self._shown_frame_rows, self._apart = None, {}
         self._rows_in = []
         self.frames_table.setRowCount(0)
         self.frames_table.hide()
         self.frames_table.setColumnHidden(CONTOURS, True)
         self.frames_table.setColumnHidden(LAYERS, True)
-        self._name_ends()
+        self._name_ends(span)
         self.frames_summary_label.setText(why)
         self._frames_block.set_aside("")
         self._offer_include_all()
