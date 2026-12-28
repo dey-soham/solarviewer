@@ -28,7 +28,6 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.floating import Floating, covered, middle_of
-from ..dialogs.form import readable_number
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
 from ..processing.workers import reason
@@ -46,7 +45,7 @@ from ..utils.whole_files import whole_file
 from .measuring import PROFILE, ends_of, point_text
 from .place_fields import FRAMES, PlaceFields, frame_of
 from .profile import measure
-from .profile_plot import Kept, ProfileCurve, profile_figure
+from .profile_plot import Kept, ProfileCurve, number_shown, profile_figure
 
 logger = logging.getLogger(__name__)
 
@@ -255,9 +254,9 @@ class ProfilePanel(Floating):
                 ("Peak", values.max()), ("Lowest", values.min()), ("Mean", values.mean()),
                 ("Standard deviation", values.std()),
             ):
-                text[name] = readable_number(value)
+                text[name] = number_shown(value)
         if found.peak is not None:
-            text["FWHM"] = f"{readable_number(found.peak[2] - found.peak[1])} {profile.unit}"
+            text["FWHM"] = f"{number_shown(found.peak[2] - found.peak[1])} {profile.unit}"
         for name, label in self.numbers.items():
             label.setText(text[name])
         self.numbers["FWHM"].setToolTip(f"None: {found.no_peak}" if found.no_peak else "")
@@ -309,7 +308,7 @@ class ProfilePanel(Floating):
         if gaussian is None:
             return f"No Gaussian: {self.found.no_gaussian}"
         return "Gaussian: " + ", ".join(
-            f"{name} {readable_number(value)} ± {readable_number(error, 2)} {unit}".rstrip()
+            f"{name} {number_shown(value)} ± {number_shown(error, 2)} {unit}".rstrip()
             for name, (value, error), unit in (
                 ("FWHM", gaussian.width, ""), ("centre", gaussian.centre, profile.unit),
                 ("height", gaussian.height, profile.value_unit),
@@ -323,9 +322,9 @@ class ProfilePanel(Floating):
             own = profile.quantity + (f" in {profile.value_unit}" if profile.value_unit else "")
             return f"Kept, of other axes ({own}): {self.kept.words}"
         values = profile.values[np.isfinite(profile.values)]
-        numbers = [f"peak {readable_number(values.max())}"] if len(values) else []
+        numbers = [f"peak {number_shown(values.max())}"] if len(values) else []
         if found.peak is not None:
-            numbers.append(f"FWHM {readable_number(found.peak[2] - found.peak[1])} {profile.unit}")
+            numbers.append(f"FWHM {number_shown(found.peak[2] - found.peak[1])} {profile.unit}")
         return ", ".join([f"Kept, in grey: {self.kept.words}", *numbers])
 
     def log_full_width(self):
