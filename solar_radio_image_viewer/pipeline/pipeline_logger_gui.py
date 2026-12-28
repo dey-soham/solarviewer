@@ -1655,10 +1655,10 @@ class PipelineLoggerGUI(FileViewer):
 
     def _export_logs(self):
         """Save the lines as a CSV file."""
-        logs = self._logs_to_export()
+        suggested = f"{os.path.splitext(self.path)[0]}.csv"
+        logs = self._logs_to_export()  # (while it asks, a log that is being read can take the place of this one)
         if logs is None:
             return
-        suggested = f"{os.path.splitext(self.path)[0]}.csv"
         filename, _ = ask_save_path(self, "Save as CSV", suggested, "CSV files (*.csv)", ".csv")
         if not filename:
             return
