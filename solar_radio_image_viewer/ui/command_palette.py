@@ -30,11 +30,11 @@ from PyQt5.QtWidgets import (
 )
 
 from .icons import IconLabel
+from .popups import paint_shadow
 from .styles import (
     FONT_BODY,
     FONT_CAPTION,
     RADIUS,
-    RADIUS_LG,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
@@ -621,13 +621,15 @@ class _Field(QLineEdit):
 class CommandPalette(QWidget):
     """The finder, over ``window`` until something is done or the focus goes
     elsewhere. ``entries`` is what there is to find, ``used`` the keys of
-    those used lately, ``files`` a ``FolderFiles``. ``do(entry)`` is called
-    with the one chosen, once the finder is gone. ``links``: what to do where
-    nothing is found, as (words, a function)."""
+    those used lately, ``files`` a ``FolderFiles``, or another whose ``found(words)``
+    gives what there is besides. ``do(entry)`` is called with the one chosen, once
+    the finder is gone. ``links``: what to do where nothing is found, as (words, a
+    function). ``asks``: the words in the empty field."""
 
     closed = pyqtSignal()
 
-    def __init__(self, window, entries, do, used=(), files=None, links=()):
+    def __init__(self, window, entries, do, used=(), files=None, links=(),
+                 asks="What do you want to do? A command, a colormap, an image by its time…"):
         super().__init__(window)
         self._entries, self._do, self._used, self._files = entries, do, list(used), files
         self._before: Optional[QWidget] = window.focusWidget()  # has the keyboard again afterwards
@@ -639,7 +641,7 @@ class CommandPalette(QWidget):
         layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_S)
         layout.setSpacing(SPACE_S)
         self.field = _Field()
-        self.field.setPlaceholderText("What do you want to do? A command, a colormap, an image by its time…")
+        self.field.setPlaceholderText(asks)
         self.field.setAccessibleName("What to find")
         self.field.setTextMargins(2, 0, 0, 0)  # (its words begin where those of the rows do)
         self.field.textChanged.connect(self._find)
@@ -707,16 +709,8 @@ class CommandPalette(QWidget):
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
-        """A shadow under the frame, which lifts it off the window."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 5))
-        around = QRectF(self.frame.geometry()).translated(0, 6)
-        for spread in range(24, 0, -2):
-            painter.drawRoundedRect(
-                around.adjusted(-spread, -spread, spread, spread), RADIUS_LG + spread, RADIUS_LG + spread
-            )
+        """The shadow of the frame, that of a menu."""
+        paint_shadow(QPainter(self), self.frame.geometry())
 
     def mousePressEvent(self, event):
         self.close()  # (beside the frame)

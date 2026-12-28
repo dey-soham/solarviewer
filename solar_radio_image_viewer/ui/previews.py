@@ -167,15 +167,16 @@ def picture_in_small(path):
 
 
 def draw_spectrum(path):
-    """The picture of a dynamic spectrum, as the strip with the whole file in its
-    viewer shows it: the time goes to the right, the low frequencies are at the
-    bottom, and each channel is seen against its median, so that a burst is not lost
-    beside a channel with interference. Of a large file some of the samples are read."""
+    """The picture of a dynamic spectrum, as its viewer keeps one of a file it has
+    open: the time goes to the right, the low frequencies are at the bottom, each
+    channel is seen against its median, and the range is the one that bursts show in
+    beside channels with interference. Of a large file some of the samples are read."""
     import matplotlib
     from astropy.io import fits
     from PIL import Image
 
     from ..pipeline.spectra_common import dark_in_linear, log_steepness
+    from ..pipeline.spectra_range import range_of
 
     try:
         values, columns_are_times, upwards = _some_samples(fits.open(path, memmap=True, lazy_load_hdus=True))
@@ -187,7 +188,7 @@ def draw_spectrum(path):
     medians = np.nanmedian(values, axis=1, keepdims=True)
     values = values - medians if (medians <= 0).any() else values / medians
     finite = values[np.isfinite(values)]
-    low, high = np.percentile(finite, (1, 99))
+    low, high = range_of(values.T)
     shades = np.clip((values - low) / ((high - low) or 1), 0, 1)
     if dark_in_linear(finite, low, high):
         steep = log_steepness(low, high)

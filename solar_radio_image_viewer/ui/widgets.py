@@ -969,23 +969,26 @@ def key_parts(key):
     return [part for part in key.split("+") if part]
 
 
+CAPS_IN_LINE = 19  # letters: as wide as Ctrl+Shift+Z
+
+
 def key_caps(keys):
     """``keys``, which do the same ("Ctrl+Y", "Ctrl+Shift+Z"), drawn as keys:
     a cap for each one pressed, "+" between them and "or" between the
-    alternatives; long alternatives one under the other."""
+    alternatives, as many on a line as there is room for."""
     cell = QWidget()
     lines = QVBoxLayout(cell)
     lines.setContentsMargins(0, 0, 0, 0)
     lines.setSpacing(SPACE_XS)
-    parts = [part for key in keys for part in key_parts(key)]
-    stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 12)
-    line = None
+    line, taken = None, 0
     for index, key in enumerate(keys):
-        if line is None or stacked:
-            line = QHBoxLayout()
+        wide = sum(3 + len(part) for part in key_parts(key))  # (in letters: a cap takes the room of three more)
+        if line is None or taken + wide > CAPS_IN_LINE:
+            line, taken = QHBoxLayout(), 0
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(SPACE_XS)
             lines.addLayout(line)
+        taken += wide
         for word, role in ([("or", "Caption")] if index else []) + [
             pair
             for i, part in enumerate(key_parts(key))
