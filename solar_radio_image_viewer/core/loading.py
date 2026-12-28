@@ -467,7 +467,7 @@ class LoadingMixin:
             cancelled, what = isinstance(e, Cancelled), product_words(stokes)
             self.show_status_message(f"Loading {what} cancelled" if cancelled else f"Could not show {what}")
             if isinstance(e, StokesUnavailable):
-                # e.g. "The image has no Stokes Q plane (its planes are I, V)."
+                # e.g. "The image has no Stokes Q plane (only I, V)."
                 toast(self, f"Cannot show {what}", str(e), tone="warning")
             elif not cancelled:
                 said = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)

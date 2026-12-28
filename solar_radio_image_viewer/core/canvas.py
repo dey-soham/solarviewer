@@ -289,7 +289,7 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
     ``_view_anim``, ``whole_extent``, ``window``, ``_zoom_timer``
     """
 
-    series_layers = ()  # what the Time series window has over the image (tools/series_layer.py)
+    series_layers = ()  # what the window Light curves has over the image (tools/series_layer.py)
 
     def setup_canvas(self, parent_layout):
         self.figure = Figure(figsize=(5, 5), dpi=100)
@@ -698,7 +698,7 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
         self._refresh_overlays()
 
     def _refresh_overlays(self):
-        """The regions, what the Time series window shows here and the
+        """The regions, what the window Light curves shows here and the
         Annotate tool's handles, where the view and the image put them now."""
         CanvasOverlay.refresh(self._region_layer)  # (its own tells others, too, that the regions are not the same)
         for layer in self.series_layers:

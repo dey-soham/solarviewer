@@ -73,7 +73,7 @@ class _CanvasBar(QFrame):
     def fit(self):
         if self._fitting or self.layout() is None:
             return
-        self._fitting, before = True, self._step
+        self._fitting, tried = True, False
         try:
             need = self._need()
             if self._needs.get(self._step) != need:
@@ -82,15 +82,17 @@ class _CanvasBar(QFrame):
             last = len(self.optional) + 1
             while self._needs[self._step] > self.width() and self._step < last:
                 self._set_step(self._step + 1)
+                tried = True
             # Back a step when that is known to fit, or not known (then it is tried)
             while self._step > 0 and self._needs.get(self._step - 1, 0) <= self.width():
                 self._set_step(self._step - 1)
+                tried = True
                 if self._needs[self._step] > self.width():
                     self._set_step(self._step + 1)
                     break
         finally:
             self._fitting = False
-        if self._step != before:
+        if tried:  # (also if all is as before: what was there for a moment has squeezed the others)
             self._lay_out()
 
     def _lay_out(self):
