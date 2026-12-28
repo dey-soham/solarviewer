@@ -67,13 +67,23 @@ class LevelChips(QWidget):
         for chip in before.values():
             chip.hide()
             chip.deleteLater()
-        before = None
+        before = self._in_front()
         for part in (*self._chips.values(), self._add, self._field):
             if before is not None:
                 QWidget.setTabOrder(before, part)
             before = part
         self._place()
         self.updateGeometry()
+
+    def _in_front(self):
+        """What the Tab key goes to the first of them from, if there is anything: a
+        chip made later would come after all else in the window."""
+        widget = self._add.previousInFocusChain()
+        while widget is not self._add:
+            if widget is not self and not self.isAncestorOf(widget) and widget.focusPolicy() & Qt.TabFocus:
+                return widget
+            widget = widget.previousInFocusChain()
+        return None
 
     def _new_chip(self):
         chip = QPushButton(self)
