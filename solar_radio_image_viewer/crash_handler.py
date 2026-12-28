@@ -179,14 +179,16 @@ def _write_report(report_path, when, fatal, details, notes=(), language="python"
 
     # The application's recent output, from its log file (the log window's
     # text must not be read here: the error may come from another thread)
-    logs = "Logs unavailable."
-    try:
-        from .app_logging import current_log
+    from .app_logging import current_log
 
-        with open(log or current_log(), "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 4 * LOG_TAIL_CHARS))  # UTF-8: up to 4 bytes a character
-            logs = f.read().decode("utf-8", errors="replace")
+    log = log or current_log()
+    logs = "Logs unavailable." if log else "It writes no log file."
+    try:
+        if log:
+            with open(log, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 4 * LOG_TAIL_CHARS))  # UTF-8: up to 4 bytes a character
+                logs = f.read().decode("utf-8", errors="replace")
     except OSError:
         pass
 
@@ -665,3 +667,14 @@ def install_crash_handler(program=MAIN_PROGRAM):
 
     if hasattr(threading, "excepthook"):
         threading.excepthook = thread_excepthook
+
+
+def look_after(window, program):
+    """An error in ``window``, which a command typed in a terminal has opened, is
+    reported and told from now on, and the window stays: PyQt aborts a program on
+    one that nothing takes. ``program``: as for :func:`install_crash_handler`."""
+    from .app_logging import write_no_log
+
+    write_no_log()
+    install_crash_handler(program)
+    set_main_window(window)
