@@ -127,9 +127,10 @@ _MAIN_WINDOW_LEGEND = (
     ("The image", "With its colorbar. Drop files here to open them. See [[navigation]]."),
     (
         "Bar under the image",
-        "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
-        "files of the folder, the zoom, the layouts for [[comparing|comparing images]] and the button "
-        "for [[composites]]. With several images in the folder, the [[timeline|timeline]] is above it.",
+        "The files of the folder, the layouts for [[comparing|comparing images]] and the button "
+        "for [[composites]]. With several images in the folder, the [[timeline|timeline]] is above it. "
+        "The tools (**Move**, **Region**, **Ruler**, **Profile**, **Annotate**) and the zoom are at the "
+        "left of the image.",
     ),
     (
         "Inspector header",
@@ -158,9 +159,9 @@ _IMAGE_KEYS = (
     (("+", "="), "Zoom in"),
     ("-", "Zoom out"),
     ("Arrow keys", "Move the view"),
-    ("H", "Pan tool"),
-    ("B", "Rectangle tool: draw a region"),
-    ("E", "Ellipse tool: draw a region"),
+    ("H", "Move tool"),
+    ("B", "Region tool: draw a rectangle"),
+    ("E", "Region tool: draw an ellipse"),
     ("L", "Ruler tool: measure a distance"),
     ("P", "Profile tool: the values along a line"),
     ("A", "Annotate tool: text, arrows and shapes"),
@@ -214,7 +215,7 @@ _MENU_KEYS = (
 # before a plus ("Shift+Drag") is drawn as a key
 _MOUSE = (
     (("Scroll", "Pinch"), "Zoom about the pointer (**Images** in {Edit > Preferences…} turns this off)"),
-    ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
+    ("Middle-drag", "Move the image; with the **Move** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
     ("Double-click", "Zoom in, with the **Move** tool (with `Shift`: out); on an annotation, change it"),
     ("Shift+Drag", "A square or a circle (**Rectangle**, **Ellipse**); 15° steps when turning"),
@@ -277,7 +278,7 @@ SECTIONS = (
             "stretch in the top bar. More in [[display]].",
             "Look closer: scroll over the image to zoom at the pointer, drag with the middle button to "
             "move it, and press `R` to see all of it again. More in [[navigation]].",
-            "Measure a source: press `B` for the **Rectangle** tool and drag a box round it, then "
+            "Measure a source: press `B` for the **Region** tool and drag a box round it, then "
             "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std dev, Sum "
             "and RMS of the pixels inside. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
@@ -780,13 +781,14 @@ SECTIONS = (
             ("R", "Reset the view: the whole image"),
             ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),
             ("Arrow keys", "Move the view"),
-            ("H", "The Pan tool"),
+            ("H", "The Move tool"),
         ), "image"),
         Heading("With the buttons"),
-        Para("Near the right end of the bar under the image, before the layout buttons, are the "
-             "buttons to zoom in (`+`) and out (`-`), the zoom level between them, and those for the "
-             "whole image (`R`) and 1° × 1° of it (`1`). In a narrow window some buttons give way; "
-             "their keys still work."),
+        Para("At the left of the image, under the tools: **Whole image** (`R`), **The Sun** (its whole "
+             "disk with a margin, wherever it is on the image), and the buttons to zoom out (`-`) and in "
+             "(`+`) with the zoom level between them. A click on that offers more: 1° × 1° (`1`), the "
+             "pixels one to one, and the view before. In a low window some buttons give way; their keys "
+             "still work."),
         Bullets((
             "Scrolling, a middle-drag and a right-drag move the view whichever tool is chosen: also "
             "between the two clicks of the **Ruler** or the **Profile**.",
@@ -799,18 +801,20 @@ SECTIONS = (
     Section("regions", "Measure and annotate", "Regions and statistics", (
         Para("A region is a rectangle or an ellipse drawn on the image to measure what is inside it."),
         Steps((
-            "Choose **Rectangle** (`B`) or **Ellipse** (`E`) in the bar under the image and drag on "
-            "the image. Hold `Shift` for a square or a circle.",
+            "Choose **Region** (`B`) at the left of the image, and on its card **Rectangle** or "
+            "**Ellipse** (`E`), and drag on the image. Hold `Shift` for a square or a circle. Then the "
+            "tool goes back to **Move**, unless **Keep drawing** is on.",
             "The **Statistics** tab of the inspector shows the region's Min, Max, Mean, Std dev, Sum "
             "and RMS, of the pixels whose middles it holds, its flux density where the image says "
             "enough for it, and above them its centre and size on the sky and how many pixels that "
             "is; the status bar repeats the main ones.",
-            "With either tool, click a region to select it: drag it to move it, drag its handles to "
-            "resize it and the round handle to turn it (`Shift`: in 15° steps).",
+            "Click a region to select it: drag its line to move it, its handles to resize it and the "
+            "round handle to turn it (`Shift`: in 15° steps). With **Region** in the hand the arrow keys "
+            "move it by a pixel, with `Shift` by ten.",
             "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
             "**Name, place, size and angle** on the page Measure of the inspector.",
-            "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
-            "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
+            "`Delete` or `Backspace` removes the selected region and `Esc` deselects it; **Delete**, "
+            "beside its name, does the same, and "
             "{Measure > Delete all regions} removes every region (Undo brings them back).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
@@ -881,7 +885,9 @@ SECTIONS = (
             "The panel **Profile** plots the values along the cut. It follows while you drag an end, and "
             "from image to image, and says the **FWHM** where there is one clear peak. **Gaussian** fits "
             "one, **Width** takes the mean across so many pixels, and **Position…** is for typing where "
-            "the cut is.",
+            "the cut is, on the sky or in pixels.",
+            "**Keep** leaves the curve in the plot, in grey, for the next ones to be compared with: of "
+            "another cut, or of another image.",
             "**Copy**, or **Save** and **Data…**, gives the values with the pixel and the sky position of "
             "each point; **Figure…** saves the plot. **Over time…** shows the same line in all images of "
             "the folder ([[speeds]]).",
@@ -1130,8 +1136,8 @@ SECTIONS = (
             "of the window. **Transparent background** is for a slide of another colour.",
             "**Shown**: what is over and round the image can be left out, and the **Regions** put in, "
             "which are off at first. **Overlays** are the grids, the solar disk, the scale bar, the "
-            "contours, the annotations, and the ruler's and the profile's lines while their tool is "
-            "chosen ([[measuring]]). A composite ([[composites]]) has its key beside it: all of it, or in a "
+            "contours, the annotations, and the ruler's and the profile's lines "
+            "([[measuring]]). A composite ([[composites]]) has its key beside it: all of it, or in a "
             "narrow column what leaves room for the picture.",
             "**File**: PDF for a paper and SVG for a drawing program, where text stays text and the "
             "image keeps its own pixels; PNG or TIFF with a **Resolution**. A name ending in .eps, "
