@@ -513,7 +513,7 @@ class DifferenceMenuMixin:
     """
 
     def _add_difference_menu(self, image_menu):
-        menu = image_menu.addMenu("Difference")
+        menu = self.difference_menu = image_menu.addMenu("Difference")
         self.needs(menu.menuAction(), IMAGE_NEEDED)
         group = QActionGroup(self)
         self.difference_actions = {}

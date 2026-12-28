@@ -9,10 +9,8 @@ import time
 import traceback
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (
-    QMessageBox,
-)
+from PyQt5.QtCore import QObject, QPoint, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtWidgets import QMenu, QMessageBox
 
 from ..processing import fits_io
 from ..ui.activity import track_thread
@@ -30,10 +28,6 @@ logger = logging.getLogger(__name__)
 # connect again before the next (the last one from then on): a server
 # that is down, or a laptop off the network, is not asked every 5 s
 RECONNECT_WAITS = (10, 20, 40, 80, 160, 300)
-
-
-# What the status bar's button says it does with no server
-NOT_CONNECTED = "Connect to a server, to open the images on it (Ctrl+Shift+R)"
 
 
 def _wait_text(seconds):
@@ -459,24 +453,22 @@ class RemoteModeMixin:
             )
         )
 
+        # (the status line has nothing to say of a server while there is none)
         button = self.remote_status_btn
         text, tip = {
-            "": ("Not connected", NOT_CONNECTED),
-            "connected": (server, f"Connected to {server}. Click to disconnect"),
+            "": ("", ""),
+            "connected": (server, f"Connected to {server}. Click for its images, or to disconnect"),
             "lost": (
                 "Connection lost",
                 f"The connection to {server} was lost. It is tried again now and then; click to try now",
             ),
             "refused": ("Login refused", f"{server} refused the login. Click to sign in again"),
-            "reconnecting": (
-                "Reconnecting…",
-                f"Connecting to {server} again. File > Remote server > Disconnect gives up",
-            ),
+            "reconnecting": ("Reconnecting…", f"Connecting to {server} again. Click to give up"),
         }[state]
         button.setText(text)
         button.setToolTip(tip)
         button.set_on(connected, lost=state in ("lost", "refused"))
-        button.setEnabled(state != "reconnecting")
+        button.setVisible(bool(state))
 
         for pane in self.all_panes():
             pane.follow_server()
@@ -485,15 +477,16 @@ class RemoteModeMixin:
             QTimer.singleShot(0, self.open_waiting_images)
 
     def _on_remote_status_clicked(self):
-        """The status bar's button: connect, disconnect at once, or make the
-        lost connection again."""
-        state = self._connection_state()
-        if state == "connected":
-            self.disconnect_remote()
-        elif state:
-            self.reconnect_remote()
-        else:
-            self.show_remote_connection_dialog()
+        """The server in the status line: a menu over it, of what can be done
+        with it now."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.addActions([
+            action for action in (self.reconnect_remote_act, self.browse_remote_act, self.disconnect_remote_act)
+            if action.isVisible()
+        ])
+        corner = self.remote_status_btn.mapToGlobal(QPoint(self.remote_status_btn.width(), 0))
+        menu.popup(corner - QPoint(menu.sizeHint().width(), menu.sizeHint().height()))
 
     def _start_connection_health_timer(self):
         """Start a timer to periodically check connection health."""
