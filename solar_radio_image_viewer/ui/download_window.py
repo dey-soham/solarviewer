@@ -941,11 +941,11 @@ class DownloadSide(WorkSide):
             self.open_in_viewer()
 
     def _nothing_came(self, why):
-        self._ended("nothing found")
+        """The archive had nothing after all: ``why``, with the ways on (rich text)."""
+        self._ended("nothing found", why, "warning")
         self.progress_count.setText(f"No {self.RESULTS[1]}")
         self._not_done()
-        self.banner.say(why, "warning")
-        self.over.emit(f"{self.request_name()}: {why[:1].lower()}{why[1:]}", "warning")
+        self.over.emit(f"Nothing found of {self.request_name()}", "warning")
 
     def _left(self):
         """What a download that was stopped, or failed, leaves in the folder, in

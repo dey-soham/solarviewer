@@ -1701,7 +1701,7 @@ class SolarSide(DownloadSide):
         files = sorted(files)  # (as the viewer steps through the folder)
         trouble = self._trouble()
         if not files:
-            self._nothing_came(f"{first_up(self.archive_name())} has no images for this time")
+            self._nothing_came(self._none_text(self._estimate))
             return
         self._fetched = max(self._fetched, len(files))
         if self.calibrate_checkbox.isChecked():

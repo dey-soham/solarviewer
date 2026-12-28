@@ -130,7 +130,7 @@ class Source:
 
     def at_work(self, start, end):
         """Those of its choices that see the Sun in the window, where that
-        depends on it."""
+        depends on it: first those that do at both its ends."""
         return []
 
     def receivers(self, estimate):
@@ -233,8 +233,9 @@ class Rstn(Source):
         return f"{station} observes about {_hours_text(site['hours'])}; this time range falls in its night"
 
     def at_work(self, start, end):
-        return [name for name, site in rdd.RSTN_SITES.items()
+        seen = [name for name, site in rdd.RSTN_SITES.items()
                 if self._covers(site, start.year) and rdd.rstn_observes(name, start, end)]
+        return sorted(seen, key=lambda name: not all(rdd.rstn_observes(name, at, at) for at in (start, end)))
 
     def download(self, p, **hooks):
         path = rdd.rstn_spectrum(
