@@ -249,8 +249,12 @@ class WindowHead(QFrame):
         if event.type() in (QEvent.Resize, QEvent.LayoutRequest) and self._spare:
             hidden = [widget for widget in self._spare if widget.isHidden()]
             more = sum(widget.sizeHint().width() + widget.parentWidget().layout().spacing() for widget in hidden)
-            for widget in self._spare:
-                widget.setVisible(self.sizeHint().width() + more <= self.width())
+            room = self.sizeHint().width() + more <= self.width()
+            if room == bool(hidden):
+                for widget in self._spare:
+                    widget.setVisible(room)
+                    widget.parentWidget().updateGeometry()
+                self._row.activate()  # (at once: else one sees the subject cut short first)
         return done
 
     def _change(self):
