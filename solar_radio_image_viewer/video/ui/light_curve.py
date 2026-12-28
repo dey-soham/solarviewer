@@ -23,7 +23,7 @@ from ..lightcurve import IMAGE_AREAS, LAYER_AREAS, MAX_CURVES, QUANTITIES, defau
 from .helpers import beside, counted, enable_with_reason, offer
 
 # As the choices call them (the plot itself writes the words of 1.4)
-AREAS = {"shown": "All that is shown", "box": "A box", "all": "Whole image", "contour": "Inside the lowest contour"}
+AREAS = {"shown": "All that is shown", "box": "A box", "all": "Whole image", "contour": "Inside the contours"}
 
 
 def _capital(text):
@@ -42,8 +42,8 @@ class LightCurveMixin:
         self._curve_grid.setContentsMargins(0, 0, 0, 0)
         self._curve_grid.setHorizontalSpacing(SPACE_S)
         self._curve_grid.setVerticalSpacing(SPACE_S)
-        self._curve_grid.setColumnStretch(0, 1)
-        self._curve_grid.setColumnStretch(1, 1)
+        self._curve_grid.setColumnStretch(0, 5)
+        self._curve_grid.setColumnStretch(1, 8)
         block.body.addWidget(curves)
         self.add_curve_btn = link_button("Add a curve", self._add_curve, flush=True)
         block.body.addWidget(self.add_curve_btn, 0, Qt.AlignLeft)
@@ -67,6 +67,7 @@ class LightCurveMixin:
             "Each ÷ its highest: between 0 and 1, to compare the shapes of curves\n"
             "of different size or unit"
         )
+        self.line_plot_y_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.line_plot_log_check = QCheckBox("Log")
         self.line_plot_log_check.setToolTip("The values in powers of ten (those above 0 only)")
         block.add_row("Values", beside((self.line_plot_y_combo, 1), self.line_plot_log_check))
@@ -81,7 +82,7 @@ class LightCurveMixin:
         self.curve_box = None
         self.curve_box_label = QLabel()
         self.curve_box_label.setObjectName("Label")
-        self.choose_box_btn = QPushButton("Drag it on the picture")
+        self.choose_box_btn = QPushButton("Drag on the picture")
         self.choose_box_btn.setAutoDefault(False)
         self.choose_box_btn.setCheckable(True)
         self.choose_box_btn.setToolTip(
@@ -89,10 +90,10 @@ class LightCurveMixin:
             "from (press again, or Esc, to leave it)"
         )
         self.choose_box_btn.toggled.connect(self._ask_for_curve_box)
-        block.add_row("Box", beside(self.choose_box_btn, stretch=True))
         self.clear_box_btn = link_button("Forget it", lambda: (self._set_curve_box(None), self.schedule_preview()))
         self.clear_box_btn.setToolTip("Its curves are of all that is shown then")
-        self._box_words = block.add_row("", beside((self.curve_box_label, 1), self.clear_box_btn))
+        block.add_row("Box", beside(self.choose_box_btn, self.clear_box_btn, stretch=True))
+        self._box_words = block.add_row("", self.curve_box_label)
         self.show_curve_box_check = QCheckBox("Outline the box in the video")
         self.show_curve_box_check.setChecked(True)
         self.show_curve_box_check.setToolTip("Draw the box on the image, if a curve is of it")
@@ -153,7 +154,7 @@ class LightCurveMixin:
             source, quantity, area = QComboBox(), QComboBox(), QComboBox()
             source.setToolTip("What the curve is of: the image, or that of a set of contours")
             quantity.setToolTip("Sum: of a Jy/beam image, the integrated flux in Jy (÷ the beam area)")
-            area.setToolTip("The pixels it is worked out from")
+            area.setToolTip("The pixels it is worked out from: of contours, those inside the lowest one")
             for box, name in ((source, "Of"), (quantity, "Quantity"), (area, "Area")):
                 box.setAccessibleName(f"{name}, curve {row + 1}")
                 box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -197,9 +198,6 @@ class LightCurveMixin:
             self._curve_grid.addWidget(remove, 2 * row + 1, 2)
             source.setVisible(len(sources) > 1)
             self.curve_rows.append((source, quantity, area, remove))
-        order = [self._curve_block.heading, *(box for boxes in self.curve_rows for box in boxes), self.add_curve_btn]
-        for before, after in zip(order, order[1:]):
-            QWidget.setTabOrder(before, after)
         if place and self.curve_rows:
             box = self.curve_rows[min(place[0], len(self.curve_rows) - 1)][place[1]]
             box.show()  # (now, not with the next event: one hidden takes no focus)
@@ -237,6 +235,7 @@ class LightCurveMixin:
         else:
             self._turn_curves("box", "shown")
         self.show_row(self._box_words, self.curve_box is not None)
+        self.clear_box_btn.setVisible(self.curve_box is not None)
         self.show_curve_box_check.setVisible(self.curve_box is not None)
 
     def _turn_curves(self, area, other):

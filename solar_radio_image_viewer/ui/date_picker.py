@@ -546,9 +546,10 @@ class _Picker(QObject):
     """Keeps a field's calendar button: opens the card and writes the picks
     into the field."""
 
-    def __init__(self, field, on_change, band, fmt, now):
+    def __init__(self, field, on_change, band, fmt, now, read):
         super().__init__(field)
         self.fmt = fmt
+        self.read = read or self._in_its_form
         self.now = now
         self.with_time = "%H" in fmt
         self.field = field
@@ -573,12 +574,17 @@ class _Picker(QObject):
         if self.popup is None:
             self.popup = DateTimePopup(self.field, with_time=self.with_time, now=self.now)
             self.popup.changed.connect(self._picked)
-        try:
-            value = datetime.strptime(self.field.text().strip(), self.fmt)
-        except ValueError:
+        value = self.read(self.field.text())
+        if value is None:
             value = datetime.utcnow().replace(minute=0, second=0, microsecond=0)
         self.popup.set_value(value, self.band() if self.band else None)
         self.popup.show_under(self.field)
+
+    def _in_its_form(self, text):
+        try:
+            return datetime.strptime(text.strip(), self.fmt)
+        except ValueError:
+            return None
 
     def _picked(self, value):
         text = value.strftime(self.fmt)
@@ -588,12 +594,13 @@ class _Picker(QObject):
             self.on_change(text)
 
 
-def attach_date_picker(field, on_change, band=None, fmt=TIME_FORMAT, now=None):
+def attach_date_picker(field, on_change, band=None, fmt=TIME_FORMAT, now=None, read=None):
     """Give ``field`` (a QLineEdit of ``fmt`` text, a date and time unless
     ``fmt`` has no hours: then a date, picked with one click) a calendar
     button.
     Each pick sets its text and calls ``on_change(text)``, as typing calls
     a textEdited slot. ``band()`` returns the other end of the window (a
     datetime or None), shaded in the calendar; ``now`` replaces the button
-    Now (see DateTimePopup)."""
-    return _Picker(field, on_change, band, fmt, now)
+    Now (see DateTimePopup). ``read(text)`` is the datetime that a field which
+    takes more than its form understands, or None."""
+    return _Picker(field, on_change, band, fmt, now, read)

@@ -154,16 +154,15 @@ class ImagesMixin:
         else:
             facts = [counted(len(files), "image")] if files else []
         if facts:
-            facts += [span_text(plan.span), plan.source]
-            facts.append(
-                self.viewer_composite["name"] if self._paints_composite() else f"Stokes {self.stokes_combo.currentText()}"
-            )
+            facts.append(span_text(plan.span))
+            if self._paints_composite():  # (of more than its images' own frequency)
+                facts.append(self.viewer_composite["name"])
+            else:
+                facts += [plan.source, f"Stokes {self.stokes_combo.currentText()}"]
             if self.remote is not None:
                 facts.append(f"on {self.remote.label}")
         else:
             facts = [NO_IMAGES]
-            if self.input_directory_edit.text().strip() and plan.input_problem:
-                facts.append(plan.input_problem[1].splitlines()[0])
         self.set_subject(
             " · ".join(filter(None, facts)), self._open_images_card, "Change…" if files or plan.files else "Choose images…"
         )

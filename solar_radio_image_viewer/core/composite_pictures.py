@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from PyQt5.QtCore import QObject, Qt, pyqtSignal
 
 from ..processing.companions import NEAR
+from ..processing.composite_words import offset_text, source_name
 from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
 from .playback import hands_off
@@ -67,8 +68,6 @@ def nearest_image(name, when, stopped=lambda: False):
 
 
 def _none_near(when, nearest):
-    from ..processing.composite_words import offset_text
-
     away = offset_text((nearest - when).total_seconds())
     way = "later" if nearest > when else "earlier"
     return (
@@ -163,7 +162,7 @@ class CompositePicturesMixin:
         now fetched for the composite, which has another one or none yet."""
         self.stop_fetching(source)
         fetch = _Fetch(source, self._time_of_image())
-        fetch.activity = begin_activity(f"Fetching {source} from Helioviewer…", self, blocking=False)
+        fetch.activity = begin_activity(f"Fetching {source_name(source)} from Helioviewer…", self, blocking=False)
         fetch.ended.connect(self._fetched, Qt.QueuedConnection)
         self._fetching = {**self._fetching, source: fetch}
         fetch.start()
@@ -201,8 +200,6 @@ class CompositePicturesMixin:
         if is_busy() or not hands_off() or self.page.player.playing:
             self.call_later(AGAIN_MS, lambda: self._fetched(fetch))
             return
-        from ..processing.composite_words import source_name
-
         name = source_name(fetch.source)
         self.stop_fetching(fetch.source)
         if fetch.picture is None:
@@ -223,7 +220,7 @@ class CompositePicturesMixin:
         source = image.source
         if source in self._fetching:
             when = f"{self._fetching[source].when:%H:%M:%S}"
-            return "fetching…", f"The {source} image nearest {when} is on its way from Helioviewer", ""
+            return "fetching…", f"The {source_name(source)} image nearest {when} is on its way from Helioviewer", ""
         if not source or image.path:
             return None
         if source in self._not_fetched:

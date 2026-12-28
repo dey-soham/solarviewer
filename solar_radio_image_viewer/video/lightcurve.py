@@ -233,9 +233,10 @@ class LightCurves:
                 v[~(v > 0)] = np.nan
         return values, label
 
-    def draw(self, ax, index, plot_settings=None):
+    def draw(self, ax, index, plot_settings=None, names_pt=LEGEND_PT):
         """Plot the curves on ``ax``, up to frame ``index`` in full and
-        faintly after it, with a marker at the frame."""
+        faintly after it, with a marker at the frame. Their names over it are
+        ``names_pt`` large."""
         x, xlabel = self._x()
         values, ylabel = self._y()
         last = index + 1
@@ -293,11 +294,11 @@ class LightCurves:
         self._style(ax, xlabel, ylabel, plot_settings)
         if len(self.labels) > 1:
             # Over the plot, not on its curves, in as many columns as fit
-            letter = LEGEND_PT * ax.figure.dpi / 72.0
+            letter = names_pt * ax.figure.dpi / 72.0
             wide = max(len(label) for label in self.labels) * 0.56 * letter + 4.5 * letter
             columns = max(1, min(len(self.labels), int(ax.bbox.width / wide)))
             legend = ax.legend(
-                loc="lower left", bbox_to_anchor=(0, 1), fontsize=LEGEND_PT, frameon=False,
+                loc="lower left", bbox_to_anchor=(0, 1), fontsize=names_pt, frameon=False,
                 ncol=columns, handlelength=1.5, borderpad=0.2, borderaxespad=0.1,
             )
             text_color = (plot_settings or {}).get("text_color", "auto")
