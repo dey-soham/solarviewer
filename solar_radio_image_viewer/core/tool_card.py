@@ -302,7 +302,7 @@ class ToolCard(Floating):
         two = look.layout().count() > 0
         return (
             [[options, look, line, deeds, done]],
-            [[options, look, None, deeds, done], [line]],
+            [[options, look, None, done], [line, deeds]] if two else [[options, None, deeds, done], [line]],
             [[options, None, deeds, done], [look, None], [line]],
             [*([[options, None], [look, None, deeds]] if two else [[options, None, deeds]]), [line, done]],
             [[options, None], [look, None], [deeds, None, done]],
