@@ -451,6 +451,16 @@ class CanvasOverlay(QWidget):
         half -= 0.75
         shape(QRectF(at.x() - half, at.y() - half, 2 * half, 2 * half))
 
+    @staticmethod
+    def draw_reading(painter, at):
+        """The place whose value is read off a plot of what is along a line."""
+        painter.setPen(QPen(CASING, 1.0))
+        painter.setBrush(Qt.white)
+        painter.drawEllipse(at, 6.0, 6.0)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(CHOSEN)
+        painter.drawEllipse(at, 4.0, 4.0)
+
     def draw_handles(self, painter, corners, angle, line, indexes=None, knob=True):
         """The handles of a box (those in ``indexes``, or all that show),
         and with ``knob`` the round one that turns it, on a stalk."""

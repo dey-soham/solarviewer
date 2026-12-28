@@ -141,10 +141,8 @@ class MeasureLayer(CanvasOverlay):
         """The point of a cut whose value is read off its plot."""
         part = self._tab.point_read
         if part is not None:
-            painter.setPen(QPen(CASING, 1.0))
-            painter.setBrush(CHOSEN)
-            painter.drawEllipse(
-                QPointF(begin.x() + part * (end.x() - begin.x()), begin.y() + part * (end.y() - begin.y())), 4.5, 4.5
+            self.draw_reading(
+                painter, QPointF(begin.x() + part * (end.x() - begin.x()), begin.y() + part * (end.y() - begin.y()))
             )
 
     def _words_beside(self, painter, begin, end, texts, away=None):
