@@ -75,6 +75,7 @@ DAY_FORMAT = "%Y-%m-%d"
 # astronomy, and none of their results is too large for a number
 LEAST, MOST = 1e-30, 1e30
 _BEGUN = re.compile(r"[+-]?\d*\.?\d*([eE][+-]?\d*)?")  # a number, or what is typed on the way to one
+_TIME_BEGUN = re.compile(r"[\d:.]*")  # and to a time
 
 FORMULARY = "NRL Plasma Formulary"
 _DENSITY_TIP = f"Electrons in a cm³, from f = 8.98 kHz × √n ({FORMULARY})"
@@ -539,14 +540,18 @@ class _Drift(_Part):
             time.setAccessibleName(f"{name}: time")
             time.setToolTip("As it is read off a spectrum, 13:25:10.5, or in seconds")
             time.textEdited.connect(lambda _text: self._follow())
+            time.editingFinished.connect(self._follow)
             self.times.append(time)
             self.frequencies.append(self.edit(
                 f"{name}: frequency", "MHz", "The burst's frequency then", lambda _edit: self._follow(), figures=6
             ))
         on_a_spectrum = _small_link("Measure them on a dynamic spectrum…", self._measure)
         on_a_spectrum.setToolTip("Opens the dynamic spectrum viewer: Drift there takes two clicks on the burst")
+        self.how = hint()  # a time is typed
+        set_tone(self.how, "error")
+        self.how.hide()
         rows.add("Start", _side_by_side(self.times[0], self.frequencies[0]))
-        rows.add("End", _side_by_side(self.times[1], self.frequencies[1]), note=_line(on_a_spectrum))
+        rows.add("End", _side_by_side(self.times[1], self.frequencies[1]), note=stacked(self.how, _line(on_a_spectrum)))
 
     def _add_rate(self, rows):
         self.rate = self.edit(
@@ -573,9 +578,11 @@ class _Drift(_Part):
             seconds = seconds_between(*(edit.text() for edit in self.times))
             if seconds is not None and not LEAST <= abs(seconds) <= MOST:
                 seconds = 0.0
+            unread = [edit for edit in self.times if self._is_no_time(edit)]
             for edit in self.times:  # (both if it is the time between them that is wrong)
-                wrong = edit.text().strip() and (seconds == 0 or seconds_of(edit.text()) is None)
-                set_tone(edit, "error" if wrong else None)
+                set_tone(edit, "error" if seconds == 0 or edit in unread else None)
+            self.how.setText("Type a time as 13:25:10.5, or in seconds" if unread else "There is no time between the two")
+            self.how.setVisible(seconds == 0 or bool(unread))
             apart = f"{seconds:.6g}" if seconds else ""
             self.found.say("apart", apart, "s", f"{apart} s")
             drift = drift_rate(0.0, frequency, seconds or 0.0, end, corona.name, corona.times)
@@ -591,6 +598,12 @@ class _Drift(_Part):
             kilometres, unit, light = whole.partition(" km/s")
             self.found.say(number, kilometres, f"{unit.strip()}{light}", whole)
         self.sum_up(rate and f"{rate} MHz/s")
+
+    @staticmethod
+    def _is_no_time(edit):
+        """Whether what is in ``edit`` is none, nor the beginning of one that is being typed."""
+        text = edit.text().strip()
+        return bool(text) and seconds_of(text) is None and not (edit.hasFocus() and _TIME_BEGUN.fullmatch(text))
 
     def _take_frequency(self, frequency):
         self.frequency.setValue(_number(frequency))
