@@ -40,6 +40,7 @@ from ..ui.download_window import (
     TIME_HINT,
     DownloadSide,
     apart_text,
+    aside,
     facts,
     first_up,
     how_long,
@@ -1354,7 +1355,7 @@ class SolarSide(DownloadSide):
         if not self.nearest() and est["window"] < 86399 and (
                 self.source.is_variable(self.channel()) or (est["native"] or 0) > est["window"]):
             ways.append(link("day", "Try the whole day"))
-        return _escape(text) + (". " + " · ".join(ways) if ways else "")
+        return _escape(text) + (". " + "\u00a0· ".join(ways) if ways else "")
 
     def _other_archive(self):
         """Whether JSOC may have what the VSO has not, or does not say."""
@@ -1365,7 +1366,7 @@ class SolarSide(DownloadSide):
 
     def _show_details(self, est, found, impossible):
         """When the images were taken, and what they are."""
-        source, muted = self.source, theme_manager.palette["text_3"]
+        source = self.source
         if impossible or found is not None and not found:
             taken = ""
         elif self.nearest():
@@ -1376,7 +1377,7 @@ class SolarSide(DownloadSide):
             if found and len(found) > 1:
                 gaps = sorted((b - a).total_seconds() for a, b in zip(found, found[1:]))
                 often += "" if cadence else f", about {_cadence_text(round(gaps[len(gaps) // 2]))} apart"
-                taken = _escape(times_text(found[0], found[-1])) + _muted(f" · {often}", muted)
+                taken = _escape(times_text(found[0], found[-1])) + aside(often)
             elif found:
                 taken = f"{found[0]:%Y-%m-%d %H:%M:%S}"
             else:
@@ -1384,8 +1385,7 @@ class SolarSide(DownloadSide):
                 taken = _escape(first_up(often))
         self._put("Taken", taken)
         what = source.output if self.prepares() else "FITS, as the archive sends them"
-        where = self.archive_name()
-        self._put("Files", "" if impossible or found is not None and not found else _escape(what) + _muted(f" · from {where}", muted))
+        self._put("Files", "" if impossible or found is not None and not found else _escape(what) + aside(f"from {self.archive_name()}"))
         start, end = self.times()
         if impossible or start is None:
             self._here_key = None
@@ -1397,16 +1397,16 @@ class SolarSide(DownloadSide):
     def _taken_text(self):
         """When the one image was taken, and how far that is from the moment that
         was asked for."""
-        taken, moment, muted = self.taken(), self.moment(), theme_manager.palette["text_3"]
+        taken, moment = self.taken(), self.moment()
         if taken is None:
-            return "" if self._failed else _muted(f"Asking {self.archive_name()} for the nearest…", muted)
+            return "" if self._failed else _muted(f"Asking {self.archive_name()} for the nearest…", theme_manager.palette["text_3"])
         if self._of_observation():
             return _escape(f"The first from {moment:%Y-%m-%d %H:%M:%S} on")
         whose = "your image" if self.image is not None and moment == self.image.time else f"{moment:%H:%M:%S}"
         apart = apart_text((taken - moment).total_seconds(), whose).replace(" ", "\u00a0")  # (never in two lines)
-        text = f"{taken:%Y-%m-%d %H:%M:%S}" + _muted(f" · {apart}", muted)
+        text = f"{taken:%Y-%m-%d %H:%M:%S}" + aside(apart)
         if self._picked is not None and self._picked == (moment, taken):
-            text += _muted(" · ", muted) + link("nearest", "Take the nearest")
+            text += aside("") + link("nearest", "Take the nearest")
         return text
 
     def _show_timeline(self, est, found, impossible):

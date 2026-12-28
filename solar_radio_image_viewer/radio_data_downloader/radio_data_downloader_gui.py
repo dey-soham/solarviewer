@@ -48,7 +48,7 @@ from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
 from ..ui.activity import Spinner
 from ..ui.controls import Switch
-from ..ui.download_parts import LinkText, SteadyCombo, _escape, _label, _muted, _size_text, ask_in_background
+from ..ui.download_parts import LinkText, SteadyCombo, _escape, _label, _size_text, ask_in_background
 from ..ui.download_window import (
     AROUND,
     CANCELLED,
@@ -57,6 +57,7 @@ from ..ui.download_window import (
     IN_FUTURE,
     SPECTRA,
     DownloadSide,
+    aside,
     facts,
     first_up,
     how_long,
@@ -895,16 +896,15 @@ class RadioSide(DownloadSide):
 
     def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]
-        muted = theme_manager.palette["text_3"]
         self._put("Receivers", "" if nothing else _escape(source.receivers(est)))
         if nothing:
             taken = files = ""
         elif self.whole_day():
-            taken = f"{self.day():%Y-%m-%d}" + _muted(f" · {source.day_note(self.choice())}", muted)
+            taken = f"{self.day():%Y-%m-%d}" + aside(source.day_note(self.choice()))
         else:
             taken = _escape(window_text(start, end))
         if not nothing:
-            files = "Dynamic spectrum as FITS" + _muted(f" · from {plural(est['files'], ('file', 'files'))} of the archive", muted)
+            files = "Dynamic spectrum as FITS" + aside(f"from {plural(est['files'], ('file', 'files'))} of the archive")
         self._put("Taken", taken)
         self._put("Files", files)
         if start is None or end is None or end <= start:
