@@ -13,7 +13,6 @@ Shared UI building blocks for SolarViewer.
 - ``document_tabs``: the main window's image tabs, in the menu bar
 - ``histogram``: the intensity histogram with the range draggable on it
 - ``stokes_picker``: Stokes I/Q/U/V as buttons, the rest in a dropdown
-- ``cursor_readout``: the readout pinned at the inspector's foot
 - ``empty_canvas``: the start page, in the place of an image: the ways in, the recent files
 - ``file_facts``: when a file was taken and at which frequency, for the lists of files
 - ``open_image``, ``open_window``: asking for files to open, and the window that does it
