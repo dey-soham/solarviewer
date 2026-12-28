@@ -122,7 +122,9 @@ class PointerReadout:
             said += of_each
         elif value:
             number, _, unit = value.partition(" ")
-            said.append(Word(self.state, _signed(number), unit))
+            page = self.pane.page
+            whose = self.state or (page.letter(self.pane) if page.layout_size > 1 else "")
+            said.append(Word(whose, _signed(number), unit))
         if pixel:
             said.append(Word("Pixel", pixel, spare=bool(of_each)))
         return said
