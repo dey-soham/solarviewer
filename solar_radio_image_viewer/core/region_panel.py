@@ -426,7 +426,7 @@ class RegionPanelMixin:
         )
         self.light_curve_btn = _button(
             "Light curve", self.show_light_curve,
-            "How this region changes from image to image of the folder (Ctrl+Shift+T)",
+            "How this region changes from image to image of the folder",
         )
         self.copy_region_btn = _button("Copy", lambda: self.window().copy_region_numbers(), COPY_TIP)
         # What needs values in the region, with their tooltips

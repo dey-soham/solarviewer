@@ -7,7 +7,7 @@ import math
 from datetime import datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
@@ -175,6 +175,34 @@ def goes_reach(flux):
     return "" if first < 30 and last > 1410 else f"Curve {clock(first / 60)}–{clock(last / 60)}"
 
 
+class KeptPicture:
+    """A curve through every minute costs more to draw than the rest of its
+    widget together, and the line of the time marked goes over it at every
+    step: it is drawn once, for as long as nothing about it changes."""
+
+    def __init__(self):
+        self._of = self._picture = None
+
+    def paint(self, painter, widget, of, draw):
+        """What ``draw(painter)`` draws, over the whole of ``widget``. ``of`` is
+        all that it goes by, but for the theme and the size of ``widget``."""
+        ratio = widget.devicePixelRatioF()
+        of = [*of, widget.size(), ratio, theme_manager.current_theme]
+        if of != self._of:
+            self._picture = QPixmap(math.ceil(widget.width() * ratio), math.ceil(widget.height() * ratio))
+            self._picture.setDevicePixelRatio(ratio)
+            self._picture.fill(Qt.transparent)
+            on_it = QPainter(self._picture)
+            on_it.setRenderHint(QPainter.Antialiasing)
+            draw(on_it)
+            on_it.end()
+            self._of = of
+        painter.save()
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, False)  # (a pixel of it is one of the screen)
+        painter.drawPixmap(0, 0, self._picture)
+        painter.restore()
+
+
 class DayBand(QWidget):
     """The day at a glance, the same on every tab: ruler, GOES 1–8 Å and one
     lane per kind of event. It owns the time column; everything aligned to
@@ -200,6 +228,7 @@ class DayBand(QWidget):
         self.protons = None  # the day's proton record, see day_records.fetch_protons
         self.protons_text = ""  # what the proton lane says while it has no curve
         self._goes_height = self.GOES
+        self._goes_curve, self._proton_curve = KeptPicture(), KeptPicture()
         self._press = None  # the x a drag started from
         self._drag = None
         self._before_click = None  # (the cursor the click before just replaced,)
@@ -456,19 +485,20 @@ class DayBand(QWidget):
                     painter.setPen(QColor(palette["text_3"]))
                     painter.drawText(QRectF(left - 14, y - 7, 14 - SCALE_INSET, 14), Qt.AlignRight | Qt.AlignVCenter, name)
 
-        painter.save()
-        painter.setClipRect(area)
-        painter.setPen(QPen(QColor(GOES_COLOUR), 1.2))
-        run = []
-        for minute, value in enumerate(self.flux):
-            if _has_flux(value):
-                run.append(QPointF(self.axis.x_of(minute / 60, self), y_of(value)))
-            elif run:
+        def curve(painter):
+            painter.setClipRect(area)
+            painter.setPen(QPen(QColor(GOES_COLOUR), 1.2))
+            run = []
+            for minute, value in enumerate(self.flux):
+                if _has_flux(value):
+                    run.append(QPointF(self.axis.x_of(minute / 60, self), y_of(value)))
+                elif run:
+                    painter.drawPolyline(QPolygonF(run))
+                    run = []
+            if run:
                 painter.drawPolyline(QPolygonF(run))
-                run = []
-        if run:
-            painter.drawPolyline(QPolygonF(run))
-        painter.restore()
+
+        self._goes_curve.paint(painter, self, (area, self.axis.start, self.axis.end, self.flux), curve)
 
     def _paint_lane(self, painter, palette, name, y, left, right):
         height = self.LANE
@@ -579,35 +609,39 @@ class DayBand(QWidget):
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(left - 18, s1 - 7, 18 - SCALE_INSET, 14), Qt.AlignRight | Qt.AlignVCenter, "S1")
 
-        painter.save()
-        painter.setClipRect(area)
         step = self.protons["step"] / 60
         origin, per_hour = self.axis.x_of(0, self), (right - left) / (self.axis.end - self.axis.start)
-        run, peak = [], None
-        over = QPainterPath()  # (in one piece: a piece for each value shows as stripes)
-        over.setFillRule(Qt.WindingFill)
-        for index, flux in enumerate(self.protons["values"]):
-            if flux is not None and (peak is None or flux > peak[1]):
-                peak = (index, flux)
-            if flux is not None and flux >= S1_PFU:
-                x = origin + index * step * per_hour
-                over.addRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
-        shade = QColor(palette["warning"])
-        shade.setAlpha(110)
-        painter.fillPath(over, shade)
-        painter.setPen(QPen(QColor(palette["text_3"]), 1))
-        painter.setBrush(Qt.NoBrush)
-        for index, flux in enumerate(self.protons["values"]):
-            if flux is not None:
-                run.append(QPointF(origin + index * step * per_hour, y_of(flux)))
-            elif run:
+
+        def curve(painter):
+            painter.setClipRect(area)
+            over = QPainterPath()  # (in one piece: a piece for each value shows as stripes)
+            over.setFillRule(Qt.WindingFill)
+            for index, flux in enumerate(self.protons["values"]):
+                if flux is not None and flux >= S1_PFU:
+                    x = origin + index * step * per_hour
+                    over.addRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
+            shade = QColor(palette["warning"])
+            shade.setAlpha(110)
+            painter.fillPath(over, shade)
+            painter.setPen(QPen(QColor(palette["text_3"]), 1))
+            run = []
+            for index, flux in enumerate(self.protons["values"]):
+                if flux is not None:
+                    run.append(QPointF(origin + index * step * per_hour, y_of(flux)))
+                elif run:
+                    painter.drawPolyline(QPolygonF(run))
+                    run = []
+            if run:
                 painter.drawPolyline(QPolygonF(run))
-                run = []
-        if run:
-            painter.drawPolyline(QPolygonF(run))
+
+        self._proton_curve.paint(painter, self, (area, self.axis.start, self.axis.end, self.protons), curve)
+        known = [(index, flux) for index, flux in enumerate(self.protons["values"]) if flux is not None]
+        peak = max(known, key=lambda one: one[1], default=None)
         if peak is not None and peak[1] >= S1_PFU:
+            painter.save()
+            painter.setClipRect(area)
             self._paint_proton_peak(painter, palette, peak, origin + peak[0] * step * per_hour, y, height, right)
-        painter.restore()
+            painter.restore()
 
     def _paint_proton_peak(self, painter, palette, peak, x, y, height, right):
         level = sum(peak[1] >= S1_PFU * 10 ** n for n in range(5))
