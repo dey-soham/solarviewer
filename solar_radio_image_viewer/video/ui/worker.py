@@ -2,10 +2,13 @@
 Making the video in a background thread.
 """
 
+import time
+
 from PyQt5.QtCore import QThread, pyqtSignal
 
+SHOW_S = 0.2  # so long after a frame was shown as it was made comes the next that is
 
-# Worker thread for video creation
+
 class VideoWorker(QThread):
     """Makes the video in the background; cancel() stops it after the frame
     being written (no file is left behind). Once all frames are written it
@@ -16,6 +19,7 @@ class VideoWorker(QThread):
     cancelled = pyqtSignal()
     progress = pyqtSignal(int, int)  # frames written, total frames
     status = pyqtSignal(str, int, int)  # what is being done, done, total (0, 0: unknown)
+    frame_made = pyqtSignal(int, object)  # some of the frames, to look at: its number, RGB pixels
 
     def __init__(self, files, output_file, options, remote=None):
         super().__init__()
@@ -28,6 +32,7 @@ class VideoWorker(QThread):
         self.is_cancelled = False
         # What could not be drawn: message -> number of frames
         self.problems = {}
+        self.waited_for = True  # the frame sent last has been shown (the window says so)
 
     def run(self):
         from ..creator import create_video
@@ -35,6 +40,14 @@ class VideoWorker(QThread):
         def on_progress(done, total):
             self.progress.emit(done, total)
             return not self.is_cancelled
+
+        shown = 0
+
+        def on_frame(number, frame):
+            nonlocal shown
+            if self.waited_for and time.monotonic() - shown >= SHOW_S:
+                self.waited_for, shown = False, time.monotonic()
+                self.frame_made.emit(number, frame)
 
         files, options = self.files, self.options
         if self.remote is not None:
@@ -56,6 +69,7 @@ class VideoWorker(QThread):
                 progress_callback=on_progress,
                 problems=self.problems,
                 status_callback=self.status.emit,
+                frame_callback=on_frame,
             )
         except Exception as e:
             if self.is_cancelled:
@@ -77,10 +91,7 @@ class VideoWorker(QThread):
 
         def report(done, total, fetched, count):
             self.status.emit(
-                f"Fetching images from {remote.label}: {fetched:,} of {count:,} "
-                f"({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)",
-                int(done / 1e6),
-                int(total / 1e6),
+                f"Fetching from {remote.label} ({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)", fetched, count
             )
 
         def fetch(paths):
@@ -88,12 +99,10 @@ class VideoWorker(QThread):
                 paths,
                 progress=report,
                 cancelled=lambda: self.is_cancelled,
-                checking=lambda done, total: self.status.emit(
-                    f"Checking the images on {remote.label}: {done:,} of {total:,}", done, total
-                ),
+                checking=lambda done, total: self.status.emit(f"Checking the images on {remote.label}", done, total),
             )
 
-        self.status.emit(f"Checking the images on {remote.label}…", 0, 0)
+        self.status.emit(f"Checking the images on {remote.label}", 0, 0)
         local = fetch(frame_paths(files, options, range(len(files))))
         fetch_chosen(files, options, lambda paths: local.update(fetch(paths)))
         return localize(files, options, lambda path: local.get(path, path))

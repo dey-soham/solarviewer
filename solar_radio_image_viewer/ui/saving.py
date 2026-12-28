@@ -110,7 +110,7 @@ def told_path(path):
     if not path:
         return ""
     whole, home = os.path.abspath(path), os.path.expanduser("~")
-    return "~" + whole[len(home):] if whole.startswith(home + os.sep) else whole
+    return "~" + whole[len(home):] if (whole + os.sep).startswith(home + os.sep) else whole
 
 
 def show_in_folder(path):
