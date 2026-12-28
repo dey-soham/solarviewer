@@ -418,7 +418,7 @@ class LoadingMixin:
             except Exception as e:
                 logger.error(f"Error showing image stats: {e}")
                 self.show_status_message(f"The numbers of the image could not be worked out: {e}")
-        self._offer_conversions(imagename)
+        self._offer_conversions(imagename, read.stokes)
 
         # Without a beam its switch is greyed, but stays as the user left it:
         # the next image may have one
@@ -432,11 +432,12 @@ class LoadingMixin:
             self.helioviewer_btn.setEnabled(True)
         return read.stokes
 
-    def _offer_conversions(self, path):
-        """What the image ``path`` can be converted to, in the two switches of
-        the inspector's header: nothing where the file does not say in which
-        unit or coordinates it is."""
-        frame, unit = own_view(path)
+    def _offer_conversions(self, path, stokes):
+        """What the ``stokes`` product of the image ``path`` can be converted to, in
+        the two switches of the header: nothing where the file does not say in which
+        unit or coordinates it is, and no unit of a ratio or an angle."""
+        frame, self.file_unit = own_view(path)
+        unit = None if uses_rms(stokes) else self.file_unit
         self.tb_btn.setEnabled(unit is not None)
         if unit is not None:
             self.tb_btn.setText("FLUX" if unit == "k" else "TB")
