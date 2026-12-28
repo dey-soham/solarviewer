@@ -15,7 +15,6 @@ from PyQt5.QtCore import Qt
 from ..processing.fits_io import image_stem
 from ..processing.line_cut import Line, values_at
 from ..processing.stokes import product_unit
-from ..shape_annotations import pixel_scales_deg
 from ..ui.product_names import product_words
 from .measuring import ENDS, PROFILE, ends_of, point_text, take_off
 from .preview import contrast_colors, halo
@@ -260,7 +259,7 @@ class ProfileMixin:
         if radial:
             angle = math.degrees(math.atan2(y2 - y1, x2 - x1))
             self._cut_reach = angle, math.hypot(x2 - x1, y2 - y1) / 2
-        self.refresh_measurements()
+        self.refresh_measurements(moving=not done)
         if not done:
             self._say_line(PROFILE, line)
             return
@@ -319,7 +318,7 @@ class ProfileMixin:
             try:
                 sky_ends = self._sky_point(x1, y1), self._sky_point(x2, y2)
                 # (the pixels need not be square)
-                scale_x, scale_y = (v * 3600 for v in pixel_scales_deg(self.current_wcs))
+                scale_x, scale_y = (v * 3600 for v in self.degrees_per_pixel())
                 length, unit = math.hypot((x2 - x1) * scale_x, (y2 - y1) * scale_y), "arcsec"
             except Exception:
                 logger.info("Profile in pixels: an end of the cut is off the sky", exc_info=True)
