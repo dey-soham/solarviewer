@@ -452,7 +452,7 @@ ARCHIVE_SLACK = timedelta(days=90)
 
 
 # Runs one downloader function in a separate process: argv[1] is the folder
-# holding the package, argv[2] the JSON request from _download_request. Its
+# holding the package, argv[2] what download_request gave, as JSON. Its
 # last line is what came of it: the files, or why there are none
 _DOWNLOAD_SCRIPT = """
 import json, sys
@@ -478,8 +478,6 @@ except Exception as e:
 def _result_line(line):
     """("files" or "failure", what it says) of the last line of
     _DOWNLOAD_SCRIPT, (None, None) of any other line."""
-    import json
-
     for start, kind in (("DOWNLOADED_FILES:", "files"), ("DOWNLOAD_FAILED:", "failure")):
         if line.startswith(start):
             return kind, json.loads(line[len(start):])
@@ -504,7 +502,6 @@ class DownloadWorker(QThread):
 
     def run(self):
         """Run the download process, relaying its status lines and progress."""
-        import json
         import queue
         import threading
 
@@ -520,7 +517,7 @@ class DownloadWorker(QThread):
         try:
             # The download runs in a separate process; what it calls travels
             # as an argument, never as Python source
-            function, kwargs = self._download_request()
+            function, kwargs = download_request(self.params)
             request = json.dumps({"function": function, "kwargs": kwargs})
             self.progress.emit("Starting the download…")
             process = subprocess.Popen(
@@ -635,9 +632,6 @@ class DownloadWorker(QThread):
                 self._remove_unfinished()
             self.error.emit(str(e))
 
-    def _download_request(self):
-        return download_request(self.params)
-
     def _remove_unfinished(self):
         """A process ended while it wrote an image has left its half."""
         folder = self.params.get("output_dir")
@@ -689,8 +683,6 @@ class ArchiveCount(QThread):
             self.process.kill()
 
     def run(self):
-        import json
-
         times = None
         try:
             function, kwargs = download_request(self.params)

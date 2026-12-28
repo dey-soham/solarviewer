@@ -1183,7 +1183,7 @@ class OverviewMixin:
     ``about_the_middle``, ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``,
     ``converted_to``, ``current_image_data``, ``difference``, ``_file_filter_pattern``, ``_file_list``, ``go_to_file``,
     ``image_on_screen``, ``imagename``, ``_is_remote_mode``, ``keep_range_switch``, ``_known_beside``, ``look``,
-    ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
+    ``look_to_come``, ``_nav_axes``, ``noise_box``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
     ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``, ``which_files``,
     ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``, ``_tool_tips``, ``window``
     """
@@ -1235,7 +1235,7 @@ class OverviewMixin:
             self._overview.closed.connect(self.close_overview)
             self._canvas_stack.addWidget(self._overview)
             self._canvas_stack.currentChanged.connect(self._overview_came_or_went)
-            for tool in self._tool_tips:  # (they work on the image)
+            for tool in self._tool_tips:  # (they work on the image; where to look is for all the pictures)
                 tool.triggered.connect(lambda _on: self.close_overview())
         self.overview_asked += 1
         self._canvas_stack.setCurrentWidget(self._overview)
@@ -1243,6 +1243,8 @@ class OverviewMixin:
 
     def _overview_came_or_went(self, _index):
         shown = self.overview_open()
+        if shown:
+            self.noise_box.stop_moving()  # (there is no box in sight to be dragged)
         # (who gives the keys back to the image means the pictures, then)
         self.canvas.setFocusProxy(self._overview.grid if shown else None)
         self.canvas.setFocus()

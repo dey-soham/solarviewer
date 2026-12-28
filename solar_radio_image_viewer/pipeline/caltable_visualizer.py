@@ -806,9 +806,11 @@ def _reason(error, is_table):
 
 def main():
     """The command viewcaltable."""
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     parser = command("Calibration tables: bandpasses, crossphases and self-calibration gains")
     parser.add_argument("table", nargs="?", help="A calibration table or crossphase file to open")
@@ -820,6 +822,7 @@ def main():
     if args.table:
         window.open_first(args.table)
     window.show()
+    look_after(window, NAMES["caltable_visualizer"])
     close_on_interrupt(window)
     sys.exit(app.exec_())
 

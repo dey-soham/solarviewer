@@ -1060,6 +1060,7 @@ class SolarRadioImageTab(
             stand_beside(window, self.window())
             return window
 
+        self.close_overview()  # (it is seen on the image as one types)
         self.settings_window("plot style", made)
 
     def call_later(self, msec, function):

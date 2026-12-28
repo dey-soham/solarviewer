@@ -1,6 +1,6 @@
 """
-A station's own e-CALLISTO spectrum of a reported burst, for the Radio spectra
-tab. The burst list names stations; each keeps 15-minute FITS files, so a look
+A station's own e-CALLISTO spectrum of a reported burst, for the page Radio
+spectra. The burst list names stations; each keeps 15-minute FITS files, so a look
 at one burst is one or two small files, fetched on asking and kept in the
 day's cache.
 """

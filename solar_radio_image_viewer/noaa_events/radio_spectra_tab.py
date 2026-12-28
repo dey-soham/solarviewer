@@ -78,6 +78,7 @@ from .day_axis import SCALE_INSET
 from .day_events import station_burst
 from .large_view import LEAST_SPECTRUM, LargeView
 from .noaa_events import MANY_STATIONS
+from .pages import SPECTRA
 from .spectra_reading import (
     CONTEXT_SIZE,
     SMALL_HOURS_UNPROVEN,
@@ -184,9 +185,6 @@ def hhmm(hours):
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
-_grey, _print = grey_of, print_of
-
-
 def _wind(grey):
     # Ticks every hour from column 120. JPEG leaves them a pixel's doubt
     if grey.shape != (800, 1600):
@@ -256,7 +254,7 @@ def _norp(grey):
         return None
     if (grey[40:340, 90] < 150).any() or (grey[40:340, 613] < 150).any():
         return None
-    if _print(grey[350:364, 196:244]) != NORP_MIDNIGHT:
+    if print_of(grey[350:364, 196:244]) != NORP_MIDNIGHT:
         return None  # same ticks on another plot's hours
     per_hour = (NORP_TICKS[-1] - NORP_TICKS[0]) / 10
     hour = lambda x: (x - NORP_TICKS[0] - 0.5) / per_hour - 2
@@ -275,7 +273,7 @@ def _stereo(grey):
     slices = []
     for panel, stamp in enumerate(STEREO_PANELS):
         x = STEREO_WIDTH * panel
-        if STEREO_STAMPS.get(_print(grey[12:31, x + 430:x + 486])) != stamp:
+        if STEREO_STAMPS.get(print_of(grey[12:31, x + 430:x + 486])) != stamp:
             return None
         if (grey[50:460, x + 64:x + 66] < 230).any() or (grey[50:460, x + 244:x + 246] < 230).any():
             return None
@@ -458,9 +456,9 @@ def register(source, image, day=None):
     if image.isNull():
         return None
     if source in DATED_READERS:
-        return DATED_READERS[source](_grey(image), day)
+        return DATED_READERS[source](grey_of(image), day)
     reader = READERS.get(source)
-    return None if reader is None else reader(_grey(image))
+    return None if reader is None else reader(grey_of(image))
 
 
 def _plot_loader():
@@ -1279,7 +1277,7 @@ class RadioSpectraTabMixin:
         self.save_all_btn = QPushButton("Save all…")
         self.save_all_btn.clicked.connect(self.save_all_spectra)
         top.addWidget(self.save_all_btn)
-        self.pages.give("Radio spectra", offers)
+        self.pages.give(SPECTRA, offers)
 
         self.spectra_pages = QStackedWidget()
         layout.addWidget(self.spectra_pages, 1)
@@ -1481,7 +1479,7 @@ class RadioSpectraTabMixin:
 
     def _show_spectra_page(self):
         self._say_spectra_notes()
-        self.pages.offer("Radio spectra", bool(self._any_lane_in_use() or self._lanes_coming or self.on_its_way()))
+        self.pages.offer(SPECTRA, bool(self._any_lane_in_use() or self._lanes_coming or self.on_its_way()))
         if not self._any_lane_in_use():
             page = self.spectra_empty
         else:
