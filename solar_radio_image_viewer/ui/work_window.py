@@ -518,7 +518,7 @@ class _WorkParts:
         self._job = ""  # what goes on
         self._stop = None
 
-        middle = QHBoxLayout()
+        self._middle = middle = QHBoxLayout()
         middle.setContentsMargins(SPACE_L, 0, 0, SPACE_L)
         middle.setSpacing(SPACE_XL - REACH)
         middle.addWidget(self.result_area, 1)
@@ -530,6 +530,12 @@ class _WorkParts:
     def set_result(self, widget):
         """``widget`` is the result, in the large part at the left."""
         self.result_area.layout().addWidget(widget)
+
+    def show_settings(self, shown):
+        """The settings are there only while ``shown``: while there is nothing yet that
+        the window could work on, there is nothing to set either."""
+        self.settings.setVisible(shown)
+        self._middle.setContentsMargins(SPACE_L, 0, 0 if shown else SPACE_L, SPACE_L)  # (their margin has the scroll bar)
 
     def add_row(self, name, field, wide=False, note=None):
         """One of the few things that most people set: ``field`` (a widget or
