@@ -9,10 +9,10 @@ import os
 from PyQt5.QtCore import QUrl
 from PyQt5.QtWidgets import QApplication, QDialog
 
-_PATTERNS = "*.fits *.fts *.fit *.fits.gz *.fts.gz *.fit.gz *.fz"
-FITS_PATTERNS = f"{_PATTERNS} {_PATTERNS.upper()}"  # (the system's dialog minds the case)
-IMAGE_FILTER = f"Images and dynamic spectra ({FITS_PATTERNS});;All files (*)"
-SPECTRUM_FILTER = f"Dynamic spectra ({FITS_PATTERNS});;All files (*)"
+# What the window is asked for: images and dynamic spectra, saved sessions, or whatever
+# the main window opens, regions and a folder of images among it
+IMAGES, SESSIONS, EVERYTHING = "images", "sessions", "everything"
+MANY_FILES = 12  # more than this many are not opened in a tab each without a question
 
 
 def path_from_text(text):
@@ -33,11 +33,11 @@ def copied_paths():
     return paths or [path_from_text(line) for line in copied.text().splitlines() if line.strip()]
 
 
-def _choose(parent, title, start, **how):
+def _choose(parent, title, start, opens, several=True):
     """The paths chosen in the window, [] if it was cancelled."""
     from .open_window import OpenWindow  # (loaded when it is first asked for)
 
-    window = OpenWindow(parent, title, start, **how)
+    window = OpenWindow(parent, title, start, opens, several)
     try:
         return window.chosen if window.exec_() == QDialog.Accepted else []
     finally:
@@ -48,7 +48,7 @@ def choose_to_open(parent, start=""):
     """What the user wants to see: the paths of images, dynamic spectra and saved
     sessions, or of one folder of images; [] if cancelled. ``start`` is the folder to
     begin in, or a file in it."""
-    return _choose(parent, "Open", start, whole=True)
+    return _choose(parent, "Open", start, EVERYTHING)
 
 
 def choose_image(parent, caption="Open image or dynamic spectrum", directory=""):
@@ -58,4 +58,10 @@ def choose_image(parent, caption="Open image or dynamic spectrum", directory="")
 
 def choose_images(parent, caption, directory="", several=True):
     """The FITS files and CASA images chosen by the user; [] if cancelled."""
-    return _choose(parent, caption, directory, several=several)
+    return _choose(parent, caption, directory, IMAGES, several)
+
+
+def choose_session(parent, start=""):
+    """A saved session chosen by the user, or "" if cancelled. ``start`` is a folder, or
+    the session to stand on."""
+    return next(iter(_choose(parent, "Open session", start, SESSIONS, several=False)), "")

@@ -39,7 +39,7 @@ NO_FLARES = "No flares listed for this range"
 
 
 def offset_text(seconds):
-    """``−3 s``, ``+2 min``, ``−1.5 h``, ``−35 d``: how far one time is from another."""
+    """``−3 s``, ``+2 min``, ``−1.5 h``, ``−35 d``, ``+3.8 years``: how far one time is from another."""
     sign = "−" if seconds < 0 else "+"
     size = abs(seconds)
     if size < 90:
@@ -49,7 +49,10 @@ def offset_text(seconds):
     if size < 48 * 3600:
         hours = f"{size / 3600:.1f}"
         return f"{sign}{hours[:-2] if hours.endswith('.0') else hours} h"
-    return f"{sign}{size / 86400:.0f} d"
+    if size < 730 * 86400:
+        return f"{sign}{size / 86400:.0f} d"
+    years = size / 86400 / 365.25
+    return f"{sign}{years:.{0 if years >= 10 else 1}f} years"
 
 
 class HelioAxis(DayAxis):

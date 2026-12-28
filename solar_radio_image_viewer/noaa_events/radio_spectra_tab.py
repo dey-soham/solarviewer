@@ -625,18 +625,27 @@ class TimeRow(QWidget):
             painter.setPen(QColor(palette["accent_text"]))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(0, 0, int(left) - SPACE_S, self.height() - 1)
-        if self.has_time() and self.axis.chosen is not None:
-            painter.setPen(QPen(QColor(palette["accent_text"]), 1, Qt.DashLine))
-            for hours in self.axis.chosen:
-                x = self.axis.x_of(hours, self)
-                if left <= x <= right:
-                    painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
-        if self.has_time() and self.axis.cursor is not None:
-            paint_cursor(painter, self.axis.x_of(self.axis.cursor, self), self.height(), left, right, palette)
+        if self.has_time():
+            for hours in self.axis.chosen or ():
+                self._paint_time(painter, hours, palette["accent_text"], palette, Qt.DashLine)
+            if self.axis.cursor is not None:
+                self._paint_time(painter, self.axis.cursor, palette["text_2"], palette)
         if self._drag is not None:
             shade = QColor(palette["accent_text"])
             shade.setAlpha(60)
             painter.fillRect(QRectF(self._press, 0, self._drag - self._press, self.height()), shade)
+
+    def _paint_time(self, painter, hours, colour, palette, style=Qt.SolidLine):
+        """A line down the row at ``hours``. What it lies on can be as dark or as
+        light as itself: it has an edge in the window's ground."""
+        if not self.axis.start <= hours <= self.axis.end:
+            return
+        x = self.axis.x_of(hours, self)
+        edge = QColor(palette["window"])
+        edge.setAlpha(160)
+        for pen in (QPen(edge, 3), QPen(QColor(colour), 1, style)):
+            painter.setPen(pen)
+            painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
 
     def mousePressEvent(self, event):
         left, right = self.column()
@@ -670,6 +679,7 @@ class TimeRow(QWidget):
 
 
 def paint_cursor(painter, x, height, left, right, palette):
+    """The time marked in the saved picture, as 1.4 has it."""
     if left <= x <= right:
         painter.setPen(QPen(QColor(palette["text_2"]), 1))
         painter.drawLine(QPointF(x, 0), QPointF(x, height))
@@ -1168,6 +1178,8 @@ class SpectrumViewer(LargeView):
         marks = [] if registration is None or axis.cursor is None else registration.marks(axis.cursor)
         self.view.set_marks(marks)
         line = f"The line is at {axis.cursor_text()} UTC, the time marked" if marks else ""
+        if not marks and registration is not None and axis.cursor is not None:
+            line = f"{axis.cursor_text()} UTC, the time marked, is not in this picture"
         self.note.setText(" · ".join(filter(None, (line, note))))
 
     def step(self, by):
@@ -1185,7 +1197,7 @@ class RadioSpectraTabMixin:
     ``image``, ``pages``, ``say``, ``selected_date``, ``shown_date``, ``update_job``.
     """
 
-    def _create_radio_spectra_tab(self):
+    def _create_radio_spectra_tab(self, tab):
         self._spectra_paths = {}
         self._spectra_wanted = set()  # the days whose spectra were asked for by themselves
         self._spectrum_file = None  # what is being written for the window Dynamic spectrum
@@ -1195,7 +1207,6 @@ class RadioSpectraTabMixin:
         self._lanes_hidden = load_hidden_lanes()
         self._fits_saver = None
         self._callisto_view = None
-        tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -1225,12 +1236,15 @@ class RadioSpectraTabMixin:
         self.save_all_btn = QPushButton("Save all…")
         self.save_all_btn.clicked.connect(self.save_all_spectra)
         top.addWidget(self.save_all_btn)
+        self.pages.give("Radio spectra", offers)
 
         self.spectra_pages = QStackedWidget()
+        layout.addWidget(self.spectra_pages, 1)
         self.spectra_empty = empty_note(SPECTRA_EMPTY)
         self.spectra_pages.addWidget(self.spectra_empty)
 
         self.spectra_stack = QWidget()
+        self.spectra_pages.addWidget(self.spectra_stack)
         self.spectra_stack_layout = QVBoxLayout(self.spectra_stack)
         self.spectra_stack_layout.setContentsMargins(0, 0, 0, 0)
         self.spectra_stack_layout.setSpacing(0)
@@ -1246,12 +1260,10 @@ class RadioSpectraTabMixin:
         self.callisto_lane.hide()
         self.spectra_stack_layout.addWidget(self.callisto_lane)
         self.spectra_stack_layout.addStretch(0)
-        self.spectra_pages.addWidget(self.spectra_stack)
 
         self.spectrum_tiles = {source.key: SpectrumTile(source, self) for source in SOURCES}
         self.contact_sheet = ContactSheet(self.spectrum_tiles)
         self.spectra_pages.addWidget(self.contact_sheet)
-        layout.addWidget(self.spectra_pages, 1)
 
         self.spectra_note = source_note("")
         self.spectra_note.setOpenExternalLinks(False)
@@ -1279,7 +1291,6 @@ class RadioSpectraTabMixin:
         self.day_axis.window_changed.connect(self._on_spectra_window)
         self.day_axis.cursor_changed.connect(self._update_rows)
         self.day_axis.column_changed.connect(self._on_spectra_column)
-        self.pages.add("Radio spectra", tab, offers)
         self._arrange_spectra()
 
     # ------------------------------------------------------------------ states

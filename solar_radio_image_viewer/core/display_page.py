@@ -13,7 +13,6 @@ from PyQt5.QtCore import QPoint, Qt, QTimer
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QComboBox,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -24,9 +23,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..dialogs.form import readable_number
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
-from ..tools.image_stats import NUMBERS
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.controls import Section, Switch
 from ..ui.errors import ITSELF_NEEDED, say_image_needed
@@ -39,8 +36,8 @@ from ..ui.overlay_row import OverlayRow
 from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
-from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, set_tone
-from ..ui.widgets import inline_unit, link_button, segmented, take_comma
+from ..ui.styles import SPACE_L, SPACE_S
+from ..ui.widgets import field_row, inline_unit, link_button, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
@@ -49,7 +46,6 @@ from .radial_filter import MODES
 
 logger = logging.getLogger(__name__)
 
-FIELDS_AT = 88  # pixels from the left edge of every row to its field
 # The rules of the range with a button (modes of presets.AUTO_RANGES), and those
 # behind its last one: ZScale too, which is a stretch that has a range of its own
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
@@ -71,21 +67,11 @@ def _rows_of(widget, spacing):
     return layout
 
 
-def _row(name, *fields):
-    """A row of the page: its ``name``, and from FIELDS_AT on its ``fields``, of
-    which the first takes the room there is."""
-    row = QWidget()
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(SPACE_S)
-    label = QLabel(name)
-    label.setObjectName("Label")
-    label.setFixedWidth(FIELDS_AT - SPACE_S)
-    layout.addWidget(label)
-    for index, field in enumerate(fields):
-        layout.addWidget(field, 0 if index else 1)
-    row.setMinimumHeight(CONTROL_HEIGHT)
-    return row
+def _said_of(rule):
+    """The name of a rule of the range, and a tooltip."""
+    if rule == ZSCALE:
+        return stretch_name(ZSCALE), "A range found in the background of the image, with a linear stretch"
+    return AUTO_RANGES[rule].name, AUTO_RANGES[rule].tip
 
 
 def _quiet_button(text, slot, tip, name=None):
@@ -116,8 +102,9 @@ class DisplayPageMixin:
         own = _rows_of(self.intensity_block, APART)
         for section in (self._polarization_section, self._colours_section, self._range_section):
             own.addWidget(section(self.intensity_block))
+        self.chosen_block = self.settings_of_chosen(body)  # (composite_layers.py)
         overlays, reading = self._overlays_section(body), self._reading_section(body)
-        for block in (self.intensity_block, overlays, reading):
+        for block in (self.intensity_block, self.chosen_block, overlays, reading):
             layout.addWidget(block)
         layout.addStretch()
         page.fold(overlays, within=(own,))
@@ -145,7 +132,7 @@ class DisplayPageMixin:
         for words, field, tip in (
             (
                 "Blank where weaker than", self.threshold_entry,
-                "In units of the noise (σ, the RMS in the RMS box). A ratio is blank where its numerator is "
+                "In units of the noise (σ, the RMS in the noise box). A ratio is blank where its numerator is "
                 "weaker than this, the angle where the polarized intensity is.\n"
                 "Blank pixels count for nothing in statistics, the range and contours.",
             ),
@@ -195,11 +182,11 @@ class DisplayPageMixin:
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSeen.connect(self.update_display)  # (also while one goes through the list)
         self.cmap_combo.looks = self.instrument_looks
-        section.body.addWidget(_row("Colormap", self.cmap_combo))
+        section.body.addWidget(field_row("Colormap", self.cmap_combo))
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
         self.stretch_combo.activated.connect(lambda _index: self._give_power_a_gamma())
-        section.body.addWidget(_row("Stretch", self.stretch_combo))
+        section.body.addWidget(field_row("Stretch", self.stretch_combo))
 
         self.gamma_slider = QSlider(Qt.Horizontal)
         self.gamma_slider.setRange(round(GAMMA_MIN * GAMMA_STEPS), round(GAMMA_MAX * GAMMA_STEPS))
@@ -221,7 +208,7 @@ class DisplayPageMixin:
         self._gamma_timer.setSingleShot(True)
         self._gamma_timer.setInterval(PREVIEW_MS)
         self._gamma_timer.timeout.connect(self._draw_gamma_preview)
-        self.gamma_row = _row("Gamma", self.gamma_slider, self.gamma_entry)
+        self.gamma_row = field_row("Gamma", self.gamma_slider, self.gamma_entry)
         section.body.addWidget(self.gamma_row)
 
         # Coronagraph images drawn relative to the median at each distance from
@@ -249,7 +236,7 @@ class DisplayPageMixin:
         self.radial_row = QWidget()
         rows = _rows_of(self.radial_row, SPACE_S)
         rows.addWidget(self.radial_switch)
-        self.filter_row = _row("Radial filter", self.radial_combo)
+        self.filter_row = field_row("Radial filter", self.radial_combo)
         rows.addWidget(self.filter_row)
         self.radial_row.hide()
         section.body.addWidget(self.radial_row)
@@ -429,6 +416,7 @@ class DisplayPageMixin:
     # -------------------------------------------------------------- the range
     def _range_section(self, page):
         section = Section("Range", aside="", parent=page)
+        section.heading.setToolTip("The values that the first and the last of the colours stand for")
         self.range_unit_label = section.aside
         # What the range is by, where no button says it
         self.range_state_label = QLabel("")
@@ -591,10 +579,7 @@ class DisplayPageMixin:
             menu = self._more_ranges_menu = QMenu(self.more_ranges_button)
             menu.setToolTipsVisible(True)
             for rule in (*MORE_RANGES, ZSCALE):
-                name, tip = (
-                    (stretch_name(ZSCALE), "A range found in the background of the image, with a linear stretch")
-                    if rule == ZSCALE else (AUTO_RANGES[rule].name, AUTO_RANGES[rule].tip)
-                )
+                name, tip = _said_of(rule)
                 action = menu.addAction(name)
                 action.setCheckable(True)
                 action.setToolTip(tip)
@@ -625,14 +610,12 @@ class DisplayPageMixin:
         said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
         if said or self.current_image_data is None:
             pass
-        elif rule == ZSCALE:
-            said = stretch_name(ZSCALE)
-        elif rule in AUTO_RANGES and rule not in RANGE_PRESETS:
-            said = AUTO_RANGES[rule].name
+        elif rule == ZSCALE or rule in AUTO_RANGES and rule not in RANGE_PRESETS:
+            said, tip = _said_of(rule)
         elif self.range_by_hand:
-            said = "By hand"
+            said, tip = "By hand", "These values were set by hand, by none of the rules below"
         elif self.range_fixed:
-            said = "Fixed"
+            said, tip = "Fixed", "The usual range of this kind of image, by none of the rules below"
         self.range_state_label.setText(said)
         self.range_state_label.setToolTip(tip)
 
@@ -665,6 +648,7 @@ class DisplayPageMixin:
             its = OverlayRow(name, icon, tip, called, settings)
             its.switch.stateChanged.connect(changed)
             its.switch.toggled.connect(self._say_what_is_on)
+            its.cameOrWent.connect(self._say_what_is_on)
             rows.addWidget(its)
             self._overlay_rows.append(its)
             return its.switch, its.button
@@ -768,13 +752,10 @@ class DisplayPageMixin:
 
     # -------------------------------------------------------- how it is read
     def _reading_section(self, page):
-        """How the image is read: at which resolution; with it, its size and three
-        of its statistics (the page of those has them all)."""
+        """How the image is read: at which resolution, and with how many pixels then."""
         section = Section("Reading", aside="", fold="reading", parent=page)
         section.heading.setToolTip("How large images are read")
-        # Says "preview" while the image shown is a reduced one (show_image_stats)
-        self.downsample_status = section.aside
-        set_tone(self.downsample_status, "success")
+        self.downsample_status = section.aside  # says so of an image that is reduced (show_image_stats)
         self.downsample_toggle = Switch("Read large images at a lower resolution")
         self.downsample_toggle.setToolTip(
             "To look through them quickly. Values and statistics are then of the pixels read."
@@ -785,34 +766,6 @@ class DisplayPageMixin:
         self.image_summary_meta = QLabel("")
         self.image_summary_meta.setObjectName("Caption")
         section.body.addWidget(self.image_summary_meta)
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(SPACE_S)
-        grid.setVerticalSpacing(2)
-        self.image_summary_values = {}
-        for column, name in enumerate(("Max", "Box RMS", "Pos. DR")):
-            called, about = NUMBERS[name]
-            label = QLabel(called)
-            label.setObjectName("Caption")
-            label.setToolTip(about)
-            value = QLabel("—")
-            value.setObjectName("Mono")
-            grid.addWidget(label, 0, column)
-            grid.addWidget(value, 1, column)
-            self.image_summary_values[name] = value
-        section.body.addLayout(grid)
-
-        actions = QHBoxLayout()
-        actions.setSpacing(SPACE_S)
-        self.rms_settings_btn = link_button("Where the noise is measured…", self.show_rms_box_dialog, flush=True)
-        self.rms_settings_btn.setToolTip(
-            "Move the box that the noise is measured in, by default a band at the foot of the image.\n"
-            "The noise sets the threshold of ratios and angles, the dynamic range and contours in σ."
-        )
-        self.rms_settings_btn.setAccessibleName("Where the noise is measured")
-        actions.addWidget(self.rms_settings_btn)
-        actions.addStretch()
-        section.body.addLayout(actions)
         return section
 
     def _on_fast_load_switched(self, checked):
@@ -838,16 +791,12 @@ class DisplayPageMixin:
             self._note_view()
         self.show_status_message(self.contour_note() or self._pixels_read())
 
-    def show_image_summary(self, size="", found=None):
-        """``size`` (what says how large the image is) and, of its
-        statistics by name ``found``, those the summary has; nothing
-        without an image."""
+    def show_image_summary(self, size=""):
+        """``size``, what says how large the image is; "" without one, which
+        has no numbers either."""
         self._image_size = size
         self.name_own_image()
         if not size:
             self.image_summary_meta.setToolTip("")
-        for name, value in self.image_summary_values.items():
-            value.setText(readable_number(found[name]) if found else "—")
-        if not found:
             self.image_info_label.setText(STATS_TO_COME)
             self.image_stats_table.hide()

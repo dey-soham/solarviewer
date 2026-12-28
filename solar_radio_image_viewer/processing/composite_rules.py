@@ -56,7 +56,7 @@ class Drawn(NamedTuple):
     beam: Optional[tuple] = None  # major and minor axis in arcsec, position angle in degrees
     kelvin: Optional[float] = None  # what makes a brightness temperature (K) of its values, None if not known
     ring: tuple = (None, None)  # what is seen of a picture, from and to in solar radii
-    colormap: str = ""  # that of its instrument, "" if it has none
+    colormap: str = ""  # that of its instrument, or another that was chosen; "" if it has none
     radio: bool = True  # sources on noise, not a picture that fills its frame
     browse: bool = False  # its values are those of a picture of 8 bits, not measured ones
 
@@ -137,7 +137,8 @@ def facts_of(composite, images, place, time=None):
         shown = _typed(picture, kept or Range(*measured[:2], picture.gamma))
         # (it is seen from where a finer one that lies on it ends)
         inner, outer = picture.ring
-        pictures.append(_drawn(image, range=shown, ring=(max(inner or 0, finer) or None, outer)))
+        colours = picture.colormap or image.colormap
+        pictures.append(_drawn(image, range=shown, ring=(max(inner or 0, finer) or None, outer), colormap=colours))
         if picture.shown and outer:
             finer = max(finer, outer)
     over = any(picture.shown and not drawn.error for picture, drawn in zip(composite.pictures, pictures))

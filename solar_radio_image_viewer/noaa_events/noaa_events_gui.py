@@ -51,7 +51,7 @@ from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.indicator import STOP
 from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, set_tone
-from ..ui.widgets import link_button, segmented
+from ..ui.widgets import ScrollPage, link_button, segmented
 from ..ui.work_window import ViewWindow
 from . import day_events
 from . import noaa_events as ne
@@ -301,7 +301,7 @@ class NOAAEventsViewer(
         """The day has been on show for a moment: what is not here of it is
         asked for, once for as long as the window is open."""
         self._asked.add(self.shown_date)
-        self.fetch_data(with_spectra=False)
+        self.fetch_data(with_spectra=False, day=self.shown_date)  # (the field may have another half typed)
 
     def _show_nothing(self, day, text):
         """The date has no data yet: nothing of another date stays under it, and
@@ -478,15 +478,17 @@ class NOAAEventsViewer(
     def init_ui(self):
         """Initialize the user interface."""
         self._fill_head()
+        # (what is put into something that has its place already is styled once)
         view = QWidget()
-        view.installEventFilter(self)
+        self.set_view(view)
         layout = QVBoxLayout(view)
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
 
         # Always there, whatever the page: a time of the day, and all of the day
-        top = QFrame()
+        top = QFrame(view)
         top.setObjectName("TopBar")
+        layout.addWidget(top)
         top_layout = QVBoxLayout(top)
         top_layout.setContentsMargins(0, 0, 0, 0)
         top_layout.setSpacing(0)
@@ -502,23 +504,21 @@ class NOAAEventsViewer(
         self.day_band.image_pressed.connect(self.go_to_image)
         self.day_band.menu_asked.connect(self._event_menu)
         top_layout.addWidget(self.day_band)
-        layout.addWidget(top)
-
-        self.pages = Pages(PAGES)
-        self._create_events_page()
-        self.pages.add(LISTS, self._create_lists_view(), self.list_filter)
-        self._create_radio_spectra_tab()
-        self._create_context_images_tab()
-        self._create_cme_page()
-        self.pages.add(REGIONS, self._create_regions_view())
-        self.pages.add(INDICES, self._create_indices_view())
-        self.pages.changed.connect(self._page_changed)
+        view.installEventFilter(self)
 
         around = QVBoxLayout()
         around.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)
-        around.addWidget(self.pages)
         layout.addLayout(around, 1)
-        self.set_view(view)
+        self.pages = Pages(PAGES)
+        around.addWidget(self.pages)
+        self._create_events_page(self.pages.add(EVENTS, QWidget()))
+        self._create_lists_view(self.pages.add(LISTS, QWidget()))
+        self._create_radio_spectra_tab(self.pages.add(SPECTRA, QWidget()))
+        self._create_context_images_tab(self.pages.add(IMAGES, QWidget()))
+        self._create_cme_page(self.pages.add(CMES, QWidget()))
+        self._create_regions_view(self.pages.add(REGIONS, ScrollPage(QWidget())))
+        self._create_indices_view(self.pages.add(INDICES, QWidget()))
+        self.pages.changed.connect(self._page_changed)
 
         # A scroll area with the focus would keep Left and Right for itself
         for area in self.findChildren(QScrollArea):
@@ -606,10 +606,10 @@ class NOAAEventsViewer(
             self.want_spectra()
         elif name == IMAGES:
             self._process_download_queue()
+        self._say_moment()  # (a way to the page that is on show is none)
 
-    def _create_events_page(self):
+    def _create_events_page(self, page):
         """All that happened, in one table in time order."""
-        page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -625,8 +625,9 @@ class NOAAEventsViewer(
             self.filter_group.addButton(button)
             buttons.append(button)
         self.filter_group.buttonClicked.connect(lambda button: self._apply_filter())
+        self.pages.give(EVENTS, segmented(buttons))
 
-        self.events_table = EventTable(EVENT_COLUMNS, tips=EVENT_TIPS)
+        self.events_table = EventTable(EVENT_COLUMNS, page, tips=EVENT_TIPS)
         self.events_table.give_way = (EVENT_COLUMNS.index("Detail"), EVENT_COLUMNS.index("Observatory"))
         self.events_table.event_chosen.connect(self.choose)
         self.events_table.opened.connect(lambda row: self._go_to_event(self.events_table.event_of(row)))
@@ -641,15 +642,13 @@ class NOAAEventsViewer(
         self._events_credits = _event_credits(None)
         self.events_credits_label = source_note(self._events_credits)
         layout.addWidget(self.events_credits_label)
-        self.pages.add(EVENTS, page, segmented(buttons))
 
-    def _create_cme_page(self):
-        page = QWidget()
+    def _create_cme_page(self, page):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
 
-        self.cme_table = EventTable(CME_COLUMNS, tips=CME_TIPS, open_column=PAGE_COLUMN)
+        self.cme_table = EventTable(CME_COLUMNS, page, tips=CME_TIPS, open_column=PAGE_COLUMN)
         self.cme_table.give_way = (NOTE_COLUMN,)
         self.cme_table.event_chosen.connect(self.choose)
         self.cme_table.opened.connect(self._open_cme_page)
@@ -664,7 +663,6 @@ class NOAAEventsViewer(
 
         self.cme_credits_label = source_note(f"Data source: {DONKI_CREDIT}")
         layout.addWidget(self.cme_credits_label)
-        self.pages.add(CMES, page)
 
     # ------------------------------------------------------------ the events
 
@@ -833,7 +831,8 @@ class NOAAEventsViewer(
             heading = f"At {image:%H:%M:%S}, the time of your image"
         else:
             heading = f"At {clock(hours)}, the time marked"
-        self.moment.say(heading, self._facts_at(hours), [*self._ways_to_image(hours), *self._ways_at(self._time_of(hours))])
+        when = self._time_of(hours)
+        self.moment.say(heading, self._facts_at(hours), self._ways_at(when, self._ways_to_image(hours)))
 
     def _facts_of_day(self):
         """What there is to say of the day with no time marked in it."""
@@ -900,7 +899,7 @@ class NOAAEventsViewer(
         if hours is None:
             return []
         when = self._time_of(hours, event["day"])
-        return [*self._way_to_nearest(when), *self._ways_at(when, event)]
+        return self._ways_at(when, self._way_to_nearest(when), event)
 
     def _way_to_nearest(self, when):
         """The image of the open one's folder nearest to ``when``, if that is of
@@ -913,14 +912,17 @@ class NOAAEventsViewer(
         tip = f"Of the images in the folder of yours the nearest to {when:%H:%M}: {nearest:%H:%M:%S}. The main window shows it"
         return [Way(f"Your nearest image, {far}", tip, lambda: self.image.show(nearest))]
 
-    def _ways_at(self, when, event=None):
-        """The other windows and pages at ``when``."""
+    def _ways_at(self, when, to_image, event=None):
+        """The ways on from ``when``: to another page of this window first, as
+        that way goes once it is there, and no other must move under the pointer;
+        then ``to_image``, and to the other windows."""
         ways = [
+            *to_image,
             Way("Images of the Sun", f"Helioviewer's images about {when:%H:%M}, of any telescope", lambda: self._open_images(when, event)),
             Way("Get data…", f"Images of the Sun, or radio spectra, of about {when:%H:%M} as files", lambda: self._get_data(when)),
         ]
         if self.pages.name() != SPECTRA:
-            ways.append(Way("Radio spectra", "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
+            ways.insert(0, Way("Radio spectra", "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
         return ways
 
     def _open_images(self, when, event=None):
@@ -991,16 +993,17 @@ class NOAAEventsViewer(
 
     # -------------------------------------------------------------- the fetch
 
-    def fetch_data(self, with_spectra=None):
-        """Ask for the day in the field: its lists and images, then its curves
-        and, one job at a time, its spectra. Without ``with_spectra``, those are
-        asked for if somebody has looked at their page, or looks at it now."""
+    def fetch_data(self, with_spectra=None, day=None):
+        """Ask for ``day``, or the one in the field: its lists and images, then
+        its curves and, one job at a time, its spectra. Without ``with_spectra``,
+        those are asked for if somebody has looked at their page, or looks at it
+        now."""
         if "fetch" in self._jobs:
             if not self.worker.only_cached:
                 return
             self._cancel_fetch()
 
-        day = self.selected_date()
+        day = day or self.selected_date()
         if day is None:
             return
         self._ask_timer.stop()

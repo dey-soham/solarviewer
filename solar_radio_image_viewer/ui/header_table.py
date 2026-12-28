@@ -41,8 +41,8 @@ class _WrappingTable(QTableWidget):
         self.verticalHeader().setVisible(False)
         self.verticalHeader().setMinimumSectionSize(1)
         self.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.horizontalHeader().setHighlightSections(False)  # (bold over a chosen row)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
-        self.horizontalHeader().setHighlightSections(False)  # (the titles stay as they are when a line is selected)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

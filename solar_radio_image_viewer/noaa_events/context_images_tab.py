@@ -417,21 +417,22 @@ class ImageTile(QWidget):
     they fit, and the time goes under the title where not: the end of a title
     is what tells one image from another. The tooltip has it all."""
 
-    def __init__(self, title, when, far, details):
-        super().__init__()
+    def __init__(self, title, when, far, details, parent=None):
+        super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_XS)
 
-        well = QFrame()
+        well = QFrame(self)
         well.setObjectName("ImageWell")
+        layout.addWidget(well, 1)
         well_layout = QVBoxLayout(well)
         well_layout.setContentsMargins(0, 0, 0, 0)
         self.label = ImageLabel()
         well_layout.addWidget(self.label)
-        layout.addWidget(well, 1)
 
-        self.caption = QWidget()
+        self.caption = QWidget(self)
+        layout.addWidget(self.caption)
         self.caption.setToolTip(details)
         self.caption_layout = QBoxLayout(QBoxLayout.LeftToRight, self.caption)
         self.caption_layout.setContentsMargins(0, 0, 0, 0)
@@ -444,7 +445,6 @@ class ImageTile(QWidget):
         if far:
             set_tone(self.time, "warning")
         self.caption_layout.addWidget(self.time)
-        layout.addWidget(self.caption)
 
     def check_map(self, image):
         """An EOVSA map, once it has come, can turn out to be no map of the Sun."""
@@ -502,15 +502,18 @@ class TileGrid(QWidget):
         area.installEventFilter(self)  # the fit reads its size, which can change while this one's does not
 
     def set_groups(self, groups):
+        """These, in place of those before; a tile can be in both."""
+        tiles_now = [tile for _heading, tiles in groups for tile in tiles]
         for heading, tiles in self.groups:
             for widget in tiles + ([heading] if heading else []):
-                widget.hide()
-                widget.deleteLater()
-        self.groups = groups
-        self.tiles = [tile for _heading, tiles in groups for tile in tiles]
+                if widget not in tiles_now:
+                    widget.hide()
+                    widget.deleteLater()
+        self.groups, self.tiles = groups, tiles_now
         for heading, tiles in groups:
             for widget in tiles + ([heading] if heading else []):
-                widget.setParent(self)
+                if widget.parent() is not self:
+                    widget.setParent(self)
                 widget.show()
         self._place()
 
@@ -598,13 +601,14 @@ class ContextImagesTabMixin:
     ``image_viewers``, ``pages``, ``say``, ``shown_date``, ``update_job``
     """
 
-    def _create_context_images_tab(self):
-        """Context Images tab."""
+    def _create_context_images_tab(self, images_tab):
+        """The page ``images_tab``: the Sun that day, in tiles."""
         self.images_lookup = None  # the look-up of the images at the cursor
         self.day_images = None  # the list fetched for the date, as it came
         self.images_fetched = True  # False: the date came from the cache, and asked for nothing
         self.images_at = {}  # (date, time) -> the list looked up, for the session
         self.images_shown = []  # the images with a tile
+        self._tiles_of = None  # the date and the time that the tiles are of
         self.images_when = None  # the time they were looked up for, None for noon
         self.image_groups = load_image_groups()  # the groups that are on
         self.radio_worker = None
@@ -618,7 +622,6 @@ class ContextImagesTabMixin:
         self._queue_timer.setInterval(WAIT_FOR_THREADS_MS)
         self._queue_timer.timeout.connect(self._process_download_queue)
 
-        images_tab = QWidget()
         images_layout = QVBoxLayout(images_tab)
         images_layout.setContentsMargins(0, 0, 0, 0)
         images_layout.setSpacing(SPACE_S)
@@ -673,7 +676,6 @@ class ContextImagesTabMixin:
         footer.addStretch(1)  # with no note, the sources stay together
         images_layout.addLayout(footer)
 
-        self.pages.add("Images", images_tab)
         self.day_axis.cursor_changed.connect(self._show_image_times)
         self.clear_context_images("")
 
@@ -900,21 +902,18 @@ class ContextImagesTabMixin:
         self.images_scroll.setVisible(bool(images))
 
         near = datetime.combine(self.shown_date, when or ci.NOON) if self.shown_date else None
+        # The same list, longer or shorter: a tile whose image has come stays
+        here = {id(tile.image): tile for tile in self.images_grid.tiles if tile.label.pixmap() is not None}
+        if self._tiles_of != (self.shown_date, when):
+            self._tiles_of, here = (self.shown_date, when), {}
         tiles = []
         for img in images:
-            caption = caption_time(img, near, noon=when is None)
-            tile = ImageTile(tile_title(img), *caption, "\n".join(image_details(img, near)))
-            if is_lwa_movie(img):
-                tile.label.setToolTip("Click to play the movie in Images of the Sun")
-            elif img.link:
-                tile.label.setToolTip("Click to open the movie")
-            if img.key.startswith("EOVSA"):
-                tile.label.check = tile.check_map
-            tile.label.clicked.connect(lambda i=img: self._open_image(i))
-            tile.setContextMenuPolicy(Qt.CustomContextMenu)
-            tile.customContextMenuRequested.connect(
-                lambda pos, t=tile, i=img: self._show_tile_menu(t, pos, i)
-            )
+            tile = here.get(id(img))
+            if tile is not None:
+                self.images_loaded += 1
+                tiles.append(tile)
+                continue
+            tile = self._make_tile(img, near, when)
             tiles.append(tile)
             # On disk it shows at once: a thread for each would blank the tiles
             image = self._cached_thumbnail(img)
@@ -936,6 +935,21 @@ class ContextImagesTabMixin:
         if images:
             self._show_images_progress()
             self._process_download_queue()
+
+    def _make_tile(self, img, near, when):
+        caption = caption_time(img, near, noon=when is None)
+        tile = ImageTile(tile_title(img), *caption, "\n".join(image_details(img, near)), self.images_grid)
+        tile.image = img
+        if is_lwa_movie(img):
+            tile.label.setToolTip("Click to play the movie in Images of the Sun")
+        elif img.link:
+            tile.label.setToolTip("Click to open the movie")
+        if img.key.startswith("EOVSA"):
+            tile.label.check = tile.check_map
+        tile.label.clicked.connect(lambda: self._open_image(img))
+        tile.setContextMenuPolicy(Qt.CustomContextMenu)
+        tile.customContextMenuRequested.connect(lambda pos: self._show_tile_menu(tile, pos, img))
+        return tile
 
     def _cached_thumbnail(self, img):
         """A file that cannot be read is no thumbnail: it is fetched again."""

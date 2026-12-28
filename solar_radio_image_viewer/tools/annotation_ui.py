@@ -11,7 +11,7 @@ The annotations themselves are drawn by Matplotlib with the image
 
 from matplotlib.colors import to_hex
 from PyQt5.QtCore import QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QColorDialog,
     QLineEdit,
@@ -27,7 +27,7 @@ from ..dialogs.form import swatch_icon
 from ..processing.sun_artists import outline_of
 from ..shape_annotations import sun_has_a_place
 from ..ui.icons import set_icon
-from ..ui.styles import RADIUS_S, SPACE_S, SPACE_XS, theme_manager, themed
+from ..ui.styles import RADIUS_S, SPACE_S, SPACE_XL, SPACE_XS, theme_manager, themed
 from .annotation_model import (
     ARROW,
     CASING_TIP,
@@ -140,11 +140,13 @@ class AnnotatePart(ToolPart):
         for name, button in self.size_buttons.items():
             button.setAccessibleName(f"Size {self.SIZE_NAMES[name].lower()}")
         self.radii_button = _opens("Solar radii", self._radii_menu())
-        self.radii_button.setToolTip("Draw a circle round the Sun, as large as so many of it")
+        self.radii_button.setToolTip("Draw a circle round the Sun, so many solar radii large")
         self.color_button = _opens("", self._color_menu())
         self.color_button.setToolTip("Colour: of what is chosen, and of the next ones")
         self.color_button.setAccessibleName("Colour")
-        self.color_button.setIconSize(QSize(ICON, ICON))
+        self.color_button.setProperty("swatch", "true")
+        self.color_button.setIconSize(QSize(SPACE_S + ICON, ICON))
+        self.color_button.setFixedWidth(SPACE_S + ICON + SPACE_XL)  # (Qt has room for a word beside the arrow)
         self._color = None
         self.options.layout().addWidget(tools)
         for widget in (self.radii_button, self.color_button, sizes):
@@ -253,8 +255,16 @@ class AnnotatePart(ToolPart):
             button.setEnabled(on)
 
     def _show_color(self):
-        if self._color is not None:
-            self.color_button.setIcon(swatch_icon(self._color, theme_manager.palette["text_3"], ICON))
+        """The swatch, where the word of a button would begin: before an icon
+        Qt leaves no room in one that has a menu."""
+        if self._color is None:
+            return
+        room = QPixmap(SPACE_S + ICON, ICON)
+        room.fill(Qt.transparent)
+        painter = QPainter(room)
+        swatch_icon(self._color, theme_manager.palette["text_3"], ICON).paint(painter, SPACE_S, 0, ICON, ICON)
+        painter.end()
+        self.color_button.setIcon(QIcon(room))
 
 
 def _opens(word, menu):

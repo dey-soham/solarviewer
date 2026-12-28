@@ -31,7 +31,7 @@ height) in pixels of the picture. No Qt here.
 
 import math
 import re
-from functools import cached_property
+from functools import cached_property, lru_cache
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -109,6 +109,7 @@ class Picture(NamedTuple):
     shown: bool = True
     source: str = ""  # Helioviewer's name of its instrument ("AIA 171"), for one that is from there
     stays: bool = False  # it is this image at every time, not the nearest of its kind
+    colormap: str = ""  # its colours where no layer gives any, "" for those of its instrument
 
 
 class Composite(NamedTuple):
@@ -185,6 +186,25 @@ def pictures_of(paths):
     return tuple(picture for _, picture in sorted(found, key=lambda item: item[0]))
 
 
+@lru_cache(maxsize=256)
+def _usual_look(path):
+    """(gamma, top) that the image ``path`` begins with as a picture."""
+    picture = pictures_of([path])[0]
+    return picture.gamma, picture.top
+
+
+def as_it_began(picture):
+    """The ``picture`` without what a user can set for how it looks."""
+    picture = picture._replace(low=None, high=None, colormap="", shown=True)
+    if picture.source and not picture.path:
+        return picture  # (until it has come there is nothing to set)
+    try:
+        gamma, top = _usual_look(picture.path)
+    except (OSError, ValueError):  # (it is gone)
+        return picture
+    return picture._replace(gamma=gamma, top=top)
+
+
 def picture_from(source):
     """The :class:`Picture` of an instrument of Helioviewer, by its name there,
     until its image has come."""
@@ -219,18 +239,20 @@ def _not_too_many(composite):
     return composite
 
 
-VERSION = 2  # of what as_saved gives, where an image of it stays
+VERSION = 2  # of what as_saved gives, where an image of it has something of NEW
+NEW = "stays", "colormap"  # what version 1.4 does not know of an image
 
 
 def as_saved(composite):
     """The ``composite`` as plain values, for a session. (Version 1.4 reads those
-    in which no image stays.)"""
+    in which no image has anything of NEW.)"""
     images = [[image._asdict() for image in of] for of in (composite.layers, composite.pictures)]
-    stays = any(image["stays"] for of in images for image in of)
-    if not stays:
+    new = any(image.get(field) for of in images for image in of for field in NEW)
+    if not new:
         for image in (*images[0], *images[1]):
-            del image["stays"]
-    return {"version": VERSION if stays else 1, **composite._asdict(), "layers": images[0], "pictures": images[1]}
+            for field in NEW:
+                image.pop(field, None)
+    return {"version": VERSION if new else 1, **composite._asdict(), "layers": images[0], "pictures": images[1]}
 
 
 def from_saved(saved):
@@ -394,12 +416,11 @@ class Drawing:
         return self._kept(("under", *self._looks()), view, size, make)
 
     def _own_colours(self, view, size, threads):
-        """The pictures without colours over them, each in the colormap of its
-        instrument: the finest as bright as that has it."""
+        """The pictures without colours over them, each in its colormap, that of its
+        instrument if no other was chosen: the finest as bright as that has it."""
 
         def shade(i, strength):
-            image = self._images[len(self.composite.layers) + i]
-            colours = named_or_grey(image.colormap)(strength)
+            colours = named_or_grey(self.facts.pictures[i].colormap)(strength)
             return colours[..., :3].astype(np.float32) * (1 if i == self.facts.under[0] else self._top(i))
 
         def make():
@@ -420,8 +441,8 @@ class Drawing:
         """What the looks of the pictures depend on."""
         count, facts = len(self.composite.layers), self.facts
         return [
-            (self._images[count + i].key, self.composite.pictures[i].ring, self._top(i), facts.pictures[i].range)
-            for i in facts.under
+            (self._images[count + i].key, self.composite.pictures[i].ring, self._top(i), drawn.range, drawn.colormap)
+            for i, drawn in ((i, facts.pictures[i]) for i in facts.under)
         ]
 
     def _one_on_another(self, view, size, threads, shade):
@@ -526,9 +547,7 @@ class Drawing:
         if composite.kind == "channels" or not shown:
             whole = self.extent()
             return whole and _square(whole)
-        boxes = [_box(*place.limb())] if place.shows_the_sun else []
-        boxes += [_box(*onto(image.place, place, *bright_part(image, FIELD, LEVELS[0], CLEAR))) for image in shown]
-        return _within(_square(_round(boxes), MARGIN), _square(_round([self._frame(image) for image in shown])))
+        return _within(field_of(shown, place), _square(_round([self._frame(image) for image in shown])))
 
     def _frame(self, image, outer=None):
         """The view that holds an ``image``, and of a picture no more than its
@@ -538,6 +557,14 @@ class Drawing:
             ring = _box(*self.place.limb(radius=outer))
             box = ring if box is None else tuple(f(*edges) for f, edges in zip((max, min, max, min), zip(box, ring)))
         return box
+
+
+def field_of(images, place):
+    """The view, a square in the pixels of ``place``, that holds the Sun's disk and the
+    sources of the ``images`` (bright_part) down to a quarter of the peak."""
+    boxes = [_box(*place.limb())] if place.shows_the_sun else []
+    boxes += [_box(*onto(image.place, place, *bright_part(image, FIELD, LEVELS[0], CLEAR))) for image in images]
+    return _square(_round(boxes), MARGIN)
 
 
 def _apart(range_):
