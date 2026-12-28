@@ -82,7 +82,8 @@ class SolarDiskMixin:
             ra, dec, seen_from = sun_radec(self.imagename, header, when)
             centre = tuple(float(v) for v in wcs.wcs_world2pix(ra, dec, 0))
             seen_from = seen_from or "the centre of the Earth"
-            return centre, diameter, f"Sun RA {ra:.4f}°, Dec {dec:.4f}° (seen from {seen_from})\n{size}"
+            place = f"Sun RA {ra:.4f}°, Dec {dec:.4f}°".replace("-", "−")
+            return centre, diameter, f"{place} (seen from {seen_from})\n{size}"
         except Exception as e:
             logger.warning(f"The Sun on {self.imagename}: {e}")
             return None, diameter, f"finding the Sun failed: {e}"

@@ -154,7 +154,7 @@ class CompositeMixin:
 
     Host attributes/methods used:
 
-    ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
+    ``_animate_view``, ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
     ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``_copy_in``,
     ``current_image_data``, ``_end_fetching``,
@@ -164,7 +164,7 @@ class CompositeMixin:
     ``page``, ``passing``, ``plane``, ``planes``, ``plot_colorbar``,
     ``plot_from_controls``, ``plot_is_dark``, ``_plot_pending``, ``plot_settings``,
     ``_plots_put_off``, ``_range_preview``,
-    ``_refresh_metadata_cache``, ``saved_as``, ``_server_connection``,
+    ``_refresh_metadata_cache``, ``remember_view``, ``saved_as``, ``_server_connection``,
     ``_server_image``, ``show_beam_checkbox``,
     ``show_status_message``, ``show_view``, ``shown_name``, ``shown_place``,
     ``source_path``, ``_step_view``, ``timeline``,
@@ -683,6 +683,22 @@ class CompositeMixin:
         drawing = self.painted_composite()
         field = drawing and drawing.field()
         return field and (field[:2], field[2:])
+
+    def show_sun_and_sources(self):
+        """The view goes to what a composite of the image would begin with: the Sun's
+        disk, and the sources of the image."""
+        from ..processing.composite import field_of
+        from ..processing.composite_images import LayerImage
+        from ..processing.resampling import Pyramid
+
+        try:
+            place = self._place_of_axes()
+            field = field_of([LayerImage(("",), "", Pyramid(self.current_image_data.T), place)], place)
+        except ValueError as e:
+            logger.info("The view stays as it is: %s", e)
+            return
+        self.remember_view()
+        self._animate_view(self._nav_axes(), field[:2], field[2:])
 
     def _limits(self):
         """(xlim, ylim) of the view now, None without an image."""

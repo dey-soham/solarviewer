@@ -107,8 +107,9 @@ class Line:
     @classmethod
     def of_series(cls, series, frequency, growing=()):
         """The images of ``series`` at ``frequency`` (None: those without
-        one); its ``indices`` are their places in the series. What is no image
-        is not among them, nor are the files ``growing``."""
+        one); its ``indices`` are their places in the series, by which
+        analysis/model.py has their values. What is no image is not among them,
+        nor are the files ``growing``."""
         frames = series.frames
         indices = series.times(frequency)
         if frequency is None and series.frequencies:
@@ -1555,8 +1556,7 @@ class PaneTimeline(QObject):
     def why_not_follow(self):
         """Why the folder cannot be followed, "" where it can."""
         if self.along_planes:
-            what = "time" if self.kind == "image" else self.kind
-            return f"These are the {what}s of a cube: a folder of images can be followed"
+            return f"These are the {self.kind}s of a cube: a folder of images can be followed"
         if not self._pane._can_look_again():
             return (
                 "These images are on a server, whose folder is not watched: "

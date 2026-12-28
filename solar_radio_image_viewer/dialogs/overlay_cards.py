@@ -15,7 +15,7 @@ import copy
 import math
 
 from PyQt5.QtCore import QPoint, Qt
-from PyQt5.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QPushButton
+from PyQt5.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QPushButton, QWidget
 
 from ..coordinates.sun_globe import SPACINGS
 from ..processing.plasma import HARMONICS, MODELS, emission_height
@@ -45,6 +45,7 @@ class OverlayCard(Card):
 
     key = title = ""
     defaults = {}
+    names = 62  # pixels that the names of the rows have at least (the longest is "Longitude")
 
     def __init__(self, viewer):
         super().__init__(self.title, viewer, reset=self.reset, width=WIDTH)
@@ -74,8 +75,10 @@ class OverlayCard(Card):
         self.open_at(widget)
 
     def place_at(self, widget, side="left", apart=SPACE_XL):
-        super().place_at(widget, side, apart)
-        self.of = getattr(widget, "button", widget)  # (it stands beside the whole row of that)
+        """Beside the whole row that ``widget``, its button, is in."""
+        row = widget.parentWidget()
+        super().place_at(row if getattr(row, "button", None) is widget else widget, side, apart)
+        self.of = getattr(widget, "button", widget)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
@@ -123,6 +126,14 @@ class OverlayCard(Card):
             self.viewer.schedule_plot()
 
     # --- the fields that several have
+
+    def add_row(self, name, field):
+        """(The fields of all these cards begin at one line.)"""
+        label = super().add_row(name, field)
+        label.setMinimumWidth(self.names)
+        if not isinstance(field, QWidget):  # (two in one row: the name is that of the first)
+            label.setBuddy(field.itemAt(0).widget())
+        return label
 
     def _colour(self, of, colours=COLORS):
         field = color_combo(colours, None, of)
@@ -194,7 +205,7 @@ class BeamCard(OverlayCard):
         self.edge_combo = self._colour("Of the line round the beam", ("black", "white", *COLORS[2:]))
         self.linewidth_spinbox = self._width("How wide the line round the beam is")
         self.face_combo = self._colour("Of the beam within that line", ("black", "white", *COLORS[2:]))
-        self.add_row("Edge", self._beside(self.edge_combo, self.linewidth_spinbox)).setBuddy(self.edge_combo)
+        self.add_row("Edge", self._beside(self.edge_combo, self.linewidth_spinbox))
         self.add_row("Fill", self.face_combo)
         self._opacity()
 
@@ -249,14 +260,14 @@ class SunGridCard(OverlayCard):
             "or one that turns with the Sun (Carrington)",
         )
         self.spacing_combo = self._choice(
-            [("Auto", "By how large the disk is on screen", "auto"), *((f"{n}°", "", n) for n in SPACINGS)],
+            [("Automatic", "By how large the disk is on screen", "auto"), *((f"{n}°", "", n) for n in SPACINGS)],
             "Between one line and the next, in longitude and in latitude",
         )
         self.color_combo = self._colour("Of the lines and of the degrees on them")
         self.linewidth_spinbox = self._width("How wide the lines are")
         self.add_row("Longitude", self.frame_combo)
         self.add_row("Spacing", self.spacing_combo)
-        self.add_row("Line", self._beside(self.color_combo, self.linewidth_spinbox)).setBuddy(self.color_combo)
+        self.add_row("Line", self._beside(self.color_combo, self.linewidth_spinbox))
         self._opacity()
         self.labels_checkbox = self._switch(
             "Degrees on the lines", "The longitudes and latitudes, as many as there is room for"
@@ -292,7 +303,7 @@ class ScaleBarCard(OverlayCard):
     def add_fields(self):
         self.unit_combo = self._choice(
             (
-                ("Auto", "Solar radii in a wide view, minutes and seconds of arc in a close one", "auto"),
+                ("Automatic", "Solar radii in a wide view, minutes and seconds of arc in a close one", "auto"),
                 ("Minutes and seconds of arc", "", ARC),
                 ("Solar radii", "", RADII),
                 ("Megametres", "At the Sun's distance", MEGAMETRES),
@@ -304,6 +315,7 @@ class ScaleBarCard(OverlayCard):
             "The corner it stands in, beside the beam or a legend that is there",
         )
         self.color_combo = self._colour("Of the bar, its length and the arrows", ("auto", *COLORS))
+        self.color_combo.setItemText(0, "Automatic")
         self.color_combo.setItemData(0, "Black or white, whichever stands out where the bar is", Qt.ToolTipRole)
         self.add_row("Unit", self.unit_combo)
         self.add_row("Corner", self.corner_combo)
@@ -353,7 +365,7 @@ class SolarDiskCard(OverlayCard):
         self.linestyle_combo = self._dashes("Of the disk (the circle of the harmonic is always dotted)")
         self.linewidth_spinbox = self._width("How wide the line is")
         self.add_row("Colour", self.color_combo)
-        self.add_row("Line", self._beside(self.linestyle_combo, self.linewidth_spinbox)).setBuddy(self.linestyle_combo)
+        self.add_row("Line", self._beside(self.linestyle_combo, self.linewidth_spinbox))
         self._opacity()
         self.show_center_checkbox = self._switch("Cross at its centre", "Mark the Sun's centre with a small cross")
         self.has_place = hasattr(self.viewer, "sun_on_image")

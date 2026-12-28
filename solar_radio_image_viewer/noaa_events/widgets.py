@@ -405,6 +405,7 @@ class EventTable(QTableWidget):
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.horizontalHeader().setHighlightSections(False)  # (bold over a chosen row, and wider than its column)
         self._filling = False
+        self._to_fit = False  # its columns, once it is on show
         self.give_way = ()  # the columns that are cut short when the width runs out, one after the other
         self.verticalHeader().setVisible(False)
         self.setAlternatingRowColors(True)
@@ -490,7 +491,11 @@ class EventTable(QTableWidget):
 
     def fit_columns(self):
         """Each column as wide as what it holds, and what is left of the width
-        shared out, so a scroll bar only shows when they do not fit."""
+        shared out, so a scroll bar only shows when they do not fit. That takes
+        a while: a table that is not on show has it done once it is."""
+        self._to_fit = not self.isVisible()
+        if self._to_fit:
+            return
         self.resizeColumnsToContents()
         header = self.horizontalHeader()
         if header.length() > self.viewport().width():
@@ -516,6 +521,11 @@ class EventTable(QTableWidget):
         super().resizeEvent(event)
         self.empty_note.setGeometry(self.viewport().rect().adjusted(SPACE_L, 0, -SPACE_L, 0))
         self.fit_columns()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._to_fit:
+            self.fit_columns()
 
     @contextmanager
     def filling(self):
