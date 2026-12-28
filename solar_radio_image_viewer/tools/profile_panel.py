@@ -38,7 +38,7 @@ from ..utils.saved_settings import saved
 from .measuring import PROFILE, ends_of, point_text
 from .place_fields import FRAMES, PlaceFields, frame_of
 from .plot_files import PlotFiles
-from .profile import measure
+from .profile import measure, spread
 from .profile_plot import ALL, Kept, ProfileCurve, number_shown
 
 logger = logging.getLogger(__name__)
@@ -259,7 +259,7 @@ class ProfilePanel(PlotFiles, Floating):
         if len(values):
             for name, value in (
                 ("Peak", values.max()), ("Lowest", values.min()), ("Mean", values.mean()),
-                ("Standard deviation", values.std() if values.max() > values.min() else 0.0),
+                ("Standard deviation", values.std() if spread(values) else 0.0),
             ):
                 text[name] = number_shown(value)
         if found.peak is not None:
