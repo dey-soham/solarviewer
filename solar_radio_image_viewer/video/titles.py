@@ -22,6 +22,13 @@ def time_text(when, tenths=False):
     return f"{text}.{when.microsecond // 100000}" if tenths else text
 
 
+def of_one_day(times):
+    """Whether all of ``times`` that are known (not None) are of one and the same day,
+    which need not be written beside each then."""
+    days = {when.date() if isinstance(when, datetime) else None for when in times if when is not None}
+    return len(days) == 1 and None not in days
+
+
 def span_text(times):
     """From when to when ``times`` (datetimes, dates or None) go: "2023-03-10
     13:25:00 to 13:29:54 UTC", with the date again where it is another one; "" if
