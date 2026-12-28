@@ -2998,6 +2998,7 @@ def main():
     """The command heliobrowser."""
     import sys
 
+    from .crash_handler import look_after
     from .ui.app import create_app
     from .ui.qt_exit import close_on_interrupt
     from .utils.command_line import command, utc
@@ -3016,6 +3017,7 @@ def main():
         midnight = datetime.combine(args.time, time())
         asked = {"start": midnight, "end": midnight + timedelta(days=1)}
     window = open_helioviewer(**asked)  # (kept, or it would go again)
+    look_after(window, "the Images of the Sun window")
     close_on_interrupt(window)
     sys.exit(app.exec_())
 
