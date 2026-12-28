@@ -233,7 +233,7 @@ class SpectraMasksMixin:
         )
         self._do(("set", (before, (after[0], before[1] | channels, after[1]))))
         loaded = listed(self._mask_words(masks, channels, keeps))
-        self.statusBar().showMessage(f"Loaded {loaded} from {name}", 8000)
+        self.statusBar().showMessage(f"{loaded} loaded from {name}", 8000)
 
     def _mask_words(self, *kinds):
         """How many there are of each: ["2 masks", "5 channels", "1 Keep
