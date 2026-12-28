@@ -410,6 +410,7 @@ class _Corona(QObject):
         self.changed.connect(show)
         row = _side_by_side(combo, spin)
         row.layout().setStretchFactor(combo, 1)
+        combo.setMinimumWidth(FIELDS // 3)  # (it has what the number leaves, also where letters are wider than here)
         part.add_row("Model", row, note=says)
 
     def _choose(self, name, times):
