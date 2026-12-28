@@ -592,7 +592,6 @@ class SplitButton(QWidget):
 
     def __init__(self, text, icon_name=None, slot=None, menu=None, quiet=False, parent=None):
         super().__init__(parent)
-        self._words, self._icon = text, icon_name
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0 if quiet else 1)
@@ -618,11 +617,14 @@ class SplitButton(QWidget):
 
     def set_words_shown(self, shown):
         """The words beside the icon, or the icon alone, in a narrow window."""
-        self.button.setText(self._words if shown or not self._icon else "")
-        self.button.setAccessibleName(self._words)
-        self.button.setToolTip(self.button.toolTip() or self._words)
-        if self._icon:
-            set_icon(self.button, self._icon)  # (its distance from the words goes with them)
+        words = self.button.property("words") or self.button.text()
+        self.button.setProperty("words", words)
+        self.button.setText(words if shown else "")
+        self.button.setToolTip(self.button.toolTip() or words)
+        self.button.setAccessibleName(words)
+        self.button.setProperty("bare", not shown)  # (the icon has the same room at both its sides then)
+        self.button.style().unpolish(self.button)
+        self.button.style().polish(self.button)
 
     def eventFilter(self, button, event):
         if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Down and self.arrow.isEnabled():
