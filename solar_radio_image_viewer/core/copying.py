@@ -38,7 +38,7 @@ class CopyingMixin:
         pane = self._tab_to_export()
         if pane is None or self._drawn_panes(pane) is None:
             return
-        from ..dialogs.export_figure import as_image
+        from ..dialogs.figure_window import as_image
         from .figure_page import draw_page
         from .pane_figure import Shown
 
