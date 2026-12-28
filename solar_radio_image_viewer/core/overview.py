@@ -329,13 +329,13 @@ class Overview(QWidget):
         layout.addWidget(self._count)
         # (the button, what it does, why it cannot with the paths selected)
         self._deeds = [
-            (link_button("Compare", self._compare), "Show them side by side in the panes of a new tab, as this pane "
-             "shows its image", self._why_not_compare),
+            (link_button("Side by side", self._compare), "Show them beside one another in the panes of a new tab, as this "
+             "pane shows its image", self._why_not_compare),
             (link_button("Composite", self._make_composite), "Show them in one picture, each in a colour of its own: "
              "several frequencies, or three times", self._why_no_composite),
             (link_button("Figure…", self._make_figure), "Make a figure of them for a paper or a slide, in the order "
              "they are shown", self.why_no_figure),
-            (link_button("Create video…", self._create_video), "Make a video of them, in the order they were taken",
+            (link_button("Save video…", self._create_video), "Make a video of them, in the order they were taken",
              self._why_no_video),
             (link_button("Copy names", self._copy_names), "Copy the names of their files, a line for each (Ctrl+C)",
              lambda _paths: ""),
@@ -350,7 +350,7 @@ class Overview(QWidget):
         layout.addWidget(clear)
         # What goes first in a narrow pane: a click beside the pictures, a key and two menus do the same
         by_name = {button.text(): button for button, _tip, _why_not in self._deeds}
-        foot.optional = [[clear], [by_name["Copy names"]], [by_name["Create video…"]], [by_name["Figure…"]]]
+        foot.optional = [[clear], [by_name["Copy names"]], [by_name["Save video…"]], [by_name["Figure…"]]]
         self._foot = foot
         return foot
 

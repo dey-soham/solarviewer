@@ -1,6 +1,7 @@
 """
-File > Manage cache…: what SolarViewer keeps on this computer, and clearing it.
-Measuring and clearing are the main window's (core/remote_mode.py).
+Preferences, Storage, "See what it is…": what SolarViewer keeps on this
+computer, and clearing it. Measuring and clearing are the main window's
+(core/remote_mode.py).
 """
 
 from PyQt5.QtCore import pyqtSignal
@@ -32,7 +33,7 @@ class CacheDialog(QDialog):
 
     def __init__(self, caches, size_text, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Manage cache")
+        self.setWindowTitle("What is kept on this computer")
         self.setMinimumWidth(500)
         self._size_text = size_text
         self._sizes = {key: size for key, _name, _holds, _where, size, _files in caches}
@@ -41,14 +42,13 @@ class CacheDialog(QDialog):
         layout = dialog_layout(self)
 
         if not caches:
-            layout.addWidget(empty_note("Nothing is kept: the caches are empty."), 1)
+            layout.addWidget(empty_note("Nothing is kept on this computer now."), 1)
             box, _ = button_bar(secondary=("Close", self.reject))
             layout.addWidget(box)
             return
 
         about = QLabel(
-            "What SolarViewer keeps on this computer. What is cleared is fetched again when it is "
-            "needed, unless it says otherwise."
+            "What is cleared is fetched again when it is needed, unless it says otherwise."
         )
         about.setObjectName("Hint")
         about.setWordWrap(True)
@@ -71,7 +71,7 @@ class CacheDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(SPACE_S)
         self.all_button = QPushButton("Select all")
-        self.all_button.setToolTip("Tick every cache of the list")
+        self.all_button.setToolTip("Tick all of the list")
         self.all_button.clicked.connect(lambda: [box.setChecked(True) for box in self.boxes.values()])
         self.chosen = QLabel()
         self.chosen.setObjectName("Hint")
@@ -79,9 +79,11 @@ class CacheDialog(QDialog):
         cancel.clicked.connect(self.reject)
         self.clear_button = QPushButton("Clear selected")
         self.clear_button.clicked.connect(lambda: self.clearRequested.emit(self.selected()))
+        for button in (self.all_button, cancel):
+            button.setObjectName("GhostButton")
         for button in (self.all_button, cancel, self.clear_button):
             button.setAutoDefault(False)  # (Enter clears nothing)
-            foot_buttons(button)
+        foot_buttons(cancel, self.clear_button)
         row.addWidget(self.all_button)
         row.addSpacing(SPACE_XS)
         row.addWidget(self.chosen)
@@ -134,7 +136,7 @@ class CacheDialog(QDialog):
         )
         self.clear_button.setEnabled(bool(chosen))
         self.clear_button.setToolTip(
-            "Delete what the ticked caches hold" if chosen else "Tick what to clear first"
+            "Delete what is ticked from this computer" if chosen else "Tick what to clear first"
         )
         # (in red only while it can clear: the tone has no dimmed look)
         set_tone(self.clear_button, "error" if chosen else None)

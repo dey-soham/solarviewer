@@ -193,16 +193,18 @@ class _Rows(QAbstractListModel):
 
 
 class ColormapCard(Popover):
-    """The list of the colormaps, open under ``selector``."""
+    """The list of the colormaps, open under ``selector``, which does what was
+    ``chosen`` once the card has gone. (Not before: to show the image anew takes
+    events in, and Qt is still in the list then, at work on the click.)"""
 
-    seen = pyqtSignal(str)  # to be shown on the image, for as long as nothing is kept
-    kept = pyqtSignal(str)
+    seen = pyqtSignal(str)  # to be shown on the image, for as long as nothing is chosen
     WIDTH, ROWS = 300, 13
 
     def __init__(self, selector):
         super().__init__(selector)
         self.setAccessibleName("Colormaps")
         self._selector = selector
+        self.chosen = None  # the _Row
         self.before = self.on_image = self._next = selector.currentText()  # kept so far, and seen now
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_S, SPACE_S, 0, SPACE_S)
@@ -232,7 +234,7 @@ class ColormapCard(Popover):
         self.view.viewport().installEventFilter(self)
         self.view.setAutoScroll(False)  # (a row that is half in sight stays there under the pointer)
         self._pointer = QCursor.pos()
-        self.view.clicked.connect(lambda index: self._keep(self.model.rows[index.row()]))
+        self.view.clicked.connect(lambda index: self._choose(self.model.rows[index.row()]))
         # (the scroll bar stands between the rows and the edge, as far as there is one)
         beside, bar = QHBoxLayout(), self.view.verticalScrollBar()
         bar.rangeChanged.connect(lambda _least, most: beside.setContentsMargins(0, 0, 2 if most else SPACE_S, 0))
@@ -317,7 +319,7 @@ class ColormapCard(Popover):
         self.view.scrollTo(self.model.index(self._headings[part], 0), QListView.PositionAtTop)
         self.search.setFocus()
 
-    # --- what is seen, and what is kept
+    # --- what is seen, and what is chosen
 
     def _want(self, row):
         """``row`` is where the pointer or the keys are now: if they stay there,
@@ -330,15 +332,10 @@ class ColormapCard(Popover):
             self.on_image = self._next
             self.seen.emit(self._next)
 
-    def _keep(self, row):
-        self._rest.stop()
-        if row.kind == "map":
-            self.before = self.on_image = row.key
+    def _choose(self, row):
+        if row.kind in ("map", "look"):
+            self.chosen = row
             self.close()
-            self.kept.emit(row.key)
-        elif row.kind == "look":
-            self.close()
-            row.look.apply()
 
     def _over(self, index):
         """The pointer was moved over ``index``."""
@@ -379,7 +376,7 @@ class ColormapCard(Popover):
             return True
         if key in (Qt.Key_Return, Qt.Key_Enter):
             if at >= 0:
-                self._keep(self.model.rows[at])
+                self._choose(self.model.rows[at])
             return True
         return False
 
@@ -518,7 +515,6 @@ class ColormapSelector(QWidget):
         ensure_solar_colormaps()
         self.card = ColormapCard(self)
         self.card.seen.connect(self._see)
-        self.card.kept.connect(self._keep)
         self.card.open_under(self.combo)
         self.combo.update()
         self.card.installEventFilter(self)
@@ -527,16 +523,25 @@ class ColormapSelector(QWidget):
         if event.type() == QEvent.Hide and watched is self.card:
             self._leaving, self.card = self.card, None
             self.combo.update()
-            QTimer.singleShot(0, self._put_away)  # (to show the image anew may take events in: not while Qt hides it)
+            QTimer.singleShot(0, self._put_away)
         return super().eventFilter(watched, event)
 
     def _put_away(self):
-        """The card has gone: if nothing was chosen on it, the image is as it was."""
+        """The card has gone. What was chosen on it is done; if nothing was, the
+        image is as it was before."""
         card, self._leaving = self._leaving, None
-        if card is not None:
+        if card is None:
+            return
+        card.deleteLater()
+        if card.chosen is None:
             if card.on_image != card.before:
                 self._see(card.before)
-            card.deleteLater()
+        elif card.chosen.kind == "map":
+            self._keep(card.chosen.key)
+        else:
+            self.current_colormap = card.before  # (a look says itself what the colours are)
+            self.combo.update()
+            card.chosen.look.apply()
 
     def _see(self, key):
         self.current_colormap = key

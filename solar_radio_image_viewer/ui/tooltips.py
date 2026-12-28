@@ -23,7 +23,7 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QTextLayout, QTextOption
-from PyQt5.QtWidgets import QAbstractButton, QAbstractItemView, QMenu, QTabBar, QToolButton, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QAbstractItemView, QLabel, QMenu, QTabBar, QToolButton, QWidget
 
 from . import geometry
 from .item_delegates import width_of
@@ -37,7 +37,7 @@ ARROW = QSize(10, 18)  # of the mouse, which the card keeps clear of there
 
 _ONE = (
     r"(?:(?:Ctrl|Shift|Alt|Meta|Cmd)\+)*"
-    r"(?:F\d{1,2}|Space|Enter|Return|Esc|Tab|Delete|Backspace|Home|End|Up|Down|Left|Right|PgUp|PgDown|[A-JL-Z0-9\[\]{}<>+\-=/,.])"
+    r"(?:F\d{1,2}|Space|Enter|Esc|Tab|Delete|Backspace|Home|End|Up|Down|Left|Right|PgUp|PgDown|[A-JL-Z0-9\[\]{}<>+\-=/,.])"
 )  # (K is the unit of a temperature)
 _KEYS = re.compile(rf"\s*\((?P<keys>{_ONE}(?:(?:, | or ){_ONE})?)(?: key)?\)(?=:|$)")
 _FACT = re.compile(r"^[^:(]{1,40}: \S")
@@ -97,10 +97,19 @@ def _name_before(line):
     return "", line
 
 
-def read(text, called="", offered=True):
+def _names(name, shown):
+    """Whether ``name`` is what a control is called that reads ``shown``: those
+    words with a few more ("Solar activity around 13:26 UTC"), not the first half
+    of a sentence about it ("Reset": "Back to the usual look: its colormap and
+    range"). What reads a number, or nothing, may be called anything."""
+    name, shown = (re.findall(r"\w*[^\W\d]\w*", words.lower()) for words in (name, shown))
+    return not shown or (set(shown) <= set(name) and len(name) - len(shown) <= 4)
+
+
+def read(text, called="", offered=True, shown=""):
     """The :class:`Tip` that ``text`` is. ``called`` is the name of a control
-    that shows no words, for a text that gives none; ``offered``, whether the
-    control can be used."""
+    that shows no words, for a text that gives none, and ``shown`` the words of
+    one that does; ``offered``, whether the control can be used."""
     paragraphs = _paragraphs(_plain(text))
     if not paragraphs:
         return Tip("", (), ())
@@ -113,7 +122,11 @@ def read(text, called="", offered=True):
         lines[0] = lines[0][: found.start()] + lines[0][found.end():]
     name = ""
     if sum(bool(_FACT.match(line)) for line in lines) < 2:  # (several "Peak: 12.5" are a list of facts)
-        name, lines[0] = _name_before(lines[0])
+        name, rest = _name_before(lines[0])
+        if keys or _names(name, shown):
+            lines[0] = rest
+        else:
+            name = ""
     if not name and called:
         called = _KEYS.sub("", called).rstrip("…")
         known = set(re.findall(r"\w+", lines[0].lower()))
@@ -240,11 +253,14 @@ def _control(label):
 
 
 def _called(control):
-    """The name of a button that shows a picture alone."""
+    """What there is to call the ``control`` by: the name of a button that shows
+    a picture alone, and the words that a button or a label reads."""
+    if isinstance(control, QLabel):
+        return "", _plain(control.text())
     if not isinstance(control, QAbstractButton):
-        return ""
+        return "", ""
     pictured = isinstance(control, QToolButton) and control.toolButtonStyle() == Qt.ToolButtonIconOnly and not control.icon().isNull()
-    return control.accessibleName() if pictured or not control.text() else ""
+    return (control.accessibleName(), "") if pictured or not control.text() else ("", control.text().replace("&", ""))
 
 
 def _offered(control, mouse):
@@ -284,7 +300,8 @@ def lay_out(label):
     if control is None or not control.rect().contains(control.mapFromGlobal(mouse)):
         mouse = label.pos() - QPoint(2, 16)  # (so far from it Qt puts the window)
     offered = _offered(control, mouse)
-    card = Card(read(label.text(), _called(control), offered), offered)
+    called, shown = _called(control)
+    card = Card(read(label.text(), called, offered, shown), offered)
     card.text = label.text()
     wide, high = card.size.width(), card.size.height()
     thing, side = _place_of(control, mouse)

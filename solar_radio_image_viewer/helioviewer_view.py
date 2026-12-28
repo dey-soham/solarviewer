@@ -44,7 +44,7 @@ from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
 from .processing.figure_colours import MARKS_TEXT, figure_palette
 from .ui.controls import Switch
-from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, themed
+from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import kicker, link_button
 
 logger = logging.getLogger(__name__)
@@ -1150,7 +1150,7 @@ class Readout(QFrame):
         self.setObjectName("Pinned")
         self.view = view
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 2, 14, 2)
+        layout.setContentsMargins(SPACE_L, 2, SPACE_L, 2)
         layout.setSpacing(SPACE_S)
         self.coords = QLabel(NO_POINTER)
         self.coords.setMinimumWidth(self.coords.fontMetrics().horizontalAdvance("Solar X −0000″  Y −0000″ · 0.00 R☉"))
