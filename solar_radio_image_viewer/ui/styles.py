@@ -156,7 +156,6 @@ ROLES = {
     "SplitQuietArrow": "its arrow",
     "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section)",
     "PickerTitle": "the month and year over the date picker",
-    "PickerArrow": "its earlier and later buttons",
     "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
@@ -197,7 +196,6 @@ ROLES = {
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
     "Clear": "nothing but what is in it",
     "Popover": "ui.card.Popover, a small window over the page (it paints its ground)",
-    "PickerRule": "the line over the date picker's time",
     "CommandPalette": "the QFrame of the command palette: a field over a list its delegate paints",
     "FocusRing": "the QFrame round the control that Tab came to (ui/focus_ring.py)",
     # Lists, rows, text
@@ -542,7 +540,7 @@ def _grounds(p):
         border: none;
         border-left: 1px solid {p['line']};
     }}
-    QFrame#Rule, QFrame#VRule, QFrame#PickerRule {{
+    QFrame#Rule, QFrame#VRule {{
         background-color: {p['line']};
         border: none;
     }}
@@ -734,8 +732,7 @@ def _words(p):
 # Buttons that have no ground until the pointer is on them
 _QUIET = (
     "QToolButton, QPushButton#GhostButton, QPushButton#NavButton, QPushButton#IconOnlyNBGButton, "
-    "QPushButton#PickerTitle, QPushButton#PickerArrow, QPushButton#StatusButton, "
-    "QPushButton#StripButton, "
+    "QPushButton#PickerTitle, QPushButton#StatusButton, QPushButton#StripButton, "
     "QPushButton#SplitQuiet, QToolButton#SplitQuietArrow, QPushButton#PathSegment"
 )
 # The main action: by its role, and in Qt's own boxes the button that Enter presses
@@ -913,10 +910,6 @@ def _buttons(p):
     }}
     QPushButton#PickerTitle:disabled {{
         color: {p['text']};
-    }}
-    QPushButton#PickerArrow {{
-        padding: 0px;
-        font-size: {FONT_SECTION}pt;
     }}
     QPushButton#StatusButton {{
         padding: 0px {SPACE_S}px;
