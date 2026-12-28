@@ -17,6 +17,8 @@ One sign has one meaning, everywhere:
 - an outline: type here. Nothing else has one.
 """
 
+from functools import lru_cache
+
 from PyQt5.QtGui import QFontDatabase, QFont
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QAbstractButton, QApplication
@@ -2262,6 +2264,12 @@ def themed(widget, style):
 def text_font(points, weight="regular"):
     """The window's font at ``points``, "regular", "medium" (what is pressed) or
     "semibold" (headings), for what paints its own text."""
+    return QFont(_text_font(points, weight))
+
+
+@lru_cache(maxsize=None)
+def _text_font(points, weight):
+    """(What is painted with each move of the mouse asks for it several times.)"""
     font = QFont("Inter Tabular")
     font.setFamilies(["Inter Tabular", "Inter", "Noto Emoji"])
     font.setPointSizeF(points)
@@ -2307,6 +2315,8 @@ def set_tone(widget, tone):
     """Colour ``widget`` (a label or StatusButton) by ``tone``: "success",
     "warning", "error", or None for the plain colour. An "error" outlines a
     field that is typed into and wrong."""
+    if widget.property("tone") == tone:
+        return
     widget.setProperty("tone", tone)
     widget.style().unpolish(widget)
     widget.style().polish(widget)

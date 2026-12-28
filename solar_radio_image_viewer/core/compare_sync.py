@@ -466,7 +466,7 @@ class PaneSync:
         the panes following it, and the value under it in each pane. Once it
         is ``gone`` from there, the values alone."""
         page = self.page
-        world = to_world(leader, x, y)
+        world = to_world(leader, x, y) if len(page.panes) > 1 else None
         crosshair = self.on["cursor"] and leader.linked and not gone
         values = {}
         for pane in page.panes:
