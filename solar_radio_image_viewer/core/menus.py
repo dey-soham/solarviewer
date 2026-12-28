@@ -557,7 +557,7 @@ class MenusMixin:
             "The images of the folder in time under the picture, with their light curve: to play and to go through",
         ).toggled.connect(self._show_timelines)
 
-        self._heading(menu, of=PLACE_NEEDED)
+        self._heading(menu, "Coordinates", of=PLACE_NEEDED)
         for name in ("ra dec", "solar xy"):
             self._add_conversion(menu, name, "hpc_btn", PLACE_NEEDED)
 
@@ -610,7 +610,7 @@ class MenusMixin:
         self._heading(menu, of=POLARIZATION_NEEDED)
         self._stokes_menu = self._submenu(menu, "stokes", (IMAGE_NEEDED, POLARIZATION_NEEDED))
         self._stokes_menu.aboutToShow.connect(self._fill_stokes_menu)
-        self._heading(menu, of=UNIT_NEEDED)
+        self._heading(menu, "Values in", of=UNIT_NEEDED)
         for name in ("jy/beam", "kelvin"):
             self._add_conversion(menu, name, "tb_btn", UNIT_NEEDED)
 
@@ -831,7 +831,6 @@ class MenusMixin:
     def _fill_combine_menu(self, menu):
         add = partial(self._add, menu)
         key = shown_key("composite")
-        self._heading(menu, "Composite")
         add("composite", self._with_pane(lambda pane: pane.offer_composites()),
             "Several images in one picture, each at its place on the Sun: frequencies in colours, radio on an EUV image",
             IMAGE_NEEDED,

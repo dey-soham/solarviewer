@@ -155,7 +155,7 @@ _IMAGE_KEYS = (
     ("R", "Reset the view: the whole image"),
     ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),
     ("C", "Composite of several images; with one, the image alone or the composite again"),
-    (("+", "="), "Zoom in"),
+    ("+", "Zoom in"),
     ("-", "Zoom out"),
     ("Arrow keys", "Move the view"),
     ("H", "Pan tool"),
@@ -775,7 +775,7 @@ SECTIONS = (
         Keys(_MOUSE[:4], "mouse"),
         Heading("With the keys"),
         Keys((
-            (("+", "="), "Zoom in"),
+            ("+", "Zoom in"),
             ("-", "Zoom out"),
             ("R", "Reset the view: the whole image"),
             ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),

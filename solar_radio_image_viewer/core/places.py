@@ -120,8 +120,9 @@ COMMANDS = {
                           "overview thumbnails gallery grid mosaic contact sheet small pictures sort order by peak time "
                           "brightest first find the burst", ("sort", "order", "burst", "find burst", "find the burst")),
     "timeline": Command("View > Timeline", (), "strip light curve under the picture"),
-    "ra dec": Command("View > RA/Dec", (), "coordinates frame equatorial sky j2000"),
-    "solar xy": Command("View > Solar XY", (), "coordinates frame helioprojective hpc x/y arcsec rotate north up convert"),
+    "ra dec": Command("View > RA/Dec", (), "frame equatorial sky j2000", full="Coordinates in RA/Dec"),
+    "solar xy": Command("View > Solar XY", (), "frame helioprojective hpc x/y arcsec rotate north up convert",
+                        full="Coordinates in Solar XY"),
     "inspector": Command("View > Panel at the right", ("I",), "inspector sidebar settings hide fold away more room"),
     "dark theme": Command("View > Dark theme", ("Ctrl+D",), "light mode night colours appearance"),
     "full screen": Command("View > Full screen", ("F11",), "fullscreen maximize presentation"),
