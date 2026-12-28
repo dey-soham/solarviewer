@@ -381,12 +381,13 @@ def say_what_it_holds(path, holds, facts, last, picture):
     ``picture`` to show."""
     name, times = folder_name(path), ("Time (UTC)", times_text([facts, last]))
     day = facts.date and day_text(facts.date)
+    source = facts.source if facts.source == last.source else ""  # (that of the first is not that of all)
     if len(holds.frequencies) > 1:
         low, high = holds.frequencies[0], holds.frequencies[-1]
         rows = ("Frequency", f"{low:.2f} to {high:.2f} MHz"), ("Images", f"{holds.images:,} at each"), times
         return Said(f"{len(holds.frequencies)} frequencies", day or "", name, _known(rows), "", "images", picture)
     return Said(
-        count_text(holds.images, "image"), joined(facts.source, day), name, _known((times,)), "", "images", picture)
+        count_text(holds.images, "image"), joined(source, day), name, _known((times,)), "", "images", picture)
 
 
 def times_text(facts):
@@ -807,6 +808,7 @@ class _View(QTreeView):
     confirmed = pyqtSignal()  # Enter, with nothing chosen
     upRequested = pyqtSignal()
     typed = pyqtSignal(str)  # the beginning of a path
+    resized = pyqtSignal()
 
     def __init__(self, several):
         super().__init__()
@@ -861,6 +863,7 @@ class _View(QTreeView):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.fit_columns()
+        self.resized.emit()
 
     def drawRow(self, painter, option, index):
         row, chosen = index.row(), self.selectionModel().isRowSelected(index.row(), index.parent())
@@ -944,7 +947,7 @@ class _View(QTreeView):
 # --------------------------------------------------------- what stands beside it
 
 
-class _Place(PlaceRow):
+class Place(PlaceRow):
     """A place, also for the keys."""
 
     def __init__(self, *args, **more):
@@ -995,7 +998,7 @@ class _Places(QFrame):
             where_they_are = folder_places(folders) if heading == "Recent" else [("", False), *folder_places(pinned)]
             for path, (where, where_end) in zip(folders, where_they_are):
                 at_home = path == home and heading == "Places"
-                row = _Place(
+                row = Place(
                     "house" if at_home else "folder", "Home" if at_home else folder_name(path), path, path == current,
                     where=where, where_end=where_end)
                 row.clicked.connect(partial(self.chosen.emit, path))
@@ -1006,18 +1009,6 @@ class _Places(QFrame):
                 column.addWidget(row)
                 self.rows.append(row)
         column.addStretch()
-
-    def add_way(self, icon, name, tip, slot):
-        """A row under the folders, always in sight, that is no folder: ``slot()`` is what
-        it does. Returns it."""
-        row = _Place(icon, name, "")
-        row.setToolTip(tip)
-        row.clicked.connect(lambda: slot())
-        line = QHBoxLayout()
-        line.setContentsMargins(0, 0, SPACE_S, 0)
-        line.addWidget(row)
-        self.layout().addLayout(line)
-        return row
 
     def _offer_unpin(self, menu, path):
         menu.addAction("Unpin from Places", partial(self.unpinned.emit, path))
@@ -1165,7 +1156,8 @@ class OpenWindow(QDialog):
         self.places.chosen.connect(self.go_to)
         self.places.unpinned.connect(self._pin)
         self.columns.addWidget(self.places)
-        self._places_width = min(max(saved("remote_browser/places_width", PLACES), PLACES_LIMITS[0]), PLACES_LIMITS[1])
+        kept = saved("remote_browser/places_width", PLACES)
+        self._places_width = min(max(kept, PLACES_LIMITS[0]), PLACES_LIMITS[1]) if kept > 0 else PLACES
         self.columns.splitterMoved.connect(lambda *_: self._keep_width(self.columns.sizes()[0]))
         self.columns.resetRequested.connect(lambda: self._keep_width(PLACES))
         rest = QWidget()
@@ -1218,6 +1210,7 @@ class OpenWindow(QDialog):
         self.in_list = [self.empty, self.waiting]  # the widgets that stand in the list while it is empty
         for part in self.in_list:
             part.hide()
+        self.view.resized.connect(self._place_words)
 
         self._resting = QTimer(self)  # what is chosen is looked into once it has been for a moment
         self._resting.setSingleShot(True)
@@ -1363,6 +1356,7 @@ class OpenWindow(QDialog):
 
     def _could_not_list(self, error):
         """The folder could not be read: say why in the list's place."""
+        self.model.show([])
         self._say_in_list(self.empty, f"This folder could not be read: {self.disk.why(error)}.")
 
     def _named(self, _folder, _facts):
@@ -1541,7 +1535,7 @@ class OpenWindow(QDialog):
         self._place_words()
 
     def _place_words(self):
-        area = QRect(0, HEAD, self.view.width(), max(0, self.view.height() - HEAD))
+        area = self.view.viewport().geometry()
         for part in self.in_list:
             room = min(360, max(120, area.width() - 2 * SPACE_L))
             width = part.sizeHint().width() if part is self.waiting else room
@@ -1856,8 +1850,6 @@ class OpenWindow(QDialog):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._give_room()
-        self.layout().activate()
-        self._place_words()
         self._scrolled.start()
 
     def setVisible(self, visible):

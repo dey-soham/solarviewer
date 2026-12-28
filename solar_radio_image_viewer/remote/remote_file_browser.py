@@ -23,7 +23,7 @@ from ..processing.fits_io import named_as_casa_image, named_as_fits
 from ..ui.errors import ask
 from ..ui.messages import Banner, job_bar
 from ..ui.open_image import EVERYTHING, IMAGES
-from ..ui.open_window import CASA, FOLDER, OPENS, OTHER, REST_MS, Disk, OpenWindow, count_text
+from ..ui.open_window import CASA, FOLDER, OPENS, OTHER, REST_MS, Disk, OpenWindow, Place, count_text
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import kicker, link_button, rule, segmented
 from .browser_parts import WrappedLabel, size_text, waited
@@ -92,18 +92,28 @@ class _Away(QWidget):
 
 
 class _Copies(QFrame):
-    """At the foot of the places of a server: the room that copies take on this computer."""
+    """Under the folders of a server, always in sight: the way to another server, and the
+    room that copies take on this computer."""
 
     def __init__(self):
         super().__init__()
         self.setToolTip(
             "What you open from a server is copied to this computer first, and opens at once "
             "the next time. The copies stay until you clear them.")
-        column = QVBoxLayout(self)
-        column.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, 0)
+        around = QVBoxLayout(self)
+        around.setContentsMargins(0, 0, SPACE_S, 0)
+        around.setSpacing(SPACE_XS)
+        line = QVBoxLayout()
+        line.setContentsMargins(SPACE_S, 0, 0, 0)
+        line.addWidget(rule())
+        around.addLayout(line)
+        self.other_row = Place("server", "Another server…", "")
+        self.other_row.setToolTip("Connect to another server, and open from that")
+        around.addWidget(self.other_row)
+        column = QVBoxLayout()
+        column.setContentsMargins(SPACE_S, SPACE_XS, 0, 0)
         column.setSpacing(SPACE_XS)
-        column.addWidget(rule())
-        column.addSpacing(SPACE_XS)
+        around.addLayout(column)
         heading = kicker("Kept on this computer")
         heading.setWordWrap(True)  # (the column can be made narrower)
         column.addWidget(heading)
@@ -148,7 +158,7 @@ class RemoteFileBrowser(OpenWindow):
         self.can_switch_server = can_switch_server
         self.server, self.computer = ServerDisk(connection, self.cache), Disk()
         self._left_at = {}  # a disk -> (its folder, those gone back to), while the other is shown
-        self._no_list = False  # the folder is not listed, for want of a connection
+        self._no_list = False  # the folder could not be listed, for want of a connection
         self._said_away = None  # what was said of the connection that is lost
         self._since = 0.0  # when the folder was asked for
         self._download = self._reconnect = None  # the threads at it
@@ -174,9 +184,9 @@ class RemoteFileBrowser(OpenWindow):
         self.away.button.clicked.connect(lambda: self._connect_again())
         self.away.hide()
         self.in_list.append(self.away)
-        self.other_row = self.places.add_way(
-            "server", "Another server…", "Connect to another server, and open from that", self._to_another_server)
         self.copies = _Copies()
+        self.copies.other_row.setVisible(self.can_switch_server)
+        self.copies.other_row.clicked.connect(lambda: self._to_another_server())
         self.copies.clear_link.clicked.connect(lambda: self._clear_copies())
         self.places.layout().addWidget(self.copies)
         self.job = FetchLine(bar=job_bar(self.foot))  # (along the upper edge of the foot, as in any window)
@@ -202,8 +212,8 @@ class RemoteFileBrowser(OpenWindow):
     def _in_order(self):
         order = super()._in_order()
         at = order.index(self.view)
-        return [
-            self.computer_button, self.server_button, *order[:at], self.other_row, self.copies.clear_link, *order[at:]]
+        under = self.copies.other_row, self.copies.clear_link
+        return [self.computer_button, self.server_button, *order[:at], *under, *order[at:]]
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -230,7 +240,6 @@ class RemoteFileBrowser(OpenWindow):
         what = {"folder": "Choose a folder on", "file": "Choose an image on"}.get(self.pick, "Open from")
         self.setWindowTitle(f"{what} {host}" if self.on_server else "Open")
         self.copies.setVisible(self.on_server and self.pick is None)
-        self.other_row.setVisible(self.on_server and self.can_switch_server)
         self.places.menu_of = self._offer_forget if self.on_server else None
         one = self.on_server or not self._several
         self.view.setSelectionMode(self.view.SingleSelection if one else self.view.ExtendedSelection)
@@ -287,12 +296,12 @@ class RemoteFileBrowser(OpenWindow):
         if not self.on_server:
             return super().what_it_does(files, folder, holds)
         if self.pick == "folder":
-            able = not self._listing and not self._no_list and all(file.kind == FOLDER for file in files)
+            able = not self._listing and not self._in_the_dark and all(file.kind == FOLDER for file in files)
             path = files[0].path if files else self.folder
             return "Use this folder", able, f"Uses {path}" if able else ""
         verb, able, says = super().what_it_does(files, folder, holds)
         chosen = files[0] if files else None
-        if self._no_list:
+        if self._in_the_dark:
             return verb, False, ""
         if chosen is not None and chosen.kind == OTHER:
             says = "SolarViewer opens FITS files, CASA images and dynamic spectra"
@@ -303,8 +312,22 @@ class RemoteFileBrowser(OpenWindow):
                 return verb, False, f"It cannot be fetched: {self.server.host} is not connected"
             says = ". ".join(filter(None, (self._to_fetch(chosen), says)))
         elif able and holds is not None and holds.images:
-            says = "The first is fetched and shown" + (", the others as you go to them" if holds.images > 1 else "")
+            here, several = self._copy_of(holds.first), holds.images > 1
+            if not (here or self.connection.is_connected()):
+                them = "They" if several else "It"
+                return verb, False, f"{them} cannot be fetched: {self.server.host} is not connected"
+            says = f"The first is {'' if here else 'fetched and '}shown" + ", the others as you go to them" * several
         return verb, able, says
+
+    @property
+    def _in_the_dark(self):
+        """Whether nothing is known of the folder, for want of a connection."""
+        return self._no_list and not self.model.files
+
+    def _copy_of(self, path):
+        """The copy on this computer of the server's image ``path``, or ""."""
+        row = self.model.row_of(path)
+        return self.model.rows[row].here if row is not None else self.server.files.cached(path, ask=False) or ""
 
     @staticmethod
     def _to_fetch(file):
@@ -344,9 +367,8 @@ class RemoteFileBrowser(OpenWindow):
             self.pathPicked.emit(path)
         else:
             holds = self._inside.get(path)
-            row = self.model.row_of(path)
-            here = "" if row is None else self.model.rows[row].here
-            self._fetch(holds.first if holds is not None and holds.images else path, here)
+            first = holds.first if holds is not None and holds.images else path
+            self._fetch(first, self._copy_of(first))
 
     def _leave(self, path, from_server):
         """Close, then say what was chosen: opening it can take a while, and is seen
@@ -442,8 +464,10 @@ class RemoteFileBrowser(OpenWindow):
         self._look_at_connection()
 
     def _could_not_list(self, error):
+        """(What was listed before stays, for want of a connection: it is still there.)"""
         self._no_list = self.on_server and not self.connection.is_connected()
         if self._no_list:
+            self._said_away = None  # (said once more, to somebody who has asked once more)
             self._look_at_connection()
         else:
             super()._could_not_list(error)
@@ -468,19 +492,20 @@ class RemoteFileBrowser(OpenWindow):
             why, verb = "Close this window and connect again.", ""
         else:
             why, verb = self._why_away(), "Sign in again…" if refused else "Connect again"
-        said = what, why, verb, self._no_list
+        said = what, why, verb, self._in_the_dark
         if said == self._said_away:  # (once: the banner can be closed)
             return
         self._said_away = said
         self.banner.hide()
-        if self._no_list:
+        if self._in_the_dark:
             self.away.what.setText(what)
             self.away.why.setText(why)
             self.away.button.setText(verb)
             self.away.button.setVisible(bool(verb))
             self._say_in_list(self.away)
         else:
-            self.banner.say(f"{what}. {why}", "warning", (verb, self._connect_again) if verb else None)
+            text = f"{what}." if refused and verb else f"{what}. {why}"  # (the window to sign in with says why)
+            self.banner.say(text, "warning", (verb, self._connect_again) if verb else None)
         self._settle()
 
     def _why_away(self):
