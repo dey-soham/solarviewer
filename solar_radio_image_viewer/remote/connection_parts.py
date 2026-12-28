@@ -299,12 +299,12 @@ _IN_SHORT = {
     "refused": "The server takes no SSH connections",
     "no ssh": "What answers there is not an SSH server",
     "no passwords": "The server takes no passwords, only keys",
-    "no keys": "The server takes a password, no key",
+    "no keys": "The server takes a password, not a key",
     "password": "The password was not accepted for {user}",
     "key": "The key was not accepted for {user}",
     "keys": "No key of this computer was accepted for {user}",
 }
-_INSIDE = "It may only be reached from inside its institute, or over a VPN"
+_INSIDE = "It may only be reachable from inside its institute, or over a VPN"
 # ... and the way out of it, as ConnectionDialog shows it: "again", "retype" the password, sign in
 # with a "key" or the "password", change the "port", or what to do about a key that has "changed"
 _AT_LENGTH = {
@@ -319,16 +319,16 @@ _AT_LENGTH = {
     "refused": ("{host} is there, but takes no SSH connections{at_port}. Ask those who run it for the port.", "port"),
     "no ssh": ("What answers at {host}{at_port} is not an SSH server. Check the address and the port.", "port"),
     "no passwords": ("{host} takes no passwords, only keys.", "key"),
-    "no keys": ("{host} takes a password, no key.", "password"),
+    "no keys": ("{host} takes a password, not a key.", "password"),
     "password": (
         "{host} did not accept this password for {user}. Check the user name too, then type the password again.",
         "retype",
     ),
     "key": (
         "{host} did not accept the key {key} for {user}. The server has to know it: its public half, {key}.pub, "
-        "belongs into the file ~/.ssh/authorized_keys there.", "password",
+        "belongs in the file ~/.ssh/authorized_keys there.", "password",
     ),
-    "keys": ("{host} accepted no key of this computer for {user}.", "password"),
+    "keys": ("{host} did not accept any key of this computer for {user}.", "password"),
 }
 
 
@@ -530,7 +530,7 @@ class TrustDialog(SnugDialog):
         ))
         file = next((k for k in ("ed25519", "ecdsa") if k in kind), "rsa")
         there = Section("On the server itself", fold="connect/fingerprint")
-        there.body.addWidget(WrappedLabel(f"Its key is of the kind {kind}. This shows the fingerprint there:", "Hint"))
+        there.body.addWidget(WrappedLabel(f"Its key is of the kind {kind}. This command shows the fingerprint there:", "Hint"))
         there.body.addWidget(_ToCopy(f"ssh-keygen -lf /etc/ssh/ssh_host_{file}_key.pub", "Copy the command"))
         self.body.addWidget(there)
         self.body.addStretch()
@@ -560,7 +560,7 @@ class ChangedKeyDialog(SnugDialog):
         if error.commands:
             these = "these commands" if len(error.commands) > 1 else "this command"
             self.body.addWidget(WrappedLabel(
-                f"If the server was really set up anew, remove its old key with {these} in a terminal, then connect again."
+                f"If they confirm that it was set up again, remove its old key with {these} in a terminal, then connect again."
             ))
         for command in error.commands:
             self.body.addWidget(_ToCopy(command, "Copy the command", wraps=True))
