@@ -33,6 +33,8 @@ def _capital(text):
 class LightCurveMixin:
     """The light curve. Mixed into VideoCreationDialog."""
 
+    _curves_shown = None  # what the rows of the curves were made of; None: they are to be made anew
+
     def _make_light_curve_block(self):
         block = self._curve_block = self.add_block("Light curve", "light_curve")
         self.line_plot_curves = [dict(c) for c in default_line_plot()["curves"]]
@@ -137,6 +139,13 @@ class LightCurveMixin:
     def _show_curves(self):
         """Each curve in a line: its quantity, its area and what removes it. While
         there are contours, what it is of is over these."""
+        sources = [(self._name_of_image(), "image")] + [
+            (contour_layer_name(layer, "Image"), layer.get("id"))
+            for layer in self.contour_layers
+            if layer.get("id")
+        ]
+        if self._curves_shown == (sources, self.line_plot_curves):  # (many ask, as the window opens)
+            return
         # (rows are made anew also from one of them: the keyboard stays there)
         focused, place = self.focusWidget(), None
         for row, boxes in enumerate(self.curve_rows):
@@ -145,11 +154,6 @@ class LightCurveMixin:
             for box in boxes:
                 discard(box)
         self.curve_rows = []
-        sources = [(self._name_of_image(), "image")] + [
-            (contour_layer_name(layer, "Image"), layer.get("id"))
-            for layer in self.contour_layers
-            if layer.get("id")
-        ]
         for row, curve in enumerate(self.line_plot_curves):
             source, quantity, area = QComboBox(), QComboBox(), QComboBox()
             source.setToolTip("What the curve is of: the image, or that of a set of contours")
@@ -178,6 +182,7 @@ class LightCurveMixin:
             remove.setAccessibleName("Remove this curve")
 
             def changed(*_, row=row, source=source, quantity=quantity, area=area):
+                self._curves_shown = None
                 curve = self.line_plot_curves[row]
                 new_source = source.currentData()
                 if new_source != curve.get("source"):
@@ -209,6 +214,7 @@ class LightCurveMixin:
             f"{MAX_CURVES} curves are the most a light curve takes",
         )
         self._curve_block.set_aside(counted(len(self.line_plot_curves), "curve"))
+        self._curves_shown = sources, [dict(curve) for curve in self.line_plot_curves]
 
     def _add_curve(self, *_):
         if len(self.line_plot_curves) < MAX_CURVES:

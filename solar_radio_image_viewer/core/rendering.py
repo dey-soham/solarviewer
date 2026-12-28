@@ -26,7 +26,7 @@ from ..processing.example_data import MADE_UP, is_made_up
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import colour_legend, contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
-from ..processing.plot_style import beam_ellipse, clear_figure, title_height
+from ..processing.plot_style import beam_ellipse, clear_figure, recolour, title_height
 from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
 from .canvas import READOUT_HINT
@@ -822,8 +822,7 @@ class RenderingMixin(ScreenPlotMixin):
         if self._last_rendered_state != self._get_render_state():
             return False
         try:
-            self.image_plot.set_cmap(cmap)
-            self.image_plot.set_norm(norm)
+            recolour(self.image_plot, norm, cmap)
             if self.colorbar:
                 self.scale_colorbar(self.colorbar, self.image_plot, stretch, fp_vmin, fp_vmax)
             self.redraw_measurements()
@@ -1496,7 +1495,7 @@ class RenderingMixin(ScreenPlotMixin):
         # (histeq equalizes on the whole image, as the full draw will)
         full = self._range_preview[0]
         norm = self._norm_for(self.stretch_combo.currentText(), vmin, vmax, self._current_gamma(), full)
-        self.image_plot.set_norm(norm)
+        recolour(self.image_plot, norm)
         self._blit_preview()
         self._show_colours_of_levels()
 

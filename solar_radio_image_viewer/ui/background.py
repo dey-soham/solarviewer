@@ -34,6 +34,7 @@ from PyQt5.QtWidgets import QApplication, QDialog, QFrame, QHBoxLayout, QLabel, 
 from ..processing.workers import import_modules, process_pool_executor, stop_at_once
 from .activity import Spinner, begin_activity, foot_of, pills_held
 from .busy import waiting
+from .card import Card
 from .geometry import needed_height
 from .indicator import STOP, Pace, pill_count
 from .messages import job_bar
@@ -332,6 +333,7 @@ def _wait_with_dialog(parent, label, future, on_cancel, so_far=None):
     (its last window closing, say) that returns at once and handles nothing,
     so Stop would not work and the window would not draw."""
     before = QApplication.activeWindow()
+    card = QApplication.activePopupWidget()  # (which goes as the dialog comes)
     loop = QEventLoop()
     poll = QTimer()  # wakes the waiting below to look at the future
     poll.start(10)
@@ -355,6 +357,8 @@ def _wait_with_dialog(parent, label, future, on_cancel, so_far=None):
         # one the dialog belongs to, which a window manager gives them to
         if in_use and before is not None and not sip.isdeleted(before) and before.isVisible():
             before.activateWindow()
+    if isinstance(card, Card) and not sip.isdeleted(card):
+        card.open_again()
     if closed_by_interrupt() or not future.done():
         _give_up(on_cancel)
 

@@ -16,7 +16,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.geometry import needed_height
 from ..ui.icons import logo_pixmap
 from ..ui.messages import toast
-from ..ui.styles import SPACE_L, SPACE_XS
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_XS
 from ..ui.widgets import button_bar, dialog_layout, linked
 from ..ui.work_window import Rows, closes_with_its_key
 from ..utils.update_checker import PROJECT_PAGE, installed
@@ -98,6 +98,7 @@ class AboutDialog(QDialog):
         body = dialog_layout(content)
         self.facts = QWidget()
         rows = Rows()
+        rows.setVerticalSpacing(SPACE_M)
         self.facts.setLayout(rows)
         for name, text, links, tip in (
             ("Developed by", f"{AUTHOR} · {{}}", [(EMAIL, f"mailto:{EMAIL}")], f"Write to {EMAIL}"),
@@ -109,9 +110,11 @@ class AboutDialog(QDialog):
         ):
             line = linked(text, links)
             line.setToolTip(tip)
-            rows.add(name, line)
+            for words in (rows.add(name, line), line):
+                rows.setAlignment(words, Qt.AlignTop)  # (on one line: each finds a middle of its own)
         for row in range(rows.rowCount()):
             rows.setRowMinimumHeight(row, 0)  # (words alone: no field needs the room)
+        rows.setRowStretch(rows.rowCount(), 1)
         body.addWidget(self.facts)
         box, buttons = button_bar(
             secondary=("Close", self.accept), extras=[("Copy version details", self.copy_details)]

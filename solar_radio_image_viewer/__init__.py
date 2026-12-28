@@ -11,6 +11,17 @@ _os.environ.setdefault("CASA_LOGLEVEL", "ERROR")
 NO_CASA_LOOK = "SOLARVIEWER_NO_CASA_LOOK"
 
 
+def leave_removed_folder():
+    """Go to the home folder if the current one is gone, as one that was only
+    for a while may be: CASA ends the process that loads it in such a place,
+    and no worker can be started from there."""
+    try:
+        _os.getcwd()
+    except OSError:
+        home = _os.path.expanduser("~")
+        _os.chdir(home if _os.path.isdir(home) else _os.sep)
+
+
 def configure_casa():
     """What casatools reads from casaconfig's configuration when it is first
     imported, as SolarViewer wants it. Scripts run in a subprocess import this
@@ -33,6 +44,7 @@ def configure_casa():
         casa_config.data_auto_update = casa_config.measures_auto_update = False
 
 
+leave_removed_folder()
 configure_casa()
 
 # Import version directly

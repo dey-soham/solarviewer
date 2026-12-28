@@ -61,8 +61,11 @@ def get_system_info():
         "Executable": sys.executable,
         "Virtual Env": "Yes" if sys.prefix != sys.base_prefix else "No",
         "Python Prefix": sys.prefix,
-        "CWD": os.getcwd(),
     }
+    try:
+        info["CWD"] = os.getcwd()
+    except OSError:
+        info["CWD"] = "gone"
 
     # Disk usage
     try:

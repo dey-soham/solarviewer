@@ -16,6 +16,7 @@ seconds later, and each time further from the Sun.
 import math
 import os
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -226,11 +227,14 @@ def _write(hdus, path):
         unfinished.unlink(missing_ok=True)
 
 
+@lru_cache(maxsize=1)
 def one_image():
     """The values of the image to begin with, computed at once and written nowhere: for
     a small picture of what a colormap or a stretch makes of an image."""
     mhz, number = SHOWN_FIRST
-    return _Telescope(mhz).image(float(number), np.random.default_rng(VERSION))[0]
+    values = _Telescope(mhz).image(float(number), np.random.default_rng(VERSION))[0]
+    values.setflags(write=False)  # (the same one is given out each time)
+    return values
 
 
 def _write_images(mhz, folder):
