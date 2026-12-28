@@ -62,7 +62,7 @@ ALSO = {
     "On the picture": "overlays beam grid disk contours scale bar",
     "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
     "Whole image": "statistics numbers values mean average rms sum std minimum maximum peak position where brightest pixel "
-                   "dynamic range signal to noise snr",
+                   "dynamic range signal to noise snr sun",
     "Flux density": "integrated total sfu jy",
     "Follow each other on the place": "sync link zoom pan view",
     "Follow each other on the pointer": "sync link cursor crosshair",
@@ -105,6 +105,8 @@ FIRST = {
     "Whole image": ("mean", "average", "rms", "sum", "std", "standard deviation", "peak"),
     "The histogram of the values": ("histogram",),
     "Range": ("min max", "vmin vmax", "minimum maximum"),
+    "Flux density and the other numbers of the region": ("flux", "flux density", "integrated flux", "total flux"),
+    "Recent image": ("recent", "recent images", "recent files", "open recent"),  # (by their place)
 }
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
@@ -588,6 +590,7 @@ def _of_recent_files(window):
     paths = recent_images()
     return [
         Entry(f"{name} — {folder}" if folder else name, "Recent session" if path.endswith(SUFFIX) else "Recent image",
-              lambda path=path: window.open_recent_image(path), path, also="open", path=path, lasting=False)
+              lambda path=path: window.open_recent_image(path), path, also="open", first=FIRST["Recent image"],
+              path=path, lasting=False)
         for path, (name, folder) in zip(paths, told_apart(paths))
     ]

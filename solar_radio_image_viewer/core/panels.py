@@ -55,9 +55,9 @@ class PanelsMixin:
         """This pane's pages of the inspector, for its page to stack (see
         core.compare.ImagePage and its PAGES)."""
         self.display_page = self._display_page()
-        self.measure_page = ScrollPage(self._measure_page(), fades=True)
-        self.time_page = ScrollPage(self._time_page(), fades=True)
-        self.info_page = ScrollPage(self._info_page(), fades=True)
+        self.measure_page = self._measure_page()
+        self.time_page = self._time_page()
+        self.info_page = self._info_page()
         self.setup_layers_block()
         self.cursor_readout = PointerReadout(self)
         self.cursor_readout.follow_tools(self._tool_tips)
@@ -110,12 +110,17 @@ class PanelsMixin:
     def show_observation_time(self, time):
         self.show_image_context(time)
 
-    @staticmethod
-    def _blank_page():
-        """(page, layout) of a page of the inspector, to be filled."""
-        page = QWidget()
-        layout = QVBoxLayout(page)
+    def _blank_page(self, name):
+        """(page, layout) of the page ``name`` of the inspector, to be filled. It is
+        in its place from the first: what comes into another widget Qt goes through
+        again, with all that is in it."""
+        body = QWidget()
+        layout = QVBoxLayout(body)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         layout.setSpacing(SPACE_XL)
-        return page, layout
+        return ScrollPage(body, fades=True, parent=self.place_of_page(name)), layout
+
+    def place_of_page(self, name):
+        """Where the inspector has the page ``name`` of each of its images."""
+        return self.parentWidget().stack_of(name)
 

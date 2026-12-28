@@ -52,13 +52,14 @@ class PaneLine(NamedTuple):
     words: str  # what is in it: "13:26:41 · 110.74 MHz"
     note: str = ""  # why it does not go along with the others, in a word or two
     why: str = ""  # and in a sentence
+    warns: bool = False  # that is not as the user has it
     tip: str = ""
 
 
 class _RowButton(QToolButton):
     """A button at the end of a row, for the mouse: on the row the keys do the same.
     One that is ``at_hand`` is seen while the pointer or the keys are on the row, or
-    the row is chosen."""
+    the row is chosen; one that cannot act, with its reason, only under the pointer."""
 
     def __init__(self, row, icon, name, slot, at_hand=False):
         super().__init__(row)
@@ -71,7 +72,7 @@ class _RowButton(QToolButton):
         self.clicked.connect(slot)
 
     def paintEvent(self, event):
-        if not self._at_hand or self._row.at_hand():
+        if not self._at_hand or (self._row.at_hand() if self.isEnabled() else self._row.underMouse()):
             super().paintEvent(event)
 
 
@@ -303,7 +304,7 @@ class PaneRow(_Row):
         self.badge, self.words, self.note = QLabel(), ElidedLabel(mode=Qt.ElideRight), QLabel()
         self.badge.setObjectName("PaneBadge")
         self.note.setObjectName("Badge")
-        set_tone(self.note, "warning")
+        self.note.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.close_button = _RowButton(
             self, "x", "Close it", lambda: self.rows.remove_wanted.emit(self.line.number), at_hand=True
         )
@@ -326,6 +327,7 @@ class PaneRow(_Row):
         self.badge.style().unpolish(self.badge)
         self.badge.style().polish(self.badge)
         self.note.setText(line.note)
+        set_tone(self.note, "warning" if line.warns else None)
         self.note.setToolTip(line.why)
         self.note.setVisible(bool(line.note))
         self.setToolTip(as_typed(line.tip))

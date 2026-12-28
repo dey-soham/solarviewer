@@ -863,8 +863,8 @@ class ScrollPage(QScrollArea):
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
     GROWING_MS = 1000  # a block that is opened has its height by then, on a busy computer too
 
-    def __init__(self, body, fades=False):
-        super().__init__()
+    def __init__(self, body, fades=False, parent=None):
+        super().__init__(parent)
         self._fade = _FootFade(self) if fades else None
         self._growing = None  # the block that the user has just opened
         self._growing_until = None  # the time it has for that

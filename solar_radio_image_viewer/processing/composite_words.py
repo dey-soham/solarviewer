@@ -102,6 +102,46 @@ def words(facts, kelvin=False):
     return Words(pictures, heading, tuple((i, layer_row(facts, i, kelvin)) for i in layers), tuple(foot), short)
 
 
+def foot_of_all(several, kelvin=False):
+    """What is said once for ``several`` composites (their Facts) whose keys have no room
+    for it: the values of their images, where those are the same, and of how these are
+    scaled what is true of them all. A line for each of the two, with " · " between the
+    facts; "" with nothing to say."""
+    first, each = several[0], [words(facts, kelvin) for facts in several]
+    foot = list(each[0].foot)
+    if any(one.foot != each[0].foot for one in each):
+        if first.composite.kind == "frequencies" and _drawn_alike(several) and all(len(facts.shown) > 1 for facts in several):
+            # (from 10% in one of them, where that is over the noise, and from 5 σ in another: "10% or 5 σ")
+            foot = _foot_of_frequencies(_as_one(several), in_kelvin(first, kelvin))[0]
+            if first.one_scale and not foot[0].startswith("One scale"):
+                foot[0] = "One scale in each picture"
+        else:
+            foot = [line for line in foot if all(line in one.foot for one in each)]
+    said, rows = [" · ".join(foot)], [row for _i, row in each[0].layers if row.value]
+    said[0] = re.sub(r" · (?=[a-z])", " ", said[0])  # (a line that goes on with the sentence before it)
+    if rows and all((one.heading, one.layers) == (each[0].heading, each[0].layers) for one in each):
+        values = " · ".join(f"{row.name} {row.value}" for row in rows)
+        said.insert(0, f"{column_text(first, kelvin)}: {values}")
+    return "\n".join(filter(None, said))
+
+
+def _drawn_alike(several):
+    """Whether the same was chosen for ``several`` composites, whatever images they are of."""
+    chosen = [
+        (facts.composite._replace(layers=(), pictures=(), held=None, every=False), facts.one_scale, bool(facts.composite.held))
+        for facts in several
+    ]
+    return all(one == chosen[0] for one in chosen)
+
+
+def _as_one(several):
+    """The images that are shown in ``several`` composites as those of one."""
+    layers, drawn = zip(*((facts.composite.layers[i], facts.layers[i]) for facts in several for i in facts.shown))
+    composite = several[0].composite
+    held = composite.held and (drawn[0].range,) * len(layers)
+    return several[0]._replace(composite=composite._replace(layers=layers, held=held), layers=drawn)
+
+
 def as_in_others(facts, apart=(0, 0), own=True, kelvin=False):
     """The ``facts`` of a composite as those of the others of its series may be:
     one after the other what makes :func:`words` say longer things than now.
