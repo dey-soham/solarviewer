@@ -115,11 +115,18 @@ class Rows(QGridLayout):
         self.setColumnMinimumWidth(0, NAMES)
         self.setColumnStretch(1, 1)
 
-    def add(self, name, field, wide=False):
+    def add(self, name, field, wide=False, note=None):
         """``field`` (a widget or a layout) after its ``name``, or, if it is as
-        ``wide`` as all the rows, under it. Returns the name's label."""
+        ``wide`` as all the rows, under it. ``note`` is a line of small text under
+        the field, about it. Returns the name's label."""
         label, row = QLabel(name), self.rowCount()
         label.setObjectName("Label")
+        if note is not None:
+            label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
+            label.setBuddy(field)
+            self.addWidget(label, row, 0, Qt.AlignTop)
+            self.addWidget(_with_note(field, note), row, 1)
+            return label
         put = self.addLayout if isinstance(field, QLayout) else self.addWidget
         if wide:
             self.addWidget(label, row, 0, 1, 2)
@@ -141,6 +148,16 @@ class Rows(QGridLayout):
         self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
 
 
+def _with_note(field, note):
+    both = QWidget()
+    column = QVBoxLayout(both)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(SPACE_XS)
+    column.addWidget(field)
+    column.addWidget(note)
+    return both
+
+
 class Block(Section):
     """Settings under a heading, closed until somebody opens it, which ``says``
     beside its title what is set in it."""
@@ -157,12 +174,16 @@ class Block(Section):
     def set_aside(self, text):
         self.aside.setFullText(text)
 
-    def add_row(self, name, field, wide=False):
+    def add_row(self, name, field, wide=False, note=None):
         """As WorkWindow.add_row, in this block."""
         if self._rows is None:
             self._rows = Rows()
             self.body.addLayout(self._rows)
-        return self._rows.add(name, field, wide)
+        return self._rows.add(name, field, wide, note)
+
+    def show_row(self, label, shown):
+        """As WorkWindow.show_row, in this block."""
+        self._rows.show_row(label, shown)
 
 
 class WindowHead(QFrame):
@@ -501,11 +522,12 @@ class _WorkParts:
         """``widget`` is the result, in the large part at the left."""
         self.result_area.layout().addWidget(widget)
 
-    def add_row(self, name, field, wide=False):
+    def add_row(self, name, field, wide=False, note=None):
         """One of the few things that most people set: ``field`` (a widget or
         a layout) after its ``name``, or, if it is as ``wide`` as the column,
-        under it. Returns the name's label."""
-        label = self._rows.add(name, field, wide)
+        under it. ``note``, a label, says something about it under it. Returns the
+        name's label."""
+        label = self._rows.add(name, field, wide, note)
         self.rows[name] = label, field
         return label
 
