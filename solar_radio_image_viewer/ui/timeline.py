@@ -396,12 +396,9 @@ class Track(QWidget):
             return values
         if self.measured >= 1 and len(known) > 1:
             self.highest = int(np.nanargmax(values))
-        self.logarithmic = known.max() > 0 and (
-            self.scaling == "log" or (self.scaling == "auto" and known.max() > SPREAD * np.median(known) > 0)
-        )
+        self.logarithmic = is_logarithmic(known, self.scaling)
         if self.logarithmic:
-            least = max(known[known > 0].min(), known.max() / 1e5)
-            values, known = np.log10(np.maximum(values, least)), np.log10(np.maximum(known, least))
+            values, known = in_powers(values, known), in_powers(known, known)
         low, high = known.min(), known.max()
         top, bottom = self.HEAD + 1.0, self._base() - 2.0
         if high <= low:
@@ -681,6 +678,18 @@ class Track(QWidget):
         self.look_away()
 
 
+def is_logarithmic(known, scaling):
+    """Whether a curve of the values ``known`` is drawn logarithmic: as is asked for
+    ("log", "linear"), or by itself ("auto")."""
+    return known.max() > 0 and (scaling == "log" or (scaling == "auto" and known.max() > SPREAD * np.median(known) > 0))
+
+
+def in_powers(values, known):
+    """The ``values`` as powers of ten, those that are 0 or less, or nearly nothing,
+    as the least there is of those ``known``."""
+    return np.log10(np.maximum(values, max(known[known > 0].min(), known.max() / 1e5)))
+
+
 def _decimals(times):
     """How many digits of a second tell ``times`` apart."""
     steps = np.diff(times) if times is not None else np.empty(0)
@@ -881,18 +890,22 @@ class Words(QPushButton):
     minimumSizeHint = sizeHint
 
 
+# What the arrows do, up and down: its name, its key, and what the last one is called
+FREQUENCY_STEPS = ("Next higher frequency", "Alt+Up", "highest"), ("Next lower frequency", "Alt+Down", "lowest")
+
+
 class Arrows(QWidget):
-    """Up and down, one over the other, to the next of a few: ``stepped`` says
-    which way."""
+    """Up and down, one over the other or ``beside`` it, to the next of several:
+    ``stepped`` says which way."""
 
     stepped = pyqtSignal(int)
     wanted = True  # whether there is something to go to
 
-    def __init__(self):
+    def __init__(self, beside=False):
         super().__init__()
-        column = QVBoxLayout(self)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
+        layout = (QHBoxLayout if beside else QVBoxLayout)(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         self.up, self.down = QToolButton(), QToolButton()
         for button, icon, way in ((self.up, "chevron-up", 1), (self.down, "chevron-down", -1)):
             button.setObjectName("StripArrow")
@@ -900,7 +913,16 @@ class Arrows(QWidget):
             button.setFixedSize(QSize(24, 20))
             button.clicked.connect(lambda _on, way=way: self.stepped.emit(way))
             set_icon(button, icon, 14)
-            column.addWidget(button)
+            layout.addWidget(button)
+
+    def tell(self, current, count, up, down):
+        """They go through ``count`` things, the ``current`` one (-1: none) is shown.
+        ``up`` and ``down`` say of each: (what it does, its key or "", what the one is
+        called that there is nothing beyond)."""
+        for button, last, (name, key, end) in ((self.up, count - 1, up), (self.down, 0, down)):
+            button.setEnabled(current not in (-1, last))
+            button.setAccessibleName(name)
+            button.setToolTip(name + f" ({key})" * bool(key) + f": this is the {end}" * (current == last))
 
 
 class TimelineStrip(QFrame):
@@ -913,6 +935,7 @@ class TimelineStrip(QFrame):
 
     play_asked = pyqtSignal()
     fps_chosen = pyqtSignal(int)
+    frequency_asked = pyqtSignal()  # another one is to be chosen
     frequency_chosen = pyqtSignal(int)  # which of those it was given
     frequency_stepped = pyqtSignal(int)  # to the next one up (1), or down (-1)
     place_asked = pyqtSignal()  # another image is looked for
@@ -969,11 +992,10 @@ class TimelineStrip(QFrame):
 
         self.frequency_button = Words("Frequency")
         self.frequency_button.setToolTip(
-            "Frequency (Alt+Up, Alt+Down): the images at this one are on the strip. "
-            "Another shows the image of the same time there"
+            "Go to a frequency…: the image of the same time is shown there (Alt+Up, Alt+Down: the next one)"
         )
-        self.frequency_menu = QMenu(self.frequency_button)
-        self.frequency_button.setMenu(self.frequency_menu)
+        self.frequency_button.clicked.connect(self.frequency_asked)
+        self.frequency_menu = QMenu(self.frequency_button)  # (for who looks for a command: Ctrl+K lists them)
         self.frequency_arrows = Arrows()
         self.frequency_arrows.stepped.connect(self.frequency_stepped)
         for widget in (self.frequency_button, self.frequency_arrows):
@@ -1013,7 +1035,7 @@ class TimelineStrip(QFrame):
         self._why_not = why_not
         self._show_playing()
 
-    _why_not, _timeless, _exact = "", "", True
+    _why_not, _timeless, _exact, _name = "", "", True, None
 
     @property
     def timed(self):
@@ -1040,11 +1062,18 @@ class TimelineStrip(QFrame):
         for action in self.speeds.actions():
             action.setChecked(action.data() == fps)
 
-    def set_series(self, count, times=None, gaps=(), timeless="", exact=True):
+    @property
+    def named(self):
+        """Whether each has a name of its own: its time, or of a channel its
+        frequency."""
+        return self.timed or self._name is not None
+
+    def set_series(self, count, times=None, gaps=(), timeless="", exact=True, name=None):
         """``count`` images, taken at ``times`` (see Scale). Without them, or
         while they are not ``exact`` (the ruler has them, no image is said to be
-        of one), ``timeless`` says why, under the number."""
-        self._timeless, self._exact = timeless, exact
+        of one), ``timeless`` says why, under the number; or it is what one is
+        called ("channel"), and ``name(index)`` which it is ("110.00 MHz")."""
+        self._timeless, self._exact, self._name = timeless, exact, name
         self.track.set_series(count, times, gaps)
         self.hide_bubble()
         self.set_place_width()
@@ -1086,17 +1115,21 @@ class TimelineStrip(QFrame):
         )
 
     def _time_of(self, index):
-        """The time of an image, or without times its number."""
-        track = self.track
-        return time_text(track.times[index], track.decimals) if self.timed else self.number_text(index)
+        """The time of an image, or without times its name, or its number."""
+        if self.timed:
+            return time_text(self.track.times[index], self.track.decimals)
+        return self.number_text(index) if self._name is None else self._name(index)
 
-    def _over_days(self):
+    @property
+    def over_days(self):
+        """Whether the images are of more than one day."""
         times = self.track.times
-        return times is not None and times[-1] - times[0] >= 86400
+        return self.timed and times[-1] - times[0] >= 86400
 
     def when_text(self, index):
-        """The time of an image, with its date where they go over days."""
-        dated = self._over_days()
+        """The time of an image, with its date where they go over days, or what it
+        is ``named``."""
+        dated = self.over_days
         return f"{moment(self.track.times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
 
     def number_text(self, index):
@@ -1105,8 +1138,8 @@ class TimelineStrip(QFrame):
 
     def _place_text(self, index):
         if not self.timed:
-            return self._timeless
-        when = moment(self.track.times[index]) if self._over_days() else None
+            return self._timeless if self._name is None else f"{self._timeless} {self.number_text(index)}"
+        when = moment(self.track.times[index]) if self.over_days else None
         return " · ".join([*([f"{when.day} {when:%b}"] if when else []), self.number_text(index)])
 
     def set_frequencies(self, names, current):
@@ -1128,16 +1161,7 @@ class TimelineStrip(QFrame):
         for index, action in enumerate(self.frequency_menu.actions()):
             action.setChecked(index == current)
         button.set_words(names[current] if there else "Frequency", f"{current + 1:,} of {len(names):,}" if there else "")
-        for arrow, name, key, end, which in (
-            (arrows.up, "Next higher frequency", "Alt+Up", "highest", len(names) - 1),
-            (arrows.down, "Next lower frequency", "Alt+Down", "lowest", 0),
-        ):
-            arrow.setEnabled(there and current != which)
-            arrow.setAccessibleName(name)
-            arrow.setToolTip(
-                f"{name} ({key}): the image of the same time there" if arrow.isEnabled() or not there
-                else f"{name} ({key})\nThis is the {end}"
-            )
+        arrows.tell(current if there else -1, len(names), *FREQUENCY_STEPS)
         self.give_way()
 
     def resizeEvent(self, event):
@@ -1174,7 +1198,8 @@ class TimelineStrip(QFrame):
         widest: nothing moves while they play."""
         last = self.track.count - 1
         if last >= 0:
-            self.place_button.keep_room(self._time_of(last), self._place_text(last))
+            some = range(last + 1)[:: max(1, last)] if self._name is not None and not self.timed else [last]
+            self.place_button.keep_room(max(map(self._time_of, some), key=len), self._place_text(last))
         self._say_place()
         self.give_way()
 
