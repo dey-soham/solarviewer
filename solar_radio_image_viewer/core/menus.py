@@ -221,8 +221,8 @@ class MenusMixin:
     ``show_coordinate_transformation_dialog``, ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``, ``show_noaa_events_viewer``,
     ``show_phase_shift_dialog``, ``show_radio_calculator``, ``show_remote_connection_dialog``,
-    ``show_remote_file_browser``, ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``,
-    ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
+    ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``, ``show_unit_conversion_dialog``,
+    ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
     """
 
     def create_menus(self):
@@ -898,6 +898,8 @@ class MenusMixin:
     # ---------------------------------------------------------------- Help
     def _fill_help_menu(self, menu):
         add = partial(self._add, menu)
+        add("first steps", self.show_first_steps,
+            "Cards on the window itself show the main things, one after the other")
         add("find a command", self.show_command_palette,
             "Any command, setting, colormap, tab or image by a few letters of its name")
         add("keyboard shortcuts", self.show_keyboard_shortcuts, "Every key and mouse gesture, with a field to find one")
