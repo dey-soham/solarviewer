@@ -1,9 +1,10 @@
 """
-The menu of a right click on the image: what one wants at that spot, or with
-the region that is there.
+The menus of a right click on the picture: what one wants with what is under
+the pointer, an annotation, a region or the place itself, and then what one
+wants most often. None has more than ten entries, nor one that cannot act.
+Beside the image they are about what is there, the colours or the axes.
 
-A right drag zooms to a box (core/canvas.py), and with the Annotate tool an
-annotation has a menu of its own (tools/annotations.py).
+A right drag zooms to a box (core/canvas.py).
 """
 
 import logging
@@ -14,113 +15,226 @@ from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QApplication, QMenu
 
 from ..processing.composite_words import layer_row, picture_row
-from ..processing.image_meta import pixel_scales_deg
 from ..processing.layer_geometry import radec_system
-from ..processing.sky_view import plain_position
+from ..processing.sky_view import plain_position, position_text
+from ..tools.annotation_model import TEXT, describe
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import CLICK_PX
 from ..ui.messages import toast
+from ..ui.popups import note
+from .menus import shown_key
+from .places import COMMANDS
 
 logger = logging.getLogger(__name__)
 
 
+class SpotMenu(QMenu):
+    """The menu of a right click somewhere in the ``window``."""
+
+    def __init__(self, parent, window):
+        super().__init__(parent)
+        self._window = window
+        window.look_up_commands()
+        self._can_act = {name for name, action in window.commands.items() if action.isEnabled()}
+        window.refresh_commands()  # (what is greyed for a menu alone: its key says why)
+
+    def entry(self, text, does, key="", said=""):
+        """An entry that ``does`` something, called with nothing; ``said`` is
+        shown small beside its ``text``."""
+        action = self.addAction(f"{text}\t{key}" if key else text)
+        action.triggered.connect(lambda _on=False: does())
+        if said:
+            note(action, said)
+        return action
+
+    def commands(self, *names):
+        """Those of the commands ``names`` of the window that can act now, with
+        the words and the keys that they have in the menu bar."""
+        for name in names:
+            if name in self._can_act:
+                keys = COMMANDS[name].keys
+                self.entry(COMMANDS[name].name, self._window.commands[name].trigger, shown_key(name) if keys else "")
+
+
 class CanvasMenuMixin:
-    """The right-click menu of the image.
+    """The right-click menus of the picture.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
     Host attributes/methods used:
 
-    ``_annot_at``, ``annotations_can_be_held``, ``_cached_csys_record``,
-    ``_cached_fits_header``, ``canvas``, ``centre_view``,
-    ``current_image_data``, ``current_wcs``, ``delete_region``,
-    ``_in_kelvin``, ``inspector_tabs``, ``_nav_axes``,
-    ``_observation_datetime``, ``open_helioviewer_with_time``, ``page``,
-    ``painted_composite``, ``region_at``, ``_region_tool``, ``reset_view``,
-    ``select_region``, ``set_annotation_tool``,
-    ``show_noaa_events_for_current_image``, ``show_status_message``,
-    ``_type_text``, ``value_unit``, ``window``, ``zoom_60arcmin``
+    ``_annot_at``, ``annotations_can_be_held``, ``_cached_csys_record``, ``_cached_fits_header``,
+    ``canvas``, ``centre_view``, ``chosen_annotations``, ``current_image_data``, ``delete_annotation``,
+    ``delete_region``, ``duplicate_annotation``, ``edit_annotation``, ``end_tool``, ``figure``,
+    ``_in_kelvin``, ``_nav_axes``, ``_observation_datetime``, ``page``,
+    ``painted_composite``, ``region_at``, ``region_can_be_held``, ``select_annotation``,
+    ``select_region``, ``set_annotation_tool``, ``show_annotation_properties``,
+    ``show_status_message``, ``_type_text``, ``value_unit``, ``window``
     """
 
     def init_canvas_menu(self):
-        self._menu_press = None  # where on the canvas the right button went down, on the image
+        self._menu_press = None  # where on the canvas the right button went down
         self.canvas.mpl_connect("button_press_event", self._menu_pressed)
         self.canvas.mpl_connect("button_release_event", self._menu_released)
 
     def _menu_pressed(self, event):
-        # (event.inaxes goes by the view drawn last: there may be a new one;
-        # and with another button held something is being dragged)
-        ax = self._nav_axes()
+        # (with another button held something is being dragged)
         alone = event.button == 3 and event.guiEvent.buttons() == Qt.RightButton
-        self._menu_press = (event.x, event.y) if alone and ax is not None and ax.bbox.contains(event.x, event.y) else None
+        self._menu_press = (event.x, event.y) if alone and self._nav_axes() is not None else None
 
     def _menu_released(self, event):
-        """A right click, not a drag, on nothing that has a menu itself."""
+        """A right click, not a drag."""
         pressed, self._menu_press = self._menu_press, None
         if pressed is None or event.button != 3 or event.x is None or event.guiEvent.buttons() != Qt.NoButton:
             return
         away = max(abs(event.x - pressed[0]), abs(event.y - pressed[1]))
         if away > CLICK_PX * self.canvas.device_pixel_ratio:
             return
-        if not (self.annotations_can_be_held() and self._annot_at(event)):
-            # The place that the readout is of: event.x and event.y are cut to
-            # whole pixels, which a screen of 125% has more of than the mouse
-            place = self.canvas.mouseEventCoords(event.guiEvent)
-            # (once all that follows the mouse knows that the button is up)
-            QTimer.singleShot(0, lambda: self._open_canvas_menu(*place))
+        # The place that the readout is of: event.x and event.y are cut to
+        # whole pixels, which a screen of 125% has more of than the mouse
+        place, annotation = self.canvas.mouseEventCoords(event.guiEvent), self._annot_at(event)
+        # (once all that follows the mouse knows that the button is up)
+        QTimer.singleShot(0, lambda: self._open_canvas_menu(*place, annotation))
 
-    def _open_canvas_menu(self, at_x, at_y):
+    def _open_canvas_menu(self, at_x, at_y, annotation=None):
         """The menu, at the mouse, of the place ``at_x``, ``at_y`` on the canvas."""
         self.page.player.stop()  # (it is of the image on screen)
+        # (not event.inaxes, which goes by the view drawn last: there may be a new one)
         ax = self._nav_axes()
-        if ax is not None:
-            menu = self.canvas_menu(*ax.transData.inverted().transform((at_x, at_y)))
-            menu.exec_(QCursor.pos())
-            menu.deleteLater()
+        if ax is None:
+            return
+        if annotation is not None or ax.bbox.contains(at_x, at_y):
+            menu = self.canvas_menu(*ax.transData.inverted().transform((at_x, at_y)), annotation)
+        else:
+            menu = self.colours_menu() if self._over_colorbar(at_x, at_y) else self.axes_menu()
+        menu.exec_(QCursor.pos())
+        menu.deleteLater()
 
-    def canvas_menu(self, x, y):
-        """The menu of the place (``x``, ``y``), in pixels of the image. The
-        region there is selected."""
-        window, region = self.window(), self.region_at(x, y)
-        menu = QMenu(self.canvas)
+    def _over_colorbar(self, at_x, at_y):
+        """Whether the place on the canvas is on the colorbar or on its numbers."""
+        return any(
+            ax is not self._nav_axes() and ax.get_visible() and ax.get_tightbbox().contains(at_x, at_y)
+            for ax in self.figure.axes
+        )
 
-        def entry(text, does, key=""):
-            menu.addAction(f"{text}\t{key}" if key else text).triggered.connect(lambda: does())
-
+    # ---------------------------------------------------------- on the image
+    def canvas_menu(self, x, y, annotation=None):
+        """The menu of the place (``x``, ``y``), in pixels of the image, where
+        ``annotation`` (kind, annotation) is or else, maybe, a region: that is
+        selected."""
+        region = None if annotation is not None else self.region_at(x, y)
         if region is not None:
-            self.select_region(region)
-            entry("Show statistics", lambda: self.page.show_page("Measure"))
-            entry("Edit region…", window.show_region_editor)
-            entry("Copy numbers", window.copy_region_numbers)
-            entry("Delete region", self.delete_region, "Del" if self.region_can_be_held() else "")
+            self.select_region(region)  # (then the commands for it can act)
+        menu = SpotMenu(self.canvas, self.window())
+        if annotation is not None:
+            self._offer_annotation(menu, annotation)
+        elif region is not None:
+            self._offer_region(menu, region)
+        self._offer_place(menu, x, y)
+        if annotation is None and region is None:
             menu.addSeparator()
-
-        position, values = self._position_at(x, y), self._values_at(x, y)
-        if position:
-            entry("Copy coordinates", lambda: self._copy(position))
-        if values:
-            entry("Copy values" if "\n" in values else "Copy value", lambda: self._copy(values))
-        menu.addSeparator()
-        entry("Centre here", lambda: self.centre_view(x, y))
-        if self._wider_than_a_degree():
-            entry("Zoom to 1° here", lambda: self.zoom_60arcmin((x, y)))
-        entry("Reset view", lambda: self.reset_view(animate=True), "R")
-        menu.addSeparator()
+        if annotation is None:
+            menu.entry("Centre here", lambda: self.centre_view(x, y))
+        if annotation is None and region is None:
+            menu.commands("whole image", "the sun")
+            menu.addSeparator()
+            menu.entry("Add text here", lambda: self._add_text_at(x, y))
         if region is None:
-            entry("Add text here", lambda: self._add_text_at(x, y))
-        entry("Copy picture", window.copy_picture, "Ctrl+C")
-        if region is None and self._observation_datetime() is not None:
-            menu.addSeparator()
-            entry("Show this time in Helioviewer", self.open_helioviewer_with_time)
-            entry("Show this time in Solar activity", self.show_noaa_events_for_current_image)
+            menu.commands("copy picture", "save figure")
+        if annotation is None and region is None and self._observation_datetime() is not None:
+            self._offer_this_time(menu)
+        menu.addSeparator()
+        menu.commands("find a command")
         return menu
 
-    def _wider_than_a_degree(self):
-        """Whether 1° is a part of the image, not the image in the middle of nothing."""
-        if self.current_wcs is None:
-            return False
-        sides = zip(self.current_image_data.shape, pixel_scales_deg(self.current_wcs))
-        return max(count * scale for count, scale in sides) > 1
+    def _offer_annotation(self, menu, annotation):
+        """What one does with the ``annotation`` under the pointer; with all that
+        are chosen, if it is one of several. A tool that leaves annotations alone
+        is put away where that is needed."""
+        held = self.annotations_can_be_held()
+
+        def with_it(do):
+            if not held:
+                self.end_tool()
+                self.select_annotation(*annotation)
+            do()
+
+        if held and not any(one is annotation[1] for _kind, one in self.chosen_annotations):
+            self.select_annotation(*annotation)
+        several = len(self.chosen_annotations) if held else 1
+        menu.addSection(f"{several} annotations" if several > 1 else describe(*annotation))
+        if several == 1:
+            if annotation[0] == TEXT:
+                menu.entry("Edit text", lambda: with_it(self.edit_annotation))
+            menu.entry("Properties…", lambda: with_it(self.show_annotation_properties))
+        menu.entry("Duplicate", lambda: with_it(self.duplicate_annotation))
+        if held:
+            menu.entry("Delete", self.delete_annotation, shown_key("delete"))
+        else:
+            menu.entry("Delete", lambda: self.delete_annotation(annotation))
+        menu.addSeparator()
+
+    def _offer_region(self, menu, region):
+        """What one does with the ``region`` under the pointer, which is selected."""
+        window = self.window()
+        menu.addSection(region.name)
+        menu.entry("Show its numbers", lambda: self.page.show_page("Measure"))
+        menu.commands("copy numbers", "fit a source", "light curves")
+        menu.entry("Name, place, size and angle…", window.show_region_editor)
+        menu.entry("Delete region", self.delete_region, shown_key("delete") if self.region_can_be_held() else "")
+        menu.addSeparator()
+
+    def _offer_place(self, menu, x, y):
+        """What can be copied of the place, and what that is."""
+        position, shown, values = self._position_at(x, y), self._short_position_at(x, y), self._values_at(x, y)
+        if "\n" in values:
+            menu.entry("Copy the values", lambda: self._copy(values), said=f"{len(values.splitlines())} images")
+        elif values:
+            said = values.replace("-", "−", 1) if values.startswith("-") else values
+            menu.entry("Copy the value", lambda: self._copy(values), said=said)
+        if position:
+            menu.entry("Copy the place", lambda: self._copy(position), said=shown)
+
+    def _offer_this_time(self, menu):
+        """The Sun at the time of the image, elsewhere."""
+        elsewhere = menu.addMenu("This time in")
+        window = self.window()
+        for name in ("solar activity", "helioviewer"):
+            elsewhere.addAction(COMMANDS[name].name).triggered.connect(window.commands[name].trigger)
+
+    # --------------------------------------------------------- on its name
+    def name_menu(self, parent):
+        """The menu of a right click on what the image is called: in the header
+        of its page, or on the head of its pane."""
+        menu = SpotMenu(parent, self.window())
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.commands("copy path")
+        menu.addSeparator()
+        menu.commands("image information", "find an image", "which files")
+        menu.addSeparator()
+        menu.commands("read again")
+        return menu
+
+    # --------------------------------------------------------- beside the image
+    def colours_menu(self):
+        """The menu of the colorbar."""
+        menu = SpotMenu(self.canvas, self.window())
+        menu.commands("all colormaps")
+        menu.addSeparator()
+        menu.commands("full range", "range 1-99", "range 0.1-99.9")
+        menu.addSeparator()
+        menu.commands("usual look", "find a command")
+        return menu
+
+    def axes_menu(self):
+        """The menu of what stands round the image."""
+        menu = SpotMenu(self.canvas, self.window())
+        menu.commands("title and labels", "coordinate grid")
+        menu.addSeparator()
+        menu.commands("whole image", "the sun")
+        menu.addSeparator()
+        menu.commands("copy picture", "save figure", "find a command")
+        return menu
 
     def _copy(self, text):
         QApplication.clipboard().setText(text)
@@ -129,6 +243,15 @@ class CanvasMenuMixin:
             toast(self, f"{len(lines)} values copied")
         else:
             toast(self, "Copied", text)
+
+    def _short_position_at(self, x, y):
+        """The coordinates of the place as the readout has them, or its pixel."""
+        wcs = getattr(self._nav_axes(), "wcs", None)
+        try:
+            return position_text(wcs, x, y) if wcs is not None else self._position_at(x, y)
+        except Exception as e:  # (as the readout, which has none then)
+            logger.debug(f"No coordinates at ({x}, {y}): {e}")
+            return ""
 
     def _position_at(self, x, y):
         """The coordinates of the place as the axes have them, in plain text,

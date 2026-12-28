@@ -1,25 +1,35 @@
 """
-The Help menu's windows: About, the tutorial, the keyboard shortcuts and
-checking for updates.
+The Help menu's windows: the keyboard shortcuts, where the commands of 1.4 are
+now, What's new, About, checking for updates; and the tutorial, which no menu has.
 """
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QKeySequence
 
 from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
 from ..dialogs.whats_new import WhatsNewDialog
+from ..dialogs.where_is_it import WhereIsItDialog
+from ..ui.messages import notice_of, toast
+from .keys_card import KeysCard
+from .moved import THERE_FOR, Now
+from .places import BETWEEN, COMMANDS
+from .pointing import Pointer, part_of
+
+KEYS_ON_PICTURE = "keys/on_the_picture"  # the setting
 
 
 class HelpMixin:
-    """Shows the Help menu's windows.
+    """Shows the Help menu's windows, and the first steps on the window itself.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
 
     Host attributes/methods used:
 
-    ``_commands``, ``_open_dialogs``, ``connect_remote_act``, ``menuBar``,
-    ``refresh_welcome``, ``theme_action``, ``update_btn``
+    ``_open_dialogs``, ``activity_area``, ``commands``, ``look_up_commands``,
+    ``refresh_welcome``, ``settings``, ``tab_widget``, ``update_btn``
     """
+
+    keys_card = None  # the few keys on the picture, while they are there
+    _pointer = None  # what points at a place, once something was asked for
 
     def _show_one(self, kind, make=None):
         """Show the window of the class ``kind``: the one open, brought to
@@ -59,14 +69,99 @@ class HelpMixin:
     def show_about_dialog(self):
         self._show_one(AboutDialog)
 
+    first_steps = None  # the cards that are on the window (ui/first_steps.py)
+
+    def show_first_steps(self, *_checked):
+        """Cards on this window itself that show its main things, one after the other;
+        asked for again, from the first one."""
+        from ..ui.first_steps import FirstSteps
+
+        if self.first_steps is not None:
+            self.first_steps.end()
+        notice_of(self).hide()  # (what offered them)
+        self.first_steps = FirstSteps(self)
+        self.first_steps.ended.connect(self._first_steps_over)
+
+    def _first_steps_over(self):
+        self.first_steps = None
+
     def show_whats_new(self):
         """What is new in this version, beside this window."""
         self._show_one(WhatsNewDialog)
         self.refresh_welcome()  # (which points to it till it has been opened)
 
-    def show_keyboard_shortcuts(self):
-        """The keys of the image and of the menus, with what they do."""
-        self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(self._shortcut_columns(), self))
+    def show_keyboard_shortcuts(self, words=""):
+        """Every key and mouse gesture, or those for ``words``."""
+        dialog = self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(
+            self, card=(self.settings.value(KEYS_ON_PICTURE, False, type=bool), self.show_keys_card)))
+        if words:
+            dialog.search.setText(words)
+
+    def show_where_is_it(self, words=""):
+        """The commands of 1.4 beside what they are called now, and where; or
+        those for ``words``."""
+        dialog = self._show_one(WhereIsItDialog)
+        if words:
+            dialog.search.setText(words)
+
+    @property
+    def pointer(self):
+        """What points at a place in this window (core/pointing.py)."""
+        if self._pointer is None:
+            self._pointer = Pointer(self)
+        return self._pointer
+
+    def show_place(self, one, back=None):
+        """Point at where ``one``, a record of core.moved, is now; ``back`` is the
+        way back to a list. False if it is not to be seen now."""
+        pane = self.tab_widget.currentWidget()
+        self.look_up_commands()
+        for what in one.shown_by:
+            if what in COMMANDS:
+                action = self.commands.get(what)
+                shown = action is not None and self.pointer.point_at_command(
+                    action, one.new_name, one.new_place, one.keys, back)
+            else:
+                part = part_of(pane, what)
+                shown = part is not None and self.pointer.point_at_part(part, one.new_name, one.new_place, one.keys, back)
+            if shown:
+                return True
+        return False
+
+    def why_no_place(self, one):
+        """Why the place of ``one`` cannot be shown now."""
+        action = None if isinstance(one.now, Now) else self.commands.get(one.now)
+        if action is not None and not action.isEnabled() and action.statusTip():
+            why = action.statusTip()
+            return f"Not in the menu now: {why[:1].lower()}{why[1:]}"
+        ways = [way for what in one.shown_by for way in (what, what.split(BETWEEN)[0])]
+        there_for = next((THERE_FOR[way] for way in ways if way in THERE_FOR), "")
+        return f"It is there for {there_for}" if there_for else "It is not to be seen just now"
+
+    def say_place(self, one):
+        """Point at where ``one`` is, or say in words where, and why it is not
+        to be seen: what the finder does with what is no command."""
+        if not self.show_place(one):
+            toast(self, f"{one.new_name}: {one.new_place}", f"{self.why_no_place(one)}.")
+
+    def show_keys_card(self, on):
+        """Have a few keys on the picture, or not; kept for the next start."""
+        self.settings.setValue(KEYS_ON_PICTURE, on)
+        self.place_keys_card()
+        for dialog in self._open_dialogs:
+            if isinstance(dialog, ShortcutsDialog):
+                dialog.on_picture.setChecked(on)  # (its own cross may have put it away)
+
+    def place_keys_card(self):
+        """Have the card where it belongs: over the picture of the page shown,
+        and nowhere without one."""
+        wanted = self.settings.value(KEYS_ON_PICTURE, False, type=bool)
+        if wanted and self.keys_card is None:
+            self.keys_card = KeysCard(self, lambda: self.show_keys_card(False))
+        if self.keys_card is not None:
+            pane = self.tab_widget.currentWidget()
+            there = wanted and pane is not None and pane.current_image_data is not None
+            self.keys_card.stand_over(self.activity_area() if there else None)
 
     def show_tutorial(self, section=None):
         """Show the tutorial (not in the Help menu for now), beside the main
@@ -82,124 +177,3 @@ class HelpMixin:
         if section:
             dialog.show_section(section)
         return dialog
-
-    # Keys and mouse gestures of the image, which no menu shows. Handled by
-    # handle_view_key (R, 1, +, -, arrows, the tools' keys), the regions'
-    # keys (roi_stats.py _on_region_key), the annotations' (annotations.py
-    # _annot_key), the ruler's and the profile's (measuring.py
-    # _on_measure_key), keyPressEvent below (Space, Enter, Esc), the file
-    # navigation shortcuts ([ ] { }), the overview's (ui/picture_grid.py) and
-    # the window's tab keys (menus.py _create_tab_keys); keep this list in step
-    # with them.
-    VIEW_KEYS = [
-        ("R", "Reset the view"),
-        ("1", "Zoom to 1° × 1°"),
-        ("C", "Composite of several images; with one, the image alone or the composite again"),
-        ("D", "Difference from the image before (or the one shown last), or the image itself"),
-        ("+  or  =", "Zoom in"),
-        ("-", "Zoom out"),
-        ("Arrow keys", "Move the view; while the whole image is shown, Left and Right go to the one before and after"),
-        ("Enter", "Redraw the image"),
-    ]
-
-    TOOL_KEYS = [
-        ("H", "Move tool"),
-        ("B", "Region tool, for a rectangle"),
-        ("E", "Region tool, for an ellipse"),
-        ("L", "Ruler tool (measure a distance)"),
-        ("P", "Profile tool (the values along a line)"),
-        ("A", "Annotate tool (text, arrows and shapes on the image)"),
-        ("Delete  or  Backspace", "Delete what is selected: a region, a measured line, annotations"),
-        ("Enter", "Change the selected annotation"),
-        ("Arrow keys", "With the tool that drew it, move what is selected by one pixel; with Shift by ten"),
-        (
-            "Esc",
-            "Stop the images that play; leave a text field (the keys above then work again); drop what is "
-            "being drawn, or end the tool; with the Move tool, deselect",
-        ),
-    ]
-
-    FILE_KEYS = [
-        ("Space", "Play the images of the folder, or the cube, or stop"),
-        ("[  or  ]", "Previous / next file in the folder"),
-        ("{  or  }", "First / last file in the folder"),
-        ("Ctrl+V", "Open the copied file, or the path copied as text"),
-        ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),
-        ("Ctrl+PgDown  or  Ctrl+PgUp", "Next / previous tab"),
-    ]
-
-    OVERVIEW_KEYS = [
-        ("Arrow keys  or  Home, End, Page", "Go from picture to picture; with Shift, select them on the way"),
-        ("Scroll", "Go through the pictures; in a table the way it is longer, with Shift the other way"),
-        ("Enter  or  Double-click", "Show that image"),
-        ("Esc", "Go back to the image it was opened from"),
-        ("Ctrl+Space  or  Ctrl+Click", "Select one more, or one less"),
-        ("Ctrl+A  or  Drag", "Select all of them, or those the box touches"),
-        ("Ctrl+C", "Copy the names of the selected images"),
-        ("Ctrl+Scroll", "Larger or smaller pictures"),
-    ]
-
-    IMAGE_KEYS = VIEW_KEYS + TOOL_KEYS + FILE_KEYS
-
-    MOUSE_GESTURES = [
-        ("Scroll  or  Pinch", "Zoom about the pointer (View > Scroll to zoom turns this off)"),
-        ("Middle-drag", "Move the picture (left-drag too, with the Move tool)"),
-        ("Right-drag", "Zoom to the box drawn"),
-        ("Double-click", "Zoom in (with the Move tool); Shift: zoom out. On an annotation, change it"),
-        ("Shift+Drag", "A square or a circle; a level or upright line; 15° steps when turning"),
-        ("Shift+Click", "Select one annotation more, or one less"),
-        ("Right-click", "What can be done at that spot, or with the region or the annotation there"),
-    ]
-
-    TIMELINE_GESTURES = [
-        ("Click  or  Drag", "Go to that image; the images pass while it is dragged"),
-        ("Scroll", "Step from image to image"),
-        ("Shift+Drag", "Mark a part to play alone; a double-click takes the marking away"),
-    ]
-
-    def _shortcut_columns(self):
-        """What the shortcuts window shows: the keys and gestures of the
-        image, then those of the menus, read from the menus themselves."""
-        return [
-            [
-                ("Moving in the image", self.VIEW_KEYS),
-                ("Tools", self.TOOL_KEYS),
-                ("Files and tabs", self.FILE_KEYS),
-                ("In the overview", self.OVERVIEW_KEYS),
-                ("With the mouse", self.MOUSE_GESTURES),
-                ("With the mouse on the timeline", self.TIMELINE_GESTURES),
-            ],
-            self._menu_shortcuts(),
-        ]
-
-    def _menu_shortcuts(self):
-        """(title, [(keys, what it does, more)]) for each menu with actions
-        that have a shortcut; ``more`` is the action's status tip."""
-        # (their text changes with the theme, and with the connection)
-        named = {
-            self.theme_action: "Switch between dark and light theme",
-            self.connect_remote_act: "Connect…",
-        }
-
-        def rows_of(menu, prefix=""):
-            rows = []
-            for action in menu.actions():
-                text = prefix + named.get(action, action.text().replace("&", ""))
-                if action.menu() is not None:
-                    # e.g. "AIA presets: 171 Å"
-                    rows += rows_of(action.menu(), f"{text}: ")
-                elif action.shortcuts():
-                    keys = "  or  ".join(
-                        k.toString(QKeySequence.NativeText) for k in action.shortcuts()
-                    )
-                    # (a greyed command's status tip says what it lacks)
-                    tip = self._commands[action][1] if action in self._commands else action.statusTip()
-                    rows.append((keys, text, tip))
-            return rows
-
-        menus = [
-            (top.text().replace("&", "") + " menu", rows_of(top.menu()))
-            for top in self.menuBar().actions()
-            if top.menu() is not None
-        ]
-        return [(title, rows) for title, rows in menus if rows]

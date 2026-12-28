@@ -1,96 +1,102 @@
 """
-The inspector's page Measure: the numbers of the regions (core/region_panel.py)
-and of the whole image.
+The inspector's page Measure: the numbers of the regions (core/region_panel.py),
+those of the whole image and of its noise, and what the words mean.
 """
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QHeaderView, QLabel, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+from PyQt5.QtCore import QSettings, Qt
+from PyQt5.QtWidgets import QLabel, QToolButton
 
-from ..tools.image_stats import IMAGE_STATISTICS, IMAGE_STATISTICS_TIPS
-from .panels import STATS_TO_COME, titled_block
+from ..tools.image_stats import FLUX, IN_A_REGION, IN_AN_IMAGE, names_of, tips_of
+from ..tools.noise_box import NoiseBox
+from ..ui.controls import Section
+from ..ui.icons import set_icon
+from ..ui.styles import strong
+from ..ui.value_rows import ValueRows, names_width
+from ..utils.saved_settings import saved
+from .panels import STATS_TO_COME
 
-
-def _fit_rows(table):
-    """Make ``table`` exactly as tall as its rows: no blank rows below them
-    in a tall window, no scrolling in a short one."""
-    row_height = table.fontMetrics().height() + 8
-    for row in range(table.rowCount()):
-        table.setRowHeight(row, row_height)
-    table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    table.horizontalHeader().setVisible(False)
-    table.setFixedHeight(row_height * table.rowCount() + 2 * table.frameWidth())
-    table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-
-
-def _key_value_table(rows, tips=None):
-    """A table of label / value rows in the KeyValue role: no frame, no
-    header, the values right-aligned, as tall as its rows."""
-    table = QTableWidget(len(rows), 2)
-    table.setObjectName("KeyValue")
-    table.verticalHeader().setVisible(False)
-    table.setEditTriggers(QTableWidget.NoEditTriggers)
-    table.setSelectionMode(QTableWidget.NoSelection)
-    table.setFocusPolicy(Qt.NoFocus)
-    table.setShowGrid(False)
-    table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-    table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-    table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    for row, label in enumerate(rows):
-        item = QTableWidgetItem(label)
-        if tips and label in tips:
-            item.setToolTip(tips[label])
-        table.setItem(row, 0, item)
-        table.setItem(row, 1, QTableWidgetItem("—"))
-        table.item(row, 1).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-    _fit_rows(table)
-    return table
+WORDS_SHOWN = "measure/words"
+# The words of the page a newcomer may not know
+WORDS = (
+    (FLUX, "all the radiation that comes from the region. 1 sfu = 10,000 Jy"),
+    ("RMS", "the typical size of the values, whatever their sign"),
+    ("Noise", "how much the image varies where there is no source"),
+    ("Dynamic range", "peak over noise: the higher it is, the fainter the things one can trust"),
+)
 
 
 class MeasurePageMixin:
     """Builds the page Measure of a pane.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
+
+    Host attributes/methods used:
+
+    ``_blank_page``, ``create_region_blocks``, ``peak_link``, ``window``
     """
 
     def _measure_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(14, 16, 14, 16)
-        layout.setSpacing(18)
-
+        page, layout = self._blank_page()
         self.numbers_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
         self.numbers_of_label.setObjectName("Hint")
         self.numbers_of_label.setWordWrap(True)
-        self.numbers_of_label.setToolTip("Click another image in the list on the Display tab to have its numbers here")
+        self.numbers_of_label.setToolTip("Click another image of the composite, on the page Display, to have its numbers here")
         self.numbers_of_label.hide()
         layout.addWidget(self.numbers_of_label)
-
-        # The regions: core/region_panel.py
-        for block in self.create_region_blocks(_key_value_table):
+        # The values and the fields of the whole page begin at one place
+        values_at = names_width([*names_of(IN_A_REGION).values(), *names_of(IN_AN_IMAGE).values()])
+        for block in self.create_region_blocks(values_at):
             layout.addWidget(block)
+        layout.addWidget(self._whole_image_section(values_at))
+        self.noise_box = NoiseBox(self, values_at)
+        layout.addWidget(self.noise_box)
+        if saved(WORDS_SHOWN, True):
+            layout.addWidget(self._words_section())
+        layout.addStretch()
+        return page
 
-        # The whole image: its statistics appear with the image
-        block, block_layout, self.image_unit_label = titled_block("Image", "")
+    def _whole_image_section(self, values_at):
+        section = Section("Whole image")
         self.image_info_label = QLabel(STATS_TO_COME)
         self.image_info_label.setObjectName("Hint")
         self.image_info_label.setWordWrap(True)
-        block_layout.addWidget(self.image_info_label)
-        self.image_stats_table = _key_value_table(IMAGE_STATISTICS, tips=IMAGE_STATISTICS_TIPS)
+        section.body.addWidget(self.image_info_label)
+        self.image_stats_table = ValueRows(names_of(IN_AN_IMAGE), tips_of(IN_AN_IMAGE), values_at=values_at)
+        self.image_stats_table.setAccessibleName("Numbers of the image")
+        self.image_peak_link = self.peak_link("image")
+        self.image_stats_table.add_link("Max", self.image_peak_link)
         self.image_stats_table.hide()
-        block_layout.addWidget(self.image_stats_table)
-        layout.addWidget(block)
-        layout.addStretch()
-        # The two tables' values in one column: the names take the room of
-        # the longest of either
-        tables = (self.stats_table, self.image_stats_table)
-        names = max(table.sizeHintForColumn(0) for table in tables)
-        for table in tables:
-            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
-            table.setColumnWidth(0, names)
-        return page
+        section.body.addWidget(self.image_stats_table)
+        return section
+
+    def _words_section(self):
+        """What the words mean, until the user closes it: for good, in all the
+        images."""
+        close = QToolButton()
+        close.setObjectName("RowButton")
+        close.setFixedSize(24, 24)
+        close.setToolTip("Close this for good. The names of the numbers say the same when the pointer rests on them")
+        close.setAccessibleName("Close “What is this?”")
+        set_icon(close, "x")
+        self.words_section = section = Section("What is this?", action=close)
+        for name, what in WORDS:
+            said = QLabel(f"{strong(name)}: {what}")
+            said.setObjectName("Hint")
+            said.setTextFormat(Qt.RichText)
+            said.setWordWrap(True)
+            section.body.addWidget(said)
+        close.clicked.connect(self._close_the_words)
+        return section
+
+    def _close_the_words(self):
+        QSettings("SolarViewer", "SolarViewer").setValue(WORDS_SHOWN, False)
+        for page in self.window().tabs:
+            for pane in page.panes:
+                if hasattr(pane, "words_section"):
+                    pane.words_section.hide()
 
     def _fit_gaussian(self):
-        """Image > Fit 2D Gaussian, on this tab's region."""
+        """Measure > Fit a source, on this pane's region."""
         window = self.window()
         if hasattr(window, "fit_2d_gaussian"):
             window.fit_2d_gaussian()

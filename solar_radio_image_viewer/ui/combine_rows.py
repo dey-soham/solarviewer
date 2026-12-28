@@ -124,6 +124,14 @@ class ChoiceRow(QFrame):
         else:
             self.asked.emit(self.choice)
 
+    def take_keys(self):
+        """The keys are for it: where something is to be typed, for that."""
+        if self._choice.typed and self.box is not None:
+            self.box.setFocus(Qt.OtherFocusReason)
+            self.box.lineEdit().selectAll()
+        else:
+            self.setFocus(Qt.TabFocusReason)
+
     def _draw(self):
         if self._choice is not None:
             self.picture.setPixmap(small_picture(self.kind, self.property("live"), self.devicePixelRatioF()))
@@ -242,6 +250,7 @@ class AgoBox(QComboBox):
     def offer(self, choice):
         """The options of a ``choice``; what the user typed stays."""
         typed = self.currentText() if self._options and self.lineEdit().isModified() else None
+        to_type_over = self.lineEdit().hasSelectedText() and self.lineEdit().selectedText() == self.currentText()
         self._options = choice.options
         self.blockSignals(True)
         self.clear()
@@ -249,6 +258,8 @@ class AgoBox(QComboBox):
         self.setCurrentIndex(choice.chosen[0])
         if typed is not None:
             self.setEditText(typed)
+        if to_type_over:
+            self.lineEdit().selectAll()
         self.blockSignals(False)
         self._read()
 

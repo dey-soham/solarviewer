@@ -1,6 +1,6 @@
 """
-Image > Regions ›, and the region files of File > Export region as ›: the
-regions of the active pane as a whole, and as files of CASA and SAOImage DS9.
+The regions of the active pane as a whole, and as files of CASA and SAOImage
+DS9: File > Save regions, and the regions in the menu Measure.
 
 What is in a file is the business of processing/region_files.py. Here it is
 asked for, put on the image as one step that Ctrl+Z takes back, and what could
@@ -19,10 +19,10 @@ from ..processing.region_files import CASA, DS9, FRAMES, Image, program_of, read
 from ..processing.regions import STATISTICS
 from ..processing.series import RegionSpec
 from ..processing.workers import reason
+from ..tools.image_stats import FLUX, IN_A_REGION
+from ..tools.roi_stats import pixel_count
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import (
-    IMAGE_NEEDED,
-    REGION_NEEDED,
     REGIONS_NEEDED,
     SELECTION_NEEDED,
     say_image_needed,
@@ -43,7 +43,8 @@ KINDS = {
     (DS9, "solar"): FileKind("DS9 regions, in Solar XY", (".reg",)),
     (DS9, "pixels"): FileKind("DS9 regions, in pixels of the image", (".reg",)),
 }
-CSV = FileKind("CSV files", (".csv",))
+TABLE = "table"  # beside them, where all the regions are saved: their numbers
+CSV = FileKind("Table of their numbers (CSV)", (".csv",))
 # The settings' names of the kind all regions were saved as last, and of
 # whether the regions have their names on the image
 LAST_KIND = "regions/file"
@@ -156,32 +157,6 @@ class RegionCommandsMixin:
     ``tab_widget``, ``tabs``
     """
 
-    def create_region_commands(self, menu):
-        """Image > Regions, the submenu ``menu``."""
-        self.needs(menu.menuAction(), IMAGE_NEEDED)
-        self._action(menu, "Import…", lambda: self.choose_regions(),
-                     "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image", needs=IMAGE_NEEDED)
-        self._action(menu, "Export all…", self.export_all_regions,
-                     "Save all the regions on this image in one file, for CASA or DS9", needs=REGIONS_NEEDED)
-        menu.addSeparator()
-        self._action(menu, "Edit…", self.show_region_editor,
-                     "Type the name of the selected region, where it is, its size and its angle",
-                     needs=SELECTION_NEEDED)
-        self._action(menu, "Clear all", self.clear_regions,
-                     "Delete every region on this image", needs=REGIONS_NEEDED)
-        menu.addSeparator()
-        self.region_names_action = self._switch(
-            menu, "Names on the image", REGION_NAMES,
-            "Write the names of the regions beside them where there are several, on the image and in its figures")
-        self.region_names_action.toggled.connect(self._show_region_names)
-
-    def create_region_file_commands(self, menu):
-        """The region files of File > Export region as, in ``menu``."""
-        self._action(menu, "CASA region file…", self.export_casa_region,
-                     "Save the outline of the selected region, for CASA's tasks", "Ctrl+R", REGION_NEEDED)
-        self._action(menu, "DS9 region file…", self.export_ds9_region,
-                     "Save the outline of the selected region, for SAOImage DS9", needs=REGION_NEEDED)
-
     def _show_region_names(self):
         for page in self.tabs:
             for pane in page.panes:
@@ -206,11 +181,11 @@ class RegionCommandsMixin:
 
     # ---------------------------------------------------------- into a file
     def export_casa_region(self):
-        """File > Export region as > CASA region file…"""
+        """File > Save regions > The selected one, for CASA…"""
         self._export_one_region(CASA)
 
     def export_ds9_region(self):
-        """File > Export region as > DS9 region file…"""
+        """File > Save regions > The selected one, for DS9…"""
         self._export_one_region(DS9)
 
     def _export_one_region(self, program):
@@ -224,34 +199,39 @@ class RegionCommandsMixin:
         order = ("radec", "pixels", "solar") if on_the_sky else ("pixels", "radec", "solar")
         self._export_regions(
             pane, [pane.selected_region], [(program, frame) for frame in order],
-            f"Export region as {program} region file", "region",
+            f"Save region for {program}", "region",
         )
 
     def export_all_regions(self):
-        """Image > Regions > Export all…"""
+        """File > Save regions > All regions…"""
         pane = self._pane_with_regions()
         if pane is None:
             return
         last = saved(LAST_KIND, "")
-        kinds = sorted(KINDS, key=lambda kind: " ".join(kind) != last)
+        kinds = sorted((*KINDS, (TABLE,)), key=lambda kind: " ".join(kind) != last)
         there = [region for region in pane.regions if not region.away]
         if not there:
-            self.statusBar().showMessage(f"{pane.marks_note()}: there is none to export", 8000)
+            self.statusBar().showMessage(f"{pane.marks_note()}: there is none to save", 8000)
             return
-        chosen = self._export_regions(pane, there, kinds, "Export all regions", "regions")
+        chosen = self._export_regions(pane, there, kinds, "Save regions", "regions")
         if chosen is not None:
             QSettings("SolarViewer", "SolarViewer").setValue(LAST_KIND, " ".join(chosen))
 
     def _export_regions(self, pane, these, kinds, title, suffix):
         """Ask for a file for ``these`` regions of ``pane``, of the first of
-        ``kinds`` (keys of KINDS) that its image can have, unless another is
-        chosen, and write it. The kind it is of, or None."""
+        ``kinds`` (keys of KINDS, or the TABLE) that its image can have, unless
+        another is chosen, and write it. The kind it is of, or None."""
         image = region_image(pane)
-        kinds = {KINDS[kind]: kind for kind in kinds if kind in KINDS and not image.without(kind[1])}
+        kinds = {
+            CSV if kind == (TABLE,) else KINDS[kind]: kind
+            for kind in kinds if kind == (TABLE,) or kind in KINDS and not image.without(kind[1])
+        }
         name = f"{image_stem(pane.source_path())}_{suffix}{next(iter(kinds)).extensions[0]}"
         path, kind = self.ask_where_and_how(pane, title, name, *kinds)
         if path is None:
             return None
+        if kinds[kind] == (TABLE,):
+            return (TABLE,) if self._save_table(pane, path) else None
         program, frame = kinds[kind]
         specs = [spec_of(region) for region in these]
         with self._saving(pane, "the region" if len(specs) == 1 else "the regions"):
@@ -273,13 +253,13 @@ class RegionCommandsMixin:
 
     # -------------------------------------------------------- out of a file
     def choose_regions(self):
-        """Image > Regions > Import…: choose a file, and put what is in it on
+        """Measure > Regions from a file…: choose a file, and put what is in it on
         the image."""
         pane = self._tab_to_export()
         if pane is None:
             return
         path, _filter = QFileDialog.getOpenFileName(
-            self, "Import regions", pane.source_folder(), "Region files (*.crtf *.reg);;All files (*)"
+            self, "Regions from a file", pane.source_folder(), "Region files (*.crtf *.reg);;All files (*)"
         )
         if path:
             self.import_regions(path, pane)
@@ -320,26 +300,27 @@ class RegionCommandsMixin:
 
     # ----------------------------------------------------- the numbers taken along
     def copy_region_numbers(self):
-        """Copy, on the Statistics tab: the selected region as it is there."""
+        """Copy, on the page Measure: the selected region, as a table of names,
+        values and units."""
         pane = self._pane_with_selection()
         if pane is None:
             return
-        region, found, unit = pane.selected_region, pane.measured(pane.selected_region), pane.value_unit()
+        region, found = pane.selected_region, pane.measured(pane.selected_region)
         if not found.pixels:
             self.statusBar().showMessage(pane.info_label.text(), 8000)  # (why there are no numbers)
             return
-        place, *more = pane.info_label.text().splitlines()
+        place, size = pane._region_place(region).splitlines()
         if "RA" in place:
             place += f" ({radec_system(pane._cached_fits_header, pane._cached_csys_record)})"
-        lines = [f"{region.name} of {_image_words(pane)}", place, *more]
-        lines += [f"{name}\t{value:.9g}\t{unit}".rstrip() for name, value in found.statistics.items()]
-        if np.isfinite(found.flux):
-            lines.append(f"Flux density\t{found.flux:.9g}\tJy")
+        lines = [f"{region.name} of {_image_words(pane)}", place, f"{size} · {pixel_count(found.pixels, found.values)}"]
+        numbers = {FLUX: found.flux} if np.isfinite(found.flux) else {}
+        numbers.update((key, found.statistics[key]) for key in IN_A_REGION if key in found.statistics)
+        lines += pane.number_lines(numbers, found.peak_at)
         QApplication.clipboard().setText("\n".join(lines) + "\n")
         toast(self, f"Numbers of {region.name} copied")
 
     def copy_regions_table(self):
-        """Copy table, on the Statistics tab: all the regions, for a spreadsheet."""
+        """Copy, over the table of the regions: all of them, for a spreadsheet."""
         pane = self._pane_with_regions()
         if pane is None:
             return
@@ -348,40 +329,34 @@ class RegionCommandsMixin:
         QApplication.clipboard().setText(as_text(regions_sheet(pane)))
         toast(self, f"Table of {regions(len(pane.regions))} copied")
 
-    def save_regions_table(self):
-        """Save table…, on the Statistics tab: all the regions, as a CSV file."""
-        pane = self._pane_with_regions()
-        if pane is None:
-            return
+    def _save_table(self, pane, path):
+        """Where all the regions of ``pane`` are and their numbers, as the CSV
+        file ``path``. Whether it was written."""
         from ..analysis.output import write_csv
 
         sheet = regions_sheet(pane)
-        path, _kind = self.ask_where_and_how(pane, "Save table", f"{image_stem(pane.source_path())}_regions.csv", CSV)
-        if path is None:
-            return
         with self._saving(pane, "the table"):
             with whole_file(path) as partial:
                 write_csv(partial, sheet)
             self._saved("Table", path)
+            return True
+        return False
 
     # ------------------------------------------------------------ on the image
     def show_region_editor(self):
-        """Image > Regions > Edit…"""
+        """Type the name of the selected region, its place, its size and its angle."""
         pane = self._pane_with_selection()
         if pane is None:
             return
         if pane.selected_region.away:
             self.statusBar().showMessage(pane.info_label.text(), 8000)  # (it has no place to type)
             return
-        from ..dialogs.edit_region import EditRegionDialog
-
-        pane.page.player.stop()  # (it is about the image on screen)
-        dialog = EditRegionDialog(self, pane, region_image(pane))
-        dialog.exec_()
-        dialog.deleteLater()
+        pane.page.show_page("Measure")
+        pane.measure_page.ensureWidgetVisible(pane.region_place)
+        pane.region_place.begin()
 
     def clear_regions(self):
-        """Image > Regions > Clear all"""
+        """Measure > Delete all regions"""
         pane = self._pane_with_regions()
         if pane is not None:
             pane.clear_regions()

@@ -35,7 +35,6 @@ from ..processing.sky_view import label_sky_axes, wcs_kind
 from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import ITSELF_NEEDED
 from ..ui.styles import theme_manager
 from .screen_plot import BAR_GAP, BAR_WIDTH, STRIP_GAP, STRIP_HEIGHT, ScreenPlotMixin, as_in_window
 
@@ -179,6 +178,7 @@ class RenderingMixin(ScreenPlotMixin):
     # is saved may do without: core/pane_figure.py)
     plot_axes = True
     plot_colorbar = True
+    _names_of_axes = "", ""  # what the two are called, whatever was typed for them
 
     def _get_render_state(self):
         """
@@ -520,7 +520,7 @@ class RenderingMixin(ScreenPlotMixin):
             self.show_status_message(f"Radial filter: {name.lower() if mode != 'off' else 'off'}")
 
     def on_radial_filter_changed(self, index):
-        """The Display tab's radial filter choice."""
+        """The page Display's choice of a radial filter."""
         from .radial_filter import MODES
 
         self.set_radial_filter(list(MODES)[index])
@@ -533,21 +533,6 @@ class RenderingMixin(ScreenPlotMixin):
         return self.current_image_data is not None and is_coronagraph(
             getattr(self, "current_header", {}) or {}, self.source_path() or ""
         )
-
-    def show_radial_row(self):
-        """The Display tab's radial filter row: shown for coronagraph
-        images and while a filter is on, hidden otherwise (the Presets
-        menu offers the filter for any image)."""
-        row = getattr(self, "radial_row", None)
-        if row is None:
-            return
-        row.setVisible(self.current_image_data is not None and (self.radial_filter != "off" or self.is_coronagraph()))
-        background_row = getattr(self, "background_row", None)
-        if background_row is not None:
-            background_row.setVisible(self.has_background())
-        for widget, tip in getattr(self, "_image_filters", {}).items():
-            widget.setEnabled(self.compared is None)
-            widget.setToolTip(tip if self.compared is None else ITSELF_NEEDED)
 
     def _draw_label(self):
         name = self.shown_name()
@@ -697,6 +682,9 @@ class RenderingMixin(ScreenPlotMixin):
         # What that range is of, as drawn (a view being converted names
         # its new unit before the new image is loaded)
         self._shown_key = self.range_key()
+        window = self.settings_windows.get("plot style")
+        if window is not None:
+            window.show_image()
 
     def draw_plot(self, norm, cmap, stretch, vmin, vmax, limits=None, interpolation="nearest"):
         """Draw what the pane shows on its figure, which is empty: the image,
@@ -729,6 +717,10 @@ class RenderingMixin(ScreenPlotMixin):
         bar_min, bar_max = _drawn_range(norm, stretch, vmin, vmax)
         cb = self._add_colorbar(ax, im, stretch, bar_min, bar_max)
 
+        if hasattr(ax, "coords"):
+            self._names_of_axes = ax.coords[0].get_axislabel(), ax.coords[1].get_axislabel()
+        else:
+            self._names_of_axes = ax.get_xlabel(), ax.get_ylabel()
         self._apply_plot_customization(ax, cb)
         if self.compact_plot:
             self._make_compact(ax, cb, bar_min, bar_max)
@@ -1266,7 +1258,51 @@ class RenderingMixin(ScreenPlotMixin):
                 self.plot_settings[label] = kept[label]
             else:
                 self._labels_were_of[label] = now
-        self.schedule_plot("Plot style applied")
+        self._restyle_plot(kept)
+
+    def plot_look(self):
+        """The plot style and what its labels were typed for, to come back to
+        with ``take_back_plot_look()``."""
+        return self.plot_settings, dict(self._labels_were_of)
+
+    def take_back_plot_look(self, look):
+        before = self.plot_settings
+        self.plot_settings, self._labels_were_of = look[0], dict(look[1])
+        self._restyle_plot(before)
+
+    def _restyle_plot(self, before):
+        """Draw the plot in its style, which was ``before``. The image and what
+        lies on it stay as they were drawn: it follows while somebody types."""
+        ax = None if self._plot_pending() else self._nav_axes()
+        if (
+            ax is None
+            or self.compact_plot  # (what stands over one, and round a composite, is made for its size)
+            or self.shown_composite() is not None
+            or before["tick_direction"] != self.plot_settings["tick_direction"]  # (each has them at other sides)
+        ):
+            self.schedule_plot()
+            return
+        ax.set_title("")
+        if hasattr(ax, "coords"):
+            for coord, name in zip(ax.coords, self._names_of_axes):
+                coord.set_axislabel(name)
+        else:
+            ax.set_xlabel(self._names_of_axes[0])
+            ax.set_ylabel(self._names_of_axes[1])
+        self._apply_plot_customization(ax, self.colorbar)
+        self._apply_layout_settings()
+        self._last_rendered_state["plot_settings"] = str(self.plot_style())  # (it is drawn so)
+        self.canvas.draw_idle()
+
+    def usual_labels(self):
+        """What is written round the image where nothing was typed for it, by
+        the names in the plot style. (The title is that of a figure: on the
+        screen the header says it.)"""
+        title = self.plot_title
+        if self.shown_composite() is None:
+            title = self._full_title(title, self.stokes_combo.currentText())
+        across, up = (name.replace("Right Ascension", "Right ascension") for name in self._names_of_axes)
+        return {"title": title, "xlabel": across, "ylabel": up, "colorbar_label": self.display_unit()}
 
     def _apply_plot_customization(self, ax, cb):
         """Apply the plot style: labels, fonts, colors, ticks, borders."""

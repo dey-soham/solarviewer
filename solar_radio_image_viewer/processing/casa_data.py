@@ -35,10 +35,12 @@ import tarfile
 import time
 from contextlib import contextmanager
 
+from ..core.places import menu_path
+
 logger = logging.getLogger(__name__)
 
 LOOK_FOR_NEWER = "casa/look_for_newer"  # the setting: whether CASA may look, yes until turned off
-HOW_TO_STOP = "To turn that off: File > Preferences…, Startup."
+HOW_TO_STOP = f"To turn that off: {menu_path('preferences')}, Startup."
 # Shown while the start waits for it
 HINT = "CASA looks for newer data once a day, as it starts. " + HOW_TO_STOP
 

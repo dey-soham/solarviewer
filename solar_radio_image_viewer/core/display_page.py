@@ -26,10 +26,11 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import readable_number
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
-from ..tools.image_stats import IMAGE_STATISTICS_TIPS
+from ..tools.image_stats import NUMBERS
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.controls import Section, Switch
-from ..ui.errors import say_image_needed
+from ..ui.errors import ITSELF_NEEDED, say_image_needed
+from ..ui.folding_page import APART, FoldingPage
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.icons import set_icon
@@ -38,7 +39,7 @@ from ..ui.overlay_row import OverlayRow
 from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
-from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
+from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, set_tone
 from ..ui.widgets import inline_unit, link_button, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
@@ -105,36 +106,40 @@ class DisplayPageMixin:
     """
 
     def _display_page(self):
-        page = QWidget()
-        layout = _rows_of(page, SPACE_XL)
+        body = QWidget()
+        layout = _rows_of(body, APART)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        page = FoldingPage(body)
         # What is of the pane's own image: a composite in its place has its own
         # colours (composite_layers.show_layers)
-        self.intensity_block = QWidget()
-        own = _rows_of(self.intensity_block, SPACE_XL)
-        for section in (self._polarization_section(), self._colours_section(), self._range_section()):
-            own.addWidget(section)
-        layout.addWidget(self.intensity_block)
-        layout.addWidget(self._overlays_section())
-        layout.addWidget(self._reading_section())
+        self.intensity_block = QWidget(body)
+        own = _rows_of(self.intensity_block, APART)
+        for section in (self._polarization_section, self._colours_section, self._range_section):
+            own.addWidget(section(self.intensity_block))
+        overlays, reading = self._overlays_section(body), self._reading_section(body)
+        for block in (self.intensity_block, overlays, reading):
+            layout.addWidget(block)
         layout.addStretch()
+        page.fold(overlays, within=(own,))
+        page.follow(reading)
+        page.folded.connect(self._say_what_is_on)
         return page
 
     # ------------------------------------------------------- the polarization
-    def _polarization_section(self):
+    def _polarization_section(self, page):
         """How much of a ratio or of the polarization angle is shown: there only
         with one of those (_follow_threshold_use)."""
-        self.polarization_block = section = Section("Polarization")
+        self.polarization_block = section = Section("Polarization", parent=page)
         self.threshold_entry = QLineEdit("10")
-        fit_width_to_text(self.threshold_entry, "000.0σ")
         self.threshold_entry.setAccessibleName("Threshold")
         self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
         inline_unit(self.threshold_entry, "σ")
         self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
-        fit_width_to_text(self.sun_limit_entry, "000.0′")
         self.sun_limit_entry.setAccessibleName("Within")
         self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
         inline_unit(self.sun_limit_entry, "′")
+        for entry in (self.threshold_entry, self.sun_limit_entry):
+            fit_width_to_text(entry, "000.0σ")  # (one as wide as the other)
         take_comma(self.threshold_entry, self.sun_limit_entry)
         self._threshold_controls = {}  # with their tooltips
         for words, field, tip in (
@@ -176,20 +181,20 @@ class DisplayPageMixin:
             widget.setToolTip(tip if used else f"{note}\n\n{tip}")
 
     # ------------------------------------------------------------ the colours
-    def _colours_section(self):
+    def _colours_section(self, page):
         self.reset_display_btn = _quiet_button(
             "Reset", self.reset_display,
             "Back to the usual look of this kind of image: its colormap, stretch, gamma and range",
             "Reset the display",
         )
-        section = Section("Colours", action=self.reset_display_btn)
+        section = Section("Colours", action=self.reset_display_btn, parent=page)
 
         # Colormap and stretch (as take_usual_look sets them)
         self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
-        self.cmap_combo.colormapSelected.connect(self.update_display)
-        self.cmap_combo.colormapSeen.connect(self.update_display)  # (while one goes through the list)
+        self.cmap_combo.colormapSeen.connect(self.update_display)  # (also while one goes through the list)
+        self.cmap_combo.looks = self.instrument_looks
         section.body.addWidget(_row("Colormap", self.cmap_combo))
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
@@ -216,28 +221,36 @@ class DisplayPageMixin:
         self._gamma_timer.setSingleShot(True)
         self._gamma_timer.setInterval(PREVIEW_MS)
         self._gamma_timer.timeout.connect(self._draw_gamma_preview)
-        # (for a stretch without a gamma the row is empty: what is under it stays where it is)
         self.gamma_row = _row("Gamma", self.gamma_slider, self.gamma_entry)
-        keeps_its_place = self.gamma_row.sizePolicy()
-        keeps_its_place.setRetainSizeWhenHidden(True)
-        self.gamma_row.setSizePolicy(keeps_its_place)
         section.body.addWidget(self.gamma_row)
 
-        # Radial filter: coronagraph images drawn relative to the median at each
-        # distance from the Sun (core/radial_filter.py). There for those, and
-        # while one is on (the Image menu offers it for any image)
-        self.radial_combo = QComboBox()
-        self.radial_combo.addItems([name for name, _ in MODES.values()])
-        # (its longest entry asked for more than the inspector has)
-        self.radial_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.radial_combo.setAccessibleName("Even out the fall-off with distance")
-        self.radial_combo.setToolTip(
-            "Even out how the corona gets fainter with its distance from the Sun: divide by the median "
-            "brightness at each distance, or show how many standard deviations a place is from it. "
+        # Coronagraph images drawn relative to the median at each distance from
+        # the Sun, by a radial filter (core/radial_filter.py). There for those,
+        # and while one is on (the Image menu offers it for any image)
+        self.radial_switch = Switch("Even out the fall-off with distance")
+        self.radial_switch.setToolTip(
+            "The corona gets fainter with its distance from the Sun, by more than one range of colours can "
+            "show: show how bright a place is among those as far from the Sun. "
             "Values and statistics keep the image's unit."
         )
+        self.radial_switch.toggled.connect(self._on_fall_off_switched)
+        self.radial_combo = QComboBox()
+        self.radial_combo.addItems([name for name, _ in MODES.values()])
+        self.radial_combo.view().setRowHidden(0, True)  # ("Off", which is the switch's)
+        # (its longest entry asked for more than the inspector has)
+        self.radial_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.radial_combo.setAccessibleName("Radial filter")
+        self.radial_combo.setToolTip(
+            "How the fall-off is evened out: divided by the median brightness at each distance from the Sun, "
+            "in standard deviations from it, or from a background that varies round the Sun too"
+        )
         self.radial_combo.currentIndexChanged.connect(self.on_radial_filter_changed)
-        self.radial_row = _row("Fall-off", self.radial_combo)
+        self._radial_used = list(MODES).index("nrgf")  # what the switch turns on: the one that was on last
+        self.radial_row = QWidget()
+        rows = _rows_of(self.radial_row, SPACE_S)
+        rows.addWidget(self.radial_switch)
+        self.filter_row = _row("Radial filter", self.radial_combo)
+        rows.addWidget(self.filter_row)
         self.radial_row.hide()
         section.body.addWidget(self.radial_row)
 
@@ -255,9 +268,35 @@ class DisplayPageMixin:
         section.body.addWidget(self.background_row)
         # (greyed for a difference, with their tooltips: show_radial_row)
         self._image_filters = {
-            widget: widget.toolTip() for widget in (self.radial_combo, self.background_checkbox)
+            widget: widget.toolTip() for widget in (self.radial_switch, self.radial_combo, self.background_checkbox)
         }
         return section
+
+    def _on_fall_off_switched(self, on):
+        self.radial_combo.setCurrentIndex(self._radial_used if on else 0)
+
+    def show_radial_row(self):
+        """Evening out the fall-off is offered for a coronagraph's image, and
+        while it is on; taking the background away where the file has one."""
+        if not hasattr(self, "_image_filters"):
+            return  # (the page is still being built)
+        on = self.radial_filter != "off"
+        if on:
+            self._radial_used = list(MODES).index(self.radial_filter)
+        self.radial_switch.blockSignals(True)
+        self.radial_switch.setChecked(on)
+        self.radial_switch.blockSignals(False)
+        self.filter_row.setVisible(on)
+        self.radial_row.setVisible(self.current_image_data is not None and (on or self.is_coronagraph()))
+        self.background_row.setVisible(self.has_background())
+        for widget, tip in self._image_filters.items():
+            widget.setEnabled(self.compared is None)
+            widget.setToolTip(tip if self.compared is None else ITSELF_NEEDED)
+        # For a stretch without a gamma its row is empty: what is under the
+        # block stays where it is. Within the block it would be a hole
+        keeps_its_place = self.gamma_row.sizePolicy()
+        keeps_its_place.setRetainSizeWhenHidden(self.radial_row.isHidden() and self.background_row.isHidden())
+        self.gamma_row.setSizePolicy(keeps_its_place)
 
     # ------------------------------------------------- the stretch, the gamma
     def put_gamma(self, gamma):
@@ -374,7 +413,7 @@ class DisplayPageMixin:
             widget.setToolTip(
                 NO_IMAGE if not loaded
                 else "Gamma: the power that the values are raised to. Below 1 brings out what is faint, "
-                "above 1 subdues it. A double click sets it back to 1, which is Linear"
+                "above 1 subdues it. A double-click sets it back to 1, which is Linear"
                 if has_gamma else "Only Linear and Power have a gamma"
             )
         uses_range = loaded and stretch != ZSCALE
@@ -388,8 +427,8 @@ class DisplayPageMixin:
         self._light_the_rule()
 
     # -------------------------------------------------------------- the range
-    def _range_section(self):
-        section = Section("Range", aside="")
+    def _range_section(self, page):
+        section = Section("Range", aside="", parent=page)
         self.range_unit_label = section.aside
         # What the range is by, where no button says it
         self.range_state_label = QLabel("")
@@ -580,6 +619,9 @@ class DisplayPageMixin:
             button.setChecked(mode == rule)
         self._preset_group.setExclusive(True)
         self.more_ranges_button.setChecked(rule is not None and rule not in RANGE_PRESETS)
+        # (an image alone has none to share its range with; until its folder is listed that is not known)
+        alone = len(self.timeline.steps) == 1 and (self.page is None or len(self.page.panes) == 1)
+        self.keep_range_switch.setVisible(not alone)
         said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
         if said or self.current_image_data is None:
             pass
@@ -604,20 +646,26 @@ class DisplayPageMixin:
         self._light_the_rule()
 
     # ---------------------------------------------------------- on the picture
-    def _overlays_section(self):
+    def _overlays_section(self, page):
         """What lies on the picture, a row each. The switches are read by what
         draws them; a row's button opens its settings."""
         self.plot_style_btn = _quiet_button(
             "Title and labels…", self.show_plot_customization_dialog,
             "The title, the names of the axes and of the colorbar, the size of the text, and the ground of the picture",
         )
-        section = Section("On the picture", action=self.plot_style_btn)
+        self.overlays_block = section = Section(
+            "On the picture", action=self.plot_style_btn, fold="on_the_picture", parent=page
+        )
         self._overlay_rows = []
+        one_list = QWidget()  # (one row right under the other)
+        rows = _rows_of(one_list, 0)
+        section.body.addWidget(one_list)
 
         def row(name, icon, tip, called, settings, changed=self.on_checkbox_changed):
             its = OverlayRow(name, icon, tip, called, settings)
             its.switch.stateChanged.connect(changed)
-            section.body.addWidget(its)
+            its.switch.toggled.connect(self._say_what_is_on)
+            rows.addWidget(its)
             self._overlay_rows.append(its)
             return its.switch, its.button
 
@@ -647,6 +695,15 @@ class DisplayPageMixin:
         )
         return section
 
+    def _say_what_is_on(self, *_):
+        """Folded, the block says at its heading what lies on the picture."""
+        folded = not self.overlays_block.is_open()
+        rows = [row for row in self._overlay_rows if not row.isHidden()]
+        on = [row.label.text() for row in rows if row.switch.isChecked()] if folded else []
+        self.plot_style_btn.setVisible(not folded)
+        self.overlays_block.set_aside(", ".join(on) if len(on) < 3 else f"{len(on)} of {len(rows)}")
+        self.overlays_block.aside.setToolTip(", ".join(on) if len(on) > 2 else "")
+
     def _open_card(self, key):
         """The settings of the overlay ``key`` ("beam"), in a card beside its
         row. The menus and the search field ask for it too."""
@@ -661,7 +718,7 @@ class DisplayPageMixin:
         if row.isHidden():
             self.show_status_message(switch.toolTip())  # (why this image has none)
             return
-        self.display_page.ensureWidgetVisible(row)
+        self.display_page.bring(row)
         show_overlay_card(self, key, row)
 
     def show_beam_settings(self):
@@ -710,10 +767,10 @@ class DisplayPageMixin:
         self.canvas.draw_idle()
 
     # -------------------------------------------------------- how it is read
-    def _reading_section(self):
+    def _reading_section(self, page):
         """How the image is read: at which resolution, and again; with it, its
         size and three of its statistics (the page of those has them all)."""
-        section = Section("Reading", aside="", fold="reading")
+        section = Section("Reading", aside="", fold="reading", parent=page)
         section.heading.setToolTip("How large images are read, and reading this one again")
         # Says "preview" while the image shown is a reduced one (show_image_stats)
         self.downsample_status = section.aside
@@ -734,9 +791,10 @@ class DisplayPageMixin:
         grid.setVerticalSpacing(2)
         self.image_summary_values = {}
         for column, name in enumerate(("Max", "Box RMS", "Pos. DR")):
-            label = QLabel(name)
+            called, about = NUMBERS[name]
+            label = QLabel(called)
             label.setObjectName("Caption")
-            label.setToolTip(IMAGE_STATISTICS_TIPS.get(name, ""))
+            label.setToolTip(about)
             value = QLabel("—")
             value.setObjectName("Mono")
             grid.addWidget(label, 0, column)
@@ -753,14 +811,12 @@ class DisplayPageMixin:
             "Read the image again from disk. One on a server is fetched again if it has changed there"
         )
         actions.addWidget(self.plot_button)
-        self.rms_settings_btn = link_button("RMS box…", self.show_rms_box_dialog)
+        self.rms_settings_btn = link_button("Where the noise is measured…", self.show_rms_box_dialog)
         self.rms_settings_btn.setToolTip(
-            "RMS box: where the noise (RMS) is measured, by default a band "
-            "along the bottom of the image.\nThe RMS sets the threshold of the "
-            "derived Stokes products, the image statistics (RMS, dynamic range) "
-            "and contour levels in σ."
+            "Move the box that the noise is measured in, by default a band at the foot of the image.\n"
+            "The noise sets the threshold of ratios and angles, the dynamic range and contours in σ."
         )
-        self.rms_settings_btn.setAccessibleName("RMS box settings")
+        self.rms_settings_btn.setAccessibleName("Where the noise is measured")
         actions.addWidget(self.rms_settings_btn)
         actions.addStretch()
         section.body.addLayout(actions)

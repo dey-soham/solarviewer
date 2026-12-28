@@ -7,7 +7,8 @@ that glide, and buttons with their name under their icon.
   (``widgets.segmented`` makes one)
 - ``SliderClicks``: what the mouse does on a slider, on any one
 - ``ToolButton``: a tool with its name under its icon
-- ``Choice``: words with an arrow that open a menu of what they can be
+- ``Choice``: words with an arrow that open a menu of what they can be;
+  ``RestOfChoice`` is one at the end of a track, for what has no word there
 - ``SplitButton``: a main action, and at its arrow what belongs to it
 - ``Section``: a heading over a block, with one action at its right, which can
   fold
@@ -37,6 +38,7 @@ from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QStyle,
@@ -55,6 +57,7 @@ from .styles import (
     FONT_CAPTION,
     RADIUS,
     RADIUS_S,
+    SPACE_M,
     SPACE_S,
     reduce_motion,
     text_font,
@@ -252,6 +255,7 @@ class Segments(QFrame):
 
     def follow(self):
         """Another one is chosen: the thumb goes there."""
+        self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
         if target is None or self._thumb is None:
             self._thumb = target
@@ -512,6 +516,85 @@ class Choice(QToolButton):
             draw_icon(painter, "chevron-down", arrow, theme_manager.palette["text_3" if offered else "text_off"])
 
 
+class RestOfChoice(Choice):
+    """The last word on a track of ``Segments``: at its arrow is what has no word
+    of its own there. It says ``text`` ("More") until one of those is chosen, and
+    then which. ``chosen`` sends the number of the one that the user chose::
+
+        more = RestOfChoice("More")
+        more.offer([("Signal to noise", "how far each is above the noise"), ...])
+        track.take_rest(more, more.is_on)
+    """
+
+    chosen = pyqtSignal(int)
+
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent, QMenu())
+        self._text, self._names, self._at = text, [], -1
+        self.menu().aboutToHide.connect(self.update)
+
+    def offer(self, choices):
+        """``choices``: the name of each, and in a few words what it is."""
+        from .popups import note  # (which is made of these controls)
+
+        menu, self._names, self._at = self.menu(), [name for name, _what in choices], -1
+        menu.clear()
+        for number, (name, what) in enumerate(choices):
+            action = menu.addAction(name, lambda number=number: self._choose(number))
+            action.setCheckable(True)
+            note(action, what)
+        self.choose(-1)
+
+    def _choose(self, number):
+        self.choose(number)
+        self.chosen.emit(number)
+
+    def choose(self, number):
+        """This one is chosen, or, for -1, none of them."""
+        self._at = number
+        self.setText(self._text if number < 0 else self._names[number])
+        self.updateGeometry()
+        for at, action in enumerate(self.menu().actions()):
+            action.setChecked(at == number)
+        if self.parent() is not None:
+            self.parent().follow()
+        self.update()
+
+    def is_on(self):
+        return self._at >= 0
+
+    def _offers(self):
+        return bool(self._names)
+
+    def sizeHint(self):
+        words = QFontMetrics(text_font(FONT_BODY, "medium")).horizontalAdvance(self.text())
+        return QSize(SPACE_M + words + 4 + self.ARROW + SPACE_S, 24)
+
+    minimumSizeHint = sizeHint
+
+    def keyPressEvent(self, event):
+        """Up opens the list too: one does not see what comes before "More"."""
+        if event.key() in (Qt.Key_Up, Qt.Key_Down):
+            self.showMenu()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, _event):
+        """On the track, as the words before it are."""
+        painter, offered = QPainter(self), self.isEnabled()
+        painter.setRenderHint(QPainter.Antialiasing)
+        lit = self.is_on() or self.underMouse() or self.menu().isVisible()
+        if self.menu().isVisible() and not self.is_on():
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(_colour("fill_hover"))
+            painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
+        painter.setFont(text_font(FONT_BODY, "medium"))
+        painter.setPen(_colour("text_off" if not offered else "text" if lit else "text_2"))
+        painter.drawText(QRectF(SPACE_M, 0, self.width(), self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        arrow = QRectF(self.width() - SPACE_S - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
+        draw_icon(painter, "chevron-down", arrow, theme_manager.palette["text_3" if offered else "text_off"])
+
+
 class SplitButton(QWidget):
     """A main action with its icon and its word, and at its arrow what belongs to
     it: ``button`` and ``arrow``, two buttons that look like one. ``quiet`` ones
@@ -566,9 +649,10 @@ class SplitButton(QWidget):
 class Section(QWidget):
     """A block of a page: its heading, at the right of that one quiet ``action``
     (or a short text: ``aside``), under it ``body``, a layout to fill. With a
-    ``fold`` (a name to remember it by) a click on the heading folds it away."""
+    ``fold`` (a name to remember it by) a click on the heading folds it away;
+    a page can have that only where it needs the room (``set_foldable``)."""
 
-    folded = pyqtSignal(bool)
+    folded = pyqtSignal(bool)  # by the user
 
     def __init__(self, title, action=None, aside=None, fold=None, parent=None):
         super().__init__(parent)
@@ -579,6 +663,7 @@ class Section(QWidget):
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(SPACE_S)
         self._fold = fold
+        self._plain = None  # the heading while there is nothing to fold
         if fold:
             self.heading = QToolButton()
             self.heading.setObjectName("FoldHeading")
@@ -625,6 +710,37 @@ class Section(QWidget):
     def set_open(self, opened):
         if self._fold:
             self.heading.setChecked(opened)
+
+    def left_open(self, otherwise):
+        """Whether the user left it open; ``otherwise`` if nobody ever did either."""
+        return saved(f"sections/{self._fold}", otherwise)
+
+    def put_open(self, opened):
+        """Open or folded by the page that it is on: at once, and not remembered."""
+        self.heading.blockSignals(True)
+        self.heading.setChecked(opened)
+        self.heading.blockSignals(False)
+        self._show_body(opened, remember=False)
+        self._glide.stop()
+        self._settle()
+
+    def set_foldable(self, foldable):
+        """Whether its heading has the arrow that folds it. Without, it is a
+        heading as those of the blocks that never fold."""
+        if self._plain is None:
+            self._plain = QLabel(self.heading.text())
+            self._plain.setObjectName("Heading")
+            self.head.insertWidget(0, self._plain)
+        self._plain.setVisible(not foldable)
+        self.heading.setVisible(foldable)
+        if foldable:  # (Qt asks for more than arrow and words need, which a narrow page has not)
+            self.heading.ensurePolished()
+            words = self.heading.fontMetrics().horizontalAdvance(self.heading.text())
+            self.heading.setMinimumWidth(self.heading.iconSize().width() + SPACE_S + words)
+
+    def open_height(self):
+        """How high it is, or would be, when it is open."""
+        return self.head.sizeHint().height() + self.layout().spacing() + self._whole()
 
     def _show_body(self, opened, remember=True):
         set_icon(self.heading, "chevron-down" if opened else "chevron-right", 14, on="text_2")

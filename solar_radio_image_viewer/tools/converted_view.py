@@ -35,16 +35,16 @@ HPC_MODULE = "solar_radio_image_viewer.coordinates.helioprojective"
 # Of each frame and unit: what the user reads while the image is converted to
 # it and loaded, and once it is shown; and what a copy in it is named after
 CONVERTING = {
-    "solar": "Converting to helioprojective coordinates…",
-    "radec": "Converting to RA/Dec coordinates…",
-    "k": "Converting to brightness temperature…",
-    "jy": "Converting to flux density…",
+    "solar": "Converting to Solar XY…",
+    "radec": "Converting to RA/Dec…",
+    "k": "Converting to K…",
+    "jy": "Converting to Jy/beam…",
 }
 LOADING = {
-    "solar": "Loading the helioprojective view…",
-    "radec": "Loading the RA/Dec view…",
-    "k": "Loading the brightness temperature map…",
-    "jy": "Loading the flux density map…",
+    "solar": "Loading the image in Solar XY…",
+    "radec": "Loading the image in RA/Dec…",
+    "k": "Loading the image in K…",
+    "jy": "Loading the image in Jy/beam…",
 }
 SHOWING = {
     "solar": "Showing helioprojective coordinates (Solar XY)",

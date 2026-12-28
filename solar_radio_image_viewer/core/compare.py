@@ -60,7 +60,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.differences import in_words
 from ..processing.regions import STATISTICS
-from ..tools.image_stats import IMAGE_STATISTICS
+from ..tools.image_stats import IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, names_of
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.controls import Switch
@@ -596,31 +596,38 @@ class ComparePanel(QWidget):
     def refresh_stats(self):
         """The tables again, a column per pane, from each pane's own tables."""
         page = self._page
+        if page.layout_size == 1:
+            return  # (this page is not there then, and tables take a while)
         letters = [page.letter(pane) for pane in page.panes]
+        # (the names and the order of the page Measure, of what every image has)
+        of_region = [key for key in IN_A_REGION if key in STATISTICS]
+        of_image = [key for key in (*IN_AN_IMAGE, *IN_THE_BOX) if key in IMAGE_STATISTICS]
         if letters != self._letters:
             # (made anew at each image of a series they would take longer than it does)
             for old in (self._region_table, self._image_table):
                 if old is not None:
                     discard(old)
-            self._region_table = _stats_table(STATISTICS, letters)
-            self._image_table = _stats_table(IMAGE_STATISTICS, letters)
+            self._region_table = _stats_table(names_of(of_region).values(), letters)
+            self._image_table = _stats_table(names_of(of_image).values(), letters)
             self._region_layout.addWidget(self._region_table)
             self._image_layout.addWidget(self._image_table)
             self._letters = letters
-        for table, hint, names, own in (
-            (self._region_table, self._region_hint, STATISTICS, "stats_table"),
-            (self._image_table, self._image_hint, IMAGE_STATISTICS, "image_stats_table"),
+        for table, hint, keys, own in (
+            (self._region_table, self._region_hint, of_region, lambda pane: (pane.stats_table,)),
+            (self._image_table, self._image_hint, of_image, lambda pane: (pane.image_stats_table, pane.noise_box.table)),
         ):
-            shown = [not getattr(pane, own).isHidden() for pane in page.panes]
+            shown = [not own(pane)[0].isHidden() for pane in page.panes]
             for column, (pane, there) in enumerate(zip(page.panes, shown), start=1):
-                for row in range(len(names)):
-                    item = getattr(pane, own).item(row, 1) if there else None
-                    table.item(row, column).setText(item.text() if item else "—")
+                for row, key in enumerate(keys):
+                    text = next(rows.text(key) for rows in own(pane) if key in rows) if there else "—"
+                    table.item(row, column).setText(text)
             table.setVisible(any(shown))
             hint.setVisible(not any(shown))
 
     def refresh(self):
         """The rows follow the page's panes: letter, name, what it shows."""
+        if self._page.layout_size == 1:
+            return
         while self._rows.count():
             widget = self._rows.takeAt(0).widget()
             if widget is not None:
@@ -691,7 +698,9 @@ class PaneFrame(QFrame):
 
         self.header = QFrame()
         self.header.setObjectName("PaneHeader")
-        self.header.setToolTip("Double-click: this image in the room of all, and all of them again")
+        self.header.setToolTip("Double-click: this image alone, and all of them again")
+        self.header.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.header.customContextMenuRequested.connect(self._open_name_menu)
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)
@@ -741,6 +750,18 @@ class PaneFrame(QFrame):
         elif event.type() == QEvent.MouseButtonDblClick and watched is self.header:
             self._page.enlarge(self.pane)
         return False
+
+    def _open_name_menu(self, at):
+        """What one wants with the image of this pane, or with its place."""
+        self._page.player.stop()  # (it is of the image on screen)
+        menu = self.pane.name_menu(self.header)
+        menu.addSeparator()
+        follows = menu.entry("Follow the other panes", self.link_button.click)
+        follows.setCheckable(True)
+        follows.setChecked(self.link_button.isChecked())
+        menu.entry("All images again" if self._page.enlarged() else "This image alone", lambda: self._page.enlarge(self.pane))
+        menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
+        menu.popup(self.header.mapToGlobal(at))
 
     def set_letter(self, letter):
         self.badge.setText(letter)
@@ -1086,7 +1107,7 @@ class ImagePage(QWidget):
         for name, stack in self._page_stacks.items():
             self.inspector_tabs.addTab(stack, name)
         self._compare_panel = ComparePanel(self)
-        self.inspector_tabs.addTab(ScrollPage(self._compare_panel), PANES)
+        self.inspector_tabs.addTab(ScrollPage(self._compare_panel, fades=True), PANES)
         for name in ("Time", "Layers", PANES):
             self.offer_page(name, False)  # (until there are several images, a composite, several panes)
         self.show_page(saved(INSPECTOR_PAGE, "Display"))
@@ -1255,6 +1276,7 @@ class ImagePage(QWidget):
         if self._enlarged is pane:
             self._enlarged = None
         frame = self.frames.pop(pane)
+        has_keys = frame.isAncestorOf(self.window().focusWidget() or self)
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
@@ -1271,6 +1293,8 @@ class ImagePage(QWidget):
         self._grid.removeWidget(frame)
         theme_manager.forget_with(frame)
         discard(frame)
+        if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
+            self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
 
@@ -1664,6 +1688,10 @@ class ImagePage(QWidget):
         self._enlarged = None if self._enlarged is pane else pane
         self.set_active_pane(pane)
         self._place_panes()
+
+    def enlarged(self):
+        """Whether one pane has the room of all."""
+        return self._enlarged is not None
 
     @staticmethod
     def _fitting_layout(count):

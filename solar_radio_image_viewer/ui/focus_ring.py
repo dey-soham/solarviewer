@@ -233,6 +233,13 @@ class _Keys(QObject):
         return True
 
 
+def keys_in_use():
+    """Whether it is the keyboard that is used, not the mouse: what comes up by itself
+    takes the keys then."""
+    keys = QApplication.instance().findChild(QObject, "FocusRingKeys", Qt.FindDirectChildrenOnly)
+    return keys is not None and keys._keyed
+
+
 def start_focus_ring(app):
     """Have the ring in every window of ``app``."""
     if app.findChild(QObject, "FocusRingKeys", Qt.FindDirectChildrenOnly) is None:
