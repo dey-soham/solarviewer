@@ -295,6 +295,7 @@ class ShownTitle(QAbstractButton):
             painter.setPen(QColor(palette[ink]))
             painter.drawText(QRectF(SPACE_S, y, self.width() - SPACE_S, height), Qt.AlignVCenter | Qt.AlignLeft, text)
             y += height
+        painter.end()
 
 
 # ---------------------------------------------------------------- the row

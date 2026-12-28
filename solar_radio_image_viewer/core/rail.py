@@ -71,6 +71,7 @@ class ZoomButton(QToolButton):
         painter.setFont(text_font(FONT_CAPTION, "medium"))
         painter.setPen(_colour("text_off" if not offered else "text" if self.underMouse() else "text_2"))
         painter.drawText(self.rect(), Qt.AlignCenter, self.shown())
+        painter.end()
 
 
 class RailMixin(ToolCardMixin):

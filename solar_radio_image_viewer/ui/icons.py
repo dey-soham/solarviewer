@@ -352,6 +352,7 @@ class IconLabel(QWidget):
             painter = QPainter(self)
             ink = theme_manager.palette[self._ink if self.isEnabled() else "text_off"]
             draw_icon(painter, self._name, self.rect(), ink)
+            painter.end()
 
 
 # ---------------------------------------------------------------------------

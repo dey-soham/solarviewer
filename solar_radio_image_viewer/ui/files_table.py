@@ -99,6 +99,7 @@ class _Head(QHeaderView):
         super().paintEvent(event)
         painter = QPainter(self.viewport())
         painter.fillRect(SPACE_S, self.height() - 1, self.width() - 2 * SPACE_S, 1, QColor(theme_manager.palette["line"]))
+        painter.end()
 
 
 def _inside(rect):

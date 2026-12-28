@@ -138,6 +138,7 @@ class SunPreview(QWidget):
             QRectF(middle.x() + left * x_scale, middle.y() - (bottom + high) * y_scale, wide * x_scale, high * y_scale),
             self._picture)
         self._draw_ring(painter, middle, self._seen.radius[0] * x_scale)
+        painter.end()
 
     def _draw_ring(self, painter, middle, radius):
         painter.setBrush(Qt.NoBrush)
