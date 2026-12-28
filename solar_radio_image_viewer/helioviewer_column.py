@@ -75,6 +75,7 @@ def _box(name, tip):
     box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     box.setMinimumContentsLength(8)
     box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+    box.setProperty("tight", True)
     return box
 
 
