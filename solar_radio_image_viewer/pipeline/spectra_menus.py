@@ -21,7 +21,7 @@ from ..ui.widgets import as_typed
 from ..utils.own_process import own_environment
 from ..utils.saved_settings import saved
 from .spectra_colours import COLORMAPS, MODES, OTHER_RULES, RULES
-from .spectra_common import folder_apart
+from .spectra_common import clock, folder_apart
 
 BETWEEN = " > "  # in the place of a command
 REMEMBERED = 20  # commands that were chosen in the finder last
@@ -39,6 +39,29 @@ ALSO = {
     "Revert to the original": "reset undo all clean",
     "Create from Measurement Sets…": "make ms dynspec casa", "Download radio spectra…": "fetch callisto rstn wind stereo",
 }
+
+
+class _TypedTime:
+    """What the finder finds of a time typed in it ("13:05"): the way there in the
+    spectrum of ``viewer``, or why there is none."""
+
+    def __init__(self, viewer):
+        self._viewer = viewer
+
+    def found(self, words):
+        viewer, typed = self._viewer, " ".join(words)
+        if ":" not in typed:
+            return
+        try:
+            when = viewer._parse_time(typed)
+        except ValueError:
+            return
+        first, last = viewer._full_time_axis[[0, -1]]
+        yield 120, Entry(
+            f"{clock(when, 0, viewer._runs_on())} UTC", viewer.gotoAct.text().rstrip("…"), lambda: viewer._go_to(when),
+            tip="It comes to the middle of the view", lasting=False,
+            why_not="" if first <= when <= last else f"That time is outside the file, which {viewer._file_span()}",
+        )
 
 
 class SpectraMenusMixin:
@@ -458,7 +481,12 @@ class SpectraMenusMixin:
             return
         self._fill_recent_menu()
         used = saved("commands_used", [], QSettings("SolarViewer", "DynamicSpectrumViewer"))
-        palette = CommandPalette(self, self._entries(), self._run_entry, used, links=((self.keysAct.text(), self.showKeys),))
+        there = self.hdul is not None
+        palette = CommandPalette(
+            self, self._entries(), self._run_entry, used, _TypedTime(self) if there else None,
+            links=((self.keysAct.text(), self.showKeys),),
+            asks="What do you want to do? A command, a colormap, a time…" if there else "What do you want to do?",
+        )
         palette.closed.connect(self._palette_closed)
         self.commandPalette = palette
         self.activateWindow()
