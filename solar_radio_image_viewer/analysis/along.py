@@ -1,5 +1,5 @@
 """
-Along what a page of the Time series window shows its plot: the times of the
+Along what a page of Light curves and spectra shows its plot: the times of the
 images, or the frequencies of the images of one time. The image on screen is
 marked there, and a click on the plot, a drag of the mark or a key goes to the
 image of that place.
@@ -75,11 +75,12 @@ class Axis:
         place = self.nearest(x)
         if place is None:
             return None
-        lines = []
-        for curve in self.plot.curves:
-            if curve.name:  # (else a line drawn through another's points)
-                at = self.point_of(curve, place)
-                lines.append((curve, np.nan if at is None else float(curve.values[at]), self.page.text_at(curve, at)))
+        # (a curve without a name is a line drawn through another's points)
+        points = [(curve, self.point_of(curve, place)) for curve in self.plot.curves if curve.name]
+        lines = [
+            (curve, np.nan if at is None else float(curve.values[at]), text)
+            for (curve, at), text in zip(points, self.page.texts_of(points))
+        ]
         return Reading(self.x_of(place), self.text_of(place), lines)
 
     def _clicked(self, x, point):
@@ -194,6 +195,10 @@ class FrequencyAxis(Axis):
         there = self.images() >= 0 if when and not self.channels else np.ones(1, bool)
         some = "" if there.all() else f" · {np.count_nonzero(there)} of {len(there)} frequencies"
         return f"{self.name()} · at {when}{some}" if when else self.name()
+
+    def count(self):
+        """How many images those of the time on screen are."""
+        return 1 if self.channels else int(np.count_nonzero(self.images() >= 0))
 
     def said_when(self):
         """Of which time the values are, for a file's head."""

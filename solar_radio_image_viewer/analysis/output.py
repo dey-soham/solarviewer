@@ -1,7 +1,7 @@
 """
-What a page of the Time series window shows, written down: as a CSV file whose
-head says what was measured and how, as text for a spreadsheet, and as a
-figure for a paper.
+What a page of the window Light curves and spectra shows, written down: as a CSV
+file whose head says what was measured and how, as text for a spreadsheet, and
+drawn as a figure (analysis/save_figure.py asks how it is to look).
 """
 
 import csv
@@ -16,23 +16,27 @@ from matplotlib.text import Text
 from matplotlib.ticker import FixedLocator, Formatter, FuncFormatter, NullFormatter
 
 from ..dialogs.form import readable_number
-from ..pipeline.spectra_figures import DAY0, TEXT, light_figure, name_frequencies, name_times, plain, with_source
+from ..pipeline.spectra_figures import DAY0, INK, TEXT, name_frequencies, name_times, plain
 from ..pipeline.spectra_profile import line_in_view
 from ..pipeline.spectrum_canvas import log_ticks
+from ..processing.figure_colours import colour_figure, figure_palette
 from ..processing.plot_style import FONT_FAMILY, font_params
 from .plot import even_texts
 
-DPI = 300
-SIZE = 7.2, 4.4  # inches: the width of a page's text
+SIZE = 7.2, 4.4  # inches, of a figure with text of its own size: the width of a page's text
+ROUND = 1.2  # inches of its width that are not the plot's: the values, their name, and room
+GRID = "#d9d9de"  # on white
 COLUMNS = 2400  # points in a curve that can be told apart in it, more or less
 FEW = 80  # images whose points are drawn, too
 ROWS = 1200  # places along the line of a map that can be told apart in it, more or less
 AT_ONCE = 500  # rows of a table that are made texts of at a time
 # Seconds from one time that is written at an axis to the next
 STEPS = (1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+# In a figure of that SIZE; there is room for less in a narrower one
 TIMES = 7  # of them at most
 ABOVE = 5, 84  # curves that are named above it, at most, and letters in all the names of a row
-BESIDE = 24  # more of them are named beside it, if no name has more letters than that
+BESIDE = 24  # more of them are named beside it, if no name has more letters than that,
+WIDE = 6  # inches, and the figure is so wide at least
 
 
 class Column(NamedTuple):
@@ -150,14 +154,27 @@ class _Evenly(Formatter):
         return readable_number(value, 6)
 
 
-def write_figure(path, drawing, title):
-    """``drawing``, a Drawing or a MapDrawing, as a figure called ``title``."""
+def draw_figure(figure, drawing, dark=False, grid=True, names=True):
+    """``drawing``, a Drawing or a MapDrawing, on the empty ``figure``: black on
+    white, or in the ``dark`` look, with its ``grid`` and the ``names`` of its
+    curves or not. It is as much taller as many names over the plot need."""
     font_params()  # (Matplotlib knows the application's font from here on)
-    figure = light_figure(*SIZE, dpi=DPI)
-    (_draw_map if isinstance(drawing, MapDrawing) else _draw_curves)(figure.add_subplot(), drawing)
+    ax, ink = figure.add_subplot(), figure_palette(dark)["plot_text"] if dark else INK
+    if isinstance(drawing, MapDrawing):
+        _draw_map(ax, drawing)
+    else:
+        _draw_curves(ax, drawing, names)
+        ax.grid(grid, color=figure_palette(dark)["plot_grid"] if dark else GRID, linewidth=0.6)
+    if dark:
+        colour_figure(figure, dark)
     for text in figure.findobj(Text):
-        text.set(family=FONT_FAMILY, color="white" if text.get_path_effects() else "black")
-    figure.savefig(path, metadata=with_source(path, title, ""))
+        text.set(family=FONT_FAMILY, color="white" if text.get_path_effects() else ink)
+
+
+def _room(ax):
+    """What part of the room along the plot of a figure of the usual SIZE there
+    is along that of ``ax``, at most 1."""
+    return min(1, max(0.1, (ax.figure.get_figwidth() - ROUND) / (SIZE[0] - ROUND)))
 
 
 def _place(d, x):
@@ -169,7 +186,8 @@ def _name_axis(ax, d):
     if d.timed:
         name_times(ax)
         low, high = (86400 * (x - DAY0) for x in ax.get_xlim())
-        step = next((step for step in STEPS if high - low <= TIMES * step), None)
+        most = max(2, round(TIMES * _room(ax)))
+        step = next((step for step in STEPS if high - low <= most * step), None)
         if step is not None and high - low >= 2:  # (else it is for Matplotlib to find some)
             ax.xaxis.set_major_locator(FixedLocator(_place(d, np.arange(np.ceil(low / step), high / step + 1e-6) * step)))
     ax.set_xlabel(d.axis)
@@ -206,6 +224,12 @@ def _draw_map(ax, d):
     _name_streaks(ax, d)
 
 
+def named_in(d):
+    """The curves of the Drawing ``d`` whose names a figure has to say."""
+    named = [curve for curve in d.curves if curve.name]
+    return named if len(named) > 1 or named and (d.of or named[0].name != "Whole image") else []
+
+
 def _by_logarithm(axis, reach):
     """The values of a logarithmic ``axis`` from ``reach[0]`` to ``reach[1]``
     are written at round ones."""
@@ -237,7 +261,7 @@ def _name_streaks(ax, d):
         taken.append(box)
 
 
-def _draw_curves(ax, d):
+def _draw_curves(ax, d, names):
     def place(x):
         return _place(d, x)
 
@@ -270,20 +294,21 @@ def _draw_curves(ax, d):
         name_frequencies(ax.xaxis, logarithmic=True)
     _name_axis(ax, d)
     ax.set_ylabel(d.values)
-    ax.grid(True, color="#d9d9de", linewidth=0.6)
     ax.set_axisbelow(True)
     plain([ax])
-    named = [curve for curve in d.curves if curve.name]
-    if len(named) > 1 or named and (d.of or named[0].name != "Whole image"):
+    named = named_in(d) if names else []
+    if named:
         longest = max(len(curve.name) for curve in named)
-        beside = len(named) > ABOVE[0] and longest <= BESIDE
-        across = min(len(named), max(1, ABOVE[1] // (6 + longest)))  # (6: the line, and room)
+        beside = len(named) > ABOVE[0] and longest <= BESIDE and ax.figure.get_figwidth() >= WIDE
+        across = min(len(named), max(1, int(ABOVE[1] * _room(ax)) // (6 + longest)))  # (6: the line, and room)
         rows = math.ceil(len(named) / across)
-        if not beside and rows > 2:  # (they do not take their room from the plot)
-            ax.figure.set_figheight(SIZE[1] + (rows - 2) * 1.7 * (TEXT - 1) / 72)
+        # (many do not take their room from the plot: one that is small has none to give)
+        more = rows - 2 if ax.figure.get_figwidth() >= WIDE else rows - 1 + bool(d.of)
+        if not beside and more > 0:
+            ax.figure.set_figheight(ax.figure.get_figheight() + more * 1.7 * (TEXT - 1) / 72)
         ax.legend(
             [handles[id(curve)] for curve in named], [curve.name for curve in named], title=d.of or None,
-            title_fontproperties={"size": TEXT - 1}, frameon=False, fontsize=TEXT - 1, labelcolor="black", alignment="left",
+            title_fontproperties={"size": TEXT - 1}, frameon=False, fontsize=TEXT - 1, alignment="left",
             loc="upper left" if beside else "lower left", bbox_to_anchor=(1.01, 1) if beside else (0, 1.0),
             ncols=1 + len(named) // 25 if beside else across, borderaxespad=0.3,
         )
