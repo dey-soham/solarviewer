@@ -10,13 +10,14 @@ from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
 from ..solar_context.realtime_data import g_scale
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, text_font
+from .day_axis import SCALE_INSET
 from .radio_spectra_tab import TimeRow
 
 STRIP_GAP = 2
 GUTTER_LINE = 15
-KP_HEIGHT = 56
+KP_HEIGHT, KP_LOW = 50, 40  # and in a low window
 LABEL_HEIGHT = 14  # of a bar's
-STRIP_HEIGHT = 42
+STRIP_HEIGHT, STRIP_LOW = 38, 31
 KP_MOST = 9
 
 
@@ -50,16 +51,21 @@ class IndexStrip(TimeRow):
     """One index: its name, its reading at the cursor (or its extreme over the
     day) and its scale in the gutter, the values on the column, or a sentence."""
 
-    def __init__(self, axis, name, unit, tip, height=STRIP_HEIGHT, parent=None):
+    def __init__(self, axis, name, unit, tip, heights=(STRIP_HEIGHT, STRIP_LOW), parent=None):
         super().__init__(axis, parent)
         self.name, self.unit = name, unit
+        self._heights = heights
         self.text = ""  # what it says while it has no values
         self.trouble = False
-        self.setFixedHeight(height + STRIP_GAP)
+        self.set_compact(False)
         self.setCursor(Qt.CrossCursor)
         self.setToolTip(tip)
         for signal in (axis.window_changed, axis.cursor_changed, axis.column_changed):
             signal.connect(self.update)
+
+    def set_compact(self, compact):
+        """A low window keeps its height for the cards under the strips."""
+        self.setFixedHeight(self._heights[compact] + STRIP_GAP)
 
     def has_values(self):
         raise NotImplementedError
@@ -94,9 +100,9 @@ class IndexStrip(TimeRow):
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(gutter.adjusted(0, GUTTER_LINE, 0, 0), Qt.AlignTop | Qt.AlignLeft, self.reading())
         top, bottom = self.scale()
-        painter.setFont(text_font(FONT_CAPTION))
-        painter.drawText(gutter, Qt.AlignTop | Qt.AlignRight, top)
-        painter.drawText(gutter, Qt.AlignBottom | Qt.AlignRight, bottom)
+        numbers = gutter.adjusted(0, 0, SPACE_S - SCALE_INSET, 0)
+        painter.drawText(numbers, Qt.AlignTop | Qt.AlignRight, top)
+        painter.drawText(numbers, Qt.AlignBottom | Qt.AlignRight, bottom)
         painter.save()
         painter.setClipRect(body)
         scale = (right - left) / (end - start)
@@ -189,7 +195,7 @@ class KpStrip(IndexStrip):
         super().__init__(
             axis, "Kp", "",
             "Bars: Kp, every 3 hours, coloured from G1 up. Line: Hp30, the same scale every 30 minutes.",
-            height=KP_HEIGHT, parent=parent,
+            heights=(KP_HEIGHT, KP_LOW), parent=parent,
         )
         self.kp = self.hp30 = None
         self.top = 9.0
@@ -277,6 +283,10 @@ class IndicesPanel(QWidget):
         layout.setSpacing(0)
         for strip in self.strips:
             layout.addWidget(strip)
+
+    def set_compact(self, compact):
+        for strip in self.strips:
+            strip.set_compact(compact)
 
     def clear(self, text="", trouble=False):
         for strip in self.strips:

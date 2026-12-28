@@ -1,7 +1,7 @@
 """
 What the solar events viewer does with the day's records: asks for them behind
 everything else, and shows each where it belongs: the protons on the day band,
-the indices on the Indices page and the flare lists beside the Events table.
+the indices on the Indices page and the flare lists on theirs.
 """
 
 from datetime import datetime, timezone
@@ -13,15 +13,21 @@ from ..solar_context.realtime_data import SolarWindData, storm_words
 from ..ui.download_parts import abandon
 from ..ui.styles import SPACE_S
 from ..ui.widgets import segmented
-from .day_axis import flare_size
+from .day_events import flare_size, list_row
 from .indices_view import kp_text, storm_tone, true_minus
 from .radio_spectra_tab import NOT_FETCHED, hhmm
-from .widgets import SORT_ROLE, EventTable, FullImageViewer, set_cell_tone, source_note
+from .widgets import EventTable, FullImageViewer, set_cell_tone, source_note
 from .workers import DayRecords
 
 LIST_COLUMNS = ["Peak (UTC)", "Time (UTC)", "List", "Class", "Peak flux", "Peak frequency", "Spectrum", "Detail"]
 SPECTRUM_COLUMN = LIST_COLUMNS.index("Spectrum")
-LISTS = ("All", "EOVSA", "STIX", "HEK")
+LISTS = {
+    "All": "What all three lists have for this day",
+    "EOVSA": "Flares in microwaves, from the Expanded Owens Valley Solar Array",
+    "STIX": "Flares in hard X-rays, from Solar Orbiter, which can look at another side of the Sun",
+    "HEK": "Coronal waves and eruptions of filaments, from the Heliophysics Event Knowledgebase",
+}
+ALL_LISTS, *LIST_NAMES = LISTS
 LIST_KEYS = ("eovsa", "stix", "hek")
 LIST_CREDITS = (
     'Data sources: <a href="https://ovsa.njit.edu/eovsadata/">EOVSA</a> (NJIT), '
@@ -35,34 +41,6 @@ STIX_NOTE = (
 )
 SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive (Enter)"
 FLARE_TONES = {"M": "warning", "X": "error"}
-VIEW_LABELS = ("Day's events", "Flare lists")
-VIEW_TIPS = (
-    "Flares, radio bursts and CMEs, as NOAA and e-CALLISTO list them", "Flares in the lists of EOVSA, STIX and HEK"
-)
-
-
-def view_switch(names, pages, parent, tips):
-    """Two views of one tab, with the tooltips ``tips``, as a segmented
-    pair; the row and the group."""
-    group = QButtonGroup(parent)
-    buttons = []
-    for name, page, tip in zip(names, pages, tips):
-        button = QPushButton(name)
-        button.setToolTip(tip)
-        button.setCheckable(True)
-        button.setChecked(page is pages[0])
-        button.setProperty("page", name)
-        group.addButton(button)
-        buttons.append(button)
-
-    def show(chosen):
-        for name, page in zip(names, pages):
-            page.setVisible(chosen.text() == name)
-
-    group.buttonClicked.connect(show)
-    for page in pages[1:]:  # (the first is shown with the tab it goes into)
-        page.hide()
-    return segmented(buttons), group
 
 
 def _span_text(row):
@@ -98,12 +76,13 @@ def wind_summary(wind):
 class DayRecordsMixin:
     """Mixed into :class:`NOAAEventsViewer`.
 
-    Host attributes/methods used: ``begin_job``, ``end_job``, ``day_axis``,
-    ``day_band``, ``image_viewers``, ``shown_date``, ``_cancel_goes_day``,
-    ``_cleanup_viewer`` and the Indices page's strips and cards.
+    Host attributes/methods used: ``begin_job``, ``choose``, ``chosen``,
+    ``day_band``, ``end_job``, ``image_viewers``, ``shown_date``,
+    ``_cancel_goes_day``, ``_cleanup_viewer``, ``_go_to_event``, ``_offer_menu``,
+    ``_say_moment`` and the Indices page's strips and cards.
     """
 
-    # The Flare lists view of the Events tab
+    # The page Flare lists
 
     def _create_lists_view(self):
         page = QWidget()
@@ -112,22 +91,22 @@ class DayRecordsMixin:
         layout.setSpacing(SPACE_S)
         self.list_group = QButtonGroup(self)
         buttons = []
-        for text in LISTS:
+        for text, tip in LISTS.items():
             button = QPushButton(text)
+            button.setAutoDefault(False)
+            button.setToolTip(tip)
             button.setCheckable(True)
-            button.setChecked(text == LISTS[0])
+            button.setChecked(text == ALL_LISTS)
             self.list_group.addButton(button)
             buttons.append(button)
         self.list_group.buttonClicked.connect(lambda button: self._filter_lists())
         self.list_filter = segmented(buttons)
 
-        self.lists_table = EventTable(
-            LIST_COLUMNS, empty_text="Fetch a date to see its flare lists", open_column=SPECTRUM_COLUMN,
-        )
-        self.lists_table.give_way_column = LIST_COLUMNS.index("Detail")
-        self.lists_table.itemSelectionChanged.connect(self._list_row_chosen)
-        self.lists_table.clicked.connect(self._list_row_chosen)  # a row selected already, after Esc
+        self.lists_table = EventTable(LIST_COLUMNS, open_column=SPECTRUM_COLUMN)
+        self.lists_table.give_way = (LIST_COLUMNS.index("Detail"),)
+        self.lists_table.event_chosen.connect(self.choose)
         self.lists_table.opened.connect(self._open_flare_spectrum)
+        self._offer_menu(self.lists_table)
         layout.addWidget(self.lists_table, 1)
 
         self.lists_note = QLabel()
@@ -141,19 +120,16 @@ class DayRecordsMixin:
         chosen = self.list_group.checkedButton().text()
         table = self.lists_table
         for row in range(table.rowCount()):
-            table.setRowHidden(row, chosen != LISTS[0] and table.item(row, 2).text() != chosen)
+            table.setRowHidden(row, chosen != ALL_LISTS and table.item(row, 2).text() != chosen)
         if table.rowCount():
-            table.set_empty_text(f"Nothing from {chosen} on this date")
+            table.set_empty_text(f"Nothing from {chosen} on this day")
         table._show_empty_note()
 
-    def _list_row_chosen(self):
-        rows = self.lists_table.selectionModel().selectedRows()
-        if rows:
-            self.day_axis.set_cursor(self.lists_table.item(rows[0].row(), 0).data(SORT_ROLE))
-
     def _open_flare_spectrum(self, row):
+        """Its spectrum, or, of a flare without one, its time."""
         url = self.lists_table.item(row, SPECTRUM_COLUMN).data(Qt.UserRole)
         if not url:
+            self._go_to_event(self.lists_table.event_of(row))
             return
         peak = self.lists_table.item(row, 0).text()
         viewer = FullImageViewer(None, f"EOVSA flare {self.shown_date} {peak}", url)
@@ -165,7 +141,7 @@ class DayRecordsMixin:
     def _show_lists(self):
         table = self.lists_table
         rows, said = [], []
-        for key, name in zip(LIST_KEYS, LISTS[1:]):
+        for key, name in zip(LIST_KEYS, LIST_NAMES):
             record = self.day_records.get(key)
             if record is None:
                 continue
@@ -184,7 +160,8 @@ class DayRecordsMixin:
             if key == "hek":
                 said.append(self._hek_sentence(record))
         rows.sort(key=lambda row: row["peak"])
-        table.setRowCount(0)
+        was = self.chosen if self.chosen is not None and self.chosen["kind"] == "List" else None
+        table.clear_rows()
         with table.filling():
             for row in rows:
                 tone = FLARE_TONES.get(row["class"].lstrip("~")[:1])
@@ -197,11 +174,14 @@ class DayRecordsMixin:
                     {3: tone, SPECTRUM_COLUMN: "accent_text" if image else None},
                     {SPECTRUM_COLUMN: SPECTRUM_TIP, 7: row["detail"]} if image else {7: row["detail"]},
                     {0: row["peak"], 3: flare_size(row["class"].lstrip("~")) or None},
+                    list_row(row, self.shown_date),
                 )
                 table.item(table.rowCount() - 1, SPECTRUM_COLUMN).setData(Qt.UserRole, image)
         table.hide_empty_columns()
         self._say_lists_empty()
         self._filter_lists()
+        if was is not None:  # (each list that comes in fills the table anew)
+            self.choose(next((e for e in map(table.event_of, range(table.rowCount())) if e == was), None))
         self.lists_note.setText(" ".join(part for part in said if part))
         features = (self.day_records.get("hek") or {}).get("features") or ()
         self.lists_note.setToolTip("\n".join(
@@ -220,7 +200,7 @@ class DayRecordsMixin:
         elif failed:
             text = "Nothing in the lists that could be reached"
         else:
-            text = "Nothing in the flare lists for this date"
+            text = "Nothing in the flare lists for this day"
         self.lists_table.set_empty_text(text)
 
     @staticmethod
@@ -288,7 +268,7 @@ class DayRecordsMixin:
         self.lists_table.clear_rows()
         self.lists_note.setText("")
         self.lists_note.setToolTip("")
-        self.lists_table.set_empty_text(text or "Fetch a date to see its flare lists")
+        self.lists_table.set_empty_text(text)
         self.wind_card.hide()
         self.forecast_card.hide()
         self.records_status.setText("")
@@ -302,6 +282,7 @@ class DayRecordsMixin:
         else:
             getattr(self, f"_show_{key}_record")(record)
             self._say_record_status()
+            self._say_moment()  # (with the wind, and storms, at the time marked)
 
     # Each record in its place
 
