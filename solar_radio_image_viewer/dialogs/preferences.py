@@ -47,6 +47,7 @@ from ..ui.app import (
     ui_scale_in_use,
     window_system_in_use,
 )
+from ..ui.batch import PROCESSES
 from ..ui.busy import busy
 from ..ui.controls import Switch
 from ..ui.geometry import fit_width_to_text
@@ -88,7 +89,6 @@ from .settings_page import Beside, SettingRow, SettingsPage, hint
 
 # The settings
 THEME, UI_SCALE, WINDOW_SYSTEM, LESS_MOVEMENT = "theme", "ui_scale_factor", "window_system", "ui/reduce_motion"
-PROCESSES = "work/processes"  # (0: as many as fit)
 
 THEMES = (("Dark", theme_manager.DARK), ("Light", theme_manager.LIGHT))
 WINDOW_SYSTEMS = (("Automatic", "auto"), ("X11", "x11"), ("Wayland", "wayland"))

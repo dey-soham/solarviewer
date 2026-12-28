@@ -230,13 +230,7 @@ COMMANDS = {
     "spectrum viewer": Command("Tools > Dynamic spectrum viewer", (), "dynspec type iii burst clean mask rfi flag"),
     "create spectra": Command("Tools > Dynamic spectra from Measurement Sets…", (), "create make ms dynspec"),
     "calibration tables": Command("Tools > Calibration tables", (), "visualizer caltable gaintable gain bandpass selfcal"),
-    "convert files": Command("Tools > Convert files", (), "conversion transform"),
-    "convert format": Command("Tools > Convert files > Format…", (), "image fits casa importfits exportfits",
-                              full="Convert the format of files…"),
-    "convert units": Command("Tools > Convert files > Units…", (), "jy/beam k kelvin brightness temperature flux density",
-                             full="Convert the units of files…"),
-    "convert coordinates": Command("Tools > Convert files > Coordinates…", (), "transform ra/dec solar xy helioprojective hpc",
-                                   full="Convert the coordinates of files…"),
+    "convert files": Command("Tools > Convert files…", (), "conversion transform batch folder many images"),
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
                             "solar phase centre center shift align offset wrong position"),
     "calculator": Command("Tools > Solar radio calculator…", (), "plasma frequency density height ephemeris drift speed"),
@@ -266,6 +260,10 @@ CHOICES = frozenset((
     "full range", "range 1-99", "range 0.1-99.9", "range 5-95", "range above 0", "range by noise", "zscale",
     "move", "region", "region ellipse", "ruler", "profile", "annotate",
 ))
+# What "Convert files" can be opened for (dialogs/convert_files.py), as the finder calls it
+CONVERSIONS = {
+    "unit": "Convert the units of files…", "frame": "Convert the coordinates of files…", "format": "Convert the format of files…",
+}
 
 
 def menu_path(name):

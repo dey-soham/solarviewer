@@ -14,7 +14,7 @@ from .helioviewer_timeline import FrameBand, Playback
 from .noaa_events.day_axis import GOES_COLOUR, GUTTER
 from .ui.icons import set_icon
 from .ui.messages import JobLine, job_bar
-from .ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
+from .ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, text_font, theme_manager
 from .ui.widgets import ElidedLabel, link_button, with_widest_digits
 
 PLAY = 36  # px across, as in the main window
@@ -62,7 +62,7 @@ class HelioBand(FrameBand):
         palette = theme_manager.palette
         left, right = self.axis.x_of(self.axis.start, self), self.axis.x_of(self.axis.end, self)
         top = self.height() - 2 - self.GOES
-        painter.setFont(self._font(FONT_CAPTION))
+        painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(self.inset, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, "GOES 1–8 Å")
         points = self._goes_points()
@@ -75,7 +75,7 @@ class HelioBand(FrameBand):
         low = math.floor(math.log10(min(values)))
         high = max(math.ceil(math.log10(max(values))), low + 2)
         y_of = lambda value: top + self.GOES - 1 - (math.log10(value) - low) / (high - low) * (self.GOES - 2)
-        painter.setFont(self._font(FONT_CAPTION, mono=True))
+        painter.setFont(text_font(FONT_CAPTION))
         last_label_y = None
         for name, power in (("A", -8), ("B", -7), ("C", -6), ("M", -5), ("X", -4)):
             if low <= power <= high:

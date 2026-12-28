@@ -21,7 +21,7 @@ from ..ui.errors import ask, ask_text, message_box, show_error, show_warning
 from ..ui.messages import toast
 from ..ui.recent_files import recent_spectra
 from ..ui.saving import ask_save_path
-from .spectra_common import file_stem, rebin, utc, write_replacing
+from .spectra_common import NAMES, file_stem, rebin, utc, write_replacing
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ class SpectraSavingMixin:
     ``_remote``, ``_rfi_enabled``, ``_rfi_options``, ``_rfi_page_flags``,
     ``_rfi_settings``, ``_server``, ``_server_work``, ``_shown_raw``,
     ``_time_axis``, ``_time_dim``, ``_total_pages``, ``_without_background``,
-    ``canvas``, ``current_filename``, ``hdul``, ``logger``
+    ``canvas``, ``current_filename``, ``cursorReadout``, ``hdul``, ``logger``
     """
 
     # ------------------------------------------------------- where to save
@@ -541,13 +541,24 @@ class SpectraSavingMixin:
         """What the file says its values are in, "" if it does not."""
         return str(self._header_of(self._image_index).get("BUNIT", "")).strip()
 
+    def _quantity(self):
+        """What the file's values are, and what they are in ("" if it does not say)."""
+        unit = self._unit()
+        if unit.lower() in ("amplitude", "intensity", "power", "flux", "flux density"):
+            # (what is measured, not its unit: "Amplitude" in this package's own spectra)
+            return unit.capitalize(), ""
+        return "Intensity", unit
+
+    def _value_word(self):
+        """What the value under the pointer is of, as the colorbar names it, if that
+        fits in the names' column of the panel."""
+        name = self._image_name() or self._quantity()[0]
+        return name if self.cursorReadout.what.fontMetrics().horizontalAdvance(name) <= NAMES else "Value"
+
     def _values_name(self, original=False):
         """What the values shown (or the file's own, ``original``) are, for
         a figure's colorbar."""
-        name, unit = "Intensity", self._unit()
-        if unit.lower() in ("amplitude", "intensity", "power", "flux", "flux density"):
-            # (what is measured, not its unit: "Amplitude" in this package's own spectra)
-            name, unit = unit.capitalize(), ""
+        name, unit = self._quantity()
         if self._image_name():
             name = self._image_label(self._image_index, self._image_name())
         if self._is_bandpass_enabled and not original:
