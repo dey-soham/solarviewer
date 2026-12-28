@@ -2080,6 +2080,10 @@ def _qt_dialogs(p):
         border: none;
         max-height: 1px;
     }}
+    /* (a name that is asked for, "Rename tab", is most often that of a file) */
+    QInputDialog > QLineEdit {{
+        min-width: 380px;
+    }}
     QMessageBox {{
         messagebox-critical-icon: {icon('circle-alert', 'error', 32)};
         messagebox-warning-icon: {icon('triangle-alert', 'warning', 32)};
