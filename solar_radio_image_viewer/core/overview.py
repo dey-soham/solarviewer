@@ -704,8 +704,11 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             times = [self._time_of(step) for step in (*steps[:1], *steps[-1:])]
         said = _from_to([when for when in times if when is not None])
         named = ("only those chosen" if OR in chosen else how_chosen(chosen)) if chosen else ""
-        forms = [(named, what, one) for one in said] + [(named, said[-1]), (said[-1] or named or what,)]
-        self._from_to.setTexts(*dict.fromkeys(", ".join(filter(None, form)) for form in forms))
+        # (one after the other a little shorter: "All files" stands beside what is said)
+        forms = [(named, what, one) for one in said] + [(named, said[-1])] if named else []
+        forms += [(what, one) for one in said] + [(one,) for one in said]
+        texts = [text for text in dict.fromkeys(", ".join(filter(None, form)) for form in forms) if text]
+        self._from_to.setTexts(*texts or [""])
         self._all_files_part.want(bool(chosen))
         _fit_anew(self._bar)
 
@@ -838,7 +841,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
     def _tell_ranges(self):
         """In which range they are; and where the quiet Sun cannot be seen in it what shows it."""
         texts, tip = self._words_for_range()
-        self._range_said.setTexts(*texts)
+        short = texts[-1].partition(": ")[2]
+        self._range_said.setTexts(*dict.fromkeys([*texts, short[:1].upper() + short[1:], ""]))
         self._range_said.setToolTip(tip)
         self._log_part.want(not self.grid.selected and self._quiet_vanishes())
         table = self._as_table()
@@ -854,13 +858,13 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """([what is said of the range of the pictures, the longest first], what more there is to say)."""
         if self._held is not None:
             (_stokes, unit), *span = self._held
-            return [f"Range: set by hand, {_span(span, unit)}", "Range: set by hand", ""], "It is that of the image on screen"
+            return [f"Range: set by hand, {_span(span, unit)}", "Range: set by hand"], "It is that of the image on screen"
         if not self._one_range.isChecked():
-            return ["Range: each image its own", ""], "“Same range for all images” has them all in one"
+            return ["Range: each image its own"], "“Same range for all images” has them all in one"
         known, count = sum(number in self._ends for number in self._to_know), len(self._to_know)
         whole = "Range: one for each frequency" if self._as_table() else "Range: one for all"
         if known < count:
-            return [f"{whole}, from {known:,} of {count:,} images so far", whole, ""], "It holds those that are read by now"
+            return [f"{whole}, from {known:,} of {count:,} images so far", whole], "It holds those that are read by now"
         ranges, table = sorted(self._ranges.items(), key=lambda item: item[0][1]), self._as_table()
         spans = [_span((its.low, its.high), kind[1]) for (kind, _row), its in ranges]
         broken = sorted(set().union(*self._broken.values()), key=self._paths.__getitem__)
@@ -873,8 +877,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             names = frequency_names(self._table.frequencies)
             spans = [f"{names[row]}: {span}" for ((_kind, row), _its), span in zip(ranges, spans)]
         elif len(spans) == 1:
-            return [f"{whole}, {spans[0]}{apart}", f"{whole}, {spans[0]}", whole, ""], "\n".join(tips)
-        return [f"{whole}{apart}", whole, ""], "\n".join([*tips, _listed(spans)])  # (each kind of image has its own unit)
+            return [f"{whole}, {spans[0]}{apart}", f"{whole}, {spans[0]}", whole], "\n".join(tips)
+        return [f"{whole}{apart}", whole], "\n".join([*tips, _listed(spans)])  # (each kind of image has its own unit)
 
     def _called(self, number):
         """An image in few words: when it was taken, or what stands beside and over it in a table."""
