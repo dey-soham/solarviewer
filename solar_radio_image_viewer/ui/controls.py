@@ -648,9 +648,10 @@ class SplitButton(QWidget):
 class Section(QWidget):
     """A block of a page: its heading, at the right of that one quiet ``action``
     (or a short text: ``aside``), under it ``body``, a layout to fill. With a
-    ``fold`` (a name to remember it by) a click on the heading folds it away."""
+    ``fold`` (a name to remember it by) a click on the heading folds it away;
+    a page can have that only where it needs the room (``set_foldable``)."""
 
-    folded = pyqtSignal(bool)
+    folded = pyqtSignal(bool)  # by the user
 
     def __init__(self, title, action=None, aside=None, fold=None, parent=None):
         super().__init__(parent)
@@ -661,6 +662,7 @@ class Section(QWidget):
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(SPACE_S)
         self._fold = fold
+        self._plain = None  # the heading while there is nothing to fold
         if fold:
             self.heading = QToolButton()
             self.heading.setObjectName("FoldHeading")
@@ -707,6 +709,37 @@ class Section(QWidget):
     def set_open(self, opened):
         if self._fold:
             self.heading.setChecked(opened)
+
+    def left_open(self, otherwise):
+        """Whether the user left it open; ``otherwise`` if nobody ever did either."""
+        return saved(f"sections/{self._fold}", otherwise)
+
+    def put_open(self, opened):
+        """Open or folded by the page that it is on: at once, and not remembered."""
+        self.heading.blockSignals(True)
+        self.heading.setChecked(opened)
+        self.heading.blockSignals(False)
+        self._show_body(opened, remember=False)
+        self._glide.stop()
+        self._settle()
+
+    def set_foldable(self, foldable):
+        """Whether its heading has the arrow that folds it. Without, it is a
+        heading as those of the blocks that never fold."""
+        if self._plain is None:
+            self._plain = QLabel(self.heading.text())
+            self._plain.setObjectName("Heading")
+            self.head.insertWidget(0, self._plain)
+        self._plain.setVisible(not foldable)
+        self.heading.setVisible(foldable)
+        if foldable:  # (Qt asks for more than arrow and words need, which a narrow page has not)
+            self.heading.ensurePolished()
+            words = self.heading.fontMetrics().horizontalAdvance(self.heading.text())
+            self.heading.setMinimumWidth(self.heading.iconSize().width() + SPACE_S + words)
+
+    def open_height(self):
+        """How high it is, or would be, when it is open."""
+        return self.head.sizeHint().height() + self.layout().spacing() + self._whole()
 
     def _show_body(self, opened, remember=True):
         set_icon(self.heading, "chevron-down" if opened else "chevron-right", 14, on="text_2")
