@@ -1013,6 +1013,11 @@ class SpectraFilesMixin:
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
+        if self._channel_count() == 1:
+            self.banner.say(
+                "This file has one channel, so its colours are a single strip. A curve shows more of it.",
+                "info", ("Show the light curve", self._show_light_curve),
+            )
 
         self._forget_edits()  # (the masks kept for the file are no change of it)
         gc.collect()  # Force memory release
@@ -1022,6 +1027,13 @@ class SpectraFilesMixin:
             remember_spectrum(fileName)
             keep_picture(fileName, self.minimap.drawer())
         self._maps_timer.start()
+
+    def _show_light_curve(self):
+        """The profile through the brightest sample shown, which for a file of one
+        channel is its light curve."""
+        shown = self.canvas._data
+        if shown is not None and np.isfinite(shown).any():
+            self.canvas.show_profiles(*np.unravel_index(np.nanargmax(shown), shown.shape))
 
     def _name_window(self):
         """The window's title and its header name the file shown; the window
