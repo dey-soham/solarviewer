@@ -3,6 +3,7 @@ Opening dynamic spectra in the viewer: local and server files, their
 images, time and frequency axes, and the metadata window.
 """
 
+import contextlib
 import logging
 import os
 import gc
@@ -13,16 +14,16 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import Future
 from types import SimpleNamespace
 from typing import NamedTuple
 import numpy as np
 from astropy.io import fits
 from PyQt5.QtWidgets import QActionGroup, QDialog
-from PyQt5.QtCore import QSettings, QTimer
+from PyQt5.QtCore import QSettings
 
+from ..remote.browser_parts import progress_text, size_text
 from ..ui.activity import begin_activity, track_thread
-from ..ui.background import Cancelled, run_in_thread, wait_for
+from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
 from ..ui.errors import ask, show_warning
 from ..ui.open_image import choose_image
@@ -35,7 +36,7 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
-from .spectra_common import _RemoteRead, _local_block_stats, _size_text, read_view
+from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)
 
@@ -297,24 +298,24 @@ class SpectraFilesMixin:
 
     ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_all_headers``,
     ``_bandpass_scope``, ``_cache_page``, ``_cached_bandpass_profile``,
-    ``_completeLoad``, ``_current_page``, ``_data_cache``, ``_display_data``,
-    ``_draw_strip``, ``_fill_job``, ``_follow_image``, ``_forget_edits``,
-    ``_forget_measurements``, ``_full_freq_axis``, ``_full_lowres_data``,
-    ``_full_time_axis``, ``_get_slice_data``, ``_global_masked_freq_indices``,
-    ``_goto_time``, ``_image_index``, ``_images``, ``_is_bandpass_enabled``,
-    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_maps_timer``,
-    ``_masks``, ``_metadata_dialog``, ``_nav_mode``, ``_orders``,
-    ``_original_data``, ``_overview_job``, ``_page_origin``, ``_page_read``,
-    ``_pending_page``, ``_previewing``, ``_range``, ``_range_agreed``,
-    ``_redisplay``, ``_remote``, ``_remote_files``, ``_remote_reads``,
-    ``_restore_masks``, ``_rfi_job``, ``_saved_cleaning``, ``_scale_chosen``,
-    ``_scale_open``, ``_select_region``, ``_shown_raw``, ``_spectrum_index``,
-    ``_strip_peaks``, ``_strip_times``, ``_time_dim``, ``_total_pages``,
-    ``_unread``, ``_updateNavigationStats``, ``_update_mask_summary``,
-    ``_update_status_summary``, ``_working``, ``canvas``, ``current_filename``,
-    ``emptyCanvas``, ``gotoEdit``, ``hdul``, ``imageMenu``, ``levels``,
-    ``link``, ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``,
-    ``openField``, ``overviewAct``, ``updateHoverInfo``
+    ``_channel_count``, ``_completeLoad``, ``_current_page``, ``_data_cache``,
+    ``_display_data``, ``_draw_strip``, ``_fill_job``, ``_follow_image``,
+    ``_forget_edits``, ``_forget_measurements``, ``_full_freq_axis``,
+    ``_full_lowres_data``, ``_full_time_axis``, ``_get_slice_data``,
+    ``_global_masked_freq_indices``, ``_goto_time``, ``_image_index``,
+    ``_images``, ``_is_bandpass_enabled``, ``_is_large_file``, ``_keeps``,
+    ``_lowres_skip``, ``_maps_timer``, ``_masks``, ``_metadata_dialog``,
+    ``_nav_mode``, ``_orders``, ``_original_data``, ``_overview_job``,
+    ``_page_origin``, ``_page_read``, ``_pending_page``, ``_previewing``,
+    ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
+    ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
+    ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
+    ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
+    ``_time_dim``, ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
+    ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
+    ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
+    ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
+    ``navModeCombo``, ``openField``, ``overviewAct``, ``updateHoverInfo``
     """
 
     @staticmethod
@@ -1023,14 +1024,14 @@ class SpectraFilesMixin:
         self._maps_timer.start()
 
     def _name_window(self):
-        """The window's title and its header name the file shown; the metadata
-        window, if open, shows that file's (none left: it closes)."""
+        """The window's title and its header name the file shown; the window
+        Spectrum information, if open, shows that file's (none left: it closes)."""
         name = os.path.basename(self.current_filename)
         self.setWindowTitle(f"{name} — {self.TITLE}" if name else self.TITLE)
         self.openField.setText(self.current_filename)
-        if self._metadata_dialog is not None:
+        if self._metadata_dialog is not None and self._metadata_dialog.isVisible():
             if name:
-                self._metadata_dialog.show_file(self.current_filename, self._all_headers)
+                self._inform()
             else:
                 self._metadata_dialog.close()
 
@@ -1108,7 +1109,7 @@ class SpectraFilesMixin:
                 return
             if not ask(
                 self, "Download all of it?",
-                f"{posixpath.basename(path)} cannot be read in parts: {e}. The whole file is {_size_text(size)}.",
+                f"{posixpath.basename(path)} cannot be read in parts: {e}. The whole file is {size_text(size)}.",
                 "Download it", harmless=True,
             ):
                 return
@@ -1136,62 +1137,33 @@ class SpectraFilesMixin:
         state in ``work``.
 
         ``progress(done, total)`` (bytes), and reads made in ``work``, show
-        how far it got on the pill, ``progress(stage=...)`` what it is at.
-        The pill and any dialog are ``parent``'s (another window of this one)
-        if given."""
+        how far it got, ``progress(stage=...)`` what it is at. The pill and
+        any dialog are ``parent``'s (another window of this one) if given."""
         from ..remote.remote_fits import reporting
 
-        stop = threading.Event()
-        ended = Future()
         parent = parent or self
-        doing = [label]
-        said = [label]
-        tasks = []
+        stop = threading.Event()
+        told = [(label, 0, 0, "")]
 
-        def announce():
-            # (the pill stays up beside the dialog of a long wait, with the figures)
-            tasks.append(begin_activity(label, parent, blocking=False))
-            tasks[0].update(label=said[0])
-
-        def progress(done=None, total=None, stage=None):
-            if stop.is_set():
-                return  # (it says "Stopping…" until it has ended)
-            doing[0] = stage or doing[0]
-            sizes = f"  {_size_text(done)} of {_size_text(total)}" if total else ""
-            said[0] = doing[0] + sizes
-            for task in tasks:
-                task.update(label=said[0])
+        def progress(done=0, total=0, stage=None):
+            far = (int(1000 * done / total), 1000, progress_text(done, total)) if total else (0, 0, "")
+            told[0] = (stage or told[0][0], *far)  # (thousandths: a bar cannot count more than 2 GB)
 
         def run():
-            try:
-                with reporting(progress, stop.is_set):
-                    return work(progress, stop.is_set)
-            finally:
-                ended.set_result(None)
+            with reporting(progress, stop.is_set):
+                return work(progress, stop.is_set)
 
-        # The pill says the newest activity, and the wait's own can only say
-        # ``label``: this one begins once the wait has
-        begin = QTimer()
-        begin.setSingleShot(True)
-        begin.timeout.connect(announce)
-        begin.start(0)
         self._working += 1
+        future = on_thread(run)
         try:
-            return run_in_thread(parent, label, run)
+            return wait_for(parent, label, future, so_far=lambda: told[0])
         except Cancelled:
             stop.set()
-            for task in tasks:
-                task.update(label="Stopping…")
-            try:
-                wait_for(parent, "Stopping…", ended)
-            except Cancelled:
-                pass  # (a stalled read: it ends with its timeout, unwatched)
+            with contextlib.suppress(Exception):  # (nor is a stalled read waited for, if that is stopped too)
+                wait_for(parent, "Stopping…", future)
             raise
         finally:
-            begin.stop()
             self._working -= 1
-            for task in tasks:
-                task.finish()
 
     def _read_page(self, page_idx, show=True):
         """Read page ``page_idx`` (from the file or the server) in the
@@ -1239,7 +1211,7 @@ class SpectraFilesMixin:
 
         def progress(done_bytes, total):
             if read is self._page_read and total:
-                read.task.update(label=f"{read.waited}  {_size_text(done_bytes)} of {_size_text(total)}")
+                read.task.update(label=f"{read.waited}  {progress_text(done_bytes, total)}")
 
         read.done.connect(done)
         read.failed.connect(failed)
@@ -1324,23 +1296,32 @@ class SpectraFilesMixin:
         self._update_mask_summary()
         self._update_status_summary()  # (the empty canvas again)
 
-    # --------------------- View Metadata Dialog ---------------------------------
+    # -------------------------- Spectrum information ----------------------------
     def viewMetadata(self):
-        """The headers of the file shown, in a window that stays beside the
+        """What the file shown says of itself, in a window that stays beside the
         viewer and follows it to the next file."""
         if not self._all_headers:
             return
-        if self._metadata_dialog is None:
-            from .spectra_metadata import MetadataWindow
+        window = self._metadata_dialog
+        if window is None or not window.isVisible():
+            with busy("Opening Spectrum information…", self):
+                if window is None:
+                    from .spectra_metadata import SpectrumInfo
 
-            with busy("Opening the metadata…", self):
-                self._metadata_dialog = MetadataWindow(self)
-                self._metadata_dialog.finished.connect(self._metadata_closed)
-                self._metadata_dialog.show_file(self.current_filename, self._all_headers)
-                self._metadata_dialog.show()
-            return
-        self._metadata_dialog.raise_()
-        self._metadata_dialog.activateWindow()
+                    window = self._metadata_dialog = SpectrumInfo(self)
+                window.search.clear()
+                self._inform()
+                window.show()
+        window.raise_()
+        window.activateWindow()
 
+    def _inform(self):
+        """The window Spectrum information says what the file shown does."""
+        from .spectra_metadata import in_words
+
+        words = in_words(
+            self._header_of(self._spectrum_index), self._full_time_axis, self._full_freq_axis, self._channel_count()
+        )
+        self._metadata_dialog.show_spectrum(self.current_filename, self._all_headers, words)
     def _metadata_closed(self):
         self._metadata_dialog = None

@@ -45,6 +45,8 @@ HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, OPEN, CONNECT, CALIBRATION,
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 GET_DATA = "get data"
 CONVERT = "convert files"
+MOVE_SUN = "move the sun"  # the window
+MEASUREMENT_SETS = "measurement sets"
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
@@ -52,7 +54,7 @@ WINDOWS = {
     "TimeSeriesWindow": LIGHT_CURVES, "OpenWindow": OPEN, "RemoteFileBrowser": OPEN, "ConnectionDialog": CONNECT,
     "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
-    "ConvertFiles": CONVERT,
+    "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN, "DynamicSpectraDialog": MEASUREMENT_SETS,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
@@ -157,7 +159,7 @@ GROUPS = (
         Row(("Ctrl+O",), "Open a spectrum; with Shift, from a server"),
         Row(("Ctrl+S",), "Save the cleaned spectrum"),
         Row(("Ctrl+E",), "Save the figure", "export"),
-        Row(("Ctrl+M",), "The headers of the file", "metadata"),
+        Row(("Ctrl+M",), "What the file says of itself, and its headers", "metadata"),
         Row(("Ctrl+Z",), "Undo the last mask, Keep box or Revert; with Shift, make it again"),
         Row(("Ctrl+K",), "Find a command"),
         Row(("Ctrl+W", "Ctrl+Q"), "Close the window"),
@@ -283,6 +285,19 @@ GROUPS = (
         Row(("Double-click",), "Open a new file, on its row, in a new tab"),
         Row(("Ctrl+C",), "Copy the names of the files, of the selected rows or of all"),
     ), CONVERT),
+    Group("Move the Sun to its place", (
+        Row(("Enter",), "Move it, in all the images"),
+        Row(("Arrow keys",), "On the picture: move the image by a pixel, with Shift by ten"),
+        Row(("Double-click",), "Open a new file, on its row, in a new tab"),
+    ), MOVE_SUN),
+    Group("Dynamic spectra from Measurement Sets", (
+        Row(("Enter",), "Create the spectrum; once it is there, open it"),
+        Row(("Enter",), "In the fields Data and Container: read the data"),
+        Row(("Ctrl+O",), "Choose the data"),
+        Row(("F5",), "Read the data again"),
+        Row(("Esc", "Ctrl+W"), "Close the window. It asks while a run goes on here; a job on a server goes on"),
+        Row(("F1",), "These keys"),
+    ), MEASUREMENT_SETS),
 )
 
 # The few that are shown on the picture, for who begins
@@ -308,5 +323,5 @@ def row_of(row):
 
 
 def groups_for(window=""):
-    """The groups, those of ``window`` first."""
-    return sorted(GROUPS, key=lambda group: group.window != window)
+    """The groups, those of ``window`` first, or the one with that title."""
+    return sorted(GROUPS, key=lambda group: window not in (group.window, group.title))

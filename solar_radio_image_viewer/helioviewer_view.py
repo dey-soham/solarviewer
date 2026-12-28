@@ -628,6 +628,12 @@ def _draw_events(painter, scene, canvas, palette, labels):
         labels.draw(label, palette["warning"], labels.around(at, label, ring + 3), needed=True)
 
 
+def _runs_round(line, frame) -> bool:
+    """Whether the closed ``line`` has all of ``frame`` in it."""
+    corners = (frame.topLeft(), frame.topRight(), frame.bottomLeft(), frame.bottomRight())
+    return all(line.containsPoint(corner, Qt.OddEvenFill) for corner in corners)
+
+
 def _draw_radio_field(painter, scene, canvas, frame, palette, labels):
     painter.setBrush(Qt.NoBrush)
     painter.setPen(_pen(palette["accent_text"], style=Qt.DashLine))
@@ -642,8 +648,7 @@ def _draw_radio_field(painter, scene, canvas, frame, palette, labels):
         line = scene.line_from_earth(np.asarray(scene.radio_field), canvas)
         painter.drawPolyline(line)
         box = line.boundingRect()
-        corners = (frame.topLeft(), frame.topRight(), frame.bottomLeft(), frame.bottomRight())
-        all_round = all(line.containsPoint(corner, Qt.OddEvenFill) for corner in corners)
+        all_round = _runs_round(line, frame)
     seen = box.intersected(frame)
     if seen.isEmpty() or all_round:
         return  # (no side of it is in view)
@@ -654,6 +659,17 @@ def _draw_radio_field(painter, scene, canvas, frame, palette, labels):
     middle = seen.center().y() + ascent / 2
     beside = [QPointF(seen.left() - width - 6, middle), QPointF(seen.right() + 6, middle)]
     labels.draw(scene.radio_label, palette["accent_text"], corners + beside)
+
+
+def sides_in_view(radio_field, geometry: Geometry) -> bool:
+    """Whether a side of the ``radio_field`` of a Scene is in a picture of
+    ``geometry``: not when it reaches as far as the picture all round, or further."""
+    if np.ndim(radio_field) == 1:
+        x1, y1, x2, y2 = radio_field
+        radio_field = ((x1, y1), (x2, y1), (x2, y2), (x1, y2), (x1, y1))
+    line = Scene(geometry).line_from_earth(np.asarray(radio_field, float), Canvas())
+    frame = QRectF(0, 0, geometry.width, geometry.height)
+    return line.boundingRect().intersects(frame) and not _runs_round(line, frame.adjusted(2, 2, -2, -2))
 
 
 def _draw_ruler(painter, g, canvas, frame, palette, labels):
@@ -802,6 +818,7 @@ class FrameView(ImageZoomView):
 
     def __init__(self, parent=None, settings: Optional[QSettings] = None):
         super().__init__(parent)
+        self.setAccessibleName("Picture of the Sun")
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self._frame = None
@@ -1159,11 +1176,20 @@ class Readout(QWidget):
         view.frame_changed.connect(self.show_frame)
         self._pointer_text = NO_POINTER
         self._image_shown = self._scale_shown = True
+        self._scale_tip = self._origin = ""
 
     def show_scale(self, shown: bool):
         """The picture's scale at the right, or its room for the rest."""
         self._scale_shown = shown
         self.aside.setVisible(shown and self._image_shown and not self.view.reframing)
+
+    def set_origin(self, words: str):
+        """Which image of the archive it is, for those who ask the scale."""
+        self._origin = words
+        self._tell_scale()
+
+    def _tell_scale(self):
+        self.aside.setToolTip("\n\n".join(filter(None, (self._scale_tip, self._origin))) if self._scale_tip else "")
 
     def set_image_shown(self, shown: bool):
         """With a message in the image's place there is nothing to point at."""
@@ -1195,10 +1221,11 @@ class Readout(QWidget):
             self._pointer_text = self._blank()
             self.coords.setFullText(self._pointer_text)
         self.aside.setText(f"{scale_text(g.true_scale)}″/px")
-        self.aside.setToolTip(
+        self._scale_tip = (
             f"The picture's scale. It is {arcsec_text(g.fov_true)} wide{', as seen from ' + self.view.observer if self.view.observer else ''}.\n"
             f"Helioviewer was asked for {scale_text(g.image_scale)}″/px and {arcsec_text(g.fov)}: in its arcsec the Sun's radius is always 959.63″"
         )
+        self._tell_scale()
 
     def show_pointer(self, pointer):
         known = self.view.frame_geometry is not None and self._image_shown

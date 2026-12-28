@@ -980,7 +980,10 @@ class ImagePage(QWidget):
         if not offered and tabs.currentIndex() == index:
             tabs.setCurrentIndex(0)
             self._page_wanted = name
-        tabs.setTabVisible(index, offered)
+        if tabs.isTabVisible(index) != offered:
+            # (Qt 5.15 forgets a layout that is still to be done when nothing changes:
+            # a page offered while the inspector is hidden would have a tab 0 px wide)
+            tabs.setTabVisible(index, offered)
         if offered and self._page_wanted == name:
             tabs.setCurrentIndex(index)
 

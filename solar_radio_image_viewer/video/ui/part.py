@@ -9,7 +9,7 @@ from ...ui.background import Cancelled
 from ...ui.widgets import ElidedLabel, as_typed, link_button, segmented
 from ..creator import reference_boxes, reference_shape
 from ..titles import name_among
-from .helpers import beside, enable_with_reason
+from .helpers import beside, enable_with_reason, may_be_narrow
 
 
 class PartMixin:
@@ -40,6 +40,7 @@ class PartMixin:
             group.addButton(button)
         self.whole_button.setChecked(True)
         self.shows = segmented(buttons, stretch=True)
+        self.shows.setProperty("tight", "true")  # (three have no room for more than their words)
         self.shows.chosen.connect(self._choose_shown)
         self.add_row("Shows", self.shows)
 
@@ -74,7 +75,7 @@ class PartMixin:
             box.setAccessibleName(name)
             box.setToolTip(f"{tip}, of the image in the video's coordinates (from 0)")
             box.valueChanged.connect(self._follow_region_choices)
-            return box
+            return may_be_narrow(box)
 
         for axis, first, last in (("x", "left", "right"), ("y", "bottom", "top")):
             low = pixel(0, f"First {axis}", f"The {first} pixel shown")

@@ -1,5 +1,5 @@
 """
-What the Time series window measures: the images of the pane the user works
+What Light curves and spectra measures: the images of the pane the user works
 in, read as that pane reads them, the regions drawn there, and the line of its
 time-distance map.
 """

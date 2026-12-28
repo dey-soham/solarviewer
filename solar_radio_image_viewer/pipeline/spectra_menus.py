@@ -29,7 +29,8 @@ REMEMBERED = 20  # commands that were chosen in the finder last
 
 # Other words that somebody may look for a command with
 ALSO = {
-    "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", "Metadata…": "header keywords fits view",
+    "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", 
+    "Spectrum information…": "metadata header keywords fits view telescope properties",
     "Save figure…": "export image picture plot png pdf svg paper print", "Save cleaned FITS…": "write store data flagged",
     "Remove interference and background": "clean rfi flag normalise normalize bandpass",
     "Remove interference": "rfi flag flagging clean", "Remove the background": "bandpass normalise normalize median quiet",
@@ -163,7 +164,7 @@ class SpectraMenusMixin:
         )
         self.exportAct = action(
             "Save figure…", self.exportFigure,
-            "The part in view with its axes and colorbar, as PNG, PDF or SVG", "Ctrl+E",
+            "The part in view, for a paper, a slide or the web", "Ctrl+E",
         )
         self.exitAct = action("Exit", self.close, "Close this window and those opened from it", "Ctrl+Q")
 
@@ -204,7 +205,9 @@ class SpectraMenusMixin:
             "off, the strip is made of every few-th sample. Files on this computer always use every sample",
             checked=QSettings("SolarViewer", "DynamicSpectrumViewer").value("overview_remote", False, type=bool),
         )
-        self.viewMetaAct = action("Metadata…", self.viewMetadata, "The headers of all parts of the file", "Ctrl+M")
+        self.viewMetaAct = action(
+            "Spectrum information…", self.viewMetadata, "What the file says of itself, and the headers of all its parts", "Ctrl+M",
+        )
 
         self.cleanAct = action(
             "Remove interference and background", lambda on: self.cleanSwitch.setChecked(on),
@@ -477,22 +480,22 @@ class SpectraMenusMixin:
             show_error(self, "Could not open Get data", "Its window could not be made.", e)
 
     def createSpectra(self):
-        """Create dynamic spectra, a program of its own: SolarViewer starts it if
-        this window is one of its own, so that there is one of them."""
+        """Dynamic spectra from Measurement Sets, a program of its own: SolarViewer starts
+        it if this window is one of its own, so that there is one of them."""
         if self.link.send({"start_tool": "create_dynamic_spectra"}):
-            self.statusBar().showMessage("Create dynamic spectra is opening", 8000)
+            self.statusBar().showMessage("The window that makes dynamic spectra is opening", 8000)
             return
         try:
-            with busy("Opening Create dynamic spectra…", self):
+            with busy("Opening the window that makes dynamic spectra…", self):
                 subprocess.Popen(
                     [sys.executable, "-m", "solar_radio_image_viewer.pipeline.launch",
                      "create_dynamic_spectra", self.current_theme],
                     start_new_session=True, env=own_environment(), cwd=os.path.expanduser("~"),
                 )
         except OSError as e:
-            show_error(self, "Could not open Create dynamic spectra", "The program could not be started.", e)
+            show_error(self, "Could not open the window that makes dynamic spectra", "The program could not be started.", e)
             return
-        self.statusBar().showMessage("Create dynamic spectra is opening", 8000)
+        self.statusBar().showMessage("The window that makes dynamic spectra is opening", 8000)
 
     # ------------------------------------------------------------- the finder
     commandPalette = None  # while it is open

@@ -17,6 +17,7 @@ from ..processing import fits_io
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
+from ..ui.messages import toast
 from ..ui.previews import previews_folder
 from .places import COMMANDS, menu_path
 
@@ -77,15 +78,15 @@ def _helioviewer_dir():
     return helioviewer_api.cache_root()
 
 
-# The caches, in the order their window lists them: name, and what each holds
+# The caches: name, and what each holds
 _CACHES = {
     "remote": ("Server files", "Images and other files opened from servers over SSH."),
     "pieces": ("Dynamic spectrum slices", "Parts of dynamic spectra read from servers."),
-    "masks": ("Dynamic spectrum masks", "The masks drawn on dynamic spectra. Clearing forgets them."),
+    "masks": ("Dynamic spectrum masks", "What was marked on dynamic spectra to be left out."),
     "noaa": ("Solar activity", "Events, active regions, conditions and spectrographs."),
-    "helioviewer": ("Helioviewer frames", "What Images of the Sun (Helioviewer) has shown, kept to 2 GB."),
+    "helioviewer": ("Helioviewer frames", "What Images of the Sun (Helioviewer) has shown. The oldest go by themselves at 2 GB."),
     "previews": ("Previews", "The small pictures of the recent files on the start page."),
-    "unpacked": ("Unpacked images", "Copies of compressed images to read them from, kept to 2 GB."),
+    "unpacked": ("Unpacked images", "Copies of compressed images, to read them from. The oldest go by themselves at 2 GB."),
     "other": (
         "Other downloads",
         "Calibration tables for LASCO and SECCHI images, time tables, and answers of web services.",
@@ -95,7 +96,7 @@ _CACHES = {
         "Everything in SunPy's own folders: AIA pointing tables, .nc files, and what was downloaded "
         "with SunPy outside SolarViewer.",
     ),
-    "old": ("Old cache", "That of SolarViewer's earlier versions."),
+    "old": ("Files of earlier versions", "Kept by an earlier version of SolarViewer. Nothing reads them any more."),
 }
 
 
@@ -133,6 +134,12 @@ def _cache_place(key):
     else:
         folders = [path for path in _cache_paths(key) if path.exists()]
     return " and ".join(str(folder) for folder in folders)
+
+
+# What does not come back by itself
+_LOST = {"masks", "sunpy"}
+# ... and what comes back at once, from what is on this computer
+_AT_ONCE = {"previews", "unpacked", "old"}
 
 
 def _measure_caches():
@@ -188,11 +195,6 @@ def _clear_cache(key, remote_cache, keep=()):
         return False
 
 
-def _total_cache_size():
-    """Bytes in all the caches."""
-    return sum(size for _key, size, _files in _measure_caches())
-
-
 def _disconnect(connection):
     """Close ``connection``, on a thread: closing waits on the network."""
     try:
@@ -202,10 +204,10 @@ def _disconnect(connection):
 
 
 class _Measured(QObject):
-    """Brings the size found on a thread back to who asked for it, ``asker``, if
+    """Brings what was found on a thread back to who asked for it, ``asker``, if
     that is still there."""
 
-    done = pyqtSignal(object)  # bytes (Qt's int stops at 2 GB), or None
+    done = pyqtSignal(object)
 
     def __init__(self, asker):
         super().__init__(asker)
@@ -586,49 +588,31 @@ class RemoteModeMixin:
             self._health_check_timer.stop()
 
     def show_cache_manager(self):
-        """What SolarViewer keeps on this computer, to clear what the user ticks."""
-        from ..dialogs.cache_manager import CacheDialog
+        """What SolarViewer keeps on this computer, a page of the preferences."""
+        self._open_preferences_dialog("Storage")
 
-        # Check if dialog is already open
-        if hasattr(self, "_cache_manager_dialog") and self._cache_manager_dialog:
-            self._cache_manager_dialog.raise_()
-            self._cache_manager_dialog.activateWindow()
-            return
-
-        # Calculate cache sizes
-        self._open_remote_cache()
-        try:
-            measured = run_in_thread(self, "Measuring the caches…", _measure_caches)
-        except Cancelled:
-            self.statusBar().showMessage("Cancelled", 3000)
-            return
-
-        dialog = CacheDialog(
-            [(key, *_CACHES[key], _cache_place(key), size, files) for key, size, files in measured],
-            self._format_size,
-            self,
-        )
-        self._cache_manager_dialog = dialog  # Keep reference
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.finished.connect(lambda: setattr(self, "_cache_manager_dialog", None))
-        dialog.clearRequested.connect(self._clear_caches)
-        dialog.show()  # Non-modal
-        dialog.raise_()
-        dialog.activateWindow()
-
-    def _may_clear(self, keys):
+    def _may_clear(self, keys, window, size):
         """Those of the caches ``keys`` that the user wants cleared, once told
-        what cannot be fetched again. None at all: they thought better of it."""
-        dialog = self._cache_manager_dialog
-        if set(keys) - {"masks", "sunpy"} and not ask(
-            dialog,
-            "Clear the selected caches?",
-            "What they hold is deleted from this computer. It is fetched or made again when it is needed.",
-            "Clear",
-        ):
+        what cannot be fetched again, over ``window``; ``size`` is what they take.
+        None at all: they thought better of it."""
+        fetched = [key for key in keys if key not in _LOST and key not in _AT_ONCE]
+        if len(keys) > 1:
+            told = ask(
+                window, "Clear all that is kept?",
+                f"{size} on this computer. What is needed again is fetched or made again then, "
+                "which takes its time and, for much of it, the network.",
+                "Clear all", "Keep it",
+            )
+        else:
+            told = not fetched or ask(
+                window, f"Clear {_CACHES[fetched[0]][0]}?",
+                f"{size} on this computer. What is needed again is fetched again then, over the network.",
+                "Clear", "Keep",
+            )
+        if not told:
             return []
         if "masks" in keys and not ask(
-            dialog,
+            window,
             "Forget the masks?",
             "The masks drawn on every dynamic spectrum are lost. Clean > Save masks… in the dynamic "
             "spectrum viewer keeps those of a spectrum in a file.",
@@ -640,7 +624,7 @@ class RemoteModeMixin:
         # These are SunPy's folders, not SolarViewer's alone: say which, and
         # what else is in them
         if "sunpy" in keys and not ask(
-            dialog,
+            window,
             "Delete SunPy's folders?",
             f"{_sunpy_folders_text(self._format_size)}\n\n"
             "They are SunPy's own. What was downloaded with SunPy outside SolarViewer (Fido, sample "
@@ -652,45 +636,46 @@ class RemoteModeMixin:
             keys = [key for key in keys if key != "sunpy"]
         return keys
 
-    def _clear_caches(self, selected_keys):
-        """Clear the caches ticked in their window, and close it."""
-        dialog = self._cache_manager_dialog
-        selected_keys = self._may_clear(selected_keys)
-        if not selected_keys:
+    def clear_caches(self, keys, window):
+        """Clear the caches ``keys``, as the user wants it in ``window``, that of the
+        preferences. How much they take is known there."""
+        kept = {one.key: one for one in window.storage.kept}
+        size = self._format_size(sum(kept[key].size for key in keys))
+        keys = self._may_clear(keys, window, size)
+        if not keys:
             return
 
-        cleared = []
+        self._open_remote_cache()
+        cleared = {}  # what to say of each
         try:
-            for number, key in enumerate(selected_keys, 1):
+            for number, key in enumerate(keys, 1):
                 name = _CACHES[key][0]
-                clearing = f"Clearing {name} ({number} of {len(selected_keys)})…"
+                clearing = f"Clearing {name}…" if len(keys) == 1 else f"Clearing {name} ({number} of {len(keys)})…"
                 keep = self._copies_in_use() if key == "remote" else ()
-                if run_in_thread(dialog, clearing, _clear_cache, key, self.remote_cache, keep):
-                    cleared.append(f"{name} (but for {len(keep)} on screen)" if keep else name)
+                if run_in_thread(window, clearing, _clear_cache, key, self.remote_cache, keep):
+                    cleared[key] = f"{name} (but for {len(keep)} on screen)" if keep else name
         except Cancelled:
             # A deletion under way cannot be stopped; the rest is spared
-            self.statusBar().showMessage(
-                f"Stopped: {name} is still being cleared, the caches after it are kept",
-                8000,
-            )
+            toast(window, "Stopped", f"{name} is still being cleared. What comes after it is kept.", tone="info")
             self._measure_again()
-            dialog.reject()
             return
 
-        if "remote" in selected_keys:
+        if "remote" in keys:
             from ..remote.server_files import forget_listings
 
             forget_listings()
 
         self._measure_again()
         self.refresh_welcome()
-        if cleared:
-            self.statusBar().showMessage(f"Cleared: {', '.join(cleared)}", 8000)
-        left = [_CACHES[key][0] for key in selected_keys if not any(c.startswith(_CACHES[key][0]) for c in cleared)]
-        dialog.accept()
+        said = ", ".join(cleared.values())
+        if len(cleared) == 1:
+            toast(window, f"Cleared: {said}")
+        elif cleared:
+            toast(window, "Cleared", said)
+        left = [_CACHES[key][0] for key in keys if key not in cleared]
         if left:
             show_warning(
-                self,
+                window,
                 "Not everything could be cleared",
                 f"Some of it is left: {', '.join(left)}. Close the windows that use it and try again. "
                 f"{menu_path('messages')} says what stood in the way.",
@@ -711,21 +696,26 @@ class RemoteModeMixin:
         return f"{size_bytes:.1f} {power_labels[n]}B"
 
     def measure_caches(self, tell):
-        """``tell``, a method of a QObject, is called with the size of all that
-        is kept on this computer ("4.6 KB"), once it is known: many files take a
-        while, on a thread. With "" if they cannot be measured."""
+        """``tell``, a method of a QObject, is called with all that is kept on this
+        computer, a list of ``Kept``, once that is known: many files take a while, on
+        a thread. With None if it cannot be measured."""
+        from ..dialogs.cache_manager import Kept
 
         def measure():
             try:
-                size = self._format_size(_total_cache_size())
+                kept = [
+                    Kept(key, *_CACHES[key], _cache_place(key), size, files, key in _LOST)
+                    for key, size, files in _measure_caches()
+                ]
             except Exception as e:
-                logger.warning(f"The size of what is kept could not be measured: {e}")
-                size = ""
+                logger.warning(f"What is kept could not be measured: {e}")
+                kept = None
             try:
-                measured.done.emit(size)
+                measured.done.emit(kept)
             except RuntimeError:
                 pass  # (who asked has gone)
 
+        self._open_remote_cache()
         measured = _Measured(tell.__self__)
         measured.done.connect(tell)
         threading.Thread(target=measure, name="cache-size", daemon=True).start()

@@ -20,7 +20,7 @@ STAYS_MS = 6000
 READ_MS = 4000  # longer for each more thing there is to read, and once the pointer leaves it
 COMES_MS, GOES_MS = 200, 160
 RISES = 12  # so far below its place it begins, in pixels
-NARROWEST, WIDEST = 360, 640  # (a file named by its time and frequency is whole in it)
+NARROWEST, USUAL, WIDEST = 360, 560, 640  # (a file named by its time and frequency is whole in the last)
 TONE_ICONS = {"success": "circle-check", "info": "info", "warning": "triangle-alert", "error": "circle-alert"}
 
 
@@ -183,7 +183,8 @@ class Notice(QFrame):
             wide = max(map(self.notes.fontMetrics().horizontalAdvance, self.notes.text().split("\n")))
             needed = max(needed, before + wide + 4 + margins.right() + edge)
         least = min(NARROWEST, over.width() - 2 * SPACE_S)
-        width = min(max(needed, least), WIDEST, window.width() - 2 * SPACE_L)
+        most = min(WIDEST, max(USUAL, over.width() - 2 * SPACE_L))  # (its place shows at both sides of the widest)
+        width = min(max(needed, least), most, window.width() - 2 * SPACE_L)
         layout.invalidate()
         layout.activate()
         height = layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.totalSizeHint().height()

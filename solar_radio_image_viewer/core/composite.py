@@ -233,7 +233,7 @@ class CompositeMixin:
     def composite_caption(self, whole=False):
         """What a tab says of the composite on screen: "13:26:21 · 8
         frequencies"; "" without one. ``whole``: as the header does, which has
-        room for the frequency of three times."""
+        room for the frequency of three times, and for what is under them."""
         facts = self.facts_on_screen()
         if facts is None:
             return ""

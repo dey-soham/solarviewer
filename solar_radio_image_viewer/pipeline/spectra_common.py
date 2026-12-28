@@ -21,6 +21,7 @@ from ..ui.widgets import DecimalSpinBox
 logger = logging.getLogger(__name__)
 
 NAMES = 104  # pixels for the names in the viewer's panel, of which "Frequency axis" is the longest: all fields are in line
+QUANTITIES = ("amplitude", "intensity", "power", "flux", "flux density")  # what files have as BUNIT that is no unit
 
 
 def utc(seconds, digits=6):
@@ -40,6 +41,25 @@ def clock(seconds, digits=2, dated=False):
     return f"{when:%m-%d} {text}" if dated else text
 
 
+def length_text(seconds):
+    """How long something is: "12.5 h", "15 min"."""
+    for unit, length in (("days", 86400), ("h", 3600), ("min", 60)):
+        if seconds >= 0.995 * (2 if unit == "days" else 1) * length:
+            return f"{round(seconds / length, 1):g} {unit}"
+    return f"{round(seconds, 1):g} s"
+
+
+def times_text(first, last):
+    """The stretch from ``first`` to ``last`` (MJD seconds) in words, "2023-03-11,
+    13:00 to 13:15 UTC": to the second where it is short."""
+    brief = last - first < 600  # (seconds: the minutes alone would say little)
+    first, last = (utc(t if brief else t + 30, 0) for t in (first, last))
+    shown = "%H:%M:%S" if brief else "%H:%M"
+    if first.date() == last.date():
+        return f"{first:%Y-%m-%d}, {first:{shown}} to {last:{shown}} UTC"
+    return f"{first:%Y-%m-%d {shown}} to {last:%Y-%m-%d {shown}} UTC"
+
+
 def time_axis_name(first, last):
     """What an axis of times from ``first`` to ``last`` (MJD seconds) is called,
     with the day, or both."""
@@ -47,6 +67,41 @@ def time_axis_name(first, last):
     if first.date() == last.date():
         return f"Time on {first:%Y-%m-%d} (UTC)"
     return f"Time from {first:%Y-%m-%d} to {last:%Y-%m-%d} (UTC)"
+
+
+# Seconds between the times along an axis, from which the first with room is taken
+TIME_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+
+
+def time_step(first, last, room, room_of_minutes):
+    """Seconds between the round times that name an axis from ``first`` to ``last``
+    (MJD seconds), which has ``room`` for so many of them, and for so many
+    (``room_of_minutes``) where they are as short as "13:05"."""
+    least = (last - first) / room
+    if TIME_STEPS[0] <= least <= TIME_STEPS[-1]:
+        if first // 86400 == last // 86400:  # (else the day stands before them)
+            least = min(least, max((last - first) / room_of_minutes, 60))
+        return next(step for step in TIME_STEPS if step >= least)
+    unit = TIME_STEPS[-1] if least > TIME_STEPS[-1] else 1.0  # (days, or parts of a second)
+    power = 10.0 ** np.floor(np.log10(least / unit))
+    return unit * next(m * power for m in (1, 2, 5, 10) if m * power * unit >= least)
+
+
+def time_texts(times, step):
+    """``times`` (MJD seconds) that name an axis every ``step`` seconds, as short as
+    that allows, with the day before them where they run into another."""
+    # (parts of a second with as many digits as they need)
+    digits = 0 if step >= 1 else min(6, int(np.ceil(-np.log10(step) - 1e-9)))
+    try:
+        times = [utc(t, digits) for t in times]
+    except (OverflowError, ValueError):
+        return [f"{t:.0f}" for t in times]
+    if step >= 86400:
+        return [f"{t:%Y-%m-%d}" for t in times]
+    day = "%m-%d " if len({t.date() for t in times}) > 1 else ""
+    if step >= 1:
+        return [t.strftime(day + ("%H:%M" if step >= 60 else "%H:%M:%S")) for t in times]
+    return [t.strftime(day + "%H:%M:%S.%f")[: digits - 6 or None] for t in times]
 
 
 def digits_apart(values, least=2, most=6):
@@ -328,10 +383,3 @@ def _channel_medians(data):
     with np.errstate(over="ignore", invalid="ignore"):  # (of two values that are infinite, or nearly)
         medians[with_values] = np.where(low == high, low, (low + high) / 2)
     return medians
-
-
-def _size_text(nbytes):
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if nbytes < 1024 or unit == "GB":
-            return f"{nbytes:.0f} {unit}" if unit == "bytes" else f"{nbytes:.1f} {unit}"
-        nbytes /= 1024

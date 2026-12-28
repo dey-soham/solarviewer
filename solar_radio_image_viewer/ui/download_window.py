@@ -17,6 +17,7 @@ import sys
 import time
 import warnings
 from datetime import datetime, timedelta
+from functools import partial
 from importlib import import_module
 from pathlib import Path
 from typing import NamedTuple
@@ -77,6 +78,8 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 TIME_HINT = "YYYY-MM-DD HH:MM:SS"
 DAY_FORMAT = "%Y-%m-%d"
 DAY_HINT = "YYYY-MM-DD"
+# How a time stands in headers, in the names of files and in other programs
+WRITTEN = re.compile(r"(\d{4})([-/.]?)(\d\d)\2(\d\d)(?:[T_ ]+(\d\d)(:?)(\d\d)(?:\6(?:(\d\d)(?:\.\d*)?)?)?)?\s*(?:Z|UTC)?", re.I)
 AROUND = timedelta(minutes=30)  # the time range is so much on both sides of an image
 COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 LOOK_DELAY_MS = 200  # and before the folder is looked in
@@ -109,12 +112,23 @@ def aside(text):
 
 
 def read_time(text, form):
-    """The time that ``text`` gives in the ``form``; None when it is no time,
-    or of a year no archive has (near those that Python's dates end with)."""
+    """The time (the day, with DAY_FORMAT) that ``text`` gives, in the ``form`` or as
+    it is copied from elsewhere: "2011-06-07T13:25:00.3Z", "20110607_1325". None
+    when it is no time, or of a year no archive has (near those that Python's
+    dates end with)."""
+    text = text.strip()
+    found = WRITTEN.fullmatch(text)
+    if found and found[5] is None and form == TIME_FORMAT:  # (a day alone)
+        return None
     try:
-        moment = datetime.strptime(text.strip(), form)
+        if found:
+            moment = datetime(*(int(found[part] or 0) for part in (1, 3, 4, 5, 7, 8)))
+        else:
+            moment = datetime.strptime(text, form)
     except ValueError:
         return None
+    if form == DAY_FORMAT:
+        moment = datetime.combine(moment.date(), datetime.min.time())
     return moment if 1900 <= moment.year < 3000 else None
 
 
@@ -428,8 +442,15 @@ class DownloadSide(WorkSide):
         field.setToolTip(f"UTC, as {hint} (Alt+Down: calendar)" + (f"\n{tip}" if tip else ""))
         field.setAccessibleName(f"{name}, UTC")
         field.textEdited.connect(edited)
-        attach_date_picker(field, edited, band=band, fmt=fmt, now=now)
+        field.editingFinished.connect(partial(self._write_out, field, fmt))
+        attach_date_picker(field, edited, band=band, fmt=fmt, now=now, read=partial(read_time, form=fmt))
         return field
+
+    def _write_out(self, field, fmt):
+        """What was typed or pasted, once it is done, in the form of all times here."""
+        moment = read_time(field.text(), fmt)
+        if moment is not None and field.text() != moment.strftime(fmt):
+            self._show_time(field, moment, fmt)
 
     def _range_fields(self):
         """The start and the end of the range."""

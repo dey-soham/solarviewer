@@ -22,9 +22,11 @@ from PyQt5.QtWidgets import (
 
 from ..core.places import menu_path
 from ..pipeline.spectra_common import file_stem, write_replacing
+from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import show_error, show_warning
+from ..ui.errors import show_error
 from ..ui.messages import JobLine, job_bar, toast
+from ..ui.saving import why_not_written
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ElidedLabel, keeps_its_room, segmented
@@ -48,7 +50,8 @@ FOOT = 36  # px
 
 class _Foot(QFrame):
     """The last line: how far the measuring is, or what there is to know of the
-    plot, and what can be done about it, or how the plot is read."""
+    plot, and what can be done about it, or how the plot is read. It is there
+    with something to say."""
 
     def __init__(self):
         super().__init__()
@@ -83,6 +86,7 @@ class _Foot(QFrame):
             self.job.start(text, stop)
             self.job.show()
             self.at_rest.hide()
+            self.show()
         self.job.say(text)
         self.job.progress(done, total)
 
@@ -97,6 +101,7 @@ class _Foot(QFrame):
         verb, self._does = link or ("", None)
         self.way.setText(verb)
         self.way.setVisible(bool(verb))
+        self.setVisible(bool(text))
 
 
 class TimeSeriesWindow(ReadingOrder, ViewWindow):
@@ -109,6 +114,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         self.pages = [page(model) for page in PAGES]
         self._asked = False  # whether the page on screen is one that the user has chosen
         self._closed = False
+        self._warned = ""  # what the banner says went wrong: "measuring" or "saving"
         self._build_head()
         body = QWidget()
         column = QVBoxLayout(body)
@@ -185,6 +191,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
     def _turn_to(self, number):
         if self.pages[number] is not self.page:
             self.page.leave()
+            self._over("saving")  # (its way out would save what is on the other page)
         self.stack.setCurrentIndex(number)
         self.page_buttons[number].setChecked(True)
 
@@ -249,11 +256,12 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             self.badge.style().unpolish(self.badge)
             self.badge.style().polish(self.badge)
         self.card.renew(self.page)
+        self.head.setVisible(model.series is not None)
         if model.series is None:
             self.set_subject("")
             return
         self.set_subject(self.page.subject(), lambda: self.card.open_at(self.head.change_button, "below"))
-        self.head.subject.setToolTip(self.page.sentence())
+        self.head.subject.setToolTip(self.page.in_full())
 
     def _say_progress(self):
         """How far the measuring is, while it goes on; then what there is to know
@@ -261,12 +269,12 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         model, measurer = self.model, self.model.measurer
         done, total = measurer.progress()
         self._say_what_to_take()
-        if measurer.failed:
-            self.banner.say(
-                f"The images could not be measured: {menu_path('messages')} says why.", "error", ("Try again", model.try_again)
+        if not measurer.failed:
+            self._over("measuring")
+        elif self._warned != "measuring":
+            self._warn(
+                "measuring", f"The images could not be measured: {menu_path('messages')} says why.", ("Try again", model.try_again)
             )
-        else:
-            self.banner.hide()
         if measurer.reading:
             self.foot.at_work("Reading the headers", done, total, model.stop)
         elif measurer.measuring:
@@ -279,6 +287,18 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             self.foot.say(f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images")
         else:
             self._say_remarks()
+
+    def _warn(self, doing, text, way_out):
+        """Say in the banner what went wrong in ``doing`` something, until it is
+        done after all; ``way_out`` is (a verb, what it does)."""
+        self._warned = doing
+        self.banner.say(text, "error", way_out)
+
+    def _over(self, doing):
+        """That went well now."""
+        if self._warned == doing:
+            self._warned = ""
+            self.banner.hide()
 
     def _say_remarks(self):
         model, page = self.model, self.page
@@ -316,26 +336,37 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
 
     def save_data(self):
         """The numbers as a file."""
+        if not self.page.has_numbers():
+            return
         name = f"{self.page.stem()}.csv"
         path, kind = self._viewer.ask_where_and_how(self.model.pane, "Save numbers", name, *self.page.data_kinds, parent=self)
         if path is None:
             return
+        self._over("saving")
         why = self.page.why_not_written_as(kind)
         if why:
-            show_warning(self, "Not saved", why)
+            self._warn("saving", why, ("Save as CSV…", self.save_data))
             return
-        said, how = "Numbers saved", {"path": path}
+        said, how, write = "Numbers saved", {"path": path}, self.page.written_as(kind)
+
+        def save():
+            try:
+                write_replacing(path, write, lambda: False)
+            except OSError as e:
+                raise OSError(why_not_written(e, path)) from e
+
         try:
-            run_in_thread(
-                self, f"Saving {file_stem(path)}…", write_replacing, path, self.page.written_as(kind), lambda: False
-            )
+            run_in_thread(self, f"Saving {file_stem(path)}…", save)
         except Cancelled:
             said, how = "Saving cancelled", {"tone": "info"}
         except Exception as e:
-            asks = self._viewer if sip.isdeleted(self) else self
-            show_error(asks, "Could not save the file", f"Nothing was written to {path}.", e)
+            why = f"{os.path.basename(path)} could not be saved: {reason(e)}."
+            if sip.isdeleted(self):  # (closed while it was saved)
+                show_error(self._viewer, "Not saved", why, e)
+            else:
+                self._warn("saving", why, ("Save elsewhere…", self.save_data))
             return
-        if not sip.isdeleted(self):  # (closed while it was saved)
+        if not sip.isdeleted(self):
             toast(self, said, **how)
 
     def export_figure(self):

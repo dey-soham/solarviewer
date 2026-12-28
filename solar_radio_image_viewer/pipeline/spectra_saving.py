@@ -16,12 +16,13 @@ from astropy.io import fits
 from PyQt5.QtWidgets import QMessageBox
 
 from ..processing.temp_files import session_folder
+from ..ui.background import Cancelled
 from ..ui.busy import busy
 from ..ui.errors import ask, ask_text, message_box, show_error, show_warning
 from ..ui.messages import toast
 from ..ui.recent_files import recent_spectra
 from ..ui.saving import ask_save_path
-from .spectra_common import NAMES, file_stem, rebin, utc, write_replacing
+from .spectra_common import NAMES, QUANTITIES, file_stem, rebin, times_text, utc, write_replacing
 
 logger = logging.getLogger(__name__)
 
@@ -88,13 +89,19 @@ class SpectraSavingMixin:
         image = re.sub(r"\W+", "_", self._image_name())
         return f"{stem}_{image}" if image else stem
 
+    def path_to_save(self, ending, stem=None):
+        """What a file is to be called at first: after what is shown (or ``stem``)
+        with ``ending``, in the spectrum's folder."""
+        return os.path.join(self._folder(), (stem or self._shown_stem()) + ending)
+
     def _ask_save_path(self, parent, title, ending, filters, endings=(), stem=None):
         """The file to save to, or "" if none: named after what is shown (or
         ``stem``) with ``ending`` ("_cleaned.fits"), in the folder that was saved
         to last. A name typed without one of ``endings`` (that of ``ending`` by
         default) gets the chosen filter's. Never the file that is open."""
-        name = os.path.join(self._folder(), (stem or self._shown_stem()) + ending)
-        path, _filter = ask_save_path(parent, title, name, filters, *(endings or (os.path.splitext(ending)[1],)))
+        path, _filter = ask_save_path(
+            parent, title, self.path_to_save(ending, stem), filters, *(endings or (os.path.splitext(ending)[1],))
+        )
         if path and self._remote is None and self.current_filename and (
             os.path.realpath(path) == os.path.realpath(self.current_filename)
         ):
@@ -544,7 +551,7 @@ class SpectraSavingMixin:
     def _quantity(self):
         """What the file's values are, and what they are in ("" if it does not say)."""
         unit = self._unit()
-        if unit.lower() in ("amplitude", "intensity", "power", "flux", "flux density"):
+        if unit.lower() in QUANTITIES:
             # (what is measured, not its unit: "Amplitude" in this package's own spectra)
             return unit.capitalize(), ""
         return "Intensity", unit
@@ -588,40 +595,34 @@ class SpectraSavingMixin:
         return f"{name} above the background" + (f" ({unit})" if self._values_name(original=True).endswith(")") and unit else "")
 
     def exportFigure(self):
-        """The part of the spectrum in view, as it shows, as a picture or a
-        PDF for a paper."""
+        """The part of the spectrum in view, as it shows: a window asks how large it
+        is to be, and in which look and kind of file."""
         if self._original_data is None:
             return
         self._apply_set()
         if self._only_preview("save it"):
             return
-        path = self._ask_save_path(
-            self, "Save figure", "_spectrum.png",
-            "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;JPEG (*.jpg)", (".png", ".pdf", ".svg", ".jpg", ".jpeg"),
-        )
-        if not path:
-            return
-        from .spectra_figures import write_figure
+        from ..dialogs.figure_window import save_plot
+        from .spectra_figures import in_view
+        from .spectra_save_figure import OfSpectrum
 
-        canvas = self.canvas
-        picture, data, label = self._picture(), self._original_data, self._values_name()
-        limits = (canvas._vmin, canvas._vmax)
-        drift = tuple(canvas._drift_points) if len(canvas._drift_points) == 2 else None
-        tint, source = canvas._overlay, os.path.basename(self.current_filename)
-        name = os.path.basename(path)
+        canvas, picture, data = self.canvas, self._picture(), self._original_data
+        tint, drift = canvas._overlay, canvas._drift_points
+
+        def work(*_):
+            return [in_view(picture.parts(values), picture.view) if values is not None else () for values in (data, tint)]
+
         try:
-            self._server_work(
-                f"Saving {name}…",
-                lambda _, cancelled: write_replacing(
-                    path,
-                    lambda part: write_figure(part, picture, data, limits, label, drift, tint, source),
-                    cancelled,
-                ),
-            )
-        except Exception as e:
-            self._say_not_saved(e, "Could not save the figure", f"Nothing was written to {path}.")
+            parts, tinted = self._server_work("Drawing the figure…", work)
+        except Cancelled:
             return
-        toast(self, "Figure saved", path=path)
+        file = os.path.basename(self.current_filename)
+        what = " · ".join([file, *([times_text(*picture.view[0])] if picture.timed else [])])
+        subject = OfSpectrum(
+            what, f"Dynamic spectrum · {file}", canvas.graphics_widget, picture, parts, (canvas._vmin, canvas._vmax),
+            self._values_name(), tuple(drift) if len(drift) == 2 else None, tinted,
+        )
+        save_plot(self, subject, self.path_to_save("_spectrum"))
 
     def compareOriginalCleaned(self):
         """The part shown as the file has it, beside it as it would be saved,
@@ -649,7 +650,8 @@ class SpectraSavingMixin:
                 start = int(np.searchsorted(self._full_time_axis, times[0]))
                 noise = self._noise_image() if settings.noise else None
                 result = self._clean_rows(raw.copy(), times, start, settings, noise, cancelled, flags)
-            return original, result, limits if same else limits_of(original, scale)
+            own = limits if same else limits_of(original, scale)
+            return picture.parts(original), picture.parts(result), own
 
         try:
             original, cleaned, own = self._server_work("Comparing with the original…", work)

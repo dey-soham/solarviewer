@@ -61,6 +61,7 @@ MANY = 6  # curves: with more there is a button to hide them all
 DIGITS = 5  # of a value: as many as mean something
 WHOLE = "whole"  # the key of the whole image's curve
 DRAW_REGION = "Draw a region"
+NAME = 32  # letters of a region's name at most, where more stands after it in the line
 
 # What of a region a page can show, by its name in QUANTITIES, and what a menu
 # says of it
@@ -132,6 +133,16 @@ def column_name(name):
 def within(name):
     """The ``name`` of a curve within a sentence: a region's is as it is."""
     return "the whole image" if name == "Whole image" else name
+
+
+def in_short(name):
+    """The ``name`` of a region for the window's first line."""
+    return name if len(name) <= NAME else f"{name[: NAME - 1].rstrip(' ,')}…"
+
+
+def unit_once(text):
+    """``text`` with "30.46 MHz to 78.12 MHz" as "30.46 to 78.12 MHz"."""
+    return re.sub(r"(\S+) (\S+) to (\S+) \2", r"\1 to \3 \2", text)
 
 
 def in_a_column(values):
@@ -341,7 +352,7 @@ class CurveList(Heading):
         for (_box, value, note), text, more in zip_longest(self._made, texts, notes):
             more, tip = more or ("", "")
             value.setText(text or "")
-            note.setText(more)
+            note.setText(true_minus(more))
             note.setToolTip(tip)
             note.setVisible(bool(more))
 
@@ -488,6 +499,7 @@ class Page(QWidget):
         self._stack = QStackedWidget()
         self._nothing = Nothing()
         self._note, self._remedy = self._nothing.note, self._nothing.remedy
+        plot.setAccessibleName("Plot")
         self._stack.addWidget(plot)
         self._stack.addWidget(self._nothing)
         layout.addWidget(self._stack, 1)
@@ -533,23 +545,24 @@ class Page(QWidget):
 
     def of_what(self):
         """What is measured, for the window's first line: "Region 1"."""
-        regions = self.model.subject.regions
-        if len(regions) > 2:
-            return f"{len(regions)} regions and the whole image"
-        return " and ".join([", ".join(region.name for region in regions), "the whole image"]) if regions else "The whole image"
+        names = [region.name for region in self.model.subject.regions]
+        if len(names) > 2 or len(names) == 2 and len("".join(names)) > NAME:
+            return f"{len(names)} regions and the whole image"
+        return f"{', '.join(map(in_short, names))} and the whole image" if names else "The whole image"
 
     def subject(self):
         """That and of which images, in one line: "Region 1 · 59 images ·
         110.74 MHz · 13:25:00 to 13:29:54 UTC · Stokes I"."""
         model, (count, (frequency, rest)), when = self.model, self.shown_images(), ""
+        if self.channel_names:
+            frequency, rest = self.said_channels(), f"Stokes {model.subject.settings.stokes}"
         if self.of_one_time:
             count, when = self.axis.count(), self.axis.when()
         elif model.timed:
             low, high = model.part or model.whole
             dated = utc(low).date() != utc(high).date()
             when = " to ".join(dict.fromkeys((self.time_text(low, dated), self.time_text(high, dated)))) + " UTC"
-        frequency = re.sub(r"(\S+) (\S+) to (\S+) \2", r"\1 to \3 \2", frequency)  # (its unit once)
-        return " · ".join(filter(None, [self.of_what(), images(count), frequency, when, rest]))
+        return " · ".join(filter(None, [self.of_what(), images(count), unit_once(frequency), when, rest]))
 
     def how_to(self):
         """What the mouse does on the plot, in a sentence."""
@@ -663,6 +676,17 @@ class Page(QWidget):
         """Which channels of a cube it shows, besides the one on screen
         (Model.want)."""
         return None
+
+    @property
+    def channel_names(self):
+        """What those are called: "100.00 MHz"."""
+        return ()
+
+    def said_channels(self):
+        """That there are so many: "24 channels, 100.00 to 146.00 MHz"."""
+        names, count = self.channel_names, self.model.subject.channel_count
+        some = f"{len(names):,} of {count:,}" if len(names) < count else f"{count:,}"
+        return unit_once(f"{some} channels, {names[0]} to {names[-1]}")
 
     @property
     def of_one_time(self):
@@ -920,6 +944,11 @@ class Page(QWidget):
         switch.setToolTip(why or self.follow_tip)
         self._follow_note.setText(why or self.followed)
         self.follow_block.set_aside(self._said_of_follow(on))
+        self.follow_block.setVisible(self.something_follows())
+
+    def something_follows(self):
+        """Whether there is what can go along with the Sun: a region."""
+        return bool(self.model.subject.regions)
 
     def _said_of_follow(self, on):
         """What the block that has it says beside its title."""
@@ -1056,6 +1085,10 @@ class Page(QWidget):
         """What is shown: "59 images · 2023-03-10 13:25:00–13:29:58 UTC ·
         110.74 MHz · Stokes I"."""
         return self.say_images(*self.shown_images())
+
+    def in_full(self):
+        """That, for the tooltip of the first line."""
+        return self.sentence()
 
     def say_images(self, count, facts):
         """The same for ``count`` images that are what the ``facts`` say."""

@@ -7,15 +7,15 @@ a box of pixels); and how a number is written.
 import math
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
-from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
+from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPixmap
+from PyQt5.QtWidgets import QComboBox, QGridLayout, QLabel, QSpinBox, QVBoxLayout
 
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
+from ..ui.styles import SPACE_M, SPACE_S, SPACE_XL, themed
 from ..ui.widgets import DecimalSpinBox, kicker
 
 
 def field_label(text):
-    """A row's name at its left, as BatchWindow.row_label."""
+    """A row's name at its left."""
     label = QLabel(text)
     label.setObjectName("Label")
     metrics = label.fontMetrics()
@@ -126,15 +126,6 @@ def width_spin(value):
     return spin
 
 
-def opacity_spin(value):
-    spin = DecimalSpinBox()
-    spin.setRange(0.1, 1.0)
-    spin.setSingleStep(0.1)
-    spin.setValue(value)
-    spin.setToolTip("From 0.1, barely there, to 1, solid")
-    return spin
-
-
 LINE_STYLES = (("Solid", "-"), ("Dashed", "--"), ("Dotted", ":"), ("Dash-dot", "-."))
 
 
@@ -149,40 +140,12 @@ def line_style_combo(current="-", of=""):
     return combo
 
 
-def canvas_ground(canvas):
-    """Keep ``canvas``'s own ground, white by Matplotlib's choice, in the
-    theme's: the figure can fall a pixel short of the widget, showing it."""
-    themed(canvas, lambda palette: canvas.setPalette(QPalette(QColor(palette["window"]))))
-
-
 def name_in_title(widget, name, room=450):
     """An image's ``name`` for the title of a plot in a window like
     ``widget``: one longer than ``room`` (pixels, in the window's font)
     shortened in its middle, so that the title, drawn with ``wrap=True``, is
     in two lines in a narrow window and never wider."""
     return QFontMetrics(widget.font()).elidedText(name, Qt.ElideMiddle, room)
-
-
-def stat_row(rows, layout):
-    """``rows`` [(name, value), ...] added to ``layout`` as columns of a name
-    over a value, as the inspector's Max and RMS. Returns the value labels
-    by name."""
-    row = QHBoxLayout()
-    row.setSpacing(SPACE_L)
-    values = {}
-    for name, value in rows:
-        column = QVBoxLayout()
-        column.setSpacing(SPACE_XS // 2)
-        key = QLabel(name)
-        key.setObjectName("Meta")
-        column.addWidget(key)
-        values[name] = QLabel(value)
-        values[name].setTextInteractionFlags(Qt.TextSelectableByMouse)
-        column.addWidget(values[name])
-        row.addLayout(column)
-    row.addStretch()
-    layout.addLayout(row)
-    return values
 
 
 _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
