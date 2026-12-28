@@ -1,83 +1,107 @@
 """
-Region tab: the part of the image shown.
+How much of the image is seen: all of it, or a part, chosen by a box dragged on the
+preview, with its zoom buttons, in pixels, or as the main window shows it.
 """
 
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QLabel,
-    QPushButton,
-    QSpinBox,
-)
+from PyQt5.QtWidgets import QAction, QButtonGroup, QCheckBox, QPushButton, QSpinBox
 
 from ...ui.background import Cancelled
-from ...ui.widgets import ElidedLabel, as_typed
+from ...ui.widgets import ElidedLabel, as_typed, link_button, segmented
 from ..creator import reference_boxes, reference_shape
 from ..titles import name_among
-from .helpers import controls_row, enable_with_reason, form_group, hint, tab_page
+from .helpers import beside, enable_with_reason
 
 
-class RegionTabMixin:
-    """Region tab: the part of the image shown. Mixed into VideoCreationDialog."""
+class PartMixin:
+    """The part of the image that is shown. Mixed into VideoCreationDialog.
 
-    def _create_region_tab(self):
-        """Region tab: optional sub-region selection. Returns the tab's scroll area."""
-        scroll, layout = tab_page()
-        _, form = form_group("Region", layout)
-        self._region_form = form
+    ``region_enabled`` (a name of 1.4, as settings are kept with it) says whether
+    it is a part; the pixels of that are in four boxes. ``_screen_part`` is that
+    of the main window: (these pixels, the image they are of), None where that
+    shows all there is."""
 
-        self.region_enabled = QCheckBox("Show only a part of the image")
-        self.region_enabled.setToolTip(
-            "A zoomed video: the frames show the pixels below, enlarged\n"
-            "(as after dragging a box on the preview)"
-        )
-        self.region_enabled.toggled.connect(self._count_from_frame)
-        self.region_enabled.toggled.connect(self._follow_region_choices)
-        form.addRow(self.region_enabled)
+    _screen_part = None
 
-        def pixel(value):
+    def _make_shows_row(self):
+        self.region_enabled = QAction("Show only a part of the image", self)
+        self.region_enabled.setCheckable(True)
+        self.as_on_screen_button = QPushButton("As on screen")
+        self.whole_button, self.part_button = QPushButton("Whole"), QPushButton("A part")
+        buttons = [self.as_on_screen_button, self.whole_button, self.part_button]
+        group = QButtonGroup(self)
+        for button, tip in zip(buttons, (
+            "The part that the main window shows",
+            "All of the image",
+            "A part of it: drag a box on the picture, or type its pixels below",
+        )):
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            button.setToolTip(tip)
+            group.addButton(button)
+        self.whole_button.setChecked(True)
+        self.shows = segmented(buttons, stretch=True)
+        self.shows.chosen.connect(self._choose_shown)
+        self.add_row("Shows", self.shows)
+
+    def _choose_shown(self, which):
+        """The user has the part on the screen (0), all of it (1) or another part (2)."""
+        if which == 0:
+            bounds, of = self._screen_part
+            self._set_region(bounds, of)
+        elif which == 1:
+            self._set_region(None)
+        else:
+            self._part_block.set_open(True)  # (where one can say which)
+            if self._region_image and self._region_boxes() != self._extent and not self._is_screen_part():
+                self.region_enabled.setChecked(True)  # (the one there was before)
+            else:
+                self.set_region_preset(0.5)
+        self._follow_region_choices()
+
+    def _is_screen_part(self):
+        return self._screen_part is not None and (
+            self._current_region(), self._region_image
+        ) == (self._screen_part[0], self._screen_part[1])
+
+    def _make_part_block(self):
+        block = self._part_block = self.add_block("Part of the image", "part")
+
+        def pixel(value, name, tip):
             box = QSpinBox()
             box.setRange(0, 100000)
             box.setValue(value)
             box.setKeyboardTracking(False)
+            box.setAccessibleName(name)
+            box.setToolTip(f"{tip}, of the image in the video's coordinates (from 0)")
+            box.valueChanged.connect(self._follow_region_choices)
             return box
 
-        for axis in ("x", "y"):
-            low, high = pixel(0), pixel(1000)
+        for axis, first, last in (("x", "left", "right"), ("y", "bottom", "top")):
+            low = pixel(0, f"First {axis}", f"The {first} pixel shown")
+            high = pixel(1000, f"Last {axis}", f"The {last} pixel shown")
             setattr(self, f"{axis}_min_spinbox", low)
             setattr(self, f"{axis}_max_spinbox", high)
-            form.addRow(
-                hint(f"{axis.upper()} range"), controls_row((low, 1), "to", (high, 1), "px")
-            )
-        self.pixels_of_label = ElidedLabel(role="SecondaryText")
-        form.addRow(hint(""), self.pixels_of_label)
+            block.add_row(f"{axis.upper()}, pixels", beside((low, 1), "to", (high, 1)))
+        self.pixels_of_label = ElidedLabel(role="Hint")
+        self._pixels_of_words = block.add_row("", self.pixels_of_label)
 
-        presets = []
+        shares = []
         for percent in (25, 50, 75):
-            button = QPushButton(f"{percent}%")
+            button = link_button(f"{percent}%", lambda _=False, p=percent: self.set_region_preset(p / 100))
             button.setToolTip(f"The middle {percent}% of the image's width and height")
-            button.clicked.connect(lambda _=False, p=percent: self.set_region_preset(p / 100))
-            presets.append(button)
-        form.addRow(hint("Middle"), controls_row(*presets, stretch=True))
+            shares.append(button)
+        block.add_row("The middle", beside(*shares, stretch=True))
 
-        self.track_rotation_check = QCheckBox("Follow solar rotation")
-        form.addRow(self.track_rotation_check)
-
-        drag_hint = QLabel(
-            "Or drag a box on the preview; the zoom buttons above it zoom in and out, "
-            "show the whole image or 1° × 1°, as in the main window."
-        )
-        drag_hint.setWordWrap(True)
-        drag_hint.setObjectName("SecondaryText")
-        layout.addWidget(drag_hint)
-        layout.addStretch()
+        self.track_rotation_check = QCheckBox("Go with the Sun's rotation")
+        block.body.addWidget(self.track_rotation_check)
 
         self._extent = self._region_boxes()  # what the boxes hold until a region is chosen
         self._boxes_are_in = self.coordinates_combo.currentData()
+        self.region_enabled.toggled.connect(self._count_from_frame)
+        self.region_enabled.toggled.connect(self._follow_region_choices)
         self.coordinates_combo.currentIndexChanged.connect(self._follow_region_choices)
         # (chosen by hand; with settings or a view, the region comes along)
         self.coordinates_combo.activated.connect(self._keep_boxes_on_sky)
-        self._follow_region_choices()
-        return scroll
 
     def _region_boxes(self):
         """What the boxes say: (x_min, x_max, y_min, y_max)."""
@@ -104,7 +128,6 @@ class RegionTabMixin:
     def set_region_preset(self, share):
         """Show the middle ``share`` (0 to 1) of the image's width and height."""
         if not self._preview_files:
-            self.show_status_message("There is no frame yet: choose the images on the Input tab")
             return
         # The image's size: known from the preview, or read now
         geometry, image = self._preview_geometry, self._image_drawn()
@@ -121,27 +144,25 @@ class RegionTabMixin:
         self._set_region((left, left + wide - 1, bottom, bottom + high - 1), of=image)
 
     def _follow_region_choices(self, *_):
-        """Enable what a region uses, with tooltips that say why it is off."""
-        region = self.region_enabled.isChecked()
-        for box, side in (
-            (self.x_min_spinbox, "left"), (self.x_max_spinbox, "right"),
-            (self.y_min_spinbox, "bottom"), (self.y_max_spinbox, "top"),
-        ):
-            enable_with_reason(
-                box,
-                region,
-                f"The {side} pixel shown, of the image in the video's coordinates (from 0)",
-                "The whole image is shown: tick Show only a part of the image to choose one",
-            )
+        """Which part is shown is said by the row Shows; what a part uses is there
+        while there is one, with a tooltip where it is off."""
+        region = self._current_region()
+        shown = self.whole_button
+        if region:
+            shown = self.as_on_screen_button if self._is_screen_part() else self.part_button
+        self.as_on_screen_button.setVisible(self._screen_part is not None)
+        shown.setChecked(True)
+        self._part_block.setVisible(region is not None)
+        if region:
+            x_min, x_max, y_min, y_max = region
+            self._part_block.set_aside(f"{x_max - x_min + 1:,} × {y_max - y_min + 1:,} px")
         enable_with_reason(
             self.track_rotation_check,
-            region and self._on_solar_xy(),
-            "Move the region with the Sun's differential rotation, so that a\n"
-            "feature on the disk stays in view. Off, it stays at its Solar X and Y,\n"
-            "or at its pixels in cut-outs that follow the rotation themselves",
-            "Needs Solar X and Y: choose Helioprojective coordinates on the Display tab"
-            if region
-            else "Moves a region: show only a part of the image first",
+            self._on_solar_xy(),
+            "Move the part with the Sun's differential rotation, so that a feature on\n"
+            "the disk stays in view. Off, it stays at its Solar X and Y, or at its\n"
+            "pixels in cut-outs that follow the rotation themselves",
+            "Needs Solar X and Y: choose Solar XY under Coordinates and unit",
         )
         self._say_whose_pixels()
 
@@ -157,11 +178,11 @@ class RegionTabMixin:
             self._moved_in = self._preview_geometry["asked"][-2:]  # (the coordinates and the images)
         elsewhere = self._on_solar_xy() or moved
         several = len(self._grids) > 1 or self._moved_in == self._region_asked()[-2:]
-        self._region_form.show_row(self.pixels_of_label, bool(of) and (elsewhere or several))
+        self.show_row(self._pixels_of_words, bool(of) and (elsewhere or several))
         text = tip = ""
         if of and of != self._image_drawn() and elsewhere:
             text = f"Pixels of {name_among(of, self._preview_files)}"
-            why = lost or "The region was chosen on this image; the others show the same part of the Sun"
+            why = lost or "The part was chosen on this image; the others show the same part of the Sun"
             tip = as_typed(f"{why}\n{of}")
         self.pixels_of_label.setFullText(text)
         self.pixels_of_label.setToolTip(tip)
@@ -234,7 +255,6 @@ class RegionTabMixin:
         except Cancelled:
             self._boxes_are_in = before
             self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(before))
-            self.show_status_message("Cancelled")
             return
         if region:
             self._set_region(*region)

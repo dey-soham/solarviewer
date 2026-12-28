@@ -1,36 +1,29 @@
 """
-The preview: rendering requests, playing, and choosing the region on it.
+The preview: rendering requests, playing, and choosing the part of the image on it.
 """
 
-import time
+from datetime import datetime
 
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QLineEdit,
-    QSpinBox,
-    QWidget,
-)
+from PyQt5.QtWidgets import QComboBox, QLineEdit
 
-from ...ui.widgets import DecimalSpinBox, NumberEdit, as_typed
-from ..titles import file_name
+from ...ui.indicator import pill_text
+from ...ui.messages import toast
+from ...ui.widgets import as_typed
+from ..titles import has_tenths, time_text
 from .preview import frame_point_to_region, zoom_region
-
-NOTICE_S = 10  # a message still stands after the frame it changed is drawn, if not older
 
 
 class PreviewMixin:
-    """The preview: rendering requests, playing, and choosing the region on it. Mixed into VideoCreationDialog."""
+    """The preview: rendering requests, playing, and choosing the part of the image on it. Mixed into VideoCreationDialog."""
 
     def show_status_message(self, text):
-        """Say ``text`` under the preview, now and once the frame it may have
-        changed is drawn. (The main window's style dialogs call this, too.)"""
-        self._notice = text, time.monotonic()
-        self.preview_panel.status_label.setText(text)
+        """Say ``text`` over the preview for a while. (The cards of the main window's
+        overlays call this, too.)"""
+        toast(self, text, tone="info")
 
     def schedule_preview(self, *_, delay=250):
         """Re-render the preview shortly (settings often change in bursts)."""
-        self._plan_outdated = True
+        self._plan_outdated, self._said_done = True, False
         self._preview_timer.start(delay)
 
     def _request_preview(self):
@@ -42,8 +35,9 @@ class PreviewMixin:
             self._boxes_are_in = self.coordinates_combo.currentData()
             self._plan_request += 1
             spec = self._plan_spec(self._video_options())
-            if spec.remote is not None and self._found_in != (spec.remote, spec.folder, spec.pattern):
-                self.files_found_label.start(f"Reading the folder on {spec.remote.label}…")
+            if self._found_in != (spec.remote, spec.folder, spec.pattern):
+                where = f" on {spec.remote.label}" if spec.remote is not None else ""
+                self.files_found_label.start(f"Reading the folder{where}…")
             self._planner.request(self._plan_request, spec)
         elif self._plan is not None:
             self._preview_plan(self._plan)
@@ -51,19 +45,22 @@ class PreviewMixin:
     def _on_plan_status(self, request_id, text, done, total):
         if request_id != self._plan_request:
             return
+        words = pill_text(text, done, total)
         if not self.frames_table.rowCount():  # (the images are chosen, but not listed yet)
-            self.frames_summary_label.setText(text)
-        if self._scanning:
-            self.files_found_label.start(text)
-        else:
-            self.preview_panel.show_working(text, done, total)
+            self.frames_summary_label.setText(words)
+        if self.files_found_label.running:
+            self.files_found_label.start(words)
+        self.preview_panel.show_working(text, done, total)
 
     def _on_planned(self, request_id, result):
         if request_id != self._plan_request or self._plan_outdated:
             return  # another plan is on its way
         self._plan = result
         self._on_scanned(result)
+        self._say_subject(result)
         self._offer_for_images(result)
+        self._show_whether_empty(result)
+        self._suggest_output()
         self._preview_plan(result)
 
     def _offer_for_images(self, plan):
@@ -76,10 +73,9 @@ class PreviewMixin:
         self._follow_region_choices()
 
     def _offer_video(self, problem=""):
-        """Enable Create video, or say in its tooltip why it can't be made."""
-        if not self._making_video():
-            self.create_btn.setEnabled(not problem)
-            self.create_btn.setToolTip(problem or "Make the video (Ctrl+Enter)")
+        """Save video can be pressed, or the foot says what is missing for it."""
+        self._why_no_video = problem
+        self._say_will()
 
     def _preview_plan(self, plan):
         """Show what ``plan`` says, and render the frame of the slider."""
@@ -88,20 +84,21 @@ class PreviewMixin:
         options = self._video_options()
         files, problem = self._use_plan(plan, options)
         panel = self.preview_panel
-        self._offer_video(problem[1] if problem else "")
         if problem:
             self._preview_request += 1  # (a frame still on its way is no answer)
-            self._preview_files = []
+            self._preview_files, self._frame_times = [], []
             self._preview_geometry = self._last_preview_frame = None
+            self._offer_video(problem[1])
             self._update_estimate()
             panel.slider.setEnabled(False)
             panel.show_remote(False)
-            panel.set_playable("There are no frames to play")
+            panel.set_playable("There are no images to play")
             panel.set_zoomable(False)
-            panel.frame_label.setText("")
-            panel.show_idle("")
+            panel.show_place()
+            panel.show_idle()
             panel.show_message(problem[1])
             panel.show_problems([])
+            self._say_of_range(None)
             return
 
         place = self._place_in(files)
@@ -109,8 +106,11 @@ class PreviewMixin:
             self._preview_files = files
             # Other frames: fetch only the sample until asked for all again
             self._end_render_all()
+        self._frame_times = options.get("frame_times") or []
+        self._offer_video()
         panel.slider.blockSignals(True)
         panel.slider.setRange(0, len(files) - 1)
+        panel.slider.setPageStep(max(1, len(files) // 10))
         panel.slider.setValue(place)
         panel.slider.blockSignals(False)
         panel.slider.setEnabled(len(files) > 1)
@@ -118,14 +118,23 @@ class PreviewMixin:
         index = panel.slider.value()
         # The frame shown is the reference for presets and region selection
         self.reference_image = files[index]
-        panel.frame_label.setText(f"{index + 1:,} / {len(files):,}")
-        panel.frame_label.setToolTip(as_typed(files[index]))
+        self._show_place(index)
 
         if panel.image_label.pixmap() is None:
             panel.show_message("")  # (that there was nothing to show: there is now, and it is on its way)
         self._requested = {"image": files[index], "asked": self._region_asked()}
         self._preview_request += 1
         self._preview_renderer.request(self._preview_request, files, index, options)
+
+    def _show_place(self, index):
+        """Under the preview: when the frame ``index`` was taken, and which it is."""
+        files, times = self._preview_files, self._frame_times
+        when = times[index] if index < len(times) else None
+        text = time_text(when, has_tenths(times)) if when else ""
+        if isinstance(when, datetime):  # (the day only where there are several)
+            days = {other.date() for other in times if isinstance(other, datetime)}
+            text = f"{text[11:] if len(days) == 1 else text} UTC"
+        self.preview_panel.show_place(text, f"{index + 1:,} of {len(files):,}", as_typed(files[index]))
 
     def _place_in(self, files):
         """Which frame of the new ``files`` to show: that of the image shown,
@@ -150,36 +159,35 @@ class PreviewMixin:
         panel = self.preview_panel
         self._update_remote_preview()
         panel.set_zoomable(bool(geometry), bool(geometry and geometry.get("pixel_scale_deg")))
+        panel.show_idle()
         if frame is None:
-            # No image can be shown as chosen (its reason), or an error (said
-            # in the status line)
+            # No image can be shown as chosen (its reason), or an error (which
+            # a video may not have: it can be made)
             self._last_preview_frame = None
-            self._update_estimate()
             reason = problems[0] if problems else ""
             self._offer_video(reason)
+            self._update_estimate()
             panel.show_problems([])
-            panel.show_idle("" if reason else None)
-            panel.show_message(reason or "This frame could not be drawn")
+            why = self._preview_renderer.failure
+            panel.show_message(reason or "\n".join(filter(None, ("This frame could not be drawn", why))))
             return
         panel.show_problems(problems)
-        panel.show_frame(frame)
+        if not self._making_video():  # (it shows the frames of that as they are made)
+            panel.show_frame(frame)
         self._last_preview_frame = frame
+        self._offer_video()
         self._update_estimate()
         if geometry:
             self._show_extent(geometry["whole"])
             self._show_range_of_frame(geometry["range"])
-        height, width = frame.shape[:2]
-        text = f"{file_name(self.reference_image)} · frame size {width:,} × {height:,} px"
-        notice, since = self._notice
-        self._notice = "", 0
-        panel.show_idle(notice if notice and time.monotonic() - since < NOTICE_S else text)
+            self._say_of_range(geometry.get("of_all"))
 
     def _update_remote_preview(self):
         """For images on a server: how many frames the preview has, and Play
         only once all are fetched."""
         panel = self.preview_panel
         renderer = self._preview_renderer
-        few = "" if len(self._preview_files) > 1 else "There is only one frame"
+        few = "" if len(self._preview_files) > 1 else "There is only one image"
         if self.remote is None:
             panel.show_remote(False)
             panel.set_playable(few)
@@ -187,28 +195,28 @@ class PreviewMixin:
         panel.show_remote(
             True, renderer.all_fetched, renderer.fetched_frames, len(self._preview_files)
         )
-        panel.render_all_button.setEnabled(not renderer.render_all)
+        panel.render_all_button.setVisible(not renderer.render_all)
         panel.set_playable(
-            few or ("" if renderer.all_fetched else "Render all frames first, to play the preview")
+            few or ("" if renderer.all_fetched else "Fetch all first, to play the preview")
         )
 
-    def _render_all_frames(self):
+    def _render_all_frames(self, *_):
         """Fetch every frame's images, then preview (and play) all of them."""
         self._preview_renderer.render_all = True
-        self.preview_panel.render_all_button.setEnabled(False)
+        self.preview_panel.render_all_button.hide()
         self.preview_panel.stop_fetch_button.show()
         self.schedule_preview(delay=0)
 
-    def _stop_render_all(self):
+    def _stop_render_all(self, *_):
         """Back to the sample frames; the request this makes stops the fetch."""
         self._end_render_all()
-        self.preview_panel.show_idle("Cancelled")
+        self.preview_panel.show_idle()
         self.schedule_preview(delay=0)
 
     def _end_render_all(self):
         self._preview_renderer.render_all = False
         panel = self.preview_panel
-        panel.render_all_button.setEnabled(True)
+        panel.render_all_button.show()
         panel.stop_fetch_button.hide()
 
     # ---------- Region from the preview (drag, zoom buttons) ----------
@@ -237,30 +245,18 @@ class PreviewMixin:
         ``of``, or the whole image for None."""
         if bounds is None:
             self.region_enabled.setChecked(False)
-            self.show_status_message("Whole image")
             return
         self._set_region_boxes(bounds)
         self.region_enabled.setChecked(True)
         self._region_image = of
-        self._say_whose_pixels()
+        self._follow_region_choices()
         self.schedule_preview()  # (the same numbers can be of another image)
-        x_min, x_max, y_min, y_max = bounds
-        self.show_status_message(
-            f"Region {x_max - x_min + 1:,} × {y_max - y_min + 1:,} px "
-            f"(x {x_min}–{x_max}, y {y_min}–{y_max})"
-        )
-
-    def _shown_geometry(self):
-        """Geometry of the frame in the preview, or None (and a note)."""
-        if not self._preview_geometry:
-            self.show_status_message("Wait for the preview to choose a region")
-        return self._preview_geometry
 
     def _on_region_dragged(self, left, top, right, bottom):
         """A box dragged on the preview: show only that part of the image
-        (or, while Choose on preview is on, make it the line plot's box)."""
-        geometry = self._shown_geometry()
-        if not geometry:
+        (or, while that is asked for, make it the light curve's box)."""
+        geometry = self._preview_geometry
+        if not geometry or self._making_video():
             return
         x0, y0 = frame_point_to_region(geometry, left, bottom)
         x1, y1 = frame_point_to_region(geometry, right, top)
@@ -286,19 +282,18 @@ class PreviewMixin:
         return region, of, geometry["region_image"] or geometry
 
     def _zoom(self, factor):
-        geometry = self._shown_geometry()
+        geometry = self._preview_geometry
         if geometry:
             region, of, image = self._region_to_zoom(geometry)
             self._set_region(zoom_region(region, image["whole"], factor=factor), of)
 
-    def _zoom_one_degree(self):
-        geometry = self._shown_geometry()
+    def _zoom_one_degree(self, *_):
+        geometry = self._preview_geometry
         if not geometry:
             return
         region, of, image = self._region_to_zoom(geometry)
         scale = image["pixel_scale_deg"]
         if not scale:
-            self.show_status_message("1° × 1° needs images with sky coordinates")
             return
         size = (1.0 / scale[0], 1.0 / scale[1])
         self._set_region(zoom_region(region, image["whole"], size=size), of)
@@ -308,10 +303,10 @@ class PreviewMixin:
     def _on_preview_slider(self, place):
         if place < len(self._preview_files):
             self.reference_image = self._preview_files[place]
+            self._show_place(place)
         self._preview_timer.start(0)  # the same frames: no need to plan them
 
     def _toggle_play(self, playing):
-        self.preview_panel.set_playable()  # (its tooltip)
         if playing:
             self._play_timer.start(max(40, int(1000 / self.fps_spinbox.value())))
         else:
@@ -326,16 +321,22 @@ class PreviewMixin:
 
     def _watch_settings(self):
         """Re-render the preview when any setting that changes the frames does."""
-        for widget in self.tab_widget.findChildren(QWidget):
-            if self._output_tab.isAncestorOf(widget):
-                continue  # file, frame rate, quality: same frames
+        same_frames = (
+            self.fps_spinbox, self.output_file_edit, self.format_combo, self.quality_combo,
+            self.multiprocessing_check, self.cores_spinbox,
+        )
+        for name in self._PRESET_WIDGETS:
+            if name in ("range_mode_combo", "colormap_combo"):  # (these say so themselves)
+                continue
+            widget = getattr(self, name)
+            if widget in same_frames:
+                continue
             if isinstance(widget, QComboBox):
                 widget.currentIndexChanged.connect(self.schedule_preview)
-            elif isinstance(widget, QCheckBox):
-                widget.toggled.connect(self.schedule_preview)
-            elif isinstance(widget, (QSpinBox, DecimalSpinBox, NumberEdit)):
+            elif hasattr(widget, "valueChanged"):  # (a field for a number, too)
                 widget.valueChanged.connect(self.schedule_preview)
-            elif isinstance(widget, QLineEdit) and not isinstance(
-                widget.parent(), (QSpinBox, DecimalSpinBox, QComboBox)
-            ):
+            elif isinstance(widget, QLineEdit):
                 widget.textChanged.connect(self.schedule_preview)
+            else:
+                widget.toggled.connect(self.schedule_preview)
+        self.text_size_combo.currentIndexChanged.connect(self.schedule_preview)

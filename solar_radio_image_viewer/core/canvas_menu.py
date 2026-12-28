@@ -1,7 +1,7 @@
 """
 The menus of a right click on the picture: what one wants with what is under
-the pointer, an annotation, a region or the place itself, and then what one
-wants most often. None has more than ten entries, nor one that cannot act.
+the pointer, an annotation, a line of the Ruler or the Profile, a region or the
+place itself, and then what one wants most often. None has more than ten entries, nor one that cannot act.
 Beside the image they are about what is there, the colours or the axes; on the
 pages of the panel at the right, a number, a region of the table or a switch.
 
@@ -71,8 +71,8 @@ class CanvasMenuMixin:
     ``_annot_at``, ``annotations_can_be_held``, ``_cached_csys_record``, ``_cached_fits_header``,
     ``canvas``, ``centre_view``, ``chosen_annotations``, ``current_image_data``, ``delete_annotation``,
     ``delete_region``, ``display_page``, ``duplicate_annotation``, ``edit_annotation``, ``end_tool``, ``figure``,
-    ``image_stats_table``, ``_in_kelvin``, ``info_page``, ``levels``, ``measure_page``, ``_nav_axes``,
-    ``_observation_datetime``, ``page``,
+    ``image_stats_table``, ``_in_kelvin``, ``info_page``, ``levels``, ``line_at``, ``measure_page``, ``_nav_axes``,
+    ``_observation_datetime``, ``offer_line``, ``page``,
     ``painted_composite``, ``region_at``, ``region_can_be_held``, ``select_annotation``,
     ``select_region``, ``set_annotation_tool``, ``show_annotation_properties``,
     ``show_status_message``, ``stats_table``, ``_type_text``, ``value_unit``, ``window``
@@ -99,10 +99,11 @@ class CanvasMenuMixin:
         # The place that the readout is of: event.x and event.y are cut to
         # whole pixels, which a screen of 125% has more of than the mouse
         place, annotation = self.canvas.mouseEventCoords(event.guiEvent), self._annot_at(event)
+        line = self.line_at(event) if annotation is None else None
         # (once all that follows the mouse knows that the button is up)
-        QTimer.singleShot(0, lambda: self._open_canvas_menu(*place, annotation))
+        QTimer.singleShot(0, lambda: self._open_canvas_menu(*place, annotation, line))
 
-    def _open_canvas_menu(self, at_x, at_y, annotation=None):
+    def _open_canvas_menu(self, at_x, at_y, annotation=None, line=None):
         """The menu, at the mouse, of the place ``at_x``, ``at_y`` on the canvas."""
         self.page.player.stop()  # (it is of the image on screen)
         # (not event.inaxes, which goes by the view drawn last: there may be a new one)
@@ -110,7 +111,7 @@ class CanvasMenuMixin:
         if ax is None:
             return
         if annotation is not None or ax.bbox.contains(at_x, at_y):
-            menu = self.canvas_menu(*ax.transData.inverted().transform((at_x, at_y)), annotation)
+            menu = self.canvas_menu(*ax.transData.inverted().transform((at_x, at_y)), annotation, line)
         else:
             menu = self.colours_menu() if self._over_colorbar(at_x, at_y) else self.axes_menu()
         menu.exec_(QCursor.pos())
@@ -124,30 +125,33 @@ class CanvasMenuMixin:
         )
 
     # ---------------------------------------------------------- on the image
-    def canvas_menu(self, x, y, annotation=None):
+    def canvas_menu(self, x, y, annotation=None, line=None):
         """The menu of the place (``x``, ``y``), in pixels of the image, where
-        ``annotation`` (kind, annotation) is or else, maybe, a region: that is
-        selected."""
-        region = None if annotation is not None else self.region_at(x, y)
+        ``annotation`` (kind, annotation) is, or the ``line`` of a tool, or else,
+        maybe, a region: that is selected."""
+        region = self.region_at(x, y) if annotation is None and line is None else None
+        bare = annotation is None and line is None and region is None
         if region is not None:
             self.select_region(region)  # (then the commands for it can act)
         menu = SpotMenu(self.canvas, self.window())
         if annotation is not None:
             self._offer_annotation(menu, annotation)
+        elif line is not None:
+            self.offer_line(menu, line)
         elif region is not None:
             self._offer_region(menu, region)
         self._offer_place(menu, x, y)
-        if annotation is None and region is None:
+        if bare:
             menu.addSeparator()
         if annotation is None:
             menu.entry("Centre here", lambda: self.centre_view(x, y))
-        if annotation is None and region is None:
+        if bare:
             menu.commands("whole image", "the sun")
             menu.addSeparator()
             menu.entry("Add text here", lambda: self._add_text_at(x, y))
         if region is None:
             menu.commands("copy picture", "save figure")
-        if annotation is None and region is None and self._observation_datetime() is not None:
+        if bare and self._observation_datetime() is not None:
             self._offer_this_time(menu)
         menu.addSeparator()
         menu.commands("find a command")
