@@ -50,7 +50,7 @@ from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
 from ..ui.messages import fault, not_opened, toast
 from ..ui.styles import SPACE_L, SPACE_S, set_tone
-from ..ui.widgets import ScrollPage, link_button, segmented
+from ..ui.widgets import ScrollPage, icon_button, link_button, segmented
 from ..ui.work_window import ViewWindow
 from ..utils.reasons import OFFLINE, because, clause, ended
 from ..utils.typed_times import TYPE_EITHER, typed_time
@@ -74,7 +74,6 @@ from .widgets import (
     ElidedLabel,
     EventTable,
     Headline,
-    icon_button,
     set_source_note,
     source_note,
 )
@@ -548,14 +547,14 @@ class NOAAEventsViewer(
         what this window is, and asking for the day once more."""
         head = self.head
         head.subject.hide()  # (the day and its headline are)
-        head.add_lead(icon_button("chevron-left", "Day before", "Alt+Left", lambda: self._step_day(-1)))
+        head.add_lead(icon_button("chevron-left", "Day before (Alt+Left)", lambda: self._step_day(-1)))
         self.date_edit = head.add_lead(QLineEdit())
         self.date_edit.setAccessibleName("Day, UTC")
         self.date_edit.setToolTip(DATE_TIP)
         self.date_edit.setFixedWidth(136)
         attach_date_picker(self.date_edit, lambda text: self._date_committed(), fmt=DATE_FORMAT)
         self.date_edit.editingFinished.connect(self._date_committed)
-        head.add_lead(icon_button("chevron-right", "Day after", "Alt+Right", lambda: self._step_day(1)))
+        head.add_lead(icon_button("chevron-right", "Day after (Alt+Right)", lambda: self._step_day(1)))
         self.summary_label = head.add_lead(Headline())
 
         self.activity_line = head.add_step(ActivityLabel(label=ElidedLabel(mode=Qt.ElideMiddle)))
@@ -566,7 +565,7 @@ class NOAAEventsViewer(
         self.help_btn = head.add_step("What is this?", self.explain)
         self.help_btn.setObjectName("GhostButton")
         self.help_btn.setToolTip("What this page shows, and what its words mean")
-        self.fetch_btn = head.add_step(icon_button("refresh-cw", "Fetch again", "F5", self.fetch_again))
+        self.fetch_btn = head.add_step(icon_button("refresh-cw", "Fetch again (F5)", self.fetch_again))
         self.fetch_btn.setToolTip(FETCH_TIP)
 
     def _to_date_field(self):

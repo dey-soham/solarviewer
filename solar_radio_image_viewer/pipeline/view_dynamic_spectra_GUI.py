@@ -42,7 +42,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSplitter,
     QStackedWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -57,14 +56,14 @@ from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import bring_forward
-from ..ui.icons import add_icon, set_icon
+from ..ui.icons import add_icon
 from ..ui.messages import fault, toast
 from ..ui.open_image import copied_paths
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.saving import not_written
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
-from ..ui.widgets import segmented
+from ..ui.widgets import icon_button, more_button, segmented
 from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
 from ..utils.words import counted, listed
@@ -538,14 +537,7 @@ class MainWindow(
         self.saveBtn.setToolTip("The spectrum as it is cleaned here, in a new file (Ctrl+S)")
         self.exportBtn = self.add_step("Save figure…", self.exportFigure, icon="save")
         self.exportBtn.setToolTip("The part in view, for a paper, a slide or the web (Ctrl+E)")
-        self.moreBtn = QToolButton()
-        self.moreBtn.setObjectName("IconOnlyNBGButton")
-        set_icon(self.moreBtn, "ellipsis")
-        self.moreBtn.setAccessibleName("More")
-        self.moreBtn.setToolTip("More: compare with the original, masks files, spectrum information")
-        self.moreBtn.setPopupMode(QToolButton.InstantPopup)
-        self.moreBtn.setMenu(self._more_menu())
-        self.add_step(self.moreBtn)
+        self.moreBtn = self.add_step(more_button("compare with the original, masks files, spectrum information", self._more_menu()))
         self.head.hide()
 
     def _time_bar(self):
@@ -664,25 +656,10 @@ class MainWindow(
 
     def _pager(self):
         """First, previous, page / pages, next, last (Pages mode)."""
-        self.firstBtn = QPushButton()
-        self.firstBtn.setToolTip("First page")
-        self.firstBtn.clicked.connect(self.onFirstPage)
-        self.prevBtn = QPushButton()
-        self.prevBtn.clicked.connect(self.onPrevPage)
-        self.nextBtn = QPushButton()
-        self.nextBtn.clicked.connect(self.onNextPage)
-        self.lastBtn = QPushButton()
-        self.lastBtn.setToolTip("Last page")
-        self.lastBtn.clicked.connect(self.onLastPage)
-        self.prevBtn.setToolTip("Previous page ([)")
-        self.nextBtn.setToolTip("Next page (])")
-        for button, name in (
-            (self.firstBtn, "chevron-first"), (self.prevBtn, "chevron-left"),
-            (self.nextBtn, "chevron-right"), (self.lastBtn, "chevron-last"),
-        ):
-            button.setAccessibleName(button.toolTip().split(" (")[0])
-            button.setObjectName("IconOnlyNBGButton")
-            set_icon(button, name)
+        self.firstBtn = icon_button("chevron-first", "First page", self.onFirstPage)
+        self.prevBtn = icon_button("chevron-left", "Previous page ([)", self.onPrevPage)
+        self.nextBtn = icon_button("chevron-right", "Next page (])", self.onNextPage)
+        self.lastBtn = icon_button("chevron-last", "Last page", self.onLastPage)
         self.pageLabel = QLabel()
         self.pageLabel.setAlignment(Qt.AlignCenter)
         self.pageLabel.setTextFormat(Qt.RichText)

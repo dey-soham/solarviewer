@@ -86,7 +86,7 @@ from ..ui.styles import (
     text_font,
     theme_manager,
 )
-from ..ui.widgets import link_button, quiet_button, segmented
+from ..ui.widgets import link_button, more_button, quiet_button, segmented
 from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from ..utils.sizes import size_text
@@ -1080,15 +1080,8 @@ class PipelineLoggerGUI(FileViewer):
         return field
 
     def _more(self):
-        button = QToolButton()
-        button.setObjectName("IconOnlyNBGButton")
-        set_icon(button, "ellipsis")
-        button.setAccessibleName("More")
-        button.setToolTip("More: read the log again, copy lines, keyboard shortcuts")
-        button.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(button)
-        menu.aboutToShow.connect(lambda: self._fill_more(menu))
-        button.setMenu(menu)
+        button = more_button("read the log again, copy lines, keyboard shortcuts")
+        button.menu().aboutToShow.connect(lambda: self._fill_more(button.menu()))
         return button
 
     def _fill_more(self, menu):
