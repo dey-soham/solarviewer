@@ -163,7 +163,7 @@ class PartMixin:
             "Move the part with the Sun's differential rotation, so that a feature on\n"
             "the disk stays in view. Off, it stays at its Solar X and Y, or at its\n"
             "pixels in cut-outs that follow the rotation themselves",
-            "Needs Solar X and Y: choose Solar XY under Coordinates and unit",
+            "Needs Solar X and Y: choose Solar XY under Unit and coordinates",
         )
         self._say_whose_pixels()
 

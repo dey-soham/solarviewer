@@ -157,7 +157,7 @@ def _of_series(shown, around, peak, page):
         chosen, own = spread(found, around.itself, 4), found.index(around.itself)
         apart = within(max(abs(one.seconds) for one in found))
         rows.append(Choice(
-            "spectrum", _in_new_tab(f"Each in its own range, {apart}", page), options=tuple(names_of(found)),
+            "spectrum", _in_new_tab(f"Each on its own range, {apart}", page), options=tuple(names_of(found)),
             chosen=tuple(i for i, one in enumerate(found) if one in chosen), always=(own,), most=MOST_BESIDE,
             why_most=f"A tab has room for {MOST_BESIDE} images: untick another one first",
         ))

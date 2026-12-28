@@ -116,11 +116,11 @@ class DisplayPageMixin:
         with one of those (_follow_threshold_use)."""
         self.polarization_block = section = Section("Polarization", parent=page)
         self.threshold_entry = QLineEdit("10")
-        self.threshold_entry.setAccessibleName("Threshold")
+        self.threshold_entry.setAccessibleName("Blank where weaker than")
         self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
         inline_unit(self.threshold_entry, "σ")
         self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
-        self.sun_limit_entry.setAccessibleName("Within")
+        self.sun_limit_entry.setAccessibleName("Blank further from the Sun than")
         self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
         inline_unit(self.sun_limit_entry, "′")
         for entry in (self.threshold_entry, self.sun_limit_entry):

@@ -583,7 +583,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
             self.folder.refuse()
 
     def _choose_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Choose the folder to save in", self.folder.text(), QFileDialog.ShowDirsOnly)
+        path = QFileDialog.getExistingDirectory(self, "Choose a folder to save in", self.folder.text(), QFileDialog.ShowDirsOnly)
         if path:
             self._take_folder(path)
 

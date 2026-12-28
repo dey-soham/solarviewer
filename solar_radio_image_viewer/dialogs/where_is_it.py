@@ -219,7 +219,7 @@ class WhereIsItDialog(QDialog):
         nothing = QVBoxLayout(self._none)
         nothing.addStretch()
         nothing.addWidget(empty_note("No old name has these letters."))
-        nothing.addWidget(link_button("Look for it in all there is now (Ctrl+K)", self._ask_the_finder), 0, Qt.AlignHCenter)
+        nothing.addWidget(link_button("Look for it with Find a command (Ctrl+K)", self._ask_the_finder), 0, Qt.AlignHCenter)
         nothing.addStretch()
         self._none.hide()
         layout.addWidget(self._none, 1)

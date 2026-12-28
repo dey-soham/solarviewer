@@ -544,10 +544,15 @@ class ColoursMixin:
         self.gamma_spinbox.setValue(gamma)
         self._set_range_mode(GLOBAL if self.range_mode == FIXED else self.range_mode, DIFFERENCE_RANGE)
 
-    # ---------- Coordinates and unit ----------
+    # ---------- Unit and coordinates ----------
 
     def _make_coordinates_block(self):
-        block = self._coordinates_block = self.add_block("Coordinates and unit", "coordinates")
+        block = self._coordinates_block = self.add_block("Unit and coordinates", "coordinates")
+        self.unit_combo = QComboBox()
+        offer(self.unit_combo, (("As in the images", "native"), ("K", "k"), ("Jy/beam", "jy")))
+        self.unit_combo.setToolTip(UNIT_TIP)
+        self.unit_combo.activated.connect(self._change_unit)
+        block.add_row("Unit", self.unit_combo)
         self.coordinates_combo = QComboBox()
         offer(self.coordinates_combo, (
             ("As in the images", "native"), ("Solar XY", "hpc", "Helioprojective (Solar XY)"), ("RA/Dec", "radec"),
@@ -558,11 +563,6 @@ class ColoursMixin:
             "once while this window is open"
         )
         block.add_row("Coordinates", self.coordinates_combo)
-        self.unit_combo = QComboBox()
-        offer(self.unit_combo, (("As in the images", "native"), ("K", "k"), ("Jy/beam", "jy")))
-        self.unit_combo.setToolTip(UNIT_TIP)
-        self.unit_combo.activated.connect(self._change_unit)
-        block.add_row("Unit", self.unit_combo)
         self.wcs_coords_check = QCheckBox("Coordinates on the axes")
         self.wcs_coords_check.setChecked(True)
         self.wcs_coords_check.setToolTip(
@@ -577,7 +577,7 @@ class ColoursMixin:
         self._say_coordinates()
 
     def _say_coordinates(self, *_):
-        chosen = [combo for combo in (self.coordinates_combo, self.unit_combo) if combo.isEnabled() and combo.currentIndex()]
+        chosen = [combo for combo in (self.unit_combo, self.coordinates_combo) if combo.isEnabled() and combo.currentIndex()]
         said = [combo.currentText() for combo in chosen]
         said += [] if self.wcs_coords_check.isChecked() else ["no axes"]
         self._coordinates_block.set_aside(", ".join(said) or "as in the images")

@@ -543,7 +543,7 @@ SECTIONS = (
         Tip("The line of the ruler and that of the profile stay on the picture. To remove one, click it and press "
             "`Delete`."),
     ), also="fitting gaussian fit profiles and the ruler line cut measure distance angle separation position angle size deconvolved "
-            "background residual 2d source"),
+            "background residual 2d source", places=("The card of the tool Profile",)),
     Section("time-series", "Measure and annotate", "Light curves and spectra", (
         Item("{Time > Light curves and spectra…|Ctrl+Shift+T} measures all the images of the folder: a curve for each "
              "region that you have drawn, and one for the whole image. It stays open beside the main window, and they "
@@ -700,7 +700,7 @@ SECTIONS = (
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),
     ), also="tools menu batch conversion converter phase shift phase centre center solar centre refraction ionosphere brightness "
-            "temperature helioprojective split stokes overwrite skip"),
+            "temperature helioprojective split stokes overwrite skip worked on at once"),
     # ------------------------------------------------------------ Other windows
     Section("downloads", "Other windows", "Get data", (
         Para("One window with two sides, **Solar images** and **Dynamic spectra**. At the right it asks what, when "
@@ -800,7 +800,7 @@ SECTIONS = (
             "corona, and the speed of its source.",
             "**Profile** (`P`): a click has the light curve of that frequency, and the spectrum of that time.",
             "A click holds a time. The foot of the panel opens what else there is of it: your own **Image**, **Solar "
-            "activity** and **Helioviewer**.",
+            "activity** and **Images of the Sun**.",
             "{ds:File > Save cleaned FITS…|Ctrl+S} writes the spectrum, {ds:File > Save figure…|Ctrl+E} a figure.",
         )),
     ), "other", also="dynamic spectra dynspec type iii type ii burst rfi flag clean mask background subtraction average averaging drift "
@@ -1068,7 +1068,8 @@ def section_text(section):
 class Names:
     """What a topic names, for the search: the ``commands`` of core/places.py that
     it writes of, with those of a menu it names; those that its links do
-    (``done``); the names in ``bold``; and the ``places`` it is about."""
+    (``done``); the names in ``bold``; the ``places`` it is about, and the
+    ``windows``, each by the command that opens it."""
 
     def __init__(self, section):
         texts = [text for block in section.blocks for text in block_texts(block)]
@@ -1079,6 +1080,7 @@ class Names:
         named = {name for name, command in COMMANDS.items() if command.place in there or command.place.startswith(inside)}
         self.bold = {bare(match.group("bold")) for text in texts for match in _MARKUP.finditer(text) if match.group("bold")}
         self.done = {name for name in named if COMMANDS[name].place in linked}
+        self.windows = self.done | {name for name in named if COMMANDS[name].place.startswith(section.places)}
         self.commands = named | {name for name, command in COMMANDS.items() if bare(command.name) in self.bold}
         self.places = (
             *section.places, *(place for text in texts for place in page_refs(text)),
@@ -1087,9 +1089,9 @@ class Names:
         )
 
     def moved(self, commands):
-        """What core/moved.py has of these ``commands``, of its places and of its names."""
+        """What core/moved.py has of these ``commands``, of its places, its windows and its names."""
         return [
-            one for one in BEFORE if bare(one.new_name) in self.bold or (
+            one for one in BEFORE if bare(one.new_name) in self.bold or one.window in self.windows or (
                 f"{one.now.place}{BETWEEN}{one.now.name}".startswith(self.places) if isinstance(one.now, Now) else one.now in commands
             )
         ]
@@ -1097,10 +1099,11 @@ class Names:
     def all(self):
         """The names themselves, those of now and those of before, with what stands behind
         each: 3 what a link of the topic does, 2 another thing it writes of, 1 a name
-        that it has in bold."""
+        that it has in bold, or that stood in a window it is about."""
         names = dict.fromkeys(self.bold, 1)
         for one in self.moved(self.commands):
-            names.update(dict.fromkeys((bare(one.name), bare(one.new_name)), 2))
+            for name in (bare(one.name), bare(one.new_name)):
+                names[name] = max(names.get(name, 0), 1 if one.window else 2)
         for weight, commands in ((2, self.commands), (3, self.done)):
             for name in commands:
                 called = COMMANDS[name].name, COMMANDS[name].full, *(one.name for one in BEFORE if one.now == name)
