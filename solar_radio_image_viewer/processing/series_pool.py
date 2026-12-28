@@ -195,8 +195,12 @@ class SeriesPool:
                 executor = self._executor
             try:
                 future = executor.submit(*job)
-            except RuntimeError:  # one of its processes has just ended, or it was replaced
-                self._drop(executor)
+            except (RuntimeError, OSError) as e:
+                if self._shutdowns != shutdowns or not threading.main_thread().is_alive():
+                    raise _ShutDown from None  # (the window has closed meanwhile, or the program)
+                if isinstance(e, OSError):  # no process could be started
+                    raise
+                self._drop(executor)  # one of its processes has just ended, or it was replaced
                 if attempt == 2:
                     raise
                 continue

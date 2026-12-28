@@ -64,7 +64,7 @@ SUN_NAMES = {"P": "North pole angle P", "B0": "Centre latitude B0", "L0": "Centr
 NAMES = [*OF_THE_IMAGE, *(SUN_NAMES.get(name, name) for name in OF_THE_SUN)]
 VIEWS = {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}
 REST_MS = 150  # the Sun is asked for once an image has been there for so long
-LATE_MS = 400  # then what is said of the one before is greyed until it is there
+LATE_MS = 400  # then what is said of the one before is greyed until it is there, and the heading says why
 
 
 class Fact(NamedTuple):
@@ -181,7 +181,7 @@ class SunFacts(_LaterOn):
         self._is_late = QTimer(self)
         self._is_late.setSingleShot(True)
         self._is_late.setInterval(LATE_MS)
-        self._is_late.timeout.connect(lambda: self.table.setEnabled(False))
+        self._is_late.timeout.connect(self._say_late)
         self._found.connect(self._take)
 
     def _make(self):
@@ -192,6 +192,7 @@ class SunFacts(_LaterOn):
         names = {name: SUN_NAMES.get(name, name) for name in OF_THE_SUN}
         self.table = ValueRows(names, OF_THE_SUN, values_at=self._values_at)
         self.table.setAccessibleName("The Sun at the time of the image")
+        self.table.expect()
         for place, part in enumerate((self.why_not, self.table)):
             self.body.insertWidget(place, part)
 
@@ -203,7 +204,15 @@ class SunFacts(_LaterOn):
             self._asked = None
             self.why_not.setText("The file does not say when the image was taken")
             return
-        self._rest.start()
+        if self._asked is None:  # (this one is waited for)
+            self._ask()
+        else:
+            self._rest.start()
+
+    def _say_late(self):
+        """It takes a second or two if it is the first of its kind."""
+        self.table.setEnabled(False)
+        self.set_aside("Being worked out")
 
     def _ask(self):
         """Have it worked out, unless that is what is there."""
@@ -228,6 +237,7 @@ class SunFacts(_LaterOn):
         if asked != self._asked:
             return  # (another image is there by now)
         self._is_late.stop()
+        self.set_aside("")
         self.table.setEnabled(True)
         try:
             sun = done.result()

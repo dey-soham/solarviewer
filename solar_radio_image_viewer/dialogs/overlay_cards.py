@@ -163,7 +163,7 @@ class OverlayCard(Card):
         return field
 
     def _opacity(self):
-        self.alpha_slider = SliderField(10, 100, 5, "%", "Opacity")
+        self.alpha_slider = SliderField(10, 100, 5, "%", "Opacity", usual=round(100 * self.defaults["alpha"]))
         self.alpha_slider.setToolTip("How solid it is over the picture")
         self.alpha_slider.changed.connect(self._chosen)
         self.add_row("Opacity", self.alpha_slider)

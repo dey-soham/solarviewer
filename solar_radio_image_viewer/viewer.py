@@ -277,6 +277,7 @@ class SolarRadioImageTab(
         # The views of the image in another sky frame or unit than its file
         # (tools/converted_view.py)
         self.native_view = None  # The file's own (frame, unit)
+        self.file_unit = None  # "jy" or "k", that of the file shown, whatever is shown of it
         self._converted = {}  # The temporary copies in others, by (frame, unit)
         self._converted_from = None  # The file they are copies of
         self._factor = 1.0  # What those in the other unit multiplied it by

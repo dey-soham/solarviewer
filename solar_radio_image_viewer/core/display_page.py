@@ -9,14 +9,13 @@ a pane reads them, by their names here.
 import logging
 import math
 
-from PyQt5.QtCore import QPoint, Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
     QSlider,
     QVBoxLayout,
@@ -25,12 +24,11 @@ from PyQt5.QtWidgets import (
 
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
-from ..ui.controls import Section, Switch
+from ..ui.controls import RestOfChoice, Section, Switch
 from ..ui.errors import ITSELF_NEEDED, say_image_needed
 from ..ui.folding_page import APART, FoldingPage
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
-from ..ui.icons import set_icon
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, RADIO_COLORMAPS
 from ..ui.overlay_row import OverlayRow
 from ..ui.product_names import product_words
@@ -47,9 +45,11 @@ from .radial_filter import MODES
 logger = logging.getLogger(__name__)
 
 # The rules of the range with a button (modes of presets.AUTO_RANGES), and those
-# behind its last one: ZScale too, which is a stretch that has a range of its own
+# behind "More", with what the button says of each: ZScale too, which is a stretch
+# that has a range of its own
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
-MORE_RANGES = ("above_0", "p5_95", "median_rms")
+MORE_RANGES = {"above_0": "Above 0", "p5_95": "5–95%", "median_rms": "± 3σ", ZSCALE: "ZScale"}
+MORE_RANGES_TIP = "Other rules: 5–95%, the median and the noise, ZScale"
 # The stretches that have a gamma: Linear is Power with a gamma of 1
 WITH_GAMMA = ("linear", "power")
 GAMMA_STEPS = 20  # of the slider, to a gamma of 1
@@ -186,6 +186,7 @@ class DisplayPageMixin:
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
         self.stretch_combo.activated.connect(lambda _index: self._give_power_a_gamma())
+        self.stretch_combo.left.connect(self._show_gamma_row)
         section.body.addWidget(field_row("Stretch", self.stretch_combo))
 
         self.gamma_slider = QSlider(Qt.Horizontal)
@@ -279,11 +280,6 @@ class DisplayPageMixin:
         for widget, tip in self._image_filters.items():
             widget.setEnabled(self.compared is None)
             widget.setToolTip(tip if self.compared is None else ITSELF_NEEDED)
-        # For a stretch without a gamma its row is empty: what is under the
-        # block stays where it is. Within the block it would be a hole
-        keeps_its_place = self.gamma_row.sizePolicy()
-        keeps_its_place.setRetainSizeWhenHidden(self.radial_row.isHidden() and self.background_row.isHidden())
-        self.gamma_row.setSizePolicy(keeps_its_place)
 
     # ------------------------------------------------- the stretch, the gamma
     def put_gamma(self, gamma):
@@ -387,14 +383,22 @@ class DisplayPageMixin:
         if self.window():
             self.show_status_message(f"Stretch: {stretch_name(stretch)}")
 
+    def _show_gamma_row(self):
+        """Linear and Power alone have a gamma. For the others the page closes up,
+        but not while the keys go through the stretches: it would jump at each."""
+        keeps_its_place = self.gamma_row.sizePolicy()
+        keeps_its_place.setRetainSizeWhenHidden(self.stretch_combo.hasFocus())
+        self.gamma_row.setSizePolicy(keeps_its_place)
+        self.gamma_row.setVisible(self.current_image_data is None or self.stretch_combo.currentText() in WITH_GAMMA)
+
     def update_gamma_slider_state(self):
-        """What does nothing is not there, or grey: Linear and Power alone have
-        a gamma, ZScale finds its own range in the image, whatever Min and Max
-        say, and without an image there is nothing to set."""
+        """What does nothing is not there, or grey: ZScale finds its own range in
+        the image, whatever Min and Max say, and without an image there is nothing
+        to set."""
         stretch = self.stretch_combo.currentText()
         loaded = self.current_image_data is not None
         has_gamma = stretch in WITH_GAMMA
-        self.gamma_row.setVisible(has_gamma or not loaded)
+        self._show_gamma_row()
         for widget in (self.gamma_slider, self.gamma_entry):
             widget.setEnabled(loaded and has_gamma)
             widget.setToolTip(
@@ -471,17 +475,16 @@ class DisplayPageMixin:
             self._preset_group.addButton(button)
             buttons.append(button)
         self.auto_minmax_button, self.auto_percentile_button, self.auto_wide_percentile_button = buttons
-        self.more_ranges_button = QPushButton()
-        self.more_ranges_button.setCheckable(True)
-        set_icon(self.more_ranges_button, "ellipsis")
+        self.more_ranges_button = RestOfChoice("More")
         self.more_ranges_button.setAccessibleName("More rules for the range")
-        self.more_ranges_button.setToolTip("Other rules: 5–95%, the median and the noise, ZScale")
-        self.more_ranges_button.clicked.connect(self._offer_more_ranges)
-        self._more_ranges_menu = None
-        rules = segmented([*buttons, self.more_ranges_button], stretch=True)
+        self.more_ranges_button.setToolTip(MORE_RANGES_TIP)
+        self.more_ranges_button.offer([(*_said_of(rule), short) for rule, short in MORE_RANGES.items()])
+        self.more_ranges_button.chosen.connect(lambda number: self.choose_range(tuple(MORE_RANGES)[number]))
+        rules = segmented(buttons, stretch=True)
+        rules.setProperty("tight", True)
+        rules.take_rest(self.more_ranges_button, self.more_ranges_button.is_on)
         for index, button in enumerate(buttons):  # (each as wide as its words need, and a share of the rest)
             rules.layout().setStretch(index, button.sizeHint().width())
-        rules.layout().setStretch(len(buttons), self.more_ranges_button.sizeHint().width())
         section.body.addWidget(rules)
 
         # What ZScale has no use for, and what gives a range in its place, with
@@ -572,24 +575,6 @@ class DisplayPageMixin:
             self.update_gamma_slider_state()
         self.apply_auto_range(rule)
 
-    def _offer_more_ranges(self):
-        """The rules that have no button of their own."""
-        self._light_the_rule()  # (the press on the button lit it)
-        if self._more_ranges_menu is None:
-            menu = self._more_ranges_menu = QMenu(self.more_ranges_button)
-            menu.setToolTipsVisible(True)
-            for rule in (*MORE_RANGES, ZSCALE):
-                name, tip = _said_of(rule)
-                action = menu.addAction(name)
-                action.setCheckable(True)
-                action.setToolTip(tip)
-                action.setData(rule)
-                action.triggered.connect(lambda _=False, rule=rule: self.choose_range(rule))
-        for action in self._more_ranges_menu.actions():
-            action.setChecked(action.data() == self._rule_in_use())
-        button = self.more_ranges_button
-        self._more_ranges_menu.popup(button.mapToGlobal(QPoint(0, button.height() + 2)))
-
     def _rule_in_use(self):
         """The rule the colours are spread by: of the range, or ZScale; None for
         numbers."""
@@ -603,15 +588,15 @@ class DisplayPageMixin:
         for mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(mode == rule)
         self._preset_group.setExclusive(True)
-        self.more_ranges_button.setChecked(rule is not None and rule not in RANGE_PRESETS)
+        self.more_ranges_button.choose(list(MORE_RANGES).index(rule) if rule in MORE_RANGES else -1)
+        if self.current_image_data is not None:
+            self.more_ranges_button.setToolTip(": ".join(_said_of(rule)) if rule in MORE_RANGES else MORE_RANGES_TIP)
         # (an image alone has none to share its range with; until its folder is listed that is not known)
         alone = len(self.timeline.steps) == 1 and (self.page is None or len(self.page.panes) == 1)
         self.keep_range_switch.setVisible(not alone)
         said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
-        if said or self.current_image_data is None:
+        if said or self.current_image_data is None or rule is not None:
             pass
-        elif rule == ZSCALE or rule in AUTO_RANGES and rule not in RANGE_PRESETS:
-            said, tip = _said_of(rule)
         elif self.range_by_hand:
             said, tip = "By hand", "These values were set by hand, by none of the rules below"
         elif self.range_fixed:
