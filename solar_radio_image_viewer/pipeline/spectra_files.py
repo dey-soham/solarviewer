@@ -1283,11 +1283,14 @@ class SpectraFilesMixin:
         if self._rfi_job is not None:
             stop(self._rfi_job)
             self._rfi_job = None
-        if wait and self._overview_job is not None:
-            stop(self._overview_job)
         for read in list(self._remote_reads.values()):
             stop(read)
         self._remote_reads.clear()
+        if wait:
+            # (The strip's too, and those of a file that was left in the middle of a long read: Qt
+            # ends the whole program if a window goes before a thread of its own has ended)
+            for job in self.findChildren(_RemoteRead):
+                stop(job)
         self._pending_page = -1  # (nor is one read that was about to be)
 
     def _close_file(self):
