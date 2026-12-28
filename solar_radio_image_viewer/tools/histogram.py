@@ -64,8 +64,8 @@ class Histogram:
     def __init__(self, values, quantity, unit, title, short_title, stem):
         self.values, self.quantity, self.unit = values, quantity, unit
         self.title, self.short_title, self.stem = title, short_title, stem
-        self.mean, self.std = np.mean(values), np.std(values)
         self.low, self.high = float(np.min(values)), float(np.max(values))
+        self.mean, self.std = np.mean(values), np.std(values) if self.high > self.low else 0.0
 
     @property
     def whole(self):
