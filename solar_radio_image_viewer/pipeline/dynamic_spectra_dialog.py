@@ -962,7 +962,7 @@ _ENGINE_ERRORS = (
     ("a worker process failed|MemoryError",
      "The memory was most likely not enough. Lower the CPUs or the read block (How it runs)."),
     ("No space left on device|Disk quota exceeded",
-     "There is no room left to save the file. Make some, or save it elsewhere."),
+     "The disk is full. Make some room, or save the file elsewhere."),
     (r"cannot create files in (.+) \((.+)\): \w+$", r"No file can be written in \1 (\2)."),
     (r"output exists, use --overwrite: (.+)", r"The output already exists: \1"),
     (r"interrupted by (\w+)", r"The run was stopped from outside this window (\1)."),
