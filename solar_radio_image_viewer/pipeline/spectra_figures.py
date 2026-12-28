@@ -17,7 +17,7 @@ from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatte
 from matplotlib.transforms import Bbox, TransformedBbox
 
 from ..processing.figure_colours import figure_palette
-from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, utc, value_texts
+from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, time_step, time_texts, utc, value_texts
 from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
 
@@ -147,47 +147,39 @@ def name_frequencies(axis, factor=1.0, logarithmic=False):
 
 
 class _Times(Locator):
-    """Round times along an axis, six at most and no more than there is room for:
-    the text of each takes ``wide`` points."""
+    """Round times along an axis, as many as there is room for, as the viewer
+    chooses them."""
 
-    def __init__(self, wide):
-        self._wide = wide
+    # Points from one to the next, at least: "13:05:00", "13:05", and "02-25 13:05" or "13:05:00.25"
+    ROOM, ROOM_OF_MINUTES, ROOM_OF_MORE = 60, 48, 76
 
     def __call__(self):
-        ax = self.axis.axes
-        room = ax.get_window_extent().width * 72 / ax.figure.dpi
-        most = int(np.clip(1 + room / self._wide, 3, 6))
-        locator = mdates.AutoDateLocator(minticks=max(2, most // 2), maxticks=most)
-        locator.set_axis(self.axis)
-        ticks, (low, high) = np.asarray(locator()), sorted(self.axis.get_view_interval())
-        while len(ticks) > 2 and (ticks[1] - ticks[0]) / (high - low) * room < self._wide:
-            # (it goes from minutes to hours and from hours to days too late: every second one, at a round time)
-            twice = ticks / (2 * (ticks[1] - ticks[0]))
-            fewer = ticks[np.abs(twice - np.round(twice)) < 0.01]
-            if not 1 < len(fewer) < len(ticks):
-                break
-            ticks = fewer
-        return ticks
+        low, high = ((x - DAY0) * 86400 for x in sorted(self.axis.get_view_interval()))
+        points = max(self.axis.axes.get_window_extent().width * 72 / self.axis.axes.figure.dpi, 1)
+        step = time_step(low, high, points / self.ROOM, points / self.ROOM_OF_MINUTES)
+        if step < 1 or low // 86400 != high // 86400:
+            step = time_step(low, high, points / self.ROOM_OF_MORE, points / self.ROOM_OF_MINUTES)
+        return DAY0 + np.arange(np.ceil(low / step - 1e-6), np.floor(high / step + 1e-6) + 1) * step / 86400
+
+
+class _TimeNames(Formatter):
+    """What stands at round times, wherever they are."""
+
+    def format_ticks(self, values):
+        times = [(x - DAY0) * 86400 for x in values]
+        apart = float(np.diff(times).min()) if len(times) > 1 else 1.0
+        return time_texts(times, float(f"{apart:.3g}"))  # (days are good to a millionth of a second)
+
+    def __call__(self, x, pos=None):
+        return self.format_ticks([x])[0]
 
 
 def name_times(ax):
     """The times along ``ax``, in UTC with their date below."""
-    low, high = ax.get_xlim()
-    first, last = (utc((x - DAY0) * 86400, 3) for x in (low, high))
-    seconds = (high - low) * 86400
-    digits = int(np.clip(np.ceil(1 - np.log10(seconds)), 1, 6)) if seconds < 5 else 0
-    text = "%H:%M:%S.%f" if digits else "%H:%M:%S" if seconds < 900 else "%H:%M"
-    date = f"{first:%Y-%m-%d}"
-    if last.date() != first.date():
-        text = "%m-%d " + text
-        date += f" – {last:%Y-%m-%d}"
-    cut = digits - 6 if 0 < digits < 6 else None  # (of the six of %f)
-    letters = len(utc(0).strftime(text)[:cut])
-    ax.xaxis.set_major_locator(_Times(TEXT * (0.52 * letters + 0.8)))
-    ax.xaxis.set_major_formatter(
-        FuncFormatter(lambda x, _: utc((x - DAY0) * 86400, digits).strftime(text)[:cut])
-    )
-    ax.set_xlabel(f"UTC · {date}")
+    first, last = (utc((x - DAY0) * 86400, 3) for x in ax.get_xlim())
+    ax.xaxis.set_major_locator(_Times())
+    ax.xaxis.set_major_formatter(_TimeNames())
+    ax.set_xlabel(f"UTC · {first:%Y-%m-%d}" + (f" – {last:%Y-%m-%d}" if last.date() != first.date() else ""))
 
 
 class _Round(AutoLocator):
@@ -216,8 +208,8 @@ def _round_values(norm, apart=0.1):
     return chosen if len(chosen) > 2 else list(norm.inverse(np.linspace(0, 1, 6)))
 
 
-class _Values(Formatter):
-    """A colorbar's values, as the viewer's colorbar writes them (not over a
+class Values(Formatter):
+    """The values along an axis or a colorbar, as the viewer writes them (not over a
     "1e10")."""
 
     def format_ticks(self, values):
@@ -320,7 +312,7 @@ class SpectrumPicture:
         bar = fig.colorbar(image, ax=ax, pad=0.02)
         if self.mode != "Linear":
             bar.ax.yaxis.set_major_locator(FixedLocator(_round_values(image.norm)))
-        bar.ax.yaxis.set_major_formatter(_Values())
+        bar.ax.yaxis.set_major_formatter(Values())
         bar.ax.yaxis.set_minor_formatter(NullFormatter())
         if label:
             bar.set_label(label)
