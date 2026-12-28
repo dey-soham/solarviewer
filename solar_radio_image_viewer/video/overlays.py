@@ -1,5 +1,5 @@
 """
-Solar disk, beam, coordinate grid, Sun grid and scale bar on video frames,
+Solar disk, beam, coordinate grid, solar grid and scale bar on video frames,
 drawn like the main window draws them (styles from processing.plot_style),
 but worked out from each frame's own FITS header, so they follow the frames.
 
@@ -169,7 +169,7 @@ def draw_sun_grid(ax, header, style, region_origin=(0, 0), limb=True, report=Non
         zero = meridian_zero(globe, when) if style["frame"] == "carrington" else 0.0
     except Exception as e:
         if report:
-            report(f"Sun grid not drawn: {e}")
+            report(f"Solar grid not drawn: {e}")
         return
     SunGrid(globe, lambda points: place(points) - region_origin, style, zero, limb and style["limb"]).on(ax)
 

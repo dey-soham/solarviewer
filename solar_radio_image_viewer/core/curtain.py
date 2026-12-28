@@ -288,7 +288,7 @@ class Curtain:
 
     def _sun_over(self, picture, beam, made_for_it):
         """The picture's Sun, where the pane shows its own: the disk with the
-        plasma levels, and the Sun grid, their names beside the picture's
+        plasma levels, and the solar grid, their names beside the picture's
         ``beam`` and, if it was ``made_for_it`` (the view there is), what a
         composite has written there. (What lies under the contours of a
         composite, and their names, which lie over them, or None without one),

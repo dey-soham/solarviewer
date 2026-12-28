@@ -8,7 +8,7 @@ a time of it, such as that of the open image, from the archives that keep it.
     | At 13:25:00, the time of your image     Images of the Sun  ...   |  moment
     | C2.5 flare since 13:12 (peak 13:33) · wind 397 km/s              |
     | the day at a glance: X-rays, flares, radio bursts, CMEs          |  day band
-    | [Events | Flare lists | Radio spectra | Images | CMEs | ...]     |  pages
+    | [Events | Flare lists | Dynamic spectra | Images | CMEs | ...]   |  pages
     +------------------------------------------------------------------+
 
 A day that is chosen is fetched by itself, and what could not be had is said
@@ -92,7 +92,7 @@ AROUND_H = 1.0  # hours to each side of a time that Helioviewer opens on
 PAGES = {
     EVENTS: "The day's flares, radio bursts and CMEs, in order of time",
     LISTS: "Flares that EOVSA and STIX found, fainter ones than NOAA's among them, and HEK's coronal waves",
-    SPECTRA: "The day's dynamic spectra, from the ground and from space",
+    SPECTRA: "Those of the day, from the ground and from space",
     IMAGES: "The Sun that day, as telescopes on the ground and in space saw it",
     CMES: "Coronal mass ejections of the day and of three days to each side",
     REGIONS: "The active regions on the disk, and how likely each was to flare",
@@ -106,7 +106,7 @@ NOT_YET = "{day} has not happened yet"
 NOT_SHOWN = "Could not show {day}. The log has the details"
 NOTHING_HAD = "Nothing of {day} could be fetched"
 MARK_A_TIME = "Click a time in the day to see what was on"
-DAY_COMES = "Its flares, radio bursts, CMEs, regions, images and radio spectra, from the archives of NOAA, NASA and others"
+DAY_COMES = "Its flares, radio bursts, CMEs, regions, images and dynamic spectra, from the archives of NOAA, NASA and others"
 KEPT_DAYS = "Days that were fetched before are shown without a connection"
 QUIET_DAY = "No event is listed for this day, but its X-rays, protons and solar wind are"
 OFFLINE = "The archives cannot be reached. Check the connection to the internet."
@@ -676,7 +676,8 @@ class NOAAEventsViewer(
         for row in range(table.rowCount()):
             table.setRowHidden(row, kind != ALL and table.event_of(row)["kind"] != kind)
         if table.rowCount():
-            table.set_empty_text(self._no_list or f"No {kind} events on this day")
+            of_it = {ALL: "", "Radio": "radio ", "Other": "other "}.get(kind, f"{kind} ")
+            table.set_empty_text(self._no_list or f"No {of_it}events on this day")
         table._show_empty_note()
 
     def choose(self, event):
@@ -989,7 +990,7 @@ class NOAAEventsViewer(
         ways = [
             *own,
             Way("Images of the Sun", f"Helioviewer's images about {when:%H:%M}, of any telescope", lambda: self._open_images(when, event)),
-            Way("Get data…", f"Images of the Sun, or radio spectra, of about {when:%H:%M} as files", lambda: self._get_data(when)),
+            Way("Get data…", f"Solar images, or dynamic spectra, of about {when:%H:%M} as files", lambda: self._get_data(when)),
         ]
         if self.pages.name() != SPECTRA:
             ways.insert(0, Way(SPECTRA, "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))

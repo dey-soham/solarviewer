@@ -116,8 +116,8 @@ class RegionPart(ToolPart):
         super().__init__()
         shapes, self.buttons = choice(
             (
-                ("rect_action", "Rectangle", "Rectangle (B)"),
-                ("ellipse_action", "Ellipse", "Ellipse (E)"),
+                ("rect_action", "Rectangle", "Rectangle (B): with Shift a square"),
+                ("ellipse_action", "Ellipse", "Ellipse (E): with Shift a circle"),
             ),
             lambda name: getattr(card.pane, name).trigger(),
         )

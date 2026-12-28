@@ -56,8 +56,8 @@ class DeedsMixin:
 
         self._deeds = [
             deed("Show it", self._show_it, ONE, "Put this image on the screen (Enter, or a double-click on it)"),
-            deed("Side by side", self._compare, SEVERAL, "Show them beside one another in the panes of a new tab, as "
-                 "this pane shows its image", self._why_not_compare),
+            deed("Side by side", self._compare, SEVERAL, "Show them beside one another in a new tab, as this picture "
+                 "shows its image", self._why_not_compare),
             deed("Composite", self._make_composite, SEVERAL, "Show them in one picture, each in a colour of its own: "
                  "several frequencies, or three times", self._why_no_composite),
             deed("Save figure…", self._make_figure, ANY, "Make a figure of them for a paper or a slide, in the order "
