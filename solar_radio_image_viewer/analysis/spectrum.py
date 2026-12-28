@@ -73,10 +73,9 @@ class SpectrumPage(Page):
                 "type them, or drag over the plot. A double-click there takes all points again"
             )
             edit.editingFinished.connect(self._type_band)
-        self.band_unit = QLabel("MHz")
-        for widget, stretch in ((self.band_edits[0], 1), (QLabel("to"), 0), (self.band_edits[1], 1), (self.band_unit, 0)):
+        for widget, stretch in ((self.band_edits[0], 1), (QLabel("to"), 0), (self.band_edits[1], 1)):
             row.addWidget(widget, stretch)
-        self.band_row = self.rows.add("Through", band, note=hint("Value = a × frequency ^ index"))
+        self.band_row = self.rows.add("From (MHz)", band, note=hint("Value = a × frequency ^ index"))
 
     def build_blocks(self, column):
         self.build_list(column)
