@@ -109,7 +109,8 @@ class ProfilePanel(Floating):
         for button in self.findChildren(QAbstractButton):
             button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
         kept = QSettings("SolarViewer", "SolarViewer").value(SIZE)
-        self._wanted = kept if isinstance(kept, QSize) else USUAL  # (without those lines)
+        self._wanted = kept if isinstance(kept, QSize) else USUAL  # its size as it was made, without those lines
+        self._stands = self._wanted  # and as it stands, which may be lower
         self._take_size(self._wanted)
         pane.destroyed.connect(self.deleteLater)
 
@@ -276,12 +277,18 @@ class ProfilePanel(Floating):
     def _make_room(self):
         """The lines under the numbers take nothing from the plot: the panel is
         so much higher."""
-        more = sum(said.sizeHint().height() + LINES for said in (self.fit_said, self.kept_said) if not said.isHidden())
-        if more != self._more:
-            self._more = more
-            self._take_size(self._wanted)
-            if self.isVisible():
-                self.place()
+        heights = [said.sizeHint().height() + LINES for said in (self.fit_said, self.kept_said) if not said.isHidden()]
+        more = sum(heights) + SPACE_XS - LINES if heights else 0
+        if more == self._more:
+            return
+        by, self._more = more - self._more, more
+        self._take_size(self._stands)
+        if not self.isVisible():
+            return
+        up = self._free is None and self.geometry().center().y() > self._room().center().y()
+        self.put(self.kept_in(self.pos() - QPoint(0, by if up else 0)))
+        if self._free is not None:
+            self.stay_here()
 
     def _take_size(self, size):
         """``size``, or the next it can have, without those lines: the numbers are
@@ -469,14 +476,14 @@ class ProfilePanel(Floating):
             return
         page, more = self.parentWidget().rect().adjusted(SPACE_S, SPACE_S, -SPACE_S, -SPACE_S), QSize(0, self._more)
         if self._free is not None:
-            self._take_size(self._wanted.boundedTo(page.size() - more))
+            self._take_size(self._stands.boundedTo(page.size() - more))
             self.put(self.free_place())
             return
         room, middle = self._room(), self._middle_of_picture()
         self._stood_by = self.picture_area(), room
         most = room.size() - more
         wanted = self._wanted.boundedTo(most)
-        under = room.bottom() - max(middle.bottom(), self.cut_on_picture().bottom()) - AWAY - more.height()
+        under = room.bottom() - max(middle.bottom(), self.cut_on_picture().bottom()) - AWAY
         low = QSize(
             min(wanted.width() + 2 * BESIDE, most.width()), min(max(under, LOW.height()), LEAST.height() - 1, most.height())
         )
@@ -493,7 +500,8 @@ class ProfilePanel(Floating):
                 found = way[0], size, corner
             if not found[0]:
                 break
-        self._take_size(found[1])
+        self._stands = found[1]
+        self._take_size(self._stands)
         self.put(found[2])
 
     def _corners(self, room, beside):
@@ -514,8 +522,9 @@ class ProfilePanel(Floating):
     def _in_the_way(self, corner, beside):
         """What it would cover there, in pixels: of the cut, the middle of the picture
         and the tool's card; of the panels of other panes; and, ``beside`` the
-        picture, of that."""
-        box, card = QRect(corner, self.size()), self._tools_card()
+        picture, of that. (As without its lines: where it stands is not for them.)"""
+        box, card, low = QRect(corner, self.size()), self._tools_card(), corner.y() > self._room().top()
+        box.adjust(0, self._more if low else 0, 0, 0 if low else -self._more)
         others = [
             pane.profile_panel.geometry() for pane in self.pane.page.panes
             if pane is not self.pane and pane.profile_panel is not None and pane.profile_panel.isVisible()
@@ -543,11 +552,9 @@ class ProfilePanel(Floating):
         ):
             self.place()
 
-    def make_way(self):
-        """The cut is drawn, or the tool's card is another: neither lies under the panel."""
-        card = self._tools_card()
-        work = [self.cut_on_picture(), *([card.geometry()] if card is not None else [])]
-        if self._free is None and self.isVisible() and any(self.geometry().intersects(one) for one in work):
+    def make_way(self, box):
+        """What has come to stand in ``box`` is not to lie under it."""
+        if self._free is None and self.isVisible() and self.geometry().intersects(box):
             self.place()
 
     def cut_on_picture(self):
@@ -601,9 +608,13 @@ class ProfilePanel(Floating):
             super().mouseReleaseEvent(event)
             return
         self._sizing = None
-        self._wanted = self.size() - QSize(0, self._more)
-        QSettings("SolarViewer", "SolarViewer").setValue(SIZE, self._wanted)
         self.stay_here()
+        self._wanted = self._stands
+        QSettings("SolarViewer", "SolarViewer").setValue(SIZE, self._wanted)
+
+    def stay_here(self):
+        super().stay_here()
+        self._stands = self.size() - QSize(0, self._more)
 
     def keyPressEvent(self, event):
         if event.key() != Qt.Key_Escape:

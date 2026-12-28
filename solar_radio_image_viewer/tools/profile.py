@@ -259,7 +259,7 @@ class ProfileMixin:
         self.content_changed.emit()  # (it is the line of a time-distance map, too)
         found = None
         if self.profile_panel is not None:
-            self.profile_panel.make_way()
+            self.profile_panel.make_way(self.profile_panel.cut_on_picture())
             found = self.profile_panel.profile
         if found is not None:
             self.show_status_message(
