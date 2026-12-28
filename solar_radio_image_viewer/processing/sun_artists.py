@@ -166,6 +166,25 @@ def _are_clear(boxes, taken):
     return clear
 
 
+def how_far(drawn, x, y, transform=None, filled=False):
+    """How far on screen (x, y) is from the lines of ``drawn``: an artist of one
+    path, or a Path that ``transform`` puts there. Of one that is ``filled``
+    all within is no distance away."""
+    path, transform = (drawn, transform) if transform is not None else (drawn.get_path(), drawn.get_transform())
+    if filled and path.contains_point((x, y), transform):
+        return 0.0
+    lines = path.to_polygons(transform, closed_only=False)
+    if not lines:
+        return math.inf
+    # (all at once: the contours of a noisy image are of some ten thousand lines)
+    points = np.concatenate(lines) - (x, y)
+    of_one = np.ones(len(points) - 1, dtype=bool)
+    of_one[np.cumsum([len(line) for line in lines[:-1]], dtype=int) - 1] = False
+    start, along = points[:-1][of_one], np.diff(points, axis=0)[of_one]
+    at = np.clip(-(start * along).sum(axis=1) / np.maximum((along**2).sum(axis=1), 1e-12), 0, 1)
+    return float(np.hypot(*(start + at[:, None] * along).T).min(initial=math.inf))
+
+
 class OnScreen(Artist):
     """An artist that puts lines and words where they belong on screen, in
     pixels of what it is drawn to. Where that is, ``_settle`` says; it is
@@ -207,6 +226,14 @@ class OnScreen(Artist):
     def boxes(self, renderer):
         """The boxes (x0, y0, x1, y1) on screen of what it writes."""
         return self._takes(self._settled(renderer))
+
+    def about(self, x, y, near):
+        """What a tooltip says at (x, y) on screen, if this is drawn there, up to
+        ``near`` pixels away; "" elsewhere."""
+        return self._about(self._settled_for[1], x, y, near) if self.get_visible() and self._settled_for else ""
+
+    def _about(self, settled, x, y, near):
+        raise NotImplementedError
 
     def _written(self, words, pt, color, halo, alpha=None):
         """An artist that writes the ``words`` [(what, x, y), ...], each with
@@ -397,6 +424,17 @@ class SunGrid(NamedLines):
                 for at, values, words in zip(places, (grid.lons, grid.lats), (lons, lats)):
                     names += self._name(renderer, at, np.array(values), words, spacing, middle, (centre, radius), boxes)
         return [lines], names, boxes[len(taken):]
+
+    def _about(self, settled, x, y, near):
+        for drawn in settled[0]:
+            if min(how_far(path, x, y, drawn.get_transform()) for path in drawn.get_paths()) <= near:
+                spacing = next(apart for apart, (_grid, lines, *_places) in self._grids.items() if lines is drawn)
+                if self._style["frame"] == "carrington":
+                    zero = "These longitudes (Carrington) turn with the Sun"
+                else:
+                    zero = "Longitude 0° faces the Earth (Stonyhurst)"
+                return f"Solar grid: longitude and latitude on the Sun, {spacing}° apart\n\n{zero}"
+        return ""
 
     def _name(self, renderer, at, values, words, spacing, middle, disk, boxes):
         """The ``words`` of the lines at the ``values``, each at one of the
@@ -634,6 +672,27 @@ class ScaleBar(OnScreen):
         y0, y1 = (y0, view.y1) if self._corner.startswith("upper") else (view.y0, y1)
         return [box, (x0, y0, x1, y1)]
 
+    def _about(self, settled, x, y, near):
+        (x0, y0, x1, y1), over, length, words, *_compass = settled
+        if not (x0 - near <= x <= x1 + near and y0 - near <= y <= y1 + near):
+            return ""
+        if y > over:
+            sun = " The dashed line is to the Sun's north (☉)" if self._axis is not None else ""
+            return f"Compass: north (N) and east (E) on the sky.{sun}"
+        if not self._radius:
+            return f"Scale bar: {words} on the sky"
+        xlim = self.axes.get_xlim()
+        degrees = length * abs(xlim[1] - xlim[0]) * self._degrees / self.axes.bbox.width
+        few = lambda value: f"{float(f'{value:.3g}'):,g}"
+        there = f"{few(degrees / self._radius * R_SUN_M / 1e6)} Mm"
+        if words.endswith("R☉"):
+            more = f"{few(60 * degrees)}′ on the sky, {there}. R☉ is the radius of the Sun"
+        elif words.endswith("Mm"):
+            more = f"At the distance of the Sun, {few(60 * degrees)}′ on the sky"
+        else:
+            more = f"{there} at the distance of the Sun, whose radius is {60 * self._radius:.1f}′"
+        return f"Scale bar: {words}\n\n{more}"
+
     def draw(self, renderer):
         if not self.get_visible():
             return
@@ -753,6 +812,13 @@ class PlasmaLevels(NamedLines):
                 line.set_figure(self.figure)
                 lines.append(line)
         return lines, names, boxes
+
+    def _about(self, _settled, x, y, near):
+        name = next((name for circle, name, _short in self._levels if how_far(circle, x, y) <= near), "")
+        return name and (
+            f"Plasma level: {name}\n\nAt this height the corona radiates at this frequency, "
+            "by a model of its density. F is the fundamental, H the harmonic"
+        )
 
     def _places(self, renderer, name, radii, number, first, centre, taken):
         """Where the ``name`` of a circle can be, that with this ``number``
