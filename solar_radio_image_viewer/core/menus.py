@@ -1153,6 +1153,8 @@ class MenusMixin:
         added = tab is None or bool(tab.imagename)
         if added:
             tab = self.add_new_tab(os.path.basename(path.rstrip("/")))
+            tab.goes_again = True
+            tab.await_image(path, at_once=True)
         tab.batch_position, tab.batch_refused = position, refused
         try:
             shown = tab.open_image_path(path)

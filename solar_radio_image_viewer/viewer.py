@@ -818,6 +818,7 @@ class SolarRadioImageTab(
             if dir_load and gone_over:
                 # Show no image rather than the last one under this one's name
                 self._show_no_image(for_now=isinstance(e, Cancelled) or self._converting is not None)
+            said = self.say_why_no_image(path, e)
             if isinstance(e, Cancelled):
                 if main_window:
                     self.show_status_message(f"Loading {name} cancelled")
@@ -827,7 +828,7 @@ class SolarRadioImageTab(
             reason, advice = why_not_shown(name, e)
             if self.batch_refused is not None:
                 self.batch_refused.append((reason, traceback.format_exc()))
-            else:
+            elif not said:
                 message = "\n\n".join(filter(None, (reason, advice)))
                 show_error(self, "Could not show the image", message, traceback.format_exc())
             return False
@@ -1200,7 +1201,9 @@ class SolarRadioImageViewerApp(
         self._set_hand_cursor_recursive(self)
 
         on_stage("Building the first tab…", 81)
-        self.add_new_tab(EMPTY_TAB, on_stage)
+        first = self.add_new_tab(EMPTY_TAB, on_stage)
+        if self._start_paths:
+            first.await_image(self._start_paths[0], at_once=True)  # (not the start page, for a moment)
 
     def _open_as_left(self):
         """As large as it was closed, and there; the first time nearly all of
@@ -1222,7 +1225,10 @@ class SolarRadioImageViewerApp(
         paths, self._start_paths = self._start_paths, []
         self.start_keeping_session()
         if not self.reopen_at_start(paths) and paths:
+            first = self.tab_widget.currentWidget()
             self.open_paths(paths)
+            if first.no_image is not None and not first.no_image.why:
+                first.await_image(None)  # (it was no image that was named, or not one there is)
 
     def _place_tab_strip(self):
         """The tab strip at the right end of the menu bar; on macOS, where

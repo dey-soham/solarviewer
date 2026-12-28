@@ -17,7 +17,7 @@ from ..processing.dependencies import NO_COORDINATES
 from ..processing.sky_view import position_text
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
-from ..tools.roi_stats import RegionLayer
+from ..tools.roi_stats import CanvasOverlay, RegionLayer
 from .curtain import Curtain
 from .picture_notes import PictureNotesMixin
 from .places import menu_path
@@ -228,15 +228,14 @@ class CanvasMixin(PictureNotesMixin):
 
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
     ``annotation_picture_stale``, ``composite_field``,
-    ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
+    ``composite_or_image``, ``composite_overview``, ``content_changed``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
     ``init_measuring``, ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
-    ``measure_cursor``, ``_measure_layer``, ``nudge_chosen``, ``overview_open``, ``own_label``, ``painted_composite``,
-    ``place_tool_card``, ``_profile_method``,
+    ``measure_cursor``, ``_measure_layer``, ``move_beam``, ``nudge_chosen``, ``overview_open``,
+    ``own_label``, ``painted_composite``, ``place_tool_card``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
-    ``show_beam_checkbox``, ``show_status_message``, ``takes_hold``, ``_toggle_ruler_mode``,
-    ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
-    ``_zoom_timer``
+    ``show_status_message``, ``takes_hold``, ``_toggle_ruler_mode``,
+    ``_view_anim``, ``whole_extent``, ``window``, ``_zoom_timer``
     """
 
     series_layers = ()  # what the Time series window has over the image (tools/series_layer.py)
@@ -309,6 +308,8 @@ class CanvasMixin(PictureNotesMixin):
     def _show_canvas_page(self, shown=True):
         """The canvas in place of the empty state (or back). An overview of the
         folder stays while images come and go behind it."""
+        if shown:
+            self.no_image = None
         stack = getattr(self, "_canvas_stack", None)
         if stack is not None and not (shown and self.overview_open()):
             stack.setCurrentIndex(1 if shown else 0)
@@ -639,16 +640,14 @@ class CanvasMixin(PictureNotesMixin):
     def _apply_limits(self, ax, xlim, ylim):
         ax.set_xlim(xlim)
         ax.set_ylim(ylim)
-        # The beam sits in the lower left corner of the view
-        if hasattr(self, "show_beam_checkbox") and self.show_beam_checkbox.isChecked():
-            self._update_beam_position(ax)
+        self.move_beam(ax)
         self._preview_view(ax)
         self._refresh_overlays()
 
     def _refresh_overlays(self):
         """The regions, what the Time series window shows here and the
         Annotate tool's handles, where the view and the image put them now."""
-        self._region_layer.refresh()
+        CanvasOverlay.refresh(self._region_layer)  # (its own tells others, too, that the regions are not the same)
         for layer in self.series_layers:
             layer.refresh()
         if self._measure_layer is not None:
@@ -803,6 +802,7 @@ class CanvasMixin(PictureNotesMixin):
         self.find_legend(ax)
         self.say_what_is_shown()
         self._refresh_overlays()
+        self.content_changed.emit()
         self._show_zoom(ax)
         self._refresh_cursor()
         page = getattr(self, "page", None)

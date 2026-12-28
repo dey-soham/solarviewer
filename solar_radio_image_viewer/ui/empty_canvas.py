@@ -66,14 +66,16 @@ class Start(NamedTuple):
 
 
 class Small(NamedTuple):
-    """The page's small form: one thing to do."""
+    """The page's small form: one thing to do, or what is going on."""
 
     icon: str
     heading: str
     line: str  # one sentence, or ""
-    start: Start
+    start: Optional[Start] = None  # its button
     drop: str = ""  # what can be dropped here
     others: tuple = ()  # (path, tab) of each image open elsewhere, to have here too
+    more: str = ""  # what can be said besides the line, where there is room
+    links: tuple = ()  # (Start) the other ways, in words under the button
 
 
 class LastSession(NamedTuple):
@@ -445,7 +447,8 @@ class EmptyCanvas(QWidget):
         super().showEvent(event)
         if self._stale:
             self._fill()
-        QTimer.singleShot(0, self._take_keys)
+        else:
+            QTimer.singleShot(0, self._take_keys)
 
     def _fill(self):
         self._stale = False
@@ -461,6 +464,7 @@ class EmptyCanvas(QWidget):
         self._little.offer(self._one or self._least(starts))
         self._show_helps(() if self._one else self._helps())
         self._show_recent(() if self._one else (*self._sessions(), *self._recent()))
+        QTimer.singleShot(0, self._take_keys)  # (what had them may be gone)
         # Tab goes through them as they are read, though some are new
         for ways in (self._page_ways(), self._little.ways()):
             for before, after in zip(ways, ways[1:]):
@@ -571,10 +575,10 @@ class EmptyCanvas(QWidget):
 
     def _take_keys(self):
         """The page has the keys if nothing else in sight has them: the arrows go
-        through it. (No ring yet: nobody has used a key.)"""
-        window, ways = self.window(), self._ways()
-        has = window.focusWidget()
-        if self.isVisible() and ways and window.isActiveWindow() and (has is None or not has.isVisible()):
+        through it. (No ring yet: nobody has used a key. Behind another window,
+        as that of a long read, it has them once that is gone.)"""
+        ways, has = self._ways(), self.window().focusWidget()
+        if self.isVisible() and ways and (has is None or not has.isVisible()):
             ways[0].setFocus(Qt.OtherFocusReason)
 
     def open_menu(self, menu):
@@ -729,35 +733,53 @@ class SmallForm(QWidget):
         column = QVBoxLayout(self._parts)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
+        self._icon = QWidget()
+        above = QVBoxLayout(self._icon)
+        above.setContentsMargins(0, 0, 0, SPACE_M)
+        above.addWidget(_Icon(small.icon, 32, "text_3"), 0, Qt.AlignHCenter)
+        column.addWidget(self._icon)
         self._head = QWidget()
         head = QVBoxLayout(self._head)
         head.setContentsMargins(0, 0, 0, SPACE_L)
         head.setSpacing(SPACE_XS)
-        head.addWidget(_Icon(small.icon, 32, "text_3"), 0, Qt.AlignHCenter)
-        head.addSpacing(SPACE_S)
         name = ElidedLabel(small.heading, "Heading")
         name.setAlignment(Qt.AlignHCenter)
         head.addWidget(name)
-        if small.line:
-            line = QLabel(small.line)
-            line.setTextFormat(Qt.PlainText)
-            line.setObjectName("Label")
-            line.setAlignment(Qt.AlignHCenter)
-            line.setWordWrap(True)
-            head.addWidget(line)
+        line = QLabel()
+        line.setTextFormat(Qt.PlainText)
+        line.setObjectName("Label")
+        line.setAlignment(Qt.AlignHCenter)
+        line.setWordWrap(True)
+        line.setText(small.line)
+        line.setVisible(bool(small.line))
+        head.addWidget(line)
         column.addWidget(self._head)
-        self.button = QPushButton(small.start.text)
-        self.button.setObjectName("LargeButton")
-        self.button.setAutoDefault(False)
-        self.button.setToolTip(as_typed(joined(small.start.line, small.start.keys)))
-        self.button.clicked.connect(lambda: small.start.run())
-        column.addWidget(self.button, 0, Qt.AlignHCenter)
+        self.button, self.links = None, []
+        if small.start is not None:
+            self.button = QPushButton(small.start.text)
+            self.button.setObjectName("LargeButton")
+            self.button.setAutoDefault(False)
+            self.button.setToolTip(as_typed(joined(small.start.line, small.start.keys)))
+            self.button.clicked.connect(lambda: small.start.run())
+            column.addWidget(self.button, 0, Qt.AlignHCenter)
+        self._links = QWidget()
+        beside = QHBoxLayout(self._links)
+        beside.setContentsMargins(0, SPACE_S, 0, 0)
+        beside.setSpacing(SPACE_S)
+        beside.addStretch()
+        for way in small.links:
+            link = link_button(way.text, lambda _=False, run=way.run: run())
+            link.setAutoDefault(False)
+            link.setToolTip(as_typed(joined(way.line, way.keys)))
+            beside.addWidget(link)
+            self.links.append(link)
+        beside.addStretch()
+        column.addWidget(self._links)
         self._note = QLabel(small.drop[:1].upper() + small.drop[1:])
         self._note.setObjectName("Caption")
         self._note.setAlignment(Qt.AlignHCenter)
         self._note.setContentsMargins(0, SPACE_S, 0, 0)
         column.addWidget(self._note)
-        self._drop = bool(small.drop)
         self._open = QWidget()
         lines = QVBoxLayout(self._open)
         lines.setContentsMargins(0, SPACE_XL, 0, 0)
@@ -776,20 +798,33 @@ class SmallForm(QWidget):
             lines.addWidget(row)
             self.others.append(row)
         column.addWidget(self._open)
+        for part, there in ((self._open, self.others), (self._links, self.links), (self._note, small.drop)):
+            part.setVisible(bool(there))
+        # What gives way where there is no room for all, one after the other
+        self._gives_way = [show for there, show in (
+            (self.others, self._open.setVisible),
+            (True, self._icon.setVisible),
+            (small.more, lambda more: line.setText(f"{small.line} {small.more}" if more else small.line)),
+            (self.links, self._links.setVisible),
+            (small.start, self._head.setVisible),
+            (small.drop, self._note.setVisible),
+        ) if there]
         self._parts.show()
 
     def ways(self):
-        return [self.button, *self.others] if self.button is not None else []
+        return [way for way in (self.button, *self.links, *self.others) if way is not None]
 
     def fit(self, size):
         """Show what there is room for in ``size``: the button, whatever that is."""
         width = max(1, min(SMALL_WIDTH, size.width() - 2 * SPACE_L))
         self.setFixedWidth(width)
-        for head, others, note in ((1, 1, 1), (1, 0, 1), (0, 0, 1), (0, 0, 0)):
-            self._open.setVisible(bool(others and self.others))
-            self._head.setVisible(bool(head))
-            self._note.setVisible(bool(note and self._drop))
-            for layout in (self._head.layout(), self._open.layout(), self._parts.layout(), self._layout):
+        for gone in range(len(self._gives_way) + 1):
+            for place, show in enumerate(self._gives_way):
+                show(place >= gone)
+            for layout in (
+                self._icon.layout(), self._head.layout(), self._links.layout(), self._open.layout(),
+                self._parts.layout(), self._layout,
+            ):
                 layout.invalidate()
                 layout.activate()
             height = self._layout.heightForWidth(width) if self._layout.hasHeightForWidth() else self.sizeHint().height()

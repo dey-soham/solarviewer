@@ -294,8 +294,10 @@ def lay_out(label):
         if x + wide > room.right() + 1:
             x = thing.left() - APART - wide
     else:
-        # (along something wide it goes with the mouse)
-        x = thing.left() if thing.width() <= WIDEST else max(thing.left(), min(mouse.x() - SPACE_L, thing.right() + 1 - wide))
+        if thing.width() > WIDEST:  # (along something wide it goes with the mouse)
+            x = max(thing.left(), min(mouse.x() - SPACE_L, thing.right() + 1 - wide))
+        else:
+            x = geometry.edge_along(thing, wide, room if control is None else control.window().geometry())
         y = thing.bottom() + 1 + APART
         if y + high > room.bottom() + 1:
             y = thing.top() - APART - high
