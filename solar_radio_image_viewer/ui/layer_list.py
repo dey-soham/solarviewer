@@ -208,7 +208,8 @@ class ImageSettings(Section):
         reset.setToolTip("Its colours and its range as they were when the composite was made")
         keeps_its_room(reset)
         super().__init__("", action=reset)
-        self.reset_button, self._filling = reset, False
+        self.reset_button, self._filling, self._name = reset, False, ""
+        self.heading.setMinimumWidth(1)  # (the name of a file does not widen the page: _say_name)
 
         self.why = QLabel()
         self.why.setObjectName("Hint")
@@ -286,12 +287,22 @@ class ImageSettings(Section):
         if not self._filling:
             self.changed.emit(field, value)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._say_name()
+
+    def _say_name(self):
+        """The name of the image, without its middle where there is no room for all of it."""
+        room = self.width() - SPACE_S - self.reset_button.sizeHint().width()
+        self.set_title(self.heading.fontMetrics().elidedText(self._name, Qt.ElideMiddle, room))
+
     def show_one(self, one, colours=()):
         """What the image ``one`` is and has; ``colours``: those it can have, as
         ColourTiles.offer takes them."""
         self._filling = True
         try:
-            self.set_title(one.name)
+            self._name = one.name
+            self._say_name()
             self.reset_button.setVisible(one.changed)
             self.why.setText(one.why)
             self.why.setVisible(bool(one.why))
