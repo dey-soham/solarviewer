@@ -2,7 +2,8 @@
 The images opened recently (File > Open Recent), and the folder the last one
 came from, kept in the application's settings between sessions; and, in a
 list of their own, the dynamic spectra opened in the spectrum viewer. A small
-picture of each may be kept with them (ui/previews.py).
+picture of each may be kept with them (ui/previews.py). The windows for other
+files have a RecentList each.
 """
 
 import os
@@ -189,6 +190,37 @@ def forget_spectrum(path):
 def clear_recent_spectra():
     _settings().remove("recent_spectra")
     previews.keep_only(_listed())
+
+
+class RecentList:
+    """The files of another kind that were opened lately, the last one first, kept
+    as the setting ``key``."""
+
+    def __init__(self, key):
+        self._key = key
+
+    def paths(self):
+        """Those that still exist."""
+        return _there(_stored(self._key))
+
+    def __bool__(self):
+        """Whether there are any, as far as is known without asking the disk."""
+        return bool(_stored(self._key))
+
+    def remember(self, path):
+        """Put ``path`` first."""
+        _put_first(os.path.abspath(path), self._key)
+
+    def forget(self, path):
+        """Take ``path`` off the list (it could not be opened)."""
+        path = os.path.abspath(path)
+        _settings().setValue(self._key, [p for p in _stored(self._key) if p != path])
+
+    def clear(self):
+        _settings().remove(self._key)
+
+
+TABLES, LOGS = RecentList("recent_tables"), RecentList("recent_logs")
 
 
 def last_image_folder():
