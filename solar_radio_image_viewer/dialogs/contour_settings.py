@@ -37,7 +37,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..core.contours import image_words
+from ..core.contours import image_words, set_words
 from ..processing.contour_layers import (
     CONTOUR_COLOR_NAMES,
     CONTOUR_LAYER_COLORS,
@@ -47,7 +47,6 @@ from ..processing.contour_layers import (
     default_contour_options,
     level_words,
     new_contour_layer,
-    product_words,
 )
 from ..processing.image_data import default_rms_box
 from ..processing.planes import Planes, plane_to_show
@@ -148,22 +147,6 @@ def level_text(level, kind):
 
 
 # ------------------------------------------------------------ what they are of
-def set_words(layer, for_video=False):
-    """What a set of contours is called in a list of them: as the user called it,
-    or what it is of."""
-    if layer["label"]:
-        return layer["label"]
-    if layer["source"] == "external":
-        path = layer["external_image"]
-        name = image_words(path, layer["plane"])[0] if path else "No image chosen"
-    elif layer["source"] == "series":
-        folder = layer.get("series_dir", "")
-        name = os.path.basename(os.path.normpath(folder)) if folder else "No folder chosen"
-    else:
-        name = "Each frame" if for_video else "This image"
-    return name if layer["stokes"] == "I" else f"{name} · {product_words(layer['stokes'])}"
-
-
 def of_another_image(path, layer, shown=""):
     """The settings that make ``layer`` of the image ``path``. As one goes on to other
     images, that of its folder is taken which is the nearest in time; but not where
@@ -389,7 +372,7 @@ class ContourSettingsDialog(LiveWindow):
 
     def _show_on_item(self, item, layer):
         self.layer_list.blockSignals(True)
-        name = set_words(layer, self.for_video)
+        name = set_words(layer, "Each frame" if self.for_video else "This image")
         item.setText(name)
         path = layer["external_image"] if layer["source"] == "external" else ""
         item.setToolTip(as_typed("\n".join(filter(None, [name, level_words(layer), path]))))

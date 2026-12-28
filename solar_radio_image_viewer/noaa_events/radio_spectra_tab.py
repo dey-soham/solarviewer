@@ -61,6 +61,7 @@ from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_CAPTION,
+    SPACE_L,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
@@ -1208,7 +1209,7 @@ class RadioSpectraTabMixin:
         self._fits_saver = None
         self._callisto_view = None
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
 
         offers = QWidget()

@@ -111,7 +111,9 @@ class Entry:
         return f"{self.place} > {self.name or self.text}"
 
 
+@functools.lru_cache(maxsize=5_000)  # (the same names each time the finder opens)
 def _begins(low):
+    """Where the words of ``low`` start."""
     return tuple(i for i, c in enumerate(low) if c.isalnum() and (i == 0 or not low[i - 1].isalnum()))
 
 

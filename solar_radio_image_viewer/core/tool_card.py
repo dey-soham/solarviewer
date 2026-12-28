@@ -206,7 +206,7 @@ class ToolCard(Floating):
         self._parts = {}
         self._low = False  # whether it stands at the lower edge
         self._gave_way = False
-        self._fitted = None  # what its rows were arranged for
+        self._fitted = self._balanced = None  # what its rows were arranged for, and the line in them
         layout = QVBoxLayout(self)
         layout.setContentsMargins(PAD, PAD, PAD, PAD)
         layout.setSpacing(PAD)
@@ -344,9 +344,12 @@ class ToolCard(Floating):
     def _balance(self):
         """The rows of text of a line that is folded are about as long as each
         other: no word stands alone in the last."""
-        spare = 0
+        width, words = self.line.minimumWidth() - WORDS, [self.line.text()]
+        balanced = self.line.wordWrap(), width, *words
+        if balanced == self._balanced:
+            return  # (it is asked for with every step of a line that is dragged)
+        self._balanced, spare = balanced, 0
         if self.line.wordWrap():
-            width, words = self.line.width() - WORDS, [self.line.text()]
             high = self._height(width, words)
             while spare < width // 2 and self._height(width - spare - 1, words) <= high:
                 spare += 1
@@ -384,6 +387,7 @@ class ToolCard(Floating):
     def picture_drawn(self):
         """The picture is as large as it is now: the card fits it, and stays over it."""
         self._fit()
+        self._balance()
         self.place()
 
     def put_back(self):
