@@ -76,6 +76,7 @@ class Floating(QFrame):
     def repaint_picture(self):
         if self.pane is not None and not sip.isdeleted(self.pane.canvas):
             self.pane.canvas.update()
+            self.pane.place_notes()  # (what is said on the picture goes out of the way of a tool's card)
 
     def put_back(self):
         """A double-click on its ground: to where it stands of itself."""

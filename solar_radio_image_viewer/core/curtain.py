@@ -84,6 +84,7 @@ class Curtain:
         self._take_title_away()
         self._draw_bar(picture)
         self._draw_key(picture)
+        self._pane.say_what_is_shown()
         canvas.update()
 
     def prepare(self, picture=None):

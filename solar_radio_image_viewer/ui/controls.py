@@ -407,7 +407,8 @@ class Section(QWidget):
         head.addStretch()
         self.aside = QLabel(aside or "")
         self.aside.setObjectName("Caption")
-        self.aside.setVisible(aside is not None)
+        if aside is None:  # (shown before it has its place, it would be a window for a moment)
+            self.aside.hide()
         head.addWidget(self.aside)
         self.action = action
         if action is not None:
