@@ -30,9 +30,10 @@ NO_ANSWER = "no answer in time"
 BROKE_OFF = "the connection broke off"
 OFFLINE = "this computer seems to be offline"
 NO_CONNECTIONS = "it takes no connections"
+NO_WAY = "it cannot be reached from this network"
 NOT_SECURE = "there is no secure connection to it"
 # Those of the way to a server
-OF_THE_WAY = OFFLINE, NO_ANSWER, BROKE_OFF, NO_CONNECTIONS, NOT_SECURE
+OF_THE_WAY = OFFLINE, NO_ANSWER, BROKE_OFF, NO_CONNECTIONS, NO_WAY, NOT_SECURE
 
 _BY_NUMBER = {
     errno.ENOENT: GONE,
@@ -53,6 +54,7 @@ _BY_NUMBER = {
     errno.ECONNABORTED: BROKE_OFF,
     errno.ECONNREFUSED: NO_CONNECTIONS,
     errno.ETIMEDOUT: NO_ANSWER,
+    errno.EHOSTUNREACH: NO_WAY,
     errno.ENETUNREACH: OFFLINE,
     errno.ENETDOWN: OFFLINE,
 }
@@ -68,6 +70,9 @@ _IN_WORDS = (
     ("^No such file or directory", GONE),
     ("^timed out$", NO_ANSWER),
     ("Name or service not known|name resolution|nodename nor servname|getaddrinfo failed|^Network is unreachable", OFFLINE),
+    ("^Connection refused|^Unable to connect to port", NO_CONNECTIONS),
+    ("^No route to host", NO_WAY),
+    ("Error reading SSH protocol banner", "what answers there is not an SSH server"),
     ("^No online VSO mirrors", "none of its servers answers"),  # (sunpy's)
     ("^Table .* does not exist", "it is not a CASA table, or a damaged one"),  # (casacore's, of a folder that is there)
     ("^Failure$", "the server gives no reason"),  # (paramiko's, of a server that says no more)
@@ -189,7 +194,7 @@ def why_failed(error, writing=None):
 
 def in_its_words(error, said, writing=False):
     """Why ``error`` was raised, by what it ``said``, as the end of a sentence."""
-    said = re.sub(r"\[Errno -?\d+\] ", "", said)
+    said = re.sub(r"\[Errno (?:-?\d+|None)\] ", "", said)
     plain = in_plain_words(said)
     if plain:
         return NO_WRITING if writing and plain is NO_READING else plain

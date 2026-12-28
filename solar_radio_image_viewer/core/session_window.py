@@ -28,6 +28,7 @@ from ..ui.messages import KEEPING, THE_IMAGE, clear_fault, fault, not_saved, toa
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path, told_path
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from ..utils.words import counted
 from ..version import __version__
@@ -510,7 +511,7 @@ class SessionsMixin:
             # (something in a file changed by hand, say: the other images open)
             name = os.path.basename(path)
             logger.exception(f"{name} could not be shown as the session has it")
-            refused.append((f"{name} could not be shown as the session has it: {e}", traceback.format_exc()))
+            refused.append((f"{name} could not be shown as the session has it: {why_failed(e)}", traceback.format_exc()))
             pane.current_image_data = None
         finally:
             pane.batch_position = pane.batch_refused = None

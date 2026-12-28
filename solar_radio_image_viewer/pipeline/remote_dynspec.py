@@ -242,7 +242,7 @@ def _run(conn, script, timeout=60, stdin_data=None, retry=True):
             break
         why = "" if usable else getattr(conn, "last_error", "")
         raise (RemoteError if usable else ConnectionLost)("the connection was lost%s" % (
-            ", and could not be made again: %s" % why if why else ": %s" % (str(last) or type(last).__name__))) from last
+            ", and could not be made again: %s" % why if why else "")) from last
     finally:
         lock.release()
 

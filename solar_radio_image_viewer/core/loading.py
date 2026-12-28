@@ -430,7 +430,7 @@ class LoadingMixin:
             self._current_bunit = str(self.current_header.get("BUNIT") or "")
         except Exception as e:
             logger.warning(f"The image's header could not be read: {e}")
-            self.show_status_message(f"The image's header could not be read: {e}")
+            self.show_status_message(f"The image's header could not be read: {why_failed(e)}")
             self.current_header = None
             self._current_bunit = ""
         if pix is not None:
@@ -438,7 +438,7 @@ class LoadingMixin:
                 self.show_image_stats()  # (with the unit and the coordinates of its header)
             except Exception as e:
                 logger.error(f"Error showing image stats: {e}")
-                self.show_status_message(f"The numbers of the image could not be worked out: {e}")
+                self.show_status_message(f"The numbers of the image could not be worked out: {why_failed(e)}")
         self._offer_conversions(imagename, read.stokes)
 
         # Without a beam its switch is greyed, but stays as the user left it:

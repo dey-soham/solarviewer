@@ -381,11 +381,10 @@ def _as_connection_error(error, gateway=""):
             f"The gateway {gateway} refused the login{why}" if gateway else f"Authentication failed{why}"
         )
     elif gateway:
-        plain = SSHConnectionError(f"The gateway {gateway} could not be reached: {error}")
-    elif isinstance(error, paramiko.SSHException):
-        plain = SSHConnectionError(f"SSH error: {error}")
-    else:
-        plain = SSHConnectionError(f"Connection failed: {error}")
+        found = next(iter((getattr(error, "errors", None) or {}).values()), error)  # (paramiko's, one for each address)
+        plain = SSHConnectionError(f"The gateway {gateway} could not be reached: {why_failed(found)}")
+    else:  # (in the words of the system: remote.connection_parts goes by them)
+        plain = SSHConnectionError(re.sub(r"^\[Errno [^\]]*\] ", "", str(error)) or type(error).__name__)
     plain.gateway = gateway
     return plain
 

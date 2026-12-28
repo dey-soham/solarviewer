@@ -24,7 +24,7 @@ from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
 from ..ui.saving import why_not_written
 from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason, refused
-from ..utils.reasons import BROKE_OFF, why_failed
+from ..utils.reasons import BROKE_OFF, because, why_failed
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -1250,7 +1250,7 @@ class DHSpectraWorker(StoppableThread):
             pass
         except Exception as e:
             # Final safety net for the entire worker run
-            errors.append(f"The spectra could not be fetched: {e}")
+            errors.append(because("The spectra could not be fetched", why_failed(e)))
             self.done.emit(results, errors)
 
     def _fetch_source(self, source, name, results, errors, kept=None):

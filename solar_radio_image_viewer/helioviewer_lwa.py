@@ -22,7 +22,7 @@ from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QThread, Qt, pyqtSignal
 from PyQt5.QtGui import QImage, QImageReader
 
 from .utils.network import not_reached, patience, refused
-from .utils.reasons import why_failed
+from .utils.reasons import because, why_failed
 from .version import __version__
 
 logger = logging.getLogger(__name__)
@@ -473,7 +473,7 @@ class LwaMovieLoader(QThread):
         except Exception as e:
             logger.exception("OVRO-LWA load failed")
             if self.running:
-                self.failed.emit(f"The OVRO-LWA movie could not be loaded: {e}")
+                self.failed.emit(because("The OVRO-LWA movie could not be loaded", why_failed(e)))
 
     # ---------------------------------------------------------- the steps
 

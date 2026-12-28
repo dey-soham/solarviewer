@@ -47,7 +47,7 @@ WRITTEN_AGAIN = (
     "The file was written again after it was opened, and no longer holds what is on the screen. "
     f"{menu_path('read again')} shows what it holds now."
 )
-STOPPED = "CASA's imfit stopped with an error."
+STOPPED = "CASA's imfit ended without a result."
 
 _running = set()  # the CasaTasks of all the panes
 

@@ -54,6 +54,7 @@ from ..ui.busy import busy
 from ..ui.errors import say_image_needed
 from ..ui.file_facts import facts_of, joined, keep_facts
 from ..ui.geometry import stand_beside
+from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -661,7 +662,7 @@ class ContoursMixin:
 
         except Exception as e:
             logger.error(f"Error drawing {label} contours: {e}, levels: {levels}")
-            self._note_contours(f"The {label} contours of {_in_message(layer)} not drawn: {e}")
+            self._note_contours(f"The {label} contours of {_in_message(layer)} not drawn: {why_failed(e)}")
             return None
 
     def shown_place(self):

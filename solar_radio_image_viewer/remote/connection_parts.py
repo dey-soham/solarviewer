@@ -341,7 +341,7 @@ def _filled(text, params, timeout):
 def _own_words(error):
     """What ``error`` says itself, without what is only for programmers."""
     text = str(error).strip() or type(error).__name__
-    first = re.sub(r"^(SSH error|Connection failed):\s*(\[Errno [^\]]*\]\s*)?", "", text.splitlines()[0])
+    first = text.splitlines()[0]
     return first if len(first) <= 160 else first[:157] + "…"
 
 

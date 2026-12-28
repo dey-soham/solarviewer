@@ -30,6 +30,7 @@ from ..processing.plot_style import beam_ellipse, clear_figure, recolour, title_
 from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
 from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
+from ..utils.reasons import why_failed
 from .canvas import READOUT_HINT
 from .loading import why_in_short
 from ..processing.sky_view import label_sky_axes, wcs_kind
@@ -794,7 +795,7 @@ class RenderingMixin(ScreenPlotMixin):
                         self._cached_fits_header = dict(fits.getheader(readable_image_path(self.imagename)))
                     except Exception as e2:
                         logger.error(f"Error getting header: {e2}")
-                        self.show_status_message(f"The image's header could not be read: {e2}")
+                        self.show_status_message(f"The image's header could not be read: {why_failed(e2)}")
                         self._cached_fits_flag = False
 
             # (No coordinate system loaded: CASA could not read the file, and
@@ -807,7 +808,7 @@ class RenderingMixin(ScreenPlotMixin):
                     self._cached_csys_record = info.csys_record
                 except Exception as e:
                     logger.error(f"Error getting image metadata: {e}")
-                    self.show_status_message(f"The image's coordinates could not be read: {e}")
+                    self.show_status_message(f"The image's coordinates could not be read: {why_failed(e)}")
 
             self._cached_imagename = self.imagename
 
@@ -888,7 +889,7 @@ class RenderingMixin(ScreenPlotMixin):
                     )
                 except Exception as e:
                     logger.error(f"Error creating WCS: {e}")
-                    self.show_status_message(f"The image's coordinates could not be read: {e}")
+                    self.show_status_message(f"The image's coordinates could not be read: {why_failed(e)}")
         return getattr(self, "_cached_wcs_obj", None)
 
     def _build_display_wcs(self, csys_tool, fits_flag, header, csys, summary):
@@ -954,7 +955,7 @@ class RenderingMixin(ScreenPlotMixin):
                     ]
                 except Exception as e:
                     logger.error(f"Error getting projection: {e}")
-                    self.show_status_message(f"The image's projection could not be read: {e}")
+                    self.show_status_message(f"The image's projection could not be read: {why_failed(e)}")
                     wcs_obj = None
             elif (csys.projection()["type"] == "SIN") and (
                 "Right Ascension" in summary["axisnames"]
@@ -979,7 +980,7 @@ class RenderingMixin(ScreenPlotMixin):
 
         except Exception as e:
             logger.error(f"Error getting projection: {e}")
-            self.show_status_message(f"The image's projection could not be read: {e}")
+            self.show_status_message(f"The image's projection could not be read: {why_failed(e)}")
             wcs_obj = None
         rotation = _pixel_rotation(csys_tool)
         if wcs_obj is not None and rotation is not None:
@@ -1026,7 +1027,7 @@ class RenderingMixin(ScreenPlotMixin):
                 ax.tick_params(axis="both", which="major", labelsize=10)
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
-                self.show_status_message(f"Coordinates not drawn: {e}")
+                self.show_status_message(f"Coordinates not drawn: {why_failed(e)}")
                 clear_figure(self.figure)  # (the WCS axes may have been made)
                 ax = self.figure.add_subplot(111)
                 im = ax.imshow(
@@ -1396,7 +1397,7 @@ class RenderingMixin(ScreenPlotMixin):
                 }
             except Exception as e:
                 logger.error(f"Error drawing beam: {e}")
-                self.show_status_message(f"Beam not drawn: {e}")
+                self.show_status_message(f"Beam not drawn: {why_failed(e)}")
 
     def _update_beam_position(self, ax):
         """The beam again, as it looks now, in the corner of the view."""

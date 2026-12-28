@@ -12,6 +12,7 @@ from astropy.wcs import WCS
 from ..processing.image_meta import file_signature, observation_time
 from ..processing.planes import image_planes, plane_path
 from ..processing.stokes import uses_rms
+from ..utils.reasons import why_failed
 from .coordinates import FrameError, coordinate_type
 from .frame_data import image_header, load_frame_data
 
@@ -177,7 +178,7 @@ class FrameContours:
         try:
             mapping = _mapping(images, data.shape, target_shape)
         except Exception as e:
-            problem(f"cannot place them on the image ({e})")
+            problem(f"they cannot be placed on the image: {why_failed(e)}")
             return []
 
         # Trace large contour images on at most about 2048 x 2048 pixels
@@ -202,7 +203,7 @@ class FrameContours:
                     ax.clabel(cs, inline=True, fontsize=8, fmt="%.2g")
                 drawn.append(sign)
             except Exception as e:
-                problem(f"error drawing the {'negative' if sign == 'neg' else 'positive'} levels ({e})")
+                problem(f"the {'negative' if sign == 'neg' else 'positive'} levels could not be drawn: {why_failed(e)}")
         return drawn
 
 

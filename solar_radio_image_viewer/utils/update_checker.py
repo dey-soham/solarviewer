@@ -620,9 +620,9 @@ def failure_reason(output: str, exit_code: Optional[int] = None) -> str:
     known = (
         ("externally-managed-environment", "This Python is managed by the system and may not be changed by pip. Install SolarViewer in an environment of its own."),
         ("no module named pip", "This environment has no pip."),
-        ("permission denied", "The files could not be written: permission denied."),
-        ("read-only file system", "The files could not be written: the folder is read-only."),
-        ("no space left on device", "The disk is full. Free some space, then update again."),
+        ("permission denied", "Files cannot be written in the folder where SolarViewer is installed."),
+        ("read-only file system", "The disk where SolarViewer is installed can only be read."),
+        ("no space left on device", "The disk is full. Make room on it, then update again."),
         ("no matching distribution", "No release fits this Python and system."),
         ("could not resolve host", f"The server could not be reached: {OFFLINE}."),
         ("temporary failure in name resolution", f"The server could not be reached: {OFFLINE}."),
@@ -636,5 +636,5 @@ def failure_reason(output: str, exit_code: Optional[int] = None) -> str:
         if text in low:
             return reason
     last = [line.strip() for line in output.splitlines() if line.strip()]
-    code = f"exit code {exit_code}" if exit_code is not None else "an error"
-    return f"The installer stopped with {code}" + (f": {last[-1]}" if last else ".")
+    code = f" with exit code {exit_code}" if exit_code is not None else ""
+    return f"The installer stopped{code}" + (f": {last[-1]}" if last else ".")

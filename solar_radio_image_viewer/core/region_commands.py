@@ -25,6 +25,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import REGIONS_NEEDED, SELECTION_NEEDED, say_image_needed
 from ..ui.messages import THE_IMAGE, fault, toast
 from ..ui.product_names import product_words
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from ..utils.words import counted
@@ -57,7 +58,7 @@ def region_image(pane):
         place = pane.shown_place()
     except ValueError as e:
         if pane.current_wcs is not None:
-            why = f"has coordinates that cannot be used: {e}"
+            why = f"has coordinates that cannot be used: {why_failed(e)}"
     return Image(
         os.path.basename(pane.source_path().rstrip("/")),
         pane.current_image_data.shape,

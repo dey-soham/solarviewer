@@ -555,7 +555,7 @@ class SpectraFilesMixin:
             with busy("Showing the image…", self):
                 self._show_view(view)
         except Exception as e:
-            self._could_not("Time and frequency could not be swapped", e, self.swapTimeAndFrequency)
+            self._could_not("Time could not be swapped with frequency", e, self.swapTimeAndFrequency)
             return
         self.statusBar().showMessage(
             f"Time is now along the image's {'rows' if self._time_dim == 0 else 'columns'}", 5000
@@ -788,10 +788,10 @@ class SpectraFilesMixin:
 
     def _could_not(self, what, error, again=None):
         """Say over the spectrum ``what`` ("The strip could not be read"), and why,
-        until it is closed; ``again`` tries it once more. (Stopped by the user: a word
-        in the status line will do.)"""
+        until it is closed; ``again`` tries it once more. (Stopped by the user: the
+        status line says so.)"""
         if type(error).__name__ == "Cancelled":
-            self.statusBar().showMessage("Stopped", 5000)
+            self.statusBar().showMessage(f"Stopped: {clause(what).replace('could not be', 'was not')}", 5000)
             return
         logger.error(f"{what}: {error}")
         fault(self, what, error, ("Try again", again) if again else None)
@@ -839,7 +839,7 @@ class SpectraFilesMixin:
         except Exception as e:
             self._name_window()  # (the path of what is shown again)
             if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage(f"{shown} was not opened", 5000)
+                self.statusBar().showMessage(f"Stopped: {shown} was not opened", 5000)
                 return
             logger.error(f"Could not open {fileName}: {e}")
             if not opened and remote is None:

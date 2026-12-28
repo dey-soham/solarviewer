@@ -896,8 +896,8 @@ def _permission_text(text):
     path = _path_in(text)
     where = f": {path}" if path else "."
     if _is_write_error(text.lower()):
-        return f"Permission denied: you are not allowed to write there{where}"
-    return f"Permission denied: you are not allowed to read that location{where}"
+        return f"Files cannot be written there{where}"
+    return f"You have no permission to read it{where}"
 
 
 def friendly_scan_error(text, remote=False):
@@ -936,7 +936,7 @@ NO_FITS_NAME = "The name does not end in .fits, so the viewer may not list the f
 
 # The mistakes in a path, as friendly_scan_error and the window word them: told at
 # the field (all else that keeps the data from being read in the large part)
-_PATH_MISTAKES = ("That path", "No Measurement Sets found", "Permission denied", "On the server, give")
+_PATH_MISTAKES = ("That path", "No Measurement Sets found", "You have no permission", "On the server, give")
 _NO_SOFTWARE = "No software that can read Measurement Sets was found on the server."
 
 # What the engine says for its command line, as the window says it: where the
@@ -964,8 +964,8 @@ _ENGINE_ERRORS = (
     ("a worker process failed|MemoryError",
      "The memory was most likely not enough. Lower the CPUs or the read block (How it runs)."),
     ("No space left on device|Disk quota exceeded",
-     "There is no room left to save the file. Make some, or save it elsewhere."),
-    (r"cannot create files in (.+) \((.+)\): \w+$", r"No file can be written in \1 (\2)."),
+     "The disk is full. Make room on it, or save the file elsewhere."),
+    (r"cannot create files in (.+) \((.+)\): \w+$", r"Files cannot be written in \1 (\2)."),
     (r"output exists, use --overwrite: (.+)", r"The output already exists: \1"),
     (r"interrupted by (\w+)", r"The run was stopped from outside this window (\1)."),
 )
@@ -1184,7 +1184,7 @@ _OUTPUT_PROBLEMS = {
     "plotdir": "A folder {where} has the name the plot would get: {plot}. Give the output another name.",
     "notdir": "The output folder is a file {where}: {folder}",
     "nodir": "The output folder does not exist {where}: {folder}",
-    "nowrite": "You are not allowed to write to the output folder {where}: {folder}",
+    "nowrite": "Files cannot be written in the output folder {where}: {folder}",
     "toolong": "The output file name is too long.",
 }
 

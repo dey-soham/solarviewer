@@ -40,6 +40,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import say_image_needed
 from ..ui.messages import THE_IMAGE, fault
 from ..ui.open_image import choose_folder, choose_image, choose_images
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from .compare import MAX_PANES
 from .composite import NO_COMPOSITE
@@ -94,7 +95,7 @@ class Look(QObject):
             self.around = look_around(self.path, self.files, self.folder, self.known, self._stop.is_set)
         except Exception as e:
             logger.exception("The images of the other frequencies could not be looked for")
-            self.why = f"The folder could not be read: {e}"
+            self.why = f"The folder could not be read: {why_failed(e)}"
         self.done.set()
         self.ended.emit(self)
 

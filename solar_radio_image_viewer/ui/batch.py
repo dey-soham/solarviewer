@@ -187,7 +187,7 @@ class BatchRunner(QThread):
                     # so the rest of the batch stops, each task reported once
                     broken = True
                     for index in sorted(waiting):
-                        self.error.emit(index, f"{type(e).__name__}: {e}")
+                        self.error.emit(index, reason(e))
                     break
                 waiting.discard(index)
                 if worked:
