@@ -43,6 +43,7 @@ class LevelChips(QWidget):
         self._field.setValidator(QRegExpValidator(QRegExp(r"[-−+\d.,;eE ]*"), self))  # (what is in no number is not taken)
         self._field.hide()
         self._field.returnPressed.connect(self._take)
+        self._field.editingFinished.connect(self._finished)
         self._field.installEventFilter(self)
         self._leave = OnceLetGo(self._left, self)
         policy = self.sizePolicy()
@@ -110,6 +111,12 @@ class LevelChips(QWidget):
         if typed - set(levels):
             self._show(typed.union(levels), usual | typed)
             self.changed.emit()
+
+    def _finished(self):
+        """The key of a command (Ctrl+S) leaves the field where it is: what was typed
+        counts for that (core.menus.take_what_is_typed)."""
+        if self._field.hasFocus():  # (as the field is left, that comes before the click)
+            self._take()
 
     def _left(self):
         """The keys are elsewhere: what was typed counts."""
