@@ -64,6 +64,7 @@ from PyQt5.QtWidgets import (
 )
 
 from . import indicator
+from .geometry import uncovered
 from .indicator import Pace, PillWords, paint_ring, pill_text, spin_now
 from .qt_exit import before_qt_exit
 from .styles import SPACE_S, theme_manager
@@ -268,7 +269,7 @@ def _part_of(window, part=None):
 def _room(window, over):
     """What a pill over ``over`` lies low in, as a rectangle of ``window``,
     and how far above its foot. A notice there (ui.notice) stays uncovered."""
-    room = QRect(over.mapTo(window, QPoint(0, 0)), over.size())
+    room = QRect(over.mapTo(window, QPoint(0, 0)), uncovered(over).size())
     above = indicator.PILL_ABOVE_BOTTOM if over is window else indicator.PILL_ABOVE_LABELS
     for notice in window.findChildren(QFrame, "Notice", Qt.FindDirectChildrenOnly):
         if not notice.isHidden() and notice.geometry().intersects(room):

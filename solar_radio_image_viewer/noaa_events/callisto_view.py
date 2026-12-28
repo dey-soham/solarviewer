@@ -9,25 +9,26 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta
+from functools import partial
 
 import numpy as np
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtGui import QImage
-from PyQt5.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton
+from PyQt5.QtWidgets import QComboBox, QLabel
 
 from ..processing.figure_colours import colour_figure
-from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
+from ..ui.messages import toast
 from ..ui.saving import ask_save_path, save_image
-from ..ui.styles import SPACE_S, theme_manager
-from ..ui.widgets import button_bar, dialog_layout, link_button
+from ..ui.styles import theme_manager
 
 from .cache import _noaa_cache
+from .day_events import burst_name
+from .large_view import LEAST_SPECTRUM, LargeView
 from .noaa_events import MANY_STATIONS
-from .radio_spectra_tab import hhmm
-from .widgets import ImageZoomView
+from .radio_spectra_tab import DATA_TIP, OPEN_AS_DATA, hhmm
+from .spectrum_files import callisto_file
 from .workers import Stopped, StoppableThread
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,7 @@ class CallistoSpectrumWorker(StoppableThread):
     def __init__(self, day, begin, end, station):
         super().__init__()
         self.nothing_there = False  # the archive's own answer: another try will not change it
+        self.levels = None  # what the picture is made of: (focus code, times, frequencies, data, names of the files)
         self.day, self.station = day, station
         midnight = datetime(day.year, day.month, day.day)
         self.begin = midnight + timedelta(hours=begin, minutes=-PAD_MINUTES)
@@ -207,6 +209,7 @@ class CallistoSpectrumWorker(StoppableThread):
             raise LookupError(f"The files from {self.station} hold nothing at this time")
         times, data = times[keep], data[keep]
         freqs = parts[0][1]
+        self.levels = focus, times, freqs, data, [item["name"] for item in found]
         title = f"{self.station} · {self.day} · digits over each channel's median"
         text = (
             f"{self.station}, focus code {focus}: {str(times[0])[11:19]}–{str(times[-1])[11:19]} UTC, "
@@ -215,51 +218,38 @@ class CallistoSpectrumWorker(StoppableThread):
         return spectrum_figure(times, freqs, data, title, theme_manager.is_dark), text
 
 
-class CallistoView(QDialog):
+class CallistoView(LargeView):
     """One burst, one station at a time."""
 
+    least = LEAST_SPECTRUM
+
     def __init__(self, tab):
-        super().__init__(tab)
+        super().__init__(tab, "activity_burst", size=(1100, 640))
         self.tab = tab
         self.worker = None
         self.burst = self.day = None
-        self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-        fit_to_screen(self, 1100, 640)
-        layout = dialog_layout(self)
-        top = QHBoxLayout()
-        top.setSpacing(SPACE_S)
-        top.addWidget(QLabel("Station"))
+        self._levels = None  # what the picture was made of, as callisto_file takes it
+        name = QLabel("Station")
+        name.setObjectName("Label")
         self.stations = QComboBox()
         self.stations.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # the next burst's names can be longer
         self.stations.setToolTip("The stations that reported this burst, those less sure of it last")
         self.stations.activated.connect(lambda _index: self.fetch())
-        top.addWidget(self.stations)
-        self.status = ActivityLabel()
-        self.status.label.setObjectName("Hint")
-        top.addWidget(self.status)
-        self.again = link_button("Try again", self.fetch)
+        name.setBuddy(self.stations)
+        self.head.add_lead(name)
+        self.head.add_lead(self.stations)
         self.again.setToolTip("Ask the archive for this station's files once more")
-        top.addWidget(self.again)
-        top.addStretch()
-        layout.addLayout(top)
-        self.view = ImageZoomView(self)
-        layout.addWidget(self.view, 1)
-        bar = QHBoxLayout()
-        bar.setSpacing(SPACE_S)
-        self.save_btn = QPushButton("Save…")
-        self.save_btn.clicked.connect(self.save)
-        bar.addWidget(self.save_btn)
-        bar.addStretch()
-        buttons, _ = button_bar(secondary=("Close", self.reject))
-        bar.addWidget(buttons)
-        layout.addLayout(bar)
-        self._show_image(None)
+        self.data_btn = self.add_picture_step(OPEN_AS_DATA, self.open_as_data, main=True)
+        self.data_btn.setToolTip(DATA_TIP)
 
     def show_burst(self, day, burst):
+        begin, end, label, stations = burst
         self.day, self.burst = day, burst
-        self.setWindowTitle(f"e-CALLISTO · {day} · {burst[2].split(' · ')[0]} at {hhmm(burst[0])}")
+        kind = burst_name(label.split(" · ")[0]) if " · " in label else burst_name("")
+        self.show_name(f"{kind} at {hhmm(begin)}, {day}")
+        self.set_subject(f"{kind} · {day}, {hhmm(begin)}{f' to {hhmm(end)}' if end > begin else ''}")
         self.stations.clear()
-        self.stations.addItems(burst_stations(burst[3]))
+        self.stations.addItems(burst_stations(stations))
         self.stations.setEnabled(self.stations.count() > 0)
         self.fetch()
 
@@ -268,32 +258,37 @@ class CallistoView(QDialog):
             abandon(self.worker)
             self.worker = None
 
-    def _show_image(self, image, said="", again=False):
-        """``image`` (``None``: nothing), what is ``said`` of it, and whether
-        to offer another try."""
-        self.image = image
-        self.view.set_image(image or QImage())
-        self.status.stop(said)
-        self.again.setVisible(again)
-        self.save_btn.setEnabled(image is not None)
-        self.save_btn.setToolTip("Save this plot as a PNG" if image else "There is no plot to save yet")
-
     def fetch(self):
         self._leave_worker()
+        self.note.setText("")
         station = self.stations.currentText()
         if not station:
-            self._show_image(None, MANY_STATIONS)
+            self.none_came(MANY_STATIONS, again=False)
             return
-        self._show_image(None)
+        self.coming(f"Asking the archive for {station}…")
         worker = self.worker = CallistoSpectrumWorker(self.day, self.burst[0], self.burst[1], station)
         worker.progress.connect(lambda text: worker is self.worker and self.status.start(text))
         worker.ready.connect(lambda image, text: self._on_end(worker, image, text))
         worker.failed.connect(lambda reason: self._on_end(worker, None, reason))
         worker.start()
 
+    try_again = fetch
+
     def _on_end(self, worker, image, said):
-        if worker is self.worker:  # (not one left behind, for the station before)
-            self._show_image(image, said, again=image is None and not worker.nothing_there)
+        if worker is not self.worker:  # (one left behind, for the station before)
+            return
+        if image is None:
+            self.none_came(said, again=not worker.nothing_there)
+            return
+        self._levels = worker.levels
+        self.note.setText(said)
+        self.show_picture(image)
+        self.data_btn.setVisible(self._levels is not None and self.tab.image.can_be)
+
+    def open_as_data(self):
+        station = self.stations.currentText()
+        folder = _noaa_cache.get_date_cache_dir(self.day) / "callisto"
+        self.tab.open_data_file(station, partial(callisto_file, station, *self._levels, str(folder)))
 
     def save(self):
         time = hhmm(self.burst[0]).replace(":", "")
@@ -305,7 +300,9 @@ class CallistoView(QDialog):
             save_image(self.image, target, "PNG")
         except OSError as e:
             show_error(self, "Could not save the spectrum", f"The image could not be saved to:\n{target}", str(e))
+            return
+        toast(self, "Spectrum saved", path=target)
 
-    def reject(self):
+    def closeEvent(self, event):
         self._leave_worker()
-        super().reject()
+        super().closeEvent(event)

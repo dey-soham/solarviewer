@@ -37,18 +37,15 @@ from PyQt5.QtGui import (
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
-    QLabel,
     QMenu,
     QMessageBox,
     QPushButton,
     QShortcut,
     QSizePolicy,
     QStackedWidget,
-    QToolButton,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -59,8 +56,6 @@ from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
-from ..ui.icons import set_icon
 from ..ui.messages import toast
 from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import (
@@ -69,16 +64,16 @@ from ..ui.styles import (
     SPACE_M,
     SPACE_S,
     SPACE_XS,
-    set_hand_cursor,
     text_font,
     theme_manager,
     themed,
 )
-from ..ui.widgets import button_bar, dialog_layout, empty_note, link_button, segmented
+from ..ui.widgets import empty_note, link_button, segmented
 from ..utils.whole_files import whole_file
 
 from .cache import _noaa_cache, keep
 from .day_axis import SCALE_INSET
+from .large_view import LEAST_SPECTRUM, LargeView
 from .noaa_events import MANY_STATIONS
 from .spectra_reading import (
     CONTEXT_SIZE,
@@ -96,7 +91,7 @@ from .spectra_reading import (
     read_context,
 )
 from .spectrum_files import SpectrumFile, learmonth_file
-from .widgets import ElidedLabel, ImageZoomView, bring_up, set_source_note, source_note
+from .widgets import ElidedLabel, bring_up, icon_button, set_source_note, source_note
 from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
 
 logger = logging.getLogger(__name__)
@@ -161,6 +156,8 @@ IN_LINE = "Will be tried again when the others are in"
 SPECTRA_EMPTY = "The radio spectra of this day are not fetched"
 LANE_TIP = "Click to mark a time, drag to zoom, double-click or press Enter to open {}. Right-click for more"
 LARGE, AS_DATA = "it large", "it in Dynamic spectrum"
+OPEN_AS_DATA = "Open in Dynamic spectrum"
+DATA_TIP = "The values themselves, not this picture of them: to zoom, clean and measure"
 SAVE_STACK_TIP = "Save these lanes as they are here as a PNG, for a paper or a slide"
 SAVE_ALL_TIP = "Save every image as the archive sent it, into one folder"
 NO_DATA = "The archive's plots show no data for this date"
@@ -1115,73 +1112,38 @@ class ContactSheet(QWidget):
         self.arrange()
 
 
-class SpectrumViewer(QDialog):
-    """The large view, one for the whole window: the archive's image, untouched,
-    with the cursor drawn through its registration, which is also the check by
-    eye that the alignment is right."""
+class SpectrumViewer(LargeView):
+    """The radio spectra large, one window for them all: the archive's image,
+    untouched, with the time marked drawn through its registration, which is also
+    the check by eye that the alignment is right."""
+
+    least = LEAST_SPECTRUM
 
     def __init__(self, tab):
-        super().__init__(tab)
+        super().__init__(tab, "activity_spectrum")
         self.tab = tab
         self.key = None
-        self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-        fit_to_screen(self, 1280, 800)
-        layout = dialog_layout(self)
-        self.view = ImageZoomView(self)
-        layout.addWidget(self.view, 1)
-        self.note = QLabel()  # what the plot's own axes would mislead about
-        self.note.setObjectName("Hint")
-        self.note.setWordWrap(True)
-        self.note.hide()
-        layout.addWidget(self.note)
-
-        self.previous_btn = self._icon_button("chevron-left", "Previous source", "Left", lambda: self.step(-1))
-        self.next_btn = self._icon_button("chevron-right", "Next source", "Right", lambda: self.step(1))
-        extras = [self.previous_btn, self.next_btn]
-        fit_btn = QPushButton("Fit")
-        fit_btn.setToolTip("See the whole image (F)")
-        fit_btn.clicked.connect(self.view.fit)
-        actual_btn = QPushButton("100%")
-        actual_btn.setToolTip("One image pixel to one screen pixel (1)")
-        actual_btn.clicked.connect(self.view.actual_size)
-        save_btn = QPushButton("Save…")
-        save_btn.setToolTip("Save this image as the archive sent it, or as a PNG")
-        save_btn.clicked.connect(lambda: self.key and self.tab.save_spectra_image(self.key))
-        bar = QHBoxLayout()
-        bar.setSpacing(SPACE_S)
-        for widget in extras + [fit_btn, actual_btn, save_btn]:
-            bar.addWidget(widget)
-        bar.addStretch()
-        buttons, _ = button_bar(secondary=("Close", self.reject))
-        bar.addWidget(buttons)
-        layout.addLayout(bar)
-
-        for key, action in (
-            (Qt.Key_Left, lambda: self.step(-1)),
-            (Qt.Key_Right, lambda: self.step(1)),
-            (Qt.Key_1, self.view.actual_size),
-            (Qt.Key_F, self.view.fit),
+        for icon, name, keys, by in (
+            ("chevron-left", "The spectrum before", "Left", -1), ("chevron-right", "The next spectrum", "Right", 1),
         ):
-            QShortcut(QKeySequence(key), self, activated=action)
+            self.head.add_lead(icon_button(icon, name, keys, partial(self.step, by)))
+            QShortcut(QKeySequence(keys), self, partial(self.step, by))
+        self.data_btn = self.add_step(OPEN_AS_DATA, lambda: self.tab.open_as_data(self.key), main=True)
+        self.data_btn.setToolTip(DATA_TIP)
         tab.day_axis.cursor_changed.connect(self.show_marker)
-
-    def _icon_button(self, icon, name, key, slot):
-        button = QToolButton()
-        set_icon(button, icon)
-        button.setToolTip(f"{name} ({key})")
-        button.setAccessibleName(name)
-        button.clicked.connect(slot)
-        set_hand_cursor(button)
-        return button
 
     def show_source(self, key):
         lane = self.tab.spectrum_lanes[key]
         self.key = key
-        date = self.tab._spectra_date
-        self.setWindowTitle(f"{lane.source.name} · {date:%Y-%m-%d}" if date else lane.source.name)
-        self.view.set_image(self.shown()[0])
-        self.show_note()
+        name, day = lane.source.name, str(self.tab._spectra_date or "")
+        self.show_name(", ".join(filter(None, (name, day))))
+        self.set_subject(" · ".join(filter(None, (name, self.tab._tile_band(lane), day))))
+        self.data_btn.setVisible(self.tab.has_data(key))
+        self.show_picture(self.shown()[0])
         self.show_marker()
+
+    def save(self):
+        self.tab.save_spectra_image(self.key, self)
 
     def shown(self):
         """``(image, registration, note)`` of the source on show. OVRO-LWA's
@@ -1197,16 +1159,16 @@ class SpectrumViewer(QDialog):
             return composite.original, drawn, " · ".join(filter(None, (COMPOSITE_INSTEAD, drawn.note)))
         return lane.original, None, NO_CURSOR
 
-    def show_note(self):
-        self.note.setText(self.shown()[2])
-        self.note.setVisible(bool(self.note.text()))
-
     def show_marker(self):
+        """The time marked, and in words what has to be known of the picture."""
         if self.key is None:
             return
-        registration = self.shown()[1]
-        hours = self.tab.day_axis.cursor
-        self.view.set_marks([] if registration is None or hours is None else registration.marks(hours))
+        _image, registration, note = self.shown()
+        axis = self.tab.day_axis
+        marks = [] if registration is None or axis.cursor is None else registration.marks(axis.cursor)
+        self.view.set_marks(marks)
+        line = f"The line is at {axis.cursor_text()} UTC, the time marked" if marks else ""
+        self.note.setText(" · ".join(filter(None, (line, note))))
 
     def step(self, by):
         """To the next image in frequency order, round and round."""
@@ -1489,7 +1451,7 @@ class RadioSpectraTabMixin:
         for lane in self.spectrum_lanes.values():
             lane.clear()
         if self._spectrum_viewer is not None and not keep_viewer:
-            self._spectrum_viewer.reject()
+            self._spectrum_viewer.close()
         self._arrange_spectra()
 
     def display_ecallisto_bursts(self, bursts, fetched=True):
@@ -1599,7 +1561,7 @@ class RadioSpectraTabMixin:
         if lane.image is not None:
             viewer.show_source(viewer.key)
         else:
-            viewer.reject()
+            viewer.close()
             self.say(f"The large view closed: no {lane.source.name} spectrum here for {self._spectra_date}")
 
     def _decode_spectrum(self, source, path):
@@ -1771,15 +1733,21 @@ class RadioSpectraTabMixin:
     def open_as_data(self, source):
         """The levels of ``source`` in the window Dynamic spectrum, from a file
         that is written into the day's folder of the cache."""
-        if self._spectrum_file is not None:
-            return  # (it is on its way)
         day = self._spectra_date
         files = [self._spectra_paths[source], _noaa_cache.load_spectra(day, f"{source}_next")]
-        write = partial(learmonth_file, [str(path) for path in files if path], day, str(_noaa_cache.get_date_cache_dir(day)))
+        self.open_data_file(BY_KEY[source].name, partial(
+            learmonth_file, [str(path) for path in files if path], day, str(_noaa_cache.get_date_cache_dir(day)),
+        ))
+
+    def open_data_file(self, name, write):
+        """What ``write()`` makes a file of, of the station ``name``, in the window
+        Dynamic spectrum."""
+        if self._spectrum_file is not None:
+            return  # (one is on its way)
         self._spectrum_file = worker = SpectrumFile(write)
         worker.ready.connect(self._on_data_file)
         worker.failed.connect(self._on_no_data_file)
-        self.begin_job("data", f"Opening {BY_KEY[source].name} in Dynamic spectrum…", self.leave_data_file)
+        self.begin_job("data", f"Opening {name} in Dynamic spectrum…", self.leave_data_file)
         worker.start()
 
     def leave_data_file(self):
@@ -1808,7 +1776,7 @@ class RadioSpectraTabMixin:
             menu.exec_(position)
             return
         if self.has_data(source):
-            menu.addAction("Open in Dynamic spectrum", lambda: self.open_as_data(source))
+            menu.addAction(OPEN_AS_DATA, lambda: self.open_as_data(source))
         menu.addAction("Open large", lambda: self.open_spectrum(source))
         menu.addAction("Save…", lambda: self.save_spectra_image(source))
         menu.addAction("Copy image", lambda: QApplication.clipboard().setImage(lane.image))
@@ -1903,9 +1871,11 @@ class RadioSpectraTabMixin:
         date_str = f"{self._spectra_date:%Y%m%d}"
         return f"{BY_KEY[source].save_name}_{date_str}.{suffix}"
 
-    def save_spectra_image(self, source: str):
+    def save_spectra_image(self, source: str, window=None):
         """Save one spectrum: the archive's own bytes if the chosen name asks
-        for the file's format, converted otherwise."""
+        for the file's format, converted otherwise. ``window`` is the one it was
+        asked for in, if not this."""
+        window = window or self
         path = self._spectra_paths.get(source)
         if not path or not os.path.exists(path):
             self.say("No image to save")
@@ -1915,7 +1885,7 @@ class RadioSpectraTabMixin:
         filters = ";;".join(f"{FILE_KINDS.get(kind, kind.upper() + ' image')} (*.{kind})" for kind in kinds) + ";;All files (*)"
         written = [real, *(bytes(kind).decode() for kind in QImageWriter.supportedImageFormats())]
         target, _ = ask_save_path(
-            self, "Save spectrum", self._spectrum_name(source, real), filters, *(f".{kind}" for kind in written)
+            window, "Save spectrum", self._spectrum_name(source, real), filters, *(f".{kind}" for kind in written)
         )
         if not target:
             return
@@ -1927,9 +1897,9 @@ class RadioSpectraTabMixin:
             else:
                 save_image(self.spectrum_lanes[source].image if real == "srs" else QImage(path), target, suffix.upper())
         except OSError as e:
-            show_error(self, "Could not save the image", f"The image could not be saved to:\n{target}", str(e))
+            show_error(window, "Could not save the image", f"The image could not be saved to:\n{target}", str(e))
             return
-        toast(self, "Spectrum saved", path=target)
+        toast(window, "Spectrum saved", path=target)
 
     def save_all_spectra(self):
         """Every file there is into one folder, as the archives sent them."""
