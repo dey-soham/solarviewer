@@ -91,7 +91,7 @@ OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
 COLUMN = 320  # the settings, in pixels
 NAMES = 88  # and of these their names, at least
-REACH = 6  # how far a block's heading begins before them, for its arrow to stand in line with the names
+REACH = 2  # how far a block's heading begins before them, for its arrow to be over the boxes to tick and its words over theirs
 HEAD, FOOT = 48, 52
 MOST_ROWS = 7
 
@@ -331,6 +331,7 @@ class _Foot(QFrame):
         self._row.setSpacing(SPACE_S)
         for widget in (self.will, self.job, self.done):
             self._row.addWidget(widget, 1)
+        self._row.addSpacing(SPACE_S)
         for button in (self.cancel_button, self.main_button, self.next_button):
             self._row.addWidget(button)
 

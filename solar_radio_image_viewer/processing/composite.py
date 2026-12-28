@@ -93,6 +93,7 @@ class Layer(NamedTuple):
     # find the others by
     like: str = ""
     source: str = ""  # as that of a picture
+    stays: bool = False  # (one with ``like``) it is this image at every time, not the nearest of its series
 
 
 class Picture(NamedTuple):
@@ -107,6 +108,7 @@ class Picture(NamedTuple):
     filter: str = ""  # a radial filter (radial_filter.MODES), "" for none
     shown: bool = True
     source: str = ""  # Helioviewer's name of its instrument ("AIA 171"), for one that is from there
+    stays: bool = False  # it is this image at every time, not the nearest of its kind
 
 
 class Composite(NamedTuple):
@@ -217,17 +219,18 @@ def _not_too_many(composite):
     return composite
 
 
-VERSION = 1  # of what as_saved gives
+VERSION = 2  # of what as_saved gives, where an image of it stays
 
 
 def as_saved(composite):
-    """The ``composite`` as plain values, for a session."""
-    return {
-        "version": VERSION,
-        **composite._asdict(),
-        "layers": [layer._asdict() for layer in composite.layers],
-        "pictures": [picture._asdict() for picture in composite.pictures],
-    }
+    """The ``composite`` as plain values, for a session. (Version 1.4 reads those
+    in which no image stays.)"""
+    images = [[image._asdict() for image in of] for of in (composite.layers, composite.pictures)]
+    stays = any(image["stays"] for of in images for image in of)
+    if not stays:
+        for image in (*images[0], *images[1]):
+            del image["stays"]
+    return {"version": VERSION if stays else 1, **composite._asdict(), "layers": images[0], "pictures": images[1]}
 
 
 def from_saved(saved):

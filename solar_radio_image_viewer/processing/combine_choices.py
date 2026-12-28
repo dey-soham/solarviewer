@@ -1,0 +1,349 @@
+"""
+The rows of the Combine card (ui/combine_card.py) under Side by side and under
+Difference: what of these can be made of the image on screen now, each with the
+images it takes. What can be made in one picture is in composite_choices.py.
+No Qt here.
+"""
+
+import re
+from datetime import timedelta
+from math import inf
+from typing import NamedTuple, Optional
+
+from .companions import spread
+from .composite_choices import (
+    A_FILE,
+    LOOKING,
+    Choice,
+    Option,
+    clock_of,
+    from_it,
+    how_long,
+    listed,
+    names_of,
+    of_open_images,
+    order_of_three,
+    three_times,
+    within,
+)
+from .differences import Difference, NotAlike, base_for, image_before
+
+COMPOSITE, BESIDE, LESS = PARTS = "composite", "beside", "less"  # of the card
+MOST_BESIDE = 6  # images on one page
+PLACES = "2", "3", "4", "6"
+SIDE_BY_SIDE = {
+    "next": "With an image that is open",
+    "apart": "The images of this composite",
+    "spectrum": "This time at all frequencies",
+    "three": "Before, now and after",
+    "peak": "Before, peak and after",
+    "places": "Empty places",
+    "pick": "Pick from all images…",
+}
+DIFFERENCES = {
+    "running": "Less the image before",
+    "over": "Less the image some time before",
+    "base": "Less the first image",
+    "ratio": "Divided by the first image",
+    "this": "Less this image",
+    "other": "Less another image…",
+}
+AGO = 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 3 * 3600, 12 * 3600, 24 * 3600  # seconds to choose from
+AGO_SAID = "A length of time, such as 25 s or 3 min, or 5 images"
+STEP = "at every step"
+
+
+class Offer(NamedTuple):
+    """What one part of the card has to say."""
+
+    rows: tuple = ()  # the Choice of each row that can be made, or may be once more is known
+    why: str = ""  # why there are not more
+    whole: str = ""  # the same in full, where that is longer
+    elsewhere: bool = False  # they may be in another folder
+
+
+def offered(rows):
+    """The :class:`Offer` of the composite_choices.choices ``rows``: those that can be
+    made, and of the others the reason for the largest group, the frequencies; or for
+    all, where none can."""
+    there = tuple(row for row in rows if row.possible or row.looking)
+    missing = next((row for row in rows if row.elsewhere), None) or (rows[0] if rows and not there else None)
+    if missing is None:
+        return Offer(there)
+    short = missing.said.removesuffix(", and no FREQ_…MHz folders beside it")
+    return Offer(there, short, missing.said if short != missing.said else "", missing.elsewhere)
+
+
+# ------------------------------------------------------------------ side by side
+
+
+class Page(NamedTuple):
+    """What is on the page of the image on screen already."""
+
+    images: int = 1  # so many
+    places: int = 1  # for so many there is room
+    apart: tuple = ()  # the names of the images of its composite, which each can have a place
+
+
+def beside(shown, around=None, page=None, peak="", count=0):
+    """The :class:`Offer` of images side by side with the one ``shown``
+    (composite_choices.Shown); ``around`` as there, None while it is looked for.
+    ``page``: the Page it is on. ``peak``: which image of its series has the highest
+    value, if that is known. ``count``: so many images there are to pick from."""
+    page = page or Page()
+    rows = [_open(shown, page), _composite_apart(page), *_of_series(shown, around, peak, page), _places(page)]
+    if count > 1:
+        rows.append(Choice("pick", f"All {count:,} images of the folder, shown small: select up to {MOST_BESIDE}"))
+    rows = [row._replace(title=row.title or SIDE_BY_SIDE[row.kind]) for row in rows if row]
+    why = ""
+    if around is not None and not any(row.kind in ("spectrum", "three") for row in rows):
+        why = "The folder has no image of another time or frequency"
+    return Offer(tuple(rows), why)
+
+
+def _open(shown, page):
+    """The images that are open in other tabs, whatever they are of."""
+    there = {image.path for image in shown.beside}
+    shown = shown._replace(open=tuple(image for image in shown.open if image.path not in there))
+    if not shown.open or page.images >= MOST_BESIDE:
+        return None
+    if shown.near is None:
+        return Choice("next", LOOKING, looking=True, possible=False)
+    options = [option for kind in ("euv", "corona", "radio") for option in of_open_images(shown, kind, own=True)]
+    if not options:
+        return None
+    title = f"With {options[0].name}" if len({option.name for option in options}) == 1 else ""
+    return Choice("next", "", title, options=tuple(options), chosen=(0,))
+
+
+def _composite_apart(page):
+    """Each image of the composite on screen in a place of its own."""
+    if not 1 < len(page.apart) <= MOST_BESIDE:
+        return None
+    return Choice("apart", _in_new_tab(listed(page.apart), page))
+
+
+def _in_new_tab(said, page):
+    """``said`` of images that need a page of their own, as there are others on this
+    one already."""
+    return said if page.images == 1 else f"{said}: in a new tab"
+
+
+def _of_series(shown, around, peak, page):
+    """What the folder has at other frequencies and at other times."""
+    if around is None:
+        return [Choice(kind, LOOKING, looking=True, possible=False) for kind in ("spectrum", "three")]
+    rows, found = [], around.spectrum()
+    if len(found) > 1:
+        chosen, own = spread(found, around.itself, 4), found.index(around.itself)
+        apart = within(max(abs(one.seconds) for one in found))
+        rows.append(Choice(
+            "spectrum", _in_new_tab(f"Each in its own range, {apart}", page), options=tuple(names_of(found)),
+            chosen=tuple(i for i, one in enumerate(found) if one in chosen), always=(own,), most=MOST_BESIDE,
+            why_most=f"A tab has room for {MOST_BESIDE} images: untick another one first",
+        ))
+    if not around.why_no_times():
+        rows.append(_three("three", around, page, order_of_three(around)))
+        about = around.beside(peak) if peak and peak != around.path else None
+        if about is not None and not about.why_no_times():
+            rows.append(_three("peak", about, page))
+    return rows
+
+
+def _three(kind, around, page, title=""):
+    """Three times of the image that is ``around``."""
+    options = []
+    for name, found in three_times(around):
+        clocks = ", ".join(f"{around.own.time + timedelta(seconds=one.seconds):%H:%M:%S}" for one in found)
+        options.append(Option(name, _in_new_tab(f"{clocks}, in one range", page), layers=tuple(found)))
+    return Choice(kind, "", title, options=tuple(options), chosen=(0,))
+
+
+def _places(page):
+    """Room for images that are opened or dropped there."""
+    counts = [count for count in PLACES if int(count) > page.images]
+    if not counts:
+        return None
+    first = next((n for n, count in enumerate(counts) if int(count) > page.places), 0)
+    options = tuple(Option(count, "For images that you open or drop there") for count in counts)
+    return Choice("places", "", options=options, chosen=(first,))
+
+
+# ------------------------------------------------------------------ differences
+
+
+class Stepped(NamedTuple):
+    """The images one steps through from the one on screen, and what is taken away
+    from them now."""
+
+    count: int = 1  # so many files
+    series: object = None  # the series.Series of all of them, None while that is not known
+    index: int = 0  # ... and which is on screen
+    server: bool = False  # they are on a server: when they were taken is not known
+    cube: bool = False  # they are the planes of a cube with several times
+    base: str = ""  # the image that was chosen to be taken away, and
+    base_name: str = ""  # what it is called
+    ago: Optional[Difference] = None  # so long before was asked for the last time
+
+
+def less(shown, stepped):
+    """The :class:`Offer` of the image ``shown`` (composite_choices.Shown) less another
+    one, and those that are ``stepped`` to after it."""
+    rows = _of_times(shown, stepped)
+    why = "" if rows else "The folder has no other time of this image"
+    others = _others(shown, stepped)
+    if rows:
+        first = _first(shown, stepped)
+        divide = [
+            Option("The first", "How many times as bright it is", title=DIFFERENCES["ratio"]),
+            Option("This image", _from_here(shown), path=shown.path, title="Divided by this image"),
+            *(option._replace(title=f"Divided by {option.name}") for option in others),
+            A_FILE._replace(said=QUIET, title="Divided by another image…"),
+        ]
+        rows += [
+            Choice("base", first),
+            Choice("ratio", "", options=tuple(divide), chosen=(0,)),
+            Choice("this", _from_here(shown)),
+        ]
+    title = f"Less {others[0].name}" if len(others) == 1 else ""
+    rows.append(Choice("other", QUIET, title, options=(*others, A_FILE._replace(said=QUIET)), chosen=(0,)))
+    return Offer(tuple(row._replace(title=row.title or DIFFERENCES[row.kind]) for row in rows), why)
+
+
+QUIET = "Such as a mean of quiet times"
+
+
+def _from_here(shown):
+    return f"The images you step to are compared with {shown.clock or 'it'}"
+
+
+def _others(shown, stepped):
+    """An Option for the image that was chosen the last time, and for each of its kind
+    that is open."""
+    options = {}
+    if stepped.base and stepped.base != shown.path:
+        name = stepped.base_name
+        options[stepped.base] = Option(name, f"{name}, the one chosen last", path=stepped.base, listed=f"{name}, chosen last")
+    for image in shown.open:
+        if image.kind == shown.kind and image.path != shown.path and image.path not in options:
+            when = clock_of(shown, image.time)
+            said = ", ".join(filter(None, (when, from_it(shown, image.time), "open in another tab")))
+            name = f"{image.name}, {when}" if when else image.name
+            options[image.path] = Option(when or image.name, said, path=image.path, listed=f"{name}, open")
+    return list(options.values())
+
+
+def _of_times(shown, stepped):
+    """The rows of the images before it, none where there is no other time."""
+    if stepped.series is None:
+        if stepped.count < 2 and not stepped.cube:
+            return []
+        what = "in the list" if stepped.server else "in the cube" if stepped.cube else "in time"
+        return [Choice("running", f"The one before it {what}, {STEP}"), _some_before(shown, stepped)]
+    series, index = stepped.series, stepped.index
+    if len(series.times(series.frequency_of(index))) < 2 and not stepped.cube:
+        return []
+    if stepped.cube:
+        return [Choice("running", f"The time before it in the cube, {STEP}"), _some_before(shown, stepped)]
+    there, why = _found(stepped, Difference("running"))
+    said = f"{shown.clock} less {there.time:%H:%M:%S}, so {STEP}" if there and there.time and shown.time else (
+        f"The one before it in time, {STEP}" if there else "This is the first one: from the next step on"
+    )
+    return [Choice("running", said), _some_before(shown, stepped)]
+
+
+def _found(stepped, asked):
+    """(the Frame of the image that the one on screen is compared with, None if there
+    is none; why not)."""
+    series, index = stepped.series, stepped.index
+    try:
+        path = image_before(series, index, asked) if asked else base_for(series, index, "")
+    except NotAlike as e:
+        return None, str(e)
+    return series.frames[series.index_of(path)], ""
+
+
+def _first(shown, stepped):
+    """What is said of the first image in time."""
+    if stepped.series is None or stepped.cube:
+        return f"The first {'in the list' if stepped.server else 'in the cube' if stepped.cube else 'in time'}, {STEP}"
+    first, _why = _found(stepped, None)
+    if first is None or first.path == stepped.series.frames[stepped.index].path:
+        return "This is the first one: from the next step on"
+    return f"{first.time:%H:%M:%S}, the first in time, {STEP}" if first.time else f"The first in time, {STEP}"
+
+
+def _some_before(shown, stepped):
+    """The images a round time back, as far as there are some so long before; first
+    what was asked for the last time."""
+    row = Choice("over", "", typed=True, chosen=(0,))
+    if stepped.server or stepped.series is None and not stepped.cube:  # (when they were taken is not known)
+        steps = [stepped.ago] if stepped.ago and stepped.ago.steps > 1 else []
+        steps += [Difference("running", steps=count) for count in (2, 5, 10) if count < stepped.count]
+        steps = steps or [Difference("running", steps=2)]
+        said = f"So many images before it in the list, {STEP}"
+        return row._replace(options=tuple(Option(ago_text(one), said) for one in dict.fromkeys(steps)))
+    if stepped.cube:
+        asked = [Difference("running", seconds=float(seconds)) for seconds in AGO[1:6]]
+        asked = [stepped.ago, *asked] if stepped.ago else asked
+        return row._replace(options=tuple(
+            Option(ago_text(one), f"The time so long before it in the cube, {STEP}") for one in dict.fromkeys(asked)
+        ))
+    series = stepped.series
+    when = [series.frames[i].time for i in series.times(series.frequency_of(stepped.index)) if series.frames[i].time]
+    span = (max(when) - min(when)).total_seconds() if when else 0
+    asked = [Difference("running", seconds=float(seconds)) for seconds in AGO if seconds <= span]
+    asked = asked or [Difference("running", steps=2)]
+    options, before = [], _found(stepped, Difference("running"))[0]
+    seen = {before.path} if before is not None else set()  # (that is the row above)
+    for one in dict.fromkeys([stepped.ago, *asked] if stepped.ago else asked):
+        there, _why = _found(stepped, one)
+        since = (shown.time - min(when)).total_seconds() if shown.time and when else 0
+        if one != stepped.ago and (there.path in seen if there is not None else one.seconds < since):
+            continue  # (what another row or option gives, or there is none so long before)
+        if there is not None:
+            seen.add(there.path)
+        options.append(Option(ago_text(one), _said_of(shown, there, one)))
+    if not options:
+        options = [Option("2 images", _said_of(shown, _found(stepped, Difference("running", steps=2))[0], None))]
+    return row._replace(options=tuple(options))
+
+
+def _said_of(shown, there, asked):
+    if there is None:
+        return f"From {ago_text(asked)} after the first image on" if asked and asked.seconds else "From that image on"
+    if there.time is None or shown.time is None:
+        return f"And so {STEP}"
+    return f"{shown.clock} less {there.time:%H:%M:%S}, so {STEP}"
+
+
+def ago_text(asked):
+    """How far back a running difference goes: "10 s", "1.5 min", "5 images"."""
+    if not asked.seconds:
+        return f"{asked.steps} image{'' if asked.steps == 1 else 's'}"
+    for size in (3600, 60):
+        if asked.seconds >= size and abs(round(asked.seconds / size, 1) * size - asked.seconds) < 1e-6:
+            return how_long(asked.seconds)
+    return f"{asked.seconds:g} s"
+
+
+_AGO = re.compile(r"\s*(\d+(?:[.,]\d+)?)\s*([a-z]*)\s*(?:before|ago|back|earlier)?\s*", re.IGNORECASE)
+_UNITS = {
+    "": 1, "s": 1, "sec": 1, "second": 1, "seconds": 1, "m": 60, "min": 60, "minute": 60, "minutes": 60,
+    "h": 3600, "hour": 3600, "hours": 3600, "d": 86400, "day": 86400, "days": 86400,
+}
+LEAST, MOST = 0.1, 1e7  # seconds back
+MOST_IMAGES = 99999
+
+
+def ago_from(text):
+    """The running Difference that goes back as far as ``text`` says, "25 s", "3 min",
+    "5 images"; None of what says no time."""
+    found = _AGO.fullmatch(text)
+    if not found:
+        return None
+    number, unit = float(found[1].replace(",", ".")), found[2].lower()
+    if unit in ("image", "images", "img", "frame", "frames"):
+        return Difference("running", steps=int(number)) if number == int(number) and 1 <= number <= MOST_IMAGES else None
+    seconds = number * _UNITS.get(unit, inf)
+    return Difference("running", seconds=round(seconds, 1)) if LEAST <= seconds <= MOST else None
