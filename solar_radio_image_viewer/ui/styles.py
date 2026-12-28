@@ -134,7 +134,7 @@ ROLES = {
     "GhostButton": "a quiet button, no ground until the pointer is on it: Cancel, Reset, \"Run in background\"",
     "LinkButton": "a text button that goes somewhere (\"Show folder\"; flush=\"true\": its text lines up "
     "with the text above and below it; inline=\"true\": no higher than its text)",
-    "SmallLink": "the same in small type, in a line of text (\"Clear cache\")",
+    "SmallLink": "the same in small type, in a line of text (\"Clear cache\"; inline as well)",
     "IconOnlyNBGButton": "a quiet button that is an icon",
     "RowButton": "a small one, in a row of a list",
     "AloneButton": "an icon by itself in the main window's header (on=\"true\": part of the button that says how "
@@ -970,7 +970,7 @@ def _buttons(p):
     QPushButton#LinkButton[flush="true"] {{
         padding: 0px;
     }}
-    QPushButton#LinkButton[inline="true"] {{
+    {_of(_LINKS, '[inline="true"]')} {{
         min-height: 0px;
     }}
     QPushButton#SmallLink {{
