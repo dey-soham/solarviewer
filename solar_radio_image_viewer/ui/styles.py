@@ -1261,7 +1261,7 @@ def _fields(p):
         color: {p['text']};
         border: none;
         border-radius: {RADIUS}px;
-        padding: 0px {SPACE_S}px 0px {FIELD_INSET}px;
+        padding: 0px {SPACE_S + 6}px 0px {FIELD_INSET}px;  /* (as wide as its list, which has a column of ticks) */
     }}
     QComboBox:!editable:hover {{
         background-color: {p['fill_hover']};
