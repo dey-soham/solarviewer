@@ -608,7 +608,7 @@ class _MenuStyle(QProxyStyle):
         if said:
             left += self._note_columns(menu, option.font)[0] + self.SMALL_PRINT
             painter.setFont(small)
-            painter.setPen(QColor(palette[quiet]))
+            painter.setPen(QColor(palette[small_ink(True, lit)]))  # (beside a greyed name it says why)
             painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignLeft, said)
 
 

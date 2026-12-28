@@ -54,7 +54,7 @@ def _comparable(rows):
     a strong one: the logarithms of what has no negative values; whether they
     are logarithms). A zero is no value there: the channel is dead, or the time
     is missing."""
-    rows = np.where(np.isfinite(rows), rows, np.nan).astype(np.float64)
+    rows = np.where(np.isfinite(rows), rows, np.nan).astype(np.float32)
     with np.errstate(invalid="ignore", divide="ignore"):
         if (rows < 0).any() or not (rows > 0).any():
             return rows, False

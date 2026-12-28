@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.icons import set_icon
 from ..ui.styles import CONTROL_SMALL, SPACE_L, SPACE_S, SPACE_XS
-from ..ui.widgets import ElidedLabel, discard, link_button
+from ..ui.widgets import ElidedLabel, link_button
 
 HEAD, LINE = CONTROL_SMALL, 20  # the heights of its two lines, in pixels
 APART = "·"
@@ -54,6 +54,7 @@ class _Links(QWidget):
         super().__init__()
         self._more_words, self._right = more, right
         self._ways, self._parts = [], []  # each way's button, and what stands before it
+        self._made = []  # and all that there has been need of: a button, plain words and a dot for each place
         self._more = self._link("", self._show_rest)
         self._more.hide()
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -70,24 +71,35 @@ class _Links(QWidget):
         if [(way.text, way.tip, way.go is None) for way in ways] == [(way.text, way.tip, way.go is None) for way in self._ways]:
             self._ways = ways  # (the same words: nothing moves under the pointer)
             return
-        for button, dot in self._parts:
-            discard(button)
-            if dot is not None:
-                discard(dot)
+        for widget in filter(None, (widget for parts in self._made for widget in parts)):
+            widget.hide()
         self._ways, self._parts = ways, []
         for number, way in enumerate(ways):
-            dot = None
-            if number:
-                dot = QLabel(APART, self)
-                dot.setObjectName("Hint")
-            if way.go is None:
-                part = QLabel(way.text, self)
-                part.setObjectName("SecondaryText")
-            else:
-                part = self._link(way.text, lambda _on=False, n=number: self._ways[n].go())
+            part, dot = self._place(number, plain=way.go is None)
+            if part.text() != way.text:
+                if way.go is not None:
+                    part.setDown(False)  # (a click that has begun was for the words before)
+                part.setText(way.text)
             part.setToolTip(way.tip)
             self._parts.append((part, dot))
         self._lay_out()
+
+    def _place(self, number, plain):
+        """The words at place ``number``, and the dot before them. They are there
+        for the next time marked as well: to make them anew at each step of it
+        costs more than all else."""
+        if number == len(self._made):
+            dot = QLabel(APART, self) if number else None
+            if dot is not None:
+                dot.setObjectName("Hint")
+            self._made.append([None, None, dot])
+        link, words, dot = self._made[number]
+        if plain and words is None:
+            words = self._made[number][1] = QLabel(self)
+            words.setObjectName("SecondaryText")
+        elif not plain and link is None:
+            link = self._made[number][0] = self._link("", lambda _on=False: self._ways[number].go())
+        return words if plain else link, dot
 
     def ways(self):
         return self._ways

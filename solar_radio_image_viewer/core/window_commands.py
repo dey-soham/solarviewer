@@ -538,8 +538,10 @@ def _of_inspector(root, tab):
         if not name:  # (a link that has nothing to lead to now)
             continue
         opens = (not widget.text() or widget.text().endswith("…")) and not name.endswith("…")  # (a mark opens settings)
+        tip = " ".join(lines)
         entries.append(Entry(
-            name + "…" * opens, BETWEEN.join(filter(None, (tab, _heading(widget, root)))), widget.click, " ".join(lines),
+            name + "…" * opens, BETWEEN.join(filter(None, (tab, _heading(widget, root)))), widget.click,
+            "" if tip == name else tip,  # (that of a mark is its name)
             why_not="" if widget.isEnabledTo(root) else lines[-1],
             state=("on" if widget.isChecked() else "off") if switch else "", name=_plain(widget.text())))
     return entries
