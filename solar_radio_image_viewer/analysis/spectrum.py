@@ -47,7 +47,7 @@ class SpectrumPage(Page):
         when, self.when_buttons = choice(
             (
                 (False, "This time", "The images of the time that is on the picture"),
-                (True, "Mean of all times", "At each frequency the mean over all images of the time range"),
+                (True, "Mean of all", "At each frequency the mean over all images of the time range"),
             ),
             lambda on: self._choose("mean", on),
         )

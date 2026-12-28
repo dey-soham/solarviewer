@@ -126,7 +126,23 @@ def _reach(track, left, right):
     return float(there.min()), float(there.max())
 
 
-class Values(ValueAxis):
+class _Upright:
+    """An axis at a side, whose values are all written within it: the edge of
+    the plot would cut one at its very end in half."""
+
+    def generateDrawSpecs(self, painter):
+        specs = super().generateDrawSpecs(painter)
+        if specs is None:
+            return None
+        (axis, ticks, texts), high = specs, self.size().height()
+        texts = [
+            (rect.translated(0, max(0, -rect.top()) - max(0, rect.bottom() - high)), flags, text)
+            for rect, flags, text in texts
+        ]
+        return axis, ticks, texts
+
+
+class Values(_Upright, ValueAxis):
     """The values: large and small ones in powers of ten, which the axis's
     name says (``power``)."""
 
@@ -183,7 +199,7 @@ class _Frequencies(_Labelled, FrequencyAxisItem):
     pass
 
 
-class FrequenciesUp(FrequencyAxisItem):
+class FrequenciesUp(_Upright, FrequencyAxisItem):
     """The frequencies in the place of the values."""
 
     empty = True  # as that of the values

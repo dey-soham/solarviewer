@@ -100,7 +100,7 @@ class TimeDistancePage(MapPage):
         "The Sun moves through images in RA and Dec: the line is measured where it was drawn on the Sun. Off, it stays at the "
         "same pixels."
     )
-    exports = "Save the map with its speeds as a figure for a paper or a talk: PNG, PDF or SVG"
+    exports = "Save the map with its speeds as a figure for a paper or a talk (Ctrl+S)"
     finds = LINE
     layer_class = LineLayer
     COLORMAPS = {

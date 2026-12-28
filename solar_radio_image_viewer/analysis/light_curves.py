@@ -23,6 +23,8 @@ class LightCurvesPage(CurvesPage):
 
     def __init__(self, model):
         self.logarithmic = False
+        self.without_apart = True  # whether what stands out of all the others sets no scale
+        self._only = None  # the key of the curve that was asked for alone (show_only)
         super().__init__(model, SeriesPlot())
         self.axis = TimeAxis(self, self.plot)
 
@@ -45,7 +47,7 @@ class LightCurvesPage(CurvesPage):
     def show_only(self, key):
         """The curve of the region ``key`` and no other is shown; where there is
         one for each frequency, they are of it."""
-        self.hidden = {key_of(one) for one in self.regions} - {key}
+        self._only, self.hidden = key, {key_of(one) for one in self.regions} - {key}
         self._offer_regions(self._by_frequency)
         at = self.region_box.findData(key)
         if at >= 0:
@@ -56,13 +58,18 @@ class LightCurvesPage(CurvesPage):
         return super().missing() or self._one_image("light curve")
 
     def curve(self, track, region, name, colour, dashed=False, behind=False):
-        values, table = self.model.values(region, self.quantity)[0][track.places], self.model.table(region)
-        apart = ()
-        if table is not None and self.quantity not in NUMBER_OF_A_PIXEL:
-            apart = standing_out(values, table.done[track.places])
+        values = self.model.values(region, self.quantity)[0][track.places]
+        apart = self._standing_out(track, region, values) if self.without_apart else ()
         if self.divided:
             values = values / self._median(track, values)
         return Curve(name, colour, track.x, values, track.missing_after, dashed, behind, places=track.places, apart=apart)
+
+    def _standing_out(self, track, region, values):
+        """Which of the ``values`` on ``track`` are those of a broken image."""
+        table = self.model.table(region)
+        if table is None or self.quantity in NUMBER_OF_A_PIXEL:
+            return ()
+        return standing_out(values, table.done[track.places])
 
     def _median(self, track, values):
         """Of the values in the time shown; NaN where that is nothing to
@@ -85,6 +92,8 @@ class LightCurvesPage(CurvesPage):
 
     def draw(self):
         model = self.model
+        if self._only is not None and self._only not in map(key_of, self.regions):
+            self._only, self.hidden = None, set()  # (without it there is nothing to see: the others again)
         self._offer_regions(self._by_frequency)
         self.scale_buttons[self.logarithmic].setChecked(True)
         self._entries = self._find_entries()
@@ -97,12 +106,16 @@ class LightCurvesPage(CurvesPage):
 
     def remarks(self):
         """(Of the scale images are left out that stand out of all the others.)"""
-        apart = [self.axis.text_at(x) for x, _above in self.plot.beyond]
-        if not apart:
-            return super().remarks()
-        which = f"image left out of the scale: {apart[0]}" if len(apart) == 1 else "images left out of the scale"
-        tip = "More than 10 times the value of the images before and after, as only a broken image has: its own number is as it was"
-        return [(f"{len(apart):,} {which}", "\n".join([tip + ("." if len(apart) == 1 else ": " + ", ".join(apart[:12]))]), None)]
+        found = {x for x, _above in self.plot.beyond}
+        if not self.without_apart:
+            low, high = self.plot.view
+            for key, region, track, _curve in self._entries:
+                if key not in self.hidden:
+                    values = self.model.values(region, self.quantity)[0][track.places]
+                    there = track.x[list(self._standing_out(track, region, values))]
+                    found.update(there[(there >= low) & (there <= high)].tolist())
+        apart = self._of_apart(sorted(found), "the scale", self, "without_apart", "Show it" if len(found) == 1 else "Show them")
+        return [*super().remarks(), *([apart] if apart else [])]
 
     # ------------------------------------------------------- the image on screen
     def move(self):

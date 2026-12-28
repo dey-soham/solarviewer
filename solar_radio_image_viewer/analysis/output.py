@@ -302,8 +302,10 @@ def _draw_curves(ax, d, names):
         beside = len(named) > ABOVE[0] and longest <= BESIDE and ax.figure.get_figwidth() >= WIDE
         across = min(len(named), max(1, int(ABOVE[1] * _room(ax)) // (6 + longest)))  # (6: the line, and room)
         rows = math.ceil(len(named) / across)
-        if not beside and rows > 2:  # (they do not take their room from the plot)
-            ax.figure.set_figheight(ax.figure.get_figheight() + (rows - 2) * 1.7 * (TEXT - 1) / 72)
+        # (many do not take their room from the plot: one that is small has none to give)
+        more = rows - 2 if ax.figure.get_figwidth() >= WIDE else rows - 1 + bool(d.of)
+        if not beside and more > 0:
+            ax.figure.set_figheight(ax.figure.get_figheight() + more * 1.7 * (TEXT - 1) / 72)
         ax.legend(
             [handles[id(curve)] for curve in named], [curve.name for curve in named], title=d.of or None,
             title_fontproperties={"size": TEXT - 1}, frameon=False, fontsize=TEXT - 1, alignment="left",

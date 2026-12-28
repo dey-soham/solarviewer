@@ -110,6 +110,7 @@ class SourcePositionPage(CurvesPage):
         self.unit = self.length_unit = "arcsec"  # of the values shown, and of those that are lengths
         self._lines = {}  # key of a curve -> the StraightLine through it
         self._not_there = ""  # why the places are not on the image (_why_not)
+        self._cut_at = 0  # frequencies at which the source is larger than the region
         super().__init__(model, SeriesPlot())
         self._axes = {
             True: TimeAxis(self, self.plot), False: FrequencyAxis(self, SeriesPlot(along_time=False)),
@@ -182,8 +183,10 @@ class SourcePositionPage(CurvesPage):
         return super().how_to() if self.against_time else "Click to go to the image of a frequency"
 
     def remarks(self):
-        broken = self._of_broken(self.regions, "the fit") if self._with_line else None
-        return [*super().remarks(), *([broken] if broken else [])]
+        remarks, broken = super().remarks(), self._of_broken(self.regions, "the fit") if self._with_line else None
+        if self._cut_at > 1:
+            remarks.append((f"The source is larger than the region at {self._cut_at} of {len(self._entries)} frequencies", CUT, None))
+        return [*remarks, *([broken] if broken else [])]
 
     # ------------------------------------------------------- what is chosen
     def _choose_axis(self, against_time):
@@ -429,15 +432,17 @@ class SourcePositionPage(CurvesPage):
     def notes(self):
         """What the straight lines say, and what to know of the values."""
         notes = []
-        for key, region, track, curve in self._entries:
+        cuts = [self._cut_in(track, region) if region is not None else 0 for _key, region, track, _curve in self._entries]
+        # (of several frequencies it is said once, for all of them: remarks)
+        self._cut_at = np.count_nonzero(cuts) if self.against_time and self._by_frequency else 0
+        for (key, region, track, curve), cut in zip(self._entries, cuts):
             line, texts, tips, radius = self._lines.get(key), [], [], self._radius(region)
             jumps = self._jumps(track, region) if track is not None else 0
             if jumps:  # (first: what follows is not to be believed)
                 texts.append(f"jumps {'once' if jumps == 1 else f'{jumps} times'}: more than one source?")
                 tips.append(JUMPS)
-            cut = self._cut_in(track, region) if region is not None else 0
-            if cut:
-                texts.append(f"larger than the region in {images(cut)}")
+            if cut and self._cut_at < 2:
+                texts.append(f"source larger than the region in {images(cut)}")
                 tips.append(CUT)
             if line is not None and not (self.quantity in SIZES and line.slope == 0):
                 still = abs(line.slope) < CLEAR * line.error
@@ -588,7 +593,7 @@ class SourcePositionPage(CurvesPage):
             self.layer.ring(pointed=x)
 
     # ------------------------------------------------- what of it is written down
-    exports = "Save the plot, with its straight lines, as a figure for a paper or a talk: PNG, PDF or SVG"
+    exports = "Save the plot, with its straight lines, as a figure for a paper or a talk (Ctrl+S)"
 
     @property
     def data_kinds(self):

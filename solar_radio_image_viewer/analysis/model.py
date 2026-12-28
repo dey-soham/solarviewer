@@ -127,16 +127,16 @@ class Model(QObject):
         self._placed.connect(self._take_placed)
         self._looked_beside.connect(self._take_beside)
         self._look_soon = QTimer(self, singleShot=True, interval=LOOK_MS)
-        self._look_soon.timeout.connect(self._look)
+        self._look_soon.timeout.connect(self.look)
         self._measure_soon = QTimer(self, singleShot=True, interval=AGAIN_MS)
         self._measure_soon.timeout.connect(self.measure)
         self._go_soon = QTimer(self, singleShot=True, interval=50)
         self._go_soon.timeout.connect(self._go)
         viewer.pane_changed.connect(self._look_soon.start)
-        self._look()
+        self.look()
 
     # ------------------------------------------------------- the pane
-    def _look(self):
+    def look(self):
         """Take what there is to measure from the pane the user works in."""
         pane = self.viewer.tab_widget.currentWidget()
         if pane is not None and (is_busy() or pane.passing is not None or pane._converting is not None):

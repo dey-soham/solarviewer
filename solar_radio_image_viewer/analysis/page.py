@@ -445,7 +445,7 @@ class Page(QWidget):
     data_kinds = (SHOWN_CSV, ALL_CSV)  # what Save numbers… offers
     # What the window's buttons take along of it
     copies = "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)"
-    exports = "Save the plot as a figure for a paper or a talk: PNG, PDF or SVG"
+    exports = "Save the plot as a figure for a paper or a talk (Ctrl+S)"
     saves = "Save the numbers shown, or those of every value, as a table (CSV)"
     finds = NUMBERS  # what is measured for it, of measuring.NUMBERS, SOURCE and LINE
     layer_class = None  # what shows something of it on the image, a tools/series_layer.SeriesLayer
@@ -785,21 +785,30 @@ class Page(QWidget):
         for ``what``, "the fit"; None where there is none."""
         model = self.model
         found = model.broken_chosen(regions) if model.series is not None else ()
+        return self._of_apart(list(map(model.x_of, found)), what, model, "without_broken", "Count again")
+
+    def _of_apart(self, found, what, holder, name, back):
+        """The same of those that are at ``found`` on the axis, None without any.
+        They are left out of ``what`` while ``holder`` has True for that ``name``;
+        ``back``: what a link says that takes them in again."""
         if not found:
             return None
-        times = [self.time_text(model.x_of(place)) if model.timed else f"{model.x_of(place):.0f}" for place in found]
+        times = [self.time_text(x) if self.model.timed else f"{x:.0f}" for x in found]
         named = " and ".join(times) if len(times) < 3 else f"{', '.join(times[:2])} and {len(times) - 2:,} more"
-        verb = "Leave them out" if len(found) > 1 else "Leave it out"
-        tip = f"More than 10 times as bright as the images before and after, as only a broken image is: {', '.join(times[:12])}"
-        if model.without_broken:
-            return f"{images(len(found))} left out of {what}: {named}", tip, ("Count again", lambda: self._choose_broken(False))
-        return f"{images(len(found))} {'stand' if len(found) > 1 else 'stands'} out of all others: {named}", tip, (
-            f"{verb} of {what}", lambda: self._choose_broken(True)
+        tip = (
+            f"More than 10 times the value of the images before and after: {', '.join(times[:12])}.\n"
+            "A broken image has that, or a burst that is in one image alone"
         )
 
-    def _choose_broken(self, without):
-        self.model.without_broken = without
-        self.show_anew()
+        def choose(left_out):
+            setattr(holder, name, left_out)
+            self.show_anew()
+
+        if getattr(holder, name):
+            return f"{images(len(found))} left out of {what}: {named}", tip, (back, lambda: choose(False))
+        return f"{images(len(found))} {'stand' if len(found) > 1 else 'stands'} out of all others: {named}", tip, (
+            f"Leave {'them' if len(found) > 1 else 'it'} out of {what}", lambda: choose(True)
+        )
 
     def _said_of_broken(self, regions, what):
         """The same for the head of a file, [] while they count."""
@@ -1007,10 +1016,11 @@ class Page(QWidget):
             if table is None:
                 continue
             first = first or table
-            notes = Counter(note for place, notes in list(table.notes.items()) if place in among for note in notes)
+            # (in the order of the images, not in that in which the threads were done with them)
+            notes = Counter(note for place, notes in sorted(table.notes.items()) if place in among for note in notes)
             said += [f"{name}, in {images(count)}: {note[0].lower()}{note[1:]}" for note, count in notes.items()]
         if first is not None:
-            failed = Counter(why for place, why in list(first.errors.items()) if place in among)
+            failed = Counter(why for place, why in sorted(first.errors.items()) if place in among)
             said += [f"{images(count)} could not be measured: {why}" for why, count in failed.items()]
             missing = len(places) - int(np.count_nonzero(first.done[places]))
             if missing:

@@ -12,7 +12,6 @@ import numpy as np
 from PyQt5.QtWidgets import QHBoxLayout, QPushButton
 
 from ..core.exports import FileKind
-from ..core.light_curve import standing_out
 from ..core.timeline import frequency_names
 from ..pipeline.spectra_common import write_replacing
 from ..ui.errors import show_error
@@ -33,6 +32,7 @@ from .time_map import (
     one_time,
     over_median,
     spans,
+    unbroken,
     usual_range,
     usual_step,
 )
@@ -69,7 +69,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
     tip = "What the whole image or a region measures, against time and frequency: the dynamic spectrum of a source"
     region_tip = "Drag a box over a source on the picture, for the dynamic spectrum of it alone"
     copies = "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)"
-    exports = "Save the spectrum as a figure for a paper or a talk: PNG, PDF or SVG"
+    exports = "Save the spectrum as a figure for a paper or a talk (Ctrl+S)"
     saves = "Save the spectrum as a table (CSV), or as a FITS file for the dynamic spectrum viewer"
     data_kinds = SPECTRUM_CSV, SPECTRUM_FITS
     COLORMAPS = {SPECTRUM: ("timeSeries/spectrumColormap", "inferno")}
@@ -195,7 +195,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             ),
             np.log10(self._mhz) if self._logarithmic_axis else self._mhz, missing_between(self._mhz),
         )
-        seen = np.concatenate([_unbroken(values)[part.start : part.stop] for values, part in zip(rows, shown)])
+        seen = np.concatenate([values[part.start : part.stop] for values, part in zip(unbroken(self.map.rows), shown)])
         typed = self.ranges.get(self.map_key)
         if typed is None or typed[0] <= self.lowest:
             typed = usual_range(AS_MEASURED, seen[seen > 0] if self.logarithmic else seen)
@@ -366,13 +366,3 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             f"{name} ({self.unit})" if self.unit else name, self.levels, there_is(self.colormaps[self.kind]),
             timed=self.model.timed, by_logarithm=self.logarithmic, frequencies=self._logarithmic_axis,
         )
-
-
-def _unbroken(values):
-    """``values`` of a row without those that set no scale (light_curve.standing_out)."""
-    apart = standing_out(values, np.ones(len(values), bool))
-    if not apart:
-        return values
-    values = values.copy()
-    values[list(apart)] = np.nan
-    return values

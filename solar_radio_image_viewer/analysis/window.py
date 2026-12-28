@@ -189,8 +189,9 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         self.page_buttons[number].setChecked(True)
 
     def show_curve_of(self, region=None, quantity=None):
-        """Show the light curve of ``region`` (its key) and of no other, in
-        ``quantity``; None leaves them as they are."""
+        """Show the light curve of ``region`` (its key, or page.WHOLE) and of no
+        other, in ``quantity``; None leaves them as they are."""
+        self.model.look()  # (it may have been drawn or selected just now)
         page = self.pages[0]
         if quantity in page.offered:
             page.choose_quantity(quantity)
@@ -339,6 +340,8 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
 
     def export_figure(self):
         """The plot as a figure: a window asks how it is to look."""
+        if not self.page.has_numbers():
+            return
         from ..dialogs.figure_window import save_plot  # (it writes PDF: a quarter of a second to load)
         from .save_figure import OfPage
 
@@ -363,6 +366,8 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         }.get(key)
         if event.matches(QKeySequence.Copy):
             self.copy()
+        elif event.matches(QKeySequence.Save):
+            self.export_figure()
         elif key == Qt.Key_Z and event.modifiers() in undoes:
             if model.pane is not None:
                 getattr(model.pane, undoes[event.modifiers()])()
