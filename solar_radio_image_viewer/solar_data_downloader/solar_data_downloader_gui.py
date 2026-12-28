@@ -1419,11 +1419,9 @@ class SolarSide(DownloadSide):
         self.timeline.set_range(*(self._stretch() if self.nearest() else self.range_times()))
         self.timeline.set_mark(self.image.time if self.image is not None else None, "your image")
         if found is None:
-            self.timeline.set_taken(None)
             self.timeline.expect(max(self.cadence_seconds() or 0, est["native"]))
         else:
-            self.timeline.set_times(found)
-            self.timeline.set_taken(found.index(self.taken()) if self.nearest() else None)
+            self.timeline.set_times(found, found.index(self.taken()) if self.nearest() else None)
 
     def pick(self, number):
         """The image ``number`` of those on the line of time, in the place of the
