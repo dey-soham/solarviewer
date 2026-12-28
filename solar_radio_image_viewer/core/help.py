@@ -8,7 +8,7 @@ from PyQt5.QtCore import Qt
 from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
 from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
-from ..ui.messages import toast
+from ..ui.messages import notice_of, toast
 from .keys_card import KeysCard
 from .moved import THERE_FOR, Now
 from .places import BETWEEN, COMMANDS
@@ -18,7 +18,7 @@ KEYS_ON_PICTURE = "keys/on_the_picture"  # the setting
 
 
 class HelpMixin:
-    """Shows the Help menu's windows.
+    """Shows the Help menu's windows, and the first steps on the window itself.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
 
@@ -68,6 +68,22 @@ class HelpMixin:
 
     def show_about_dialog(self):
         self._show_one(AboutDialog)
+
+    first_steps = None  # the cards that are on the window (ui/first_steps.py)
+
+    def show_first_steps(self, *_checked):
+        """Cards on this window itself that show its main things, one after the other;
+        asked for again, from the first one."""
+        from ..ui.first_steps import FirstSteps
+
+        if self.first_steps is not None:
+            self.first_steps.end()
+        notice_of(self).hide()  # (what offered them)
+        self.first_steps = FirstSteps(self)
+        self.first_steps.ended.connect(self._first_steps_over)
+
+    def _first_steps_over(self):
+        self.first_steps = None
 
     def show_whats_new(self):
         """What is new in this version, beside this window."""

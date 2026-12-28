@@ -252,6 +252,7 @@ class Segments(QFrame):
 
     def follow(self):
         """Another one is chosen: the thumb goes there."""
+        self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
         if target is None or self._thumb is None:
             self._thumb = target
