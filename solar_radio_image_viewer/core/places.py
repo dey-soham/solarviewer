@@ -119,7 +119,7 @@ COMMANDS = {
                                  "metadata header keywords wcs properties telescope instrument beam size frequency pixel"),
     "stokes": Command("Image > Stokes", (), "polarization polarisation product"),
     "jy/beam": Command("Image > Jy/beam", (), "unit flux density"),
-    "kelvin": Command("Image > K", (), "unit brightness temperature tb kelvin"),
+    "kelvin": Command("Image > K", (), "unit brightness temperature tb kelvin", ("kelvin", "brightness temperature", "tb")),
     "colormap": Command("Image > Colormap", (), "colour color map palette lut"),
     "all colormaps": Command("Image > Colormap > All colormaps…", (),
                              "search colour color map palette lut looks of instruments",

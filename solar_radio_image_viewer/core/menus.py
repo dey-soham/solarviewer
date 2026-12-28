@@ -660,12 +660,12 @@ class MenusMixin:
             action = self._stretch_menu.addAction(name)
             action.setCheckable(True)
             action.setStatusTip(tip)
-            action.triggered.connect(lambda _on=False, key=key: self._choose("stretch_combo", key))
+            action.triggered.connect(lambda _on=False, key=key: self._choose("stretch", key))
             self._ticks[action] = lambda pane, key=key: pane.stretch_combo.currentText() == key
 
         ranges = self._submenu(menu, "range", IMAGE_NEEDED)
         for mode, name in RANGES.items():
-            self._add(ranges, name, self._with_pane(lambda pane, mode=mode: pane.apply_auto_range(mode)),
+            self._add(ranges, name, self._with_pane(lambda pane, mode=mode: pane.choose_range(mode)),
                       AUTO_RANGES[mode].tip, (IMAGE_NEEDED, ONE_IMAGE_NEEDED), tick=lambda pane, mode=mode: pane.range_rule == mode)
         ranges.addSeparator()
         self._add(ranges, "same range", **self._pressing("keep_range_switch"),
@@ -714,10 +714,13 @@ class MenusMixin:
         add("noise box", self._with_pane(lambda pane: pane.show_rms_box_dialog()),
             "The box, away from the source, in which the noise of the image is measured", IMAGE_NEEDED)
 
-    def _choose(self, box, text):
-        """Have the ``box`` of the pane (its Stokes, stretch or colormap) be ``text``."""
+    def _choose(self, what, name):
+        """Have the pane show the Stokes product, the stretch or the colormap ``name``."""
         self.settle_player(ends=False)
-        getattr(self.tab_widget.currentWidget(), box).setCurrentText(text)
+        pane = self.tab_widget.currentWidget()
+        ways = {
+            "stokes": pane.stokes_combo.setCurrentText, "stretch": pane.choose_stretch, "colormap": pane.cmap_combo.setCurrentText}
+        ways[what](name)
 
     def _fill_stokes_menu(self):
         """What the planes of the image give: those of the polarization, and
@@ -735,7 +738,7 @@ class MenusMixin:
             action.setEnabled(item.isEnabled())
             action.setStatusTip(item.toolTip())
             action.setToolTip("" if item.isEnabled() else item.toolTip())
-            action.triggered.connect(lambda _on=False, name=name: self._choose("stokes_combo", name))
+            action.triggered.connect(lambda _on=False, name=name: self._choose("stokes", name))
 
     def _fill_colormap_menu(self):
         """The colormaps offered first (of a difference they are others), and
@@ -751,7 +754,7 @@ class MenusMixin:
             action = QAction(name, menu, checkable=True)
             action.setChecked(name == now)
             action.setStatusTip("The colours from the lowest value to the highest")
-            action.triggered.connect(lambda _on=False, name=name: self._choose("cmap_combo", name))
+            action.triggered.connect(lambda _on=False, name=name: self._choose("colormap", name))
             menu.insertAction(self._colormaps_from, action)
 
     # ------------------------------------------------------------- Measure

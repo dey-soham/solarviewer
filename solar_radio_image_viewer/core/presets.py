@@ -26,7 +26,7 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
-from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
+from ..ui.looks import as_shown, usual_look
 from ..ui.stretch_combo import stretch_name
 
 logger = logging.getLogger(__name__)
@@ -46,11 +46,11 @@ class AutoRange:
 # Order here is the order in the Display presets menu. The inspector has the
 # first three.
 AUTO_RANGES = {
-    "minmax": AutoRange("Auto", "The image's minimum to its maximum", "F5"),
+    "minmax": AutoRange("Full", "The image's minimum to its maximum", "F5"),
     "p1_99": AutoRange("1–99%", "The 1st to the 99th percentile", "F6"),
     "p01_999": AutoRange("0.1–99.9%", "The 0.1 to the 99.9 percentile", "F7"),
     "p5_95": AutoRange("5–95%", "The 5th to the 95th percentile"),
-    "median_rms": AutoRange("Median ± 3σ", "The median, three times the noise in the RMS box either side"),
+    "median_rms": AutoRange("Median ± 3 × noise", "The median, three times the noise (σ, of the RMS box) either side"),
 }
 
 # --------------------------------------------------------------------------
@@ -222,7 +222,8 @@ def resolve_cmap(preset, current_cmap):
     return preset.fallback_cmap or current_cmap
 
 
-def _format_gamma(gamma):
+def format_gamma(gamma):
+    """``gamma`` as its box shows it: "1.0", "0.55"."""
     return f"{gamma:.1f}" if round(gamma, 1) == gamma else f"{gamma:.2f}"
 
 
@@ -240,8 +241,8 @@ class PresetsMixin:
 
     ``about_the_middle``, ``blank_product_note``, ``cmap_combo``,
     ``current_header``, ``current_image_data``, ``current_rms_box``, ``difference_of``, ``display_data``,
-    ``display_unit``, ``gamma_entry``,
-    ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range``, ``show_range_preset``,
+    ``display_unit``, ``gamma_entry``, ``imagename``, ``plot_image``, ``put_gamma``,
+    ``set_range``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
     """
@@ -256,14 +257,12 @@ class PresetsMixin:
     def _set_look(self, stretch, cmap, gamma):
         """Put a look on the controls, without signals: their handlers would
         each redraw the image, only for the caller to draw it again."""
+        stretch, gamma = as_shown(stretch, gamma)
         for combo, choice in ((self.stretch_combo, stretch), (self.cmap_combo, cmap)):
             combo.blockSignals(True)
             combo.setCurrentText(choice)
             combo.blockSignals(False)
-        self.gamma_entry.setText(_format_gamma(gamma))
-        self.gamma_slider.blockSignals(True)  # (the slider shows the gamma in the box)
-        self.gamma_slider.setValue(round(min(max(gamma, GAMMA_MIN), GAMMA_MAX) * 20))
-        self.gamma_slider.blockSignals(False)
+        self.put_gamma(gamma)
         self.update_gamma_slider_state()
 
     def _current_gamma(self):

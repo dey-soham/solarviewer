@@ -847,7 +847,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.tree.setTextElideMode(Qt.ElideRight)
         self.tree.setAlternatingRowColors(True)
         self.tree.setRootIsDecorated(True)
-        self.tree.setIndentation(SPACE_L)
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tree.setItemDelegate(SourceDelegate(self.tree))
         self.tree.itemSelectionChanged.connect(self._selection_changed)

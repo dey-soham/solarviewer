@@ -28,7 +28,7 @@ class Switch(NamedTuple):
     setting: str  # where its state is kept
     default: bool
     title: str
-    aside: str
+    aside: str  # what it does in two words, or ""
     off: str  # what the spectra are when off
     governs: tuple = ()  # the options that are part of it: they do nothing when it is off
 
@@ -237,7 +237,7 @@ class Ecallisto(Source):
     seconds_each = 0.6
     timeline = True
     switch = Switch(
-        "join", True, "Join into one spectrum per receiver", "cut to the time range",
+        "join", True, "Join into one spectrum per receiver", "",
         "One spectrum per 15 min file, as the archive keeps them",
     )
     options = ("subtract_background", "keep_raw")

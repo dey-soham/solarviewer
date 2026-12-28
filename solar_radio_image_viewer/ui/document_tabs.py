@@ -303,7 +303,6 @@ class DocumentTabs(QStackedWidget):
         button.setAccessibleName(name)
         button.setFixedSize(28, 28)
         button.setIconSize(QSize(icon, icon))
-        button.setCursor(Qt.PointingHandCursor)
         return button
 
     def _show_current(self, index):

@@ -53,8 +53,8 @@ NEW = (
               "go to channel", ",  and  ."),
     )),
     ("On the image", (
-        Thing("Sun grid", "Longitudes and latitudes on the disk, as the image's observer saw them. Beside it: a scale "
-              "bar, and the heights where the corona's plasma frequency is the image's.", ("switch", "Sun grid")),
+        Thing("Solar grid", "Longitudes and latitudes on the disk, as the image's observer saw them. Beside it: a scale "
+              "bar, and the heights where the corona's plasma frequency is the image's.", ("switch", "Solar grid")),
         Thing("Regions", "They have names, stand in a table with their numbers, and go to files for CASA and DS9 and "
               "back. A right-click on the image has what can be done there.", "region"),
         Thing("Image in the dynamic spectrum", "The spectrum shows the time and frequency of the image. Drag the "

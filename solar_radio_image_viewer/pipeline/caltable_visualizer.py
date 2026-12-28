@@ -39,7 +39,7 @@ from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.icons import set_icon
 from ..ui.plot_theme import figure_toolbar, style_figure
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
@@ -156,8 +156,7 @@ class PlotTab(QWidget):
         layout.setContentsMargins(0, SPACE_M, 0, 0)
         layout.setSpacing(SPACE_S)
 
-        self.path_label = ElidedLabel(nothing, role="DetailMono", mode="path")
-        self.path_label.setProperty("muted", "true")
+        self.path_label = ElidedLabel(nothing, role="Label", mode="path")
         # Beside the path of what is shown; until there is something, in the
         # middle of the empty page
         self.open_button, self.empty_button = QPushButton("Open…"), QPushButton("Open…")
@@ -217,7 +216,7 @@ class PlotTab(QWidget):
             LAST_FOLDER, os.path.dirname(os.path.abspath(self.path))
         )
         self.path_label.setFullText(self.path)
-        self.path_label.setProperty("muted", "false")
+        self.path_label.setObjectName("DetailMono")
         self.path_label.style().unpolish(self.path_label)
         self.path_label.style().polish(self.path_label)
         self.facts_label.setFullText(facts)
@@ -558,7 +557,7 @@ class VisualizationApp(QMainWindow):
         help_button.clicked.connect(self.show_shortcuts_dialog)
         corner = QWidget()
         corner_layout = QHBoxLayout(corner)
-        corner_layout.setContentsMargins(0, 0, 0, SPACE_S)  # (level with the tabs' names)
+        corner_layout.setContentsMargins(0, SPACE_XS, 0, SPACE_XS)  # (level with the tabs' names)
         corner_layout.addWidget(help_button)
         self.tab_control.setCornerWidget(corner)
         main_layout.addWidget(self.tab_control)

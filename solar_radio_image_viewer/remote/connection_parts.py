@@ -108,7 +108,6 @@ class ServerRow(QFrame):
         super().__init__(parent)
         self.index = index
         self.setObjectName("ServerRow")
-        self.setCursor(Qt.PointingHandCursor)
         layout = QGridLayout(self)
         layout.setContentsMargins(6, 7, 6, 7)
         layout.setHorizontalSpacing(8)
@@ -134,7 +133,6 @@ class ServerRow(QFrame):
 
         self.more = QToolButton()
         self.more.setAutoRaise(True)
-        self.more.setCursor(Qt.PointingHandCursor)
         self.more.setFixedSize(24, 24)
         set_icon(self.more, "ellipsis")
         self.more.setFocusPolicy(Qt.NoFocus)  # (the menu key opens the same menu)

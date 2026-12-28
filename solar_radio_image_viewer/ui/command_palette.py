@@ -390,8 +390,7 @@ class _Row(QStyledItemDelegate):
             painter.setBrush(QColor(palette["fill_hover" if dead else "accent_soft"]))
             painter.drawRoundedRect(QRectF(option.rect), RADIUS, RADIUS)
         rect = option.rect.adjusted(self.PAD, 0, -self.PAD, 0)
-        lit = chosen and not dead
-        quiet = QColor(palette["text" if lit else "text_2" if chosen else "text_3"])
+        quiet = QColor(palette["text_2" if chosen else "text_3"])
 
         # From the right: the keys, the state, the colormap
         painter.setFont(small_font)
@@ -547,7 +546,6 @@ class CommandPalette(QWidget):
         self.list.setUniformItemSizes(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setMouseTracking(True)
-        self.list.setCursor(Qt.PointingHandCursor)
         self.model = _Found(self.list)
         self.list.setModel(self.model)
         self.list.setItemDelegate(_Row(self.list))

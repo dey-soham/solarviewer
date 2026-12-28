@@ -111,7 +111,7 @@ class ShortcutsDialog(QDialog):
     def _group(self, title, rows):
         group = QGroupBox(title)
         grid = QGridLayout(group)
-        grid.setContentsMargins(0, SPACE_S, 0, 0)
+        grid.setContentsMargins(0, 0, 0, SPACE_M)
         grid.setHorizontalSpacing(SPACE_L)
         grid.setVerticalSpacing(SPACE_S)
         grid.setColumnStretch(1, 1)

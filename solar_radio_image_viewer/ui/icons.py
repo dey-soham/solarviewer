@@ -139,13 +139,13 @@ def draw_icon(painter, name, rect, colour):
 
 
 @lru_cache(maxsize=None)
-def _beside_words(name, width, pixels, colour, stroke, after):
-    """The picture of ``name`` at the left end of one ``width`` wide, or at its
-    right end if it stands ``after`` the words: the rest is their distance."""
+def _beside_words(name, width, pixels, colour, stroke):
+    """The picture of ``name`` at the left end of one ``width`` wide: the rest
+    is its distance from the words of a button."""
     pixmap = QPixmap(width, pixels)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
-    painter.drawPixmap(width - pixels if after else 0, 0, icon_pixmap(name, pixels, colour, stroke, 1))
+    painter.drawPixmap(0, 0, icon_pixmap(name, pixels, colour, stroke, 1))
     painter.end()
     return pixmap
 
@@ -154,14 +154,14 @@ class _Engine(QIconEngine):
     """Draws an icon as large as Qt asks for it, in the theme's colours of that
     moment. (It must not raise: Qt calls it while it paints.)"""
 
-    def __init__(self, name, size, ink, on, over, after):
+    def __init__(self, name, size, ink, on, over):
         super().__init__()
-        self._what = name, size, ink, on, over, after
+        self._what = name, size, ink, on, over
 
     def pixmap(self, size, mode, state):
         from .styles import theme_manager
 
-        name, drawn_for, ink, on, over, after = self._what
+        name, drawn_for, ink, on, over = self._what
         if mode == QIcon.Disabled:
             token = "text_off"
         elif state == QIcon.On or mode == QIcon.Selected:
@@ -172,7 +172,7 @@ class _Engine(QIconEngine):
         # (``size`` is in the screen's pixels: the stroke goes by the size in the window)
         pixels, stroke = max(1, min(size.width(), size.height())), _stroke(drawn_for)
         if size.width() > pixels:
-            return _beside_words(name, size.width(), pixels, colour, stroke, after)
+            return _beside_words(name, size.width(), pixels, colour, stroke)
         return icon_pixmap(name, pixels, colour, stroke, 1)
 
     def paint(self, painter, rect, mode, state):
@@ -186,22 +186,18 @@ class _Engine(QIconEngine):
         return _Engine(*self._what)
 
 
+@lru_cache(maxsize=None)
 def icon(name, size=16, ink="text_2", on="accent_text", over="text"):
     """A QIcon of ``name``, to be drawn ``size`` pixels large in the theme's
     colours (the names of tokens in ui.styles): ``ink``, ``over`` under the
     pointer, ``on`` while its button is checked or its row chosen, and the
     colour of greyed text while it is disabled."""
-    return _icon(name, size, ink, on, over, False)
-
-
-@lru_cache(maxsize=None)
-def _icon(name, size, ink, on, over, after):
     from .styles import theme_manager
 
     _markup(name)  # (a name there is not is told here, not while Qt paints)
     for token in (ink, on, over):
         theme_manager.palette[token]
-    return QIcon(_Engine(name, size, ink, on, over, after))
+    return QIcon(_Engine(name, size, ink, on, over))
 
 
 def set_icon(button, name, size=16, ink="text_2", on="accent_text"):
@@ -209,11 +205,10 @@ def set_icon(button, name, size=16, ink="text_2", on="accent_text"):
     the theme by itself. Set the button's words first, if it has some."""
     # (what is under the pointer is brighter; a push button is that for Qt while it has the keys)
     still = isinstance(button, QPushButton) or ink not in ("text_2", "text_3")
-    after = isinstance(button, QWidget) and button.layoutDirection() == Qt.RightToLeft
-    button.setIcon(_icon(name, size, ink, on, ink if still else "text", after))
+    button.setIcon(icon(name, size, ink, on, ink if still else "text"))
     if isinstance(button, QAbstractButton):
-        # Qt leaves 4 pixels to the words: 4 more
-        button.setIconSize(QSize(size + 4 if button.text() else size, size))
+        # Qt leaves 4 pixels to the words: 4 more, but for a chevron, which has air round it
+        button.setIconSize(QSize(size + 4 if button.text() and size > 14 else size, size))
 
 
 def add_icon(field, name, said):
