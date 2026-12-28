@@ -3,8 +3,9 @@ The controls that paint themselves, for what a style sheet cannot do: things
 that glide, and buttons with their name under their icon.
 
 - ``Switch``: on or off, at once
-- ``Segments``: the track and the gliding thumb of a choice of one among a few
-  (``widgets.segmented`` puts the buttons in it)
+- ``Segments``: one of a few words, on a track with a thumb that glides
+  (``widgets.segmented`` makes one)
+- ``Slider``: how much of something, with its value beside it
 - ``ToolButton``: a tool with its name under its icon
 - ``Choice``: words with an arrow that open a menu of what they can be
 - ``SplitButton``: a main action, and at its arrow what belongs to it
@@ -12,17 +13,20 @@ that glide, and buttons with their name under their icon.
   fold
 
 Their colours are the tokens of ``ui.styles``, read as they are painted, so that
-they follow the theme.
+they follow the theme. What moves stands still where the user wants no motion
+(``ui.styles.reduce_motion``).
 """
 
 from PyQt5.QtCore import (
     QEasingCurve,
     QEvent,
     QPointF,
+    QRect,
     QRectF,
     QSettings,
     QSize,
     Qt,
+    QTimer,
     QVariantAnimation,
     pyqtSignal,
 )
@@ -34,6 +38,8 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QSizePolicy,
+    QSlider,
+    QStyle,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -41,9 +47,24 @@ from PyQt5.QtWidgets import (
 
 from .icons import draw_icon, set_icon
 from ..utils.saved_settings import saved
-from .styles import FONT_BODY, FONT_CAPTION, RADIUS, RADIUS_S, SPACE_S, reduce_motion, text_font, theme_manager
+from .styles import (
+    CONTROL_HEIGHT,
+    CONTROL_SMALL,
+    FONT_BODY,
+    FONT_CAPTION,
+    RADIUS,
+    RADIUS_S,
+    SPACE_M,
+    SPACE_S,
+    reduce_motion,
+    text_font,
+    theme_manager,
+)
 
 GLIDE_MS = 120  # a thumb or a knob to its new place
+FOLD_MS = 160  # a section, open or shut
+HOLD_MS = 400  # a tool held down for so long is asked what else it can be
+_NO_LIMIT = 16777215  # (Qt's QWIDGETSIZE_MAX)
 
 
 def _colour(token):
@@ -100,9 +121,18 @@ class Switch(QCheckBox):
         self._knob = 1.0 if self.isChecked() else 0.0
         super().showEvent(event)
 
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
     def sizeHint(self):
         words = self.fontMetrics().horizontalAdvance(self.text().replace("&", ""))
-        return QSize(self.TRACK.width() + (SPACE_S + words + 2 if words else 0), max(24, self.fontMetrics().height() + 4))
+        high = max(CONTROL_SMALL, self.fontMetrics().height() + 4)
+        return QSize(self.TRACK.width() + (SPACE_S + words + 2 if words else 0), high)
 
     def minimumSizeHint(self):
         return QSize(self.TRACK.width(), self.sizeHint().height())
@@ -117,7 +147,8 @@ class Switch(QCheckBox):
         painter.setRenderHint(QPainter.Antialiasing)
         width, height = self.TRACK.width(), self.TRACK.height()
         track = QRectF(0, (self.height() - height) / 2, width, height)
-        off, on = _colour("edge"), _colour("accent")
+        over = self.isEnabled() and self.underMouse()
+        off, on = _colour("text_3" if over else "edge"), _colour("accent_over" if over else "accent")
         colour = QColor.fromRgbF(*(a + (b - a) * self._knob for a, b in zip(off.getRgbF()[:3], on.getRgbF()[:3])))
         if not self.isEnabled():
             colour = _colour("fill_hover")
@@ -126,8 +157,8 @@ class Switch(QCheckBox):
         painter.drawRoundedRect(track, height / 2, height / 2)
         knob = 7.5 if self.isDown() else 6.5  # (its answer to being pressed)
         painter.setBrush(_colour("knob" if self.isEnabled() else "text_off"))
-        left = track.x() + height / 2 + (width - height) * self._knob
-        painter.drawRoundedRect(QRectF(left - knob, track.center().y() - 6.5, 2 * knob, 13), 6.5, 6.5)
+        middle = track.x() + height / 2 + (width - height) * self._knob
+        painter.drawRoundedRect(QRectF(middle - knob, track.center().y() - 6.5, 2 * knob, 13), 6.5, 6.5)
         if self.text():
             painter.setFont(self.font())
             painter.setPen(_colour("text" if self.isEnabled() else "text_off"))
@@ -137,9 +168,15 @@ class Switch(QCheckBox):
 
 
 class Segments(QFrame):
-    """The ground of a choice of one among a few: a track, and a raised thumb
-    under the button that is checked, which glides to the next one chosen. The
-    buttons themselves are drawn by the style sheet, as words only."""
+    """One of a few: words on a track, and a raised thumb under the one that is
+    chosen, which glides to the next. The words are buttons, drawn by the style
+    sheet; the arrow keys go from one to the next and choose it. A group of
+    actions (closer, farther) takes the same track, without a thumb.
+
+    ``chosen`` sends the number of the one that the user chose."""
+
+    chosen = pyqtSignal(int)
+    KEYS = {Qt.Key_Left: -1, Qt.Key_Up: -1, Qt.Key_Right: 1, Qt.Key_Down: 1}
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -147,12 +184,40 @@ class Segments(QFrame):
         self._from = self._to = None  # on its way
         self._glide = Glide(self, self._move)
         self._buttons = []
+        self._rest, self._rest_is_on = None, None
 
     def take(self, button):
         """Follow ``button``, one of the choice (or of a group of actions)."""
+        number = len(self._buttons)
         self._buttons.append(button)
-        button.toggled.connect(self._follow)
+        button.toggled.connect(lambda _on: self.follow())
+        button.clicked.connect(lambda: self.chosen.emit(number))
         button.installEventFilter(self)
+
+    def take_rest(self, widget, is_on):
+        """``widget``, at the end of the track, stands for what has no word on it
+        (a box with a list). The thumb is under it while ``is_on()``; call
+        :meth:`follow` when that changes."""
+        self._rest, self._rest_is_on = widget, is_on
+        self.layout().addWidget(widget)
+        widget.installEventFilter(self)
+
+    # --- which one it is
+
+    def index(self):
+        """The number of the one that is chosen, -1 if none is."""
+        button = self._chosen()
+        return -1 if button is None else self._buttons.index(button)
+
+    def text(self):
+        """The words of the one that is chosen, "" if none is."""
+        button = self._chosen()
+        return "" if button is None else button.text()
+
+    def choose(self, index):
+        """Choose the one of this number, as a click on it does."""
+        if index != self.index():
+            self._buttons[index].click()
 
     def _chosen(self):
         for button in self._buttons:
@@ -160,11 +225,33 @@ class Segments(QFrame):
                 return button
         return None
 
-    def _target(self):
-        button = self._chosen()
-        return None if button is None else QRectF(button.geometry())
+    def _step(self, at, step):
+        """The keys go ``step`` words on from ``at``, and the choice too."""
+        there = [button for button in self._buttons if button is at or (button.isEnabled() and button.isVisibleTo(self))]
+        if self._rest is not None:
+            there.append(self._rest)
+        if at is self._rest and not self._rest_is_on():  # (nothing is chosen there: back to what is)
+            if step < 0 and self._chosen() is not None:
+                self._chosen().setFocus(Qt.OtherFocusReason)
+            return
+        place = there.index(at) + step
+        if not 0 <= place < len(there):
+            return
+        following = there[place]
+        if following is not self._rest and following.isCheckable() and (at is self._rest or at.isChecked()):
+            following.click()
+        following.setFocus(Qt.OtherFocusReason)
 
-    def _follow(self, _on=None):
+    # --- the thumb
+
+    def _target(self):
+        chosen = self._chosen()
+        if chosen is None and self._rest is not None and self._rest_is_on():
+            chosen = self._rest
+        return None if chosen is None else QRectF(chosen.geometry())
+
+    def follow(self):
+        """Another one is chosen: the thumb goes there."""
         target = self._target()
         if target is None or self._thumb is None:
             self._thumb = target
@@ -186,10 +273,16 @@ class Segments(QFrame):
         self.update()
 
     def eventFilter(self, watched, event):
-        if event.type() in (QEvent.Move, QEvent.Resize, QEvent.Show, QEvent.Hide):
+        kind = event.type()
+        if kind in (QEvent.Move, QEvent.Resize, QEvent.Show, QEvent.Hide):
             self._glide.stop()
             self._thumb = self._target()  # (laid out anew: the thumb is where its button is)
             self.update()
+        elif kind == QEvent.KeyPress and event.key() in self.KEYS and not event.modifiers() & ~Qt.KeypadModifier:
+            if watched is self._rest and event.key() in (Qt.Key_Up, Qt.Key_Down):
+                return False
+            self._step(watched, self.KEYS[event.key()])
+            return True
         return super().eventFilter(watched, event)
 
     def paintEvent(self, _event):
@@ -206,11 +299,135 @@ class Segments(QFrame):
         painter.drawRoundedRect(self._thumb.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_S, RADIUS_S)
 
 
+class Slider(QSlider):
+    """How much of something: a groove, the part of it that is chosen, a handle,
+    and at the right what it is set to, as ``said(value)`` writes it. A click goes
+    there, a double click back to the ``usual`` value. The wheel turns it only
+    while it has the keys, so that a page scrolls past it."""
+
+    HANDLE, HALO = 14, 24  # pixels across; the halo lies round the handle under the pointer
+
+    def __init__(self, minimum=0, maximum=100, usual=None, said=None, parent=None):
+        super().__init__(Qt.Horizontal, parent)
+        self.setRange(minimum, maximum)
+        self.usual, self.said = usual, said
+        self._held = 0  # pixels from the middle of the handle to where it was taken
+        if usual is not None:
+            self.setValue(usual)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.valueChanged.connect(self._tell)
+        self._tell()
+
+    def _tell(self):
+        """What a screen reader says of it: the value as it is written."""
+        if self.said is not None:
+            self.setAccessibleDescription(self.said(self.value()))
+
+    # --- where things are
+
+    def _words(self):
+        """The width that the value may need at the right of the groove."""
+        if self.said is None:
+            return 0
+        metrics = QFontMetrics(text_font(FONT_BODY))
+        values = (self.minimum(), self.maximum(), self.value())
+        return max(metrics.horizontalAdvance(self.said(value)) for value in values) + SPACE_M
+
+    def _groove(self):
+        """How far the middle of the handle goes: from here, and so many pixels."""
+        return self.HANDLE / 2, max(1, self.width() - self._words() - self.HANDLE)
+
+    def _handle_at(self):
+        start, length = self._groove()
+        return start + QStyle.sliderPositionFromValue(self.minimum(), self.maximum(), self.sliderPosition(), int(length))
+
+    def sizeHint(self):
+        return QSize(120 + self._words(), CONTROL_SMALL)
+
+    def minimumSizeHint(self):
+        return QSize(60 + self._words(), CONTROL_SMALL)
+
+    # --- the mouse
+
+    def _set_from(self, x):
+        start, length = self._groove()
+        self.setSliderPosition(QStyle.sliderValueFromPosition(
+            self.minimum(), self.maximum(), round(x - self._held - start), int(length)
+        ))
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton or event.x() > self.width() - self._words() + self.HANDLE / 2:
+            event.ignore()
+            return
+        apart = event.x() - self._handle_at()
+        self._held = apart if abs(apart) <= self.HANDLE / 2 else 0  # (it does not jump as it is taken)
+        self.setSliderDown(True)
+        self._set_from(event.x())
+        self.update()
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown():
+            self._set_from(event.x())
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setSliderDown(False)
+            self.update()
+
+    def mouseDoubleClickEvent(self, event):
+        if self.usual is None:
+            self.mousePressEvent(event)
+        elif event.button() == Qt.LeftButton:
+            self.setValue(self.usual)
+
+    def wheelEvent(self, event):
+        if self.hasFocus():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
+    # --- how it looks
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        offered, (start, length) = self.isEnabled(), self._groove()
+        x, y = self._handle_at(), self.height() / 2
+        whole = QRectF(0, y - 2, start + length + self.HANDLE / 2, 4)
+        painter.setBrush(_colour("fill_press" if offered else "fill_hover"))
+        painter.drawRoundedRect(whole, 2, 2)
+        if offered:
+            painter.setBrush(_colour("accent_text"))
+            painter.drawRoundedRect(QRectF(0, y - 2, x, 4), 2, 2)
+            if self.underMouse() or self.isSliderDown():
+                halo = _colour("accent_text")
+                halo.setAlphaF(0.30 if self.isSliderDown() else 0.22)
+                painter.setBrush(halo)
+                painter.drawEllipse(QPointF(x, y), self.HALO / 2, self.HALO / 2)
+        painter.setPen(QPen(_colour("edge" if offered else "line"), 1))
+        painter.setBrush(_colour("knob" if offered else "fill_press"))
+        painter.drawEllipse(QPointF(x, y), (self.HANDLE - 1) / 2, (self.HANDLE - 1) / 2)
+        if self.said is not None:
+            painter.setFont(text_font(FONT_BODY))
+            painter.setPen(_colour("text" if offered else "text_off"))
+            painter.drawText(QRectF(self.rect()), Qt.AlignVCenter | Qt.AlignRight, self.said(self.sliderPosition()))
+
+
 class ToolButton(QToolButton):
     """A tool with its name under its icon, for the ``action`` it does (whose
     enabled and checked state, slot and tooltip it has). With ``more`` a small
-    corner says that it can be more than one thing: ``moreRequested`` is sent
-    for a press on it, or for a long press."""
+    corner says that it can be more than one thing: ``moreRequested`` is sent for
+    a press on it, for one that is held, for the right button and for the key
+    Down."""
 
     moreRequested = pyqtSignal()
     tip_side = "right"  # its tooltip stands beside it: below, it would cover the next tool (ui.tooltips)
@@ -224,6 +441,10 @@ class ToolButton(QToolButton):
         self.setAccessibleName(word)
         self.setFixedSize(self.SIZE)
         self.setObjectName("ToolButton")
+        self._held = QTimer(self)
+        self._held.setSingleShot(True)
+        self._held.setInterval(HOLD_MS)
+        self._held.timeout.connect(self._ask_after_holding)
 
     def set_tool(self, icon_name, word):
         """Another tool of the same kind (the ellipse for the rectangle)."""
@@ -232,11 +453,33 @@ class ToolButton(QToolButton):
         self.update()
 
     def mousePressEvent(self, event):
-        corner = event.x() > self.width() - self.CORNER and event.y() > self.height() - self.CORNER
-        if self._more and corner and event.button() == Qt.LeftButton:
-            self.moreRequested.emit()
-            return
+        if self._more and event.button() == Qt.LeftButton:
+            if event.x() > self.width() - self.CORNER and event.y() > self.height() - self.CORNER:
+                self.moreRequested.emit()
+                return
+            self._held.start()
         super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._held.stop()
+        super().mouseReleaseEvent(event)
+
+    def _ask_after_holding(self):
+        if self.isDown():
+            self.setDown(False)  # (to let it go now is no click)
+            self.moreRequested.emit()
+
+    def contextMenuEvent(self, event):
+        if self._more and self.isEnabled():
+            self.moreRequested.emit()
+        else:
+            super().contextMenuEvent(event)
+
+    def keyPressEvent(self, event):
+        if self._more and event.key() == Qt.Key_Down:
+            self.moreRequested.emit()
+        else:
+            super().keyPressEvent(event)
 
     def enterEvent(self, event):
         self.update()
@@ -276,7 +519,9 @@ class ToolButton(QToolButton):
 class Choice(QToolButton):
     """Words that say what is shown, with an arrow, which open a menu of what it
     can be instead ("Stokes I"). Without a menu, or with one entry, they are
-    words only."""
+    words only. The key Down opens it as well."""
+
+    ARROW = 14
 
     def __init__(self, text="", parent=None, menu=None):
         super().__init__(parent)
@@ -297,14 +542,20 @@ class Choice(QToolButton):
         return menu is not None and sum(not action.isSeparator() for action in menu.actions()) > 1
 
     def sizeHint(self):
-        metrics = QFontMetrics(text_font(FONT_BODY, "medium"))
-        return QSize(metrics.horizontalAdvance(self.text()) + 2 * SPACE_S + (18 if self._offers() else 0), 28)
+        words = QFontMetrics(text_font(FONT_BODY, "medium")).horizontalAdvance(self.text())
+        return QSize(words + 2 * SPACE_S + (self.ARROW + 4 if self._offers() else 0), CONTROL_HEIGHT)
 
     minimumSizeHint = sizeHint
 
     def mousePressEvent(self, event):
         if self._offers():
             super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Down and self._offers():
+            self.showMenu()
+        else:
+            super().keyPressEvent(event)
 
     def enterEvent(self, event):
         self.update()
@@ -327,17 +578,15 @@ class Choice(QToolButton):
         painter.setPen(_colour("text_off" if not offered else "text" if offers else "text_2"))
         painter.drawText(QRectF(SPACE_S, 0, self.width(), self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         if offers:
-            draw_icon(
-                painter, "chevron-down", QRectF(self.width() - SPACE_S - 14, (self.height() - 14) / 2, 14, 14),
-                theme_manager.palette["text_3" if offered else "text_off"],
-            )
+            arrow = QRectF(self.width() - SPACE_S - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
+            draw_icon(painter, "chevron-down", arrow, theme_manager.palette["text_3" if offered else "text_off"])
 
 
 class SplitButton(QWidget):
     """A main action with its icon and its word, and at its arrow what belongs to
     it: ``button`` and ``arrow``, two buttons that look like one. ``quiet`` ones
     have no ground at rest. The arrow opens ``menu``, or sends ``opened`` (for a
-    card of one's own)."""
+    card of one's own). The key Down on the button does what the arrow does."""
 
     opened = pyqtSignal()
 
@@ -348,6 +597,7 @@ class SplitButton(QWidget):
         layout.setSpacing(0 if quiet else 1)
         self.button = QPushButton(text)
         self.button.setObjectName("SplitQuiet" if quiet else "SplitMain")
+        self.button.installEventFilter(self)
         if icon_name:
             set_icon(self.button, icon_name)
         if slot is not None:
@@ -375,6 +625,12 @@ class SplitButton(QWidget):
         self.button.setProperty("bare", not shown)  # (the icon has the same room at both its sides then)
         self.button.style().unpolish(self.button)
         self.button.style().polish(self.button)
+
+    def eventFilter(self, button, event):
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Down and self.arrow.isEnabled():
+            self.arrow.click()
+            return True
+        return super().eventFilter(button, event)
 
 
 class Section(QWidget):
@@ -419,6 +675,8 @@ class Section(QWidget):
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(SPACE_S)
         outer.addWidget(self.content)
+        self._glide = Glide(self, self._unfold, FOLD_MS)
+        self._glide.finished.connect(self._settle)
         if fold:
             opened = saved(f"sections/{fold}", False)
             self.heading.setChecked(opened)
@@ -440,7 +698,32 @@ class Section(QWidget):
 
     def _show_body(self, opened, remember=True):
         set_icon(self.heading, "chevron-down" if opened else "chevron-right", 14, on="text_2")
-        self.content.setVisible(opened)
+        # (from as much of it as is there: one may turn it back on its way)
+        start = self.content.height() if self.content.isVisible() else 0
+        self.content.setVisible(True)
+        whole = self._whole()
+        if self.body.isEnabled():  # what is on it stands still, and the edge of the block goes over it
+            self.body.setGeometry(QRect(0, 0, self.content.width(), whole))
+            self.body.setEnabled(False)
+        self._glide.go(start, whole if opened else 0)
+        if self._glide.state() == QVariantAnimation.Stopped:
+            self._settle()
         if remember:
             QSettings("SolarViewer", "SolarViewer").setValue(f"sections/{self._fold}", opened)
             self.folded.emit(not opened)
+
+    def _whole(self):
+        """The height that the body has when it is open."""
+        width = max(1, self.width())
+        return self.body.heightForWidth(width) if self.body.hasHeightForWidth() else self.body.sizeHint().height()
+
+    def _unfold(self, height):
+        self.content.setFixedHeight(int(height))
+
+    def _settle(self):
+        """There: open, it is as high as what is on it from now on."""
+        self.content.setMinimumHeight(0)
+        self.content.setMaximumHeight(_NO_LIMIT)
+        self.body.setEnabled(True)
+        self.body.invalidate()
+        self.content.setVisible(self.is_open())

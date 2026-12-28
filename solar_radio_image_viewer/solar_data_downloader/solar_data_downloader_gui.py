@@ -21,8 +21,9 @@ from glob import escape, glob
 
 try:
     from PyQt5.QtCore import QRect, Qt, QThread, QSize, QUrl, pyqtSignal
-    from PyQt5.QtGui import QColor, QDesktopServices, QFontMetrics, QPainter, QPixmap
+    from PyQt5.QtGui import QColor, QDesktopServices, QFontMetrics, QIcon, QPainter, QPixmap
     from PyQt5.QtWidgets import (
+        QApplication,
         QCheckBox,
         QHBoxLayout,
         QLineEdit,
@@ -59,7 +60,6 @@ from ..ui.download_window import (
     show_downloader,
     window_text,
 )
-from ..ui.icons import painted_icon
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, set_tone, text_font, theme_manager
 from ..ui.widgets import kicker, kicker_row
 from ..utils.whole_files import UNFINISHED
@@ -756,16 +756,23 @@ def download_request(params):
 
 # ------------------------------------------------------------------ helpers
 def _dot_icon(color, size=10):
-    """A round dot of ``color`` as an icon (a channel's colour)."""
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(QColor(color))
-    painter.drawEllipse(0, 0, size, size)
-    painter.end()
-    return painted_icon(pixmap)
+    """A round dot of ``color`` as an icon (a channel's colour), as faint while
+    it is greyed as the words beside it: Qt's own idea of that stands out."""
+    ratio = QApplication.instance().devicePixelRatio()
+    dot = QIcon()
+    for mode, strength in ((QIcon.Normal, 1.0), (QIcon.Disabled, 0.4)):
+        pixmap = QPixmap(round(size * ratio), round(size * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setOpacity(strength)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(0, 0, size, size)
+        painter.end()
+        dot.addPixmap(pixmap, mode)
+    return dot
 
 
 def _cadence_text(seconds):

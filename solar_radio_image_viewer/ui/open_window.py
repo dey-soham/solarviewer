@@ -74,7 +74,7 @@ from .download_parts import ask_in_background
 from .empty_canvas import Picture, picture_of
 from .file_facts import Facts, by_name, day_text, facts_of, joined, of_image
 from .geometry import fit_to_screen, move_alone
-from .icons import icon_pixmap, set_icon
+from .icons import as_search_field, draw_icon, set_icon
 from .open_image import copied_paths, path_from_text
 from .previews import HEIGHT, WIDTH, get_ready, picture_in_small
 from .recent_files import last_image_folder, recent_folders
@@ -97,7 +97,7 @@ logger = logging.getLogger(__name__)
 # What a row is (with fits_io's IMAGE and SPECTRUM)
 FOLDER, CASA, SESSION, REGIONS, OTHER = "folder", "casa", "session", "regions", "other"
 ICONS = {
-    FOLDER: "folder", CASA: "image", IMAGE: "image", SPECTRUM: "spectrum", SESSION: "layers", REGIONS: "region",
+    FOLDER: "folder", CASA: "image", IMAGE: "image", SPECTRUM: "spectrum", SESSION: "app-window", REGIONS: "region",
     OTHER: "file",
 }
 OPENS = (CASA, IMAGE, SPECTRUM, SESSION, REGIONS)
@@ -378,9 +378,9 @@ def _say_of_session(file, about):
     try:
         session = read_session(file.path)
     except SessionError as e:
-        return Said(name, "Session", "", about, str(e), "layers")
+        return Said(name, "Session", "", about, str(e), "app-window")
     first = next((str(image["path"]) for image in images_in(session) if not image.get("server")), "")
-    return Said(name, joined("Session", summary(session)), "", about, "", "layers", first and _as_changed(first))
+    return Said(name, joined("Session", summary(session)), "", about, "", "app-window", first and _as_changed(first))
 
 
 def one_of(files):
@@ -584,8 +584,8 @@ class _Head(QHeaderView):
         painter.drawText(inside, Qt.AlignLeft | Qt.AlignVCenter, text)
         if sorted_by:
             name = "chevron-down" if self.sortIndicatorOrder() == Qt.DescendingOrder else "chevron-up"
-            left = inside.left() + QFontMetrics(font).horizontalAdvance(text) + SPACE_XS
-            painter.drawPixmap(left, inside.center().y() - 5, icon_pixmap(name, 12, palette["text_2"]))
+            left = inside.left() + QFontMetrics(font).horizontalAdvance(text) + 2
+            draw_icon(painter, name, QRect(left, inside.center().y() - 6, 14, 14), palette["text_2"])
         painter.restore()
 
     def paintEvent(self, event):
@@ -616,8 +616,8 @@ class _Cell(QStyledItemDelegate):
         painter.setFont(font)
         if column == NAME:
             ink = "accent_text" if chosen else "text_2" if file.kind == FOLDER else "text_3"
-            top = rect.center().y() - 7
-            painter.drawPixmap(rect.left(), top, icon_pixmap(ICONS[file.kind], 16, palette[ink if there else "text_off"]))
+            place = QRect(rect.left(), rect.center().y() - 7, 16, 16)
+            draw_icon(painter, ICONS[file.kind], place, palette[ink if there else "text_off"])
             rect.setLeft(rect.left() + 16 + SPACE_S)
             text = elide_name(text, metrics, rect.width())
         else:
@@ -1013,12 +1013,12 @@ class OpenWindow(QDialog):
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Filter by name")
         self.filter_edit.setToolTip("Show the names that have these letters in them. * stands for anything (Ctrl+F)")
-        self.filter_edit.setClearButtonEnabled(True)
+        as_search_field(self.filter_edit)
         self.filter_edit.setFixedWidth(180)
         self.filter_edit.textChanged.connect(self._filter)
         self.filter_edit.returnPressed.connect(self._to_first)
         row.addWidget(self.filter_edit)
-        self.options_button = self._tool("sliders-horizontal", "What is listed", "", self._options)
+        self.options_button = self._tool("settings-2", "What is listed", "", self._options)
         row.addWidget(self.options_button)
         return head
 

@@ -9,10 +9,12 @@ Qt.
 import logging
 import os
 import uuid
+from datetime import datetime
 
 import numpy as np
 
-from .image_meta import casa_info, fits_header
+from .image_meta import casa_info, fits_header, header_of_record, observation_time, plane_frequency
+from .instruments import image_source
 from .planes import image_planes
 from .regions import statistics
 from .rms import noise_box
@@ -171,6 +173,23 @@ def _of_plane(path, plane):
     return f" · {shown.value or shown.name}" if shown.name else ""
 
 
+def _in_legend(layer):
+    """What the legend says of the image of ``layer``, which is another than the
+    one shown: its telescope and frequency ("LOFAR · 110.74 MHz · I"), of light
+    its wavelength; and when it was taken, None where its file does not say."""
+    path, number = layer["external_image"], layer.get("plane", 0)
+    record = casa_info(path).csys_record if os.path.isdir(path) else None
+    header = fits_header(path) if record is None else header_of_record(record)
+    planes = image_planes(path)
+    plane, frequency = planes[number], plane_frequency(header, record)
+    of_plane = planes.frequency_text(number) if plane.time else plane.value or plane.name
+    if not of_plane and frequency is not None:
+        of_plane = f"{frequency * 1e-6:.2f} MHz"
+    telescope = _short_source_name(path)
+    source = f"{telescope} · {of_plane}" if of_plane else image_source(header) or telescope
+    return f"{source} · {layer.get('stokes', 'I')}", plane.time or observation_time(header, path, plain_date=True)
+
+
 def contour_layer_settings(layer):
     """Copy of a layer without its loaded data."""
     return {k: v for k, v in layer.items() if k not in _LAYER_RUNTIME_KEYS}
@@ -241,10 +260,17 @@ def contour_levels(layer, contour_data, abs_max=None, rms=None):
 
 
 def legend_handles(layer, drawn, image_name="Current image"):
-    """Legend entries for a layer's drawn positive/negative contours."""
+    """Legend entries for a layer's drawn positive/negative contours: the first
+    has the time (``_taken``, for contour_legend) of an image that is not the one
+    shown, unless the user has named the layer."""
     from matplotlib.lines import Line2D
 
-    name = contour_layer_name(layer, image_name)
+    name, taken = contour_layer_name(layer, image_name), None
+    if layer.get("source") == "external" and not layer.get("label"):
+        try:
+            name, taken = _in_legend(layer)
+        except Exception as e:  # (its contours are there: the file has gone since)
+            logger.warning(f"No time and frequency for the legend of {name}: {e}")
     handles = []
     for sign in drawn:
         handles.append(
@@ -257,15 +283,16 @@ def legend_handles(layer, drawn, image_name="Current image"):
                 label=name if sign == "pos" else f"{name} (−)",
             )
         )
+        handles[-1]._taken, taken = taken, None
     return handles
 
 
 LEGEND_ALPHA = 0.6  # (the image is seen through its ground)
 
 
-def contour_legend(ax, handles, options):
+def contour_legend(ax, handles, options, shown=None):
     """The legend of contours, in the corner of the image that the
-    ``options`` say. Returns it."""
+    ``options`` say; ``shown``: when that image was taken. Returns it."""
     legend = ax.legend(
         handles=handles,
         loc=options.get("legend_loc", "upper right"),
@@ -274,7 +301,35 @@ def contour_legend(ax, handles, options):
     )
     legend.set_zorder(10)
     colour_legend(legend)
+    if any(handle._taken for handle in handles):
+        legend._of = [(handle.get_label(), handle._taken) for handle in handles]
+        say_times(legend, shown)
     return legend
+
+
+def say_times(legend, shown):
+    """The ``legend`` of contours says of those of other images when these were
+    taken, and how long before or after the image they lie on (``shown``: when
+    that was taken, None where it is not known)."""
+    for text, (name, taken) in zip(legend.get_texts(), legend._of):
+        if taken is not None:
+            text.set_text(f"{name}\n{_time_text(taken, shown)}")
+
+
+def _time_text(taken, shown):
+    """"13:25:00" and "9 min 45 s earlier" under it, with the day if it is another
+    than that of ``shown``; no more than the time where the two are of one second.
+    (On lines of their own they are no wider than the name of most images: the
+    legend of a small one has little room, and it keeps its size as images play.)"""
+    from .composite_words import offset_text
+
+    if not isinstance(taken, datetime):  # (a day alone)
+        return str(taken)
+    if not isinstance(shown, datetime):
+        return f"{taken:%Y-%m-%d %H:%M:%S}"
+    text = f"{taken:%H:%M:%S}" if taken.date() == shown.date() else f"{taken:%Y-%m-%d %H:%M:%S}"
+    gap = (taken - shown).total_seconds()
+    return f"{text}\n{offset_text(gap)[1:]} {'later' if gap > 0 else 'earlier'}" if abs(gap) > 1 else text
 
 
 def colour_legend(legend):
