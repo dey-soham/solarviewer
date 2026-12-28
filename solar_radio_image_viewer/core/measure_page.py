@@ -36,7 +36,7 @@ class MeasurePageMixin:
     """
 
     def _measure_page(self):
-        page, layout = self._blank_page()
+        page, layout = self._blank_page("Measure")
         self.numbers_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
         self.numbers_of_label.setObjectName("Hint")
         self.numbers_of_label.setWordWrap(True)

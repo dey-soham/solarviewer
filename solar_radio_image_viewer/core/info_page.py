@@ -243,7 +243,7 @@ class InfoPageMixin:
     """
 
     def _info_page(self):
-        page, layout = self._blank_page()
+        page, layout = self._blank_page("Info")
         self.info_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
         self.info_of_label.setObjectName("Hint")
         self.info_of_label.setWordWrap(True)

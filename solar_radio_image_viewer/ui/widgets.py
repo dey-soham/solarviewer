@@ -861,8 +861,8 @@ class ScrollPage(QScrollArea):
 
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
 
-    def __init__(self, body, fades=False):
-        super().__init__()
+    def __init__(self, body, fades=False, parent=None):
+        super().__init__(parent)
         self._fade = None  # (made when there is something to scroll)
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
