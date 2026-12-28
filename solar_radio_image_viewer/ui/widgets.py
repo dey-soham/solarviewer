@@ -168,6 +168,7 @@ def segmented(choices, parent=None, stretch=False):
         button = choice
         if isinstance(choice, str):
             button = QPushButton(choice)
+            button.setAutoDefault(False)  # (Enter is for the main button of a window)
             button.setCheckable(True)
             button.setChecked(not number)
             one_of_them.addButton(button)

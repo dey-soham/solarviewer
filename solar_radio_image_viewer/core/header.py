@@ -31,7 +31,7 @@ from ..processing.example_data import MADE_UP, is_made_up
 from ..ui.controls import SplitButton
 from ..ui.conversion_control import ConversionControl
 from ..ui.icons import set_icon
-from ..ui.recent_files import recent_images, told_apart
+from ..ui.recent_files import recent_images
 from ..ui.stokes_picker import StokesPicker
 from ..ui.styles import (
     FONT_BODY,
@@ -110,6 +110,11 @@ def _of_cube(part):
     return f"{found[1].lower()} {found[2]} of {found[3]}" if found else ""
 
 
+def without_spacecraft(words):
+    """"AIA 171 Å" for "SDO/AIA 171 Å": there is only one."""
+    return words.removeprefix("SDO/").removeprefix("SOHO ")
+
+
 def what_is_shown(pane):
     """The :class:`Shown` of the image on the screen of ``pane``."""
     path, title, time = (what or "" for what in pane.image_on_screen())
@@ -125,9 +130,7 @@ def what_is_shown(pane):
     when = str(time).replace("T", " ", 1)
     parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]
     cube = [_of_cube(part) for part in parts]
-    of_what = [
-        part.removeprefix("SDO/").removeprefix("SOHO ") for part, plane in zip(parts, cube) if not plane
-    ]
+    of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube, day, clock = " · ".join(filter(None, cube)), day_text(time), clock_text(time)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
@@ -414,12 +417,7 @@ class PageHeader(_CanvasBar):
         menu.clear()
         menu.setToolTipsVisible(True)
         paths = recent_images()[:RECENT]
-        width = 48 * menu.fontMetrics().averageCharWidth()
-        for path, (name, folder) in zip(paths, told_apart(paths)):
-            text = menu.fontMetrics().elidedText(f"{name} — {folder}" if folder else name, Qt.ElideMiddle, width)
-            action = menu.addAction(text.replace("&", "&&"))
-            action.setToolTip(as_typed(path))
-            action.triggered.connect(lambda _=False, path=path: window.open_recent_image(path))
+        window.add_recent(menu, paths)
         if paths:
             menu.addSeparator()
         connection = window.remote_connection
