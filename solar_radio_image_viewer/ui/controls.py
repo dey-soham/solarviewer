@@ -168,6 +168,7 @@ class Switch(QCheckBox):
             room = QRectF(width + SPACE_S, 0, self.width() - width - SPACE_S, self.height())
             words = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, int(room.width()))
             painter.drawText(room, Qt.AlignVCenter | Qt.AlignLeft | Qt.TextHideMnemonic, words)
+        painter.end()
 
 
 class Segments(QFrame):
@@ -314,12 +315,11 @@ class Segments(QFrame):
         painter.setPen(Qt.NoPen)
         painter.setBrush(_colour("fill"))
         painter.drawRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
-        if self._thumb is None:
-            return
-        greyed = not self.isEnabled()
-        painter.setPen(QPen(_colour("line" if greyed else "edge"), 1))
-        painter.setBrush(_colour("thumb"))
-        painter.drawRoundedRect(self._thumb.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_S, RADIUS_S)
+        if self._thumb is not None:
+            painter.setPen(QPen(_colour("edge" if self.isEnabled() else "line"), 1))
+            painter.setBrush(_colour("thumb"))
+            painter.drawRoundedRect(self._thumb.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_S, RADIUS_S)
+        painter.end()
 
 
 class SliderClicks(QObject):
@@ -467,6 +467,7 @@ class ToolButton(QToolButton):
             painter.setBrush(_colour("text_3"))
             right, foot = self.width() - 5, self.height() - 5
             painter.drawPolygon(QPolygonF([QPointF(right, foot), QPointF(right - 5, foot), QPointF(right, foot - 5)]))
+        painter.end()
 
 
 class Choice(QToolButton):
@@ -533,6 +534,7 @@ class Choice(QToolButton):
         if offers:
             arrow = QRectF(self.width() - SPACE_S - self.ARROW, (self.height() - self.ARROW) / 2, self.ARROW, self.ARROW)
             draw_icon(painter, "chevron-down", arrow, theme_manager.palette["text_3" if offered else "text_off"])
+        painter.end()
 
 
 class RestOfChoice(Choice):

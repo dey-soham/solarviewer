@@ -572,6 +572,7 @@ class EventTable(QTableWidget):
                 if not self.isRowHidden(row):
                     height = self.rowHeight(row) - 2 * SPACE_XS
                     painter.drawRoundedRect(QRectF(0, self.rowViewportPosition(row) + SPACE_XS, ON_BAR, height), 1.5, 1.5)
+            painter.end()
 
     def mark_event(self, event):
         """The row of ``event`` is the selected one, with nothing more said about
