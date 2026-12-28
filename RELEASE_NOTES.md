@@ -115,8 +115,8 @@
 
 ### Preferences, Messages and Help
 *   **Preferences** (Ctrl+,) has pages, and what you change acts at once. New in it are the range that images open with, how many images are worked on at once, and one folder to save in.
-*   **Storage** (menu Edit, **Manage cache** before) says what SolarViewer keeps on this computer, how much room it takes and what comes back by itself. Each kind has a button to clear it.
-*   **Messages of SolarViewer** (Ctrl+L, **Log console** before) can show warnings or errors alone, finds a text and has the times in a column.
+*   **Storage** in the menu Edit, **Manage cache** before, says what SolarViewer keeps on this computer, how much room it takes and what comes back by itself. Each kind has a button to clear it.
+*   **Messages of SolarViewer** (Ctrl+L), **Log console** before, can show warnings or errors alone, finds a text and has the times in a column.
 *   **When Something Goes Wrong**, the window says first what is still there, and after a crash it offers **Restore what was open**. **Help > Report a problem…** shows the whole report, and you can change it: SolarViewer sends nothing by itself.
 *   **Opening a Session** leaves what is open where it is. Its images come in new tabs, unless you choose **Replace what is open**.
 
