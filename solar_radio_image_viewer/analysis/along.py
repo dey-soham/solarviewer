@@ -5,6 +5,8 @@ marked there, and a click on the plot, a drag of the mark or a key goes to the
 image of that place.
 """
 
+from functools import lru_cache
+
 import numpy as np
 from PyQt5.QtCore import Qt
 
@@ -20,6 +22,17 @@ CHANNELS_HAVE = {
     "µm": ("Wavelength", "wavelength_um"),
     "km/s": ("Velocity", "velocity_km_s"),
 }
+
+
+@lru_cache(maxsize=4)
+def names_of_channels(channels, unit="MHz"):
+    """What the ``channels`` of a cube, (which plane it is, its value) of each,
+    are called: "110.74 MHz". (Asked for with each move of the mouse.)"""
+    values = [value for _plane, value in channels]
+    if unit == "MHz":
+        return tuple(frequency_names(values))
+    digits = decimals(np.array(values), 1)
+    return tuple(f"{value:.{digits}f} {unit}" for value in values)
 
 
 class Axis:
@@ -56,15 +69,18 @@ class Axis:
         """Have the image of that place on screen."""
 
     # -------------------------------------------------------- the same for all
+    def said_at(self, place):
+        """The same for "at 13:25:10", beside the title of the values there."""
+        return f"at {self.text_of(place)}"
+
     def mark(self, place):
         """Mark ``place`` (None: none), and say what each curve has there."""
         if place is None:
             self.plot.set_mark(None)
             self.page.show_values()
             return
-        text = self.text_of(place)
-        self.plot.set_mark(self.x_of(place), text)
-        self.page.show_values(f"at {text}", lambda curve: self.point_of(curve, place))
+        self.plot.set_mark(self.x_of(place), self.text_of(place))
+        self.page.show_values(self.said_at(place), lambda curve: self.point_of(curve, place))
 
     def mark_on_screen(self):
         if not self.plot.mark_held:
@@ -113,6 +129,9 @@ class TimeAxis(Axis):
 
     def text_at(self, x):
         return self.page.time_text(x) if self.model.timed else f"{x:.0f}"
+
+    def said_at(self, place):
+        return super().said_at(place) if self.model.timed else f"in image {self.text_of(place)}"
 
     def nearest(self, x):
         """Of the images at the frequency on screen, in the time shown."""
@@ -224,12 +243,7 @@ class FrequencyAxis(Axis):
     @property
     def names(self):
         """Of the frequencies: "110.74 MHz"."""
-        if not self.channels:
-            return [track.name for track in self.tracks]
-        values = [value for _plane, value in self.channels]
-        if self.unit == "MHz":
-            return frequency_names(values)
-        return [f"{value:.{decimals(np.array(values), 1)}f} {self.unit}" for value in values]
+        return names_of_channels(self.channels, self.unit) if self.channels else [track.name for track in self.tracks]
 
     def places(self, frequencies):
         """Where they are on the axis."""
