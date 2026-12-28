@@ -78,7 +78,6 @@ from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMi
 from .core.composite_layers import CompositeLayersMixin
 from .core.composite_pictures import CompositePicturesMixin
 from .core.copying import CopyingMixin
-from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin, why_not_shown
 from .core.marks import MarksMixin
@@ -179,7 +178,6 @@ class SolarRadioImageTab(
     StartPageMixin,
     RailMixin,
     NavigationMixin,
-    FigureToolbarMixin,
     LoadingMixin,
     PlanesMixin,
     DifferenceMixin,
@@ -416,7 +414,6 @@ class SolarRadioImageTab(
         on_stage("Building the toolbar…", 90)
         self.timeline = PaneTimeline(self)
         self.rail = self.setup_rail()
-        self.canvas_bar = self.setup_figure_toolbar()
         self.setup_composite_action()
         self.offer_tools(False)
         on_stage("Building the inspector…", 93)
@@ -431,7 +428,6 @@ class SolarRadioImageTab(
             self.top_bar,
             self.rail,
             self.timeline.strip,
-            self.canvas_bar,
             *(getattr(self, attribute) for _name, attribute in PAGES),
         )
 

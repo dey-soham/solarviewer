@@ -906,7 +906,7 @@ class ImagePage(QWidget):
         splitter.setHandleWidth(1)
         splitter.setChildrenCollapsible(False)
 
-        # The tools of the active pane, then the panes with its bar under them
+        # The tools of the active pane, then the panes with its strip under them
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
@@ -925,8 +925,6 @@ class ImagePage(QWidget):
         self._timelines = QStackedWidget()
         self._timelines.hide()
         column_layout.addWidget(self._timelines)
-        self._canvas_bars = QStackedWidget()
-        column_layout.addWidget(self._canvas_bars)
         column.setMinimumWidth(PICTURE_LEAST)
         splitter.addWidget(column)
 
@@ -970,8 +968,8 @@ class ImagePage(QWidget):
         self._framed = framed
         self.layout().setEnabled(False)  # (all of it at once: the image comes into the room that it keeps)
         try:
-            for part in (self.header, self._rails, self._canvas_bars):
-                part.setVisible(framed)
+            self.header.setVisible(framed)
+            self._rails.setVisible(framed)
             self.inspector.setVisible(framed and self.inspector_unfolded())
             self._take_width()
         finally:
@@ -1132,7 +1130,6 @@ class ImagePage(QWidget):
             (self.header.panes, pane.top_bar),
             (self._rails, pane.rail),
             (self._timelines, pane.timeline.strip),
-            (self._canvas_bars, pane.canvas_bar),
             *((self._page_stacks[name], getattr(pane, attribute)) for name, attribute in PAGES),
         )
 

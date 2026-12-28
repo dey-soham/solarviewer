@@ -1,12 +1,10 @@
 """
-A bar that gives way in steps where it is too narrow for all it holds, and the
-one under the image: the way through the files.
+A bar that gives way in steps where it is too narrow for all it holds.
 """
 
 from PyQt5.QtCore import QEvent
-from PyQt5.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QApplication, QFrame, QWidget
 
-from ..ui.styles import SPACE_S
 
 def _least_width(layout):
     """(the least width ``layout`` needs, whether it holds anything shown):
@@ -38,12 +36,10 @@ def _least_width(layout):
 
 
 class _CanvasBar(QFrame):
-    """The bar under the image, and the one above it. Too narrow for all it
-    holds (a small window, a compare page's controls beside the rest), it
-    gives way in steps rather than squeeze its buttons to slivers: first the
-    grouped buttons stand closer (the ``tight`` look), then the ``optional``
-    widgets go, a group at a time: those with a key, or a neighbour, that
-    does or says the same. Wider again, they come back."""
+    """Too narrow for all it holds, it gives way in steps rather than squeeze
+    its buttons to slivers: first the grouped buttons stand closer (the ``tight``
+    look), then the ``optional`` widgets go, a group at a time: those with a key,
+    or a neighbour, that does or says the same. Wider again, they come back."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -119,30 +115,3 @@ class _CanvasBar(QFrame):
         if event.type() == QEvent.LayoutRequest:
             self.fit()
         return done
-
-
-class FigureToolbarMixin:
-    """Builds the bar under the image.
-
-    Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
-    """
-
-    def setup_figure_toolbar(self):
-        """Returns the widget."""
-        bar = _CanvasBar()
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(12, 6, 12, 6)
-        layout.setSpacing(SPACE_S)
-        layout.addStretch()
-        layout.addWidget(self.setup_navigation())
-        layout.addStretch()
-        # What goes first in a narrow window: the keys O and { } do the same, the
-        # File list has the filter, the title says what the number of the plane
-        # is of
-        bar.optional = [
-            [self._overview_btn],
-            [self._first_file_btn, self._last_file_btn],
-            [self._filter_btn],
-            [self.plane_stepper.word],
-        ]
-        return bar

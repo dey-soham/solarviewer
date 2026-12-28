@@ -29,7 +29,7 @@ from ..ui.icons import icon_pixmap
 from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_S, SPACE_XS, text_font, theme_manager
 from ..ui.widgets import rule
 from .composite_controls import BUTTON_TIP
-from .playback import APART
+from .playback import APART, ENDS_MOVIE
 from .tool_card import ToolCardMixin
 
 WIDTH = 88  # of the column, with the line at its right
@@ -315,6 +315,7 @@ class RailMixin(ToolCardMixin):
         # A movie goes on while the view is changed
         for button in (whole, sun, row):
             button.setProperty(APART, True)
+        rail.setProperty(ENDS_MOVIE, True)  # (with a tool one begins something else)
         return rail
 
     def _hold_region_tool(self, action, icon):
