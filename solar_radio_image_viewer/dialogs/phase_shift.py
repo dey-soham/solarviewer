@@ -421,10 +421,10 @@ class PhaseShiftDialog(BatchWindow):
         if asked != self._asked:
             return  # (another image is shown by now, or it is looked for in another way)
         self._seen = seen
-        known = isinstance(seen, sun_shift.Seen)
-        self.sun_page.show_sun(seen if known else None)
-        if known:
-            self.sun_page.preview.go_to(seen.place or seen.found, slide=False)  # as the image is...
+        at = (seen.place or seen.found) if isinstance(seen, sun_shift.Seen) else None
+        self.sun_page.show_sun(seen if at else None)  # (without the Sun and without its place there is nothing to show)
+        if at:
+            self.sun_page.preview.go_to(at, slide=False)  # as the image is...
         if self._runner is None and not self._ran:
             self.refresh()  # ...from where it slides to its place
 
@@ -443,7 +443,7 @@ class PhaseShiftDialog(BatchWindow):
 
     def _slide(self):
         """The image slides to where it is, or to where it will be."""
-        if isinstance(self._seen, sun_shift.Seen):
+        if isinstance(self._seen, sun_shift.Seen) and (self._seen.place or self._seen.found):
             centre, place = self._centre(), self._seen.place
             self.sun_page.preview.leave_room(self._seen.found)
             at = place if self.sun_page.sides.index() == BEFORE or centre is None else centre
@@ -496,7 +496,10 @@ class PhaseShiftDialog(BatchWindow):
             return Waits("The Sun cannot be found", f"{self._seen}", "Choose another image")
         if self._centre() is None:
             why = self._seen.shift["not_found"] or "nothing in the image is bright enough"
-            return Waits("The Sun was not found", f"{why[:1].upper()}{why[1:]}. Drag it into the ring", "Show where the Sun is")
+            why = f"{why[:1].upper()}{why[1:]}"
+            if self._seen.place is None:  # (its place is nowhere in the image: there is no ring to put it into)
+                return Waits("The Sun was not found", why, "Choose another image")
+            return Waits("The Sun was not found", f"{why}. Drag it into the ring", "Show where the Sun is")
         return None
 
     def _say_ready(self, files, tasks, kinds, waits):
