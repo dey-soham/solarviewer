@@ -4,7 +4,6 @@ the cut, which follows that while it is dragged and from image to image, what
 the values come to, and what can be made of them.
 """
 
-import csv
 import logging
 import math
 
@@ -18,7 +17,6 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QPushButton,
     QSizePolicy,
     QSpinBox,
@@ -28,24 +26,19 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.floating import LEAST_FOOT, Floating, covered, middle_of
-from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
-from ..processing.workers import reason
 from ..shape_annotations import pixel_scales_deg
 from ..ui.card import Card
 from ..ui.controls import Switch
-from ..ui.errors import show_error
 from ..ui.icons import set_icon
-from ..ui.messages import toast
-from ..ui.saving import ask_save_path
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, link_button, segmented
 from ..utils.saved_settings import saved
-from ..utils.whole_files import whole_file
 from .measuring import PROFILE, ends_of, point_text
 from .place_fields import FRAMES, PlaceFields, frame_of
+from .plot_files import PlotFiles
 from .profile import measure
-from .profile_plot import Kept, ProfileCurve, number_shown, profile_figure
+from .profile_plot import ALL, Kept, ProfileCurve, number_shown
 
 logger = logging.getLogger(__name__)
 
@@ -69,12 +62,14 @@ NUMBERS = (  # what the values come to
 )
 
 
-class ProfilePanel(Floating):
+class ProfilePanel(PlotFiles, Floating):
     """The panel of the cut of ``pane``. It stands in the corner of the picture
     where it covers the least of the cut, lower than it was made where it has to
     be, or beside a picture too small for it, until it is dragged elsewhere by its
     ground. Its lower right corner changes its size: made low it has the numbers
     beside the curve."""
+
+    kind = "profile"
 
     def __init__(self, pane):
         super().__init__(pane.page)
@@ -92,8 +87,10 @@ class ProfilePanel(Floating):
         layout.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
         layout.setSpacing(SPACE_XS)
         layout.addLayout(self._build_head())
-        self.curve = ProfileCurve()
+        self.curve = self.plot = ProfileCurve()
         self.curve.read.connect(self._point_read)
+        self.curve.moves.menuRequested.connect(self.show_plot_menu)
+        self.curve.moves.changed.connect(lambda: self.whole_button.setVisible(not self.curve.moves.is_whole()))
         self._middle = QBoxLayout(QBoxLayout.TopToBottom)
         self._middle.addWidget(self.curve, 1)
         self._middle.addLayout(self._build_numbers())
@@ -116,6 +113,13 @@ class ProfilePanel(Floating):
         heading = QLabel("Profile")
         heading.setObjectName("Heading")
         self.caption = ElidedLabel("", "Caption", mode=Qt.ElideRight)
+        self.whole_button = QToolButton()
+        self.whole_button.setObjectName("RowButton")
+        self.whole_button.setToolTip("Show the whole profile again: a part of it is in view")
+        self.whole_button.setAccessibleName("Whole profile")
+        set_icon(self.whole_button, "maximize", 16)
+        self.whole_button.clicked.connect(lambda: self.curve.moves.show_whole())
+        self.whole_button.hide()
         self.keep_button = QPushButton("Keep")
         self.keep_button.setObjectName("GhostButton")
         self.keep_button.setCheckable(True)
@@ -124,15 +128,12 @@ class ProfilePanel(Floating):
         self.copy_button = QPushButton("Copy")
         self.copy_button.setObjectName("GhostButton")
         self.copy_button.setToolTip("Copy the values and where they are: a spreadsheet takes them as cells")
-        self.copy_button.clicked.connect(self.copy)
+        self.copy_button.clicked.connect(self.copy_numbers)
         self.save_button = QPushButton("Save")
         self.save_button.setObjectName("NavButton")
         self.save_button.setProperty("opens", "true")
         self.save_button.setToolTip("Save the values as a table, or the plot as a figure")
-        menu = QMenu(self.save_button)
-        menu.addAction("Data…", self.save_data)
-        menu.addAction("Figure…", self.save_figure)
-        self.save_button.setMenu(menu)
+        self.add_save_menu(self.save_button)
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")
         self.close_button.setToolTip("Remove the profile and its line. Undo brings them back")
@@ -142,7 +143,7 @@ class ProfilePanel(Floating):
         head.addWidget(heading)
         head.addSpacing(SPACE_XS)
         head.addWidget(self.caption, 1)
-        for button in (self.keep_button, self.copy_button, self.save_button, self.close_button):
+        for button in (self.whole_button, self.keep_button, self.copy_button, self.save_button, self.close_button):
             head.addWidget(button)
         return head
 
@@ -233,6 +234,9 @@ class ProfilePanel(Floating):
         of = pane.current_image_data, pane.current_wcs
         if self._of is not None and self._of[1] == known and all(was is now for was, now in zip(self._of[0], of)):
             return
+        if self._of is not None and not _goes_on(self._of[1][0], ends_of(cut)):
+            self.curve.view = ALL
+            self.curve.moves.begin()
         self._of = of, known
         self.profile = pane.make_profile(cut)
         if self.width_box.value() != pane.profile_width:  # (a session, or a script, has set it)
@@ -390,58 +394,31 @@ class ProfilePanel(Floating):
             for axis, name in enumerate((first, second))
         ]
 
-    def copy(self):
-        """The table, for a spreadsheet."""
-        columns = self._columns()
-        lines = ["\t".join(title for _name, title, _values in columns)]
-        rows = zip(*(values.tolist() for _name, _title, values in columns))
-        lines += ["\t".join("" if value != value else f"{value:.9g}" for value in row) for row in rows]
+    def copy_numbers(self):
+        lines = self.cells(self._columns())
         QApplication.clipboard().setText("\n".join(lines) + "\n")
         self.pane.show_status_message(f"Copied the profile: {len(lines) - 1} points")
 
-    def save_data(self):
-        """The values with their distance, pixel and place on the sky, as a CSV file."""
+    def table(self):
+        """All the values with their distance, pixel and place on the sky, whichever are in view."""
         profile = self.profile
-        path, _ = ask_save_path(self.window(), "Save the profile", f"{profile.stem}.csv", "CSV files (*.csv)", ".csv")
-        if not path:
-            return
-        columns = self._columns()
         x1, y1, x2, y2 = profile.ends
         head = [f"Profile from ({x1:.1f}, {y1:.1f}) to ({x2:.1f}, {y2:.1f})"]
         if profile.width > 1:
             head.append(f"Means across {profile.width} pixels")
         if self.found.gaussian is not None:
             head.append(self._fit_in_words())
-        try:
-            with whole_file(path) as unfinished, open(unfinished, "w", newline="", encoding="utf-8") as f:
-                f.writelines(f"# {line}\n" for line in head)
-                writer = csv.writer(f, lineterminator="\n")
-                writer.writerow([name for name, _title, _values in columns])
-                writer.writerows(zip(*(values.tolist() for _name, _title, values in columns)))
-        except OSError as e:
-            show_error(self, "Could not save the profile", reason(e))
-            return
-        toast(self, "Profile saved", path=path)
+        return head, self._columns()
 
-    def save_figure(self):
-        """The plot as a figure on white, with its title and what its marks are."""
-        from ..core.pane_figure import look
+    def file_stem(self):
+        return self.profile.stem
 
-        endings = {ending: kind for kind, names in KINDS.items() for ending in names}
-        path, _ = ask_save_path(
-            self.window(), "Save the figure", f"{self.profile.stem}.pdf",
-            ";;".join(f"{kind} (*{names[0]})" for kind, names in KINDS.items()), *endings,
+    def as_figure(self):
+        from .save_figure import OfCut
+
+        return OfCut(
+            self.curve, f"Profile · {self.caption.fullText()}", self.profile, self.found, self.curve.kept, self.curve.view
         )
-        if not path:
-            return
-        kind = next(kind for ending, kind in endings.items() if path.lower().endswith(ending))
-        try:
-            with look(False), whole_file(path) as unfinished:
-                write_figure(profile_figure(self.profile, self.found, self.kept), unfinished, kind, 1.0, 300)
-        except (OSError, ValueError) as e:
-            show_error(self, "Could not save the figure", reason(e))
-            return
-        toast(self, "Figure saved", path=path)
 
     def show_position(self):
         """Where the cut is, to be typed."""
@@ -627,6 +604,17 @@ class ProfilePanel(Floating):
         for step in (3.0, 7.0):
             painter.drawLine(QPointF(right - step, foot), QPointF(right, foot - step))
         painter.end()
+
+
+def _goes_on(before, now):
+    """Whether the cut with the ends ``now`` (x1, y1, x2, y2) is that of ``before``, longer or
+    shorter, turned or moved: then the part of it in view stays."""
+    (x1, y1, x2, y2), (a1, b1, a2, b2) = before, now
+    kept = (
+        (x1 - a1, y1 - b1), (x2 - a2, y2 - b2), (x1 + x2 - a1 - a2, y1 + y2 - b1 - b2),
+        (x2 - x1 - a2 + a1, y2 - y1 - b2 + b1),
+    )
+    return any(max(abs(across), abs(up)) < 0.01 for across, up in kept)
 
 
 class PositionCard(Card):
