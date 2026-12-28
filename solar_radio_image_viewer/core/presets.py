@@ -10,12 +10,14 @@ An image that no preset is for opens with the look chosen in Preferences
 (ui/looks.py).
 
 To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up in
-the Display presets menu automatically) and, if it should be applied automatically on
-load, a rule in ``detect_instrument`` (processing/instruments.py).
+the menu, and among the looks of instruments in the list of colormaps, by itself)
+and, if it should be applied automatically on load, a rule in
+``detect_instrument`` (processing/instruments.py).
 """
 
 import logging
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Dict, Optional, Tuple, Union
 
 import matplotlib
@@ -27,6 +29,7 @@ from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
 from ..ui.looks import as_shown, difference_look, usual_look
+from ..ui.searchable_combobox import Look, colormap_name
 from ..ui.stretch_combo import stretch_name
 
 logger = logging.getLogger(__name__)
@@ -147,7 +150,7 @@ INSTRUMENTS = {
     "EIT": Instrument(
         "SOHO/EIT",
         {
-            w: Preset(f"SOHO EIT {w}", "above_0", "sqrt", colormap_of("EIT", w), "inferno")
+            w: Preset(f"SOHO EIT {w} Å", "above_0", "sqrt", colormap_of("EIT", w), "inferno")
             for w in WAVELENGTHS["EIT"]
         },
         default_variant=171,
@@ -166,7 +169,7 @@ INSTRUMENTS = {
     "IRIS": Instrument(
         "IRIS SJI",
         {
-            w: Preset(f"IRIS SJI {w}", "above_0", "sqrt", colormap_of("IRIS", w), "viridis")
+            w: Preset(f"IRIS SJI {w} Å", "above_0", "sqrt", colormap_of("IRIS", w), "viridis")
             for w in WAVELENGTHS["IRIS"]
         },
         default_variant=1330,
@@ -175,7 +178,7 @@ INSTRUMENTS = {
         "GOES SUVI",
         {
             w: Preset(
-                f"GOES SUVI {w}", "above_0", "sqrt", colormap_of("SUVI", w), "inferno"
+                f"GOES SUVI {w} Å", "above_0", "sqrt", colormap_of("SUVI", w), "inferno"
             )
             for w in WAVELENGTHS["SUVI"]
         },
@@ -338,8 +341,19 @@ class PresetsMixin:
             return
 
         preset, self.range_chosen = get_preset(instrument, variant), None
-        with busy(f"Applying the {preset.label} preset…", self):
+        with busy(f"Applying the look of {preset.label}…", self):
             self._apply_preset(preset, vrange)
+
+    def instrument_looks(self):
+        """What the list of colormaps offers of the instruments: their colours
+        with the stretch and the range. (A difference has a look of its own.)"""
+        if self.difference_of() is not None:
+            return []
+        return [
+            Look(preset.label, resolve_cmap(preset, "gray"), partial(self.apply_instrument_preset, name, variant))
+            for name, instrument in INSTRUMENTS.items() if instrument.in_menu
+            for variant, preset in instrument.presets.items()
+        ]
 
     def _apply_preset(self, preset, vrange=None):
         self.set_background_subtraction(preset.background, redraw=False)
@@ -372,7 +386,7 @@ class PresetsMixin:
             self._plot_timer.stop()
         self.plot_image(vmin, vmax, stretch, cmap, gamma, interpolation="nearest")
         self.show_status_message(
-            f"{preset.label} preset: {self.range_words(vmin, vmax)}, {cmap}, {stretch_name(stretch)}"
+            f"Look of {preset.label}: {self.range_words(vmin, vmax)}, {colormap_name(cmap)}, {stretch_name(stretch)}"
         )
 
     def _auto_apply_instrument_preset(self, vrange=None):
@@ -385,7 +399,7 @@ class PresetsMixin:
         if match is None:
             return False
         preset = get_preset(*match)
-        with busy(f"Applying the {preset.label} preset…", self):
+        with busy(f"Applying the look of {preset.label}…", self):
             self._apply_preset(replace(preset, range=self.range_chosen or preset.range), vrange)
         return True
 

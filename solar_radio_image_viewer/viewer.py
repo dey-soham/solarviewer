@@ -1034,15 +1034,17 @@ class SolarRadioImageTab(
             window.setVisible(shown)
 
     def show_plot_customization_dialog(self):
-        """The plot's labels, fonts, colours and margins, beside the image."""
+        """The title, the names of the axes, the text and the ground of the
+        picture, in a window beside it."""
         from .dialogs import PlotCustomizationDialog
+        from .ui.geometry import stand_beside
 
-        self.settings_window(
-            "plot style",
-            lambda: PlotCustomizationDialog(
-                self, {**self.plot_style(), **self.plot_margins()}, apply=self.set_plot_style
-            ),
-        )
+        def made():
+            window = PlotCustomizationDialog(self, live=True)
+            stand_beside(window, self.window())
+            return window
+
+        self.settings_window("plot style", made)
 
     def call_later(self, msec, function):
         """Call ``function`` in ``msec`` ms, unless the tab is closed first."""
@@ -1061,6 +1063,8 @@ class SolarRadioImageTab(
             getattr(self, "_settle_timer", None),
             getattr(self, "_plot_timer", None),
             self._gamma_debounce_timer,
+            self._gamma_timer,
+            self._levels_timer,
             *self._later_timers,
         ):
             if timer is not None:
