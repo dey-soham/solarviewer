@@ -17,7 +17,7 @@ from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import SPACE_S
 from ..ui.widgets import quiet_button, segmented, take_comma
 from ..ui.work_window import Rows
-from .spectra_common import AUTO, limit_texts
+from .spectra_common import AUTO, NAMES, limit_texts
 
 # The first ones offered (all others there are: under them, with a field to search in)
 COLORMAPS = (
@@ -70,6 +70,7 @@ class SpectraColoursMixin:
         reset.setToolTip("Back to how this file opened: its colormap, stretch and range")
         section = Section("Colours", action=reset)
         rows = Rows()
+        rows.setColumnMinimumWidth(0, NAMES)
         section.body.addLayout(rows)
 
         self.cmapCombo = ColormapSelector(preferred_items=COLORMAPS)
