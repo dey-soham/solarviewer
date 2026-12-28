@@ -175,7 +175,7 @@ COMMANDS = {
     "annotate": Command("Measure > Annotate", ("A",), "marker label mark draw shapes tool"),
     "annotate text": Command("Measure > Text", ("Ctrl+T",), "annotate label write marker"),
     "annotate arrow": Command("Measure > Arrow", ("Ctrl+Shift+A",), "annotate marker point"),
-    "fit a source": Command("Measure > Fit a source…", ("Ctrl+G",),
+    "fit a source": Command("Measure > Fit a source", ("Ctrl+G",),
                             "2d gaussian imfit size position centroid flux source", ("fit", "gaussian")),
     "delete": Command("Measure > Delete", ("Delete", "Backspace"), "remove region annotation"),
     "delete regions": Command("Measure > Delete all regions", (), "remove clear"),

@@ -204,7 +204,7 @@ _MENU_KEYS = (
     ("Ctrl+Shift+A", "{Measure > Arrow}"),
     ("Ctrl+Z", "{Edit > Undo}"),
     (("Ctrl+Shift+Z", "Ctrl+Y"), "{Edit > Redo}"),
-    ("Ctrl+G", "{Measure > Fit a source…}"),
+    ("Ctrl+G", "{Measure > Fit a source}"),
     ("Ctrl+C", "{Edit > Copy picture}"),
     ("Ctrl+Shift+T", "{Time > Light curves and spectra…}"),
     ("Ctrl+P", "{Tools > Move the Sun to its place…}"),
@@ -243,7 +243,7 @@ SECTIONS = (
             "**Previous** and **Next** at the bottom go through the topics in order. The tutorial "
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
-            "{Measure > Fit a source…} means the **Fit 2D Gaussian** item of the **Image** menu.",
+            "{Measure > Fit a source} means the **Fit 2D Gaussian** item of the **Image** menu.",
             "Most controls say what they do when the pointer rests on them, and a greyed command says "
             "what it needs: an image, or a region.",
         )),
@@ -828,7 +828,7 @@ SECTIONS = (
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
             "bins, a log scale, and a Gaussian or Poisson fit.",
-            "**Fit Gaussian**: a 2D Gaussian fitted in the region ([[measuring]]).",
+            "**Fit a source**: a 2D Gaussian fitted in the region ([[measuring]]).",
             "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
@@ -849,21 +849,23 @@ SECTIONS = (
         Heading("Fit a 2D Gaussian"),
         Steps((
             "Draw a region round the source, a little larger than it ([[regions]]).",
-            Item("{Measure > Fit a source…|Ctrl+G}, or **Fit Gaussian** in the **Statistics** tab.",
-                 "Measure > Fit a source…"),
-            "Choose **Fit offset** if the source sits on a background that is not zero, else "
-            "**Zero background**.",
-            "**Fit result** gives the fitted component (its position, **Size (FWHM)**, **Position "
-            "angle**, **Flux** and **Peak**) and its size deconvolved from the beam, with their errors; "
-            "**Copy** copies them. The log, in {Help > Messages of SolarViewer|Ctrl+L}, has the pixel position and "
-            "the beam too.",
+            Item("{Measure > Fit a source|Ctrl+G}, or **Fit a source** on the page **Measure**.",
+                 "Measure > Fit a source"),
+            "**Fitted source**, under the region's numbers, gives its flux density, its peak, its place and "
+            "its size, as seen and without the blur of the beam, with their errors. The ellipse on the "
+            "picture is where it is half as high as its peak.",
+            "**Background** is **Fitted**, a constant one under the source, or **Zero**. **Left over** says "
+            "how much of the values the fit does not explain.",
+            "It is fitted anew when the region or the image changes. **Copy** takes the numbers along, with "
+            "the pixel and the beam; **Remove** takes them and the ellipse away.",
         )),
         Para("The fit is CASA's imfit, run on the file's own pixels in the plane shown; a derived "
              "product is fitted as Stokes I. It takes every pixel of an upright box: that around the "
              "region, if this is an ellipse or turned."),
-        Para("The position angle goes from the north through the east, in Solar XY from solar north. "
-             "The flux is in Jy for an image in K too, if it says its frequency; it is left out where "
-             "the image does not say its beam or is in another unit."),
+        Para("**Length** and **Width** are full widths at half maximum (FWHM). The angle goes from the "
+             "north through the east, in Solar XY from solar north. The flux density is there for an "
+             "image in K too, if it says its frequency; it is left out where the image does not say its "
+             "beam or is in another unit."),
         Heading("Measure a distance"),
         Steps((
             "Choose **Ruler** (`L`) beside the picture.",
@@ -1091,7 +1093,7 @@ SECTIONS = (
             "Click a pane to make it the active one: the top bar and the inspector then show and set "
             "its image, and `[` `]` step through its folder.",
         )),
-        Para("The menus work on the active pane too: {Measure > Fit a source…} fits in it, and "
+        Para("The menus work on the active pane too: {Measure > Fit a source} fits in it, and "
              "{Edit > Copy picture} copies it. {File > Save figure…} saves that pane, or all of "
              "them as one figure ([[exporting]])."),
         Heading("What is kept in step"),
