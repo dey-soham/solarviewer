@@ -143,7 +143,7 @@ def what_is_shown(pane):
         of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
         first = [words.clocks or clock, *of_what]
     elif clock:
-        first = [clock, *of_what]
+        first = [clock, *(of_what or [name])]  # (one whose header says no frequency goes by its name)
     else:
         height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
         return Shown(name, " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at])), whole=str(path))

@@ -1003,6 +1003,9 @@ def _buttons(p):
         border-top-right-radius: 0px;
         border-bottom-right-radius: 0px;
     }}
+    QPushButton#SplitMain[bare="true"] {{
+        padding: 0px {SPACE_XS}px;
+    }}
     QToolButton#SplitArrow {{
         padding: 0px;
         min-width: 24px;
