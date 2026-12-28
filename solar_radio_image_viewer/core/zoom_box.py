@@ -21,6 +21,7 @@ def zoom_to_next_box(pane):
     if waiting is not None:
         waiting.end()
         return
+    pane.close_overview()  # (it is a box on the image)
     _NextDrag(pane)
 
 

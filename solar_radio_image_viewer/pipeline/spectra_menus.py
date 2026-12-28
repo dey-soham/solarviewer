@@ -478,7 +478,6 @@ class SpectraMenusMixin:
         self._draw_strip()
 
     # ------------------------------------------------- where spectra come from
-    # ------------------------------------------------- where spectra come from
     def downloadSpectra(self):
         """The window that downloads them, on its side with the radio spectra; what
         it has got opens here."""

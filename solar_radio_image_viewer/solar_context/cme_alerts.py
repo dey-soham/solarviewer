@@ -314,22 +314,3 @@ def fetch_and_parse_cme_events(
         # (an empty page of CDAW's is one not filled in yet, not a quiet week)
         return fetch_cdaw_cmes(event_date, days_range) or None
     return parse_cme_events(raw_data)
-
-
-if __name__ == "__main__":
-    # Test with sample date
-    from datetime import date
-
-    test_date = date(2024, 6, 9)
-    print(f"Fetching CME events around {test_date}...")
-
-    events = fetch_and_parse_cme_events(test_date)
-    if events:
-        print(f"Found {len(events)} CME events:")
-        for e in events[:5]:
-            earth_str = "Earth-directed" if e.is_earth_directed else ""
-            print(
-                f"  {e.start_time_str} | {e.speed:.0f} km/s ({e.speed_category}) | {e.source_location} {earth_str}"
-            )
-    else:
-        print("No CME events found or fetch failed")

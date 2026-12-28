@@ -222,7 +222,6 @@ class FrameBand(QWidget):
         self.flares = []  # (start, peak, end, label, tip) datetimes
         self._events = None  # the event rows once fetched; None before, or after a failure
         self._events_note = ""  # what the flare lane says of them, or in their place
-        self._compact = False
         self._press = None  # the x a drag started from
         self._drag = None
         self._before_click = None  # (the frame the click before just replaced,)
@@ -251,7 +250,7 @@ class FrameBand(QWidget):
         names = ["Images"]
         if self.mark is not None:
             names.append(self._mark_name())
-        if (self._events is not None or self._events_note) and not self._compact:
+        if self._events is not None or self._events_note:
             names.append("X-ray")
         return names
 
@@ -263,12 +262,6 @@ class FrameBand(QWidget):
     def _set_height(self):
         self.setFixedHeight(self.RULER + len(self.lanes()) * (self.LANE + 2) + 2)
         self.update()
-
-    def set_compact(self, compact):
-        """A narrow window does without the flare lane."""
-        if compact != self._compact:
-            self._compact = compact
-            self._set_height()
 
     def set_range(self, start, end):
         """The range to show, padded a little at each end; frames keep their places."""

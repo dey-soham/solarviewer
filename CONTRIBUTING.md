@@ -244,9 +244,10 @@ said by `utils/network.plain_reason()`, and `folder_links()` tells an archive's
 empty folder from a page that came in its place, such as a network's sign-in.
 `patience(seconds)` there is the time limit of a request, which gives up on a
 server that is not there long before, and `once_more(ask, …)` asks one that hung
-up a second time. Files by FTP come from `FtpServer`: Python's own does not
-understand what a phone's network makes of an answer. Several archives are asked
-side by side (`noaa_events/workers.on_threads()`).
+up a second time. A downloader calls `prefer_ipv4(host)` first, as there are
+networks whose IPv6 leads nowhere. Files by FTP come from `FtpServer`: Python's
+own does not understand what a phone's network makes of an answer. Several
+archives are asked side by side (`noaa_events/workers.on_threads()`).
 
 **Servers.** Each answer of a server takes as long as the way there and back, on
 a slow connection half a second, and SFTP needs several of them to list a folder
@@ -258,14 +259,18 @@ answers with the server inside the process (`tests/ssh_standin.py`).
 starts in the folder of what was saved last, whatever it was, adds the extension
 that was left out and asks before a file is replaced. (A dialog of its own does
 the same with `save_folder()`, `remember_folder()` and `may_replace()`.) The name
-proposed says when and what, of an image `telling_name()`. They are written
-through `utils/whole_files.whole_file(path)`, which gives them that
-name once they are complete, and what a server sent is looked at with
-`check_whole()` before. What was saved, and where, is said with `toast()` over
-the image, which nobody has to close.
+proposed says when and what, of an image `telling_name()`. What is to be saved
+is taken from the window before the dialog: while that is open, what is on its
+way still comes in. Files are written through
+`utils/whole_files.whole_file(path)`, which gives them that name once they are
+complete, and what a server sent is looked at with `check_whole()` before. What
+was saved, and where, is said with `toast()` over the image, which nobody has to
+close.
 
 **Commands in a terminal** take their options from
-`utils/command_line.command()`: one help, `--theme` and `--version` for all.
+`utils/command_line.command()`: one help, `--theme` and `--version` for all. One
+that shows a window hands it to `crash_handler.look_after()`: without that, PyQt
+ends the program at the first error in a slot.
 
 **Exit.** At exit PyQt destroys the windows Python still owns, and Python
 code that runs during that teardown can crash it (`ui/qt_exit.py` says why).

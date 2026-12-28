@@ -14,7 +14,7 @@ Note: For dates older than 30 days, data may not be available from SWPC.
 import ftplib
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, date, timedelta
+from datetime import datetime, date
 from typing import Optional, Dict, List, Tuple
 
 from ..utils.network import FtpServer
@@ -403,32 +403,3 @@ def fetch_historical_from_ftp(
         ]
 
     return kp_data, f107_data, failed
-
-
-if __name__ == "__main__":
-    # Test with a recent date
-    test_date = utc_today() - timedelta(days=3)
-    print(f"Fetching solar conditions for {test_date}...")
-
-    conditions = fetch_conditions_for_date(test_date)
-    if conditions is None:
-        raise SystemExit("The indices could not be fetched")
-
-    print(f"\nDate: {conditions.event_date}")
-    print(f"Data Source: {conditions.data_source}")
-    print(f"Summary: {conditions.summary}")
-
-    if conditions.kp_index:
-        kp = conditions.kp_index
-        print("\nKp Index:")
-        print(f"  Ap: {kp.ap_value}")
-        print(f"  Kp max: {kp.kp_max:.1f}")
-        print(f"  Kp values: {kp.kp_values}")
-        print(f"  Storm Level: {kp.storm_level}")
-
-    if conditions.f107_flux:
-        f107 = conditions.f107_flux
-        print("\nF10.7 Radio Flux:")
-        print(f"  Value: {f107.flux_value:.1f} sfu")
-        print(f"  Sunspot #: {f107.sunspot_number}")
-        print(f"  Activity: {f107.activity_level}")

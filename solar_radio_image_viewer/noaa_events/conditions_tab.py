@@ -19,6 +19,7 @@ from ..ui.widgets import ScrollPage, empty_note, kicker, quiet_button
 
 from .day_events import region_row
 from .indices_view import IndicesPanel, kp_text, storm_tone
+from .pages import REGIONS
 from .widgets import EventTable, set_source_note, source_note
 from .workers import GOESPlotWorker
 
@@ -216,8 +217,8 @@ class ConditionsTabMixin:
         self.ar_table.setMinimumHeight(LEAST_ROWS * CONTROL_HEIGHT)
         self.ar_table.event_chosen.connect(self.choose)
         self._offer_menu(self.ar_table)
-        self.pages.give("Regions", quiet_button("Show all on your image", self._mark_regions))
-        self.pages.offer("Regions", False)
+        self.pages.give(REGIONS, quiet_button("Show all on your image", self._mark_regions))
+        self.pages.offer(REGIONS, False)
         layout.addWidget(self.ar_table, 1)
 
         self.ar_info_label = QLabel()

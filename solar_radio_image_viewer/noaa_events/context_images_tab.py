@@ -852,7 +852,8 @@ class ContextImagesTabMixin:
             self.images_at[day, when] = (self.images_at.get((day, when)) or []) + images
         else:
             self.day_images = (self.day_images or []) + images
-            keep(_noaa_cache.save_images, day, self.day_images)
+            if ci.has_its_own(self.day_images):  # (else it would pass for all there are, and nobody would ask for the others)
+                keep(_noaa_cache.save_images, day, self.day_images)
         if when == self.images_when:
             self._show_current_list()
 
