@@ -4,7 +4,8 @@ The status line at the foot of the window.
 At its left what is under the pointer: the position in the words of the frame
 shown, the value of the image there with its unit, and the pixel; on a page of
 several images the value of each after its letter. While the pointer is
-elsewhere, a line about the tool in the hand. At its right what the program says,
+elsewhere, a line about the tool in the hand or, while images play or are
+stepped through, the file on the screen. At its right what the program says,
 for some seconds, and the server while there is one.
 
 A pane says what is under the pointer through its ``cursor_readout`` (a
@@ -33,9 +34,12 @@ NOTHING = "—"
 
 def tool_line(pane):
     """What to do with the tool in the hand of ``pane``, in a line; "" without
-    an image, and where a card over the picture says it."""
+    an image, and where a card over the picture says it. While other images
+    pass on its screen: the name of the file there."""
     if pane is None or pane.current_image_data is None:
         return ""
+    if pane.passing is not None:
+        return pane.shown_name(pane.passing.path)
     card = pane.page.tool_card
     return "" if card is not None and card.isVisible() else pane.tool_line()
 
@@ -88,6 +92,13 @@ class PointerReadout:
         line = _line_of(self.pane)
         if line is not None:
             line.point_at(self, there)
+
+    def image_passes(self):
+        """Another image is on the screen of the pane, before its own, or no
+        longer."""
+        line = _line_of(self.pane)
+        if line is not None:
+            line.refresh()
 
     def follow_tools(self, actions):
         """The line about the tool in the hand is that of the one chosen."""

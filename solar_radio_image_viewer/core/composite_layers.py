@@ -244,26 +244,22 @@ class CompositeLayersMixin:
         texts = [pointer_text(facts, i, value, kelvin) for i, value in enumerate(values)]
         self.layers_block.show_values(texts, column_text(facts, kelvin, pointer=True))
 
-    def layer_numbers(self):
-        """(the labels of the rows with the values, those with the times and
-        with whose the numbers are): what they say is of the images they name,
-        and not of others that pass on the screen."""
-        if self.shown_composite() is None:
-            return [], []
-        rows, whose = self.layers_block.rows, (self.numbers_of_label, self.image_summary_meta)
-        return [row.value for row in rows], [*(row.offset for row in rows), *whose]
-
     def name_layers(self):
-        """The rows of the same at several times have these as their names: those
-        on the screen, also while other images pass there."""
+        """The rows are of the images on the screen, also while others pass there:
+        their times, how far each is from the first, and their peaks."""
         facts = self.facts_on_screen()
-        if facts is None or facts.composite.kind != "times":
+        if facts is None:
             return
-        from ..processing.composite_words import layer_row
+        from ..processing.composite_words import layer_row, picture_row
 
+        kelvin, count, passes = self._in_kelvin(), len(facts.layers), self.passing is not None
         for row in self.layers_block.rows:
-            if row.line.number < len(facts.layers):
-                row.name.setText(layer_row(facts, row.line.number).name)
+            number, its = row.line.number, None
+            if passes and number < count:
+                its = layer_row(facts, number, kelvin)
+            elif passes and number - count < len(facts.pictures):
+                its = picture_row(facts, number - count)
+            row.show_other(its)
 
     def own_label(self, product=True):
         """What the pane's image, whose numbers all are, is called among those

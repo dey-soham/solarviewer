@@ -502,7 +502,8 @@ class CanvasMixin:
         elif key in _ARROW_PAN_STEPS and self.overview_open():
             self._overview.grid.go(key, event.modifiers())
         elif key in _ARROW_PAN_STEPS:
-            self.pan_view(*_ARROW_PAN_STEPS[key])
+            if not self.step_by_arrow(event):
+                self.pan_view(*_ARROW_PAN_STEPS[key])
         elif key in TOOL_KEYS:
             # As its button: on a compare page, every pane's (a chosen tool
             # stays chosen)

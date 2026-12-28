@@ -119,7 +119,10 @@ def what_is_shown(pane):
             place = waiting["file"]
             return Shown(os.path.basename(place["path"]), f"Waits for {place['server']}", whole=place["path"])
         return Shown(name, "Loading…", whole=str(path)) if name else Shown("No image", "Open one, or drop it here")
-    place, total = pane.place_on_screen(), len(pane._file_list)
+    line = pane.timeline  # (its places are those of the strip, at one frequency of several)
+    place, total = line.place_on_screen(), len(line.steps)
+    if line.along_planes:
+        place, total = pane.place_on_screen(), len(pane._file_list)
     at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
     when = str(time).replace("T", " ", 1)
     parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]

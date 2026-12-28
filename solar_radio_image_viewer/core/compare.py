@@ -1216,6 +1216,7 @@ class ImagePage(QWidget):
         """The images a pane goes through are others: its timeline may come
         or go, and the window's commands on them."""
         self.refresh_timelines()
+        self.header.refresh()  # (it says which of them is shown)
         window = self.window()
         if hasattr(window, "refresh_commands"):
             window.refresh_commands()

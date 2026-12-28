@@ -97,7 +97,7 @@ class HelpMixin:
         ("C", "Composite of several images; with one, the image alone or the composite again"),
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
-        ("Arrow keys", "Pan"),
+        ("Arrow keys", "Move the view; while the whole image is shown, Left and Right go to the one before and after"),
         ("Enter", "Redraw the image"),
     ]
 

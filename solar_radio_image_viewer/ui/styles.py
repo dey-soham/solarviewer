@@ -1134,6 +1134,10 @@ def _choices(p):
     QFrame#CanvasBar[tight="true"] QWidget#Segmented QToolButton {{
         padding: 0px 6px;
     }}
+    /* (where the buttons share the room there is: core/time_page.py) */
+    QFrame#Segmented[tight="true"] QPushButton, QFrame#Segmented[tight="true"] QToolButton {{
+        padding: 0px {SPACE_XS}px;
+    }}
     QFrame#CanvasBar[tight="true"] > QPushButton {{
         padding: 0px {SPACE_S}px;
     }}
