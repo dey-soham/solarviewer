@@ -485,7 +485,8 @@ class MenusMixin:
             self._add(data, name, slot, tip, needs)
         self.region_data_menu = files = self._submenu(menu, "save region files", REGIONS_NEEDED)
         self._add(files, "save regions", self.export_all_regions,
-                  "All the regions on this image in one file, for CASA or DS9", REGIONS_NEEDED)
+                  "All the regions on this image in one file: for CASA, for DS9, or a table of their numbers (CSV)",
+                  REGIONS_NEEDED)
         self._add(files, "save region casa", self.export_casa_region,
                   "The outline of the selected region, for the tasks of CASA", REGION_NEEDED)
         self._add(files, "save region ds9", self.export_ds9_region,
