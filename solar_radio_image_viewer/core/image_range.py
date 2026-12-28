@@ -320,15 +320,17 @@ class OneRange(QObject):
 
     @property
     def quiet_vanishes(self):
-        """Whether what is no burst cannot be seen in it: the highest value of
-        all is far over that of most images."""
-        if self._rule() is None or not self._series or not all(series.done for series in self._series):
+        """Whether what is no burst cannot be seen in it as the pane draws it:
+        the highest value of all is far over that of most images."""
+        rule, drawn = self._rule(), getattr(self._pane, "_last_norm_params", None)
+        of = self._panes()[0].one_range
+        if rule is None or drawn is None or drawn[2] not in ("linear", "power") or drawn[3] < 1:
             return False
-        found, drawn = self._found(self._pane.range_rule), self._pane._last_norm_params
-        if found is None or drawn is None or drawn[2] not in ("linear", "power") or drawn[3] < 1:
+        if not of._series or not all(series.done for series in of._series):
             return False
-        peaks = [one.peak for series in self._series for one in series.ends() if one is not None]
-        return len(peaks) > 2 and found[1] > VANISHES * max(0.0, float(np.median(peaks)))
+        found = of._found(rule)
+        peaks = [one.peak for series in of._series for one in series.ends() if one is not None]
+        return found is not None and len(peaks) > 2 and found[1] > VANISHES * max(0.0, float(np.median(peaks)))
 
     # ------------------------------------------------------------ how it is found
     def follow(self):
@@ -338,7 +340,8 @@ class OneRange(QObject):
         if panes[0] is not self._pane:
             self._leave()
             panes[0].one_range.follow()
-        elif self._rule() is None or self._side_by_side(panes) or not self._take_images(panes):
+            return
+        if self._rule() is None or self._side_by_side(panes) or not self._take_images(panes):
             self._leave()
         else:
             for series in self._series:
@@ -347,7 +350,12 @@ class OneRange(QObject):
                 self._show_soon.start()
             elif not self._go_on.isActive():
                 self._go_on.start(0)
-        self.changed.emit()
+        self._tell()
+
+    def _tell(self):
+        """What is to be said of it may be something else, in all the panes."""
+        for pane in self._panes():
+            pane.one_range.changed.emit()
 
     def _leave(self):
         """Nothing is wanted any more."""
@@ -394,7 +402,7 @@ class OneRange(QObject):
         if all(series.done for series in self._series):
             pictures.want(self, [])
             self._show_soon.start()
-            self.changed.emit()
+            self._tell()
         else:
             self._read()
 
@@ -424,7 +432,7 @@ class OneRange(QObject):
         if not _alike((low, high), pane._last_norm_params[:2]):
             player.hold()
             pane.draw_by_rule(rule)
-        self.changed.emit()
+        self._tell()
 
 
 def _in_sight(panes, rule):
