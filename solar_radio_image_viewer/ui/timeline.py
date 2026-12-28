@@ -497,14 +497,16 @@ class Track(QWidget):
         painter.drawEllipse(QPointF(x, y), HANDLE, HANDLE)
 
     def _paint_flag(self, painter, palette):
-        """A small flag at the image that is taken away from the others."""
+        """A small flag at the image that is taken away from the others. It flies
+        away from the one on screen, whose mark may be a pixel or two beside it."""
         x, top, base = round(self.x_of(self.base)) + 0.5, self.HEAD - 2.0, self._base()
+        flies = -8 if self.current > self.base else 8
         ink = QColor(palette["text_2"])
         painter.setPen(QPen(ink, 1))
         painter.drawLine(QPointF(x, top), QPointF(x, base))
         painter.setPen(Qt.NoPen)
         painter.setBrush(ink)
-        painter.drawPolygon(QPolygonF([QPointF(x, top), QPointF(x + 8, top + 3), QPointF(x, top + 6)]))
+        painter.drawPolygon(QPolygonF([QPointF(x, top), QPointF(x + flies, top + 3), QPointF(x, top + 6)]))
 
     def _span(self):
         """(left, right) of the part that is played, or is being marked, None
