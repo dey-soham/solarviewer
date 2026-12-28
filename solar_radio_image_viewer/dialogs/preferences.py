@@ -176,6 +176,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         kept = QLabel("What you change is kept at once.")
         kept.setObjectName("Caption")
         kept.setWordWrap(True)
+        kept.setContentsMargins(SPACE_M + 3, 0, 0, 0)  # (in line with the names of the pages: Qt puts 3 px before them)
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
         sidebar.setFixedWidth(168)

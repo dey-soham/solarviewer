@@ -176,6 +176,7 @@ class UpdateDialog(SnugDialog):
         self.how_block = Block("How it is installed", "", fold="updates/installed")
         self.how_block.add_row("Installed as", self.how_label, wide=True)
         self.command_name = self.how_block.add_row("Updated with", self.command, wide=True)
+        self._say_how_installed("Looking…")
         self.how_block.folded.connect(self._size_notes)
         for block in (self.said_block, self.how_block):
             block.body.setContentsMargins(0, 0, 0, 0)  # (in line with what is new)
@@ -255,10 +256,7 @@ class UpdateDialog(SnugDialog):
 
         self.install, self.update = install, update
         self.how_block.set_aside(KINDS[install.kind])
-        self.how_label.setText(install.describe())
-        self.command.setText(install.command_text())
-        for widget in (self.command_name, self.command):
-            widget.setVisible(bool(self.command.text()))
+        self._say_how_installed(install.describe(), install.command_text())
         blocked = update.blocked or install.blocked
         if update.error:
             logger.warning("Update check failed: %s", update.error)
@@ -278,6 +276,12 @@ class UpdateDialog(SnugDialog):
             # (what kept it from being compared; where it is up to date that is no matter)
             self.status.say(update.headline, update.message, "warning")
             self._show_by_hand(install.by_hand)
+
+    def _say_how_installed(self, text, command=""):
+        self.how_label.setText(text)
+        self.command.setText(command)
+        for widget in (self.command_name, self.command):
+            widget.setVisible(bool(command))
 
     def _show_notes(self, update):
         """What is new, or that the notes do not say; always the way to read more."""
