@@ -179,9 +179,9 @@ class OptionBox(QComboBox):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setModel(QStandardItemModel(self))
-        self._taken = None  # the name of the one that the user took
+        self._options, self._taken = (), None  # what tells the one that the user took from the others
         self.currentIndexChanged.connect(self.changed)
-        self.activated.connect(lambda _index: setattr(self, "_taken", self.currentData()))
+        self.activated.connect(lambda index: setattr(self, "_taken", self._options[index].which))
 
     def picked(self, choice):
         """The ``choice`` with the option that is chosen here."""
@@ -191,7 +191,8 @@ class OptionBox(QComboBox):
         """The options (composite_choices.Option) of a ``choice``, in the box the one it
         has chosen, or the one that the user took already."""
         options, chosen = choice.options, choice.chosen[0]
-        chosen = next((n for n, option in enumerate(options) if option.name == self._taken and not option.why), chosen)
+        chosen = next((n for n, option in enumerate(options) if option.which == self._taken and not option.why), chosen)
+        self._options = options
         which = "How many" if choice.kind == "places" else "How far apart" if options[0].name.endswith("apart") else "Which image"
         self.setAccessibleName(which)
         self.setToolTip(which)
