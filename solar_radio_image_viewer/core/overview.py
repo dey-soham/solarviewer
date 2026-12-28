@@ -105,6 +105,10 @@ class _Part:
         self._widgets, self._wanted, self._room, self._changed = widgets, True, True, changed
 
     @property
+    def wanted(self):
+        return self._wanted
+
+    @property
     def lacks_room(self):
         return self._wanted and not self._room
 
@@ -179,6 +183,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._in_place = None  # the steps, as they were put in that order
         self._standing = np.empty(0, int), None, False  # what PictureGrid.arrange was told, but for the size
         self._in_time = []  # the numbers of the images in the order of time, of a table those of each row
+        self._seconds = np.empty(0)  # when each was taken, by its number (NaN: not known)
         self._days = False  # they are of several days
         self._dated = set()  # the images whose captions have the date
         self._decimals = 0  # and the digits of a second in all of them
@@ -211,6 +216,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.grid.selection_changed.connect(self._selected)
         self.grid.looked_at.connect(self._say)
         self.grid.moved.connect(self._want)
+        self.grid.moved.connect(self._tell_again)
         self.grid.size_turned.connect(self._resize_by)
         self.grid.copy_asked.connect(self._copy_names)
         self.grid.menu_asked.connect(self._show_menu)
@@ -404,6 +410,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._more_part.want(count == 1)
         self._range_part.want(not count)
         self._tell_ranges()
+        _fit_anew(self._foot)
 
     # ------------------------------------------------------- the images there are
     def _number(self, path):
@@ -524,7 +531,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             if self._both.isChecked() and not self._waits:
                 if self._table is None:  # (it was asked for, or there are fewer images now)
                     self._times.setChecked(True)
-                    say(self._pane, self._why_no_table)
+                    if self._steps:  # (without an image the page says why)
+                        say(self._pane, self._why_no_table)
                 self._arrange()
         if self._waits:
             self._wait_no_more()
@@ -655,6 +663,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             )
             numbers = np.array([[self._number(path) if path else -1 for path in row] for row in table.paths])
             self._standing, self._in_time = (numbers, headings, False), [row[row >= 0] for row in numbers]
+            times = np.broadcast_to(np.array(table.seconds, float), numbers.shape)
         else:
             steps = self._in_place = self._in_order(self._steps)
             numbers = np.array([self._number(step) for step in steps], int)
@@ -665,6 +674,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._decimals = self._pane.timeline.strip.track.decimals
             self._standing = numbers, None, steps is self._steps and None not in times
             self._in_time = [np.array([self._number(step) for step in self._steps], int)]
+        self._seconds = np.full(len(self._paths), np.nan)
+        self._seconds[numbers[numbers >= 0]] = np.array(times, float)[numbers >= 0]
         for of_these in (self._ranges, self._broken, self._fresh, self._outstanding):
             of_these.clear()
         (numbers, headings, named), was_empty = self._standing, self.empty
@@ -844,7 +855,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def _tell_ranges(self):
         """In which range they are; and where the quiet Sun cannot be seen in it what shows it."""
-        texts, tip = self._words_for_range()
+        (texts, tip), before = self._words_for_range(), (self._range_said.fullText(), self._log_part.wanted)
         short = texts[-1].partition(": ")[2]
         self._range_said.setTexts(*dict.fromkeys([*texts, short[:1].upper() + short[1:], ""]))
         self._range_said.setToolTip(tip)
@@ -856,7 +867,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         )
         if table:
             self._tell_marks()
-        _fit_anew(self._foot)
+        if (self._range_said.fullText(), self._log_part.wanted) != before:  # (it is asked for whenever more is known)
+            _fit_anew(self._foot)
 
     def _words_for_range(self):
         """([what is said of the range of the pictures, the longest first], what more there is to say)."""
@@ -928,7 +940,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._tell_soon.start()
 
     def _tell_again(self):
-        """More is known of the picture that the bubble is of, or it has other colours."""
+        """More is known of the picture that the bubble is of, or it has other colours or another place."""
         if self._bubble.isVisible():
             self._show_bubble()
 
@@ -1171,12 +1183,13 @@ class OverviewMixin:
     ``about_the_middle``, ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``,
     ``converted_to``, ``current_image_data``, ``difference``, ``_file_filter_pattern``, ``_file_list``, ``go_to_file``,
     ``image_on_screen``, ``imagename``, ``_is_remote_mode``, ``keep_range_switch``, ``_known_beside``, ``look``,
-    ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
+    ``look_to_come``, ``_nav_axes``, ``noise_box``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
     ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``, ``which_files``,
     ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``, ``_tool_tips``, ``window``
     """
 
     _overview = None
+    overview_asked = 0  # how often it was, for who closes it later
 
     def overview_open(self):
         """Whether the overview is in the place of the canvas."""
@@ -1222,13 +1235,16 @@ class OverviewMixin:
             self._overview.closed.connect(self.close_overview)
             self._canvas_stack.addWidget(self._overview)
             self._canvas_stack.currentChanged.connect(self._overview_came_or_went)
-            for tool in self._tool_tips:  # (they work on the image)
+            for tool in self._tool_tips:  # (they work on the image; where to look is for all the pictures)
                 tool.triggered.connect(lambda _on: self.close_overview())
+        self.overview_asked += 1
         self._canvas_stack.setCurrentWidget(self._overview)
         self._overview.begin()
 
     def _overview_came_or_went(self, _index):
         shown = self.overview_open()
+        if shown:
+            self.noise_box.stop_moving()  # (there is no box in sight to be dragged)
         # (who gives the keys back to the image means the pictures, then)
         self.canvas.setFocusProxy(self._overview.grid if shown else None)
         self.canvas.setFocus()

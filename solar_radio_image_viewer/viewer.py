@@ -408,7 +408,7 @@ class SolarRadioImageTab(
         self.top_bar = self.create_top_bar()
 
         on_stage("Building the image canvas…", 87)
-        self._canvas_stack = QStackedWidget()
+        self._canvas_stack = QStackedWidget(self)
         self._canvas_stack.addWidget(self.create_empty_canvas())
         canvas_host = QWidget()
         host_layout = QVBoxLayout(canvas_host)
@@ -1060,13 +1060,20 @@ class SolarRadioImageTab(
             stand_beside(window, self.window())
             return window
 
+        self.close_overview()  # (it is seen on the image as one types)
         self.settings_window("plot style", made)
 
     def call_later(self, msec, function):
         """Call ``function`` in ``msec`` ms, unless the tab is closed first."""
         timer = QTimer(self)
         timer.setSingleShot(True)
-        timer.timeout.connect(function)
+
+        def due():
+            self._later_timers.remove(timer)
+            timer.deleteLater()
+            function()
+
+        timer.timeout.connect(due)
         timer.start(msec)
         self._later_timers.append(timer)
 
@@ -1397,16 +1404,20 @@ class SolarRadioImageViewerApp(
         self.tab_widget.setTabText(index, title, caption)
         self.update_window_title()
 
-    def update_window_title(self, *args):
+    def name_window(self):
         """Window title: the current tab's image as the header has it, or the
-        name the user gave the tab, then the app name. The menus follow the
-        image too, and the tools are told of it."""
+        name the user gave the tab, then the app name."""
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
             given = self.tab_widget.tabBar().given_name(self.tab_widget.currentIndex())
             self.setWindowTitle(f"{given or what_is_shown(tab).first} — SolarViewer")
         else:
             self.setWindowTitle("SolarViewer")
+
+    def update_window_title(self, *args):
+        """The window is named after another image. The menus follow it too, and
+        the tools are told of it."""
+        self.name_window()
         self.refresh_commands()
         link = getattr(self, "_tool_link", None)
         if link is not None:

@@ -77,6 +77,7 @@ from .day_axis import SCALE_INSET
 from .day_events import station_burst
 from .large_view import LEAST_SPECTRUM, LargeView
 from .noaa_events import MANY_STATIONS
+from .pages import SPECTRA
 from .spectra_reading import (
     CONTEXT_SIZE,
     SMALL_HOURS_UNPROVEN,
@@ -182,9 +183,6 @@ def hhmm(hours):
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
-_grey, _print = grey_of, print_of
-
-
 def _wind(grey):
     # Ticks every hour from column 120. JPEG leaves them a pixel's doubt
     if grey.shape != (800, 1600):
@@ -254,7 +252,7 @@ def _norp(grey):
         return None
     if (grey[40:340, 90] < 150).any() or (grey[40:340, 613] < 150).any():
         return None
-    if _print(grey[350:364, 196:244]) != NORP_MIDNIGHT:
+    if print_of(grey[350:364, 196:244]) != NORP_MIDNIGHT:
         return None  # same ticks on another plot's hours
     per_hour = (NORP_TICKS[-1] - NORP_TICKS[0]) / 10
     hour = lambda x: (x - NORP_TICKS[0] - 0.5) / per_hour - 2
@@ -273,7 +271,7 @@ def _stereo(grey):
     slices = []
     for panel, stamp in enumerate(STEREO_PANELS):
         x = STEREO_WIDTH * panel
-        if STEREO_STAMPS.get(_print(grey[12:31, x + 430:x + 486])) != stamp:
+        if STEREO_STAMPS.get(print_of(grey[12:31, x + 430:x + 486])) != stamp:
             return None
         if (grey[50:460, x + 64:x + 66] < 230).any() or (grey[50:460, x + 244:x + 246] < 230).any():
             return None
@@ -456,9 +454,9 @@ def register(source, image, day=None):
     if image.isNull():
         return None
     if source in DATED_READERS:
-        return DATED_READERS[source](_grey(image), day)
+        return DATED_READERS[source](grey_of(image), day)
     reader = READERS.get(source)
-    return None if reader is None else reader(_grey(image))
+    return None if reader is None else reader(grey_of(image))
 
 
 def _plot_loader():
@@ -1252,7 +1250,7 @@ class RadioSpectraTabMixin:
         self.save_all_btn = QPushButton("Save all…")
         self.save_all_btn.clicked.connect(self.save_all_spectra)
         top.addWidget(self.save_all_btn)
-        self.pages.give("Radio spectra", offers)
+        self.pages.give(SPECTRA, offers)
 
         self.spectra_pages = QStackedWidget()
         layout.addWidget(self.spectra_pages, 1)
@@ -1452,7 +1450,7 @@ class RadioSpectraTabMixin:
 
     def _show_spectra_page(self):
         self._say_spectra_notes()
-        self.pages.offer("Radio spectra", bool(self._any_lane_in_use() or self._lanes_coming or self.on_its_way()))
+        self.pages.offer(SPECTRA, bool(self._any_lane_in_use() or self._lanes_coming or self.on_its_way()))
         if not self._any_lane_in_use():
             page = self.spectra_empty
         else:
@@ -1912,11 +1910,12 @@ class RadioSpectraTabMixin:
         for the file's format, converted otherwise. ``window`` is the one it was
         asked for in, if not this."""
         window = window or self
-        path = self._spectra_paths.get(source)
-        if not path or not os.path.exists(path):
+        # (what is asked for now: while the file gets its name, a fetch or another day can take its place)
+        path, image = self._spectra_paths.get(source), self.spectrum_lanes[source].image
+        real = image_format(path) if path and os.path.exists(path) else ""
+        if not real or real == "srs" and image is None:
             self.say("No image to save")
             return
-        real = image_format(path)
         kinds = [real] if real == "png" else [real, "png"]
         filters = ";;".join(f"{FILE_KINDS.get(kind, kind.upper() + ' image')} (*.{kind})" for kind in kinds) + ";;All files (*)"
         written = [real, *(bytes(kind).decode() for kind in QImageWriter.supportedImageFormats())]
@@ -1931,7 +1930,7 @@ class RadioSpectraTabMixin:
                 with whole_file(target) as unfinished:
                     shutil.copyfile(path, unfinished)
             else:
-                save_image(self.spectrum_lanes[source].image if real == "srs" else QImage(path), target, suffix.upper())
+                save_image(image if real == "srs" else QImage(path), target, suffix.upper())
         except OSError as e:
             show_error(window, "Could not save the image", f"The image could not be saved to:\n{target}", str(e))
             return
@@ -1942,10 +1941,8 @@ class RadioSpectraTabMixin:
         folder = QFileDialog.getExistingDirectory(self, "Save all spectra into")
         if not folder:
             return
-        names = {
-            source: os.path.join(folder, self._spectrum_name(source, image_format(path)))
-            for source, path in self._spectra_paths.items()
-        }
+        paths = dict(self._spectra_paths)  # (others can come during the question below)
+        names = {source: os.path.join(folder, self._spectrum_name(source, image_format(path))) for source, path in paths.items()}
         taken = [name for name in names.values() if os.path.exists(name)]
         if taken:
             box = QMessageBox(self)
@@ -1963,7 +1960,7 @@ class RadioSpectraTabMixin:
         try:
             for source, name in names.items():
                 with whole_file(name) as unfinished:
-                    shutil.copyfile(self._spectra_paths[source], unfinished)
+                    shutil.copyfile(paths[source], unfinished)
         except OSError as e:
             show_error(self, "Could not save the images", f"The images could not be saved to:\n{folder}", str(e))
             return
@@ -1973,11 +1970,12 @@ class RadioSpectraTabMixin:
         day = self._spectra_date
         axis = self.day_axis
         name = f"Radio_spectra_{day:%Y%m%d}_{hhmm(axis.start).replace(':', '')}-{hhmm(axis.end).replace(':', '')}.png"
+        picture = self.render_spectra_stack(figure_palette(dark=False))  # (as it is now, not once the file has a name)
         target, _ = ask_save_path(self, "Save picture", name, "PNG image (*.png)", ".png")
         if not target:
             return
         try:
-            save_image(self.render_spectra_stack(figure_palette(dark=False)), target, "PNG")
+            save_image(picture, target, "PNG")
         except OSError as e:
             show_error(self, "Could not save the picture", f"The picture could not be saved to:\n{target}", str(e))
             return

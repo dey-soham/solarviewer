@@ -261,9 +261,8 @@ class SecondBlock(Block):
 
 
 class MovieBlock(Block):
-    """Which images a movie is of and how fast it plays. ``changed`` says that
-    the span or the step is another, ``typed`` that a time was entered, and
-    ``go`` what its button does (``offer``)."""
+    """Which images a movie is of and how fast it plays. ``go`` is its button,
+    which does what ``tell`` has put on it."""
 
     span_chosen = pyqtSignal()
     step_chosen = pyqtSignal()

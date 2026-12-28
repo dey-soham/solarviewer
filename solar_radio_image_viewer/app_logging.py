@@ -33,8 +33,15 @@ def tool_log(tool):
 
 
 def current_log():
-    """The log file this process writes."""
+    """The log file this process writes; None if it writes none."""
     return _log_file
+
+
+def write_no_log():
+    """A command typed in a terminal says there what it has to say: the
+    application's log file is the main window's, which may be running too."""
+    global _log_file
+    _log_file = None
 
 
 class _LineFile:

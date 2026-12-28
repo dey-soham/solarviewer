@@ -32,7 +32,7 @@ class Shown(NamedTuple):
     axes: bool = True
     colorbar: bool = True
     beam: bool = True
-    overlays: bool = True  # (with the annotations, the measured lines and what the Time series window has there)
+    overlays: bool = True  # (with the annotations, the measured lines and what the window Light curves has there)
     regions: bool = False
 
 
@@ -178,7 +178,7 @@ class _StandIn(Stead):
 
 def _draw_regions(drawing):
     """The regions as RegionLayer paints them over the canvas, in the colours
-    of their curves while the Time series window is open; one that it measures
+    of their curves while the window Light curves is open; one that it measures
     elsewhere in this image is there too, and has its colour and its name there."""
     axes = drawing.image_plot.axes
     line, shadow = contrast_colors(drawing)

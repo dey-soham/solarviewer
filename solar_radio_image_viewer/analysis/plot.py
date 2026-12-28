@@ -1,8 +1,8 @@
 """
 The curves of the window Light curves and spectra on screen: drawn as fine as the
 pixels are, each with its name beside it where there is room, with the image on
-the picture marked, a readout under the mouse, and a part of the axis chosen by
-dragging over it.
+the picture marked, and a readout under the mouse. They are moved and zoomed along
+their axis as every plot is (ui/moved_plot.py).
 """
 
 import math
@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import QWidget
 from ..dialogs.form import readable_number
 from ..pipeline.spectra_profile import line_in_view
 from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_ticks
+from ..ui.moved_plot import MovedPlot
 from ..ui.plot_theme import name_style, style_plot
 from ..ui.styles import FONT_CAPTION, RADIUS, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.value_axis import ValueAxis, raised_html
@@ -216,22 +217,6 @@ class FrequenciesUp(_Upright, FrequencyAxisItem):
 
     def tickStrings(self, values, scale, spacing):
         return [""] * len(values) if self.empty else super().tickStrings(values, scale, spacing)
-
-
-class _View(pg.ViewBox):
-    """What the mouse does over the curves is for the plot to say."""
-
-    def wheelEvent(self, ev, axis=None):
-        ev.accept()
-        self.plot.turn_wheel(ev)
-
-    def mouseDragEvent(self, ev, axis=None):
-        ev.accept()
-        self.plot.drag(ev)
-
-    def mouseClickEvent(self, ev):
-        ev.accept()
-        self.plot.click(ev)
 
 
 class Marks(QWidget):
@@ -506,31 +491,27 @@ class Marks(QWidget):
             painter.drawText(row, Qt.AlignRight | Qt.AlignVCenter, text)
 
 
-class SeriesPlot(pg.PlotWidget):
-    """Curves over the times of images, or over their frequencies. The part of
-    the axis in view is chosen by its owner, who hears of what the user does,
-    and is asked by ``tell(x)`` for the Reading at a place. Hear of ``clicked``
-    and ``let_go`` by queued connections: opening an image takes a while, in
+class SeriesPlot(MovedPlot):
+    """Curves over the times of images, or over their frequencies. Its owner is asked by
+    ``tell(x)`` for the Reading at a place, and hears of what the user does. Hear of
+    ``clicked`` and ``let_go`` by queued connections: opening an image takes a while, in
     which pyqtgraph must not be in the middle of an event."""
 
     clicked = pyqtSignal(float, object)  # where on the axis; (curve, which of its points) if on one
     over, values_axis = Marks, Values  # the classes of what lies over it, and of the axis at its left
     dragged = pyqtSignal(float)  # the mark, to there
     let_go = pyqtSignal(float)  # and where it was let go
-    part_chosen = pyqtSignal(object)  # (from, to) dragged over or scrolled to; None: all of it
+    part_chosen = pyqtSignal(object)  # (from, to) of the axis that somebody has come to rest at; None: all of it
+    points_taken = pyqtSignal(float, float)  # from there to there, by a drag
+    takes_points = False  # that is what the left button does, and it does not move the plot
     pointed = pyqtSignal(object)  # where on the axis the readout is; None: there is none
-    takes_part = True  # a part of the axis can be chosen
 
     def __init__(self, along_time=True):
         axis = (_Times if along_time else _Frequencies)("bottom")
         axis.enableAutoSIPrefix(False)
-        # (their menus would take a tenth of the time the window opens in, and are not wanted)
-        view = _View(enableMenu=False)
-        view.plot = self
-        super().__init__(viewBox=view, enableMenu=False, axisItems={"bottom": axis, "left": self.values_axis()})
+        super().__init__({"bottom": axis, "left": self.values_axis()})
         for side in ("bottom", "left"):
             self.getAxis(side).setZValue(-1)  # (their grid is under the curves)
-        self.hideButtons()
         self.setMouseEnabled(False, False)
         self.along_time = along_time
         self.tell = lambda *place: None
@@ -540,17 +521,33 @@ class SeriesPlot(pg.PlotWidget):
         self._name, self._unit = "", ""
         self.values_label, self.power = "", 0  # the name of the values' axis, and the power of ten it says
         self._lines, self._points, self._bars = [], [], []  # the items the curves are drawn with, used again
-        self._dragging = None  # "mark", or where the part being chosen begins
+        self._dragging = None  # "mark", or where the points being taken begin
         self.marks = self.over(self)
         self.scene().sigMouseMoved.connect(self._hover)
         self.getViewBox().sigResized.connect(self._draw)
+        self.moves.rested.connect(lambda: self.part_chosen.emit(None if self.moves.is_whole() else self.view))
         themed(self, self._restyle)
 
     # -------------------------------------------------------- what it shows
     def show_curves(self, curves, whole, view=None):
-        """Draw ``curves`` over the part ``view`` of the axis, which goes from
-        ``whole[0]`` to ``whole[1]``."""
-        self.curves, self.whole, self.view = tuple(curves), whole, view or whole
+        """Draw ``curves`` over the axis that goes from ``whole[0]`` to ``whole[1]``, the
+        part ``view`` of it in view (see ``take_axis``)."""
+        self.curves = tuple(curves)
+        self.take_axis(whole, view)
+        self._draw()
+
+    def take_axis(self, whole, view=None):
+        """The axis goes over the ``whole``, with the part ``view`` of it in view. None:
+        that is the plot's own affair, and what was in view stays; and so it does while
+        somebody moves it."""
+        if whole != self.whole:
+            self.whole, self.view = whole, view or whole
+        elif view is not None and not self.moves.moving:
+            self.view = view
+
+    def look_at(self, low, high):
+        """(ui/plot_moves.py)"""
+        self.view = low, high
         self._draw()
 
     def name_values(self, name, unit, logarithmic):
@@ -585,6 +582,7 @@ class SeriesPlot(pg.PlotWidget):
         self._draw_curves(low, high, max(100, int(box.width())))
         self.marks.draw_anew()
         self._read_again()
+        self.moves.follow()
 
     def _draw_curves(self, low, high, columns):
         while len(self._lines) < len(self.curves):
@@ -700,11 +698,6 @@ class SeriesPlot(pg.PlotWidget):
         """A place on the plot in this widget's pixels."""
         return self.viewportTransform().map(self.getViewBox().mapViewToScene(QPointF(x, y)))
 
-    def ground(self):
-        """The rectangle the curves are on, in this widget's pixels."""
-        box = self.getViewBox()
-        return self.viewportTransform().mapRect(box.mapRectToScene(box.rect()))  # (its bounding one is a little larger)
-
     def track_of(self, curve):
         """(x, y) in this widget's pixels of the points of ``curve`` in view."""
         curve = curve.past([point for point, _above in self._beyond(curve)])
@@ -732,9 +725,6 @@ class SeriesPlot(pg.PlotWidget):
         return sorted((x, above) for x, above in found if low <= x <= high)
 
     # -------------------------------------------------------- the mouse
-    def _at(self, scene_position):
-        return float(self.getViewBox().mapSceneToView(scene_position).x())
-
     def _on_mark(self, scene_position):
         """Whether the mark is under the mouse."""
         mark = self.marks.mark
@@ -743,9 +733,8 @@ class SeriesPlot(pg.PlotWidget):
         return abs(self._screen(mark).x() - self.mapFromScene(scene_position).x()) <= NEAR
 
     def _cursor_at(self, scene_position):
-        """The cursor over a place of the plot."""
-        on_mark = self._dragging == "mark" or self._on_mark(scene_position)
-        return Qt.SizeHorCursor if on_mark else Qt.ArrowCursor
+        on_mark = self._dragging == "mark" or not self.moves.pulls and self._on_mark(scene_position)
+        return Qt.SizeHorCursor if on_mark else super()._cursor_at(scene_position)
 
     def _hover(self, scene_position):
         inside = self.getViewBox().sceneBoundingRect().contains(scene_position)
@@ -767,12 +756,10 @@ class SeriesPlot(pg.PlotWidget):
         super().leaveEvent(event)
 
     def click(self, ev):
-        if ev.button() != Qt.LeftButton:
-            return
-        if ev.double():
-            self.part_chosen.emit(None)
-        else:
+        if ev.button() == Qt.LeftButton and not ev.double():
             self.clicked.emit(self._at(ev.scenePos()), self._point_at(ev.scenePos()))
+        else:
+            super().click(ev)
 
     def _point_at(self, scene_position):
         """(curve, which of its points) under the mouse, or None."""
@@ -790,41 +777,34 @@ class SeriesPlot(pg.PlotWidget):
         return found and found[1:]
 
     def drag(self, ev):
-        """The mark follows the mouse from where it is; elsewhere the mouse
-        chooses the part of the axis it goes over."""
-        if ev.button() != Qt.LeftButton:
-            return
-        x = min(max(self._at(ev.scenePos()), self.view[0]), self.view[1])
+        """The mark follows the mouse from where it is. Elsewhere the left button takes the
+        points it goes over, where they are wanted for something; or it is as in every plot."""
         if ev.isStart():
-            start = ev.buttonDownScenePos()
-            self._dragging = "mark" if self._on_mark(start) else self._at(start)
-        held, ends = self._dragging, ev.isFinish()
+            start, left = ev.buttonDownScenePos(), ev.button() == Qt.LeftButton
+            self._dragging = "mark" if left and self._on_mark(start) else self._at(start) if left and self.takes_points else None
+        held, ends, (low, high) = self._dragging, ev.isFinish(), self.view
+        if held is None:
+            super().drag(ev)
+            return
         if ends:
             self._dragging = None
+        x = min(max(self._at(ev.scenePos()), low), high)
         if held == "mark":
             (self.let_go if ends else self.dragged).emit(x)
-        elif held is not None and self.takes_part:
-            low, high = sorted((min(max(held, self.view[0]), self.view[1]), x))
-            self.marks.chosen = None if ends else (low, high)
-            if ends and high > low:
-                self.part_chosen.emit((low, high))
+            return
+        part = tuple(sorted((min(max(held, low), high), x)))
+        self.show_part(None if ends else part)
+        if ends and part[1] > part[0]:
+            self.points_taken.emit(*part)
+
+    def show_part(self, part):
+        self.marks.chosen = part
         self.marks.update()
 
     @property
     def mark_held(self):
         """Whether the user has the mark in hand."""
         return self._dragging == "mark"
-
-    def turn_wheel(self, ev):
-        """Zoom about the mouse, along the axis."""
-        low, high = self.view
-        x = min(max(self._at(ev.scenePos()), low), high)
-        factor = 0.8 ** (ev.delta() / 120)
-        low, high = x - (x - low) * factor, x + (high - x) * factor
-        if low <= self.whole[0] and high >= self.whole[1]:
-            self.part_chosen.emit(None)
-        else:
-            self.part_chosen.emit((max(low, self.whole[0]), min(high, self.whole[1])))
 
     def keyPressEvent(self, event):
         event.ignore()  # (the keys are the window's: the view would eat the arrows)

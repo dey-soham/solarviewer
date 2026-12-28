@@ -58,7 +58,7 @@ its arrows), ``add_step()`` puts its next steps at the right of the same line,
 ``set_view()`` fills the rest, and there is no foot. Ctrl+W closes it.
 """
 
-from PyQt5.QtCore import QSettings, QSize, Qt
+from PyQt5.QtCore import QEvent, QSettings, QSize, Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QDialog,
@@ -127,7 +127,7 @@ class Rows(QGridLayout):
             label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
             label.setBuddy(field)
             self.addWidget(label, row, 0, Qt.AlignTop)
-            self.addWidget(_with_note(field, note), row, 1)
+            self.addWidget(_with_note(field, note, self.parentWidget()), row, 1)
             return label
         if wide:
             both = QVBoxLayout()
@@ -152,8 +152,8 @@ class Rows(QGridLayout):
         self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
 
 
-def _with_note(field, note):
-    both = QWidget()
+def _with_note(field, note, parent):
+    both = QWidget(parent)
     column = QVBoxLayout(both)
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(SPACE_XS)
@@ -203,6 +203,7 @@ class WindowHead(QFrame):
         self.change_button.setAutoDefault(False)
         self.change_button.hide()
         self._changes = None
+        self._spare = ()
         self._row = QHBoxLayout(self)
         self._row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         self._row.setSpacing(SPACE_S)
@@ -237,6 +238,24 @@ class WindowHead(QFrame):
             step = button
         self._row.addWidget(step)
         return step
+
+    def spare(self, *widgets):
+        """These are not shown while there is no room for all that stands here: what they do
+        can be done in another way, and the subject is to be read."""
+        self._spare = widgets
+
+    def event(self, event):
+        done = super().event(event)
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest) and self._spare:
+            hidden = [widget for widget in self._spare if widget.isHidden()]
+            more = sum(widget.sizeHint().width() + widget.parentWidget().layout().spacing() for widget in hidden)
+            room = self.sizeHint().width() + more <= self.width()
+            if room == bool(hidden):
+                for widget in self._spare:
+                    widget.setVisible(room)
+                    widget.parentWidget().updateGeometry()
+                self._row.activate()  # (at once: else one sees the subject cut short first)
+        return done
 
     def _change(self):
         self._changes()

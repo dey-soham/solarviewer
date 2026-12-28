@@ -573,10 +573,7 @@ def _images_kept(fetched, saved):
     from ..solar_context import context_images as ci
 
     known = {image.title: image for image in saved or () if ci.image_day(image) is not None}
-    if not known:
-        return fetched
-    kept = [known.get(image.title, image) if ci.image_day(image) is None else image for image in fetched]
-    return kept or saved
+    return [known.get(image.title, image) if ci.image_day(image) is None else image for image in fetched]
 
 
 class FetchWorker(StoppableThread):
@@ -784,20 +781,22 @@ class FetchWorker(StoppableThread):
             self._say("Loading context images from cache…", 5)
             images = cache.load_images(self.event_date)
 
-            # Auto-heal cache for old images whose date cannot be told
-            if images and not self.only_cached and any(ci.image_day(img) is None for img in images):
-                self._say("Refreshing the image list for its timestamps…", 5)
+            # Auto-heal cache for old images whose date cannot be told, or without the day's own
+            if images and not self.only_cached and (
+                not ci.has_its_own(images) or any(ci.image_day(img) is None for img in images)
+            ):
+                self._say("Refreshing the image list…", 5)
                 images = None
 
         if images is None and not self.only_cached:
             try:
                 self._say("Fetching context images…", 5)
-                images = _images_kept(
-                    ci.fetch_context_images(self.event_date, progress=self._image_looked_up),
-                    cache.load_images(self.event_date),
-                )
-                if any(ci.image_day(image) is not None for image in images):
+                fetched, saved = ci.fetch_context_images(self.event_date, progress=self._image_looked_up), cache.load_images(self.event_date)
+                if any(ci.image_day(image) is not None for image in fetched):
+                    images = _images_kept(fetched, saved)
                     keep(cache.save_images, self.event_date, images)
+                else:  # (nobody answered: what was saved stays, with what the groups have added to it)
+                    images = saved or fetched
             except Exception as img_err:
                 logger.warning("The context images could not be looked up: %s", img_err)
 
@@ -1171,7 +1170,6 @@ class DHSpectraWorker(StoppableThread):
     sources_done = pyqtSignal(int, int)  # how many of how many
     # just before its source_ended: source, _failure_kind, why in a few words
     source_failed = pyqtSignal(str, str, str)
-    # Removing error signal as we now accumulate errors in a list
 
     # CDAW server URLs
     # Primary: calibrated L2 daily spectrograms (well calibrated)
@@ -1290,8 +1288,6 @@ class DHSpectraWorker(StoppableThread):
 
     @staticmethod
     def _read(url, timeout=15):
-        import urllib.request
-
         return once_more(urllib.request.urlopen, url, timeout=timeout).read()
 
     def _get(self, url, timeout=30, byte_range=None):
@@ -1703,9 +1699,6 @@ class DHSpectraWorker(StoppableThread):
 
     def _find_latest_image(self, filenames: list) -> str:
         """Find the image file with the latest timestamp for full-day coverage."""
-        from datetime import datetime as dt
-        import re
-        
         if not filenames:
             return None
         
@@ -1717,7 +1710,7 @@ class DHSpectraWorker(StoppableThread):
             match = re.search(r'(\d{8})_(\d{6})', fname)
             if match:
                 try:
-                    file_dt = dt.strptime(f"{match.group(1)}_{match.group(2)}", "%Y%m%d_%H%M%S")
+                    file_dt = datetime.strptime(f"{match.group(1)}_{match.group(2)}", "%Y%m%d_%H%M%S")
                     if max_time is None or file_dt > max_time:
                         max_time = file_dt
                         best_file = fname
@@ -1731,9 +1724,6 @@ class DHSpectraWorker(StoppableThread):
         """Download multiple images (7 hours apart) and stitch them horizontally."""
         from PIL import Image
         import io
-        import urllib.request
-        from datetime import datetime as dt
-        import re
         
         if not filenames:
             return None
@@ -1744,7 +1734,7 @@ class DHSpectraWorker(StoppableThread):
             match = re.search(r'(\d{8})_(\d{6})', fname)
             if match:
                 try:
-                    file_dt = dt.strptime(f"{match.group(1)}_{match.group(2)}", "%Y%m%d_%H%M%S")
+                    file_dt = datetime.strptime(f"{match.group(1)}_{match.group(2)}", "%Y%m%d_%H%M%S")
                     file_times.append((file_dt, fname))
                 except ValueError:
                     continue

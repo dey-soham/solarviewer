@@ -7,9 +7,6 @@ stands over the pane that is worked on. What it has for each tool (a ToolPart)
 is made when the tool is first taken.
 """
 
-import threading
-from contextlib import suppress
-
 from PyQt5.QtCore import QPoint, QRect, QSettings, Qt
 from PyQt5.QtGui import QPolygonF
 from PyQt5.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -131,26 +128,13 @@ class RegionPart(ToolPart):
         self.deeds.layout().addWidget(self.keep)
 
     def taken(self, pane):
-        header = pane._cached_fits_header
-        if header:
-            threading.Thread(target=_find_the_sun, args=(header, pane.imagename), name="find-the-sun", daemon=True).start()
+        pane.find_the_sun_ahead()  # (the page Measure gives the place of a region as soon as it is drawn)
 
     def refresh(self, pane):
         for name, button in self.buttons.items():
             button.setChecked(getattr(pane, name).isChecked())
         self.keep.setChecked(keeps_drawing())
         self.alone = any(layer.hint for layer in pane.series_layers)  # (its window has asked for one)
-
-
-def _find_the_sun(header, path):
-    """The page Measure gives the place of a region as soon as it is drawn, and
-    asks where the Sun is for it. In the first image of an hour that takes a
-    third of a second to work out: it is done here while one draws."""
-    from ..processing.layer_geometry import needs_casa, place_of
-
-    with suppress(ValueError):  # (the image has no coordinates, or none that can be used)
-        if not needs_casa(header):  # (which may not be asked on a thread)
-            place_of(header, path=path)
 
 
 def keeps_drawing():
@@ -459,7 +443,7 @@ class ToolCardMixin:
     ``annotation_step``, ``_annot_changed``, ``_annot_undo``, ``canvas``,
     ``chosen_annotations``, ``edit_region``,
     ``_grab_at``, ``_measured_line``, ``measure_grab``, ``_nav_axes``,
-    ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
+    ``noise_box``, ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
     ``profile_panel``, ``profile_step``, ``region_mode``, ``_region_layer``,
     ``_ruler_ends``, ``_ruler_mode``, ``ruler_step``, ``selected_annotation``,
     ``selected_annotation_outline``, ``selected_region``, ``series_layers``,
@@ -477,10 +461,10 @@ class ToolCardMixin:
         return MOVE if self.region_mode == RegionMode.PAN else REGION
 
     def tool_line(self):
-        """What to do now with the tool in the hand, or for the Time series
-        window, in one line."""
+        """What to do now with the tool in the hand, with the box of the noise, or
+        for the window Light curves, in one line."""
         tool = self.tool_in_hand()
-        asked = next((layer.hint for layer in self.series_layers if layer.hint), "")
+        asked = next((one.hint for one in (self.noise_box, *self.series_layers) if one.hint), "")
         if asked:
             return asked
         if tool == REGION:

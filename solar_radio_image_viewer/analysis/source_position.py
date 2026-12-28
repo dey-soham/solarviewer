@@ -12,6 +12,7 @@ from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
 from ..processing.series import BEYOND, SOURCE_QUANTITIES, UNPLACED
 from ..ui.controls import Switch
+from ..ui.plot_window import how_to_go_about
 from ..ui.value_rows import true_minus
 from ..utils.saved_settings import saved
 from .along import FrequencyAxis, TimeAxis
@@ -119,7 +120,6 @@ class SourcePositionPage(CurvesPage):
             True: TimeAxis(self, self.plot), False: FrequencyAxis(self, SeriesPlot(along_time=False)),
         }
         self.axis = self._axes[True]
-        self._axes[False].plot.takes_part = False
         self._axes[False].plot.setAccessibleName("Plot")
         self._stack.addWidget(self._axes[False].plot)
         for axis in self._axes.values():
@@ -184,7 +184,7 @@ class SourcePositionPage(CurvesPage):
         return f"The source in {in_short(region.name)}" if region is not None else "The brightest source"
 
     def how_to(self):
-        return super().how_to() if self.against_time else "Click to go to the image of a frequency"
+        return super().how_to() if self.against_time else f"Click to go to the image of a frequency. {how_to_go_about(self.plot.moves)}"
 
     def remarks(self):
         remarks, broken = super().remarks(), self._of_broken(self.regions, "the fit") if self._with_line else None
@@ -201,6 +201,10 @@ class SourcePositionPage(CurvesPage):
     def renew(self):
         self._take_axis()
         super().renew()
+
+    @property
+    def plots(self):
+        return [axis.plot for axis in self._axes.values()]
 
     def _take_axis(self):
         """The plot is against time or frequency as chosen, or against the other
@@ -503,10 +507,10 @@ class SourcePositionPage(CurvesPage):
         plot.name_values(self.values_name, self.unit, False)
         plot.name_axis(self.axis.name() if self.against_time else self.axis.name_on_screen())
         if self.against_time:
-            plot.view = model.part or model.whole
+            plot.take_axis(model.whole, model.part or model.whole)
             plot.getAxis("bottom").numbered = not model.timed
             self._lines = self._find_lines(entries)
-            plot.show_curves(self._shown(entries, self._lines), model.whole, model.part)
+            plot.show_curves(self._shown(entries, self._lines), plot.whole, plot.view)
         else:
             self._lines, x = {}, self.axis.places(self.axis.frequencies)
             room = 0.03 * (x[-1] - x[0])

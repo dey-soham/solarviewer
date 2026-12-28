@@ -82,10 +82,13 @@ def day_text(time):
     return f"{int(found[3])} {MONTHS[int(found[2]) - 1]} {found[1]}"
 
 
-def clock_text(time):
-    """The time of the day of ``time``, "13:26:41"."""
-    found = re.search(r"[T ](\d{2}:\d{2}:\d{2})", str(time or ""))
-    return found[1] if found else ""
+def clock_text(time, decimals=0):
+    """The time of the day of ``time``, "13:26:41", or with so many ``decimals``
+    of a second "13:26:41.50", as the strip has it."""
+    found = re.search(r"[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?", str(time or ""))
+    if not found:
+        return ""
+    return found[1] + (f".{(found[2] or '')[:decimals]:0<{decimals}}" if decimals else "")
 
 
 def shorter_forms(first):
@@ -143,7 +146,8 @@ def what_is_shown(pane):
     cube = [of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube = "" if of_times else " · ".join(filter(None, cube))
-    day, clock = day_text(time), clock_text(time)
+    decimals = line.strip.track.decimals if place >= 0 else 0  # (that tell the images of the strip apart)
+    day, clock = day_text(time), clock_text(time, decimals)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()
@@ -207,6 +211,10 @@ class ShownTitle(QAbstractButton):
     def text(self):
         """(Qt would lay the window out anew each time it is given another one.)"""
         return self._shown.first
+
+    def has_file_name(self):
+        """Whether it names the file: that does not say when it was taken, or at which frequency."""
+        return bool(self._shown.name)
 
     def show_line(self, shown):
         self._line = shown
@@ -499,7 +507,7 @@ class HeaderMixin:
 
     def create_top_bar(self):
         """Returns the widget."""
-        bar = QWidget()
+        bar = QWidget(self.place_of_page("header"))  # (in its place from the first: see _blank_page)
         row = QHBoxLayout(bar)
         row.setContentsMargins(SPACE_S, 0, 0, 0)
         row.setSpacing(SPACE_L)
@@ -510,7 +518,7 @@ class HeaderMixin:
         stokes.setSpacing(SPACE_S)
         self.stokes_label = QLabel("Stokes")
         self.stokes_label.setObjectName("Label")
-        self.stokes_picker = StokesPicker()
+        self.stokes_picker = StokesPicker(bar)
         self.stokes_combo = self.stokes_picker.combo
         self.stokes_combo.currentTextChanged.connect(self.on_stokes_changed)
         stokes.addWidget(self.stokes_label)

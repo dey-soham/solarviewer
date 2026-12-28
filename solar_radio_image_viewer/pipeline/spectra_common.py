@@ -223,6 +223,11 @@ def value_text(value, digits=4):
     return true_minus(readable_number(value, digits))
 
 
+def value_words(name, value, unit=""):
+    """A ``value`` for a status line (ui/status_line.Word): what it is, the number, its unit."""
+    return (name, value_text(value), unit) if math.isfinite(value) else (name, "no data")
+
+
 def value_texts(values, apart=math.inf, largest=0.0):
     """``values`` as a colorbar writes them, all in one way: "5,000", and from
     a million on "4.97 × 10⁷". They have three digits, or as many more as they

@@ -66,6 +66,7 @@ from ..processing.fits_io import (
     SPECTRUM,
     casa_table_type,
     is_casa_image,
+    is_folder,
     named_as_casa_image,
     named_as_fits,
     named_as_spectrum,
@@ -229,8 +230,9 @@ class Disk:
         return os.path.abspath(os.path.join(folder, path_from_text(text)))
 
     def copied(self):
-        """The path on the clipboard, "" if there is none."""
-        return next(iter(copied_paths()), "")
+        """What is on the clipboard, for a path or a name in the folder shown; "" if
+        there is nothing."""
+        return next(iter(copied_paths(any_text=True)), "")
 
     def home(self):
         return os.path.expanduser("~")
@@ -256,7 +258,7 @@ class Disk:
     def folders_in(self, folder):
         """The names of the folders in ``folder``."""
         with os.scandir(folder) as found:
-            return [entry.name for entry in found if entry.is_dir()]
+            return [entry.name for entry in found if is_folder(entry)]
 
     def what_they_hold(self, files):
         """What is in each of these folders, in two words."""
@@ -347,7 +349,7 @@ def what_it_holds(folder):
             for entry in found:
                 if entry.name.startswith("."):
                     continue
-                within = entry.is_dir()
+                within = is_folder(entry)
                 if (named_as_casa_image if within else named_as_fits)(entry.name):
                     images += 1
                 elif within:

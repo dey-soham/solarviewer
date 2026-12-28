@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.keys import native
-from ..core.moved import BEFORE
+from ..core.moved import BEFORE, KNOWN_BY
 from ..core.places import COMMANDS, Command
 from ..ui.command_palette import Entry, found
 from ..ui.geometry import fit_to_screen
@@ -151,7 +151,7 @@ class WhereIsItDialog(QDialog):
         # (what the list finds one by: as in the finder, but its old name counts first)
         self._entries = [
             Entry(one.name, one.place, lambda one=one: one, was=one.new_place, first=known.first,
-                  also=f"{one.new_name} {one.now if known.place else ''} {known.also}".lower())
+                  also=f"{one.new_name} {one.now if known.place else ''} {known.also} {KNOWN_BY.get(one.key, '')}".lower())
             for one in BEFORE
             for known in (COMMANDS.get(one.now, Command("")) if isinstance(one.now, str) else Command(""),)
         ]

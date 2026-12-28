@@ -41,6 +41,7 @@ from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Section, Switch
+from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
 from ..ui.value_rows import true_minus
@@ -474,7 +475,7 @@ class Page(QWidget):
     changed = pyqtSignal()  # the user has chosen something else to see on this one
 
     def __init__(self, model, plot):
-        super().__init__()
+        super().__init__(model.parent().stack)
         self.model, self.plot = model, plot
         self.hidden = set()  # keys of the curves that are not shown
         self._entries = ()  # (key, ..., Curve) of each curve there is, shown or hidden
@@ -486,20 +487,21 @@ class Page(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE_L, 0, 0, SPACE_M)
         layout.setSpacing(SPACE_XL)
-        self._stack = QStackedWidget()
+        self._stack = QStackedWidget(self)
         self._nothing = Nothing()
         self._note, self._remedy = self._nothing.note, self._nothing.remedy
         plot.setAccessibleName("Plot")
         self._stack.addWidget(plot)
         self._stack.addWidget(self._nothing)
         layout.addWidget(self._stack, 1)
-        self.side = ScrollPage(self._build_side())
+        self.controls = QWidget()
+        self.side = ScrollPage(self.controls, parent=self)
         self.side.setFixedWidth(COLUMN + SPACE_L)
         layout.addWidget(self.side)
+        self._build_side()
 
     def _build_side(self):
         """What can be set of the plot: a few rows, then blocks."""
-        self.controls = QWidget()
         column = QVBoxLayout(self.controls)
         column.setContentsMargins(0, 0, SPACE_L, 0)  # (the scroll bar stands in the margin)
         column.setSpacing(SPACE_L)
@@ -519,7 +521,11 @@ class Page(QWidget):
         column.addStretch()
         self.at_this_time = AtThisTime(self.model)
         column.addWidget(self.at_this_time)
-        return self.controls
+
+    @property
+    def plots(self):
+        """Every plot that it has, one of which is its ``plot`` now."""
+        return [self.plot]
 
     @property
     def plot_area(self):
@@ -554,8 +560,8 @@ class Page(QWidget):
         return " · ".join(filter(None, [self.of_what(), images(count), unit_once(frequency), when, rest]))
 
     def how_to(self):
-        """What the mouse does on the plot, in a sentence."""
-        return "Click to go to an image, drag over a part to see only that, double-click to see all"
+        """What the mouse does on the plot."""
+        return f"Click to go to an image. {how_to_go_about(self.plot.moves)}"
 
     def build_rows(self):
         """Add this page's own to the ``rows``."""

@@ -9,16 +9,17 @@ import math
 
 import numpy as np
 from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..ui.controls import Switch
+from ..ui.plot_window import how_to_go_about
 from ..ui.styles import SPACE_S
 from ..ui.widgets import NumberEdit
 from ..utils.saved_settings import saved
 from .along import CHANNELS_HAVE, FrequencyAxis
 from .curves import whole_image_grey
 from .output import Column, Drawing, Sheet
-from .page import Missing, Page, choice, hint, key_of, scale_choice, within
+from .page import Missing, Page, choice, hint, key_of, scale_choice, way, within
 from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
@@ -41,7 +42,7 @@ class SpectrumPage(Page):
         self.band = None  # (from, to) in MHz, of the points the power law goes through; None: all
         super().__init__(model, SeriesPlot(along_time=False))
         self.axis = FrequencyAxis(self, self.plot, of_light=True)
-        self.plot.part_chosen.connect(self._drag_band)
+        self.plot.points_taken.connect(self._take_band)
 
     def build_rows(self):
         when, self.when_buttons = choice(
@@ -70,12 +71,19 @@ class SpectrumPage(Page):
             edit.setAccessibleName(f"{name} (MHz)")
             edit.setToolTip(
                 "The power law goes through the points from one frequency to the other, both included:\n"
-                "type them, or drag over the plot. A double-click there takes all points again"
+                "type them, or drag over the plot"
             )
             edit.editingFinished.connect(self._type_band)
         for widget, stretch in ((self.band_edits[0], 1), (QLabel("to"), 0), (self.band_edits[1], 1)):
             row.addWidget(widget, stretch)
-        self.band_row = self.rows.add("From (MHz)", band, note=hint("Value = a × frequency ^ index"))
+        self.law_note = hint("Value = a × frequency ^ index")
+        self.every_button = way("All points", lambda: self._set_band(None), "The power law goes through all points again")
+        under = QWidget()  # (the one or the other)
+        column = QVBoxLayout(under)
+        column.setContentsMargins(0, 0, 0, 0)
+        for widget in (self.law_note, self.every_button):
+            column.addWidget(widget)
+        self.band_row = self.rows.add("From (MHz)", band, note=under)
 
     def build_blocks(self, column):
         self.build_list(column)
@@ -86,8 +94,9 @@ class SpectrumPage(Page):
         return model.several_frequencies or bool(self.axis.channels) or model.beside is not None
 
     def how_to(self):
-        law = ", drag over a part to fit the power law to it alone, double-click for all" if self._law else ""
-        return f"Click to go to the image of a frequency{law}"
+        if self._law:
+            return "Click to go to the image of a frequency, drag over a part to fit the power law to it alone, scroll to zoom"
+        return f"Click to go to the image of a frequency. {how_to_go_about(self.plot.moves)}"
 
     def _law_switched(self, on):
         QSettings("SolarViewer", "SolarViewer").setValue(POWER_LAW[0], on)
@@ -99,11 +108,8 @@ class SpectrumPage(Page):
         return [*super().remarks(), *([broken] if broken else [])]
 
     # -------------------------------------------------------- the band
-    def _drag_band(self, part):
-        """Part of the plot was dragged over (None: take all of it)."""
-        if part is None:
-            self._set_band(None)
-            return
+    def _take_band(self, *part):
+        """The points were dragged over from there to there."""
         low, high = (10.0**x if self._logarithmic else x for x in part)
         inside = [f for f in self.axis.frequencies if low <= f <= high]
         if len(inside) > 1:
@@ -130,6 +136,8 @@ class SpectrumPage(Page):
         band = self.band or ((every[0], every[-1]) if len(every) else (math.nan, math.nan))
         for edit, value in zip(self.band_edits, band):
             edit.setValue(value)
+        self.law_note.setVisible(self.band is None)
+        self.every_button.setVisible(self.band is not None)
         self.plot.marks.band = self.band and self._law and tuple(self.axis.places(np.array(self.band)).tolist())
 
     @property
@@ -239,6 +247,7 @@ class SpectrumPage(Page):
         self.when_buttons[self.mean].setChecked(True)
         self.scale_buttons[self._logarithmic].setChecked(True)
         self.axis.logarithmic = self._logarithmic
+        self.plot.takes_points = self._law
         if self._missing or self.model.series is None:
             self._entries = self._laws_shown = ()
             self.plot.show_curves((), (0.0, 1.0))

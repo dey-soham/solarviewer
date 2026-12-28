@@ -26,6 +26,7 @@ import html
 import math
 import re
 from collections import namedtuple
+from functools import cached_property, lru_cache
 
 from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
@@ -350,10 +351,10 @@ SECTIONS = (
             "An image with correlations (RR, LL, XX, YY) has those there, and the Stokes parameters that they give.",
         )),
         Heading("Where a ratio is blank"),
-        Item("A ratio or an angle means nothing where there is hardly any light. So it is blank where the light is "
-             "weaker than 10 times the noise, and further than 55′ from the Sun's centre. While one is shown, "
-             "{Page Display > Polarization} has both numbers, to be changed. The noise is that of the noise box "
-             "([[regions]]).",
+        Item("A ratio or an angle means nothing where the polarized light is lost in the noise. So it is blank where "
+             "that light is weaker than 10 times the noise, and everywhere further than 55′ from the Sun's centre. "
+             "While one is shown, {Page Display > Polarization} has both numbers, to be changed. The noise is that of "
+             "the noise box ([[regions]]).",
              "Page Display > Polarization"),
     ), also="stokes parameters linear circular degree fraction threshold within lfrac vfrac pang u/v q/i u/i polarisation",
         places=("Over the picture",)),
@@ -375,9 +376,12 @@ SECTIONS = (
             "frame copy value copy coordinates",
         places=("Over the picture", "The status line")),
     Section("planes", "Images", "Cubes", (
-        Para("A cube is one file with several images in it: one for each channel, which is a frequency, or one for each "
-             "time. The strip then goes through these, and the curve of the channels is a spectrum."),
+        Para("A cube is one file with several images in it: one for each time, or one for each channel, which is a "
+             "frequency."),
         Bullets((
+            "The strip goes through the times of a cube. It goes through the channels, too, if the file is alone in its "
+            "folder: the curve is a spectrum then.",
+            "Beside other files the strip has those, and the channel stands at its right: a click on it lists them all.",
             "`,` and `.` go to the channel before and after. {Time > Go to a channel…} takes a number, a frequency "
             "(102.3 MHz), a wavelength (1400 Å) or a time (13:25:10).",
             "The page **Time** lists the channels, each with a bar for its value in the curve.",
@@ -394,7 +398,8 @@ SECTIONS = (
             "**Whole image** and **The Sun**, at the left of the picture, do it with one click. The number under them "
             "is how close the picture is: a click on it has more ways, such as **Pixels one to one** and **Back to "
             "the view before**. A right click has **Centre here**.",
-            "{View > Full screen|F11} has the picture alone, on the whole screen.",
+            "{View > Full screen|F11} has the picture alone, on the whole screen. Point at its foot, and the strip comes "
+            "up. `Esc` brings the window back.",
         )),
     ), also="navigation zoom pan move the view reset view mouse wheel interactive scroll zoom magnify",
         places=("Mouse on the picture", "The picture", "Right click on the picture", "View > Zoom to a box")),
@@ -445,7 +450,8 @@ SECTIONS = (
                  "and if you like **Time**, to step and play together, and **Range**. The link in the line over a "
                  "picture lets it go its own way.", "Page Images > Follow each other on"),
             "{Page Images > On every picture} switches the axes, the colorbar, the grids and the like on or off in all "
-            "of them. **Apply to all panes** gives them the colours of the one that is chosen, too.",
+            "of them. **Apply to all panes**, at the head of the panel, gives them the colours of the one that is "
+            "chosen, too.",
             "A region drawn in one is drawn at the same place in the others, and the page **Images** has the numbers of "
             "all of them beside each other.",
         )),
@@ -481,8 +487,8 @@ SECTIONS = (
                  "it is a square, or a circle.", "Measure > Region"),
             "The page **Measure** has its numbers: the **Flux density**, the **Peak** and where it is, the **Mean**, "
             "and how much the values scatter. A click on one copies it, and **Copy** takes all of them.",
-            "Drag the region to another place, a handle to change its size, and the round handle to turn it. The "
-            "numbers follow. Under **Place and size** they can be typed.",
+            "Drag the region by its edge to move it, by a handle to change its size, and by the round one to turn it. "
+            "Its numbers follow. Place and size can be typed, too, under them.",
             "{Measure > Delete|Delete} removes it, and `Ctrl+Z` brings it back.",
         )),
         Bullets((
@@ -496,8 +502,8 @@ SECTIONS = (
         )),
         Heading("The whole image, and its noise"),
         Bullets((
-            Item("{Page Measure > Whole image} has the same of all of it, with the **Noise**, and the **Dynamic range**: "
-                 "the peak over the noise. The higher that is, the fainter the things one can trust.",
+            Item("{Page Measure > Whole image} has the numbers of all of it, with the **Noise**, and the **Dynamic "
+                 "range**: the peak over the noise. The higher that is, the fainter the things one can trust.",
                  "Page Measure > Whole image"),
             Item("The noise is measured in the noise box, at first a band along the foot of the image. {Measure > Where "
                  "the noise is measured…} puts it on the picture: drag it to a part without a source. Contours and "
@@ -516,7 +522,7 @@ SECTIONS = (
                  "region stand its flux density, its peak, its place and its size, with their errors.",
                  "Measure > Fit a source"),
             "The size is there **As seen** and **Without the blur** of the beam. **Left over** says how much the fit "
-            "does not explain, and **Background** whether there is a constant one under the source.",
+            "does not explain. With **Background** you choose whether a constant one is fitted under the source.",
         )),
         Heading("A distance"),
         Item("`L`, the tool **Ruler**: click two places, or drag from one to the other. At the line stand how far apart "
@@ -544,7 +550,7 @@ SECTIONS = (
         Bullets((
             "**Value** is what the curves show: **Peak**, **Mean**, **Flux density**, **Peak brightness temperature** "
             "and more. A new region has its curve at once.",
-            "Drag over the plot to see a part of the time, and double-click for all of it. **Change…**, beside what is "
+            "Drag over the plot to see a part of the time, and press `R` for all of it. **Change…**, beside what is "
             "measured, chooses the times and the frequencies.",
             "**Divided by the median** compares how much the curves change. **Logarithmic** shows what is faint beside "
             "a burst.",
@@ -573,8 +579,8 @@ SECTIONS = (
             "along it, and its slope is the speed, in km/s.",
             "Drag an end of a speed, or a point of the line, to put it right.",
         )),
-        Para("Under **Value**, **Running difference** brings out what moves. **Width** takes the mean across the line, "
-             "for less noise."),
+        Para("Under **Value**, **Running difference** brings out what moves. Under **Line**, **Width** takes the mean "
+             "across it, for less noise."),
         Heading("Position of the source"),
         Steps((
             "Draw a region that holds all the places the source goes to.",
@@ -592,7 +598,7 @@ SECTIONS = (
             Item("Switch on **Contours**, under {Page Display > On the picture}. The mark beside the switch has their "
                  "settings.", "Page Display > On the picture"),
             "**Levels**: a click on a number takes a line in, or leaves it out. They are parts of the peak (**% of "
-            "peak**), so many **× noise**, or **Values** in the unit of the image.",
+            "peak**), so many **× noise**, or values in the unit of the image, such as Jy/beam.",
             "**Of**: **This image**, whichever is shown, or **Another image…**, of another frequency or instrument. With "
             "**The nearest in time follows** its contours are those of the time that is shown.",
         )),
@@ -1099,6 +1105,7 @@ class Names:
         return names
 
 
+@lru_cache(maxsize=2048)  # (a few hundred names are compared with those of every topic)
 def bare(text):
     """What is typed or named, to be compared: "Time series…" is "time series"."""
     return " ".join(typed(text))
@@ -1111,11 +1118,10 @@ def typed(text):
     return [word.strip("(),.:;\"") or word for word in words]
 
 
-def said_otherwise(section):
-    """What else one may look for ``section`` as: its ``also``, the everyday words
-    that core/places.py has for the commands it names, those of its rows of keys,
-    and what all of these were called before 2.0."""
-    names = Names(section)
+def said_otherwise(section, names):
+    """What else one may look for ``section``, with its Names, as: its ``also``, the
+    everyday words that core/places.py has for the commands it names, those of its
+    rows of keys, and what all of these were called before 2.0."""
     rows = [row for block in section.blocks if isinstance(block, Keys) for row in block.rows]
     named = names.commands | {row for row in rows if isinstance(row, str)}
     words = [section.also, *(COMMANDS[name].also for name in named), *(row_of(row).more for row in rows)]
@@ -1468,9 +1474,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         self._pages = {}
         self._try_links = []  # (button, target) on the pages built
         self._index = 0
-        self._words = {s.id: section_text(s).lower() for s in SECTIONS}
-        self._otherwise = {s.id: said_otherwise(s).lower() for s in SECTIONS}
-        self._names = {s.id: Names(s).all() for s in SECTIONS}
 
         self.stack = QStackedWidget()
         right = QVBoxLayout()
@@ -1673,7 +1676,7 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         row.addWidget(column, 1)
         row.addStretch(0)
         set_hand_cursor(body)
-        return ScrollPage(body, fades=True)
+        return ScrollPage(body, fades=True, parent=self.stack)
 
     # -- from one topic to another
     def current_section(self):
@@ -1719,6 +1722,24 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         self.show_section(link.removeprefix("section:"))
 
     # -- the search
+    # What it goes by, of each topic by its id: made when something is looked for (it took
+    # as long as the window itself)
+    @cached_property
+    def _words(self):
+        return {s.id: section_text(s).lower() for s in SECTIONS}
+
+    @cached_property
+    def _written_of(self):
+        return {s.id: Names(s) for s in SECTIONS}
+
+    @cached_property
+    def _otherwise(self):
+        return {s.id: said_otherwise(s, self._written_of[s.id]).lower() for s in SECTIONS}
+
+    @cached_property
+    def _names(self):
+        return {topic: names.all() for topic, names in self._written_of.items()}
+
     def _to_search(self):
         self.search.setFocus(Qt.ShortcutFocusReason)
         self.search.selectAll()

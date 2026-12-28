@@ -21,6 +21,7 @@ from PyQt5.QtGui import QColor, QKeyEvent, QPainter, QPainterPath, QPen, QPolygo
 from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..processing.example_data import is_made_up
+from ..tools.image_stats import FLUX
 from .busy import is_busy
 from .controls import Glide, Section
 from .focus_ring import keys_in_use
@@ -115,6 +116,9 @@ class Step:
         """What else the card is not to hide, a QRect, empty for nothing."""
         return QRect()
 
+    def titled(self, now):
+        return self.title
+
     def says(self, now):
         return ""
 
@@ -181,18 +185,25 @@ class WhatYouSee(Step):
                 "Several images in one picture: what they are, and when they were taken. "
                 "The page Images, at the right, has them one by one."
             )
-        if now.pane.stokes_offered():
-            return (
-                "When the picture was taken, and at which frequency. Then what of it is shown: the polarization "
-                "(Stokes I is all of the light), the unit and the coordinates."
-            )
-        return "When the picture was taken, by which telescope, and in which coordinates it is."
+        pane = now.pane
+        if not pane.stokes_offered():
+            return "When the picture was taken, by which telescope, and in which coordinates it is."
+        # (what the file does not say the header does not have either)
+        first = f"When the picture was taken, and {'at which frequency' if pane.image_frequency() else 'by which telescope'}"
+        if now.page.header.title.has_file_name():
+            first = "Which picture it is, by the name of its file"
+        said = (("the unit", pane.tb_btn), ("the coordinates", pane.hpc_btn))
+        shown = ["the polarization (Stokes I is all of the light)", *(what for what, control in said if control.isEnabled())]
+        listed = " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
+        return f"{first}. Then what of it is shown: {listed}."
 
     def asks(self, now):
-        if now.pane.tb_btn.current_label() == "Jy/beam":
+        pane = now.pane
+        # (without a beam or a frequency there is no K, without a time no Solar XY)
+        if pane.tb_btn.current_label() == "Jy/beam" and pane.psf and pane.image_frequency():
             return "Press K: the values are temperatures then"
-        if now.pane.hpc_btn.current_label() == "RA/Dec":
-            return "Press Solar XY: the Sun's middle is at 0 then"
+        if pane.hpc_btn.current_label() == "RA/Dec" and pane.sun_on_image()[0] is not None:
+            return "Press Solar XY: the Sun's middle is at 0"
         return ""
 
     def state(self, now):
@@ -317,7 +328,8 @@ class RegionAndNumbers(Step):
 
     def says(self, now):
         if self._drawn(now):
-            first = "its flux density, its highest value" if now.pane.stokes_offered() else "its highest value, its mean"
+            flux = now.pane.stats_table.shows(FLUX)  # (which not every image says enough for)
+            first = "its flux density, its highest value" if flux else "its highest value, its mean"
             return (
                 f"The numbers of the region: {first}, how much the values scatter. "
                 "They follow as you move it or change its size."
@@ -326,7 +338,7 @@ class RegionAndNumbers(Step):
 
     def asks(self, now):
         if self._drawn(now):
-            return "Drag the region to another place"
+            return "Drag the region by its edge"
         if self._in_hand(now):
             burst = "the burst, at the upper right" if is_made_up(now.pane.current_header) else "something bright"
             return f"Drag from corner to corner, round {burst}"
@@ -350,10 +362,16 @@ class ThroughTime(Step):
     def place(self, now):
         return now.place(now.pane.timeline.strip)
 
+    def titled(self, now):
+        kind = now.pane.timeline.kind
+        return self.title if kind == "image" else f"Through the {kind}s"
+
     def says(self, now):
         line = now.pane.timeline
         what = f"The {line.kind}s of this cube" if line.along_planes else "The images of the folder"
-        return f"{what} in their order. The curve is the highest value of each: what flares up stands out in it."
+        shows = {"image": "what flares up stands out in it", "channel": "a spectrum"}
+        curve = shows.get(line.kind, "the brightest stands out in it")
+        return f"{what} in their order. The curve is the highest value of each: {curve}."
 
     def asks(self, now):
         return "Press Space again to stop" if now.player.playing else "Press Space, or click on the curve"
@@ -803,7 +821,7 @@ class FirstSteps(QObject):
         if not done:
             self._asked = step.asks(now)
         self.card.say(
-            step.title,
+            step.titled(now),
             f"{steps.index(step) + 1} of {len(steps)}" if numbered else "",
             step.says(now), self._asked, done, step.more(now), step.main,
         )

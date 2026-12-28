@@ -23,6 +23,7 @@ spectrum_canvas.
 Authors: Soham Dey, Deepan Patra (6 February 2025)
 """
 
+import os
 import sys
 from html import escape
 from typing import NamedTuple
@@ -58,6 +59,7 @@ from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
+from ..ui.open_image import copied_paths
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.status_line import StatusLine
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
@@ -394,10 +396,23 @@ class MainWindow(
             # (work is waited for in an event loop: this comes after it)
             QTimer.singleShot(100, lambda: self._open_dropped(paths))
             return
+        self._open_first(paths, "dropped")
+
+    def _open_copied(self):
+        """Open the file whose path is on the clipboard, copied in a terminal or a
+        file manager."""
+        paths = copied_paths()
+        if paths:
+            self._open_first([os.path.abspath(path) for path in paths], "copied")
+        else:
+            self.statusBar().showMessage("There is no path on the clipboard", 8000)
+
+    def _open_first(self, paths, how):
+        """Open the first of the files that were dropped or copied."""
         self.openFile(paths[0])
         if len(paths) > 1 and self.current_filename == paths[0]:
             said = self.statusBar().currentMessage()
-            self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files dropped", 8000)
+            self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files {how}", 8000)
 
     # ----------------------------------------------------------- the window
     # Under the menu bar the header; under that the tools, the column with the
@@ -418,6 +433,7 @@ class MainWindow(
         )
         self.emptyCanvas.pathRequested.connect(self.openFile)
         self.emptyCanvas.allRecentRequested.connect(lambda: self.emptyCanvas.open_menu(self.recentMenu))
+        self.emptyCanvas.pasteRequested.connect(self._open_copied)
         page = QWidget()
         row = QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
@@ -428,6 +444,14 @@ class MainWindow(
         self.set_view(self.viewStack)
         self.banner.setProperty("over", "edges")
         self._furnish_head()
+        # Each part is made in its place, in the order in which Tab goes through
+        # them: what comes into another widget Qt goes through again, with all that
+        # is in it
+        row.addWidget(self._tool_rail(page))
+        self.mainSplitter = QSplitter(Qt.Horizontal)
+        self.mainSplitter.setChildrenCollapsible(False)
+        row.addWidget(self.mainSplitter, 1)
+        column = QWidget(self.mainSplitter)
 
         # The plot, as wide as that the strip of the whole file, and the time bar
         self.canvas = PyQtGraphSpectrumCanvas(self)
@@ -445,7 +469,6 @@ class MainWindow(
         strip.addWidget(self.minimap)
         plot.addLayout(strip)
         self.canvas.plotPlaced.connect(lambda left, right: strip.setContentsMargins(left, 0, right, 0))
-        column = QWidget()
         parts = QVBoxLayout(column)
         parts.setContentsMargins(0, 0, 0, 0)
         parts.setSpacing(0)
@@ -455,8 +478,6 @@ class MainWindow(
         panel = self._side_panel()
         panel.setMinimumWidth(self.PANEL_LIMITS[0])
         panel.setMaximumWidth(self.PANEL_LIMITS[1])
-        self.mainSplitter = QSplitter(Qt.Horizontal)
-        self.mainSplitter.setChildrenCollapsible(False)
         self.mainSplitter.addWidget(column)
         self.mainSplitter.addWidget(panel)
         self.mainSplitter.setStretchFactor(0, 1)
@@ -469,8 +490,6 @@ class MainWindow(
                 "panel/width", self.mainSplitter.sizes()[1]
             )
         )
-        row.addWidget(self._tool_rail())
-        row.addWidget(self.mainSplitter, 1)
         self._make_card()
 
         self.canvas.limitsFound.connect(self._show_limits)
@@ -1048,6 +1067,7 @@ class MainWindow(
         if not fast:
             self.canvas.renew_profiles()
             self._renew_point()
+        self._let_go_elsewhere()
         self._updateNavigationStats()
         if self._goto_time is not None and not fast:
             target, self._goto_time = self._goto_time, None
@@ -1277,9 +1297,15 @@ class MainWindow(
         )
 
     def _apply_set(self):
-        """Averaging or a sensitivity just set, applied now and not in a
-        moment: what is saved or compared has it, all of it."""
-        for timer, apply in ((self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed)):
+        """What was just set, and a number still being typed, applied now and not
+        in a moment: what is saved or compared has it, all of it."""
+        field = QtWidgets.QApplication.focusWidget()
+        if field in (self.gammaValue, self.vminEntry, self.vmaxEntry):
+            field.editingFinished.emit()  # (a key like Ctrl+E does not leave the field)
+        for timer, apply in (
+            (self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed),
+            (self._gamma_timer, self._apply_gamma_change),
+        ):
             if timer.isActive():
                 timer.stop()
                 apply()

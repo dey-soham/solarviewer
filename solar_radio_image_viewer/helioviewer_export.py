@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 from PyQt5.QtCore import QSettings, Qt, QRect
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen
@@ -726,6 +727,18 @@ class _Work:
     writes: str  # what it writes for the user ("a movie"), "" for a fetch that can be left alone
 
 
+class _Shown(NamedTuple):
+    """What the window shows when something of it is to be saved. It may show
+    something else once the file has a name (what is on its way comes in under
+    a dialog, too), or when what could not be saved is tried again."""
+
+    frames: list  # all there are
+    stem: str  # what the name of a file begins with
+    stamps: list  # of each of ``frames``
+    base: int  # the position of the one that is subtracted from the others
+    sidecar: Callable  # as ``sidecar``, for what these show
+
+
 class HelioviewerExportMixin:
     """Saves images and movies from the browser, and hands images to the
     viewer. Mixed into the browser window; relies on its attributes via
@@ -917,25 +930,30 @@ class HelioviewerExportMixin:
                 return "None", "The image that is subtracted has not come yet"
         return (mode, "") if mode in DIFF_MODES else ("None", "")
 
-    def _references(self, frames, diff_mode):
-        """The frame that the window subtracts from each of ``frames`` in
-        ``diff_mode``, or None; it may be one that is not exported."""
+    def _shown_now(self):
+        """The _Shown of the window."""
+        frames = self._frames()
+        record = partial(sidecar, source=self._name(), images=self._host("images_note"))
+        return _Shown(frames, self._stem(), [self._stamp(frame) for frame in frames], int(self._host("diff_base", 0) or 0), record)
+
+    def _references(self, frames, diff_mode, shown):
+        """The frame that the window ``shown`` subtracts from each of ``frames``
+        in ``diff_mode``, or None; it may be one that is not exported."""
         if diff_mode == "None":
             return [None] * len(frames)
-        every = self._frames()
+        every = shown.frames
         if diff_mode == "Base":
-            base = every[int(self._host("diff_base", 0) or 0)]
+            base = every[shown.base]
             return [base if frame.observed != base.observed else None for frame in frames]
         before = [frame_before(every, frame.index, lambda f: self._has_image(f, every)) for frame in frames]
         return [None if index is None else every[index] for index in before]
 
-    def _images(self, frames, subtracted=None):
-        """The images of ``frames`` (read one at a time on the export's
-        thread, from their files; a frame without one is decoded here), and
-        for each the position of the one ``subtracted`` from it, or None:
-        what ``composed_frames`` takes. None for the positions without a
-        difference."""
-        every = self._frames()
+    def _images(self, frames, subtracted, every):
+        """The images of ``frames``, some of ``every`` one there is (read one
+        at a time on the export's thread, from their files; a frame without one
+        is decoded here), and for each the position of the one ``subtracted``
+        from it, or None: what ``composed_frames`` takes. None for the positions
+        without a difference."""
         wanted = list(frames)
         refs, pinned = None, None
         if subtracted is not None:
@@ -953,11 +971,6 @@ class HelioviewerExportMixin:
                 if _file_path(frame, every) is None:
                     ready[i] = self._image_of(frame, every).toImage()
         return LazyImages(frames, ready, pinned=pinned, context=every, extra=wanted[len(frames):]), refs
-
-    def _sidecar(self):
-        """``sidecar`` of what the window shows now: it may show something else
-        when the file has been written."""
-        return partial(sidecar, source=self._name(), images=self._host("images_note"))
 
     def _stamp(self, frame):
         note = ""
@@ -1029,10 +1042,11 @@ class HelioviewerExportMixin:
             self.say(self._no_image())
             return
         diff_mode, _ = self._diff_mode()
-        subtracted = self._references([frame], diff_mode)
+        shown = self._shown_now()
+        subtracted = self._references([frame], diff_mode, shown)
         painter = self._host("overlay_painter")
         drawn = painter is not None or subtracted[0] is not None
-        default_name = f"{self._stem()}_{name_time(frame.observed)}.png"
+        default_name = f"{shown.stem}_{name_time(frame.observed)}.png"
         file_path, chosen = ask_save_path(self, "Save picture", default_name, f"{SHOWN};;{PLAIN}" if drawn else "PNG image (*.png)", ".png")
         if not file_path:
             return
@@ -1043,16 +1057,16 @@ class HelioviewerExportMixin:
         if chosen == PLAIN:
             subtracted, painter = [None], None
         difference = subtracted[0] is not None  # (else there is no picture of one: the frame itself is saved)
-        images, refs = self._images([frame], subtracted if difference else None)
+        images, refs = self._images([frame], subtracted if difference else None, shown.frames)
         export = {"overlays": painter is not None, "difference": difference}
-        record = self._sidecar()
 
         def work(progress, stopped):
             with _writing(file_path):
                 write_frames(images, [""], refs, os.path.dirname(file_path), [os.path.basename(file_path)], lambda *a: None, lambda: False, [frame], painter)
             note = fetch_ids([frame], progress, stopped)
             with _writing(file_path):
-                write_sidecar(file_path, record("png", file_path, [frame], export=export, subtracted=subtracted if difference else None, note=note))
+                write_sidecar(file_path, shown.sidecar(
+                    "png", file_path, [frame], export=export, subtracted=subtracted if difference else None, note=note))
             return file_path
 
         self._at_work(key, "Saving the picture", work, partial(self._saved, "picture", file_path, self.save_current_frame), writes="a picture")
@@ -1071,7 +1085,7 @@ class HelioviewerExportMixin:
         before = remembered_settings(self._host("fps"))
         asked = dataclasses.replace(before, kind=kind) if kind in KINDS else before
         diff_mode, why_none = self._diff_mode()
-        painter = self._host("overlay_painter")
+        painter, shown = self._host("overlay_painter"), self._shown_now()
         reason = {"no_difference": why_none} if why_none else {}
         settings, frames = ExportDialog.ask(
             self, candidates, asked, diff_mode=diff_mode, has_overlays=painter is not None, zoomed=bool(self._host("band_zoom")),
@@ -1086,25 +1100,24 @@ class HelioviewerExportMixin:
             difference=settings.difference if diff_mode != "None" else before.difference,
         ))
         export = self._export_frames_to_folder if settings.kind == "PNG frames" else self._export_movie
-        export(settings, frames, painter if settings.overlays else None, diff_mode if settings.difference else "None")
+        export(settings, frames, painter if settings.overlays else None, diff_mode if settings.difference else "None", shown)
 
-    def _prepare(self, settings, frames, diff_mode):
+    def _prepare(self, settings, frames, diff_mode, shown):
         """The images of an export, the positions of those to subtract, the
         stamps, and what its sidecar says of it all."""
-        subtracted = self._references(frames, diff_mode) if diff_mode != "None" else None
-        images, refs = self._images(frames, subtracted)
-        stamps = [self._stamp(frame) if settings.stamp else "" for frame in frames]
+        subtracted = self._references(frames, diff_mode, shown) if diff_mode != "None" else None
+        images, refs = self._images(frames, subtracted, shown.frames)
+        stamps = [shown.stamps[frame.index] if settings.stamp else "" for frame in frames]
         return images, refs, stamps, {"export": settings.as_dict(), "subtracted": subtracted}
 
-    def _export_movie(self, settings, frames, painter, diff_mode):
+    def _export_movie(self, settings, frames, painter, diff_mode, shown):
         ext = settings.kind.lower()
-        default_name = f"{self._stem()}_{range_name(frames)}.{ext}"
+        default_name = f"{shown.stem}_{range_name(frames)}.{ext}"
         file_filter = "GIF image (*.gif)" if ext == "gif" else "MP4 video (*.mp4)"
         file_path, _ = ask_save_path(self, "Save movie", default_name, file_filter, f".{ext}")  # (the encoder goes by it)
         if not file_path:
             return
-        images, refs, stamps, made = self._prepare(settings, frames, diff_mode)
-        record = self._sidecar()
+        images, refs, stamps, made = self._prepare(settings, frames, diff_mode, shown)
 
         def work(progress, stopped):
             with _writing(file_path):
@@ -1114,26 +1127,26 @@ class HelioviewerExportMixin:
                     write_mp4(images, stamps, refs, file_path, float(settings.fps), progress, stopped, frames, painter)
             note = fetch_ids(frames, progress, stopped)
             with _writing(file_path):
-                write_sidecar(file_path, record(ext, file_path, frames, note=note, **made))
+                write_sidecar(file_path, shown.sidecar(ext, file_path, frames, note=note, **made))
             return file_path
 
-        again = partial(self._export_movie, settings, frames, painter, diff_mode)
+        again = partial(self._export_movie, settings, frames, painter, diff_mode, shown)
         self._at_work("movie", "Saving the movie", work, partial(self._saved, "movie", file_path, again), writes="a movie")
 
-    def _export_frames_to_folder(self, settings, frames, painter, diff_mode):
+    def _export_frames_to_folder(self, settings, frames, painter, diff_mode, shown):
         dir_path = QFileDialog.getExistingDirectory(self, "Where the folder of pictures goes", save_folder())
         if not dir_path:
             return
-        name = f"{self._stem()}_{range_name(frames)}"
+        name = f"{shown.stem}_{range_name(frames)}"
         remember_folder(os.path.join(dir_path, name))
-        again = partial(self._export_frames_to_folder, settings, frames, painter, diff_mode)
+        again = partial(self._export_frames_to_folder, settings, frames, painter, diff_mode, shown)
         try:
             folder = new_folder(dir_path, name)
         except OSError as e:
             self.not_saved("pictures", why_not_written(e, os.path.join(dir_path, name)), again)
             return
-        images, refs, stamps, made = self._prepare(settings, frames, diff_mode)
-        names, record = frame_files(self._stem(), frames), self._sidecar()
+        images, refs, stamps, made = self._prepare(settings, frames, diff_mode, shown)
+        names = frame_files(shown.stem, frames)
 
         def work(progress, stopped):
             with _writing(os.path.join(folder, names[0])):
@@ -1142,7 +1155,7 @@ class HelioviewerExportMixin:
             note = "" if len(written) == len(frames) else f"cancelled after {len(written):,} of {len(frames):,} frames"
             note = " · ".join(n for n in (note, fetch_ids(kept, progress, stopped)) if n)
             with _writing(os.path.join(folder, names[0])):
-                write_sidecar(folder, record("png frames", folder, kept, files=written, note=note, **made))
+                write_sidecar(folder, shown.sidecar("png frames", folder, kept, files=written, note=note, **made))
             return len(written)
 
         def over(count, error):

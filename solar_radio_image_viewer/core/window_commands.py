@@ -36,7 +36,7 @@ from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .menus import shown_key
-from .moved import BEFORE, MOVED, PREFERENCES, Now
+from .moved import BEFORE, KNOWN_BY, MOVED, PREFERENCES, Now
 from .places import BETWEEN, CHOICES, COMMANDS, CONVERSIONS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
@@ -137,14 +137,16 @@ def _once(one):
 
 
 def _as_they_were():
-    """What 1.4 and 1.3 called them, and where they had them: {the name of a command, or
-    what is called so now: (the names, the places)}, both as tuples."""
-    names, places = {}, {}
+    """What 1.4 and 1.3 called them, where they had them, and what else they were known by:
+    {the name of a command, or what is called so now: (the names, the places, the words)},
+    each as a tuple."""
+    said = {}
     for one in BEFORE:
-        now = one.now.name if isinstance(one.now, Now) else one.now
-        names.setdefault(now, []).append(_once(one))
-        places.setdefault(now, []).append(one.place.lower())
-    return {now: (tuple(names[now]), tuple(places[now])) for now in names}
+        names, places, words = said.setdefault(one.now.name if isinstance(one.now, Now) else one.now, ([], [], []))
+        names.append(_once(one))
+        places.append(one.place.lower())
+        words.append(KNOWN_BY.get(one.key, "").lower())
+    return {now: tuple(map(tuple, of_it)) for now, of_it in said.items()}
 
 
 _BEFORE = _as_they_were()
@@ -243,9 +245,9 @@ def window_entries(window):
 
 def _give_words(entry, now, also=""):
     """``entry`` is found by what was called otherwise before and is ``now``, and by where it was."""
-    names, places = _BEFORE.get(now, ((), ()))
+    names, places, words = _BEFORE.get(now, ((), (), ()))
     entry.once += names
-    entry.also = " ".join(filter(None, (entry.also, also, *names)))
+    entry.also = " ".join(filter(None, (entry.also, also, *names, *words)))
     entry.was = " ".join(filter(None, (entry.was, *places)))
 
 
@@ -300,7 +302,8 @@ def _of_what_is_shown(window, entries):
         text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=" ".join(names), first=FIRST.get(one.new_name, ()), once=names, was=one.place.lower(), shows=True)
+              also=" ".join((*names, KNOWN_BY.get(one.key, "").lower())), first=FIRST.get(one.new_name, ()), once=names,
+              was=one.place.lower(), shows=True)
         for one in MOVED if isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
         for names in (tuple(_once(then) for then in BEFORE if then.key == one.key),)
     ]

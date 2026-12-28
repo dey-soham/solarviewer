@@ -5,6 +5,7 @@ the point that profiles were taken at; to read, to copy and to save.
 """
 
 import csv
+import math
 import os
 
 import numpy as np
@@ -170,11 +171,13 @@ class SpectraMeasuredMixin:
         def number(value, digits):
             return "" if value is None or not np.isfinite(value) else f"{value:.{digits}f}"
 
+        # (a slow one, of kHz/s or Hz/s, has its digits further behind the point)
+        further = -math.floor(math.log10(abs(rate))) if 0 < abs(rate) < 1 else 0
         self._drift_table = {
             "file": os.path.basename(self.current_filename),
             "start_utc": utc(t1, 3).isoformat(timespec="milliseconds"), "start_mhz": number(f1, 6),
             "end_utc": utc(t2, 3).isoformat(timespec="milliseconds"), "end_mhz": number(f2, 6),
-            "drift_mhz_per_s": number(rate, 6), "model": MODEL,
+            "drift_mhz_per_s": number(rate, 6 + further), "model": MODEL,
             "speed_fundamental_km_s": number(d["v_f"], 1), "speed_harmonic_km_s": number(d["v_h"], 1),
             "start_height_fundamental_rsun": number(heights[1][0], 4), "end_height_fundamental_rsun": number(heights[1][1], 4),
             "start_height_harmonic_rsun": number(heights[2][0], 4), "end_height_harmonic_rsun": number(heights[2][1], 4),
@@ -230,7 +233,7 @@ class SpectraMeasuredMixin:
             if curves is None:
                 self.statusBar().showMessage("The point is not in the part of the file that is shown", 5000)
             else:
-                curves.save_csv()
+                curves.save_numbers()
             return
         path = self._ask_save_path(
             self, "Save the drift", "_drift.csv", "CSV (*.csv)", stem=file_stem(self.current_filename)

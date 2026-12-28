@@ -301,22 +301,23 @@ class SpectraFilesMixin:
     ``_cached_bandpass_profile``, ``_channel_count``, ``_choose_pan``,
     ``_completeLoad``, ``_current_page``, ``_data_cache``, ``_display_data``,
     ``_draw_strip``, ``_fill_job``, ``_follow_image``, ``_forget_edits``,
-    ``_forget_measurements``, ``_full_freq_axis``, ``_full_lowres_data``,
-    ``_full_time_axis``, ``_get_slice_data``, ``_global_masked_freq_indices``,
-    ``_goto_time``, ``_image_index``, ``_images``, ``_is_bandpass_enabled``,
-    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_maps_timer``,
-    ``_masks``, ``_metadata_dialog``, ``_nav_mode``, ``_orders``,
-    ``_original_data``, ``_overview_job``, ``_page_origin``, ``_page_read``,
-    ``_pending_page``, ``_previewing``, ``_range``, ``_range_agreed``,
-    ``_redisplay``, ``_remote``, ``_remote_files``, ``_remote_reads``,
-    ``_restore_masks``, ``_rfi_job``, ``_saved_cleaning``, ``_scale_chosen``,
-    ``_scale_open``, ``_select_region``, ``_shown_raw``, ``_spectrum_index``,
-    ``_strip_peaks``, ``_strip_times``, ``_time_dim``, ``_total_pages``,
-    ``_unread``, ``_updateNavigationStats``, ``_update_mask_summary``,
-    ``_update_status_summary``, ``_working``, ``canvas``, ``current_filename``,
-    ``emptyCanvas``, ``gotoEdit``, ``hdul``, ``imageMenu``, ``levels``,
-    ``link``, ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``,
-    ``openField``, ``overviewAct``, ``toolActs``, ``updateHoverInfo``
+    ``_forget_measurements``, ``_forget_ranges``, ``_full_freq_axis``,
+    ``_full_lowres_data``, ``_full_time_axis``, ``_get_slice_data``,
+    ``_global_masked_freq_indices``, ``_goto_time``, ``_image_index``,
+    ``_images``, ``_is_bandpass_enabled``, ``_is_large_file``, ``_keeps``,
+    ``_lowres_skip``, ``_maps_timer``, ``_masks``, ``_metadata_dialog``,
+    ``_nav_mode``, ``_orders``, ``_original_data``, ``_overview_job``,
+    ``_page_origin``, ``_page_read``, ``_pending_page``, ``_previewing``,
+    ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
+    ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
+    ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
+    ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
+    ``_time_dim``, ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
+    ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
+    ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
+    ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
+    ``navModeCombo``, ``openField``, ``overviewAct``, ``toolActs``,
+    ``updateHoverInfo``
     """
 
     @staticmethod
@@ -988,7 +989,7 @@ class SpectraFilesMixin:
             before.close()
 
         # Nothing of the one before: what was read, marked, masked or
-        # measured, nor its page (this file may be shorter)
+        # measured, nor its page (this file may be shorter) or its range
         self._data_cache.clear()
         self._cached_bandpass_profile = None
         self._goto_time = None
@@ -1002,6 +1003,7 @@ class SpectraFilesMixin:
         self._forget_edits()
         self._select_region(None)
         self._forget_measurements()
+        self._forget_ranges()
         self._update_mask_summary()
         gc.collect()  # Force memory release
 
@@ -1338,5 +1340,3 @@ class SpectraFilesMixin:
             self._header_of(self._spectrum_index), self._full_time_axis, self._full_freq_axis, self._channel_count()
         )
         self._metadata_dialog.show_spectrum(self.current_filename, self._all_headers, words)
-    def _metadata_closed(self):
-        self._metadata_dialog = None

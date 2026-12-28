@@ -12,8 +12,8 @@ through ``frame_ready`` a moment later. ``memory_note`` says so before a
 load, never silently.
 
 Cancel drains the queue and lets the frames under way stop at their next
-chunk. Close waits up to a second for the threads, then parks the ones still
-in a request (nothing can interrupt one), to end on their own.
+chunk. Close waits for the threads for as long as it is told to, then parks the
+ones still in a request (nothing can interrupt one), to end on their own.
 
 When the network or the server fails ``GIVE_UP`` requests in a row, the load
 asks no more: the frames on disk still come, the others fail with the same

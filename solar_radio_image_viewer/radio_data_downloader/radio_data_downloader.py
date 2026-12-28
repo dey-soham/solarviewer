@@ -27,11 +27,11 @@ import gzip
 import os
 import re
 import shutil
-import socket
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
+from functools import partial
 from struct import unpack
 from typing import List, Optional, Tuple
 from urllib.parse import urlsplit
@@ -41,7 +41,7 @@ import pandas as pd
 from scipy import interpolate
 from scipy.signal import medfilt
 
-from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason
+from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason, prefer_ipv4
 
 
 class Cancelled(Exception):
@@ -77,45 +77,8 @@ def _check(should_stop):
 # Network
 # ============================================================================
 
-_ipv4_preferred = None
 HTTP_TIMEOUT_S = 30
-
-
-def _prefer_ipv4():
-    """Put IPv4 addresses first when IPv6 does not reach the archives (some
-    networks hand out IPv6 addresses that do not route; each attempt then
-    waits for a timeout)."""
-    global _ipv4_preferred
-    if _ipv4_preferred is not None:
-        return
-    _ipv4_preferred = False
-    try:
-        infos = socket.getaddrinfo("www.ngdc.noaa.gov", 443, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return
-    v6 = [i for i in infos if i[0] == socket.AF_INET6]
-    v4 = [i for i in infos if i[0] == socket.AF_INET]
-    if not v6 or not v4:
-        return
-
-    def reaches(info):
-        try:
-            with socket.socket(info[0], socket.SOCK_STREAM) as s:
-                s.settimeout(3)
-                s.connect(info[4])
-            return True
-        except OSError:
-            return False
-
-    if reaches(v6[0]) or not reaches(v4[0]):
-        return
-    real = socket.getaddrinfo
-
-    def ipv4_first(*args, **kwargs):
-        return sorted(real(*args, **kwargs), key=lambda i: i[0] != socket.AF_INET)
-
-    socket.getaddrinfo = ipv4_first
-    _ipv4_preferred = True
+_prefer_ipv4 = partial(prefer_ipv4, "www.ngdc.noaa.gov")
 
 
 _pages = {}  # url -> (when it was read, its text)
@@ -126,8 +89,11 @@ def _page(url):
     """The text of a folder's page of an archive, None when the archive has
     no such folder. Raises ArchiveUnreachable when it cannot be asked.
     Answers are kept for ten minutes."""
+    for old, (read, _html) in list(_pages.items()):  # (every one that is too old: they are long)
+        if time.monotonic() - read >= PAGE_KEPT_S:
+            _pages.pop(old, None)
     read, html = _pages.get(url, (None, None))
-    if read is not None and time.monotonic() - read < PAGE_KEPT_S:
+    if read is not None:
         return html
     _prefer_ipv4()
     try:
@@ -829,17 +795,6 @@ def ecallisto_files(start, end, station=None):
     return sorted(found, key=lambda f: (f["station"].upper(), f["focus"], f["start"]))
 
 
-def ecallisto_stations(start, end):
-    """The stations with files in [start, end]: {station: {"files": n,
-    "receivers": [focus codes]}}."""
-    stations = {}
-    for item in ecallisto_files(start, end):
-        entry = stations.setdefault(item["station"], {"files": 0, "receivers": set()})
-        entry["files"] += 1
-        entry["receivers"].add(item["focus"])
-    return {name: {"files": e["files"], "receivers": sorted(e["receivers"])} for name, e in stations.items()}
-
-
 def fetch_ecallisto_observatories(date: str, progress_callback=None) -> List[str]:
     """The stations with files on ``date`` ('YYYY-MM-DD')."""
     try:
@@ -1097,7 +1052,7 @@ def radio_bursts(day):
             end = _hhmm(day, e.end_time or e.begin_time, after=start)
             if start is None:
                 continue
-            kind = e.particulars.split("/")[0].split()[0] if e.particulars else "?"
+            kind = ((e.particulars or "").split("/")[0].split() or ["?"])[0]
             bursts.append({"start": start, "end": end or start, "type": kind,
                            "stations": [names[e.observatory]], "source": "NOAA"})
     except Exception:

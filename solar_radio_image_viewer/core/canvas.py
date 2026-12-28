@@ -282,14 +282,14 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
     ``composite_or_image``, ``composite_overview``, ``content_changed``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
     ``init_measuring``, ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
-    ``measure_cursor``, ``_measure_layer``, ``move_beam``, ``nudge_chosen``, ``overview_open``,
+    ``measure_cursor``, ``_measure_layer``, ``move_beam``, ``nudge_chosen``, ``_overview``, ``overview_open``,
     ``own_label``, ``painted_composite``, ``place_tool_card``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_status_message``, ``takes_hold``, ``_toggle_ruler_mode``,
     ``_view_anim``, ``whole_extent``, ``window``, ``_zoom_timer``
     """
 
-    series_layers = ()  # what the Time series window has over the image (tools/series_layer.py)
+    series_layers = ()  # what the window Light curves has over the image (tools/series_layer.py)
 
     def setup_canvas(self, parent_layout):
         self.figure = Figure(figsize=(5, 5), dpi=100)
@@ -698,7 +698,7 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
         self._refresh_overlays()
 
     def _refresh_overlays(self):
-        """The regions, what the Time series window shows here and the
+        """The regions, what the window Light curves shows here and the
         Annotate tool's handles, where the view and the image put them now."""
         CanvasOverlay.refresh(self._region_layer)  # (its own tells others, too, that the regions are not the same)
         for layer in self.series_layers:
