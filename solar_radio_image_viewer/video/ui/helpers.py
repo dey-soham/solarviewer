@@ -12,7 +12,6 @@ from ...processing.fits_io import is_casa_image
 from ...processing.planes import cube_of
 from ...ui.styles import CONTROL_HEIGHT, SPACE_S
 
-
 OUTPUT_FORMATS = [
     ("MP4 (H.264)", ".mp4"),
     ("WebM (VP9)", ".webm"),
@@ -60,6 +59,13 @@ def beside(*items, stretch=False):
     if stretch:
         layout.addStretch()
     return row
+
+
+def may_be_narrow(box):
+    """``box``, of numbers, may share a row: it need not have room for the longest
+    number that it takes."""
+    box.setMinimumWidth(CONTROL_HEIGHT * 3)
+    return box
 
 
 def enable_with_reason(widget, enabled, tip, reason=""):

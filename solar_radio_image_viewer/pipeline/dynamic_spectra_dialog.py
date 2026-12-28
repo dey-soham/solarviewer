@@ -30,32 +30,28 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 
 import numpy as np
-from PyQt5.QtCore import QCoreApplication, QEvent, QSettings, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices
+from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import QImage, QKeySequence
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
     QAbstractSpinBox,
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
-    QFrame,
-    QGridLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QListView,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
-    QProgressBar,
     QPushButton,
+    QShortcut,
     QSizePolicy,
     QSpinBox,
-    QTabWidget,
+    QStackedWidget,
     QTreeView,
     QVBoxLayout,
     QWidget,
@@ -72,26 +68,44 @@ from .make_dynamic_spectra import (
     plan_columns,
     time_grid,
 )
+from .dynamic_spectra_parts import (
+    Coverage,
+    EarlierJob,
+    Facts,
+    FieldNote,
+    Page,
+    PlotPicture,
+    Remark,
+    from_to,
+    stacked,
+)
 from .viewer_link import ViewerLink
 from ..remote.file_cache import server_name
 from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import Spinner, begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import show_error
-from ..ui.icons import add_clear_button
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager
+from ..ui.controls import FOLD_MS, Section, Switch
+from ..ui.empty_canvas import Small, Start
+from ..ui.errors import ask, show_error
+from ..ui.file_viewer import EmptyPage
+from ..ui.icons import add_clear_button, add_icon
+from ..ui.indicator import in_words
+from ..ui.recent_files import RecentList
+from ..ui.saving import told_path
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     DecimalSpinBox,
     ElidedLabel,
     PathEdit,
-    ScrollPage,
-    button_bar,
-    dialog_layout,
+    as_typed,
+    discard,
     kicker,
-    quiet_button,
+    link_button,
     segmented,
+    toggle_row,
 )
+from ..ui.work_window import WorkWindow
 from ..utils.own_process import own_environment
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
@@ -120,6 +134,11 @@ VIEWER_START_MS = 4000
 
 # the run state of the window (one place decides what may be pressed)
 IDLE, STARTING, LOCAL, REMOTE, DOWNLOADING = "idle", "starting", "local", "remote", "downloading"
+# which baselines count: those of some lengths, all, or none (the autocorrelations alone)
+BY_LENGTH, EVERY_ONE, AUTOCORR = "length", "every one", "autocorrelations"
+MEASUREMENT_SETS = RecentList("recent_measurement_sets")  # read lately on this computer
+LATELY = 8  # of them in the menu, at most
+LEAST_FIELD = 64  # pixels
 
 
 # ----------------------------------------------------------------------------
@@ -681,6 +700,30 @@ def spectrum_text(summary, p):
     return f"{times}{channels:,} channel{'s' if channels != 1 else ''}, {how}"
 
 
+def times_of(summary, p):
+    """The first and the last time of the spectrum, as text; only where time_bins()
+    tells of some."""
+    items = [i for i, _ in _plan(summary, p)[0] if i["tmin"] is not None and i["tmax"] is not None]
+    used = _times_used(min(i["tmin"] for i in items), max(i["tmax"] for i in items), p)
+    return tuple(map(mjd_seconds_to_text, used))
+
+
+def frequencies_of(summary, p):
+    """The ends (MHz) of what the spectrum takes of the band."""
+    windows = [w for item, _ in _plan(summary, p)[0] for w in item["windows"]]
+    low, high = min(w[0] for w in windows), max(w[1] for w in windows)
+    return max(low, p.get("startfreq") or low), min(high, p.get("endfreq") or high)
+
+
+def fits_size(times, channels):
+    """The bytes of the FITS file of a spectrum: its values (float32), a time (a
+    number and its text) for each row, a frequency for each column, and a header
+    for each of the three, in the blocks that FITS is written in."""
+    block = 2880
+    parts = 4 * times * channels, (8 + 23) * times, 8 * channels
+    return block * (3 + sum(-(-part // block) for part in parts))
+
+
 def data_read(summary, p):
     """(bytes, MS) that a run with the settings ``p`` reads, about: only the MS
     with the product in the frequency range are read, and of them the time range."""
@@ -741,7 +784,7 @@ def describe_summary(summary, p=None):
         item = items[0] if items else {}
         spw = item.get("nspw", summary["nspw"])
         nchan = summary["nchan"] or item.get("nchan", 0)
-        layout = f"One MS with {nchan:,} channel{'s' if nchan != 1 else ''}"
+        layout = f"One Measurement Set of {nchan:,} channel{'s' if nchan != 1 else ''}"
         if spw > 1:
             layout += f" in {spw} spectral windows"
     else:
@@ -778,8 +821,8 @@ def describe_summary(summary, p=None):
     rows.append(("Spectrum", spectrum_text(summary, p or {})))
     step, blank = time_step(summary, p or {})
     if blank:
-        rows.append(("Blank", f"{percent(blank)} of the times: the time bin is {p['binwidth']:g} s, and the data is "
-                              f"sampled every {step:.4g} s"))
+        rows.append(("Blank", f"{percent(blank)} of the times will be blank: the time bin is {p['binwidth']:g} s, and "
+                              f"the data has a time every {step:.4g} s"))
     return rows
 
 
@@ -833,8 +876,8 @@ def friendly_scan_error(text, remote=False):
         return _permission_text(text)
     if "no ms" in low or "no measurement" in low or "no readable" in low:
         return (
-            "No Measurement Sets found there. Pick a folder holding MS "
-            "(names ending .ms or .MS, any case) or an MS itself."
+            "No Measurement Sets found there. Choose the folder that holds them "
+            "(their names end in .ms) or one of them."
         )
     if re.search("path does not exist|path not found|^no such file", low):  # (not a file missing in a table)
         path = _path_in(text)
@@ -850,28 +893,37 @@ def _dedupe_error(text):
     return text
 
 
+FITS_NAMES = (".fits", ".fit", ".fts")
+NO_FITS_NAME = "The name does not end in .fits, so the viewer may not list the file."
+
+# The mistakes in a path, as friendly_scan_error and the window word them: told at
+# the field (all else that keeps the data from being read in the large part)
+_PATH_MISTAKES = ("That path", "No Measurement Sets found", "Permission denied", "On the server, give")
+_NO_SOFTWARE = "No software that can read Measurement Sets was found on the server."
+
 # What the engine says for its command line, as the window says it: where the
 # setting is that mends it (a test finds each of these in the engine)
 _ENGINE_ERRORS = (
     ("the data holds autocorrelations only",
-     "The data holds autocorrelations only. Tick Use only autocorrelations on the Visibilities tab."),
+     "The data holds autocorrelations only. Choose “None: autocorrelations” for the baselines."),
     ("no autocorrelations in the data",
-     "The data has no autocorrelations. Untick Use only autocorrelations on the Visibilities tab."),
+     "The data has no autocorrelations. Choose others for the baselines."),
     ("every autocorrelation is flagged", "Every autocorrelation in the data is flagged, so there is nothing to show."),
     ("everything flagged or outside the uv range",
-     "No visibility was left: all are flagged, or no baseline lies in the UV range (Visibilities tab)."),
+     "No visibility was left: all are flagged, or no baseline has a length in the range chosen."),
     ("no data in the chosen frequency range / polari[sz]ation",  # (z since 1.4)
-     "The data holds nothing for the product (Visibilities tab) and the frequency range (Spectrum tab) chosen."),
-    ("no data in the requested time range", "The data holds nothing in the time range chosen (Spectrum tab)."),
+     "The data holds nothing for the product and the frequency range chosen."),
+    ("no data in the requested time range", "The data holds nothing in the time range chosen."),
     (r"the dynamic spectrum would be (\d+) x (\d+)",
      r"The spectrum would be too large: \1 times × \2 channels. Make the time bin longer, or average the "
-     "channels (Spectrum tab)."),
+     "channels (Range and averaging)."),
     ("time bins x frequency columns too large for one worker",
-     "The spectrum is too large for the memory. Make the time bin longer, or average the channels (Spectrum tab)."),
+     "The spectrum is too large for the memory. Make the time bin longer, or average the channels "
+     "(Range and averaging)."),
     ("a worker process failed|MemoryError",
-     "The memory was most likely not enough. Lower the CPUs or the read block (Processing tab)."),
+     "The memory was most likely not enough. Lower the CPUs or the read block (How it runs)."),
     ("No space left on device|Disk quota exceeded",
-     "There is no room left to save the file. Make some, or save it elsewhere (Data tab)."),
+     "There is no room left to save the file. Make some, or save it elsewhere."),
     (r"cannot create files in (.+) \((.+)\): \w+$", r"No file can be written in \1 (\2)."),
     (r"output exists, use --overwrite: (.+)", r"The output already exists: \1"),
     (r"interrupted by (\w+)", r"The run was stopped from outside this window (\1)."),
@@ -904,10 +956,10 @@ def as_sentence(text):
     return text[:1].upper() + text[1:] if re.match(r"[a-z]+[ ,]", text) else text
 
 
-_TOO_MUCH_MEMORY = "Raise the Slurm memory, or lower the CPUs or the read block (Processing tab)."
-_KILLED = "Most likely it used too much memory: lower the CPUs or the read block (Processing tab)."
+_TOO_MUCH_MEMORY = "Raise the memory, or lower the CPUs or the read block (How it runs)."
+_KILLED = "Most likely it used too much memory: lower the CPUs or the read block (How it runs)."
 _FAILURE_HINTS = (
-    ("TIMEOUT", "Set a longer Slurm time limit (Processing tab) and run again."),
+    ("TIMEOUT", "Set a longer time limit (How it runs) and run again."),
     ("OUT_OF_MEMORY", _TOO_MUCH_MEMORY),
     ("OUT OF MEMORY", _TOO_MUCH_MEMORY),
     ("NODE_FAIL", "Running again usually works."),
@@ -1001,7 +1053,7 @@ def validate_params(p, summary=None):
     remote = p.get("remote", False)
     paths = p.get("data") or []
     if not paths:
-        err("data", "Choose the data: a folder of Measurement Sets or an MS.")
+        err("data", "Choose the data: a folder of Measurement Sets, or one of them.")
     for path in paths:
         if remote and not path.startswith("/"):
             err("data", f"On the server, give the full path starting with / ({path}).")
@@ -1018,8 +1070,8 @@ def validate_params(p, summary=None):
         err("output", "On the server, give the full path starting with /.")
     elif p.get("saveplot") and plot_path_for(output, remote) == output:
         err("output", "The output is a FITS file: end its name in .fits (its plot gets the .png).")
-    elif not output.lower().endswith((".fits", ".fit", ".fts")):
-        warn("output", "The output name does not end in .fits; the viewer may not list it.")
+    elif not output.lower().endswith(FITS_NAMES):
+        warn("output", NO_FITS_NAME)
 
     if not p.get("binwidth") or p["binwidth"] <= 0:
         err("binwidth", "The time bin width must be above zero.")
@@ -1029,7 +1081,7 @@ def validate_params(p, summary=None):
     elif uvmin < 0 or uvmax < 0:
         err("uvmin", "The UV range cannot be negative.")
     elif uvmax > 0 and uvmax <= uvmin:  # 0 means no limit on that side
-        err("uvmax", "The upper UV limit must be above the lower one (or No limit).")
+        err("uvmax", "The longest baseline must be longer than the shortest (0: no limit).")
 
     fstart, fend = p.get("startfreq"), p.get("endfreq")
     if fstart is not None and fend is not None and fend <= fstart:
@@ -1496,83 +1548,13 @@ def _put(key, value):
         pass
 
 
-class _QuietHint(QLabel):
-    """A hint in muted text, or in the colour of a tone, word-wrapped, that
-    takes no room while it says nothing."""
+class DynamicSpectraDialog(WorkWindow):
+    """The window "Dynamic spectra from Measurement Sets": makes one, here or on a server."""
 
-    def __init__(self):
-        super().__init__("")
-        self.setObjectName("Hint")
-        self.setWordWrap(True)
-        self.setVisible(False)
-
-    def setText(self, text, tone=None):
-        super().setText(text)
-        self.setObjectName("Hint" if tone is None else "")  # (whose colour would outrank the tone's)
-        set_tone(self, tone)
-        self.setVisible(bool(text))
-
-
-class _SettingsTabs(QTabWidget):
-    """The settings, a page to a tab. The tabs are as tall as the tallest page
-    needs at their width, whichever is shown, so that what is under them keeps
-    its place from tab to tab; in a window with less room the page scrolls."""
-
-    LEAST_PAGE = 96  # pixels of a page that always show
-
-    def __init__(self):
-        super().__init__()
-        self.pages = []
-
-    def add_page(self, page, name):
-        self.pages.append(page)
-        page.installEventFilter(self)
-        self.addTab(ScrollPage(page), name)
-
-    def eventFilter(self, watched, event):
-        if event.type() == QEvent.LayoutRequest and watched in self.pages:
-            self.updateGeometry()  # (what the page holds has changed)
-        return super().eventFilter(watched, event)
-
-    def show_field(self, field):
-        """Bring the tab that ``field`` is on to the front, and the field into view."""
-        for i, page in enumerate(self.pages):
-            if page.isAncestorOf(field):
-                self.setCurrentIndex(i)
-                self.widget(i).ensureWidgetVisible(field)
-
-    def _with_page(self, height):
-        """The tabs' height round a page of ``height``."""
-        areas = [self.widget(i).sizeHint().height() for i in range(self.count())]
-        return super().sizeHint().height() - max(areas, default=0) + height
-
-    def sizeHint(self):
-        tallest = 0
-        for page in self.pages:
-            for child in page.findChildren(QWidget):
-                child.ensurePolished()  # (its font is the stylesheet's)
-            layout = page.layout()
-            layout.activate()  # (a page not shown does not see to its changes itself)
-            tallest = max(tallest, layout.totalHeightForWidth(self.width()) if layout.hasHeightForWidth()
-                          else layout.totalSizeHint().height())
-        return QSize(super().sizeHint().width(), self._with_page(tallest))
-
-    def minimumSizeHint(self):
-        return QSize(super().minimumSizeHint().width(), self._with_page(self.LEAST_PAGE))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if event.size().width() != event.oldSize().width():
-            self.updateGeometry()  # (texts wrap differently)
-
-
-class DynamicSpectraDialog(QDialog):
-    """Create a dynamic spectrum from Measurement Sets, here or on a server."""
-
-    TITLE = "Create dynamic spectra"
-    HOST_WIDTH = 260  # pixels for the name of a server, on its button
-    MIN_SIZE = (840, 480)  # (what Auto stands for still fits the fields of the range)
-    NO_DATA = "Choose the data first."  # (why Create waits, before anything is chosen)
+    TITLE = "Dynamic spectra from Measurement Sets"
+    WHAT = ("A dynamic spectrum, the brightness over time and frequency, from Measurement Sets "
+            "(radio data before imaging)")
+    NO_DATA = "Choose the data first"  # (why Create waits, before anything is chosen)
     DEFAULT_PARTITION = "Default"  # (the cluster's own, when none is named)
     UV_TIP = ("Only baselines with lengths between these limits (in wavelengths) are "
               "used; 0 is no limit. The default, 130 to 500 λ, is tuned for LOFAR "
@@ -1580,14 +1562,16 @@ class DynamicSpectraDialog(QDialog):
               "flux. For another array, set a range that fits its baselines or use all.")
     CONTAINER_TIP = ("What reads the data on the server: a Singularity or Apptainer image (.sif) with "
                      "python-casacore, or a Python that has it. Remembered for each server.")
+    JOB = "Creating the dynamic spectrum"
 
     def __init__(self, parent=None, theme="dark"):
-        super().__init__(parent)
+        super().__init__(parent, self.TITLE, "Create dynamic spectrum", remembers="create_spectra", leave="Close")
         self.theme = theme
         self._remote_mod = None  # remote_dynspec, imported when first needed
         self._remote_error = ""
         self._conn = None
         self._conn_connecting = False
+        self._connect_error = ""  # why the main window's server could not be used
         self._runtime = None
         self._partitions = None
         self._summary = None
@@ -1609,7 +1593,7 @@ class DynamicSpectraDialog(QDialog):
         self._unknown_reason = ""  # why the job's state can't be read right now (not a failure)
         self._fetch = None
         self._runlog = RunLog()
-        self._tracker = None
+        self._tracker = ProgressTracker()
         self._started = 0.0
         self._ended = None  # when a job on the server ended (its download goes on)
         self._state = IDLE  # IDLE, STARTING, LOCAL, REMOTE, DOWNLOADING: the one run state
@@ -1624,7 +1608,7 @@ class DynamicSpectraDialog(QDialog):
         self._slurm_reason = ""
         self._offline_since = None
         self._offline_why = ""
-        self._note = None  # (text, tone) an action wants shown under the progress line
+        self._note = None  # (text, tone) an action wants shown with how the run is going
         self._seed_elapsed = False
         self._submitting = False
         self._submit_tasks = []  # the threads that start a job on the server, or stop one cancelled meanwhile
@@ -1641,11 +1625,13 @@ class DynamicSpectraDialog(QDialog):
         self._last_container = ""
         self._result_path = None
         self._last_view = None  # "local" or "server", once _startup has shown one
-        self._summary_rows = []  # [(name label, value label)] of the summary, reused
         self._reads = 0  # bytes the run under way reads, about
         self._params = {}
         self._p = {}
-        self._final_status = False
+        self._final_status = False  # the window says how the last run ended
+        self._ended_as = ""  # and so does its title: "Done"
+        self._shows_result = False  # the page of the run has what came of the last one
+        self._settings_there = None  # whether the rows are shown that need data
         self._resume_handle = None
         self._connect_try = 0  # bumped by every silent connect and its Cancel
         self._scan_proc = None  # the local scan's process
@@ -1656,6 +1642,7 @@ class DynamicSpectraDialog(QDialog):
         self._start_text = ""  # what the start under way is at, for the clock
         self._link = ViewerLink("create_dynamic_spectra", self)
         self._link.message.connect(self._on_link_message)
+        self._link.lost.connect(lambda: self._update_state())  # (what is offered may need it)
         self._viewer_opening = None  # the Activity of a viewer on its way
         self._viewer_timer = QTimer(self)
         self._viewer_timer.setSingleShot(True)
@@ -1671,504 +1658,327 @@ class DynamicSpectraDialog(QDialog):
         self._scan_timer = QTimer(self)
         self._scan_timer.setSingleShot(True)
         self._scan_timer.timeout.connect(self._scan_now)
-        self.data_edit.setFocus()  # (what a new spectrum begins with)
         QTimer.singleShot(0, self._startup)
-
-    # ---------------------------- building --------------------------------
-
-    def _card(self, title):
-        frame = QFrame()
-        frame.setObjectName("Card")
-        lay = QVBoxLayout(frame)
-        lay.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
-        lay.setSpacing(SPACE_S)
-        lay.addWidget(kicker(title))
-        return frame, lay
-
-    @staticmethod
-    def _hint(text):
-        label = QLabel(text)
-        label.setObjectName("Hint")
-        label.setWordWrap(True)
-        label.setMinimumWidth(120)  # (it wraps; its own guess at a minimum is too wide)
-        return label
 
     def _setup_ui(self):
         self.setAcceptDrops(True)
-        self._show_title()
-        self.resize(*self._default_size())
-        self.setMinimumSize(*self.MIN_SIZE)
-        outer = dialog_layout(self)
+        self.head.subject.setMode(Qt.ElideRight)
+        self.run_btn, self.close_btn = self.main_button, self.cancel_button
+        self.stop_btn, self.open_btn = self.foot.job.stop_button, self.foot.next_button
+        # (a job on a server goes on without the window, whose own buttons are not there meanwhile)
+        self.leave_btn = self.foot.job.add_action("Close and let it run", self.close)
+        self.leave_btn.setToolTip("The job goes on on the server, and is offered here the next time")
+        self.leave_btn.hide()
+        self.close_btn.setToolTip("The settings are kept for the next time (Esc)")
+        self._fields = {}  # a setting that can be wrong -> (its field, the line under that, the block it is in)
+        self._build_result()
+        self._build_rows()
+        self._build_range()
+        self._build_files()
+        self._build_run()
+        # fields may shrink with the column (a spin box or list keeps its widest text by default)
+        for field in self.column.findChildren(QAbstractSpinBox):
+            field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            field.setMinimumWidth(LEAST_FIELD)
+        for field in self.column.findChildren(QComboBox):
+            field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            field.setMinimumContentsLength(8)
+        for button in self.findChildren(QPushButton):
+            if button is not self.run_btn:
+                button.setAutoDefault(False)  # Enter in a field is for the main button
 
-        # --- Run on
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
-        row.addWidget(QLabel("Run on"))
-        self.local_btn = QPushButton("This computer")
-        self.local_btn.setToolTip("The data is on this computer, or on a disk it can reach, and is read here.")
-        self.server_btn = QPushButton("Server")  # (its tooltip: _update_connection_label)
-        for b in (self.local_btn, self.server_btn):
-            b.setCheckable(True)
-        self.local_btn.setChecked(True)
-        self.run_group = QButtonGroup(self)
-        self.run_group.setExclusive(True)
-        self.run_group.addButton(self.local_btn)
-        self.run_group.addButton(self.server_btn)
-        row.addWidget(segmented([self.local_btn, self.server_btn]))
-        self.conn_spinner = Spinner(14)
-        row.addWidget(self.conn_spinner)
-        self.conn_label = ElidedLabel(role="Hint")
-        row.addWidget(self.conn_label, 1)
-        self.connect_btn = quiet_button("Connect…")
-        row.addWidget(self.connect_btn)
-        outer.addLayout(row)
-
-        self.resume_bar = QFrame()
-        self.resume_bar.setObjectName("Card")
-        rl = QHBoxLayout(self.resume_bar)
-        rl.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
-        self.resume_label = QLabel("")
-        self.resume_label.setWordWrap(True)
-        rl.addWidget(self.resume_label, 1)
-        self.resume_btn = QPushButton("Re-attach")
-        self.resume_btn.setToolTip("Follow the job again, and fetch its result once it is there.")
-        self.forget_btn = QPushButton("Forget")
+    def _build_result(self):
+        """The large part: the card of an earlier job, one page at a time, and
+        under it the log of the last run, folded."""
+        whole = QWidget()
+        column = QVBoxLayout(whole)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        self.job_card = EarlierJob(self._resume, self._forget_job)
+        self.resume_btn, self.forget_btn = self.job_card.follow_button, self.job_card.forget_button
         self.forget_btn.setToolTip("Do not offer this job again. It is not stopped, and what it made stays on the server.")
-        rl.addWidget(self.resume_btn)
-        rl.addWidget(self.forget_btn)
-        self.resume_bar.setVisible(False)
-        outer.addWidget(self.resume_bar)
+        self.resume_bar = QWidget()
+        around = QVBoxLayout(self.resume_bar)
+        around.setContentsMargins(SPACE_XL, SPACE_XL, SPACE_XL, 0)
+        around.addWidget(self.job_card)
+        self.resume_bar.hide()
+        column.addWidget(self.resume_bar)
 
-        # --- Settings, in tabs; the log under them
-        self.tabs = _SettingsTabs()
-        self._pages = self.tabs.pages  # (what the run state disables, see _update_state)
-        self._forms = []  # every label | field grid, so all the labels share one width
-
-        def page(name):
-            """A tab: two columns of titled sections. Returns (page, left, right)."""
-            widget = QWidget()
-            cols = QHBoxLayout(widget)
-            cols.setContentsMargins(0, SPACE_M, 0, SPACE_M)
-            cols.setSpacing(SPACE_XL)
-            left, right = QVBoxLayout(), QVBoxLayout()
-            for col in (left, right):
-                col.setSpacing(8)
-                cols.addLayout(col, 1)
-            self.tabs.add_page(widget, name)
-            return widget, left, right
-
-        def form(lay, ranges=False):
-            """A label | field grid; ``ranges`` adds "to" and a second
-            field (label | from | to | to)."""
-            grid = QGridLayout()
-            grid.setHorizontalSpacing(SPACE_M)
-            grid.setVerticalSpacing(SPACE_S)
-            grid.setColumnStretch(1, 1)
-            if ranges:
-                grid.setColumnStretch(3, 1)
-            lay.addLayout(grid)
-            self._forms.append(grid)
-            return grid
-
-        def spin(lo, hi, value, decimals=1, suffix="", special=None, step=None):
-            w = DecimalSpinBox()
-            w.setRange(lo, hi)
-            w.setDecimals(decimals)
-            w.setValue(value)
-            if suffix:
-                w.setSuffix(suffix)
-            if special:
-                w.setSpecialValueText(special)
-            if step:
-                w.setSingleStep(step)
-            w.setKeyboardTracking(False)
-            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)  # (may shrink to fit, as a line edit does)
-            return w
-
-        def to_label():
-            label = QLabel("to")
-            label.setAlignment(Qt.AlignCenter)
-            return label
-
-        # ---- Data: what goes in, what comes out
-        _, left, right = page("Data")
-        left.addWidget(kicker("Measurement Sets"))
-        drow = QHBoxLayout()
-        self.data_edit = PathEdit()
-        self.data_edit.setPlaceholderText("Folder or Measurement Sets")
-        self.data_edit.setToolTip("A folder of Measurement Sets, one MS, or several separated by ;\n"
-                                  "On this computer, they can be dropped on the window too.")
-        add_clear_button(self.data_edit)
-        self.data_edit.setAcceptDrops(False)  # (what is dropped on it is for the window)
-        drow.addWidget(self.data_edit, 1)
-        self.browse_btn = QPushButton("Browse…")
-        self.browse_menu = QMenu(self)
-        self.act_folder = self.browse_menu.addAction("Folder of Measurement Sets…")
-        self.act_files = self.browse_menu.addAction("One or more Measurement Sets…")
-        drow.addWidget(self.browse_btn)
-        left.addLayout(drow)
-        self.scan_label = QLabel("Choose the data to see what it holds.")
-        self.scan_label.setObjectName("Hint")
-        self.scan_label.setWordWrap(True)
-        self.scan_spinner = Spinner(14)
-        scan_row = QHBoxLayout()
-        scan_row.setSpacing(SPACE_S)
-        scan_row.addWidget(self.scan_spinner, 0, Qt.AlignTop)
-        scan_row.addWidget(self.scan_label, 1)
-        left.addLayout(scan_row)
-        self.summary_grid = QGridLayout()
-        self.summary_grid.setHorizontalSpacing(SPACE_M)
-        self.summary_grid.setVerticalSpacing(SPACE_XS)
-        self.summary_grid.setColumnStretch(1, 1)
-        left.addLayout(self.summary_grid)
-        left.addStretch()
-
-        right.addWidget(kicker("Output"))
-        orow = QHBoxLayout()
-        self.output_edit = PathEdit()
-        self.output_edit.setPlaceholderText("FITS file to write")
-        orow.addWidget(self.output_edit, 1)
-        self.output_browse_btn = QPushButton("Browse…")
-        orow.addWidget(self.output_browse_btn)
-        right.addLayout(orow)
-        self.output_where = _QuietHint()
-        right.addWidget(self.output_where)
-        self.plot_check = QCheckBox("Also save a plot (PNG)")
-        self.plot_check.setChecked(True)
-        right.addWidget(self.plot_check)
-        self.overwrite_check = QCheckBox("Replace existing files without asking")
-        right.addWidget(self.overwrite_check)
-        self.download_box = QWidget()
-        dl = QVBoxLayout(self.download_box)
-        dl.setContentsMargins(0, 0, 0, 0)
-        dl.setSpacing(SPACE_S)
-        self.download_check = QCheckBox("Download the result to this computer when done")
-        self.download_check.setChecked(True)
-        dl.addWidget(self.download_check)
-        drow2 = QHBoxLayout()
-        self.download_edit = PathEdit()
-        self.download_edit.setPlaceholderText("Folder on this computer")
-        drow2.addWidget(self.download_edit, 1)
-        self.download_browse_btn = QPushButton("Browse…")
-        drow2.addWidget(self.download_browse_btn)
-        dl.addLayout(drow2)
-        right.addWidget(self.download_box)
-        right.addStretch()
-
-        # ---- Spectrum: its pixels, and which part of the data
-        _, left, right = page("Spectrum")
-        left.addWidget(kicker("Resolution"))
-        grid = form(left)
-        grid.addWidget(QLabel("Time bin"), 0, 0)
-        self.binwidth_spin = spin(0.01, 3600.0, 1.0, 2, " s", step=0.5)
-        grid.addWidget(self.binwidth_spin, 0, 1)
-        self.step_hint = _QuietHint()
-        grid.addWidget(self.step_hint, 1, 1)
-        grid.addWidget(QLabel("Channels"), 2, 0)
-        self.freqres_combo = QComboBox()
-        for label, value in (
-            ("Auto", "auto"), ("One per subband", "subband"), ("Every channel", "channel"),
-        ):
-            self.freqres_combo.addItem(label, value)
-        grid.addWidget(self.freqres_combo, 2, 1)
-        grid.addWidget(QLabel("Average"), 3, 0)
-        self.chanavg_spin = QSpinBox()
-        self.chanavg_spin.setRange(1, 65536)
-        self.chanavg_spin.setSuffix(" channels")  # (what 1 says, and the tooltip: _average_changed)
-        grid.addWidget(self.chanavg_spin, 3, 1)
-        left.addStretch()
-
-        right.addWidget(kicker("Range (optional)"))
-        grid = form(right, ranges=True)
-        grid.addWidget(QLabel("Frequency (MHz)"), 0, 0)
-        self.startfreq_spin = spin(0, 1e5, 0, 3, special="Auto")
-        grid.addWidget(self.startfreq_spin, 0, 1)
-        grid.addWidget(to_label(), 0, 2)
-        self.endfreq_spin = spin(0, 1e5, 0, 3, special="Auto")
-        grid.addWidget(self.endfreq_spin, 0, 3)
-        grid.addWidget(QLabel("Time (UTC)"), 1, 0)
-        self.tstart_edit = QLineEdit()
-        self.tstart_edit.setPlaceholderText("Auto")
-        grid.addWidget(self.tstart_edit, 1, 1)
-        grid.addWidget(to_label(), 1, 2)
-        self.tend_edit = QLineEdit()
-        self.tend_edit.setPlaceholderText("Auto")
-        grid.addWidget(self.tend_edit, 1, 3)
-        grid.addWidget(
-            self._hint("One end alone is fine. Times as 13:20 or 2023-03-10T13:20."),
-            2, 1, 1, 3,
-        )
-        right.addStretch()
-
-        # ---- Visibilities: which correlations and baselines go in
-        _, left, right = page("Visibilities")
-        left.addWidget(kicker("Polarization"))
-        grid = form(left)
-        grid.addWidget(QLabel("Product"), 0, 0)
-        self.pol_combo = QComboBox()  # (its products: _fill_products)
-        grid.addWidget(self.pol_combo, 0, 1)
-        self.pol_hint = self._hint("")
-        grid.addWidget(self.pol_hint, 1, 1)
-        left.addStretch()
-
-        right.addWidget(kicker("Baselines"))
-        grid = form(right, ranges=True)
-        grid.addWidget(QLabel("UV range"), 0, 0)
-        self.uvmin_spin = spin(0, 1e6, 130.0, 0, " λ", special="No limit")
-        grid.addWidget(self.uvmin_spin, 0, 1)
-        grid.addWidget(to_label(), 0, 2)
-        self.uvmax_spin = spin(0, 1e6, 500.0, 0, " λ", special="No limit")
-        grid.addWidget(self.uvmax_spin, 0, 3)
-        self.uv_all_check = QCheckBox("Use all baselines (no UV cut)")
-        self.autocorr_check = QCheckBox("Use only autocorrelations")
-        uvhint = self._hint("130 to 500 λ suits LOFAR solar data.")
-        uvhint.setToolTip(self.UV_TIP)  # (the why, where it is asked for; the fields': _uv_all_toggled)
-        grid.addWidget(uvhint, 1, 1, 1, 3)
-        grid.addWidget(self.uv_all_check, 2, 1, 1, 3)
-        grid.addWidget(self.autocorr_check, 3, 1, 1, 3)
-        right.addStretch()
-
-        # ---- Processing: how it runs; on a server also as what
-        self.processing_page, left, right = page("Processing")
-        left.addWidget(kicker("Run"))
-        grid = form(left)
-        self.now_btn = QPushButton("Run now")
-        self.now_btn.setToolTip("Starts at once, on the server's login node. That is shared with everybody: for small data.")
-        self.slurm_btn = QPushButton("Slurm job")
-        self.slurm_btn.setToolTip("Joins the queue of the cluster, and starts when it has room: for all but small data.")
-        for b in (self.now_btn, self.slurm_btn):
-            b.setCheckable(True)
-        self.now_btn.setChecked(True)
-        self.mode_group = QButtonGroup(self)
-        self.mode_group.setExclusive(True)
-        self.mode_group.addButton(self.now_btn)
-        self.mode_group.addButton(self.slurm_btn)
-        self.server_run_box = QWidget()  # (only on a server)
-        sr = QGridLayout(self.server_run_box)
-        sr.setContentsMargins(0, 0, 0, 0)
-        sr.setHorizontalSpacing(SPACE_M)
-        sr.setVerticalSpacing(SPACE_S)
-        sr.setColumnStretch(1, 1)
-        self._forms.append(sr)
-        sr.addWidget(QLabel("Run as"), 0, 0)
-        sr.addWidget(segmented([self.now_btn, self.slurm_btn]), 0, 1, Qt.AlignLeft)
-        self.mode_reason = _QuietHint()
-        sr.addWidget(self.mode_reason, 1, 1)
-        grid.addWidget(self.server_run_box, 0, 0, 1, 2)
-        grid.addWidget(QLabel("CPUs"), 1, 0)
-        self.ncpu_spin = QSpinBox()  # (its range and what 0 says: _show_run_kind)
-        grid.addWidget(self.ncpu_spin, 1, 1)
-        grid.addWidget(QLabel("Read block"), 3, 0)
-        self.chunk_spin = QSpinBox()
-        self.chunk_spin.setRange(8, 65536)
-        self.chunk_spin.setSuffix(" MB per CPU")
-        self.chunk_spin.setValue(DEFAULT_CHUNK_MB)
-        grid.addWidget(self.chunk_spin, 3, 1)
-        left.addStretch()
-
-        self.server_adv = QWidget()  # (only on a server)
-        sv = QVBoxLayout(self.server_adv)
-        sv.setContentsMargins(0, 0, 0, 0)
-        sv.setSpacing(8)
-        sv.addWidget(kicker("Server"))
-        sg = form(sv)
-        sg.addWidget(QLabel("Container"), 0, 0)
-        self.container_edit = PathEdit()
-        self.container_edit.setPlaceholderText("Auto")
-        sg.addWidget(self.container_edit, 0, 1)
-        self.runtime_label = _QuietHint()
-        sg.addWidget(self.runtime_label, 1, 1)
-        sg.addWidget(QLabel("Slurm partition"), 2, 0)
-        self.partition_combo = QComboBox()
-        self.partition_combo.setEditable(True)
-        self._reset_partitions()
-        sg.addWidget(self.partition_combo, 2, 1)
-        sg.addWidget(QLabel("Slurm memory"), 3, 0)
-        self.mem_spin = QSpinBox()
-        self.mem_spin.setRange(0, 4096)
-        self.mem_spin.setSuffix(" GB")
-        self.mem_spin.setSpecialValueText("Default")
-        sg.addWidget(self.mem_spin, 3, 1)
-        sg.addWidget(QLabel("Slurm time limit"), 4, 0)
-        self.time_edit = QLineEdit()  # (what an empty one means: _show_limit)
-        sg.addWidget(self.time_edit, 4, 1)
-        self.limit_hint = _QuietHint()
-        sg.addWidget(self.limit_hint, 5, 1)
-        right.addWidget(self.server_adv)
-        right.addWidget(QWidget())  # (without a server the column stays, so the fields keep the width of the other tabs)
-        right.addStretch()
-
-        outer.addWidget(self.tabs)
+        self.pages = QStackedWidget()
+        self.empty_page = EmptyPage()
+        self.empty_page.form.pathRequested.connect(self.data_chosen)
+        self._offered = None  # what the empty page says now
+        self.get_page = Page("You will get")
+        self.scan_spinner, self.scan_label = self.get_page.spinner, self.get_page.text
+        self._remarks = QVBoxLayout()
+        self._remarks.setSpacing(SPACE_S)
+        self.coverage = Coverage()
+        self.get_facts = Facts()
+        self.data_heading = kicker("The data")
+        self.data_facts = Facts()
+        column_of_page = self.get_page.column
+        column_of_page.addLayout(self._remarks)
+        column_of_page.addWidget(self.coverage, 3)
+        for part in (self.get_facts, self.data_heading, self.data_facts):
+            column_of_page.addWidget(part)
+        column_of_page.addStretch(1)
+        self.trouble_page = Page("The data could not be read")
+        self.software_btn = self.trouble_page.add_action("Give the path of one…", lambda: self._show_field("container"))
+        self.software_btn.setToolTip("The field Container, under How it runs")
+        self.again_btn = self.trouble_page.add_action("Try again", self._scan_soon)
+        self.again_btn.setToolTip("Read the data once more")
+        self.sign_in_btn = self.trouble_page.add_action("Sign in again…", self._connect_dialog)
+        self.sign_in_btn.setToolTip("The server may want a password or a code")
+        self.trouble_page.column.addStretch(1)
+        self.run_page = Page()
+        self.status_label = self.run_page.text
+        self.run_page.note.setToolTip("How long it has taken so far")
+        self.run_sign_in_btn = self.run_page.add_action("Sign in again…", self._connect_dialog)
+        self.run_sign_in_btn.setToolTip("If the server wants a password or a code. The job goes on meanwhile.")
+        self.keep_btn = self.run_page.add_action("Keep checking", self._keep_checking)
+        self.keep_btn.setToolTip("Ask the server about the job again, for some minutes more")
+        self.forget_job_btn = self.run_page.add_action("Forget the job", self._forget_lost_job)
+        self.forget_job_btn.setToolTip("Stop following this job. If it still runs, it goes on.")
+        self.see_log_btn = self.run_page.add_action("Show the log", self._show_log)
+        self.see_log_btn.setToolTip("What the run reported, line by line")
+        self.run_facts = Facts()
+        self.plot_picture = PlotPicture()
+        self.plot_picture.hide()
+        self.run_page.column.addWidget(self.run_facts)
+        self.run_page.column.addWidget(self.plot_picture, 1)
+        self.run_page.column.addStretch(0)
+        for page in (self.empty_page, self.get_page, self.trouble_page, self.run_page):
+            self.pages.addWidget(page)
+        column.addWidget(self.pages, 1)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("Console")
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(5000)
-        self.log_view.setMinimumHeight(64)
-        self.log_view.setPlaceholderText("The log of the run shows here.")
-        outer.addWidget(self.log_view, 1)
-        self._outer = outer
+        self.log_view.setMinimumHeight(96)
+        self.log_view.setAccessibleName("Log of the run")
+        self.last_btn = link_button("Open the last one", self._open_viewer)
+        self.last_btn.setToolTip("The spectrum that the last run made")
+        self.last_btn.hide()
+        self.log_section = Section("Log", self.last_btn, aside="", fold="create_spectra/log")
+        self.log_section.heading.setToolTip("What a run reports: the data it reads, its warnings and its errors")
+        self.log_section.body.addWidget(self.log_view)
+        self.log_box = QWidget()  # (not there before the first run)
+        around = QVBoxLayout(self.log_box)
+        around.setContentsMargins(SPACE_XL - 2, 0, SPACE_XL, SPACE_L)
+        around.addWidget(self.log_section)
+        self.log_box.hide()
+        column.addWidget(self.log_box)
+        self._left = column
+        self.log_section.heading.toggled.connect(self._log_folded)
+        self._log_folded(self.log_section.is_open())
+        self.set_result(whole)
 
-        # --- How a run is going and how it ended, over the whole width
-        told = QVBoxLayout()
-        told.setSpacing(SPACE_S)
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setObjectName("ThinProgress")
-        self.progress_bar.setRange(0, 1000)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setVisible(False)
-        told.addWidget(self.progress_bar)
-        self.problem_label = QLabel("")
-        self.status_label = QLabel("")
-        for label in (self.problem_label, self.status_label):
-            label.setWordWrap(True)
-            label.setTextInteractionFlags(Qt.TextSelectableByMouse)  # paths can be copied
-            label.setVisible(False)
-            told.addWidget(label)
-        outer.addLayout(told)
+    def _setting(self, key, field, note=None, block=None):
+        """``field`` is that of the setting ``key``, which can be wrong; the line
+        ``note`` under it says so. Returns that line."""
+        note = note if note is not None else FieldNote()
+        self._fields[key] = field, note, block
+        return note
 
-        # (given the window, which then knows the main button for its default)
-        box, buttons = button_bar(
-            primary=("Create dynamic spectrum", self._create),
-            secondary=("Close", self.close),
-            parent=self,
+    @staticmethod
+    def _spin(lo, hi, value, decimals=1, suffix="", special=None, step=None):
+        w = DecimalSpinBox()
+        w.setRange(lo, hi)
+        w.setDecimals(decimals)
+        w.setValue(value)
+        if suffix:
+            w.setSuffix(suffix)
+        if special:
+            w.setSpecialValueText(special)
+        if step:
+            w.setSingleStep(step)
+        w.setKeyboardTracking(False)
+        return w
+
+    def _path_field(self, called, choose):
+        """A field for a path, with the folder that chooses one before it."""
+        field = PathEdit()
+        field.setAccessibleName(called)
+        browse = add_icon(field, "folder-open", "Choose")
+        browse.triggered.connect(lambda: choose())
+        return field, browse
+
+    def _build_rows(self):
+        """What most people set, or look at."""
+        # Which computer reads the data, and so whose disks the paths below are on
+        self.local_btn = QPushButton("This computer")
+        self.local_btn.setToolTip("The data is on this computer, or on a disk it can reach, and is read here")
+        self.server_btn = QPushButton("Server")
+        for button in (self.local_btn, self.server_btn):
+            button.setCheckable(True)
+        self.local_btn.setChecked(True)
+        self.run_group = QButtonGroup(self)
+        self.run_group.addButton(self.local_btn)
+        self.run_group.addButton(self.server_btn)
+        self.conn_spinner = Spinner(14)
+        self.conn_label = ElidedLabel(role="Caption")
+        self.connect_btn = link_button("Connect…", self._connect_clicked, flush=True)
+        self.conn_row = QWidget()
+        row = QHBoxLayout(self.conn_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACE_S)
+        for widget, stretch in ((self.conn_spinner, 0), (self.conn_label, 1), (self.connect_btn, 0)):
+            row.addWidget(widget, stretch)
+        self.conn_row.hide()
+        self.add_row("Run on", segmented([self.local_btn, self.server_btn], stretch=True), note=self.conn_row)
+
+        self.data_edit, self.browse_action = self._path_field("Data", self._choose_data)
+        self.data_edit.setPlaceholderText("Folder or Measurement Sets")
+        self.data_edit.setToolTip("A folder of Measurement Sets, one of them, or several separated by ;\n"
+                                  "On this computer, they can be dropped on the window too.")
+        add_clear_button(self.data_edit)
+        self.data_edit.setAcceptDrops(False)  # (what is dropped on it is for the window)
+        self.data_note = self._setting("data", self.data_edit)
+        self.add_row("Data", self.data_edit, note=self.data_note)
+
+        self.binwidth_spin = self._spin(0.01, 3600.0, 1.0, 2, " s", step=0.5)
+        self.binwidth_spin.setToolTip("The time between two samples of the spectrum; the data in between is averaged. "
+                                      "Longer bins make a smaller file with less noise.")
+        self.step_hint = self._setting("binwidth", self.binwidth_spin)
+        self.time_bin_name = self.add_row("Time bin", self.binwidth_spin, note=self.step_hint)
+
+        self.freqres_combo = QComboBox()
+        for label, value in (("Auto", "auto"), ("One per subband", "subband"), ("Every channel", "channel")):
+            self.freqres_combo.addItem(label, value)
+        self.freqres_combo.setToolTip(
+            "The frequency channels of the spectrum. A subband is a piece of the band, most often one Measurement Set. "
+            f"Auto makes one channel of each from {MANY_SUBBANDS} subbands on, else keeps the data's own (averaged, if "
+            f"there are more than {MAX_COLUMNS}).")
+        self.freq_bin_name = self.add_row("Frequency bin", self.freqres_combo)
+
+        self.baselines_combo = QComboBox()
+        for label, value in (("By their length", BY_LENGTH), ("All of them", EVERY_ONE), ("None: autocorrelations", AUTOCORR)):
+            self.baselines_combo.addItem(label, value)
+        self.uvmin_spin = self._spin(0, 1e6, 130.0, 0, " λ", special="No limit")
+        self.uvmax_spin = self._spin(0, 1e6, 500.0, 0, " λ", special="No limit")
+        for spin, name in ((self.uvmin_spin, "Shortest baseline"), (self.uvmax_spin, "Longest baseline")):
+            spin.setToolTip(self.UV_TIP)
+            spin.setAccessibleName(name)
+        self.uv_note = self._setting("uvmin", self.uvmin_spin)
+        self._setting("uvmax", self.uvmax_spin, self.uv_note)
+        self.uv_box = from_to(self.uvmin_spin, self.uvmax_spin)
+        self.baselines_name = self.add_row("Baselines", self.baselines_combo, note=stacked(self.uv_box, self.uv_note))
+
+        self.pol_combo = QComboBox()  # (its products: _fill_products)
+        self.pol_combo.setToolTip("Stokes I, or one correlation of the data, as amplitudes. "
+                                  "Where one hand is flagged, Stokes I is the other alone.")
+        self.pol_hint = FieldNote()
+        self.product_name = self.add_row("Product", self.pol_combo, note=self.pol_hint)
+
+        self.output_edit, self.output_action = self._path_field("Save as", self._browse_output)
+        self.output_edit.setPlaceholderText("FITS file to write")
+        self.output_edit.setToolTip("The dynamic spectrum, a FITS file. A name alone is saved in the folder of the data.")
+        self.output_where = self._setting("output", self.output_edit)
+        self.output_name = self.add_row("Save as", self.output_edit, note=self.output_where)
+
+    def _build_range(self):
+        block = self.range_block = self.add_block("Range and averaging", "range")
+        self.startfreq_spin = self._spin(0, 1e5, 0, 3, special="Auto")
+        self.endfreq_spin = self._spin(0, 1e5, 0, 3, special="Auto")
+        self.startfreq_spin.setAccessibleName("Lowest frequency")
+        self.endfreq_spin.setAccessibleName("Highest frequency")
+        freq_note = self._setting("startfreq", self.startfreq_spin, block=block)
+        self._setting("endfreq", self.endfreq_spin, freq_note, block)
+        block.add_row("Frequency (MHz)", stacked(from_to(self.startfreq_spin, self.endfreq_spin), freq_note), wide=True)
+        self.tstart_edit, self.tend_edit = QLineEdit(), QLineEdit()
+        self.tstart_edit.setAccessibleName("First time")
+        self.tend_edit.setAccessibleName("Last time")
+        time_note = self._setting("tstart", self.tstart_edit, block=block)
+        self._setting("tend", self.tend_edit, time_note, block)
+        time_note.say("One end alone is fine. A time as 13:20, or with its day as 2023-03-10 13:20.")
+        block.add_row("Time (UTC)", stacked(from_to(self.tstart_edit, self.tend_edit), time_note), wide=True)
+        self.chanavg_spin = QSpinBox()
+        self.chanavg_spin.setRange(1, 65536)
+        self.chanavg_spin.setSuffix(" channels")  # (what 1 says, and the tooltip: _average_changed)
+        self._average_name = block.add_row(
+            "Average", self.chanavg_spin, note=self._setting("chanavg", self.chanavg_spin, block=block))
+
+    def _build_files(self):
+        block = self.files_block = self.add_block("Files", "files")
+        self.plot_check = Switch("Save a plot too, as PNG")
+        self.plot_check.setChecked(True)
+        self.plot_check.setToolTip("An image of the spectrum, beside the FITS file and with its name")
+        self.overwrite_check = Switch("Replace files without asking")
+        self.overwrite_check.setToolTip("Skips the question when the output is there already. "
+                                        "Off again the next time the window opens.")
+        self.download_check = Switch("Copy the result to this computer")
+        self.download_check.setChecked(True)
+        self.download_check.setToolTip(
+            "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
+            "Without it they are only there.")
+        self.download_edit, self.download_action = self._path_field("Folder for the copy", self._browse_download)
+        self.download_edit.setPlaceholderText("Folder on this computer")
+        self.download_edit.setToolTip("The folder for the copies. A file that is there already is kept: "
+                                      "the new one gets a number.")
+        for switch in (self.plot_check, self.overwrite_check, self.download_check):
+            block.body.addWidget(toggle_row(switch))
+        self.download_row = self.download_check.parentWidget()  # (only on a server)
+        self.into_box = stacked(self.download_edit, self._setting("download_dir", self.download_edit, block=block))
+        block.body.addWidget(self.into_box)
+
+    def _build_run(self):
+        block = self.run_block = self.add_block("How it runs", "run")
+        self.now_btn = QPushButton("Run now")
+        self.now_btn.setToolTip("Starts at once, on the server's login node. That is shared with everybody: for small data.")
+        self.slurm_btn = QPushButton("Slurm job")
+        self.slurm_btn.setToolTip("Joins the queue of the cluster, and starts when it has room: for all but small data.")
+        for button in (self.now_btn, self.slurm_btn):
+            button.setCheckable(True)
+        self.now_btn.setChecked(True)
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.addButton(self.now_btn)
+        self.mode_group.addButton(self.slurm_btn)
+        self.mode_reason = FieldNote()
+        self._as_name = block.add_row(
+            "Run as", segmented([self.now_btn, self.slurm_btn], stretch=True), note=self.mode_reason)
+
+        def row(name, key, field, note=None):
+            return block.add_row(name, field, note=self._setting(key, field, note, block))
+
+        self.ncpu_spin = QSpinBox()  # (its range and what 0 says: _show_run_kind)
+        row("CPUs", "ncpu", self.ncpu_spin)
+        self.chunk_spin = QSpinBox()
+        self.chunk_spin.setRange(8, 65536)
+        self.chunk_spin.setSuffix(" MB per CPU")
+        self.chunk_spin.setValue(DEFAULT_CHUNK_MB)
+        self.chunk_spin.setToolTip("How much data each CPU reads at a time. It takes about three times as much memory: "
+                                   "lower it if memory is short.")
+        row("Read block", "chunkmb", self.chunk_spin)
+        self.partition_combo = QComboBox()
+        self.partition_combo.setEditable(True)
+        self.partition_combo.setToolTip("The queue the job goes to, with the longest time it allows. "
+                                        "A name that is not in the list can be typed.")
+        self._reset_partitions()
+        self.mem_spin = QSpinBox()
+        self.mem_spin.setRange(0, 4096)
+        self.mem_spin.setSuffix(" GB")
+        self.mem_spin.setSpecialValueText("Default")
+        self.mem_spin.setToolTip("Memory for the whole job; Default asks for none, and gets what the cluster gives. "
+                                 "A run needs about three read blocks for each CPU.")
+        self.time_edit = QLineEdit()  # (what an empty one means: _show_limit)
+        self.time_edit.setToolTip("Slurm ends the job after this long, finished or not. Auto is three times the "
+                                  "estimate, and 1 hour at least; to set it, type hours:minutes:seconds.")
+        self.limit_hint = FieldNote()
+        self._slurm_names = (
+            row("Partition", "partition", self.partition_combo),
+            row("Memory", "memory", self.mem_spin),
+            row("Time limit", "time_limit", self.time_edit, self.limit_hint),
         )
-        self.run_btn = buttons["Create dynamic spectrum"]
-        self.close_btn = buttons["Close"]
-        # Stop and Open come and go, so they sit beside the bar, not in it
-        bottom = QHBoxLayout()
-        self.stop_btn = QPushButton("Stop")  # (its text and tooltip: _enter)
-        self.stop_btn.clicked.connect(self._stop)
-        self.open_btn = QPushButton("Open in dynamic spectrum viewer")
-        self.open_btn.setToolTip("Look at the spectrum, clean it and measure in it.")
-        self.open_btn.clicked.connect(self._open_viewer)
-        self.folder_btn = QPushButton("Show folder")
-        self.folder_btn.setToolTip("Open the folder the files were saved in.")
-        self.folder_btn.clicked.connect(self._show_folder)
-        self.retry_btn = QPushButton()  # (its text: _offer_download)
-        self.retry_btn.setToolTip("Copy the result to this computer, into the folder set on the Data tab.")
-        self.retry_btn.clicked.connect(self._retry_download)
-        # offered when the server stops answering about the job for good
-        self.forget_job_btn = QPushButton("Forget job")
-        self.forget_job_btn.setToolTip("Stop following this job. If it still runs, it goes on.")
-        self.forget_job_btn.clicked.connect(self._forget_lost_job)
-        self.keep_btn = QPushButton("Keep checking")
-        self.keep_btn.setToolTip("Ask the server about the job again, for some minutes more.")
-        self.keep_btn.clicked.connect(self._keep_checking)
-        self.stop_btn.setVisible(False)
-        self.open_btn.setVisible(False)
-        self.folder_btn.setVisible(False)
-        self.retry_btn.setVisible(False)
-        self.forget_job_btn.setVisible(False)
-        self.keep_btn.setVisible(False)
-        bottom.addWidget(self.stop_btn)
-        bottom.addWidget(self.forget_job_btn)
-        bottom.addWidget(self.keep_btn)
-        bottom.addWidget(self.open_btn)
-        bottom.addWidget(self.folder_btn)
-        bottom.addWidget(self.retry_btn)
-        bottom.addStretch(1)
-        self.log_toggle = quiet_button("Hide log")
-        self.log_toggle.setToolTip("What a run reports: the data it reads, its warnings and its errors.")
-        bottom.addWidget(self.log_toggle)
-        bottom.addWidget(box)
-        outer.addLayout(bottom)
-
-        self._fields = {
-            "data": self.data_edit, "output": self.output_edit,
-            "binwidth": self.binwidth_spin, "uvmin": self.uvmin_spin,
-            "uvmax": self.uvmax_spin, "startfreq": self.startfreq_spin,
-            "endfreq": self.endfreq_spin, "tstart": self.tstart_edit,
-            "tend": self.tend_edit, "chanavg": self.chanavg_spin,
-            "chunkmb": self.chunk_spin, "time_limit": self.time_edit, "partition": self.partition_combo,
-            "ncpu": self.ncpu_spin, "download_dir": self.download_edit,
-        }
-        order = [  # as drawn: each page down its left column, then its right one
-            # (the tabs and the button bar stand before what they pass the focus on
-            # to: left out they come last, and Tab never gets past them)
-            self.local_btn, self.server_btn, self.connect_btn, self.resume_btn, self.forget_btn,
-            self.tabs, self.tabs.tabBar(),
-            self.data_edit, self.browse_btn,
-            self.output_edit, self.output_browse_btn, self.plot_check, self.overwrite_check,
-            self.download_check, self.download_edit, self.download_browse_btn,
-            self.binwidth_spin, self.freqres_combo, self.chanavg_spin,
-            self.startfreq_spin, self.endfreq_spin, self.tstart_edit, self.tend_edit,
-            self.pol_combo,
-            self.uvmin_spin, self.uvmax_spin, self.uv_all_check, self.autocorr_check,
-            self.now_btn, self.slurm_btn, self.ncpu_spin, self.chunk_spin,
-            self.container_edit, self.partition_combo, self.mem_spin, self.time_edit,
-            self.log_view, self.stop_btn, self.forget_job_btn, self.keep_btn, self.open_btn,
-            self.folder_btn, self.retry_btn, self.log_toggle, box, self.close_btn, self.run_btn,
-        ]
-        for a, b in zip(order, order[1:]):
-            self.setTabOrder(a, b)
-        for button in self.findChildren(QPushButton):
-            if button is not self.run_btn:
-                button.setAutoDefault(False)  # Enter in a field is for the main button
-
-        # The form's labels, as on every form
-        for label in self.tabs.findChildren(QLabel):
-            if not label.objectName():
-                label.setObjectName("Label")
-                set_tone(label, None)  # (sized by the rows, so polished already)
-
-        # fields may shrink with the window (a spin box or combo box keeps its widest text by default)
-        for field in self.tabs.findChildren(QAbstractSpinBox):
-            field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        for field in self.tabs.findChildren(QComboBox):
-            field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            field.setMinimumContentsLength(8)
-
-        # all the forms' labels share one width, so the fields start at one place on every tab
-        labels = [
-            g.itemAt(i).widget() for g in self._forms for i in range(g.count())
-            if isinstance(g.itemAt(i).widget(), QLabel) and g.getItemPosition(i)[1] == 0
-        ]
-        for label in labels:
-            label.ensurePolished()
-        label_w = max(label.sizeHint().width() for label in labels)
-        for g in self._forms:
-            g.setColumnMinimumWidth(0, label_w)
-
-        tips = {
-            self.binwidth_spin: "The time between two samples of the spectrum; the data in between is averaged. "
-                                "Longer bins make a smaller file with less noise.",
-            self.pol_combo: "Stokes I, or one correlation of the data, as amplitudes. "
-                            "Where one hand is flagged, Stokes I is the other alone.",
-            self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_SUBBANDS} subbands "
-                                f"on, else keeps the data's own (averaged, if there are more than {MAX_COLUMNS}).",
-            self.chunk_spin: "How much data each CPU reads at a time. It takes about three times as much memory: "
-                             "lower it if memory is short.",
-            self.autocorr_check: "Make the spectrum from the autocorrelations alone: the total power each antenna "
-                                 "measures by itself. No baseline is used, so there is no UV range to set.",
-            self.container_edit: self.CONTAINER_TIP,
-            self.output_edit: "The dynamic spectrum, a FITS file. A name alone is saved in the folder of the data.",
-            self.plot_check: "An image of the spectrum, beside the FITS file and with its name.",
-            self.overwrite_check: "Skips the question when the output is there already. "
-                                  "Off again the next time the window opens.",
-            self.download_check: "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
-                                 "Without it they are only there.",
-            self.close_btn: "The settings are kept for the next time (Esc).",
-        }
-        for w, t in tips.items():
-            w.setToolTip(t)
-        self._slurm_tips = {  # (while they count: _show_run_kind)
-            self.partition_combo: "The queue the job goes to, with the longest time it allows. "
-                                  "A name that is not in the list can be typed.",
-            self.mem_spin: "Memory for the whole job; Default asks for none, and gets what the cluster gives. "
-                           "A run needs about three read blocks for each CPU.",
-            self.time_edit: "Slurm ends the job after this long, finished or not. Auto is three times the "
-                            "estimate, and 1 hour at least; to set it, type hours:minutes:seconds.",
-        }
+        self.container_edit = PathEdit()
+        self.container_edit.setPlaceholderText("Auto")
+        self.container_edit.setToolTip(self.CONTAINER_TIP)
+        self.runtime_label = FieldNote()
+        self._container_name = row("Container", "container", self.container_edit, self.runtime_label)
 
     def _wire(self):
         self.local_btn.clicked.connect(lambda: self._set_run_on("local"))
         self.server_btn.clicked.connect(lambda: self._set_run_on("server"))
-        self.connect_btn.clicked.connect(self._connect_clicked)
-        self.browse_btn.clicked.connect(self._browse_data)
-        self.act_folder.triggered.connect(self._browse_folder)
-        self.act_files.triggered.connect(self._browse_files)
         self.data_edit.textChanged.connect(self._data_changed)
         self.data_edit.returnPressed.connect(self._scan_soon)
         self.output_edit.textEdited.connect(lambda t: setattr(self, "_output_touched", bool(t.strip())))
@@ -2176,12 +1986,11 @@ class DynamicSpectraDialog(QDialog):
         self.download_edit.editingFinished.connect(self._complete_download)
         self.time_edit.textChanged.connect(self._show_limit)
         self.partition_combo.currentTextChanged.connect(self._show_limit)
-        self.uv_all_check.toggled.connect(self._uv_all_toggled)
-        self.autocorr_check.toggled.connect(self._uv_all_toggled)
-        self.output_edit.textChanged.connect(self._update_output_hint)
-        self.output_browse_btn.clicked.connect(self._browse_output)
-        self.download_browse_btn.clicked.connect(self._browse_download)
+        self.baselines_combo.currentIndexChanged.connect(self._baselines_chosen)
         self.download_check.toggled.connect(self._download_toggled)
+        for changed in (self.output_edit.textChanged, self.plot_check.toggled, self.download_check.toggled,
+                        self.download_edit.textChanged):
+            changed.connect(self._output_changed)
         for changed in (
             self.freqres_combo.currentIndexChanged, self.chanavg_spin.valueChanged,
             self.binwidth_spin.valueChanged, self.startfreq_spin.valueChanged,
@@ -2190,34 +1999,23 @@ class DynamicSpectraDialog(QDialog):
             changed.connect(self._plan_changed)
         self.ncpu_spin.valueChanged.connect(self._cpus_changed)
         self.pol_combo.currentIndexChanged.connect(self._product_chosen)
-        self.log_toggle.clicked.connect(self._toggle_log)
         self.now_btn.clicked.connect(lambda: self._mode_chosen("direct"))
         self.slurm_btn.clicked.connect(lambda: self._mode_chosen("slurm"))
         self.container_edit.editingFinished.connect(self._container_changed)
-        self.resume_btn.clicked.connect(self._resume)
-        self.forget_btn.clicked.connect(self._forget_job)
-        # A problem told is over as soon as any setting is changed (typing in a
-        # spin box or the partition's field is typing in the line edit inside it)
-        for page in self._pages:
-            for w in page.findChildren(QLineEdit):
-                w.textChanged.connect(self._clear_problem)
-            for w in page.findChildren(QComboBox):
-                w.currentIndexChanged.connect(self._clear_problem)
-            for w in page.findChildren(QAbstractButton):
-                if w.isCheckable():
-                    w.toggled.connect(self._clear_problem)
-
-    # ---------------------------- settings --------------------------------
-
-    def _default_size(self):
-        """The first size of the window: wide enough for the settings column
-        without a scrollbar, and inside the screen."""
-        width, height = 1000, 600
-        screen = QApplication.primaryScreen()
-        if screen is not None:
-            avail = screen.availableGeometry()
-            width, height = min(width, avail.width() - 40), min(height, avail.height() - 60)
-        return max(width, self.MIN_SIZE[0]), max(height, self.MIN_SIZE[1])
+        for key, does in (("Ctrl+O", self._choose_data), ("F5", self._scan_soon)):
+            QShortcut(QKeySequence(key), self, lambda does=does: self._state == IDLE and does())
+        # What was wrong, and how the last run ended, is over as soon as any setting
+        # is changed (typing in a spin box or the partition's field is typing in the
+        # line edit inside it, which does not tell of the steps of the arrows)
+        for w in self.column.findChildren(QLineEdit):
+            w.textChanged.connect(self._setting_changed)
+        for w in self.column.findChildren(QAbstractSpinBox):
+            w.valueChanged.connect(self._setting_changed)
+        for w in self.column.findChildren(QComboBox):
+            w.currentIndexChanged.connect(self._setting_changed)
+        for w in self.column.findChildren(QAbstractButton):
+            if w.isCheckable() and w not in (block.heading for block in self.blocks.values()):
+                w.toggled.connect(self._setting_changed)
 
     @staticmethod
     def _num(key, default, cast=float, lo=None, hi=None):
@@ -2241,9 +2039,10 @@ class DynamicSpectraDialog(QDialog):
         self.binwidth_spin.setValue(num("binwidth", 1.0, float, 0.01, 3600.0))
         self.uvmin_spin.setValue(num("uvmin", 130.0, float, 0.0, 1e6))
         self.uvmax_spin.setValue(num("uvmax", 500.0, float, 0.0, 1e6))
-        self.uv_all_check.setChecked(bool(_get("uv_all", False, bool)))
-        self.autocorr_check.setChecked(bool(_get("autocorr", False, bool)))
-        self._uv_all_toggled()
+        # (two boxes to tick until 1.4, of which that of the autocorrelations counted first)
+        which = AUTOCORR if _get("autocorr", False, bool) else EVERY_ONE if _get("uv_all", False, bool) else BY_LENGTH
+        self.baselines_combo.setCurrentIndex(self.baselines_combo.findData(which))
+        self._show_baselines()
         self._product = str(_get("pol", "I"))
         # Until data is read: the products of the kind of data used last
         self._fill_products(next((p for p in (CIRCULAR, STOKES) if self._product in p), LINEAR))
@@ -2264,7 +2063,6 @@ class DynamicSpectraDialog(QDialog):
         self.download_check.setChecked(_get("download", True, bool))
         self.download_edit.setText(str(_get("download_dir", default_download_dir())))
         self._complete_download()
-        self._download_toggled(self.download_check.isChecked())
         self.mem_spin.setValue(num("slurm_mem", 0, int, 0, 4096))
         limit = str(_get("slurm_limit", ""))
         self.time_edit.setText(limit if _TIME_LIMIT.match(limit) else "")
@@ -2273,11 +2071,12 @@ class DynamicSpectraDialog(QDialog):
         self._plan_changed()  # (what the resolution chosen leaves to set)
 
     def _save_settings(self):
+        which = self.baselines_combo.currentData()
         _put("binwidth", self.binwidth_spin.value())
         _put("uvmin", self.uvmin_spin.value())
         _put("uvmax", self.uvmax_spin.value())
-        _put("uv_all", self.uv_all_check.isChecked())
-        _put("autocorr", self.autocorr_check.isChecked())
+        _put("uv_all", which == EVERY_ONE)
+        _put("autocorr", which == AUTOCORR)
         _put("pol", self._product)
         _put("freqres", self.freqres_combo.currentData())
         _put("chanavg", self.chanavg_spin.value())
@@ -2293,24 +2092,28 @@ class DynamicSpectraDialog(QDialog):
         _put("run_on", "server" if self._is_server() else "local")
         _put("last_data_server" if self._is_server() else "last_data_local", self.data_edit.text())
 
-    def _uv_all_toggled(self, on=None):
-        """The UV limits are there to set unless every baseline is used, or
-        none is (the autocorrelations alone)."""
-        auto, every = self.autocorr_check.isChecked(), self.uv_all_check.isChecked()
-        none = "An antenna with itself has no baseline, so there is no length to choose by."
-        self.uv_all_check.setEnabled(not auto)
-        self.uv_all_check.setToolTip(none if auto else "Every baseline counts, however short or long.")
-        for w in (self.uvmin_spin, self.uvmax_spin):
-            w.setEnabled(not auto and not every)
-            w.setToolTip(none if auto else "Not used: every baseline counts." if every else self.UV_TIP)
+    def _baselines_chosen(self, _index):
+        self._show_baselines()
+        self._update_state()
+
+    def _show_baselines(self):
+        """The limits of the length are there where it decides."""
+        which = self.baselines_combo.currentData()
+        self.uv_box.setVisible(which == BY_LENGTH)
+        said, tip = {
+            BY_LENGTH: ("A baseline is a pair of stations; 130 to 500 wavelengths suit LOFAR's Sun.",
+                     "Which pairs of stations count: those as far apart as the limits under it say"),
+            EVERY_ONE: ("Every pair of stations counts, however close or far apart.", "Every pair of stations counts"),
+            AUTOCORR: ("The total power that each station measures by itself, without any other.",
+                   "Make the spectrum from the autocorrelations alone: the total power each antenna measures by "
+                   "itself. No baseline is used, so there is no length to choose by."),
+        }[which]
+        self.uv_note.say(said)
+        self.baselines_combo.setToolTip(tip)
 
     def _download_toggled(self, on):
         """The folder for the copies is there to set when copies are made."""
-        for w, tip in ((self.download_edit, "The folder for the copies. A file that is there already is kept: "
-                                            "the new one gets a number."),
-                       (self.download_browse_btn, "Pick the folder on this computer.")):
-            w.setEnabled(on)
-            w.setToolTip(tip if on else "Nothing is downloaded, so there is no folder to choose.")
+        self.into_box.setVisible(on and self._is_server())
 
     def _fill_products(self, corr):
         """The products to choose from: Stokes I, and the data's correlations
@@ -2328,10 +2131,10 @@ class DynamicSpectraDialog(QDialog):
         if self._product not in ("I", *corr):
             said.append(f"The data has no {self._product}, so Stokes I is chosen.")
         if len(hands) == 2:
-            said.append(f"Stokes I is the mean of {hands[0]} and {hands[1]}.")
+            said.append(f"Stokes I, the total intensity, is the mean of {hands[0]} and {hands[1]}.")
         elif hands:
             said.append(f"Stokes I is {hands[0]} alone in this data.")
-        self.pol_hint.setText(" ".join(said))
+        self.pol_hint.say(" ".join(said))
 
     def _product_chosen(self, _index):
         self._product = self.pol_combo.currentData()
@@ -2393,7 +2196,7 @@ class DynamicSpectraDialog(QDialog):
             self._drop_connect_attempt()  # or its answer would bring the Server view back
         if kind == "server":
             if self._remote() is None:
-                QMessageBox.warning(self, "Server not available", self._server_unavailable_text())
+                self.banner.say(self._server_unavailable_text(), "error")
                 kind = "local"
             elif self._conn is None:
                 self._switch_view("server")
@@ -2420,70 +2223,63 @@ class DynamicSpectraDialog(QDialog):
         if previous != kind:
             self._hide_resume()  # an offer made for the other view or server is not valid here
         self._scan_token += 1
-        self._scanning = False
+        self._connect_error = ""
         server = kind == "server"
         (self.server_btn if server else self.local_btn).setChecked(True)
-        self.server_run_box.setVisible(server)
-        self.download_box.setVisible(server)
-        self.server_adv.setVisible(server)
-        self.browse_btn.setMenu(None if server else self.browse_menu)
-        self.browse_btn.setToolTip("Pick a folder or a Measurement Set on the server." if server
-                                   else "Pick a folder of Measurement Sets, or some of them.")
-        self.output_browse_btn.setToolTip("Pick the folder on the server; the file keeps its name." if server
-                                          else "Pick the folder and the name.")
+        self.download_row.setVisible(server)
+        self._download_toggled(self.download_check.isChecked())
+        self.browse_action.setToolTip("Pick a folder or a Measurement Set on the server" if server
+                                      else "Pick a folder of Measurement Sets, or some of them")
+        self.output_action.setToolTip("Pick the folder on the server; the file keeps its name" if server
+                                      else "Pick the folder and the name")
         self.data_edit.blockSignals(True)
         self.data_edit.setText(str(_get("last_data_server" if server else "last_data_local", "")))
         self.data_edit.blockSignals(False)
         self._summary = None
-        self._scan_error = ""
         self._output_touched = False
         self._outdir_redirected = False
         self._clear_recommendation()
         self._fill_summary(None)
         self._end_local_scan()
-        if not self.data_edit.text():
-            self._set_scan_text("Choose the data to see what it holds.")
-        elif server and self._conn is None:
-            self._set_scan_text("")  # read once connected
-        else:
+        self._scanning = bool(self.data_edit.text().strip()) and not (server and self._conn is None)
+        if self._scanning:  # (else it is read once connected)
             self._scan_begun = time.monotonic()
-            self._scan_wait("Reading the data…")
+            self._scan_wait()
+        else:
+            self._scan_over()
         self._show_run_kind()
         self._update_output_hint()
         self._update_state()
 
-    def _update_connection_label(self):
-        """The server connected to, and what the link at the end of the row does."""
+    def _show_connection(self):
+        """The server connected to, under the choice of it, and what the link
+        after it does."""
         server, connected = self._is_server(), self._connected()
         connecting = server and self._conn_connecting
-        silent = self._state == REMOTE and self._offline_since is not None  # (each look at the job calls it again)
         host = server_name(self._conn) if self._conn is not None else ""
-        shown = self.server_btn.fontMetrics().elidedText(host, Qt.ElideMiddle, self.HOST_WIDTH)
-        self.server_btn.setText(f"Server ({shown})" if host else "Server")
         self.server_btn.setToolTip(
             f"The data is on {host or 'a server, reached over SSH,'} and is read there. Only the result comes here.")
+        self.conn_row.setVisible(server)
         self.conn_spinner.setVisible(connecting)
         self.conn_label.setFullText(
-            "Connecting…" if connecting else "" if not server else "No answer" if silent
-            else f"Connected as {self._conn.username}" if connected else "Connection lost" if host else "Not connected")
+            "Connecting…" if connecting else "Not connected" if not host
+            else f"{self._conn.username} on {host}" if connected else "Connection lost")
+        self.conn_label.setToolTip(f"Connected to {host} as {self._conn.username}" if host and connected else "")
         text, tip = (
-            ("Cancel", "Stop trying to connect.") if connecting
-            else ("Connect…" if server else "Connect to a server…",
-                  "Sign in to a server over SSH, to read the data that is there.") if not host
-            else ("Change…", "Sign in to another server.") if connected and not silent
+            ("Cancel", "Stop trying to connect") if connecting
+            else ("Connect…", "Sign in to a server over SSH, to read the data that is there") if not host
+            else ("Change…", "Sign in to another server") if connected
             else ("Sign in again…", "A lost connection is made again by itself when it is needed. If that fails, "
-                                     "the server may want a password or a code."))
+                                    "the server may want a password or a code."))
         self.connect_btn.setText(text)
         self.connect_btn.setToolTip(tip)
-        self.connect_btn.setVisible(server or not host)  # (else the Server button leads there)
-        self.connect_btn.setEnabled(self._state == IDLE or silent)
 
     def _connect_silently(self, params):
         """Reuse the main window's server (keys or agent; no password asked)."""
         self._conn_connecting = True
         self._connect_try += 1
         token = self._connect_try
-        self._update_connection_label()
+        self._update_state()
 
         def work():
             from ..remote.ssh_manager import SSHConnection
@@ -2514,29 +2310,23 @@ class DynamicSpectraDialog(QDialog):
     def _connect_clicked(self):
         if self._conn_connecting:
             self._drop_connect_attempt()
-            if self._is_server():
-                self._set_scan_text("Cancelled. Use Connect… to sign in.")
-                self._update_state()
-                return
-        self._connect_dialog()  # in the view of this computer the button says just this
+            self._update_state()
+            return
+        self._connect_dialog()
 
     def _silent_failed(self, error):
         self._conn_connecting = False
-        self._scan_timer.stop()  # (nothing to scan yet, and it would cover this)
-        self._set_scan_text(
-            f"Could not reuse the main window's server connection ({plain_error(error)}). "
-            "Use Connect… to sign in.", "warning",
-        )
+        self._connect_error = plain_error(error)
         self._update_state()
 
     def _connect_dialog(self):
         if self._remote() is None:
-            QMessageBox.warning(self, "Server not available", self._server_unavailable_text())
+            self.banner.say(self._server_unavailable_text(), "error")
             return
         try:
             from ..remote import ConnectionDialog
         except ImportError as e:
-            QMessageBox.warning(self, "Server not available", str(e))
+            self.banner.say(f"The window for servers could not be loaded: {plain_error(e)}", "error")
             return
         dialog = ConnectionDialog(self)
         following = self._state == REMOTE  # (a job, whose server gives no answer)
@@ -2562,10 +2352,11 @@ class DynamicSpectraDialog(QDialog):
         """Go on following the job over a new connection to its server."""
         there, here = server_name(self._conn), server_name(conn)
         if here != there:
-            QMessageBox.warning(self, "Another server", f"The job is on {there}, not on {here}: "
-                                                        "sign in to that one to follow it.")
+            self.banner.say(f"The job is on {there}, not on {here}: sign in to that one to follow it.", "warning",
+                            ("Sign in again…", self._connect_dialog))
             _Task(conn.disconnect).start()
             return
+        self.banner.hide()
         self._conn = conn
         self._offline_since = None
         self._poll_busy = False  # (the one under way waits for the old connection)
@@ -2612,7 +2403,6 @@ class DynamicSpectraDialog(QDialog):
         self._scan_token += 1
         self._end_local_scan()
         self._summary = None
-        self._scan_error = ""
         self._clear_recommendation()
         if self._mode() == "direct":
             self._mode_touched = False  # (Run now was chosen for the data of before, this may be too much)
@@ -2620,54 +2410,53 @@ class DynamicSpectraDialog(QDialog):
         if not self._output_touched:
             self._show_output("")
         self._fill_summary(None)
-        have = bool(self.data_edit.text().strip())
-        self._scanning = have
-        if have:
-            self._scan_begun = time.monotonic()
-            self._scan_wait("Reading the data…")
-        else:
-            self._set_scan_text("Choose the data to see what it holds.")
         self._clear_outcome()
+        self._scanning = bool(self.data_edit.text().strip())
+        if self._scanning:
+            self._scan_begun = time.monotonic()
+            self._scan_wait()
+        else:
+            self._scan_over()
         self._scan_timer.start(1000 if self._is_server() else 600)
         self._update_state()
+
+    def data_chosen(self, text):
+        """``text`` (a path, or several with ; between them) is the data from now on."""
+        self.data_edit.setText(text)
 
     def _scan_soon(self):
         self._scan_timer.start(50)
 
     def _clear_recommendation(self):
         self._recommendation = None
-        self.mode_reason.setText("")
+        self.mode_reason.say("")
 
-    def _set_scan_text(self, text, tone=None):
-        """Say how a scan ended, or what to do next: nothing is under way."""
+    def _scan_over(self, error=""):
+        """Nothing is being read; ``error`` says why the data could not be. What is
+        wrong with the path is told at its field, the rest in the large part."""
         self._scan_doing = ""
         self._scan_clock.stop()
-        self.scan_spinner.setVisible(False)
-        self._show_scan_text(text, tone)
+        self._scan_error = error
+        self.data_note.refuse(error if error.startswith(_PATH_MISTAKES) else "")
+        set_tone(self.data_edit, "error" if self.data_note.wrong() else None)
 
-    def _show_scan_text(self, text, tone=None):
-        self.scan_label.setText(text)
-        self.scan_label.setObjectName("Hint" if tone is None else "")
-        set_tone(self.scan_label, tone)
-        self.scan_label.setVisible(bool(text))
-
-    def _scan_wait(self, text):
+    def _scan_wait(self, text=""):
         """Say what the scan is at: it turns, and counts the time, until
-        _set_scan_text() says how it went."""
+        _scan_over() says how it went."""
+        self._scan_over()
         self._scan_doing = text
-        self.scan_spinner.setVisible(True)
-        if not self._scan_clock.isActive():
-            self._scan_clock.start(1000)
+        self._scan_clock.start(1000)
         self._scan_tick()
 
     def _scan_tick(self):
         waited = time.monotonic() - self._scan_begun
-        clock = f" ({format_duration(waited)})" if waited >= SCAN_CLOCK_AFTER_S else ""
-        self._show_scan_text(self._scan_doing + clock)
+        clock = format_duration(waited) if waited >= SCAN_CLOCK_AFTER_S else ""
+        self.get_page.say("Reading the data", " · ".join(filter(None, (self._scan_doing, clock))))
 
     def _scan_progress(self, token, done, total):
         if token == self._scan_token and total > 1:
-            self._scan_wait(f"Reading the data… {done} of {total} Measurement Sets")
+            self._scan_doing = f"{done} of {total} Measurement Sets"
+            self._scan_tick()
 
     def _end_local_scan(self):
         """Stop a scan whose answer is no longer wanted, so that the next one
@@ -2695,24 +2484,22 @@ class DynamicSpectraDialog(QDialog):
         self._summary = None
         if not paths:
             self._scanning = False
-            self._set_scan_text("Choose the data to see what it holds.")
+            self._scan_over()
             self._update_state()
             return
         self._scanning = True
-        self._scan_error = ""
         self._scan_again = self._scan_place() in self._scan_busy
         if self._scan_again:
             # one scan at a time in a place (each is a process, on the server a
             # container start on a shared node); this one follows when it is over
             self._end_local_scan()
-            self._scan_wait("The server is still reading the data given before…" if self._is_server()
-                            else "Reading the data…")
+            self._scan_wait("The server is still reading the data given before" if self._is_server() else "")
             self._update_state()
             return
         self._scan_begun = time.monotonic()
-        self._update_state()
         if not self._is_server():
-            self._scan_wait("Reading the data…")
+            self._scan_wait()
+            self._update_state()
 
             def started(proc, t=token):
                 self._scan_proc = proc
@@ -2729,14 +2516,13 @@ class DynamicSpectraDialog(QDialog):
         remote = self._remote()
         if self._conn is None or remote is None:
             self._scanning = False
-            self._set_scan_text("Connect to a server to read data there.", "warning")
+            self._scan_over()
             self._update_state()
             return
         bad = [p for p in paths if not p.startswith("/")]
         if bad:
             self._scanning = False
-            self._scan_error = "On the server, give the full path starting with /."
-            self._set_scan_text(self._scan_error, "error")
+            self._scan_over("On the server, give the full path starting with /.")
             self._update_state()
             return
         if self._engine_source is None:
@@ -2747,10 +2533,8 @@ class DynamicSpectraDialog(QDialog):
                 self._scan_failed(token, e)
                 return
         hints = [h for h in (self.container_edit.text().strip(),) if h]
-        self._scan_wait(
-            "Looking for the software on the server…" if self._runtime is None
-            else "Reading the data on the server…"
-        )
+        self._scan_wait("Looking for the software on the server" if self._runtime is None else "On the server")
+        self._update_state()
         scan = _ServerScan(
             remote, self._conn, self._engine_source, paths, self._runtime, hints,
             self._partitions is None and not self._partitions_asked,
@@ -2777,11 +2561,11 @@ class DynamicSpectraDialog(QDialog):
             return
         if name == "candidate":
             path, number, total = value
-            self._scan_wait(f"Trying {posixpath.basename(path)} on the server ({number} of {total})…")
+            self._scan_wait(f"Trying {posixpath.basename(path)} on the server, {number} of {total}")
         elif name == "runtime":
             self._runtime = value
             self._show_runtime(value)
-            self._scan_wait("Reading the data on the server…")
+            self._scan_wait("On the server")
         elif name == "runtime_error" and not isinstance(value, self._remote().RuntimeUnavailable):
             self._scan_failed(token, value)
         elif name == "runtime_error":
@@ -2789,10 +2573,8 @@ class DynamicSpectraDialog(QDialog):
             self._runtime = None
             tried = getattr(value, "details", "") or str(value)
             fixes = "".join(f"{fix}.\n" for fix in getattr(value, "fixes", None) or [])
-            self._scan_error = ("No software that can read Measurement Sets was found on the server.\n"
-                                f"{fixes}The field for its path is on the Processing tab (Container).\n\nTried:\n{tried}")
-            self._set_scan_text(self._scan_error, "error")
-            self.runtime_label.setText("None that works was found: give the path of one here.", "warning")
+            self._scan_over(f"{_NO_SOFTWARE}\n{fixes}\nTried:\n{tried}")
+            self.runtime_label.say("None that works was found: give the path of one here.", "warning")
             self._update_state()
         elif name == "summary":
             self._scan_done(token, value)
@@ -2802,10 +2584,12 @@ class DynamicSpectraDialog(QDialog):
             self._server_home = value if value != "/" else ""  # ("/" is what is said when it is not known)
         elif name == "outdir" and not value and self._server_home:
             self._fill_default_output(writable=False)
+            self._update_state()
         elif name == "partitions":
             self._partitions_asked = True
             self._partitions = value
             self._fill_partitions(value)
+            self._update_state()
 
     def _show_runtime(self, runtime):
         """What the server reads the data with, in the Container field: its
@@ -2814,7 +2598,7 @@ class DynamicSpectraDialog(QDialog):
         other = bool(self.container_edit.text().strip()) and not runtime.asked
         self.container_edit.setPlaceholderText(f"Auto ({posixpath.basename(used)})")
         self.container_edit.setToolTip(f"{self.CONTAINER_TIP}\nIn use: {used}")
-        self.runtime_label.setText(f"This one does not work there; {used} is used instead." if other else "", "warning")
+        self.runtime_label.say(f"This one does not work there; {used} is used instead." if other else "", "warning")
         key = self._host_key()
         if key and runtime.kind == "container" and runtime.container:
             _put(key, runtime.container)
@@ -2831,7 +2615,9 @@ class DynamicSpectraDialog(QDialog):
         if self._summary["count"] == 0:
             self._scan_failed(token, RuntimeError("no ms found"))
             return
-        self._set_scan_text("", None)
+        self._scan_over()
+        if not self._is_server() and len(self._paths()) == 1:
+            MEASUREMENT_SETS.remember(self._paths()[0])
         self._fill_products(self._summary["corr"] or LINEAR)
         self._fill_default_output()
         self._plan_changed()
@@ -2842,16 +2628,99 @@ class DynamicSpectraDialog(QDialog):
             return
         self._scanning = False
         self._summary = None
-        self._scan_error = as_sentence(friendly_scan_error(plain_error(error), remote=self._is_server()))
-        if self._is_server() and not self._connected():
-            self._scan_error = self._scan_error.rstrip(".") + ".\nEnter in the field above tries again, or sign in again."
-        self._set_scan_text(self._scan_error, "error")
         self._clear_recommendation()
         self._default_output = ""
         if not self._output_touched:
             self._show_output("")
         self._fill_summary(None)
+        self._scan_over(as_sentence(friendly_scan_error(plain_error(error), remote=self._is_server())))
         self._update_state()
+
+    def _data_name(self):
+        """What the data is called, in the title and the head: the name of its
+        folder or Measurement Set; of several, how many."""
+        paths = split_paths(self.data_edit.text())
+        if len(paths) > 1:
+            return count_sets(len(paths))
+        return os.path.basename(paths[0].rstrip("/\\")) if paths else ""
+
+    def _show_subject(self):
+        """The head: what the window is for, until there is data; then what that is."""
+        name, data = self._data_name(), self._summary
+        there = self._is_server() and self._conn is None
+        if not name:
+            self.set_subject(self.WHAT, None if there else self._choose_data, "Choose data…")
+            return
+        facts = [name]
+        if data:
+            facts += [] if len(split_paths(self.data_edit.text())) > 1 else [f"{count_sets(data['count'])}"]
+            facts += [text for label, text in describe_summary(data, self._gather()) if label in ("Frequency", "Time")]
+        self.set_subject(" · ".join(facts), None if there else self._choose_data)
+
+    def _show_left(self):
+        """The page of the large part that says how things stand."""
+        if self._state != IDLE or self._final_status and self._shows_result:
+            page = self.run_page
+        elif self._is_server() and self._conn is None:
+            self._offer_connection()
+            page = self.empty_page
+        elif self._scanning or self._summary is not None:
+            page = self.get_page
+        elif self._scan_error and not self.data_note.wrong():
+            page = self.trouble_page
+            self.trouble_page.say("", self._scan_error, "error")
+            lost = self._is_server() and not self._connected()
+            software = self._scan_error.startswith(_NO_SOFTWARE)
+            self.trouble_page.offer(*[self.software_btn] * software, self.again_btn, *[self.sign_in_btn] * lost)
+        else:
+            self._offer_data()
+            page = self.empty_page
+        self.get_page.spinner.setVisible(self._scanning)
+        if self.pages.currentWidget() is not page:
+            self.pages.setCurrentWidget(page)
+
+    def _offer(self, key, small):
+        """The empty page says ``small()``, which is made again once ``key`` changes."""
+        if key != self._offered:
+            self._offered = key
+            self.empty_page.offer(small())
+
+    def _offer_connection(self):
+        """Nobody is signed in to the server that the data is on."""
+        if self._conn_connecting:
+            self._offer("connecting", lambda: Small(
+                "server", "Connecting…", "Signing in to the server of SolarViewer's main window.",
+                links=(Start("", "Cancel", "Stop trying to connect", self._connect_clicked),)))
+            return
+        why = self._connect_error
+        first = f"The server of SolarViewer's main window could not be reached: {why.rstrip('.')}. " if why else ""
+        self._offer(("connect", why), lambda: Small(
+            "server", "Connect to the server that has the data",
+            f"{first}The Measurement Sets are read there, and only the spectrum comes to this computer.",
+            Start("server", "Connect…", "Sign in to a server over SSH", self._connect_clicked)))
+
+    def _offer_data(self):
+        """There is no data yet: how to choose some."""
+        what = "The folder that an observation was written to, or one Measurement Set in it: a folder whose name ends in .ms"
+        if self._is_server():
+            host = server_name(self._conn)
+            self._offer(("server", host), lambda: Small(
+                "folder-open", f"Choose data on {host}", what,
+                Start("folder-open", "Choose a folder…", "Look through the folders of the server", self._browse_remote_folder)))
+            return
+        ways = [Start("", "Several Measurement Sets…", "Pick some of those in a folder", self._browse_files)]
+        if self._link.connected:
+            ways.append(Start("", "From images: Light curves and spectra", "Make a spectrum from the images of a series instead",
+                              self._open_light_curves))
+        lately = MEASUREMENT_SETS.paths()[:4]
+        self._offer(("here", *lately, len(ways)), lambda: Small(
+            "folder-open", "Choose the data", what,
+            Start("folder-open", "Choose a folder…", "Pick the folder of Measurement Sets, or one of them", self._browse_folder),
+            "or drop it here", tuple(zip(lately, map(told_path, lately))), "Used lately", links=tuple(ways)))
+
+    def _open_light_curves(self):
+        """The window that makes a spectrum from images is one of the main window."""
+        self._link.send({"open_window": "light curves"})
 
     def _show_range(self, summary):
         """What Auto stands for at each end of the range, once the data is
@@ -2870,39 +2739,92 @@ class DynamicSpectraDialog(QDialog):
                          + ". A time without a date is of the day of the data; MJD seconds can be given too.")
 
     def _fill_summary(self, summary):
-        """The rows under the Data field: what the data is, what a run with
-        the settings as they are makes of it, and how long that takes."""
+        """What one will get: what a run with the settings as they are makes of the
+        data, how long that takes and where it goes; and what the data is."""
         self._show_range(summary)
-        rows, step, blank = [], 0, 0
-        if summary:
-            p = self._gather()
-            rows = describe_summary(summary, p)
-            step, blank = time_step(summary, p)
-            run_time = self._run_time_text(summary, p)
-            if run_time:
-                rows.append(("Run time", run_time))
-        while len(self._summary_rows) < len(rows):
-            name = QLabel()
-            name.setObjectName("Label")
-            name.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-            value = QLabel()
-            value.setWordWrap(True)
-            value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.summary_grid.addWidget(name, len(self._summary_rows), 0)
-            self.summary_grid.addWidget(value, len(self._summary_rows), 1)
-            self._summary_rows.append((name, value))
-        for r, (name, value) in enumerate(self._summary_rows):
-            label, text = rows[r] if r < len(rows) else ("", "")
-            name.setText(label)
-            value.setText(text)
-            set_tone(value, "warning" if label in ("Skipped", "Overlap", "Blank") else None)
-            value.setToolTip(self._row_tip(label, summary))
-            name.setVisible(bool(label))
-            value.setVisible(bool(label))
+        while self._remarks.count():
+            discard(self._remarks.takeAt(0).widget())
+        for part in (self.coverage, self.get_facts, self.data_heading, self.data_facts):
+            part.setVisible(bool(summary))
+        self.freqres_combo.setItemText(0, "Auto")
+        if not summary:
+            self.step_hint.say("")
+            return
+        p = self._gather()
+        rows = dict(describe_summary(summary, p))
+        channels, how = auto_freq_plan(summary, p)
+        bins = time_bins(summary, p)
+        auto = auto_freq_plan(summary, dict(p, freqres="auto", chanavg=effective_chanavg("auto", self.chanavg_spin.value())))
+        if auto[0]:
+            self.freqres_combo.setItemText(0, f"Auto ({auto[1]})")
+        step, blank = time_step(summary, p)
         if blank:
-            self.step_hint.setText(f"The data is sampled every {step:.4g} s: a shorter bin leaves blanks.", "warning")
+            self.step_hint.say(f"The data has a time every {step:.4g} s: a shorter bin leaves blanks.", "warning")
         else:
-            self.step_hint.setText(f"The data is sampled every {step:.4g} s." if step else "")
+            self.step_hint.say(f"The data has a time every {step:.4g} s." if step else "")
+        if channels and bins != 0:
+            times = f"{bins:,} time{'s' if bins != 1 else ''} × " if bins else ""
+            self.get_page.say(f"{times}{channels:,} channel{'s' if channels != 1 else ''}")
+        else:
+            self.get_page.say("Nothing", as_sentence(rows["Spectrum"]) + ".", "error")
+        for label in ("Skipped", "Overlap", "Blank"):
+            if label in rows:
+                self._remarks.addWidget(Remark(f"{rows[label]}.", "warning", self._row_tip(label, summary)))
+        self.get_facts.say(self._result_facts(summary, p, bins, channels, how))
+        self.data_facts.say([(label, rows[label], "") for label in ("Layout", "Size")])  # (more of it is in the head)
+        self._show_coverage(summary, p)
+
+    def _result_facts(self, summary, p, bins, channels, how):
+        """The lines under the figure: [(name, text, tooltip), ...]."""
+        facts = []
+        if bins and channels:
+            first, last = times_of(summary, p)
+            facts.append(("Times", f"{first[:19]} to {last[11:] if last[:10] == first[:10] else last} UTC, "
+                                   f"one every {p['binwidth']:g} s", ""))
+            low, high = frequencies_of(summary, p)
+            how = how.replace("one per", "one channel per").replace("each the", "each channel the").replace("as in", "channels as in")
+            facts.append(("Frequencies", f"{low:.3f} to {high:.3f} MHz, {how}", ""))
+        if not p["output"]:
+            return facts
+        path = posixpath if p["remote"] else os.path
+        files = [path.basename(p["output"]) + (f", {format_size(fits_size(bins, channels))}" if bins and channels else "")]
+        plot = plot_path_for(p["output"], p["remote"])
+        if p["saveplot"] and plot != p["output"]:
+            files.append(f"{path.basename(plot)}, a plot of about 1500 × 900 pixels")
+        facts.append(("Files", "\n".join(files), "The spectrum as a FITS file, and an image of it"))
+        folder = path.dirname(p["output"])
+        if p["remote"]:
+            where = f"{folder} on {server_name(self._conn)}"
+            if p["download"] and p["download_dir"]:
+                where += f"\nthen copied to {told_path(p['download_dir'])}"
+        else:
+            where = told_path(folder)
+        facts.append(("Saved in", where, ""))
+        run_time = self._run_time_text(summary, p)
+        if run_time and bins and channels:
+            facts.append(("Takes", run_time, "A guess from the size of the data: it can take half as long, or twice"))
+        return facts
+
+    def _show_coverage(self, summary, p):
+        """The picture of what the data covers, and what the spectrum takes of it."""
+        pieces = [(item["tmin"], item["tmax"], item["step"], *w[:3]) for item in summary["items"] for w in item["windows"]
+                  if item["tmin"] is not None and item["tmax"] is not None]
+        self.coverage.setVisible(bool(pieces))
+        if not pieces:
+            return
+        blocks = []
+        for first, last, step, low, high, channels in pieces:  # (each to its edges: these are the middles of its ends)
+            width = (high - low) / max(channels - 1, 1)
+            blocks.append((first - step / 2, last + step / 2, low - width / 2, high + width / 2))
+        begin, end, bottom, top = (pick(block[at] for block in blocks) for at, pick in enumerate((min, max, min, max)))
+        span = _times_used(begin, end, p)
+        bottom, top = max(bottom, p["startfreq"] or bottom), min(top, p["endfreq"] or top)
+        times = [mjd_seconds_to_text(t) for t in (min(piece[0] for piece in pieces), max(piece[1] for piece in pieces))]
+        if times[0][:10] == times[1][:10]:
+            times = [text[11:] for text in times]
+        band = min(piece[3] for piece in pieces), max(piece[4] for piece in pieces)
+        self.coverage.show_data(blocks, (*span, bottom, top) if span and top >= bottom else None, times,
+                                [f"{frequency:.1f} MHz" for frequency in band])
 
     @staticmethod
     def _row_tip(label, summary):
@@ -2912,11 +2834,56 @@ class DynamicSpectraDialog(QDialog):
             names = summary["overlapping"]
             return ("A beam on another source or a copy in the same folder, most likely. To leave it out, give only "
                     "the Measurement Sets you want, separated by ;\n\n" + "\n".join(names[:20]) + ("\n…" if len(names) > 20 else ""))
-        return {
-            "Spectrum": "What the output will hold with the settings of the Spectrum tab.",
-            "Blank": "Make the time bin longer, on the Spectrum tab.",
-            "Run time": "A guess from the size of the data: it can take half as long, or twice.",
-        }.get(label, "")
+        return "Make the time bin longer"
+
+    def _show_settings(self):
+        """What can be set is there once there is data to set it for, and beside the
+        titles of the blocks stands what is set in them."""
+        there = bool(self._data_name()) and not (self._is_server() and self._conn is None)
+        if there != self._settings_there:
+            self._settings_there = there
+            for name in (self.time_bin_name, self.freq_bin_name, self.baselines_name, self.product_name, self.output_name):
+                self.show_row(name, there)
+            for block in self.blocks.values():
+                block.setVisible(there)
+        if not there:
+            return
+        p = self._gather()
+        low, high = (f"{p[key]:g}" if p[key] else "" for key in ("startfreq", "endfreq"))
+        first, last = (edit.text().strip() for edit in (self.tstart_edit, self.tend_edit))
+        parts = [f"{a} to {b}{unit}" if a and b else f"from {a}{unit}" if a else f"to {b}{unit}"
+                 for a, b, unit in ((low, high, " MHz"), (first, last, "")) if a or b]
+        averaged = self.chanavg_spin.value()
+        if averaged > 1 and self.chanavg_spin.isEnabled():
+            parts.append(f"{averaged:,} channels averaged")
+        self.range_block.set_aside(", ".join(parts) or "all of it")
+        files = "FITS and plot" if p["saveplot"] else "FITS alone"
+        if p["remote"]:
+            files += ", copied here" if p["download"] else ", on the server"
+        self.files_block.set_aside(files)
+        cpus = self.ncpu_spin.value()
+        kind = self._run_kind()
+        if kind == "local":
+            said = f"{cpus} CPU{'s' if cpus > 1 else ''}" if cpus else f"all {local_cpu_count()} CPUs"
+        else:
+            how = "Slurm job" if kind == "slurm" else "at once"
+            said = f"{how}, {cpus or DIRECT_SERVER_CPUS} CPU{'s' if (cpus or DIRECT_SERVER_CPUS) > 1 else ''}"
+        self.run_block.set_aside(said)
+
+    def _what_happens(self):
+        """What pressing the button does, for the foot."""
+        kind = self._run_kind()
+        if kind == "local":
+            return "Runs on this computer for as long as this window is open"
+        host = server_name(self._conn)
+        return (f"Waits in the queue of {host}, then runs there" if kind == "slurm" else f"Runs on {host}") + (
+            ". This window can be closed meanwhile")
+
+    def _output_changed(self, *_):
+        """What is written, or where to, has changed."""
+        self._update_output_hint()
+        if self._summary:
+            self._fill_summary(self._summary)
 
     def _run_time_text(self, summary, p):
         nbytes, count = data_read(summary, p)
@@ -2978,7 +2945,7 @@ class DynamicSpectraDialog(QDialog):
             most = time_limit_seconds(limit)
             allows = f"up to {format_duration(most)}" if most else "no time limit"
             if default:
-                self.partition_combo.setItemText(0, f"{self.DEFAULT_PARTITION} ({name}, {allows})")
+                self.partition_combo.setItemText(0, f"{self.DEFAULT_PARTITION} ({name})")
             self.partition_combo.addItem(f"{name} ({allows}{'' if state == 'up' else ', ' + state})", name)
         i = self.partition_combo.findData(typed or self._pref_partition)
         self.partition_combo.setCurrentIndex(max(0, i))
@@ -3059,6 +3026,7 @@ class DynamicSpectraDialog(QDialog):
         path = self._output_path() if self._default_output else ""
         if path and path != self.output_edit.text():
             self.output_edit.setText(path)
+        self._update_output_hint()
 
     def _download_dir(self):
         """The folder for the copies as a whole path, "" if none is given: one
@@ -3072,13 +3040,13 @@ class DynamicSpectraDialog(QDialog):
             self.download_edit.setText(folder)
 
     def _update_output_hint(self, *_):
-        said = []
-        if self.output_edit.text().strip():
-            if self._is_server():
-                said.append(f"Saved on the server ({getattr(self._conn, 'host', '')}).")
-            if self._outdir_redirected and not self._output_touched:
-                said.append("The data folder is read-only, so the file goes to your home folder.")
-        self.output_where.setText(" ".join(said))
+        """What there is to know of the name, or of where the file goes."""
+        name, said, tone = typed_path(self.output_edit.text()), "", None
+        if name and self._outdir_redirected and not self._output_touched:
+            said = "The data's folder cannot be written to, so the file goes to your home folder."
+        elif name and not self.output_edit.hasFocus() and not name.lower().endswith((*FITS_NAMES, "/")):
+            said, tone = NO_FITS_NAME, "warning"  # (not while it is typed)
+        self.output_where.say(said, tone)
 
     def _run_kind(self):
         """"local", or on a server "direct" (at once, on the login node) or "slurm"."""
@@ -3105,9 +3073,10 @@ class DynamicSpectraDialog(QDialog):
             "slurm": "CPUs asked from Slurm; the job uses all of them. More than 8, or than there "
                      "are Measurement Sets, hardly make it faster.",
         }[kind])
-        for w, tip in self._slurm_tips.items():
-            w.setEnabled(kind == "slurm")
-            w.setToolTip(tip if kind == "slurm" else "Only a Slurm job uses this.")
+        for name in (self._as_name, self._container_name):
+            self.run_block.show_row(name, kind != "local")
+        for name in self._slurm_names:
+            self.run_block.show_row(name, kind == "slurm")
 
     def _recommend(self):
         """Run now or a Slurm job (unless the user has said which), and how
@@ -3126,12 +3095,7 @@ class DynamicSpectraDialog(QDialog):
             cpus = self.ncpu_spin.value() or DIRECT_SERVER_CPUS
             est = remote.recommend_mode(data, cpus)[2]
             self._recommendation = (mode, why, est)
-            takes = rough_duration(est)
-            self.mode_reason.setText(
-                f"{'A Slurm job' if mode == 'slurm' else 'Running now'} is recommended: {why}. "
-                f"{takes[0].upper()}{takes[1:]} on {cpus} CPU{'s' if cpus > 1 else ''}"
-                f"{', once it starts' if self._mode() == 'slurm' else ''}."
-            )
+            self.mode_reason.say(f"{'A Slurm job' if mode == 'slurm' else 'Running now'} is recommended: {why}.")
         self._show_limit()
 
     def _most_time(self):
@@ -3157,7 +3121,7 @@ class DynamicSpectraDialog(QDialog):
             said = f"The partition allows {format_duration(most)} at most: the job may never start."
         elif typed is not None and self._recommendation and typed < time_limit_seconds(auto):
             said = f"Less than Auto, which the estimate asks for ({auto})."
-        self.limit_hint.setText(said, "warning")
+        self.limit_hint.say(said, "warning")
 
     def _mode(self):
         return "slurm" if self.slurm_btn.isChecked() else "direct"
@@ -3172,22 +3136,42 @@ class DynamicSpectraDialog(QDialog):
         self._cpus[self._run_kind()] = value
         self._plan_changed()
 
-    def _toggle_log(self):
-        self._show_log(not self.log_view.isVisible())
+    def _show_log(self):
+        """Unfold the log of the run, and put the keys into it."""
+        self.log_section.set_open(True, remember=False)
+        self._log_folded(True)
+        self.log_view.setFocus()
 
-    def _show_log(self, show=True):
-        """The log under the tabs; hidden, the tabs take its room."""
-        self.log_view.setVisible(show)
-        self.log_toggle.setText("Hide log" if show else "Show log")
-        self._outer.setStretchFactor(self.tabs, 0 if show else 1)
+    def _log_folded(self, opened):
+        """The log, open, has as much of the room as the page over it."""
+        self._left.setStretch(self._left.indexOf(self.log_box), 1 if opened else 0)
+        self._offer_ways()
 
-    # ---------------------------- browsing --------------------------------
-
-    def _browse_data(self):
+    def _choose_data(self):
+        """The ways to choose data: a menu under the link, or the field, that asks for it."""
         if self._is_server():
             self._browse_remote_folder()
-        else:
-            self.browse_menu.exec_(self.browse_btn.mapToGlobal(self.browse_btn.rect().bottomLeft()))
+            return
+        asks = self.sender()
+        under = self.data_edit if asks is self.browse_action or not self.head.change_button.isVisible() else self.head.change_button
+        menu = self._data_menu()
+        menu.exec_(under.mapToGlobal(QPoint(0, under.height() + SPACE_XS)))
+        menu.deleteLater()
+
+    def _data_menu(self):
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)  # (the whole paths)
+        menu.addAction("Folder of Measurement Sets…", self._browse_folder)
+        menu.addAction("One or more Measurement Sets…", self._browse_files)
+        now = self.data_edit.text().strip()
+        lately = [path for path in MEASUREMENT_SETS.paths() if path != now][:LATELY]
+        if lately:
+            menu.addSeparator()
+        for path in lately:
+            action = menu.addAction(menu.fontMetrics().elidedText(told_path(path), Qt.ElideMiddle, 360).replace("&", "&&"))
+            action.setToolTip(as_typed(path))
+            action.triggered.connect(lambda _=False, path=path: self.data_chosen(path))
+        return menu
 
     def _start_dir(self):
         paths = self._paths()
@@ -3201,7 +3185,7 @@ class DynamicSpectraDialog(QDialog):
         d = QFileDialog.getExistingDirectory(self, "Select the folder of Measurement Sets", self._start_dir())
         if d:
             _put("last_browse", d)
-            self.data_edit.setText(d)
+            self.data_chosen(d)
 
     def _browse_files(self):
         """One or more MS (they are folders: the dialog is told to pick several)."""
@@ -3231,8 +3215,7 @@ class DynamicSpectraDialog(QDialog):
     def take_data(self, paths):
         """These Measurement Sets on this computer, or the folder of them, are the data."""
         self._set_run_on("local")
-        self.data_edit.setText("; ".join(paths))
-        self.tabs.show_field(self.data_edit)
+        self.data_chosen("; ".join(paths))
 
     def _pick_on_server(self, title, start):
         """The folder picked on the server, "" if none. The browser opens at
@@ -3295,8 +3278,8 @@ class DynamicSpectraDialog(QDialog):
         server = self._is_server()
         start = self.startfreq_spin.value()
         end = self.endfreq_spin.value()
-        autocorr = self.autocorr_check.isChecked()
-        all_uv = self.uv_all_check.isChecked() or autocorr  # (no baseline, no length to cut by)
+        which = self.baselines_combo.currentData()
+        limits = [spin.value() if which == BY_LENGTH else 0.0 for spin in (self.uvmin_spin, self.uvmax_spin)]
         freqres = self.freqres_combo.currentData()
         first, last = (self._summary["tmin"], self._summary["tmax"]) if self._summary else (None, None)
         return {
@@ -3304,9 +3287,9 @@ class DynamicSpectraDialog(QDialog):
             "data": self._paths(),
             "output": self._output_path(),
             "binwidth": self.binwidth_spin.value(),
-            "uvmin": 0.0 if all_uv else self.uvmin_spin.value(),  # 0 = no limit
-            "uvmax": 0.0 if all_uv else self.uvmax_spin.value(),
-            "autocorr": autocorr,
+            "uvmin": limits[0],  # 0 = no limit
+            "uvmax": limits[1],
+            "autocorr": which == AUTOCORR,
             "startfreq": start if start > 0 else None,
             "endfreq": end if end > 0 else None,
             "tstart": full_time(self.tstart_edit.text(), first, last),
@@ -3329,59 +3312,79 @@ class DynamicSpectraDialog(QDialog):
     def _can_create(self):
         """(ok, reason): whether Create can be pressed now, and if not why."""
         if self._state != IDLE:
-            return False, "One run at a time: this waits for the one under way."
+            return False, "One run at a time: this waits for the one under way"
         if self._is_server() and self._conn_connecting:
             return False, "Connecting to the server…"
         if self._is_server() and self._conn is None:
-            return False, "Connect to a server first."
+            return False, "Connect to a server first"
         if not self._paths():
             return False, self.NO_DATA
         if self._scanning:
             return False, "Reading the data…"
         if self._summary is None:
-            return False, "The data could not be read (see the Data tab)."
+            return False, "The data could not be read"
         if self._is_server() and self._runtime is None:
-            return False, "No software for reading the data was found on the server."
+            return False, "No software for reading the data was found on the server"
         return True, ""
 
     def _update_state(self):
-        """The one place that decides what can be pressed, from the run state."""
-        self._update_connection_label()  # (a connection can drop at any time)
-        ok, reason = self._can_create()
-        # (what is the matter with the data is told under its field already)
-        footer = reason if self._is_server() and self._conn is None else ""
-        self.run_btn.setEnabled(ok)
-        self.run_btn.setToolTip(reason or "Make it with the settings as they are (Enter).")
+        """The one place that decides what shows and what can be pressed, from the
+        state of the run, the data and the connection."""
         busy = self._state != IDLE
-        for page in self._pages:  # (the tabs can still be looked through)
-            page.setEnabled(not busy)
-        self.local_btn.setEnabled(not busy)
-        self.server_btn.setEnabled(not busy)
+        self._show_connection()  # (it can drop at any time)
+        self._show_subject()
+        self._show_settings()
+        self._show_left()
+        self._show_title()
         self.resume_bar.setVisible(not busy and self._resume_handle is not None)
+        self.last_btn.setVisible(not busy and not self._final_status and bool(self._result_path))
         if not busy and not self._final_status:
-            self._set_status(footer)
+            ok, reason = self._can_create()
+            # (what is missing is said in the large part, with the way to it)
+            self._say(self._what_happens() if ok else "", reason)
+            if ok:
+                self.run_btn.setToolTip("Make it with the settings as they are (Enter)")
 
     def _show_problems(self, problems):
-        errors = [p for p in problems if p[2] == "error"]
-        shown = errors or problems
-        if not shown:
-            self._clear_problem()
-            return
-        self.problem_label.setText("\n".join(p[1] for p in shown))
-        set_tone(self.problem_label, "error" if errors else "warning")
-        self.problem_label.setVisible(True)
-        if errors:
-            self._final_status = False  # (how the last run ended would read as part of it)
-            self._show_title()
-            self.progress_bar.setVisible(False)
-            self._set_status("")
-            widget = self._fields.get(errors[0][0])
-            if widget is not None:
-                self.tabs.show_field(widget)
-                widget.setFocus()
+        """Each of the ``problems`` (see validate_params) is told at its field; the
+        first field that is wrong gets the keys. What is only odd stops nothing."""
+        self._clear_problem()
+        wrong = {key: message for key, message, level in reversed(problems) if level == "error"}
+        for key in filter(wrong.get, self._fields):
+            field, note, block = self._fields[key]
+            if not note.wrong():  # (one line serves two fields: the first says what to do)
+                note.refuse(wrong[key])
+            set_tone(field, "error")
+            if block is not None:
+                block.set_open(True, remember=False)
+        if wrong:
+            self._show_field(next(filter(wrong.get, self._fields)))
+
+    def _show_field(self, key):
+        """Bring the field of the setting ``key`` into view, and give it the keys."""
+        field, note, block = self._fields[key]
+        if block is not None:
+            block.set_open(True, remember=False)
+        field.setFocus(Qt.OtherFocusReason)
+        QTimer.singleShot(FOLD_MS + 50, lambda: self.settings.ensureWidgetVisible(note if note.isVisible() else field))
 
     def _clear_problem(self, *_):
-        self.problem_label.setVisible(False)
+        for key, (field, note, _block) in self._fields.items():
+            if key != "data" and note.wrong():  # (what is wrong with the data is known from reading it)
+                note.refuse("")
+            if key != "data" and field.property("tone"):
+                set_tone(field, None)
+
+    def _setting_changed(self, *_):
+        """Another setting: what was wrong with those of before, and how the last run
+        ended, is over."""
+        self._clear_problem()
+        if self._state == IDLE:
+            self._outcome_over()
+            self._update_state()
+
+    def go(self):
+        self._create()
 
     # ---------------------------- running ---------------------------------
 
@@ -3393,29 +3396,26 @@ class DynamicSpectraDialog(QDialog):
         self._show_problems(problems)
         if any(level == "error" for _, _, level in problems):
             return
-        ok, reason = self._can_create()
-        if not ok:
-            self._set_status(reason)
+        if not self._can_create()[0]:
             return
         self._save_settings()
         self._run_token += 1
         token = self._run_token
         self._clear_outcome()
         self._submitting = False
+        self._show_result(False)
         self._enter(STARTING)
-        self.progress_bar.setRange(0, 0)
-        self.progress_bar.setVisible(True)
         self._check_output(token, p)
 
     def _check_output(self, token, p):
         """Look where the output is to go (not on the GUI thread, a network
         filesystem can be slow), and go on from there."""
-        self._set_status("Checking the output location…")
+        self._say_run("Starting", "Looking at the place where the file goes")
 
         def failed(e):
             why = plain_error(e).rstrip(".")
-            self._start_failed(token, f"Could not reach the server: {why}.\nTry again, or sign in again." if p["remote"]
-                               else f"Could not check the output location: {why}.")
+            self._start_failed(token, f"The server could not be reached: {why}. Try again, or sign in again." if p["remote"]
+                               else f"The place where the file goes could not be looked at: {why}.")
 
         task = _Task(lambda: self._remote_check(p) if p["remote"] else self._local_check(p))
         task.result.connect(lambda res: self._after_check(token, p, res))
@@ -3455,22 +3455,19 @@ class DynamicSpectraDialog(QDialog):
         exists = res["exists"]
         if exists and not p["overwrite"]:
             path = posixpath if p["remote"] else os.path
-            names = "\n".join(path.basename(f) for f in exists)
-            where = "on the server" if p["remote"] else "on this computer"
-            them = "them" if len(exists) > 1 else "it"
-            self.progress_bar.setVisible(False)  # the question waits for the user, not for work
-            self._set_status("The output already exists.")
-            reply = QMessageBox.question(
-                self, "Replace the output?",
-                f"Already in {path.dirname(p['output'])} {where}:\n\n{names}\n\nReplace {them}?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
+            names = " and ".join(path.basename(f) for f in exists)
+            several = len(exists) > 1
+            where = f"on {server_name(self._conn)}" if p["remote"] else "on this computer"
+            replace = ask(
+                self, f"Replace {names}?",
+                f"{'They are' if several else 'It is'} already in {path.dirname(p['output'])} {where}. "
+                f"What is there now would be lost.",
+                "Replace them" if several else "Replace it", "Keep them" if several else "Keep it")
             if token != self._run_token or self._state != STARTING:
                 return
-            if reply != QMessageBox.Yes:
-                self._cancel_start("Not started: the output already exists.")
-                self.tabs.show_field(self.output_edit)  # (where it can be given another name)
-                self.output_edit.setFocus()
+            if not replace:
+                self._cancel_start("Not started: the file is there already")
+                self._show_field("output")  # (where it can be given another name)
                 return
             p["overwrite"] = True
         self._begin(p)
@@ -3478,21 +3475,16 @@ class DynamicSpectraDialog(QDialog):
     def _offer_folder(self, token, p, problem):
         """The output's folder is not there: make it, if that was meant."""
         folder = (posixpath if p["remote"] else os.path).dirname(p["output"])
-        self.progress_bar.setVisible(False)  # the question waits for the user, not for work
-        self._set_status("The output folder does not exist.")
-        reply = QMessageBox.question(
-            self, "Make the folder?",
-            f"This folder does not exist {'on the server' if p['remote'] else 'on this computer'}:\n\n{folder}\n\nMake it?",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-        )
+        make = ask(self, "Make the folder?",
+                   f"{folder} is not there {f'on {server_name(self._conn)}' if p['remote'] else 'on this computer'} yet.",
+                   "Make it", harmless=True)
         if token != self._run_token or self._state != STARTING:
             return
-        if reply != QMessageBox.Yes:
+        if not make:
             self._cancel_start("")
             self._show_problems([("output", problem, "error")])
             return
-        self.progress_bar.setVisible(True)
-        self._set_status("Making the folder…")
+        self._say_run("Starting", "Making the folder")
         remote, conn = self._remote(), self._conn
         task = _Task(lambda: remote.make_folder(conn, folder) if p["remote"] else os.makedirs(folder, exist_ok=True))
         task.result.connect(lambda _: self._check_output(token, p))
@@ -3538,11 +3530,8 @@ class DynamicSpectraDialog(QDialog):
         self._result_path = None
         self._remote_result = None
         self._handle = None  # nothing to stop or poll until the server has answered
-        self._clear_outcome()
         self._reset_run_view()
-        self.log_view.clear()
-        self.progress_bar.setRange(0, 0)
-        self.progress_bar.setVisible(True)
+        self._new_log()
         params = self._engine_params(p)
         self._params = params
         self._p = p
@@ -3554,7 +3543,6 @@ class DynamicSpectraDialog(QDialog):
             self._runner.line.connect(self._local_line)
             self._runner.exited.connect(self._local_exited)
             self._enter(LOCAL)
-            self._set_status("Starting…")
             self._runner.start()
             return
         remote = self._remote()
@@ -3565,8 +3553,8 @@ class DynamicSpectraDialog(QDialog):
                 mem_gb=self.mem_spin.value() or None, time_limit=p["time_limit"], extra=[],
             )
         self._submitting = True
-        self._start_text = "Submitting to the server…" if slurm else "Starting on the server…"
-        self._set_status(self._start_text)
+        self._start_text = "Handing the job to the server" if slurm else "Starting on the server"
+        self._tick()
         conn, runtime, source = self._conn, self._runtime, self._engine_source
         token = self._run_token
 
@@ -3599,16 +3587,21 @@ class DynamicSpectraDialog(QDialog):
         return as_sentence(text) if told else f"Could not start the job: {text}"
 
     def _clear_outcome(self):
-        """How the last run ended makes way for other data or a new run (its
-        log stays until that starts)."""
-        self._final_status = False
-        self._show_title()
-        self.progress_bar.setVisible(False)
-        self.open_btn.setVisible(False)
-        self.folder_btn.setVisible(False)
-        if self.retry_btn.isVisibleTo(self):  # its result is still on the server
-            self.retry_btn.setVisible(False)
-            self._offer_resume()
+        """The same, for other data or a new run: nor does the window say any more
+        why the last one failed."""
+        self._outcome_over()
+        self.banner.hide()
+
+    def _show_result(self, there):
+        """Whether the page of the run shows what came of it, once it is over."""
+        self._shows_result = there
+        self.run_facts.say([])
+        self.plot_picture.show_image(None)
+
+    def _new_log(self):
+        self.log_view.clear()
+        self.log_section.set_aside("")
+        self.log_box.show()
 
     def _reset_run_view(self):
         self._ended = None
@@ -3625,7 +3618,6 @@ class DynamicSpectraDialog(QDialog):
         self._stop_unconfirmed = None
         self._note = None
         self._seed_elapsed = False
-        self._show_lost_buttons(False)
 
     def _start_failed(self, token, text):
         if token != self._run_token or self._closed:
@@ -3634,39 +3626,33 @@ class DynamicSpectraDialog(QDialog):
         self._fail_start(text)
 
     def _fail_start(self, text):
-        self._final_status = True
-        self._leave()
-        self.progress_bar.setVisible(False)
-        self._set_status(text, "error")
         self._log("Error: " + text)
-        self._show_log(True)
+        self.log_box.show()
+        self._leave()
+        self.fail(text, ("Show the log", self._show_log))
         self._run_ended("Failed")
 
     def _cancel_start(self, text):
         """Give up before the run exists (Stop pressed, or the output not to be replaced)."""
         self._run_token += 1  # whatever the check or the submit reports later is dropped
         self._submitting = False
-        self._final_status = True
+        self._final_status = bool(text)
         self._leave()
-        self.progress_bar.setVisible(False)
-        self._set_status(text)
-        self._show_title()
+        self.stopped(text or self._what_happens())
 
     def _enter(self, state):
         self._state = state
-        self.stop_btn.setVisible(state != IDLE)
-        self.stop_btn.setText("Cancel" if state == STARTING else "Stop")
-        self.stop_btn.setToolTip({
+        stop = {
             LOCAL: "End the run. It leaves no output.", REMOTE: "End the job on the server. It leaves no output.",
             DOWNLOADING: "End the download. The result stays on the server.",
-        }.get(state, "Do not start the run."))
-        self.stop_btn.setEnabled(True)
-        self._show_lost_buttons(False)
-        self.close_btn.setText("Close")
+        }.get(state, "Do not start the run")
         if state in (STARTING, LOCAL, REMOTE):
             self._tick_timer.start(1000)
         else:
             self._tick_timer.stop()
+        self.start_job({STARTING: "Starting", DOWNLOADING: "Downloading the result"}.get(state, self.JOB), self._stop_run)
+        self.stop_btn.setToolTip(stop)
+        self._tick()
         self._update_state()
 
     def _leave(self):
@@ -3674,18 +3660,17 @@ class DynamicSpectraDialog(QDialog):
         self._poll_timer.stop()
         self._tick_timer.stop()
         self._stopping = False
-        self.stop_btn.setVisible(False)
-        self._show_lost_buttons(False)
+        self.leave_btn.hide()
         self._update_state()
         self._offer_resume()  # (the others that were left on the server)
 
+    def _say_run(self, figure, text="", tone=None):
+        """What the page of the run says."""
+        self.run_page.heading.setText(self.JOB)
+        self.run_page.say(figure, text, tone)
+
     def _log(self, text):
         self.log_view.appendPlainText(text)
-
-    def _set_status(self, text, tone=None):
-        self.status_label.setText(text)
-        self.status_label.setVisible(bool(text))
-        set_tone(self.status_label, tone)
 
     # --- local
 
@@ -3710,7 +3695,7 @@ class DynamicSpectraDialog(QDialog):
             self._note_local_run()
             self._finish_ok(self._runlog.result or out)
         elif cancelled or self._stop_requested:
-            self._finish_fail("Stopped.", cancelled=True)
+            self._end_stopped()
         elif self._runlog.errors:
             self._finish_fail(friendly_job_error(self._runlog.errors[-1]))
         elif code < 0:
@@ -3734,7 +3719,6 @@ class DynamicSpectraDialog(QDialog):
         self._job_state = "PENDING" if handle.mode == "slurm" else "RUNNING"
         self._log(f"{'Queued' if handle.mode == 'slurm' else 'Started'} on {self._where(handle)}")
         self._enter(REMOTE)
-        self._tick()
         self._poll_timer.start(2000)
         self._poll()
 
@@ -3760,7 +3744,7 @@ class DynamicSpectraDialog(QDialog):
             if not self._closed:
                 self._log(text)
                 if self._state == IDLE:
-                    self._set_status(text, None if ok else "warning")
+                    self.banner.say(text, "info" if ok else "warning")
 
         task = _Task(lambda: remote.cancel(conn, handle))
         task.result.connect(lambda ok: done(bool(ok)))
@@ -3848,23 +3832,19 @@ class DynamicSpectraDialog(QDialog):
             self._unknown_since = None
             self._unknown_node = None
             self._gave_up = False
-            self._show_lost_buttons(False)
             reason = (status.reason or "").strip()
             self._job_state = state
             self._slurm_reason = "" if reason.lower() in ("none", "n/a") else reason
-        if state == "PENDING":
-            self.progress_bar.setRange(0, 0)
-        elif state == "RUNNING":
-            self._progress_update()
-        elif state in _TERMINAL:
+        if state in _TERMINAL:
             self._progress_update()
             self._remote_done(status)
             return
-        self._tick()
+        self._progress_update()
 
     # a job that cannot be found is looked for this long, and a server without
     # an answer for this long is asked less often
     GIVE_UP_S = 180
+
     SILENT_POLL_MS = 30000
     # a job on another login node with no log activity this long gets a hint
     STALE_HINT_S = 300
@@ -3894,21 +3874,15 @@ class DynamicSpectraDialog(QDialog):
             return
         self._gave_up = True
         self._poll_timer.stop()
-        self._show_lost_buttons(True)
         QApplication.alert(self)  # (it waits for an answer now)
         self._log(f"Checking stopped: the job's state could not be read for {format_duration(waited)} "
                   f"({self._unknown_reason}).")
-
-    def _show_lost_buttons(self, on):
-        self.forget_job_btn.setVisible(bool(on))
-        self.keep_btn.setVisible(bool(on))
 
     def _keep_checking(self):
         if self._state != REMOTE or self._handle is None:
             return
         self._gave_up = False
         self._unknown_since = time.monotonic()
-        self._show_lost_buttons(False)
         self._log("Checking again.")
         self._poll_timer.start(2000)
         self._tick()
@@ -3919,9 +3893,9 @@ class DynamicSpectraDialog(QDialog):
         if self._state != REMOTE or handle is None:
             return
         self._forget_persisted(handle)
-        self._finish_fail(
-            f"Stopped tracking job {handle.job_id}: its state could not be read ({self._unknown_reason}). "
-            "If it still runs on the server, it is not stopped.", cancelled=True)
+        self._end_stopped()
+        self.banner.say(f"Job {handle.job_id} is not followed any more: its state could not be read "
+                        f"({self._unknown_reason}). If it still runs on the server, it is not stopped.", "info")
 
     def _remote_done(self, status):
         self._poll_timer.stop()
@@ -3930,25 +3904,19 @@ class DynamicSpectraDialog(QDialog):
         if status.state == "DONE":
             path = status.result_path or self._runlog.result or handle.out_fits
             self._remote_result = path
-            late_stop = self._stop_requested and self._stop_unconfirmed is not None
-            if late_stop:
+            if self._stop_requested and self._stop_unconfirmed is not None:
                 self._log("The job finished: " + self._unconfirmed_note())
             if self._p["download"]:
                 self._download(path)
             else:
                 self._forget_persisted(handle)
                 self._finish_ok(path, remote=True)
-                if late_stop:
-                    self._set_status(self.status_label.text() + "\n" + self._unconfirmed_note(),
-                                     self.status_label.property("tone"))
-        elif status.state == "CANCELLED" and self._stop_requested:
+        elif status.state in ("CANCELLED", "FAILED") and self._stop_requested and (
+                status.state == "CANCELLED" or self._stop_unconfirmed is None):
+            # (Stop was pressed and not refused: the engine reporting a failure is
+            # what a kill looks like)
             self._forget_persisted(handle)
-            self._finish_fail("Stopped.", cancelled=True)
-        elif status.state == "FAILED" and self._stop_requested and self._stop_unconfirmed is None:
-            # Stop was pressed and not refused: the engine reporting a failure is
-            # what a kill looks like
-            self._forget_persisted(handle)
-            self._finish_fail("Stopped.", cancelled=True)
+            self._end_stopped()
         else:
             self._forget_persisted(handle)
             text = self._why_failed(status)
@@ -3983,9 +3951,7 @@ class DynamicSpectraDialog(QDialog):
         self._remote_result = remote_path
         self._enter(DOWNLOADING)
         self._show_title("Downloading")
-        self._set_status("Downloading the result…")
-        self.progress_bar.setVisible(True)
-        self.progress_bar.setRange(0, 0)  # the first bytes can be a while: the connection may be busy
+        self._say_run("Downloading", f"The spectrum is made. It is copied to {told_path(self._p['download_dir'])}")
         self._fetch = _Fetch(
             self._remote(), self._conn, self._handle, self._p["download_dir"],
             self._p["saveplot"],
@@ -3997,16 +3963,14 @@ class DynamicSpectraDialog(QDialog):
 
     def _download_progress(self, done, total):
         if total and self._state == DOWNLOADING and not self._stopping:
-            if self.progress_bar.maximum() == 0:
-                self.progress_bar.setRange(0, 1000)
-            self.progress_bar.setValue(int(1000 * done / total))
-            self._set_status(f"Downloading: {format_size(done)} of {format_size(total)}")
+            self.foot.job.progress(done, total, f"{format_size(done)} of {format_size(total)}")
 
     def _downloaded(self, paths, remote_path):
         self._fetch = None
         if self._closed:
             return
         self._forget_persisted(self._handle)
+        self._remote_result = None
         fits = next((p for p in paths if p.lower().endswith((".fits", ".fit", ".fts"))), None)
         for p in paths:
             self._log("Downloaded: " + p)
@@ -4016,71 +3980,67 @@ class DynamicSpectraDialog(QDialog):
         self._fetch = None
         if self._closed:
             return
-        cancelled = type(error).__name__.lstrip("_") == "Cancelled"
         where = self._remote_result or getattr(self._handle, "out_fits", "")
-        self._finish_fail(
-            f"Download stopped. The result is still on the server: {where}" if cancelled
-            else f"The result is on the server ({where}), but the download failed: {plain_error(error).rstrip('.')}.\n"
-                 "Retry download tries again, into the folder set on the Data tab.",
-            cancelled=cancelled,
-        )
-        self._offer_download("Download" if cancelled else "Retry download")
-
-    def _offer_download(self, text):
-        """The result is on the server only: the button that fetches it."""
-        self.retry_btn.setText(text)
-        self.retry_btn.setVisible(bool(self._handle is not None and self._remote_result))
+        if type(error).__name__.lstrip("_") == "Cancelled":
+            self._log(f"Download stopped. The result is still on the server: {where}")
+            self._finish_ok(where, remote=True)
+            return
+        text = f"The spectrum is on the server ({where}), but could not be copied: {plain_error(error).rstrip('.')}."
+        self._log(text)
+        self._final_status = True
+        self._leave()
+        self.fail(text, ("Copy it again", self._retry_download))
+        self._run_ended("Failed")
 
     def _retry_download(self):
         if self._state != IDLE or self._handle is None or not self._remote_result:
             return
-        self.retry_btn.setVisible(False)
         self._final_status = False
-        self._p["download_dir"] = self._download_dir() or self._p.get("download_dir", "")
+        self._show_result(False)
+        self._hide_resume()
+        self._p["download_dir"] = self._download_dir() or self._p.get("download_dir", "") or default_download_dir()
         self._log("Downloading the result.")
         self._download(self._remote_result)
 
-    def _stop(self):
+    def _stop_run(self):
         if self._state == STARTING:
-            note = ("Cancelled. A job that was already being submitted is being stopped on the server."
-                    if self._submitting else "Cancelled before the job started.")
-            self._cancel_start(note)
+            self._cancel_start("Stopped. A job that was on its way to the server is being stopped there."
+                               if self._submitting else "Stopped before the run began")
         elif self._state == LOCAL and self._runner is not None:
             self._begin_local_stop()
         elif self._state == REMOTE and self._handle is not None:
             if self._stopping:
                 return  # a stop (or its host-key question) is already under way
-            reply = QMessageBox.question(
-                self, "Stop the job",
-                "Stop the job on the server? It leaves no output, and a new run starts from the beginning.",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
-            if reply != QMessageBox.Yes or self._state != REMOTE:
+            stop = ask(self, "Stop the job on the server?",
+                       "It leaves no output, and a new run starts from the beginning.", "Stop the job", "Let it run")
+            if self._state != REMOTE:
                 return
-            self.stop_btn.setEnabled(False)
+            if not stop:
+                self._still_going()
+                return
             self._stopping = True
             self._stop_requested = True
             self._stop_unconfirmed = None
-            self.progress_bar.setRange(0, 0)
             self._tick()
             self._cancel_job(self._handle, retried=False)
         elif self._state == DOWNLOADING and self._fetch is not None:
             self._begin_download_stop()
 
+    def _still_going(self):
+        """The job has not been stopped: it can be asked to again."""
+        self.stop_btn.setEnabled(True)
+        self.job_says(self.JOB)
+
     def _begin_local_stop(self):
         self._stopping = True
         self._stop_requested = True
-        self.stop_btn.setEnabled(False)
-        self.progress_bar.setRange(0, 0)  # a percentage standing still would mislead
         self._runner.cancel()
         self._tick()
 
     def _begin_download_stop(self):
         self._fetch.stop = True
         self._stopping = True
-        self.stop_btn.setEnabled(False)
-        self.progress_bar.setRange(0, 0)
-        self._set_status("Stopping the download…")
+        self._say_run("Stopping…")
 
     def _cancel_job(self, handle, retried):
         remote, conn = self._remote(), self._conn
@@ -4166,7 +4126,7 @@ class DynamicSpectraDialog(QDialog):
             return  # the next poll sees the job end
         self._stopping = False
         self._stop_unconfirmed = why or "no answer"
-        self.stop_btn.setEnabled(True)
+        self._still_going()
         text = "Could not confirm that the job stopped" + (f": {why}" if why else "") + "; check it on the server."
         self._log(text)
         self._note = (text, "warning")
@@ -4178,17 +4138,22 @@ class DynamicSpectraDialog(QDialog):
         log = self._runlog
         if log.total > 0:
             self._tracker.update(log.done, log.total)
-        if self._stopping or 0 < log.total <= log.done:
-            self.progress_bar.setRange(0, 0)  # what comes now has no percentage
-        elif log.total > 0:
-            if self.progress_bar.maximum() == 0:
-                self.progress_bar.setRange(0, 1000)
-            self.progress_bar.setValue(int(1000 * (self._tracker.fraction() or 0)))
         self._tick()
 
+    def _show_progress(self):
+        """How far it is, in the foot: in per cent, with the time left."""
+        log, job = self._runlog, self.foot.job
+        pending = self._state == REMOTE and self._job_state == "PENDING"
+        if self._stopping or pending or log.total <= 0 or log.done >= log.total:
+            job.progress(0, 0, "")  # what comes now has no percentage
+            return
+        left = self._tracker.eta() if not self._silent_for() and not self._unknown_reason else None
+        said = [f"{100 * log.done / log.total:.0f}%"] + ([in_words(left)] if left else [])  # (0: longer than it seemed)
+        job.progress(int(1000 * (self._tracker.fraction() or 0)), 1000, " · ".join(said))
+
     def _run_status(self):
-        """(text, tone) of a running job, composed from everything known: the
-        one place the status line is written while a run is going."""
+        """(figure, text, tone) of a run that is going, composed from everything
+        known: the one place that says how it is."""
         remote = self._state == REMOTE
         log = self._runlog
         elapsed = time.monotonic() - self._started
@@ -4199,34 +4164,33 @@ class DynamicSpectraDialog(QDialog):
         lost = silent or remote and self._unknown_reason and self._unknown_node is None
         goes_on = known and not lost and not self._stopping
         stage = run_stage_text(log)
-        parts = []
+        share = f"{100 * log.done / log.total:.0f}%" if log.total > 0 else ""
+        lines = []
         if self._stopping:
-            parts.append("Stopping…")
+            figure = "Stopping…"
         elif pending:
-            parts.append("Waiting in the Slurm queue" + (f" ({self._slurm_reason})" if self._slurm_reason else ""))
+            figure = "In the queue"
+            lines.append("Waiting in the Slurm queue" + (f" ({self._slurm_reason})" if self._slurm_reason else ""))
+        elif stage and log.total <= 0:
+            figure = "Starting"
+            lines.append(stage)
         elif stage:
-            parts.append(stage)
-        elif log.total > 0:
-            parts.append(f"{100 * log.done / log.total:.0f}%" + (" when last seen" if lost else ""))
+            figure = "Almost done"
+            lines.append(stage)
+        elif share:
+            figure = share + (" when last seen" if lost else "")
+            what = "autocorrelations" if log.info.get("autocorr") else "baselines"
+            lines.append(f"Averaging the {what} of {count_sets(log.info.get('ms') or log.info.get('found'))}")
         elif not known:  # (picked up again, and not answered for yet)
-            parts += [] if silent or self._gave_up else ["Asking the server about the job…"]
-        elif remote:
-            parts.append("Running on the server, preparing the data")
+            figure = "No answer yet" if silent else "Job not found" if self._gave_up else "Asking the server"
+            lines += [] if silent or self._gave_up else ["How the job is doing is known in a moment"]
         else:
-            parts.append("Starting…")
-        if known:
-            parts.append(f"elapsed {format_clock(elapsed)}")
-        if log.total > 0 and goes_on and not pending:
-            eta = self._tracker.eta() if self._tracker else None
-            if eta is not None and eta >= 1:  # (0 while work is left: it takes longer than it seemed)
-                parts.append(f"about {format_duration(eta)} left")
-        if log.warnings and not self._stopping:
-            parts.append(f"{len(log.warnings)} warning{'s' if len(log.warnings) > 1 else ''} in the log")
-        lines = [" · ".join(parts)] if parts else []
-        tone = None
+            figure = "Starting"
+            lines.append("Running on the server, preparing the data" if remote else "Opening the data…")
         if remote and goes_on:
             lines.append(f"You can close this window: the job {'stays in the queue' if pending else 'goes on'}, "
                          "and is offered here the next time.")
+        tone = None
         if silent:
             gone = self._silent_for()
             again = f"asked again every {self.SILENT_POLL_MS // 1000} s" if gone >= self.GIVE_UP_S else "still trying"
@@ -4248,7 +4212,7 @@ class DynamicSpectraDialog(QDialog):
                                  f"Connect to {job} to see or stop the job.")
             elif self._gave_up:
                 lines.append(f"Cannot find the job: {self._unknown_reason}. Checking has stopped; the job "
-                             "may be gone. Forget job, or Keep checking; it is also offered here the next time.")
+                             "may be gone. It is also offered here the next time.")
             else:
                 lines.append(f"Cannot read the job's state: {self._unknown_reason}. Still checking; the "
                              "job may have ended or been removed.")
@@ -4256,17 +4220,33 @@ class DynamicSpectraDialog(QDialog):
         if self._note:
             lines.append(self._note[0])
             tone = self._note[1] or tone
-        return "\n".join(lines), tone
+        self.run_page.note.setText(format_clock(elapsed) if known else "")
+        return figure, "\n".join(lines), tone
+
+    def _offer_ways(self):
+        """What the page of the run has to press."""
+        ways = []
+        if self._state == REMOTE:
+            ways += [self.run_sign_in_btn] * (self._offline_since is not None and not self._stopping)
+            ways += [self.keep_btn, self.forget_job_btn] * self._gave_up
+        elif self._state == IDLE:
+            ways += [self.see_log_btn] * (self.status_label.property("tone") == "warning" and not self.log_section.is_open())
+        self.run_page.offer(*ways)
 
     def _tick(self):
         if self._state == STARTING and self._submitting:
-            elapsed = time.monotonic() - self._started
-            self._set_status(f"{self._start_text} · elapsed {format_clock(elapsed)}")
+            self.run_page.note.setText(format_clock(time.monotonic() - self._started))
+            self._say_run("Starting", self._start_text)
         if self._state not in (LOCAL, REMOTE):
             return
-        self._set_status(*self._run_status())
-        self._update_connection_label()
+        self._say_run(*self._run_status())
+        self._show_progress()
+        self._offer_ways()
+        self._show_run_facts()
         log = self._runlog
+        self.leave_btn.setVisible(self._state == REMOTE and not self._stopping)
+        warned = len(log.warnings)
+        self.log_section.set_aside(f"{warned} warning{'s' if warned > 1 else ''}" if warned else "")
         if self._gave_up:
             self._show_title("Job not found")
         elif self._silent_for() >= self.GIVE_UP_S:
@@ -4278,31 +4258,70 @@ class DynamicSpectraDialog(QDialog):
         elif self._state == LOCAL or self._job_state:
             self._show_title("Running")
 
+    def _show_run_facts(self):
+        """What is being made, and where: for who comes back to it after an hour."""
+        info, handle, facts = self._runlog.info, self._handle, []
+        if info.get("ntime") and info.get("nfreq"):
+            facts.append(("Makes", f"{info['ntime']:,} times × {info['nfreq']:,} channels", ""))
+        fits = self._params.get("outfits", "")
+        if self._state == REMOTE and handle is not None:
+            job = f"Slurm job {handle.pid_or_slurm_id} on {handle.host}" if handle.mode == "slurm" else handle.host
+            facts += [("File", posixpath.basename(fits), fits), ("Runs on", job, ""), ("Its log", handle.log_path, "")]
+        else:
+            facts.append(("File", os.path.basename(fits), as_typed(fits)))
+            if info.get("ncpu"):
+                facts.append(("Runs on", f"this computer, {info['ncpu']} CPU{'s' if info['ncpu'] != 1 else ''}", ""))
+        self.run_facts.say(facts)
+
     # --- ending
 
     def _finish_ok(self, path, remote=False):
         self._final_status = True
+        self._show_result(True)
         self._leave()
-        self.progress_bar.setRange(0, 1000)
-        self.progress_bar.setValue(1000)
         self._result_path = None if remote else path
         plot = plot_path_for(path, remote) if (self._p or {}).get("saveplot") else ""
         if plot and not remote and not os.path.exists(plot):
             plot = ""
-        text, tone = done_text(
-            self._runlog, self._took(), path, plot, server=getattr(self._conn, "host", "") if remote else "")
-        self._set_status(text, tone)
+        host = getattr(self._conn, "host", "") if remote else ""
+        text, tone = done_text(self._runlog, self._took(), path, plot, server=host)
         self._log(text)
-        if tone == "warning":
-            self._show_log(True)
-        self._run_ended("Done")
-        for button in (self.open_btn, self.folder_btn):
-            button.setVisible(not remote)
-        self.open_btn.setEnabled(not remote)
+        self._show_what_came(path, plot, host, text.split("\n")[1:], tone if tone == "warning" else None)
         if remote:
-            self._offer_download("Download")
+            self.finish(f"Dynamic spectrum saved on {host}", next=("Copy it here", self._retry_download))
+            self.open_btn.setToolTip(f"Copy it to {told_path(self._download_dir() or default_download_dir())}")
         else:
-            self.open_btn.setFocus()
+            self.finish("Dynamic spectrum saved", path, next=("Open it", self._open_viewer))
+            self.open_btn.setToolTip("Look at the spectrum in the dynamic spectrum viewer, clean it and measure in it")
+        self._run_ended("Done")
+
+    def _show_what_came(self, path, plot, host, lacks, tone):
+        """The page of the run says what came of it, and shows its plot."""
+        info, took = self._runlog.info, self._took()
+        self.run_page.heading.setText(f"Done in {format_duration(took)}" if took and took >= 1 else "Done")
+        self.run_page.note.setText("")
+        if info.get("ntime") and info.get("nfreq"):
+            figure = f"{info['ntime']:,} times × {info['nfreq']:,} channels"
+        else:
+            figure = posixpath.basename(path)
+        if self._stop_requested and self._stop_unconfirmed is not None:
+            lacks, tone = [*lacks, self._unconfirmed_note()], "warning"
+        self.run_page.say(figure, "\n".join(lacks), tone)
+        self.run_facts.say([("On the server", path, "")] if host else [])
+        self._offer_ways()
+        if plot and not host:
+            token = self._run_token
+            picture = _Task(lambda: QImage(plot))
+            picture.result.connect(lambda image: token == self._run_token and self._shows_result and not image.isNull()
+                                   and self.plot_picture.show_image(image))
+            picture.start()
+
+    def _end_stopped(self):
+        """The run was stopped, as the user asked."""
+        self._final_status, self._ended_as = True, ""
+        self._log("Stopped.")
+        self._leave()
+        self.stopped()
 
     def _took(self):
         """How long the run took (s), or None: of a Slurm job the work alone,
@@ -4312,27 +4331,30 @@ class DynamicSpectraDialog(QDialog):
             return self._runlog.info.get("seconds")
         return (self._ended or time.monotonic()) - self._started if self._started else None
 
-    def _finish_fail(self, text, cancelled=False):
-        self._final_status = True
-        self._leave()
-        self.progress_bar.setVisible(False)
+    def _finish_fail(self, text):
         text = as_sentence(text)
-        self._set_status(text if cancelled else "Failed. " + text, None if cancelled else "error")
-        self._show_title()
-        if cancelled or not self._runlog.errors:  # (else the log has it in the engine's words)
+        if not self._runlog.errors:  # (else the log has it in the engine's words)
             self._log(text)
-        if not cancelled:
-            self._show_log(True)
-            self._run_ended("Failed")
+        self._leave()
+        self.fail(text, ("Show the log", self._show_log))
+        self._run_ended("Failed")
 
     def _run_ended(self, how):
         """A run takes long enough to do something else meanwhile: the title
         says how it ended, and the window asks to be looked at."""
-        self._show_title(how)
+        self._ended_as = how
+        self._show_title()
         QApplication.alert(self)
 
-    def _show_title(self, how=""):
-        self.setWindowTitle(f"{how} · {self.TITLE}" if how else self.TITLE)
+    def _show_title(self, how=None):
+        """The title: how the run is doing, or how it ended, before what the
+        window has."""
+        if how is None:
+            if self._state != IDLE:
+                return
+            how = self._ended_as
+        name = self._data_name()
+        self.setWindowTitle(f"{f'{how} · ' if how else ''}{f'{name} - ' if name else ''}{self.TITLE}")
 
     # ---------------------------- persistence of jobs ---------------------
 
@@ -4392,7 +4414,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _hide_resume(self):
         self._resume_handle = None
-        self.resume_bar.setVisible(False)
+        self.resume_bar.hide()
 
     @staticmethod
     def _age_text(handle):
@@ -4415,7 +4437,7 @@ class DynamicSpectraDialog(QDialog):
         if not alive or not self._is_server() or conn is not self._conn or not host:
             return
         alive = [h for h in alive if getattr(h, "host", None) == host]
-        if self.retry_btn.isVisibleTo(self):  # (which fetches the result of the last run)
+        if self._final_status and self._remote_result:  # (the window offers the result of the last run itself)
             alive = [h for h in alive if h.job_id != self._handle.job_id]
         if not alive:
             return
@@ -4428,40 +4450,48 @@ class DynamicSpectraDialog(QDialog):
 
         self._resume_handle = handle = max(alive, key=when)
         name = posixpath.basename(str(handle.out_fits))
-        extra = f", and {len(alive) - 1} more" if len(alive) > 1 else ""
+        extra = f"; {len(alive) - 1} more after it" if len(alive) > 1 else ""
 
-        def say(stands):
-            self.resume_label.setText(f"An earlier job {stands}: {name}{self._age_text(handle)}{extra}.")
+        def say(stands, verb="Follow it", tip="Follow the job again, and copy its result here once it is there"):
+            self.job_card.say(name, f"An earlier job, {stands}{self._age_text(handle)}{extra}")
+            self.resume_btn.setText(verb)
+            self.resume_btn.setToolTip(tip)
 
         def answered(status):
             if handle is self._resume_handle and status.state in self.JOB_STANDS:
                 share = f", {100 * status.done / status.total:.0f}% done" if status.state == "RUNNING" and status.total else ""
-                say(self.JOB_STANDS[status.state] + share)
+                stands, *verb = self.JOB_STANDS[status.state]
+                say(stands + share, *verb)
 
-        say("is on this server")
+        say("on this server")
         self._update_state()
         remote = self._remote()
         task = _Task(lambda: remote.poll(conn, handle, 0))
         task.result.connect(answered)
         task.start()
 
-    JOB_STANDS = {"PENDING": "waits in the queue", "RUNNING": "is running", "DONE": "has finished",
-                  "FAILED": "has failed", "CANCELLED": "was cancelled"}
+    JOB_STANDS = {
+        "PENDING": ("waiting in the queue",),
+        "RUNNING": ("running",),
+        "DONE": ("finished", "Get the result", "Copy its spectrum to this computer, and read its log"),
+        "FAILED": ("failed", "See why", "Read what went wrong, and its log"),
+        "CANCELLED": ("cancelled", "See its log", "Read what it did before it was cancelled"),
+    }
 
     def _resume(self):
         handle = getattr(self, "_resume_handle", None)
         if handle is None or self._state != IDLE:
             return
-        if getattr(handle, "host", None) != getattr(self._conn, "host", None):
-            self._hide_resume()
-            return
         self._hide_resume()
+        if getattr(handle, "host", None) != getattr(self._conn, "host", None):
+            return
         self._clear_outcome()
         self._clear_problem()
         self._run_token += 1
         self._runlog = RunLog()
         self._tracker = ProgressTracker()
         self._started = time.monotonic()
+        self._remote_result = None
         self._handle = handle
         self._offset = 0
         self._reset_run_view()
@@ -4473,12 +4503,10 @@ class DynamicSpectraDialog(QDialog):
             "remote": True,
         }
         self._params = {"outfits": handle.out_fits}
-        self.log_view.clear()
-        self.progress_bar.setRange(0, 0)
-        self.progress_bar.setVisible(True)
+        self._show_result(False)
+        self._new_log()
+        self._log(f"Following the job on {self._where(handle)}")
         self._enter(REMOTE)
-        self._log(f"Re-attached to the job on {self._where(handle)}")
-        self._tick()
         self._poll_timer.start(2000)
         self._poll()
 
@@ -4493,7 +4521,7 @@ class DynamicSpectraDialog(QDialog):
     def _open_viewer(self):
         path = self._result_path
         if not path or not os.path.exists(path):
-            QMessageBox.warning(self, "Open in viewer", "The result file is not available on this computer.")
+            self.banner.say(f"{path or 'The spectrum'} is not there any more", "error")
             return
         path = os.path.abspath(path)
         # SolarViewer shows it in its one viewer window; without SolarViewer, a viewer of its own
@@ -4506,21 +4534,18 @@ class DynamicSpectraDialog(QDialog):
                 show_error(self, "The viewer could not be started", plain_error(e), repr(e))
                 return
         # A second press would start a second viewer before the first is up
-        self.open_btn.setEnabled(False)
+        for button in (self.open_btn, self.last_btn):
+            button.setEnabled(False)
         self._viewer_opening = begin_activity("Opening the viewer…", self, blocking=False)
         self._viewer_timer.start(VIEWER_START_MS)
-
-    def _show_folder(self):
-        folder = os.path.dirname(os.path.abspath(self._result_path))
-        if not QDesktopServices.openUrl(QUrl.fromLocalFile(folder)):
-            QMessageBox.warning(self, "Show folder", f"The folder could not be opened: {folder}")
 
     def _viewer_started(self):
         self._viewer_timer.stop()
         if self._viewer_opening is not None:
             self._viewer_opening.finish()
             self._viewer_opening = None
-            self.open_btn.setEnabled(True)
+        for button in (self.open_btn, self.last_btn):
+            button.setEnabled(True)
 
     def _on_link_message(self, message):
         """The theme follows SolarViewer's, and the window closes with it.
@@ -4547,21 +4572,18 @@ class DynamicSpectraDialog(QDialog):
         super().keyPressEvent(event)
 
     def reject(self):
-        """Esc and the window's close go the same way as the Close button."""
+        """Esc, Close and the window's X go one way, which asks where something
+        would be lost."""
         if self._closing:
-            super().reject()
+            QDialog.reject(self)
         else:
             self.close()
 
     def _confirm_close(self):
         """Whether the window may close; what a close has to stop is stopped."""
         if self._state == LOCAL:
-            reply = QMessageBox.question(
-                self, "Stop and close?",
-                "The run on this computer ends with this window, and leaves no output. Stop it and close?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
-            if reply != QMessageBox.Yes:
+            if not ask(self, "Stop and close?", "The run on this computer ends with this window, and leaves no output.",
+                       "Stop and close", "Keep it open"):
                 return False
             if self._state == LOCAL and self._runner is not None:
                 runner = self._runner
@@ -4601,18 +4623,14 @@ class DynamicSpectraDialog(QDialog):
         tasks = [t for t in self._submit_tasks if t.isRunning()]
         if not tasks:
             return True
-        starting = self._state == STARTING  # (else Cancel was pressed, and the thread stops the job)
+        starting = self._state == STARTING  # (else Stop was pressed, and the thread stops the job)
         label = "Waiting for the server to start the job…" if starting else "Stopping the job on the server…"
         if not all(self._waited_for(task, label, SUBMIT_WAIT_MS) for task in tasks):
             return False
         if any(task.isRunning() for task in tasks):
-            reply = QMessageBox.question(
-                self, "No answer from the server",
-                "The server has not said whether the job started. If it did, it runs on, and this "
-                "window will not know of it next time. Close anyway?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
-            return reply == QMessageBox.Yes
+            return ask(self, "Close without an answer?",
+                       "The server has not said whether the job started. If it did, it runs on, and this "
+                       "window will not know of it the next time.", "Close", "Keep it open")
         QCoreApplication.sendPostedEvents()  # (the thread's answer may still be on its way to the window)
         return self._state == REMOTE or not starting  # (why a start failed is told in the window)
 
@@ -4650,11 +4668,13 @@ class DynamicSpectraDialog(QDialog):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() == QEvent.ActivationChange:
-            self._update_connection_label()  # (it may have dropped while the computer slept)
+        if event.type() == QEvent.ActivationChange and hasattr(self, "conn_row"):
+            self._show_connection()  # (it may have dropped while the computer slept)
 
     def showEvent(self, event):
         super().showEvent(event)
+        if not event.spontaneous() and not self.data_edit.text():
+            self.data_edit.setFocus()  # (what a new spectrum begins with)
         if self._closed:  # shown again after a close: timers and state agree again
             self._closed = False
             self._closing = False
@@ -4668,13 +4688,20 @@ class DynamicSpectraDialog(QDialog):
                 self._poll()
             elif self._state == STARTING:
                 # the start was cancelled by the close (its token is stale)
-                self._cancel_start("Cancelled when the window was closed.")
+                self._cancel_start("Stopped when the window was closed")
             elif self._state == DOWNLOADING and self._fetch is not None and getattr(self._fetch, "stop", False):
                 self._fetch = None
-                self._finish_fail("Stopped.", cancelled=True)
+                self._end_stopped()
             elif self._state == LOCAL and (self._runner is None or not self._runner.isRunning()):
                 self._runner = None  # the close stopped the run
-                self._finish_fail("Stopped.", cancelled=True)
+                self._end_stopped()
+
+    def _outcome_over(self):
+        """How the last run ended makes way for what comes next (its log stays until
+        another run starts)."""
+        was, self._final_status, self._ended_as = self._final_status, False, ""
+        if was and self._remote_result:  # its result is still on the server
+            self._offer_resume()
 
 
 def main():
