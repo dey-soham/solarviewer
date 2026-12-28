@@ -12,6 +12,7 @@ Nothing here needs Qt.
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
+from ..utils.words import counted
 from . import ovro_lwa as lwa
 from . import radio_data_downloader as rdd
 from . import space_radio as space
@@ -307,7 +308,7 @@ class Ecallisto(Source):
         items = []
         for name in sorted(counts, key=str.upper):
             n, r = counts[name], len(receivers[name])
-            text = f"{n} file{'s' if n > 1 else ''}" + (f" · {r} receivers" if r > 1 else "")
+            text = counted(n, "file") + (f" · {r} receivers" if r > 1 else "")
             items.append((name, name, text, f"Receivers {', '.join(sorted(receivers[name]))}: the focus codes in the files' names"))
         items.append(("Every station", self.every, f"{len(files):,} files", ""))
         return items, max(counts, key=lambda s: (counts[s], s))

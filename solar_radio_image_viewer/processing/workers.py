@@ -98,10 +98,10 @@ def process_context(preload=()):
     return multiprocessing.get_context()
 
 
-def process_pool(processes, preload=(), started=None):
+def process_pool(processes, started=None):
     """A ``multiprocessing.Pool`` using :func:`process_context`. ``started``
     (of :func:`jobs_started`) is there for its jobs to say that they began."""
-    return process_context(preload).Pool(
+    return process_context().Pool(
         processes=processes, initializer=start_worker, initargs=(started,)
     )
 
@@ -196,6 +196,20 @@ def import_modules(names):
 
     for name in names:
         importlib.import_module(name)
+
+
+def import_beside(names):
+    """Import the modules ``names`` on a thread: the worker goes on with its jobs, and one
+    that needs them waits for what is left of that."""
+
+    def load():
+        try:
+            import_modules(names)
+        except Exception as e:  # (the job that needs them says so, then)
+            logger.info("Not loaded ahead: %s", e)
+
+    leave_removed_folder()  # (sunpy asks for it as it is imported)
+    threading.Thread(target=load, name="import-beside", daemon=True).start()
 
 
 def call_function(module, name, *args, **kwargs):

@@ -11,6 +11,7 @@ import os
 import shutil
 from contextlib import contextmanager
 
+from ..utils.whole_files import beside
 from .fits_io import image_stem, is_casa_image, named_as_fits
 
 CASA_EXTENSIONS = (".image", ".im")
@@ -40,7 +41,7 @@ def with_plane(path, stokes):
 
 def _part_folder(path):
     folder, name = os.path.split(os.path.abspath(path))
-    return os.path.join(folder, f".{name}.part")
+    return os.path.join(folder, beside(f".{name}", ".part"))
 
 
 def discard_part(path):

@@ -35,7 +35,7 @@ from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import ask, say_image_needed, say_region_needed, show_error, show_warning
 from ..ui.messages import notice_of, toast
-from ..ui.product_names import product_words
+from ..ui.product_names import product_name, product_words
 from ..ui.saving import may_replace, not_written, remember_folder, save_folder, telling_name
 from ..ui.work_window import WorkWindow
 
@@ -746,7 +746,7 @@ class ExportsMixin:
                 *(["channels of the cube"] if tab.plane_count > 1 else []),
                 *(["Stokes planes"] if _has_other_planes(tab) else []),
             ]
-            shown = ", ".join(filter(None, [product, tab.plane_shown().label]))
+            shown = ", ".join(filter(None, [product_name(product), tab.plane_shown().label]))
             self._saved(
                 "FITS file in Solar XY",
                 path,

@@ -275,7 +275,7 @@ class FindImageCard(StripCard):
         if not self._live:
             return Row(title, name, end=number, there=there)
         if place == strip.track.base:
-            beside = " · ".join(filter(None, (beside, "base")))
+            beside = " · ".join(filter(None, (beside, "taken away")))
         return Row(title, beside, name, number, self._pictures.get(step), there=there)
 
     def _take_names(self, names):

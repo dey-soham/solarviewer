@@ -66,7 +66,6 @@ class WentWrong(SnugDialog):
         self.details_block = Block("Details", " ".join(reason.split()), fold="went_wrong/details")
         self.details_block.body.setContentsMargins(0, 0, 0, 0)
         self.log_link = link_button("Show the log", lambda: parent.show_log(log), flush=True)
-        self.log_link.setAutoDefault(False)
         self.log_link.setProperty("dense", "true")
         self.details_block.head.addSpacing(SPACE_S)
         self.details_block.head.addWidget(self.log_link)

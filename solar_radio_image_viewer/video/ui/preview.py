@@ -666,12 +666,12 @@ class PreviewPanel(QWidget):
 
     # --- what is under way, and what is wrong
 
-    def show_working(self, text, done=0, total=0, stop=None):
+    def show_working(self, text, done=0, total=0):
         """Something is under way for the preview: ``text``, over the picture, with
-        how far it is if ``done`` of ``total`` is known, and Stop if ``stop()``
-        ends it. (Nothing is said of what is over at once.)"""
+        how far it is if ``done`` of ``total`` is known. (Nothing is said of what is
+        over at once.)"""
         if self._work is None:
-            self._work = begin_activity(text, self, blocking=False, over=self.image_label, stop=stop)
+            self._work = begin_activity(text, self, blocking=False, over=self.image_label)
         self._work.update(text, done, total)
 
     def show_idle(self):

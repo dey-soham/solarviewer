@@ -24,13 +24,14 @@ from PyQt5.QtWidgets import (
 )
 
 from ...processing.composite_rules import frequency_text
+from ...processing.image_meta import offset_text
 from ...ui.background import wait_for
 from ...ui.busy import busy
 from ...ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
 from ...ui.widgets import as_typed, quiet_button
 from ...utils.words import counted
 from ..titles import file_name, has_tenths, of_one_day, time_text
-from .helpers import _format_duration, hint
+from .helpers import word
 from .planner import PlanSpec, is_time
 
 TABLE_ROWS = 8  # of its images to be seen at a time, at most
@@ -41,15 +42,15 @@ TICK, TIME, IMAGE, CONTOURS, LAYERS = range(5)  # the table's columns
 APART = {
     "only subtracted": ("is only subtracted", "are only subtracted"),
     "none before it": ("has none before it", "have none before them"),
-    "the base": ("is the base", "are the bases"),
-    "without a base": ("is without a base", "are without a base"),
+    "the others divided by it": ("is what the others are divided by", "are what the others are divided by"),
+    "nothing to compare with": ("has nothing to compare with", "have nothing to compare with"),
 }
 
 
 def gap_text(gap):
     """How long after an image a contour file was seen ("+3.2 s"), or before
     it ("−3.2 s")."""
-    return ("−" if gap < 0 else "+") + _format_duration(abs(gap))
+    return offset_text(gap) or "+0.0 s"
 
 
 def layers_text(composite, files, gaps):
@@ -153,7 +154,7 @@ class TimesFields(QWidget):
         super().__init__()
         self.edits, self._every = (QLineEdit(), QLineEdit()), every
         self._long = None
-        self._word = hint("to")
+        self._word = word("to")
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(SPACE_S)
