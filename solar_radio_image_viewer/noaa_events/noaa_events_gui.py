@@ -508,7 +508,7 @@ class NOAAEventsViewer(
         view.installEventFilter(self)
 
         around = QVBoxLayout()
-        around.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)
+        around.setContentsMargins(SPACE_L, SPACE_S, 0, SPACE_S)
         layout.addLayout(around, 1)
         self.pages = Pages(PAGES)
         around.addWidget(self.pages)
@@ -612,7 +612,7 @@ class NOAAEventsViewer(
     def _create_events_page(self, page):
         """All that happened, in one table in time order."""
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
 
         self.filter_group = QButtonGroup(self)
@@ -646,7 +646,7 @@ class NOAAEventsViewer(
 
     def _create_cme_page(self, page):
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
 
         self.cme_table = EventTable(CME_COLUMNS, page, tips=CME_TIPS, open_column=PAGE_COLUMN)

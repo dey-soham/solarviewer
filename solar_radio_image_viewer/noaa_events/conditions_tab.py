@@ -6,17 +6,8 @@ the geomagnetic, solar wind and solar indices, and the X-ray curve.
 import logging
 from datetime import datetime, time, timedelta
 
-from PyQt5.QtCore import QEvent, QObject, Qt
-from PyQt5.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QHeaderView,
-    QWidget,
-    QVBoxLayout,
-    QLabel,
-    QTableWidget,
-    QTableWidgetItem,
-)
+from PyQt5.QtCore import QEvent, QObject
+from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from ..solar_context.active_regions import RISK_LEVELS, region_number
 from ..solar_context.archives import NotCovered
 from ..ui.busy import busy
@@ -24,20 +15,21 @@ from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.plot_theme import figure_toolbar, follow_theme
-from ..ui.styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_M, SPACE_S, SPACE_XS, themed
-from ..ui.widgets import ScrollPage, quiet_button, section
+from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
+from ..ui.value_rows import ValueRows
+from ..ui.widgets import ScrollPage, kicker, quiet_button
 
 from .day_events import flare_class, region_row
 from .indices_view import IndicesPanel, kp_text, storm_tone
 from .large_view import OwnWindow
-from .widgets import EventTable, follow_cell_tones, set_cell_tone, set_source_note, source_note
+from .widgets import EventTable, set_source_note, source_note
 from .workers import GOESPlotWorker
 
 logger = logging.getLogger(__name__)
 
-CELL_INSET = SPACE_XS + 3  # how far in the text of a card's rows sits, its title with it
 NOT_IN_LIST = "not in the day's region list"
 LEAST_ROWS = 6  # of the regions table, header included
+CARD_WIDTH = 240  # the least for a card of the page Indices, in pixels
 RISK_TONES = {"Very high": "error", "High": "warning"}
 REGION_COLUMNS = [
     "Region", "Location", "Area (MSH)", "McIntosh", "Magnetic class", "Flares", "C flare", "M flare", "X flare", "Forecast",
@@ -54,6 +46,37 @@ REGION_TIPS = {
     "X flare": CHANCE_TIP,
     "Forecast": "The three chances in a word: Very high from X 10%, High from M 50%, Moderate from M 20%, "
                 "Low from C 50%, Quiet below",
+}
+# The rows of the cards on the page Indices, and what each says
+GEOMAGNETIC = {
+    "Ap index": "How disturbed the Earth's magnetic field was over the day, 0 to 400: up to 7 is quiet, "
+                "from 30 a storm, from 100 a severe one",
+    "Kp average": "The mean of the day's eight values of Kp",
+    "Storm level": "By the largest Kp: 5 is G1, a minor storm, and 9 is G5, an extreme one",
+    "3-hour Kp values": "Kp for every three hours from 00:00 on, 0 to 9: 3- is a third below 3, 3+ a third above it",
+}
+WIND = {
+    "Speed": "How fast the solar wind came: 300 to 400 km/s is usual, and more after a CME or from a coronal hole",
+    "Density": "Protons in a cubic centimetre of the solar wind: about 5 are usual",
+    "Bz (GSM)": "The part of the wind's magnetic field that points north. The further below 0, the more of "
+                "the wind's energy gets into the Earth's field",
+    "Temperature": "Of the protons in the solar wind",
+    "Status": "By the largest speed: Slow below 350 km/s, Normal, Elevated from 500, High from 700",
+}
+SOLAR = {
+    "10.7 cm flux": "The Sun's radio flux at 2.8 GHz, F10.7: 70 sfu on a quiet Sun, over 200 on an active one",
+    "Sunspot number": "Ten for each group of spots and one for each spot",
+    "Sunspot area": "Of all spots together, in millionths of the Sun's visible half",
+    "Activity level": "By the 10.7 cm flux: Very low below 70 sfu, Low, Moderate from 90, Elevated from 120, "
+                      "High from 150, Very high from 200",
+}
+FORECAST = {
+    "Issued": "When NOAA's Space Weather Prediction Center (SWPC) wrote it",
+    "For": "The days it is for. The values below are in their order",
+    "Largest Kp": "How disturbed the Earth's magnetic field will be: 5 and more is a storm",
+    "S1 or greater": "The chance of a storm of solar protons, 10 pfu or more above 10 MeV",
+    "R1–R2": "The chance of a radio blackout by a flare of class M",
+    "R3 or greater": "The chance of a strong one, by a flare of class X",
 }
 REGIONS_NOT_FETCHED = "The regions of this day are not fetched"
 NO_FORECAST = "The flare forecast could not be fetched. Fetch again (F5) asks for it"
@@ -89,48 +112,55 @@ def region_flares(events):
     return regions
 
 
-def _values_card(title, keys, cards):
-    """A card of ``keys`` with their values in the KeyValue role, the next in the
-    row ``cards``; the card and the cells of the values."""
+def _values_card(title, names, cards):
+    """A card headed ``title``, the next of the ``cards``, with a row for each of
+    ``names``, {name: its tooltip}; the card and its rows."""
     card = QFrame()
     card.setObjectName("Card")
-    cards.addWidget(card, 1)
+    cards.add(card)
     layout = QVBoxLayout(card)
-    layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_XS)
-    block, rows = section(title, card)
-    layout.addWidget(block)
+    layout.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_XS)
+    layout.setSpacing(SPACE_XS)
+    layout.addWidget(kicker(title))
+    rows = ValueRows({name: name for name in names}, names)
+    layout.addWidget(rows)
     layout.addStretch()
-    block.findChild(QLabel).setIndent(CELL_INSET)
-    table = QTableWidget(len(keys), 2, block)
-    table.setObjectName("KeyValue")
-    table.horizontalHeader().hide()
-    table.verticalHeader().hide()
-    table.setEditTriggers(QTableWidget.NoEditTriggers)
-    table.setSelectionMode(QTableWidget.NoSelection)
-    table.setFocusPolicy(Qt.NoFocus)
-    table.setShowGrid(False)
-    table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-    table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-    table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    row_height = max(CONTROL_SMALL, table.fontMetrics().height() + SPACE_XS)
-    cells = []
-    for row, key in enumerate(keys):
-        table.setItem(row, 0, QTableWidgetItem(key))
-        value = QTableWidgetItem("—")
-        value.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        table.setItem(row, 1, value)
-        table.setRowHeight(row, row_height)
-        cells.append(value)
-    table.setFixedHeight(row_height * len(keys) + 2)
-    follow_cell_tones(table)
-    rows.addWidget(table)
-    return card, cells
+    return card, rows
+
+
+class _Cards(QWidget):
+    """Cards beside each other, in rows of two where they would be too narrow."""
+
+    def __init__(self):
+        super().__init__()
+        self._cards, self._laid = [], None
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(SPACE_M)
+
+    def add(self, card):
+        card.setParent(self)
+        self._cards.append(card)
+
+    def event(self, event):
+        """A card came or went, or there is another width for them."""
+        if event.type() in (QEvent.LayoutRequest, QEvent.Resize, QEvent.Show):
+            shown = [card for card in self._cards if not card.isHidden()]
+            columns = len(shown) if self.width() >= len(shown) * CARD_WIDTH else 2
+            if (shown, columns) != self._laid:
+                self._laid = shown, columns
+                for card in self._cards:
+                    self._grid.removeWidget(card)
+                for number, card in enumerate(shown):
+                    self._grid.addWidget(card, *divmod(number, columns))
+                for column in range(len(self._cards)):
+                    self._grid.setColumnStretch(column, column < columns)
+        return super().event(event)
 
 
 class _StripsOverCards(QObject):
     """The ``strips`` of the indices over the cards ``below`` them, on ``page``.
-    In a low window the strips get lower first; then the cards scroll."""
+    In a low window the strips give way first; then the cards scroll."""
 
     def __init__(self, page, strips, below):
         super().__init__(page)
@@ -138,15 +168,19 @@ class _StripsOverCards(QObject):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        layout.addWidget(strips)
+        over = QHBoxLayout()
+        over.setContentsMargins(0, 0, SPACE_L, 0)
+        over.addWidget(strips)
+        layout.addLayout(over)
         layout.addWidget(ScrollPage(below), 1)  # (the strips keep the time column whole)
         page.installEventFilter(self)
         below.installEventFilter(self)
 
     def _fit(self):
         inside = self._below.layout()
-        cards = max(inside.sizeHint().height(), inside.heightForWidth(self._page.width()))
-        self._strips.set_compact(self._strips.full_height() + SPACE_S + cards > self._page.height())
+        bar = SPACE_L - inside.contentsMargins().right()  # (what the scroll bar has of the margin)
+        self._strips.fit(self._page.height() - SPACE_S - inside.heightForWidth(self._page.width() - bar))
+        self._page.layout().activate()  # (at once, or a scroll bar shows for a moment)
 
     def eventFilter(self, watched, event):
         """The page got another size; or a card came, or a longer text."""
@@ -172,7 +206,7 @@ class ConditionsTabMixin:
     def _create_regions_view(self, page):
         """The day's regions, on a ``page`` that scrolls in a low window."""
         layout = QVBoxLayout(page.widget())
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
         self.ar_table = EventTable(REGION_COLUMNS, page.widget(), tips=REGION_TIPS)
         self.ar_table.setMinimumHeight(LEAST_ROWS * CONTROL_HEIGHT)
@@ -197,57 +231,18 @@ class ConditionsTabMixin:
         self.indices = IndicesPanel(self.day_axis)
         below = QWidget()
         below_layout = QVBoxLayout(below)
-        below_layout.setContentsMargins(0, 0, 0, 0)
+        below_layout.setContentsMargins(0, 0, SPACE_L, 0)
         below_layout.setSpacing(SPACE_S)
         _StripsOverCards(page, self.indices, below)
-        cards = QHBoxLayout()
-        cards.setSpacing(SPACE_M)
-        below_layout.addLayout(cards)
+        cards = _Cards()
+        below_layout.addWidget(cards)
         below_layout.addStretch()
 
-        _geo_card, (
-            self.geo_ap_label,
-            self.geo_kp_avg_label,
-            self.geo_storm_label,
-            self.geo_kp_vals_label,
-        ) = _values_card(
-            "Geomagnetic activity (daily)",
-            ("Ap index", "Kp average", "Storm level", "3-hour Kp values"),
-            cards,
-        )
-
-        self.wind_card, (
-            self.sw_speed_label,
-            self.sw_density_label,
-            self.sw_bz_label,
-            self.sw_temp_label,
-            self.sw_status_label,
-        ) = _values_card("Solar wind (daily)", ("Speed", "Density", "Bz (GSM)", "Temperature", "Status"), cards)
+        _card, self.geomagnetic = _values_card("Geomagnetic activity (daily)", GEOMAGNETIC, cards)
+        self.wind_card, self.wind = _values_card("Solar wind (daily)", WIND, cards)
         self.wind_card.hide()  # Only show when available
-
-        _f107_card, (
-            self.f107_value_label,
-            self.sunspot_number_label,
-            self.sunspot_area_label,
-            self.f107_activity_label,
-        ) = _values_card(
-            "Solar indices (daily)",
-            ("10.7 cm flux", "Sunspot number", "Sunspot area", "Activity level"),
-            cards,
-        )
-
-        self.forecast_card, (
-            self.fc_issued_label,
-            self.fc_days_label,
-            self.fc_kp_label,
-            self.fc_s1_label,
-            self.fc_r1_label,
-            self.fc_r3_label,
-        ) = _values_card(
-            "SWPC forecast, today only",
-            ("Issued", "For", "Largest Kp", "S1 or greater", "R1–R2", "R3 or greater"),
-            cards,
-        )
+        _card, self.solar = _values_card("Solar indices (daily)", SOLAR, cards)
+        self.forecast_card, self.forecast = _values_card("SWPC forecast, today only", FORECAST, cards)
         self.forecast_card.hide()
 
         self.records_status = QLabel()  # which of an archive's versions the strips are drawn from
@@ -381,30 +376,20 @@ class ConditionsTabMixin:
         source = f". Daily solar indices: {conditions.data_source}" if f107 else ""
         set_source_note(self.index_credits_label, f"{INDEX_CREDITS}{source}")
 
-        # 1. Geomagnetic Data (Kp)
+        rows = self.geomagnetic
+        rows.say("Ap index", f"{kp.ap_value}" if kp else "")
+        rows.say("Kp average", f"{kp.kp_avg:.1f}" if kp else "")
+        rows.say("3-hour Kp values", " ".join(kp_text(value) for value in kp.kp_values) if kp else "")
         if kp:
-            self.geo_ap_label.setText(f"{kp.ap_value}")
-            self.geo_kp_avg_label.setText(f"{kp.kp_avg:.1f}")
-            self.geo_kp_vals_label.setText(" ".join(kp_text(v) for v in kp.kp_values))
-
-            self.geo_storm_label.setText(f"{kp.storm_level}")
-            set_cell_tone(self.geo_storm_label, storm_tone(kp.kp_max))
+            rows.say("Storm level", kp.storm_level, tone=storm_tone(kp.kp_max))
         else:
-            for cell in (self.geo_ap_label, self.geo_kp_avg_label, self.geo_kp_vals_label):
-                cell.setText("—")
-            self.geo_storm_label.setText(missing("kp_index"))
-            set_cell_tone(self.geo_storm_label, None)
+            rows.say("Storm level", missing("kp_index"))
 
-        # F10.7 Flux (historical daily data)
-        if f107:
-            self.f107_value_label.setText(f"{f107.flux_value:.1f} sfu")
-            self.sunspot_number_label.setText(f"{f107.sunspot_number}")
-            self.sunspot_area_label.setText(f"{f107.sunspot_area} × 10⁻⁶ hemisphere")
-            self.f107_activity_label.setText(f"{f107.activity_level}")
-        else:
-            for cell in (self.f107_value_label, self.sunspot_number_label, self.sunspot_area_label):
-                cell.setText("—")
-            self.f107_activity_label.setText(missing("f107_flux"))
+        rows = self.solar  # (of the day, as archived)
+        rows.say("10.7 cm flux", f"{f107.flux_value:.1f}" if f107 else "", "sfu")
+        rows.say("Sunspot number", f"{f107.sunspot_number}" if f107 else "")
+        rows.say("Sunspot area", f"{f107.sunspot_area}" if f107 else "", "× 10⁻⁶ hemisphere")
+        rows.say("Activity level", f107.activity_level if f107 else missing("f107_flux"))
 
     def clear_regions_and_indices(self, text):
         """Nothing to show yet for this date: ``text`` says how to change that."""
