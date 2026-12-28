@@ -1,0 +1,217 @@
+"""
+All keys and mouse gestures of SolarViewer, by what one does with them: the one
+place that knows them, for the window "Keyboard shortcuts" (dialogs/shortcuts.py)
+and the few on the picture (core/keys_card.py).
+
+A command stands here by its name in the table of places (core/places.py), which
+has its keys and its words. The rest are gestures, and the keys that are handled
+where they are pressed: ``handle_view_key`` (viewer.py: R, 1, +, -, the arrows,
+the tools), the regions' (tools/roi_stats.py ``_on_region_key``), the
+annotations' (tools/annotations.py ``_annot_key``), the ruler's and the profile's
+(tools/measuring.py ``_on_measure_key``), the page's (core/compare.py: [ ] { }),
+the tabs' (core/menus.py ``_create_tab_keys``), those of "All images"
+(ui/picture_grid.py), and those of the other windows. tests/test_shortcuts.py
+presses them and holds this list against them.
+"""
+
+import sys
+from typing import NamedTuple
+
+from PyQt5.QtGui import QKeySequence
+
+from .places import COMMANDS
+
+
+class Row(NamedTuple):
+    """``keys``: each does it. ``text``: what they do. ``more``: other words
+    to find it by, which its tooltip shows."""
+
+    keys: tuple
+    text: str
+    more: str = ""
+
+
+class Group(NamedTuple):
+    """``window``: whose keys they are, "" for the main window."""
+
+    title: str
+    rows: tuple  # of Row, or of the names of commands
+    window: str = ""
+
+
+# The other windows that have keys of their own, by what calls for their keys
+HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, SERVER_FILES, CALIBRATION, LOG_FILES, VIDEO = (
+    "helioviewer", "solar activity", "spectrum", "light curves", "server files", "calibration", "log files", "video")
+
+GROUPS = (
+    Group("Look closer", (
+        "whole image", "one degree", "zoom in", "zoom out",
+        Row(("Scroll", "Pinch"), "Zoom about the pointer", "Preferences > Images turns this off"),
+        Row(("Right-drag",), "Zoom to the box drawn"),
+        Row(("Double-click",), "Zoom in, with the tool Move; with Shift, zoom out. On an annotation, change it"),
+        Row(("Middle-drag",), "Move the picture; with the tool Move, the left button does it too"),
+        Row(("Arrow keys",), "Move the picture; while the whole image is shown, Left and Right go to the one before and after", "pan"),
+        Row(("Right-click",), "What can be done at that place"),
+        Row(("Enter",), "Draw the picture again", "redraw refresh"),
+    )),
+    Group("Go through the images", (
+        "play", "previous image", "next image", "first image", "last image", "find an image", "all images",
+        "higher frequency", "lower frequency", "previous channel", "next channel",
+    )),
+    Group("On the strip under the picture", (
+        Row(("Click", "Drag"), "Go to that image; the images pass while it is dragged", "timeline"),
+        Row(("Scroll",), "Step from image to image", "timeline"),
+        Row(("Shift+Drag",), "Mark a part to play alone; a double-click takes the mark away", "timeline"),
+    )),
+    Group("Measure", (
+        "move", "region", "region ellipse", "ruler", "profile", "annotate", "annotate text", "annotate arrow",
+        "fit a source", "delete",
+        Row(("Arrow keys",), "Move what is selected by a pixel, with the tool that drew it; with Shift by ten", "nudge"),
+        Row(("Shift+Drag",), "A square or a circle; a level or upright line; 15° steps when something is turned"),
+        Row(("Shift+Click",), "Select one annotation more, or one less"),
+        Row(("Enter",), "Change the selected annotation"),
+        Row(("Esc",), "Drop what is being drawn, or put the tool away; with the tool Move, deselect. "
+                      "It also stops the images that play, leaves a field, and ends the full screen"),
+    )),
+    Group("Colours and range", ("full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look")),
+    Group("Combine", (
+        "composite",
+        Row(("D",), "The difference from the image before, or the one shown last; again, the image itself",
+            "less the image before running base difference subtract"),
+    )),
+    Group("Files", (
+        "open", "paste path", "connect", "save figure", "save fits", "save solar xy", "save part", "save region casa")),
+    Group("Edit", ("undo", "redo", "copy picture")),
+    Group("Windows and tabs", (
+        "new tab", "close tab",
+        Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next tab"),
+        Row(("Ctrl+Shift+Tab", "Ctrl+PgUp"), "Previous tab"),
+        "inspector", "full screen", "dark theme", "image information", "light curves", "move the sun", "preferences", "messages",
+        "exit",
+    )),
+    Group("Find help", ("find a command", "keyboard shortcuts")),
+    Group("All images", (
+        Row(("Arrow keys", "Home", "End", "Page"), "Go from picture to picture; with Shift, select them on the way", "overview"),
+        Row(("Enter", "Double-click"), "Show that image", "overview"),
+        Row(("Esc",), "Go back to the image it was opened from", "overview"),
+        Row(("Ctrl+Space", "Ctrl+Click"), "Select one more, or one less", "overview"),
+        Row(("Ctrl+A", "Drag"), "Select all of them, or those the box touches", "overview"),
+        Row(("Ctrl+C",), "Copy the names of the selected images", "overview"),
+        Row(("Scroll",), "Go through the pictures; in a table the way it is longer, with Shift the other way", "overview"),
+        Row(("Ctrl+Scroll",), "Larger or smaller pictures", "overview"),
+    )),
+    Group("Light curves and spectra", (
+        Row(("Left", "Right"), "The image before or after"),
+        Row(("Up", "Down"), "The same time at the next higher or lower frequency"),
+        Row(("Home", "End"), "The first or the last image"),
+        Row(("Space",), "Play the images, or stop"),
+        Row(("Ctrl+C",), "Copy the numbers"),
+        Row(("Ctrl+Z",), "Undo the last change to a region or to the line; with Shift, make it again"),
+    ), LIGHT_CURVES),
+    Group("Dynamic spectrum viewer", (
+        Row(("M",), "Tool Mask: drag a box over what to blank"),
+        Row(("K",), "Tool Keep: drag a box over what the flagging must leave alone"),
+        Row(("P",), "Tool Profile: click a point for its light curve and its spectrum"),
+        Row(("D",), "Tool Drift: click a burst's start, then its end"),
+        Row(("Esc",), "Tool Pan again"),
+        Row(("Delete", "Backspace"), "Remove the box that is selected"),
+        Row(("[", "]"), "Previous or next page of a long spectrum"),
+        Row(("+", "=", "Ctrl++"), "Zoom in"),
+        Row(("-", "Ctrl+-"), "Zoom out"),
+        Row(("R",), "The whole spectrum"),
+        Row(("Arrow keys",), "Move the view"),
+        Row(("Ctrl+G",), "Go to a time"),
+        Row(("Ctrl+T",), "Show the data between two times"),
+        Row(("Ctrl+Shift+C",), "Before and after the cleaning, side by side"),
+        Row(("Ctrl+O",), "Open a spectrum; with Shift, from a server"),
+        Row(("Ctrl+S",), "Save the cleaned spectrum"),
+        Row(("Ctrl+E",), "Save the figure"),
+        Row(("Ctrl+M",), "The headers of the file"),
+        Row(("Ctrl+Z",), "Undo the last mask, Keep box or Revert; with Shift, make it again"),
+    ), SPECTRUM),
+    Group("Images of the Sun (Helioviewer)", (
+        Row(("Space", "P"), "Play the frames, or stop"),
+        Row(("[", "]"), "Previous or next frame"),
+        Row(("{", "}", "Home", "End"), "First or last frame"),
+        Row(("Alt+[", "Alt+]"), "Previous or next flare"),
+        Row(("<", ">"), "Slower or faster"),
+        Row(("+", "-"), "Zoom in or out"),
+        Row(("R",), "The whole picture"),
+        Row(("D",), "Running difference, base difference, or none"),
+        Row(("G",), "Choose another part of the Sun"),
+        Row(("Alt+Left", "Alt+Right"), "The times before or after"),
+        Row(("Enter", "Ctrl+L"), "Load the frames"),
+        Row(("Ctrl+F",), "Find an instrument"),
+        Row(("Ctrl+S",), "Save this frame"),
+        Row(("Ctrl+E",), "Save the frames as a video"),
+    ), HELIOVIEWER),
+    Group("Solar activity", (
+        Row(("Alt+Left", "Alt+Right"), "The day before or after"),
+        Row(("[", "]"), "Previous or next event"),
+        Row(("Esc",), "Clear the chosen time"),
+    ), SOLAR_ACTIVITY),
+    Group("Images on a server", (
+        Row(("Alt+Left",), "Back to the folder before"),
+        Row(("Alt+Up",), "The folder above"),
+        Row(("Alt+Home",), "The home folder"),
+        Row(("Ctrl+L",), "Type a path"),
+        Row(("Ctrl+F",), "Find a file in this folder"),
+        Row(("F5",), "Read the folder again"),
+    ), SERVER_FILES),
+    Group("Calibration tables", (
+        Row(("T",), "Amplitude or phase"),
+        Row(("B",), "Both, the phase under the amplitude"),
+        Row(("1", "2", "3", "4"), "Over frequency, over time, by antenna, or as a waterfall"),
+        Row(("[", "]", "PgUp", "PgDown"), "Previous or next page of antennas"),
+        Row(("{", "}"), "First or last page"),
+        Row(("Ctrl+F",), "Find an antenna; Enter goes to the next one"),
+        Row(("+", "-"), "Zoom in or out: about the pointer, or in all plots"),
+        Row(("R",), "The whole plot"),
+        Row(("Backspace",), "The view before"),
+        Row(("Arrow keys",), "Move the plots"),
+        Row(("Scroll", "Drag", "Right-drag", "Double-click"), "Zoom, move, zoom to a box, go closer, as on the picture"),
+        Row(("Right-click",), "One antenna alone, exact limits, and what else can be done there"),
+        Row(("Esc",), "Step back: from the antenna found, from one alone, from a zoom"),
+        Row(("Ctrl+O",), "Open a table"),
+        Row(("F5",), "Read it again"),
+        Row(("Ctrl+S",), "Save the figure"),
+        Row(("Ctrl+C",), "Copy the picture"),
+    ), CALIBRATION),
+    Group("Log files", (
+        Row(("Ctrl+O",), "Open a log"),
+        Row(("Ctrl+F",), "Search; or just type"),
+        Row(("Esc",), "Clear the filters"),
+        Row(("Ctrl+T",), "Only the last lines, or all"),
+        Row(("Ctrl+.", "Ctrl+,"), "Next or previous error"),
+        Row(("Home", "End"), "First or last line"),
+        Row(("Ctrl+C",), "Copy the selected lines"),
+        Row(("F5",), "Read the file again"),
+        Row(("Ctrl+E",), "Save the lines as CSV"),
+    ), LOG_FILES),
+    Group("Save video", (
+        Row(("Ctrl+Enter",), "Make the video"),
+        Row(("Space",), "Take the frame of the list, or leave it out"),
+    ), VIDEO),
+)
+
+# The few that are shown on the picture, for who begins
+ON_A_CARD = ("play", "previous image", "next image", "whole image", "zoom in", "zoom out", "move", "region", "ruler",
+             "undo", "find a command", "keyboard shortcuts")
+
+
+def native(key):
+    """``key`` as the keyboard of this computer has it: on a Mac, ⌘ for Ctrl."""
+    return QKeySequence(key).toString(QKeySequence.NativeText) if sys.platform == "darwin" else key
+
+
+def row_of(row):
+    """The Row of a command's name (one that is a Row already stays)."""
+    if isinstance(row, Row):
+        return row
+    command = COMMANDS[row]
+    return Row(tuple(map(native, command.keys)), command.name.rstrip("…"), f"{command.place} {command.also}")
+
+
+def groups_for(window=""):
+    """The groups, those of ``window`` first."""
+    return sorted(GROUPS, key=lambda group: group.window != window)

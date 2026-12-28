@@ -21,6 +21,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTim
 from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QImage, QPainter, QPainterPath
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from ..core.places import menu_path
 from ..processing.fits_io import SPECTRUM
 from .file_facts import MONTHS, day_text, facts_of, folder_text, joined
 from .icons import icon
@@ -391,7 +392,7 @@ class EmptyCanvas(QWidget):
         heading.addWidget(word)
         heading.addStretch()
         self.all_button = link_button("All recent files", self.allRecentRequested)
-        self.all_button.setToolTip("The whole list, as in File > Open recent")
+        self.all_button.setToolTip(f"The whole list, as in {menu_path('recent files')}")
         heading.addWidget(self.all_button)
         self._lately.layout().addLayout(heading)
         self.recent = _Rows()

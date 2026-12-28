@@ -1,11 +1,14 @@
 """
-The keys of a window and what they do, in groups, with a field to find one: those
-of the main one (Help > Keyboard shortcuts), and F1 in the windows for other
-files.
+Help > Keyboard shortcuts: all keys and mouse gestures (core/keys.py), by what
+one does with them, with a field to find one. They can be copied or printed, and
+a few of them stay on the picture if the user likes (core/keys_card.py).
 """
+
+import html
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
+    QApplication,
     QDialog,
     QFrame,
     QGridLayout,
@@ -18,33 +21,32 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..ui.geometry import fit_to_screen, needed_height
+from ..core.keys import groups_for, row_of
+from ..ui.controls import Switch
+from ..ui.geometry import fit_to_screen
 from ..ui.icons import as_search_field
-from ..ui.styles import SPACE_M, SPACE_S
-from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL
+from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts, rule
 
-# What a key does is given at least this width (pixels)
-TEXT_WIDTH = 250
-OTHERS = "The other windows have keys of their own, shown in their menus and tooltips."
+TEXT_WIDTH = 250  # pixels: what a key does is given at least so much room
 
 
 class ShortcutsDialog(QDialog):
-    """``columns``: groups of shortcuts, a list of them for each of two
-    columns, which stand side by side where the window is wide enough and
-    one under the other where it is not. A group is (title, rows), a row
-    (keys, what they do) or, with more words to find it by, which its
-    tooltip shows, (keys, what they do, more); keys that do the same are
-    written with "  or  " between them. ``note`` stands under them."""
+    """``window``: the one it was opened from, by its name in core/keys.py, for
+    its keys to come first ("" is the main window). ``card``, if given, is the
+    pair (whether a few keys are on the picture, what puts them there or takes
+    them away)."""
 
-    def __init__(self, columns, parent=None, note=OTHERS):
+    def __init__(self, parent=None, window="", card=None):
         super().__init__(parent)
         self.setWindowTitle("Keyboard shortcuts")
-        self._groups = []  # (group box, its title, its rows as (widgets, words, keys))
+        self.groups = [(group.title, [row_of(row) for row in group.rows]) for group in groups_for(window)]
+        self._groups = []  # (group box, its title, its rows as (widgets, (words, more words), keys))
         self._side_by_side = None
 
         layout = dialog_layout(self)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find a key or what it does: zoom, save, Ctrl+S…")
+        self.search.setPlaceholderText("Find a key or what it does: zoom, region, Ctrl+S…")
         self.search.setToolTip("Keeps the shortcuts with all these words, or with this key. Esc empties it")
         as_search_field(self.search)
         self.search.textChanged.connect(self.show_matching)
@@ -56,16 +58,21 @@ class ShortcutsDialog(QDialog):
 
         content = QWidget()
         self._across = QHBoxLayout(content)
-        self._across.setContentsMargins(0, 0, SPACE_S, 0)
-        self._across.setSpacing(SPACE_M)
+        self._across.setContentsMargins(0, 0, SPACE_M, SPACE_S)
+        self._across.setSpacing(SPACE_XL)
         self._columns = []
-        for _ in columns:
+        for _ in range(2):
             column = QVBoxLayout()
-            column.setSpacing(SPACE_M)
+            column.setSpacing(SPACE_L)
             column.addStretch()
             self._across.addLayout(column)
             self._columns.append(column)
-        self._boxes = [[self._group(title, rows) for title, rows in groups] for groups in columns]
+        self._boxes = [[], []]
+        half = sum(len(rows) + 2 for _title, rows in self.groups) / 2  # (a heading takes the room of two)
+        filled = 0
+        for title, rows in self.groups:
+            self._boxes[filled >= half].append(self._group(title, rows))
+            filled += len(rows) + 2
 
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
@@ -73,12 +80,19 @@ class ShortcutsDialog(QDialog):
         self._scroll.setWidget(content)
         layout.addWidget(self._scroll, 1)
 
-        note = QLabel(note)
-        note.setObjectName("Hint")
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        box, _ = button_bar(secondary=("Close", self.accept))
-        layout.addWidget(box)
+        layout.addWidget(rule())
+        foot = QHBoxLayout()
+        if card is not None:
+            shown, show = card
+            self.on_picture = Switch("A few of them on the picture")
+            self.on_picture.setToolTip("A small card in a corner of the picture, for the first days")
+            self.on_picture.setChecked(shown)
+            self.on_picture.toggled.connect(show)
+            foot.addWidget(self.on_picture)
+        foot.addStretch()
+        box, _ = button_bar(secondary=("Close", self.accept), extras=(("Copy", self.copy), ("Print…", self.print_out)))
+        foot.addWidget(box)
+        layout.addLayout(foot)
 
         # The keys' column is as wide as the widest keys, in every group, so
         # that what they do lines up
@@ -89,30 +103,26 @@ class ShortcutsDialog(QDialog):
         )
         for group, _, _ in self._groups:
             group.layout().setColumnMinimumWidth(0, keys_width)
-        self._column_width = keys_width + TEXT_WIDTH + 2 * SPACE_M
-        width = self._column_width + 4 * SPACE_M
-        self.setMinimumSize(width, max(320, needed_height(self, width)))
-        fit_to_screen(self, 2 * self._column_width + 5 * SPACE_M, 760)
+        self._column_width = keys_width + TEXT_WIDTH + SPACE_L
+        self.setMinimumSize(self._column_width + 4 * SPACE_M, 320)
+        fit_to_screen(self, 2 * self._column_width + 5 * SPACE_L, 760)
         self.search.setFocus()
 
     def _group(self, title, rows):
         group = QGroupBox(title)
         grid = QGridLayout(group)
         grid.setContentsMargins(0, 0, 0, SPACE_M)
-        grid.setHorizontalSpacing(SPACE_M)
+        grid.setHorizontalSpacing(SPACE_L)
         grid.setVerticalSpacing(SPACE_S)
         grid.setColumnStretch(1, 1)
         shown = []
-        for number, (keys, text, *more) in enumerate(rows):
-            keys = [key.strip() for key in keys.split("  or  ")]
-            caps = key_caps(keys)
-            label = QLabel(text)
+        for number, row in enumerate(rows):
+            caps, label = key_caps(row.keys), QLabel(row.text)
             label.setWordWrap(True)
-            label.setToolTip(" ".join(more))
             grid.addWidget(caps, number, 0, Qt.AlignTop)
             grid.addWidget(label, number, 1)
-            words = " ".join([*keys, text, *more]).lower()
-            whole = {key.lower() for key in keys} | {part.lower() for key in keys for part in key_parts(key)}
+            words = " ".join([*row.keys, row.text]).lower(), row.more.lower()
+            whole = {key.lower() for key in row.keys} | {part.lower() for key in row.keys for part in key_parts(key)}
             shown.append(((caps, label), words, whole))
         self._groups.append((group, title.lower(), shown))
         return group
@@ -132,17 +142,19 @@ class ShortcutsDialog(QDialog):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._arrange(self.width() >= 2 * self._column_width + 5 * SPACE_M)
+        self._arrange(self.width() >= 2 * self._column_width + 5 * SPACE_L)
 
     def show_matching(self, text):
         """Show the shortcuts ``text`` is a key of ("r", "ctrl+s"), else
         those with all its words in their keys or in what they do, and the
-        groups titled so ("mouse"), else those with them in the two."""
+        groups titled so ("measure"), else those with them in the everyday
+        words for it, or in the two."""
         text = text.lower().strip()
         words = text.split()
         ways = [
-            lambda title, row, keys: all(word in row for word in words) or set(words) <= set(title.split()),
-            lambda title, row, keys: all(word in f"{title} {row}" for word in words),
+            lambda title, row, keys: all(word in row[0] for word in words) or set(words) <= set(title.split()),
+            lambda title, row, keys: all(word in " ".join(row) for word in words),
+            lambda title, row, keys: all(word in " ".join((title, *row)) for word in words),
         ]
         if len(text) == 1 or "+" in text:
             ways.insert(0, lambda title, row, keys: text in keys)
@@ -157,6 +169,43 @@ class ShortcutsDialog(QDialog):
             group.setVisible(any(hits))
         self._scroll.setVisible(any(map(any, found)))
         self._none_found.setVisible(not any(map(any, found)))
+
+    # ------------------------------------------------------- to keep and to pin up
+    def copy(self):
+        """All of them on the clipboard: as a table where it is pasted into a
+        document, as lines elsewhere."""
+        from PyQt5.QtCore import QMimeData
+
+        data = QMimeData()
+        data.setText("\n\n".join(
+            "\n".join([title, *(f"{' or '.join(row.keys)}\t{row.text}" for row in rows)]) for title, rows in self.groups))
+        data.setHtml(self.as_page())
+        QApplication.clipboard().setMimeData(data)
+
+    def as_page(self):
+        """All of them as a page: a table for each group."""
+        tables = "".join(
+            f"<h3>{html.escape(title)}</h3><table cellspacing='0' cellpadding='2'>" + "".join(
+                f"<tr><td width='190'><b>{html.escape(' or '.join(row.keys))}</b></td><td>{html.escape(row.text)}</td></tr>"
+                for row in rows
+            ) + "</table>"
+            for title, rows in self.groups)
+        return f"<h2>SolarViewer: keyboard shortcuts</h2>{tables}"
+
+    def print_out(self):
+        """Ask for a printer, or for a PDF file, and print them."""
+        from PyQt5.QtGui import QTextDocument
+        from PyQt5.QtPrintSupport import QPrintDialog, QPrinter
+
+        printer = QPrinter(QPrinter.HighResolution)
+        printer.setDocName("SolarViewer keyboard shortcuts")
+        dialog = QPrintDialog(printer, self)
+        if dialog.exec_() == QDialog.Accepted:
+            page = QTextDocument()
+            page.setDefaultStyleSheet("body, td, h2, h3 { color: #000000; font-size: 9pt; }")
+            page.setHtml(self.as_page())
+            page.print_(printer)
+        dialog.deleteLater()
 
     def keyPressEvent(self, event):
         # Esc empties the field first, and closes the window when it is empty

@@ -1,5 +1,5 @@
 """
-The images opened recently (File > Open Recent), and the folder the last one
+The images opened recently (File > Open recent), and the folder the last one
 came from, kept in the application's settings between sessions; and, in a
 list of their own, the dynamic spectra opened in the spectrum viewer. A small
 picture of each may be kept with them (ui/previews.py). The windows for other

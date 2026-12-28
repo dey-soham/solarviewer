@@ -1,5 +1,5 @@
 """
-Image > Copy as Python: a short script, with astropy and Matplotlib alone, that
+Edit > Copy as Python: a short script, with astropy and Matplotlib alone, that
 draws from its file what a pane shows.
 
 It goes by the drawing itself: what lies over the image is written down from
@@ -41,6 +41,7 @@ from ..ui.errors import ITSELF_NEEDED
 from ..ui.styles import theme_manager
 from ..version import __version__
 from .pane_figure import Shown, draw_pane, write_region_names
+from .places import menu_path
 
 FRAMES = {"radec": "RA/Dec", "solar": "Solar XY"}
 OVERLAYS = {
@@ -118,21 +119,21 @@ def _look_at(pane):
     if pane.compared is not None:
         raise CannotWrite(ITSELF_NEEDED)
     if pane.shown_composite() is not None:
-        raise CannotWrite("A script cannot draw a composite: choose One image (C) first")
+        raise CannotWrite(f"A script cannot draw a composite: {menu_path('this image alone')} (C) first")
     if frame is not None:
         own = FRAMES[pane.native_view[0]]
         raise CannotWrite(f"A script cannot turn the image to {FRAMES[frame]}: show it in {own} first")
     if pane.radial_filter != "off":
-        raise CannotWrite("A script cannot draw the radial filter: switch it off first, with Image > Radial filter")
+        raise CannotWrite(f"A script cannot even out the fall-off with distance: switch that off first ({menu_path('even out')})")
     if pane.background_subtracted and pane.background_data() is not None:
-        raise CannotWrite("A script cannot subtract the background: switch that off first, in the Display tab")
+        raise CannotWrite(f"A script cannot subtract the background: switch that off first ({menu_path('subtract background')})")
     if any(layer["source"] != "same" for layer, _style in _contours_on(pane)):
         raise CannotWrite("A script cannot draw the contours of another image: switch that layer off first")
     if pane._ruler_ends or pane._profile_cut:
         tool = "Ruler" if pane._ruler_ends else "Profile"
         raise CannotWrite(f"A script cannot draw a measured line: take the {tool}'s away first")
     if any(layer.shows() for layer in pane.series_layers):
-        raise CannotWrite("A script cannot draw what the Time series window has on the image: close that window first")
+        raise CannotWrite("A script cannot draw what the window Light curves and spectra has on the image: close that window first")
 
 
 def _contours_on(drawing):

@@ -32,6 +32,7 @@ from PyQt5.QtGui import QImage
 from ..processing.companions import HERE, Away, name_frequency
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED, show_error
+from .places import menu_path
 from .session import pane_entry
 
 logger = logging.getLogger(__name__)
@@ -570,7 +571,7 @@ class CompositeMixin:
                 return
             around = None  # (that other image is of another series)
         if self.compared is not None:
-            self._composite_note = "a difference has no composite: Image > Difference > Off brings it back"
+            self._composite_note = f"a difference has no composite: {menu_path('image itself')} brings it back"
         if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
         gone = any(not layer.path and not layer.source for layer in self.composite.layers)

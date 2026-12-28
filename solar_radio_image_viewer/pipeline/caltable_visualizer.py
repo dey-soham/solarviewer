@@ -33,6 +33,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.keys import CALIBRATION
 from ..dialogs.shortcuts import ShortcutsDialog
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
@@ -66,52 +67,6 @@ ABOUT = (
 WHERE_FROM = "CASA's bandpass and gaincal write them, as folders."
 ABOUT_CROSSPHASE = "A phase between X and Y for each frequency, which the SIMPL pipeline writes (.kcross or .npy)"
 HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
-# (section, its rows of (keys, what they do)), in two columns
-KEYS = (
-    (
-        ("What is shown", (
-            ("T", "Amplitude or phase"),
-            ("B", "Both: the phase under the amplitude"),
-            *((str(number), f"{way.name}: {way.tip[:1].lower()}{way.tip[1:]}") for number, way in enumerate(plots.WAYS, 1)),
-        )),
-        ("Antennas", (
-            ("Ctrl+F", "Find an antenna by its name or number"),
-            ("]  or  PgDown", "Next page"),
-            ("[  or  PgUp", "Previous page"),
-            ("}", "Last page"),
-            ("{", "First page"),
-        )),
-    ),
-    (
-        ("Moving in a plot", (
-            ("+", "Zoom in: about the pointer, or in all plots"),
-            ("-", "Zoom out"),
-            ("R", "Whole plot"),
-            ("Backspace", "The view before"),
-            ("Arrow keys", "Pan"),
-        )),
-        ("With the mouse", (
-            ("Scroll  or  Pinch", "Zoom about the pointer"),
-            ("Drag", "Move the plot"),
-            ("Right-drag", "Zoom to the box drawn"),
-            ("Double-click", "Zoom in; Shift: zoom out"),
-            ("Right-click", "One antenna alone, and what else can be done there"),
-        )),
-        ("Table and picture", (
-            ("Ctrl+O", "Open a table"),
-            ("F5", "Read it again"),
-            ("Ctrl+S", "Save the figure"),
-            ("Ctrl+C", "Copy the picture"),
-            ("Esc", "Step back: from a marked antenna, from one alone, from a zoom"),
-            ("Ctrl+W  or  Ctrl+Q", "Close the window"),
-        )),
-    ),
-)
-KEYS_NOTE = (
-    "Flagged solutions are left blank, or grey in a map with white in it. X and Y are the first and the second "
-    "polarization of a table (R and L with circular feeds, which the table does not say). Solutions that were "
-    "appended to a table at a time it had already are numbered (1 of 2)."
-)
 
 
 class PlotArea(QStackedWidget):
@@ -798,8 +753,7 @@ class VisualizationApp(FileViewer):
         toast(self, "Figure saved", path=path)
 
     def show_keys(self):
-        """The keys of this window, and what the marks in its plots mean."""
-        ShortcutsDialog(KEYS, self, KEYS_NOTE).exec_()
+        ShortcutsDialog(self, CALIBRATION).exec_()
 
 
 def _small(tip):
