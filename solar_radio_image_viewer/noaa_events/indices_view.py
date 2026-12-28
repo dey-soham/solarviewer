@@ -67,6 +67,9 @@ class IndexStrip(TimeRow):
         """A low window keeps its height for the cards under the strips."""
         self.setFixedHeight(self._heights[compact] + STRIP_GAP)
 
+    def full_height(self):
+        return self._heights[False] + STRIP_GAP
+
     def has_values(self):
         raise NotImplementedError
 
@@ -287,6 +290,10 @@ class IndicesPanel(QWidget):
     def set_compact(self, compact):
         for strip in self.strips:
             strip.set_compact(compact)
+
+    def full_height(self):
+        """How high they are together where there is room."""
+        return sum(strip.full_height() for strip in self.strips)
 
     def clear(self, text="", trouble=False):
         for strip in self.strips:

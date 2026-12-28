@@ -23,6 +23,7 @@ from ..ui.errors import say_region_needed
 from ..ui.messages import toast
 from ..ui.styles import DARK_TOKENS
 from ..ui.value_rows import true_minus
+from .fitting import ellipse_outline
 from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
 from .geometry import turned as _turned
 from .preview import contrast_colors
@@ -597,6 +598,9 @@ class RegionLayer(CanvasOverlay):
                 points = self._outline(painter, region_outline(region.shape, *mark.placed), QColor(mark.colour), halo)
             clear = stalk if region is selected else ()
             self._draw_name(painter, mark, points, halo, clear, words, written, needed=region is chosen)
+        if tab.passing is None:
+            for region, ellipse in tab.fits.ellipses(tab.current_image_data):
+                self._draw_source(painter, ellipse, colour_of(region), CASING if region is selected else halo)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), CHOSEN, CASING, strong=True, filled=True)
         if self.rms_box is not None:
@@ -604,6 +608,19 @@ class RegionLayer(CanvasOverlay):
         if self.peak is not None:
             self._draw_peak(painter)
         painter.end()
+
+    def _draw_source(self, painter, ellipse, ink, halo):
+        """The source fitted in a region where it is half as high as its peak: an
+        ellipse with its two axes, which no region has."""
+        middle, along, across = ellipse
+        self._outline(painter, ellipse_outline(ellipse), ink, halo)
+        axes = self.to_widget([middle - along, middle + along, middle - across, middle + across])
+        for colour, width in ((halo, 2.6), (ink, 1.0)):
+            pen = QColor(colour)
+            pen.setAlphaF(0.55 if colour is halo else 0.85)
+            painter.setPen(QPen(pen, width, Qt.SolidLine, Qt.FlatCap))
+            painter.drawLine(axes[0], axes[1])
+            painter.drawLine(axes[2], axes[3])
 
     def _draw_rms_box(self, painter):
         """The noise box round its pixels, with its name and its handles."""
