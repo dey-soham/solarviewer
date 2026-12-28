@@ -55,6 +55,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.composite_choices import listed
 from ..processing.differences import in_words
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
@@ -62,7 +63,7 @@ from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import CONTROL_SMALL, _qt_deleted, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
@@ -100,6 +101,7 @@ LAYOUTS = (
     (6, "grid-3x2", "Up to six images in two rows of three"),
 )
 GRID_GAP = 6
+OWN_WAY = "Own way"  # what is said of a pane that does not follow the others, as the user has it
 # A change of layout happens under a picture of the image area as it
 # was: a wash of the background comes over it, with a spinner, while the
 # panes draw themselves into their new places (held at most VEIL_HOLD_MS
@@ -488,11 +490,10 @@ class PaneFrame(QFrame):
         self.link_button = QToolButton()
         self.link_button.setObjectName("RowButton")
         self.link_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
-        self.link_button.setCheckable(True)
-        self.link_button.setChecked(True)
-        self.link_button.setAccessibleName("Follow the other panes")
+        self.link_button.setCheckable(True)  # (on, and coloured, while it does not follow: as a rule all do)
+        self.link_button.setAccessibleName("Go its own way")
         self.link_button.setAutoRaise(True)
-        self.link_button.toggled.connect(lambda on: self._page.set_linked(self.pane, on))
+        self.link_button.toggled.connect(lambda alone: self._page.set_linked(self.pane, not alone))
         row.addWidget(self.link_button)
         self.all_button = link_button("", lambda: self._page.enlarge(self.pane))
         self.all_button.setToolTip("Show the images side by side again (a double-click on this line, too)")
@@ -533,7 +534,7 @@ class PaneFrame(QFrame):
         menu.addSeparator()
         follows = menu.entry("Follow the other panes", self.link_button.click)
         follows.setCheckable(True)
-        follows.setChecked(self.link_button.isChecked())
+        follows.setChecked(self.pane.linked)
         alone = self._page.enlarged is self.pane
         menu.entry("All images again" if alone else "This image alone", lambda: self._page.enlarge(self.pane))
         menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
@@ -579,14 +580,14 @@ class PaneFrame(QFrame):
         self.name.setFullText(name)
 
     def refresh_link(self):
-        """The link toggle: on, off, or dimmed with the reason it cannot
+        """The link: whole, broken, or dimmed with the reason it cannot
         follow the active pane (another sky frame, or no sky in common),
         the reason also in a badge beside it."""
         pane = self.pane
         page = self._page
         on = pane.linked
         self.link_button.blockSignals(True)
-        self.link_button.setChecked(on)
+        self.link_button.setChecked(not on)
         self.link_button.blockSignals(False)
         set_icon(self.link_button, "link-2" if on else "link-2-off")
         reason, badge = unfollowed(pane, page)
@@ -596,7 +597,9 @@ class PaneFrame(QFrame):
             effect = QGraphicsOpacityEffect(self.link_button)
             effect.setOpacity(opacity)
             self.link_button.setGraphicsEffect(effect)
-        self.notice.setText(badge or "")
+        set_tone(self.notice, "warning" if badge else None)
+        badge = badge or ("" if on else OWN_WAY)
+        self.notice.setText(badge)
         self.notice.setToolTip(reason or "")
         self.notice.setVisible(bool(badge))
         self.name.setVisible(not badge)  # (that takes its room)
@@ -999,7 +1002,7 @@ class ImagePage(QWidget):
         row = QFrame()
         row.setObjectName("EditingRow")
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 0, 10, 0)
+        layout.setContentsMargins(14, 0, SPACE_L, 0)
         layout.setSpacing(8)
         self._editing_badge = QLabel("A")
         self._editing_badge.setObjectName("PaneBadge")
@@ -1008,7 +1011,7 @@ class ImagePage(QWidget):
         self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
         layout.addWidget(self._editing_name)
         layout.addStretch()
-        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
+        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all, flush=True)
         layout.addWidget(self._editing_apply)
         row.hide()
         return row
@@ -1335,8 +1338,8 @@ class ImagePage(QWidget):
     def refresh_sync(self):
         """The page Images, the headers' link toggles and the status bar say
         which panes are in sync."""
-        shared = [(what, " ".join(map(self.letter, panes))) for what, panes in self.sync.shared()]
-        everyone = " ".join(map(self.letter, self.panes))
+        shared = [(what, listed(list(map(self.letter, panes)))) for what, panes in self.sync.shared()]
+        everyone = listed(list(map(self.letter, self.panes)))
         for frame in self.frames.values():
             frame.refresh_link()
         self._compare_panel.refresh_rows()
@@ -1366,7 +1369,7 @@ class ImagePage(QWidget):
         if not stray or self._active is None:
             return ""
         return (
-            f"{' '.join(self.letter(pane) for pane in stray)} cannot follow "
+            f"{listed([self.letter(pane) for pane in stray])} cannot follow "
             f"{self.letter(self._active)}: see the pane header"
         )
 
@@ -1692,8 +1695,6 @@ class ImagePage(QWidget):
         self.show_frame()
         self.header.refresh()
         self._show_editing()
-        self._compare_panel.refresh()
-        self.refresh_sync()
         for size, action in self._layout_actions.items():
             action.setEnabled(size >= len(self.panes))
             action.setToolTip(
@@ -1701,6 +1702,8 @@ class ImagePage(QWidget):
                 if size >= len(self.panes)
                 else "Close a pane first"
             )
+        self._compare_panel.refresh()
+        self.refresh_sync()
         self.update_title()
         if veil is not None:
             self._grid.activate()  # (the canvases have their new sizes)
