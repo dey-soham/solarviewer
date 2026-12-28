@@ -28,7 +28,9 @@ from .image_rows import BUTTON, VALUES_END, ImageRows, LayerRow
 from .level_chips import LevelChips
 from .looks import GAMMA_MAX, GAMMA_MIN
 from .styles import CONTROL_HEIGHT, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager
-from .widgets import ElidedLabel, NumberEdit, PercentEdit, field_row, keeps_its_room, link_button, quiet_button, segmented
+from .widgets import (
+    FIELDS_AT, ElidedLabel, NumberEdit, PercentEdit, field_row, keeps_its_room, link_button, quiet_button, segmented,
+)
 
 GAMMA_STEPS = 20  # of its slider, to a gamma of 1
 # The levels that are offered: in parts of a peak, and for Stokes V in times its noise
@@ -233,6 +235,8 @@ class ImageSettings(Section):
         self.tiles.chosen.connect(lambda colour: self.changed.emit("colour", colour))
         self.tiles.other_wanted.connect(self.colour_wanted)
         self.colour_row = field_row("Colour", self.tiles)
+        # (the first tile stands in line with the fields, the ring round it before them)
+        self.colour_row.findChild(QLabel).setFixedWidth(FIELDS_AT - SPACE_S - ColourTiles.EDGE)
         self.colormap = None  # a ColormapSelector, once there is an image in the colours of one
         self.colormap_row = QWidget()
         _column(self.colormap_row)
