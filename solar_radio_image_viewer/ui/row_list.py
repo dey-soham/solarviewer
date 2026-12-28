@@ -15,6 +15,7 @@ from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath
 from PyQt5.QtWidgets import QAbstractItemView, QFrame, QListView, QStyle, QStyledItemDelegate
 
 from .styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_S, SPACE_XS, text_font, theme_manager
+from .widgets import with_widest_digits
 
 ONE_LINE, WITH_PICTURE = 28, 44  # pixels: the height of a row
 PICTURE = 36
@@ -66,6 +67,7 @@ class _Painter(QStyledItemDelegate):
         self.high = high
         self.bars = None
         self.still = False
+        self.end = 0  # px, what is at the right takes at most
 
     def sizeHint(self, _option, _index):
         return QSize(1, self.high)
@@ -100,11 +102,12 @@ class _Painter(QStyledItemDelegate):
         small = text_font(FONT_CAPTION)
         title = small if self.still else text_font(FONT_BODY, "medium" if two_lines or row.there else "regular")
         if row.end:
-            first = first.adjusted(0, 0, -write(row.end, small, "text_2", first, Qt.AlignRight) - SPACE_S, 0)
+            taken = write(row.end, small, "text_2", first, Qt.AlignRight)
+            first = first.adjusted(0, 0, -max(self.end, taken) - SPACE_S, 0)
         if self.bars is not None:
             first.setRight(place.left() + self.bars[0] - SPACE_S)
         ink = "accent_text" if row.there and not chosen else "text"
-        taken = write(row.title, title, ink, first, mode=Qt.ElideMiddle if self.still else Qt.ElideRight)
+        taken = write(row.title, title, ink, first, mode=Qt.ElideMiddle)  # (names of files differ at their ends)
         if row.beside:
             write(row.beside, small, "text_2", first.adjusted(taken + SPACE_S, 0, 0, 0), mode=Qt.ElideMiddle)
         if two_lines and row.note:
@@ -187,6 +190,8 @@ class RowList(QListView):
         """``count`` rows, each as ``row`` says it, the ``current`` one gone to
         (-1: none)."""
         self._rows.show(count, row)
+        metrics = QFontMetricsF(text_font(FONT_CAPTION))  # (numbers are longest in the last row)
+        self._painter.end = metrics.horizontalAdvance(with_widest_digits(metrics, row(count - 1).end)) if count else 0
         self._seen = None
         self.verticalScrollBar().setValue(0)
         self.go_to(current)
