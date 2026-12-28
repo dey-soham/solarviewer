@@ -1042,6 +1042,10 @@ class ImagePage(QWidget):
         )
 
     # ----------------------------------------------------------- panes
+    def stack_of(self, name):
+        """What holds the pages ``name`` (of PAGES), one of each pane."""
+        return self._page_stacks[name]
+
     def _chrome(self, pane):
         """(stack, the pane's widget for it) for each piece of chrome."""
         return (
