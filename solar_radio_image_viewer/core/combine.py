@@ -570,7 +570,7 @@ class CombineCommandsMixin:
             others = [(image, None) for image in images[:room]]
         there = self._open_each(pane, others)
         if there and one_range:
-            page.set_sync("range", True)
+            pane.keep_range_switch.setChecked(True)  # (of this page: the user's setting stays as it is)
         left, count = len(images) - len(others) - (own is not None), len(page.panes)
         if there:
             said = f"{count} images side by side"
@@ -625,7 +625,7 @@ class CombineCommandsMixin:
         if page is None:
             return 0
         if one_range:
-            page.set_sync("range", True)
+            page.active_pane.keep_range_switch.setChecked(True)
         return len(page.panes)
 
 

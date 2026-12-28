@@ -9,6 +9,7 @@ the keys, so that Enter makes it; the arrows go up and down the rows, and left
 and right from one way to the next.
 """
 
+from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
@@ -259,6 +260,7 @@ class CombineCard(Popover):
         asked = next((row for row in self.rows if row.kind == kind and row.focusPolicy() != Qt.NoFocus), None)
         if asked is not None:
             asked.setFocus(Qt.TabFocusReason)
+        self._mark(True)  # (a button that had the keys has come up as they left it)
 
     def event(self, event):
         done = super().event(event)
@@ -270,12 +272,13 @@ class CombineCard(Popover):
         """As high as its rows need, at its button."""
         self.layout().activate()
         self.setFixedHeight(self.layout().heightForWidth(WIDTH))
-        if self._button is not None:
+        if self._button is not None and not sip.isdeleted(self._button):
             self.place_over(self._button, self.height(), right=True)
 
     def _mark(self, open_):
-        for half in (self._button.button, self._button.arrow) if self._button is not None else ():
-            half.setDown(open_)
+        if self._button is not None and not sip.isdeleted(self._button):
+            for half in (self._button.button, self._button.arrow):
+                half.setDown(open_)
 
     def _goes_on_to(self, under):
         return under not in (self._button.button, self._button.arrow) and super()._goes_on_to(under)
