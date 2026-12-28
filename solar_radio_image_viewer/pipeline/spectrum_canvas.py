@@ -26,6 +26,7 @@ from ..ui.value_axis import ValueAxis, value_width
 import pyqtgraph as pg
 
 from .spectra_common import (
+    AUTO,
     PERCENTILES,
     _channel_medians,
     clock,
@@ -36,6 +37,8 @@ from .spectra_common import (
     utc,
     value_texts,
 )
+from .spectra_range import look_at
+
 logger = logging.getLogger(__name__)
 
 MARK = "#00f2ff"  # what is marked on the spectrum: a drift, a time, a sample
@@ -404,7 +407,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._vmin_manual = None
         self._vmax_manual = None
         self._cmap = "inferno"
-        self._smart_scale = "0.5-99.5%"
+        self._smart_scale = AUTO  # what the range is taken from: a key of PERCENTILES, or "Manual"
+        self._looked = None  # at the data, for the channels that have interference
 
         # Mode flags
         self.roi_active = False
@@ -652,7 +656,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
     def set_data(self, data, time_axis=None, freq_axis=None, filename=""):
         """Set data and optional time and frequency axes."""
-        self._data = data
+        self._data, self._looked = data, None
         self._time_axis = time_axis
         self._freq_axis = freq_axis
         self._make_layouts()
@@ -821,14 +825,34 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if flat.size == 0:
             return 0.0, 1.0
         low, high = np.percentile(flat, percent)
+        if self._smart_scale == AUTO:
+            high = max(high, self._look().top)
         return float(low), float(high)
 
     def _sample(self):
-        """The finite values, or of large data a random sample of them."""
-        flat = self._data.reshape(-1)
+        """The finite values that the range is taken from (with AUTO not those of
+        the channels with interference), or of large data a random sample of them."""
+        flat, clear = self._data.reshape(-1), self.clear_channels()
         if flat.size > self.LIMIT_SAMPLES:
-            flat = flat[np.random.default_rng(0).integers(0, flat.size, self.LIMIT_SAMPLES)]
+            places = np.random.default_rng(0).integers(0, flat.size, self.LIMIT_SAMPLES)
+            if not clear.all():
+                places = places[clear[places % len(clear)]]
+            flat = flat[places]
+        elif not clear.all():
+            flat = self._data[:, clear].reshape(-1)
         return flat[np.isfinite(flat)]
+
+    def clear_channels(self):
+        """The channels that the range is taken from: with AUTO those without
+        interference (spectra_range.py), else all."""
+        if self._smart_scale != AUTO:
+            return np.ones(self._data.shape[1], bool)
+        return self._look().clear
+
+    def _look(self):
+        if self._looked is None:
+            self._looked = look_at(self._data)
+        return self._looked
 
     def _to_lut_indices(self, data):
         """``data`` scaled to LUT indices: 1-255 for values, 0 (transparent)

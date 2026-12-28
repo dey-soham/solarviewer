@@ -21,7 +21,7 @@ import sys
 TOOLS = {
     "dynamic_spectrum_viewer": ("view_dynamic_spectra_GUI", "MainWindow", True),
     "caltable_visualizer": ("caltable_visualizer", "VisualizationApp", False),
-    "log_viewer": ("pipeline_logger_gui", "PipelineLoggerGUI", True),
+    "log_viewer": ("pipeline_logger_gui", "PipelineLoggerGUI", False),
     "create_dynamic_spectra": (
         "dynamic_spectra_dialog",
         "DynamicSpectraDialog",
@@ -32,14 +32,14 @@ TOOLS = {
 TITLES = {
     "dynamic_spectrum_viewer": "Dynamic spectrum viewer",
     "caltable_visualizer": "Calibration tables",
-    "log_viewer": "Log viewer",
+    "log_viewer": "Log files",
     "create_dynamic_spectra": "Create dynamic spectra",
 }
 # (and as they are called in a sentence)
 NAMES = {
     "dynamic_spectrum_viewer": "the dynamic spectrum viewer",
-    "caltable_visualizer": "Calibration tables",
-    "log_viewer": "the log viewer",
+    "caltable_visualizer": "the Calibration tables window",
+    "log_viewer": "the Log files window",
     "create_dynamic_spectra": "Create dynamic spectra",
 }
 

@@ -19,7 +19,6 @@ from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
-    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -33,8 +32,6 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..core.keys import CALIBRATION
-from ..dialogs.shortcuts import ShortcutsDialog
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.controls import RestOfChoice
@@ -48,7 +45,7 @@ from ..ui.recent_files import TABLES
 from ..ui.saving import ask_save_path
 from ..ui.status_line import READ_ON_MS, Word
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
-from ..ui.widgets import ElidedLabel, empty_note, segmented
+from ..ui.widgets import ElidedLabel, FittedCombo, empty_note, segmented
 from ..utils.whole_files import whole_file
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
@@ -222,11 +219,10 @@ class VisualizationApp(FileViewer):
     @staticmethod
     def _chooser(row, name, tip):
         """A list with its ``name`` in the ``row``, there where there are several."""
-        label, combo = QLabel(name), QComboBox()
+        label, combo = QLabel(name), FittedCombo()
         label.setObjectName("Label")
         label.setBuddy(combo)
         combo.setAccessibleName(name)
-        combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # (the next table's can be longer)
         combo.setToolTip(tip)
         for widget in (label, combo):
             widget.hide()
@@ -304,7 +300,7 @@ class VisualizationApp(FileViewer):
             if len(buttons) == 2:
                 pages.addWidget(self.page_label)
         self.first_button, self.prev_button, self.next_button, self.last_button = buttons
-        self.grid_combo = QComboBox()
+        self.grid_combo = FittedCombo()
         self.grid_combo.addItems([f"{n * n} per page" for n in GRIDS])
         self.grid_combo.setCurrentIndex(GRIDS.index(self.grid))
         self.grid_combo.setAccessibleName("Antennas on a page")
@@ -397,7 +393,7 @@ class VisualizationApp(FileViewer):
         path = os.path.abspath(os.path.expanduser(path))
         name = os.path.basename(path)
         if not os.path.exists(path):
-            self.could_not_open(path, f"There is no {path}")
+            self.could_not_open(path, f"There is no {path}", gone=True)
             return False
         is_table = os.path.isdir(path)
         missing = caltable_missing_text() if is_table else ""
@@ -413,6 +409,7 @@ class VisualizationApp(FileViewer):
         except Cancelled:
             for process in started:
                 process.kill()
+            self.nothing_opened()
             self.say(f"Stopped reading {name}")
             return False
         except Exception as e:
@@ -751,9 +748,6 @@ class VisualizationApp(FileViewer):
             self.banner.say(f"The figure could not be saved: {e.strerror or e}", "error", ("Save elsewhere…", self.save_figure))
             return
         toast(self, "Figure saved", path=path)
-
-    def show_keys(self):
-        ShortcutsDialog(self, CALIBRATION).exec_()
 
 
 def _small(tip):

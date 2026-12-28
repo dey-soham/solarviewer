@@ -13,7 +13,7 @@ The package includes:
 - Core downloader module (radio_data_downloader.py: RSTN, e-CALLISTO and
   the FITS output), ovro_lwa.py and space_radio.py
 - The sources as the window offers them, one entry each (sources.py)
-- Graphical user interface (radio_data_downloader_gui.py)
+- The side of the window "Get data" for them (radio_data_downloader_gui.py)
 """
 
 # Importing these takes a second or more (pandas, scipy), so the package
@@ -33,12 +33,17 @@ def __getattr__(name):
     return getattr(import_module(__name__ + ".radio_data_downloader"), name)
 
 
-def launch_gui(parent=None, initial_datetime=None):
-    """Show the Radio Data Downloader window (see the function of that name
-    in radio_data_downloader_gui), or nothing if its loading is cancelled."""
+def launch_gui(parent=None, initial_datetime=None, until=None, source=None):
+    """Show "Get data" on its side with the radio spectra (see
+    ui.download_window.show_get_data)."""
+    from ..ui.download_window import SPECTRA, show_get_data
+
+    return show_get_data(SPECTRA, parent, initial_datetime, until, source)
+
+
+def load_side(parent):
+    """The class of that side, None if its loading is cancelled."""
     from ..ui.download_parts import load_downloader
 
-    gui = load_downloader(
-        parent, "Loading the radio data downloader…", _LIBRARIES, __name__ + ".radio_data_downloader_gui"
-    )
-    return gui and gui.launch_gui(parent, initial_datetime=initial_datetime)
+    gui = load_downloader(parent, "Opening Get data…", _LIBRARIES, __name__ + ".radio_data_downloader_gui")
+    return gui and gui.RadioSide

@@ -31,7 +31,7 @@ from PyQt5.QtWidgets import (
 
 from . import geometry
 from .popups import RISE, paint_card, popups
-from .styles import SPACE_L, SPACE_M, SPACE_S
+from .styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S
 from .widgets import link_button, quiet_button
 
 WIDTH = 300  # of a card, in pixels; 280 to 340 is what reads well
@@ -210,9 +210,11 @@ class Card(Popover):
         head.addStretch()
         self.reset_button = quiet_button("Reset")
         self.reset_button.setAccessibleName(f"Reset: {title}")
+        self.reset_button.setProperty("dense", "true")
         if reset is not None:
             self.reset_button.clicked.connect(lambda: reset())
         head.addWidget(self.reset_button)
+        head.addStrut(CONTROL_SMALL)  # (as the headings of the pages)
         layout.addLayout(head)
         self.reset_button.setVisible(reset is not None)  # (it is on the card now: before, it would be a window)
         self.body = QVBoxLayout()
