@@ -30,6 +30,7 @@ from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
+from ..ui.saving import told_path
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +184,7 @@ class ConvertedViewMixin:
             try:
                 path = source if back else self._copy_in(view, source)
                 if not os.path.exists(path):
-                    raise FileNotFoundError(f"{path} is not there any more")
+                    raise FileNotFoundError(f"{told_path(path)} is not there any more")
             except Exception as e:
                 error = e
             else:

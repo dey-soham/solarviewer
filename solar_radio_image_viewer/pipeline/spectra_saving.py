@@ -263,7 +263,6 @@ class SpectraSavingMixin:
         except Exception as e:
             self._say_not_saved(e, path, self.saveCleanedToServer, files.host)
             return
-        self._mark_cleaning_saved()
         clear_fault(self, SAVING)
         toast(self, "Cleaned spectrum saved", f"{files.host}:{path}")
 
