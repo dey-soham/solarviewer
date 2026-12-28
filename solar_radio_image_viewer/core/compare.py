@@ -553,6 +553,7 @@ class ComparePanel(QWidget):
         )
         layout.addWidget(self._image_block)
         self._region_table = self._image_table = None
+        self._letters = None  # of the panes the tables have a column for
         layout.addStretch()
 
     @staticmethod
@@ -573,27 +574,25 @@ class ComparePanel(QWidget):
         """The tables again, a column per pane, from each pane's own tables."""
         page = self._page
         letters = [page.letter(pane) for pane in page.panes]
-        for old in (self._region_table, self._image_table):
-            if old is not None:
-                discard(old)
-        self._region_table = _stats_table(STATISTICS, letters)
-        self._image_table = _stats_table(IMAGE_STATISTICS, letters)
-        self._region_layout.addWidget(self._region_table)
-        self._image_layout.addWidget(self._image_table)
-        any_region = any_image = False
-        for column, pane in enumerate(page.panes, start=1):
-            if not pane.stats_table.isHidden():
-                any_region = True
-                for row in range(len(STATISTICS)):
-                    item = pane.stats_table.item(row, 1)
-                    self._region_table.item(row, column).setText(item.text() if item else "—")
-            if not pane.image_stats_table.isHidden():
-                any_image = True
-                for row in range(len(IMAGE_STATISTICS)):
-                    item = pane.image_stats_table.item(row, 1)
-                    self._image_table.item(row, column).setText(item.text() if item else "—")
-        self._region_table.setVisible(any_region)
-        self._image_table.setVisible(any_image)
+        if letters != self._letters:
+            # (made anew at each image of a series they would take longer than it does)
+            for old in (self._region_table, self._image_table):
+                if old is not None:
+                    discard(old)
+            self._region_table = _stats_table(STATISTICS, letters)
+            self._image_table = _stats_table(IMAGE_STATISTICS, letters)
+            self._region_layout.addWidget(self._region_table)
+            self._image_layout.addWidget(self._image_table)
+            self._letters = letters
+        for table, names, own in (
+            (self._region_table, STATISTICS, "stats_table"), (self._image_table, IMAGE_STATISTICS, "image_stats_table"),
+        ):
+            shown = [not getattr(pane, own).isHidden() for pane in page.panes]
+            for column, (pane, there) in enumerate(zip(page.panes, shown), start=1):
+                for row in range(len(names)):
+                    item = getattr(pane, own).item(row, 1) if there else None
+                    table.item(row, column).setText(item.text() if item else "—")
+            table.setVisible(any(shown))
 
     def refresh(self):
         """The rows follow the page's panes: letter, name, what it shows."""
