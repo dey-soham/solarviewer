@@ -81,10 +81,12 @@ class StartPageMixin:
             sessions=lambda: self.window().sessions_offered() if hasattr(self.window(), "sessions_offered") else (),
             helps=self._helps,
             small=self._one_thing,
+            paste_keys="Ctrl+V",
         )
         self.empty_canvas.pathRequested.connect(lambda path: self.open_path(path, chosen=True))
         self.empty_canvas.sessionRequested.connect(lambda path: self.window().reopen_session(Path(path)))
         self.empty_canvas.allRecentRequested.connect(self._show_recent_menu)
+        self.empty_canvas.pasteRequested.connect(lambda: self.window().paste_path())
         return self.empty_canvas
 
     def _starts(self):
