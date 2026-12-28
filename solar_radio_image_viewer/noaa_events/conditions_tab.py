@@ -1,6 +1,6 @@
 """
-The solar events viewer's Regions and indices tab: active regions, the
-geomagnetic, solar wind and solar indices, and the GOES X-ray plot.
+The pages Regions and Indices of the Solar activity window: the active regions,
+the geomagnetic, solar wind and solar indices, and the X-ray curve.
 """
 
 import logging
@@ -25,9 +25,9 @@ from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.plot_theme import figure_toolbar, follow_theme
 from ..ui.styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_M, SPACE_S, SPACE_XS, themed
-from ..ui.widgets import ScrollPage, section
+from ..ui.widgets import ScrollPage, quiet_button, section
 
-from .day_events import flare_class
+from .day_events import flare_class, region_row
 from .indices_view import IndicesPanel, kp_text, storm_tone
 from .large_view import OwnWindow
 from .widgets import EventTable, follow_cell_tones, set_cell_tone, set_source_note, source_note
@@ -44,6 +44,7 @@ REGION_COLUMNS = [
 ]
 CHANCE_TIP = "The chance of a flare of this class from the region, in SolarMonitor's forecast for the day"
 REGION_TIPS = {
+    "Location": "Where it was at 00:00: degrees north or south, and east or west of the middle of the disk",
     "Area (MSH)": "The area of its spots, in millionths of the solar hemisphere",
     "McIntosh": "The class of its group of spots. Hold the pointer over one for what the letters say",
     "Magnetic class": "How the two polarities lie in its group of spots. Beta-Gamma-Delta is the most tangled",
@@ -161,9 +162,11 @@ class ConditionsTabMixin:
 
     Host attributes/methods used:
 
-    ``_cleanup_viewer``, ``begin_job``, ``day_axis``, ``end_job``, ``events``,
-    ``goes_worker``, ``image_viewers``, ``plot_goes_btn``, ``selected_date``,
-    ``shown_date``, ``update_job``
+    ``_cleanup_viewer``, ``_mark_regions``, ``_offer_menu``, ``begin_job``,
+    ``choose``, ``chosen``, ``day_axis``, ``end_job``, ``events``,
+    ``events_rows``, ``goes_worker``, ``image_viewers``, ``pages``,
+    ``plot_goes_btn``, ``regions``, ``selected_date``, ``shown_date``,
+    ``update_job``
     """
 
     def _create_regions_view(self, page):
@@ -173,6 +176,10 @@ class ConditionsTabMixin:
         layout.setSpacing(SPACE_S)
         self.ar_table = EventTable(REGION_COLUMNS, page.widget(), tips=REGION_TIPS)
         self.ar_table.setMinimumHeight(LEAST_ROWS * CONTROL_HEIGHT)
+        self.ar_table.event_chosen.connect(self.choose)
+        self._offer_menu(self.ar_table)
+        self.pages.give("Regions", quiet_button("Show all on your image", self._mark_regions))
+        self.pages.offer("Regions", False)
         layout.addWidget(self.ar_table, 1)
 
         self.ar_info_label = QLabel()
@@ -255,7 +262,8 @@ class ConditionsTabMixin:
         """Display active regions in the AR table, with the day's flares of
         each and a row for a region only the events name. ``fetched`` False:
         a list of ``None`` was not asked for."""
-        self.ar_table.setRowCount(0)
+        was, self.regions = self.chosen, []
+        self.ar_table.clear_rows()
 
         if not regions:
             if regions is None:
@@ -267,6 +275,7 @@ class ConditionsTabMixin:
             self.ar_table.set_empty_text(text)
             self.ar_info_label.setText(text)
             self.ar_info_label.hide()
+            self._choose_again(was)
             return
 
         failed = getattr(regions, "forecast_failed", False)
@@ -292,10 +301,15 @@ class ConditionsTabMixin:
 
             count, tip = self._flares_cell(flares.pop(region_key(region.noaa_number), None))
             spots = region.mcintosh_description
+            name = f"AR{region_number(region.noaa_number, self.shown_date)}"
+            meaning = f"{region.mag_type}, {region.area} millionths of the hemisphere"
+            if spots != "Unknown":
+                meaning += f". {region.mcintosh_class}: {spots[:1].lower()}{spots[1:]}"
+            self.regions.append(region_row(name, region.location, meaning, self.shown_date, self.events_rows))
             rows.append((
                 (-int(count), -region.area),
                 [
-                    f"AR{region_number(region.noaa_number, self.shown_date)}",
+                    name,
                     region.location,
                     str(region.area),
                     region.mcintosh_class,
@@ -309,19 +323,20 @@ class ConditionsTabMixin:
                 tones,
                 {3: "" if spots == "Unknown" else spots, 5: tip},
                 {9: RISK_LEVELS.index(risk) or None},
+                self.regions[-1],
             ))
 
         for key, flare in sorted(flares.items()):
             count, tip = self._flares_cell(flare)
+            name, place = f"AR{region_number(key, self.shown_date)}", flare[2][0] or "—"
+            self.regions.append(region_row(name, place, f"It is {NOT_IN_LIST}", self.shown_date, self.events_rows))
             rows.append((
                 (-int(count), 0),
-                [
-                    f"AR{region_number(key, self.shown_date)}", flare[2][0] or "—", "—", "—", "—", count,
-                    "—", "—", "—", NOT_IN_LIST,
-                ],
+                [name, place, "—", "—", "—", count, "—", "—", "—", NOT_IN_LIST],
                 {9: "text_3"},
                 {5: tip},
                 {9: -1},
+                self.regions[-1],
             ))
 
         # What flared first: it is what the day's events are asking about
@@ -330,6 +345,12 @@ class ConditionsTabMixin:
                 self.ar_table.add_event_row(*cells)
 
         self.ar_table.scrollToTop()
+        self._choose_again(was)
+
+    def _choose_again(self, was):
+        """The region that ``was`` chosen before the list came in anew, if it has it."""
+        if was is not None and was["kind"] == "Region":
+            self.choose(next((region for region in self.regions if region["label"] == was["label"]), None))
 
     @staticmethod
     def _flares_cell(flare):
@@ -387,7 +408,8 @@ class ConditionsTabMixin:
 
     def clear_regions_and_indices(self, text):
         """Nothing to show yet for this date: ``text`` says how to change that."""
-        self.ar_table.setRowCount(0)
+        self.regions = []
+        self.ar_table.clear_rows()
         self.ar_table.set_empty_text(text)
         self.ar_info_label.hide()
         self.display_solar_conditions(None, fetched=False)
