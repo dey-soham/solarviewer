@@ -345,13 +345,6 @@ class LoadingMixin:
             if self.current_rms_box[3] > ny:
                 self.current_rms_box[3] = ny
 
-            # Update image stats when data is loaded
-            try:
-                self.show_image_stats()
-            except Exception as e:
-                logger.error(f"Error showing image stats: {e}")
-                self.show_status_message(f"The numbers of the image could not be worked out: {e}")
-
         try:
             if is_fits(imagename):
                 self.current_header = dict(header_of(fits_header(imagename), read.planes, read.plane))
@@ -363,6 +356,12 @@ class LoadingMixin:
             self.show_status_message(f"The image's header could not be read: {e}")
             self.current_header = None
             self._current_bunit = ""
+        if pix is not None:
+            try:
+                self.show_image_stats()  # (with the unit and the coordinates of its header)
+            except Exception as e:
+                logger.error(f"Error showing image stats: {e}")
+                self.show_status_message(f"The numbers of the image could not be worked out: {e}")
         self._offer_conversions(imagename)
 
         # Without a beam its switch is greyed, but stays as the user left it:

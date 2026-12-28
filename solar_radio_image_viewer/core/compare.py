@@ -60,7 +60,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.differences import in_words
 from ..processing.regions import STATISTICS
-from ..tools.image_stats import IMAGE_STATISTICS
+from ..tools.image_stats import IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, names_of
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.controls import Switch
@@ -577,22 +577,24 @@ class ComparePanel(QWidget):
         for old in (self._region_table, self._image_table):
             if old is not None:
                 discard(old)
-        self._region_table = _stats_table(STATISTICS, letters)
-        self._image_table = _stats_table(IMAGE_STATISTICS, letters)
+        # (the names and the order of the page Measure, of what every image has)
+        of_region = [key for key in IN_A_REGION if key in STATISTICS]
+        of_image = [key for key in (*IN_AN_IMAGE, *IN_THE_BOX) if key in IMAGE_STATISTICS]
+        self._region_table = _stats_table(names_of(of_region).values(), letters)
+        self._image_table = _stats_table(names_of(of_image).values(), letters)
         self._region_layout.addWidget(self._region_table)
         self._image_layout.addWidget(self._image_table)
         any_region = any_image = False
         for column, pane in enumerate(page.panes, start=1):
             if not pane.stats_table.isHidden():
                 any_region = True
-                for row in range(len(STATISTICS)):
-                    item = pane.stats_table.item(row, 1)
-                    self._region_table.item(row, column).setText(item.text() if item else "—")
+                for row, key in enumerate(of_region):
+                    self._region_table.item(row, column).setText(pane.stats_table.text(key))
             if not pane.image_stats_table.isHidden():
                 any_image = True
-                for row in range(len(IMAGE_STATISTICS)):
-                    item = pane.image_stats_table.item(row, 1)
-                    self._image_table.item(row, column).setText(item.text() if item else "—")
+                for row, key in enumerate(of_image):
+                    table = pane.image_stats_table if key in pane.image_stats_table else pane.noise_box.table
+                    self._image_table.item(row, column).setText(table.text(key))
         for table, hint, there in (
             (self._region_table, self._region_hint, any_region),
             (self._image_table, self._image_hint, any_image),

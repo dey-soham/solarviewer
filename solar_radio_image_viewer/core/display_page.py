@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import readable_number
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
-from ..tools.image_stats import IMAGE_STATISTICS_TIPS
+from ..tools.image_stats import NUMBERS
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.controls import Section, Switch
 from ..ui.errors import say_image_needed
@@ -727,9 +727,10 @@ class DisplayPageMixin:
         grid.setVerticalSpacing(2)
         self.image_summary_values = {}
         for column, name in enumerate(("Max", "Box RMS", "Pos. DR")):
-            label = QLabel(name)
+            called, about = NUMBERS[name]
+            label = QLabel(called)
             label.setObjectName("Caption")
-            label.setToolTip(IMAGE_STATISTICS_TIPS.get(name, ""))
+            label.setToolTip(about)
             value = QLabel("—")
             value.setObjectName("Mono")
             grid.addWidget(label, 0, column)
@@ -746,14 +747,12 @@ class DisplayPageMixin:
             "Read the image again from disk. One on a server is fetched again if it has changed there"
         )
         actions.addWidget(self.plot_button)
-        self.rms_settings_btn = link_button("RMS box…", self.show_rms_box_dialog)
+        self.rms_settings_btn = link_button("Where the noise is measured…", self.show_rms_box_dialog)
         self.rms_settings_btn.setToolTip(
-            "RMS box: where the noise (RMS) is measured, by default a band "
-            "along the bottom of the image.\nThe RMS sets the threshold of the "
-            "derived Stokes products, the image statistics (RMS, dynamic range) "
-            "and contour levels in σ."
+            "Move the box that the noise is measured in, by default a band at the foot of the image.\n"
+            "The noise sets the threshold of ratios and angles, the dynamic range and contours in σ."
         )
-        self.rms_settings_btn.setAccessibleName("RMS box settings")
+        self.rms_settings_btn.setAccessibleName("Where the noise is measured")
         actions.addWidget(self.rms_settings_btn)
         actions.addStretch()
         section.body.addLayout(actions)
