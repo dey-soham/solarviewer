@@ -113,6 +113,7 @@ from .processing.series_pool import series_pool
 from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
+from .ui.product_names import product_words
 from .ui.tab_order import ReadingOrder
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
@@ -536,20 +537,21 @@ class SolarRadioImageTab(
             return ""
         stokes = getattr(self, "_range_stokes", None)
         if stokes is None or not uses_rms(stokes):
-            what = "The image" if stokes in (None, "I") else f"Stokes {stokes}"
+            what = "The image" if stokes in (None, "I") else product_words(stokes, first=True)
             return f"{what} is blank: none of its pixels has a value"
         threshold = getattr(self, "_loaded_threshold", None)
         sigma = f" of {threshold:g}σ" if isinstance(threshold, (int, float)) else ""
         # (an image read without its coordinates has no limit round the Sun)
         radius = getattr(self, "_loaded_sun_limit", 0.0) if self.current_wcs is not None else 0.0
+        what = product_words(stokes, first=True)
         if radius:
             return (
-                f"{stokes} is blank: no pixel within {radius:g}′ of the Sun reaches "
+                f"{what} is blank: no pixel within {radius:g}′ of the Sun reaches "
                 f"the threshold{sigma}. Lower the threshold, or widen the limit "
                 "beside it, to see more"
             )
         return (
-            f"{stokes} is blank: no pixel reaches the threshold{sigma}. "
+            f"{what} is blank: no pixel reaches the threshold{sigma}. "
             "Lower the threshold to see more"
         )
 
