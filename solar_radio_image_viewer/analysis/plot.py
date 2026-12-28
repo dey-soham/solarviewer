@@ -489,13 +489,13 @@ class SeriesPlot(pg.PlotWidget):
     def __init__(self, along_time=True):
         axis = (_Times if along_time else _Frequencies)("bottom")
         axis.enableAutoSIPrefix(False)
-        view = _View()
+        # (their menus would take a tenth of the time the window opens in, and are not wanted)
+        view = _View(enableMenu=False)
         view.plot = self
-        super().__init__(viewBox=view, axisItems={"bottom": axis, "left": self.values_axis()})
+        super().__init__(viewBox=view, enableMenu=False, axisItems={"bottom": axis, "left": self.values_axis()})
         for side in ("bottom", "left"):
             self.getAxis(side).setZValue(-1)  # (their grid is under the curves)
         self.hideButtons()
-        self.setMenuEnabled(False)
         self.setMouseEnabled(False, False)
         self.along_time = along_time
         self.tell = lambda *place: None
