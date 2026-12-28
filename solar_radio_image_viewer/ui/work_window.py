@@ -320,7 +320,7 @@ class _Foot(QFrame):
         self.main_button = QPushButton(verb)
         self.main_button.setObjectName("PrimaryButton")
         self.actions = []
-        for button in (self.cancel_button, self.next_button, self.main_button):
+        for button in (self.job.stop_button, self.cancel_button, self.next_button, self.main_button):
             button.setProperty("foot", "true")
             button.setAutoDefault(False)
 
@@ -358,6 +358,7 @@ class _Foot(QFrame):
         """Enter presses the main button, or what comes after it. (In a window
         with two sides that of the one that is seen.)"""
         if self.isVisibleTo(self.window()):
+            self._enters.setDefault(False)  # (a dialog hears only of a change)
             self._enters.setDefault(True)
 
     def _show(self, line, *buttons):
@@ -465,13 +466,15 @@ def _as_read(widget):
 
 def _order_tabs(parts):
     """Tab goes through the ``parts`` of a window as one reads them, whatever
-    was made first."""
-    ordered = [
-        widget for part in parts for widget in _as_read(part)
-        if widget.focusPolicy() & Qt.TabFocus and widget.focusProxy() is None
-    ]
-    for before, after in zip(ordered, ordered[1:]):
+    was made first. Qt orders only what takes the focus now, and some do so only at
+    times (a line of text, while there is a link in it): so for a moment all do."""
+    read = [(widget, widget.focusPolicy()) for part in parts for widget in _as_read(part) if widget.focusProxy() is None]
+    for widget, _policy in read:
+        widget.setFocusPolicy(Qt.StrongFocus)
+    for (before, _policy), (after, _policy) in zip(read, read[1:]):
         QWidget.setTabOrder(before, after)
+    for widget, policy in read:
+        widget.setFocusPolicy(policy)
 
 
 class _WorkParts:
@@ -732,6 +735,11 @@ class WorkSides(_KeepsItsSize, QDialog):
         whole.addWidget(self.head)
         whole.addWidget(self._pages, 1)
         self._open_as_left(remembers, size)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not event.spontaneous() and self.side() is not None:
+            self.side().main_button.setFocus()
 
     def make_side(self, number):
         raise NotImplementedError

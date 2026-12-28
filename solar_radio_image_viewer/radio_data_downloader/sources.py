@@ -20,6 +20,8 @@ GROUND = "On the ground"
 SPACE = "In space"
 
 OPTIONS = ("flag_channels", "flag_calibration", "divide_median", "subtract_background", "keep_raw")
+# What is done by those that are not a part of cleaning, in a word or two
+DONE = {"divide_median": "divided by medians", "subtract_background": "medians subtracted", "keep_raw": "originals kept"}
 
 
 class Switch(NamedTuple):
@@ -79,6 +81,12 @@ class Source:
     def title(self, choice):
         """What is downloaded, in a few words."""
         return self.name
+
+    def processed(self, on, options):
+        """What the spectra will be with the switch ``on`` and the ``options`` (a
+        set) that count, in a few words."""
+        said = [self.switch.states[on]] if self.switch is not None else []
+        return ", ".join(said + [word for option, word in DONE.items() if option in options]) or "the spectra alone"
 
     def day_note(self, choice):
         return "00:00 to 24:00 UTC"
@@ -170,6 +178,9 @@ class Rstn(Source):
     def title(self, station):
         return f"RSTN {station}"
 
+    def processed(self, on, options):
+        return super().processed(on and not options.isdisjoint(("flag_channels", "flag_calibration")), options)
+
     def day_note(self, station):
         return f"its observing day, about {_hours_text(rdd.RSTN_SITES[station]['hours'])}"
 
@@ -200,7 +211,8 @@ class Rstn(Source):
         site = rdd.RSTN_SITES[station]
         latest = answer[1] if answer else None
         if not self._covers(site, (day or start.date()).year):
-            return f"{station}'s archive covers {self._years(site)}"
+            covers = f"covers {self._years(site)}" if site["last_year"] else f"begins in {site['first_year']}"
+            return f"{station}'s archive {covers}"
         if day is None and not rdd.rstn_observes(station, start, end):
             return f"{station} does not observe in this time range (about {_hours_text(site['hours'])})"
         if latest is not None and (day or end.date()) > latest:
@@ -439,9 +451,11 @@ class Spacecraft(Source):
     def estimate(self, answer, choice, start, end, on):
         files, _latest = answer
         sizes = {f["url"]: f["mb"] for f in files}  # (two receivers can share a file)
-        receivers = [r for r in self._receivers(choice) if any(f["receiver"] == r for f in files)]
-        return {"files": len(sizes), "spectra": len(receivers), "size_mb": sum(sizes.values()),
-                "names": sorted(f["name"] for f in files), "labels": [self.config["receivers"][r]["label"] for r in receivers]}
+        there = {f["receiver"] for f in files}
+        with_files, without = (
+            [self.config["receivers"][r]["label"] for r in self._receivers(choice) if (r in there) == has] for has in (True, False))
+        return {"files": len(sizes), "spectra": len(with_files), "size_mb": sum(sizes.values()),
+                "names": sorted(f["name"] for f in files), "labels": with_files, "without": without}
 
     def no_data(self, answer, choice, start, end, day):
         latest = answer[1] if answer else None
@@ -457,8 +471,10 @@ class Spacecraft(Source):
         return f"The archive has no {name} file for this time range"
 
     def receivers(self, estimate):
-        labels = estimate.get("labels") or []
-        return " and ".join(labels) if len(labels) > 1 else ""
+        labels, without = estimate.get("labels", []), estimate.get("without", [])
+        if len(labels) + len(without) < 2:  # (it is the one that was chosen)
+            return ""
+        return " and ".join(labels) + (f" · no file of {' and '.join(without)} for this time" if without else "")
 
     def download(self, p, **hooks):
         return space.spacecraft_spectra(

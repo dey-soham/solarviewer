@@ -33,12 +33,12 @@ def __getattr__(name):
     return getattr(import_module(__name__ + ".radio_data_downloader"), name)
 
 
-def launch_gui(parent=None, initial_datetime=None, until=None):
+def launch_gui(parent=None, initial_datetime=None, until=None, source=None):
     """Show "Get data" on its side with the radio spectra (see
     ui.download_window.show_get_data)."""
     from ..ui.download_window import SPECTRA, show_get_data
 
-    return show_get_data(SPECTRA, parent, initial_datetime, until)
+    return show_get_data(SPECTRA, parent, initial_datetime, until, source)
 
 
 def load_side(parent):

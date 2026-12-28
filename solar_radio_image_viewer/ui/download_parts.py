@@ -229,6 +229,11 @@ class LinkText(QLabel):
         super().setText(text)
         self.setFocusPolicy(Qt.StrongFocus if "<a " in text else Qt.NoFocus)
 
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason):  # (Qt would wait for another Tab to come to the link)
+            self.focusNextPrevChild(event.reason() == Qt.TabFocusReason)
+
 
 class FolderField(QFrame):
     """The folder of a download: the one chosen, and what is added to it in

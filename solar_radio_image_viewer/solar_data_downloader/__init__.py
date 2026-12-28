@@ -53,12 +53,12 @@ def __getattr__(name):
     return getattr(import_module(f"{__name__}.{module}"), function)
 
 
-def launch_gui(parent=None, initial_datetime=None, until=None):
+def launch_gui(parent=None, initial_datetime=None, until=None, source=None):
     """Show "Get data" on its side with the images of the Sun (see
     ui.download_window.show_get_data)."""
     from ..ui.download_window import IMAGES, show_get_data
 
-    return show_get_data(IMAGES, parent, initial_datetime, until)
+    return show_get_data(IMAGES, parent, initial_datetime, until, source)
 
 
 def load_side(parent):

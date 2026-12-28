@@ -625,6 +625,7 @@ class RadioSide(DownloadSide):
         elif target == "flare":
             self.window().open_solar_activity()
         elif target == "bursts":
+            self._bursts.pop(self._burst_days, None)  # (one of the lists may have answered)
             self._burst_days = None
             self._ask_bursts(*self.times())
         elif target.startswith("station:"):
@@ -804,19 +805,18 @@ class RadioSide(DownloadSide):
         else:
             self.range_note.setText(link("flare", "Find a day with a flare"))
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
-        switch = self.source().switch
+        source, on = self.source(), self.process_switch.isChecked()
+        switch = source.switch
+        count = {key for key in source.options if on or switch is None or key not in switch.governs}
+        self.processing.set_aside(source.processed(on, {key for key in count if self.option_boxes[key].isChecked()}))
         if switch is None:
-            self.processing.set_aside("those of the archive, too" if self.keep_raw_box.isChecked() else "the spectra alone")
             return
-        on = self.process_switch.isChecked()
-        self.processing.set_aside(switch.states[on])
         said = switch.on if on else switch.off
         self.processing_desc.setText(said)
         self.processing_desc.setVisible(bool(said))
-        for key, (_text, tip, _default) in OPTION_TEXTS.items():
-            usable = on or key not in switch.governs
-            self.option_boxes[key].setEnabled(usable)
-            self.option_boxes[key].setToolTip(tip if usable else f"Part of “{switch.title}”, which is off")
+        for key in source.options:
+            self.option_boxes[key].setEnabled(key in count)
+            self.option_boxes[key].setToolTip(OPTION_TEXTS[key][1] if key in count else f"Part of “{switch.title}”, which is off")
 
     def _time_problem(self):
         """What is wrong with the time, or ""; its field is marked."""
@@ -1001,10 +1001,5 @@ class RadioSide(DownloadSide):
         super().stop_work()
 
 
-def launch_gui(parent=None, initial_datetime=None, until=None):
-    """Show "Get data" on this side (see show_get_data)."""
-    return show_get_data(SPECTRA, parent, initial_datetime, until)
-
-
 if __name__ == "__main__":
-    launch_gui()
+    show_get_data(SPECTRA)

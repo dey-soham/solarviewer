@@ -824,6 +824,7 @@ class SolarSide(DownloadSide):
         self._answers = {}  # request key -> the times the archive has, of days gone by
         self._first_question, self._further = None, 0  # which of the stretches the nearest is looked for in
         self._picked = None  # (the moment asked for, an image picked by hand)
+        self.timeline.picked.connect(self.pick)
         self._begin()
         self._build_form()
         self.choose_source(self._setting("instrument", SOURCES[0].slug))
@@ -906,11 +907,13 @@ class SolarSide(DownloadSide):
         self.psf_checkbox.setToolTip("Deconvolution with the instrument's point spread function (PSF):\ntakes the light scattered in the telescope back to where it is from")
         self.keep_originals_checkbox = QCheckBox("Keep the files as downloaded, too")
         self.keep_originals_checkbox.setToolTip("Leave the files as the archive sent them next to the prepared ones")
-        self._options = {
-            "degradation": (self.degradation_checkbox, True), "exposure": (self.exposure_norm_checkbox, True),
-            "psf": (self.psf_checkbox, False), "keep_originals": (self.keep_originals_checkbox, False),
+        self._options = {  # setting -> (its box, at first, what is said when it is not as at first)
+            "degradation": (self.degradation_checkbox, True, "sensitivity not made up for"),
+            "exposure": (self.exposure_norm_checkbox, True, "counts not per second"),
+            "psf": (self.psf_checkbox, False, "sharpened"),
+            "keep_originals": (self.keep_originals_checkbox, False, "originals kept"),
         }
-        for key, (box, default) in self._options.items():
+        for key, (box, default, _said) in self._options.items():
             box.setChecked(self._setting(key, default))
             box.toggled.connect(self.update_summary)
             self.processing.body.addWidget(box)
@@ -1040,7 +1043,7 @@ class SolarSide(DownloadSide):
         }
         if self.image is not None or self.nearest():  # (without an image the range is no choice of the user's)
             values["when"] = "nearest" if self.nearest() else "range"
-        values.update({key: box.isChecked() for key, (box, _) in self._options.items()})
+        values.update({key: box.isChecked() for key, (box, *_) in self._options.items()})
         for slug, chosen in self._chosen.items():
             values.update({f"{slug}/{key}": value for key, value in chosen.items()})
         return values
@@ -1257,9 +1260,10 @@ class SolarSide(DownloadSide):
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
         on = self.calibrate_checkbox.isChecked()
         level = f"level {self.suvi_level()}" if self.source.instrument == "GOES SUVI" else self.source.prepared
-        self.processing.set_aside(level if on else "off")
+        changed = [said for box, default, said in self._options.values() if on and not box.isHidden() and box.isChecked() != default]
+        self.processing.set_aside(", ".join([level if on else "off", *changed]))
         self.processing_desc.setText(self.source.description_of(self.channel()) if on else "The files stay as the archive sends them")
-        for box, _default in self._options.values():
+        for box, *_ in self._options.values():
             box.setEnabled(on)
 
     def _why_nothing(self, slack=ARCHIVE_SLACK):
@@ -1700,17 +1704,30 @@ class SolarSide(DownloadSide):
 
     # --------------------------------------------------- in the main window
     def _show_in_viewer(self, path):
-        pane = self._pane_of(path)
-        if pane is not None:  # (it is open: not once more)
-            self._bring_up(pane)
+        """In a tab of its own. Where it is of another instrument than the image it
+        was got for, the main window offers there to put it on that one."""
+        from ..core.put_it import is_of_another  # (of the main window: there is one)
+
+        there = self._pane_of(path)
+        if there is not None:  # (not once more)
+            self._bring_up(there)
+            return
+        mine = self._my_pane()
+        if mine is not None and is_of_another(mine, path):
+            self.viewer.open_path(path, tab=mine, chosen=True)
+            self.together_label.hide()
         else:
             self.viewer.open_path(path, new_tab=True)
-            self.viewer.raise_()
+        self.viewer.raise_()
 
     def _pane_of(self, path):
         """The pane of the main window that has the file ``path``, None if none."""
         panes = self.viewer.all_panes() if hasattr(self.viewer, "all_panes") else ()
         return next((pane for pane in panes if pane.current_image_data is not None and pane.source_path() == path), None)
+
+    def _my_pane(self):
+        """That of the image which data is got for, None if it is not open."""
+        return self._pane_of(self.image.path) if self.image is not None else None
 
     def _bring_up(self, pane):
         pane.page.set_active_pane(pane)
@@ -1721,7 +1738,7 @@ class SolarSide(DownloadSide):
     def _together(self):
         """An image of the Sun belongs with a radio image, and one of the corona
         with one of the disk: they can be one picture."""
-        pane = self._pane_of(self.image.path) if self.image is not None else None
+        pane = self._my_pane()
         kind = pane.image_kind() if pane is not None else ""
         if not kind or kind == ("corona" if self.source.name.split()[-1] in ("LASCO", "COR1", "COR2") else "euv"):
             return ""
@@ -1730,16 +1747,11 @@ class SolarSide(DownloadSide):
             f", {shortened(self.image.name)}")
 
     def _show_together(self):
-        pane = self._pane_of(self.image.path) if self.image is not None else None
+        pane = self._my_pane()
         if pane is not None and self.files:
             self._bring_up(pane)
-            pane.composite_with([self._nearest_to_image(self.files)])
-
-
-def launch_gui(parent=None, initial_datetime=None, until=None):
-    """Show "Get data" on this side (see show_get_data)."""
-    return show_get_data(IMAGES, parent, initial_datetime, until)
+            pane.put_on_top(self._nearest_to_image(self.files))
 
 
 if __name__ == "__main__":
-    launch_gui()
+    show_get_data(IMAGES)

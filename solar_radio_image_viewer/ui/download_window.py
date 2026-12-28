@@ -1027,6 +1027,7 @@ class GetData(WorkSides):
         self.viewer, self.opener = viewer, opener
         self._given = set()  # the files that came from here: they are nobody's "my image"
         self._behind = None  # its button in the main window's status line
+        self._told = None  # (the notice of the main window, what it says of a download that has ended)
         self._closing = False
         self.head.add_step(self._ways())
         QShortcut(QKeySequence("Ctrl+Tab"), self, lambda: self.show_side(1 - self.choice.index()))
@@ -1160,7 +1161,7 @@ class GetData(WorkSides):
             QApplication.alert(self)
             return
         shows = "Show it" if tone in ("success", "warning") and side.files else "Show why"
-        toast(self.viewer, said, link=(shows, lambda: self._come_back_to(side)), tone=tone)
+        self._told = toast(self.viewer, said, link=(shows, lambda: self._come_back_to(side)), tone=tone), said
 
     def _come_back_to(self, side):
         self.show_side(next(number for number, each in self.sides.items() if each is side))
@@ -1179,6 +1180,10 @@ class GetData(WorkSides):
     def showEvent(self, event):
         super().showEvent(event)
         self._show_behind()
+        notice, said = self._told or (None, "")
+        self._told = None
+        if notice is not None and notice.text.fullText() == said:  # (here it can be seen)
+            notice.hide()
 
     def closeEvent(self, event):
         """The window's own X, and Ctrl+W: a running download is asked about."""
@@ -1293,12 +1298,13 @@ class CloseWithOpener(QObject):
         return False
 
 
-def show_get_data(number, opener=None, moment=None, until=None):
+def show_get_data(number, opener=None, moment=None, until=None, source=None):
     """Show the window on its side ``number``, set to the time ``moment``, or from
-    there ``until``. It belongs to the main window that ``opener`` is or came from,
-    which has one: opening it again brings that one to the front, as it was left
-    but for the time. Without an ``opener`` it is an application of its own.
-    Returns the window, None if its loading was cancelled."""
+    there ``until``, and to a ``source`` of data (its slug, or key). It belongs to
+    the main window that ``opener`` is or came from, which has one: opening it
+    again brings that one to the front, as it was left but for these. Without an
+    ``opener`` it is an application of its own. Returns the window, None if its
+    loading was cancelled."""
     app = QApplication.instance() or QApplication(sys.argv)
     viewer = main_window_of(opener)
     keeper = viewer or opener
@@ -1313,8 +1319,11 @@ def show_get_data(number, opener=None, moment=None, until=None):
     side = window.show_side(number)
     if side is None:
         return None
-    if moment is not None and not side.at_work():
-        side.go_to(moment, until)
+    if not side.at_work():
+        if source is not None:
+            side.choose_source(source)
+        if moment is not None:
+            side.go_to(moment, until)
     bring_up(window)
     if opener is None:
         sys.exit(app.exec_())

@@ -67,18 +67,6 @@ class ExternalToolsMixin:
         except Exception:
             show_error(self, "Could not open Get data", MISSING_HINT, traceback.format_exc())
 
-    def _get_current_tab_datetime(self):
-        """When the current tab's image was taken (a datetime; midnight if it
-        only says the day), or None."""
-        from datetime import datetime
-        from datetime import time as clock
-
-        pane = self.tab_widget.currentWidget()
-        when = pane._observation_datetime() if pane is not None else None
-        if when is not None and not isinstance(when, datetime):
-            when = datetime.combine(when, clock())
-        return when
-
     def open_helioviewer_browser(self):
         """Open the Helioviewer browser: on the current image as its own
         button does, or with no image on the last range used."""
