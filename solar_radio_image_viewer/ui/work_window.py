@@ -129,14 +129,16 @@ class Rows(QGridLayout):
             self.addWidget(label, row, 0, Qt.AlignTop)
             self.addWidget(_with_note(field, note), row, 1)
             return label
-        put = self.addLayout if isinstance(field, QLayout) else self.addWidget
         if wide:
-            self.addWidget(label, row, 0, 1, 2)
-            put(field, row + 1, 0, 1, 2)
+            both = QVBoxLayout()
+            both.setSpacing(SPACE_XS)  # (a name is nearer to its own field than to the one above)
+            self.addLayout(both, row, 0, 1, 2)
+            both.addWidget(label)
+            (both.addLayout if isinstance(field, QLayout) else both.addWidget)(field)
         else:
             self.addWidget(label, row, 0)
             self.setRowMinimumHeight(row, CONTROL_HEIGHT)
-            put(field, row, 1)
+            (self.addLayout if isinstance(field, QLayout) else self.addWidget)(field, row, 1)
         if not isinstance(field, QLayout):
             label.setBuddy(field)
         return label
@@ -579,6 +581,8 @@ class _WorkParts:
         self.foot.will.setFullText(text)
         # (A reason stands beside the button that it is about)
         self.foot.will.setAlignment(Qt.AlignVCenter | (Qt.AlignRight if why_not else Qt.AlignLeft))
+        if why_not and self.focusWidget() is self.main_button:  # (Qt would give it to another control)
+            self.setFocus()
         self.main_button.setEnabled(not why_not)
         self.main_button.setToolTip(why_not)
         if not self._job:
