@@ -1524,28 +1524,27 @@ SECTIONS = (
             "ends the download, and asks first."),
     ), "other"),
     Section("calibration-logs", "Other windows", "Calibration tables and logs", (
-        Heading("Calibration table visualizer"),
+        Heading("Calibration tables"),
         Bullets((
-            Item("{Apps → Calibration table visualizer} opens a window with three tabs, each with its "
-                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder) "
-                 "and show it in the one it belongs in, **Crossphase** takes a SIMPL crossphase file "
-                 "(.kcross or .npy). A table or file can also be dropped on the window. It needs "
-                 "python-casacore.",
-                 "Apps → Calibration table visualizer"),
-            "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
-            "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
-            "**Plots per page** sets 1 × 1 to 5 × 5. **View** has other ways of looking at them: all "
-            "antennas and channels at once, each antenna against the median of them all, the signal "
-            "to noise, the phase between X and Y.",
-            "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
-            "antenna over time.",
+            Item("{Apps → Calibration tables} shows the gains with which CASA corrects each antenna: open the "
+                 "folder of a table that bandpass or gaincal has written, or drop it on the window. What kind of "
+                 "table it is it finds out by itself. **Open a crossphase file…** takes one of the SIMPL pipeline "
+                 "(.kcross or .npy). Tables need python-casacore.",
+                 "Apps → Calibration tables"),
+            "The line under the path says what the table holds, and how much of it is flagged.",
+            "**Amplitude**, **Phase** and **Both** (`T`, `B`) choose what is shown, and **More** has what else "
+            "can be worked out: the signal to noise, the phase between X and Y, how far each antenna is from the "
+            "median of them all.",
+            "**Over frequency** and **Over time** have a plot for each antenna, a page of them at a time (`[` and "
+            "`]` turn the pages); **By antenna** has them side by side in one plot, and **Waterfall** shows all "
+            "antennas and channels at once, as colours. The keys `1` to `4` choose among them.",
+            "**Find an antenna** (`Ctrl+F`) goes to one by its name or number and marks it. A right click on a "
+            "plot shows its antenna alone; `Esc` goes back.",
+            "The plots zoom and move as the images do: scroll, drag, double-click, a box with the right button, "
+            "and `R` for the whole plot.",
             "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
             "Solutions appended at a time that the table had already are numbered (1 of 2). Flagged "
             "solutions are left blank, or grey in a map with white in it.",
-            "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
-            "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` is **Open…**, and **Help** (`F1`) lists the "
-            "views and the keys.",
         )),
         Heading("Log viewer"),
         Bullets((
@@ -1589,7 +1588,7 @@ SECTIONS = (
             "SolarViewer; CASA's data then stay as they are until something else updates them, such as "
             "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
-            "installed: python-casacore for the [[calibration-logs|Calibration table visualizer]], "
+            "installed: python-casacore for [[calibration-logs|Calibration tables]], "
             "and for reading Measurement Sets on this computer in **Create dynamic spectra** (a server "
             "can read them instead); paramiko for servers. The message says what to install. Without "
             "the keyring package, **Remember in system keyring** is greyed (its tooltip says so).",
@@ -1607,8 +1606,8 @@ SECTIONS = (
             "which the [[calibration-logs|Log viewer]] can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
-            "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
-            "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
+            "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration "
+            "tables, Log viewer) are programs of their own: their messages are not in the Log "
             "console, but in log files beside SolarViewer's (**Show folder** in the Log console).",
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "

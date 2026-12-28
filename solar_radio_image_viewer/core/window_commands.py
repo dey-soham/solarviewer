@@ -99,7 +99,7 @@ ALSO = {
     "Solar data…": "jsoc vso fido euv",
     "Radio spectra…": "callisto learmonth rstn ovro lwa type iii bursts",
     "Create dynamic spectra…": "measurement set ms dynspec",
-    "Calibration table visualizer": "caltable gaintable gain bandpass",
+    "Calibration tables": "caltable gaintable gain bandpass selfcal visualizer",
     "Rectangle": "box region",
     "Ellipse": "circle region",
     "Ruler": "distance length measure",

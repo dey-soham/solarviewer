@@ -93,8 +93,7 @@ def _find_images(folder, pattern, known=()):
 _TABLE_USE = {
     "Measurement Set": "a Measurement Set, not an image. Apps > Create dynamic spectra… "
     "makes a dynamic spectrum of it.",
-    "Calibration": "a calibration table, not an image. Apps > Calibration table visualizer "
-    "shows it.",
+    "Calibration": "a calibration table, not an image. Apps > Calibration tables shows it.",
 }
 
 

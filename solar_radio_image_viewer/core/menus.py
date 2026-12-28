@@ -486,9 +486,9 @@ class MenusMixin:
         self._action(menu, "Create dynamic spectra…",
                      lambda: self._launch_pipeline_tool("create_dynamic_spectra"),
                      "Make a dynamic spectrum (FITS) from Measurement Sets, here or on a server")
-        self._action(menu, "Calibration table visualizer",
+        self._action(menu, "Calibration tables",
                      lambda: self._launch_pipeline_tool("caltable_visualizer"),
-                     "Plot the gains of CASA bandpass and selfcal tables, and crossphase files")
+                     "Look at the gains of CASA's bandpass and self-calibration tables, and at crossphase files")
         self._action(menu, "Log viewer",
                      lambda: self._launch_pipeline_tool("log_viewer"),
                      "View, search and follow a log: of the SIMPL pipeline, CASA, SolarViewer or any program")
