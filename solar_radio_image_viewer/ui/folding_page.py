@@ -5,14 +5,13 @@ First the space between them gives way. Where that is not enough the page
 scrolls, and its long block can be folded: only then has its heading an arrow.
 """
 
-from PyQt5.QtCore import QEvent, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, pyqtSignal
 from PyQt5.QtWidgets import QApplication
 
 from .styles import SPACE_L, SPACE_XL
 from .widgets import ScrollPage
 
 APART, NEAR = SPACE_XL, SPACE_L  # pixels from one block to the next: at most, and at least
-GROWING_MS = 1000  # a block that is opened has its height by then, on a busy computer too
 
 
 class FoldingPage(ScrollPage):
@@ -32,11 +31,6 @@ class FoldingPage(ScrollPage):
         super().__init__(body, fades=True)
         self._block = None
         self._wanted = False  # something on the block is, folded or not, until the window has another height
-        self._growing = None  # what the user has just opened
-        self._growing_until = QTimer(self)
-        self._growing_until.setSingleShot(True)
-        self._growing_until.setInterval(GROWING_MS)
-        self.verticalScrollBar().rangeChanged.connect(self._follow)
 
     def fold(self, block, within=()):
         """The one that can is ``block``, a ``Section`` with a ``fold`` in the
@@ -46,10 +40,6 @@ class FoldingPage(ScrollPage):
         self.follow(block)
         block.set_foldable(False)
         block.put_open(True)
-
-    def follow(self, block):
-        """Keep ``block`` in sight as it grows when the user opens it."""
-        block.folded.connect(lambda folded: self._begin_to_follow(None if folded else block))
 
     def bring(self, row):
         """``row`` into sight, with the block that it is on."""
@@ -104,15 +94,6 @@ class FoldingPage(ScrollPage):
             self._make_room_for_blocks()  # (there is more on it now, or less)
         return done
 
-    # ------------------------------------------------- what the user opens
     def _on_folded(self, folded):
         self._wanted = False
         self.folded.emit(folded)
-
-    def _begin_to_follow(self, block):
-        self._growing = block
-        self._growing_until.start()
-
-    def _follow(self, *_):
-        if self._growing is not None and self._growing_until.isActive():
-            self.ensureWidgetVisible(self._growing, 0, NEAR)

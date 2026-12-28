@@ -460,20 +460,29 @@ class Timeline(QWidget):
             painter.drawText(place, Qt.AlignLeft | Qt.AlignVCenter, text)
         return place
 
+    def _hours(self, metrics):
+        """[(x, text, where the text begins, how wide it is)] under the ticks. That of
+        the first or last is not over the edge, but beside its tick, and "" where it
+        would run into the next one there."""
+        ends = [(when - EPOCH).total_seconds() for when in (self.start, self.end)]
+        out = []
+        for x, text in Scale(2, self.width() - 3, ends).ticks():
+            x, wide = x + 1.5, metrics.horizontalAdvance(text) + 2
+            out.append([x, text, min(max(x - wide / 2, 0), self.width() - wide), wide])
+        for one, inner in ((0, 1), (-1, -2)) if len(out) > 2 else ():
+            left, right = sorted((out[one], out[inner]))
+            if left[2] + left[3] + SPACE_S > right[2]:
+                out[one][1] = ""
+        return out
+
     def _paint_hours(self, painter, palette, y):
         painter.setPen(QPen(QColor(palette["line"]), 1))
         painter.drawLine(QPointF(0, y + 0.5), QPointF(self.width(), y + 0.5))
-        ends = [(when - EPOCH).total_seconds() for when in (self.start, self.end)]
-        metrics, before = QFontMetricsF(painter.font()), -SPACE_S
-        for x, text in Scale(2, self.width() - 3, ends).ticks():
-            x, wide = x + 1.5, metrics.horizontalAdvance(text) + 2
+        for x, text, left, wide in self._hours(QFontMetricsF(painter.font())):
             painter.setPen(QPen(QColor(palette["edge"]), 1))
             painter.drawLine(QPointF(x, y + 0.5), QPointF(x, y + 4))
-            place = QRectF(min(max(x - wide / 2, 0), self.width() - wide), y + 5, wide, self.HOURS - SPACE_XS - 5)
-            if place.left() >= before + SPACE_S:
-                painter.setPen(QColor(palette["text_3"]))
-                painter.drawText(place, Qt.AlignLeft | Qt.AlignVCenter, text)
-                before = place.right()
+            painter.setPen(QColor(palette["text_3"]))
+            painter.drawText(QRectF(left, y + 5, wide, self.HOURS - SPACE_XS - 5), Qt.AlignLeft | Qt.AlignVCenter, text)
 
 
 class QuietText(QTextEdit):
