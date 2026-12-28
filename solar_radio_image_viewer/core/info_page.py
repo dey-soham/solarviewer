@@ -202,6 +202,7 @@ class SunFacts(_LaterOn):
         self.table.setVisible(bool(when))
         if not when:
             self._asked = None
+            self._end_wait()
             self.why_not.setText("The file does not say when the image was taken")
             return
         if self._asked is None:  # (this one is waited for)
@@ -213,6 +214,11 @@ class SunFacts(_LaterOn):
         """It takes a second or two if it is the first of its kind."""
         self.table.setEnabled(False)
         self.set_aside("Being worked out")
+
+    def _end_wait(self):
+        self._is_late.stop()
+        self.set_aside("")
+        self.table.setEnabled(True)
 
     def _ask(self):
         """Have it worked out, unless that is what is there."""
@@ -236,9 +242,7 @@ class SunFacts(_LaterOn):
     def _take(self, asked, done):
         if asked != self._asked:
             return  # (another image is there by now)
-        self._is_late.stop()
-        self.set_aside("")
-        self.table.setEnabled(True)
+        self._end_wait()
         try:
             sun = done.result()
         except Exception as e:

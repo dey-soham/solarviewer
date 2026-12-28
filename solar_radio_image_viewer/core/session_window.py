@@ -27,7 +27,7 @@ from ..ui.file_facts import by_name, facts_of, joined
 from ..ui.messages import toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
-from ..ui.saving import ask_save_path, why_not_written
+from ..ui.saving import ask_save_path, not_written
 from ..utils.saved_settings import saved
 from ..utils.words import counted
 from ..version import __version__
@@ -152,7 +152,7 @@ class SessionsMixin:
         try:
             write_session(path, state)
         except OSError as e:
-            why = f"{os.path.basename(path)} could not be written: {why_not_written(e, path)}."
+            why = not_written(path, e)
             if ask(self, "Could not save the session", why, "Save elsewhere…", icon=QMessageBox.Critical, harmless=True):
                 self.save_session()
             return

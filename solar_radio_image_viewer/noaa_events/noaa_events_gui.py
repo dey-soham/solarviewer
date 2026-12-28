@@ -17,7 +17,6 @@ once, over everything, with one way to ask for it again.
 
 import logging
 import os
-import re
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -51,9 +50,9 @@ from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
 from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_S, set_tone
-from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ScrollPage, link_button, segmented
 from ..ui.work_window import ViewWindow
+from ..utils.typed_times import TYPE_EITHER, typed_time
 from . import day_events
 from . import noaa_events as ne
 from .cache import _noaa_cache
@@ -100,7 +99,6 @@ PAGES = {
     INDICES: "The solar wind and the Earth's field that day: Kp, Dst, F10.7 and sunspots",
 }
 
-BAD_DATE = "Type a day as 2023-03-10, with a time after it if you like: 2023-03-10 13:25"
 DATE_TIP = "The day to show. A time after it, 2023-03-10 13:25, is marked in the day (Ctrl+F)"
 FETCHING = "Fetching {day}…"
 NOT_FETCHED = "{day} is not fetched"
@@ -185,27 +183,16 @@ def _in_the_future(day):
     return day > utc_today()
 
 
-def typed_time(text, day=None):
-    """What was typed for a day, "2023-03-10", "2023.03.10 13:25" or, on the
-    ``day`` on show, "13:25": (its date, the time in hours or None). None if it
-    is neither."""
-    form = r"\s*(?:(\d{4})([-./]?)(\d\d?)\2(\d\d?)(?:[T ,]+|$))?(?:(\d\d?)[:.](\d\d)(?:[:.](\d\d))?\s*(?:Z|UTC?)?)?\s*"
-    found = re.fullmatch(form, text, re.I)
-    if found is None or not (found[1] or found[5]):
-        return None
-    if found[1] and not found[2] and len(found[3] + found[4]) < 4:
-        return None  # (2023311: nobody knows which day that is)
-    try:
-        day = date(int(found[1]), int(found[3]), int(found[4])) if found[1] else day
-        if found[5] is None or day is None:
-            return day and (day, None)
-        return day, clock_hours(datetime(day.year, day.month, day.day, int(found[5]), int(found[6]), int(found[7] or 0)))
-    except ValueError:
-        return None
+def typed_day(text, day=None):
+    """What was typed for a day, or a time of the ``day`` on show: (its date, the
+    time in hours or None). None if it is neither."""
+    typed = typed_time(text)
+    when = typed and typed.on(day)
+    return when and (when.date(), None if typed.clock is None else clock_hours(when))
 
 
 class NOAAEventsViewer(
-    ReadingOrder, ConditionsTabMixin, DayRecordsMixin, RadioSpectraTabMixin, ContextImagesTabMixin, ViewWindow
+    ConditionsTabMixin, DayRecordsMixin, RadioSpectraTabMixin, ContextImagesTabMixin, ViewWindow
 ):
     """The window. ``initial_date`` is the day it opens on, yesterday if none; a
     datetime (of an image) is also the time marked in it."""
@@ -270,7 +257,7 @@ class NOAAEventsViewer(
         one, the one to mark. A day fetched before shows at once; what is on show
         stays until it is in, and is replaced in one go. Any other is asked for:
         one that was ``stepped`` to after a moment, as it can be on the way."""
-        typed = typed_time(self.date_edit.text(), self.shown_date)
+        typed = typed_day(self.date_edit.text(), self.shown_date)
         day = self.selected_date()
         if day is None:
             return
@@ -390,14 +377,14 @@ class NOAAEventsViewer(
 
     def selected_date(self) -> Optional[date]:
         """The date in the field; if it is not one, None, and it says so."""
-        typed = typed_time(self.date_edit.text(), self.shown_date)
+        typed = typed_day(self.date_edit.text(), self.shown_date)
         set_tone(self.date_edit, "error" if typed is None else None)
         if typed is None:
-            if self.summary_label.text() != BAD_DATE:
+            if self.summary_label.text() != TYPE_EITHER:
                 self._facts_before_bad_date = self.summary_label.text()
-            self.summary_label.setText(BAD_DATE)
+            self.summary_label.setText(TYPE_EITHER)
             return None
-        if self.summary_label.text() == BAD_DATE:
+        if self.summary_label.text() == TYPE_EITHER:
             self.summary_label.setText(self._facts_before_bad_date)
         return typed[0]
 

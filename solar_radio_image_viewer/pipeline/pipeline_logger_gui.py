@@ -74,7 +74,7 @@ from ..ui.file_viewer import EmptyPage, FileViewer
 from ..ui.icons import as_search_field, set_icon
 from ..ui.messages import toast
 from ..ui.recent_files import LOGS
-from ..ui.saving import ask_save_path
+from ..ui.saving import ask_save_path, not_written
 from ..ui.styles import (
     FONT_CAPTION,
     SPACE_L,
@@ -127,12 +127,12 @@ DOES_NOT_FOLLOW = "New lines are not shown: “Follow” is off"
 _ALIVE = set()  # running threads, which can outlive the window on a dead disk
 
 
-def why_not(error, deed="read it"):
-    """Why a log file could not be read, or a table not written, in a sentence."""
+def why_not(error):
+    """Why a log file could not be read, in a sentence."""
     if isinstance(error, IsADirectoryError):
         return "It is a folder."
     if isinstance(error, PermissionError):
-        return f"You have no permission to {deed}."
+        return "You have no permission to read it."
     said = getattr(error, "strerror", None) or str(error) or type(error).__name__
     return said if said.endswith(".") else f"{said}."
 
@@ -1668,8 +1668,7 @@ class PipelineLoggerGUI(FileViewer):
             self.say(f"Stopped saving {name}")
         except Exception as e:
             logger.warning("Could not write %s: %r", filename, e)
-            why = "There is no such folder." if isinstance(e, FileNotFoundError) else why_not(e, "write there")
-            self.banner.say(f"Could not save {name}. {why}", "error", ("Save elsewhere…", self._export_logs))
+            self.banner.say(not_written(filename, e), "error", ("Save elsewhere…", self._export_logs))
         else:
             toast(self, f"{counted(len(logs), 'line')} saved", path=filename)
 

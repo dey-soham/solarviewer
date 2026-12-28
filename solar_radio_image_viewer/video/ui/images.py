@@ -6,7 +6,7 @@ What a video is of: the line at the head of the window, and the card that its
 import os
 import posixpath
 
-from PyQt5.QtWidgets import QButtonGroup, QComboBox, QFileDialog, QLabel, QLineEdit, QPushButton
+from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLabel, QLineEdit, QPushButton
 
 from ...core.file_navigation import _own_pattern
 from ...processing.planes import cube_of
@@ -14,7 +14,7 @@ from ...processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ...ui.activity import ActivityLabel
 from ...ui.card import Card
 from ...ui.geometry import fit_width_to_text
-from ...ui.open_image import choose_image
+from ...ui.open_image import choose_folder, choose_image
 from ...ui.product_names import product_words
 from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
@@ -276,11 +276,8 @@ class ImagesMixin:
                 self.input_directory_edit.setText(folder)
                 self.preview_input_files()
             return
-        folder = QFileDialog.getExistingDirectory(
-            self,
-            "Choose the folder of the images",
-            self.get_smart_start_directory(self.input_directory_edit.text().strip()),
-        )
+        start = self.get_smart_start_directory(self.input_directory_edit.text().strip())
+        folder = choose_folder(self, "Choose the folder of the images", start)
         if folder:
             self._show_folder(folder)
             self.preview_input_files()

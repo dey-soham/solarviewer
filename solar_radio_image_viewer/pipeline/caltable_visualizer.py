@@ -152,7 +152,7 @@ class VisualizationApp(FileViewer):
         self.first = 0  # the antenna whose page is shown
         self._found = None  # the antenna that is marked, by its number
 
-        self.save_button = self.add_file_step("Save figure…", self.save_figure, main=True)
+        self.save_button = self.add_file_step("Save figure…", self.save_figure, icon="save")
         self.save_button.setToolTip("Save figure (Ctrl+S): the plots as a picture or a PDF, for a paper or a talk")
         self.more_button = self.add_step(self._more())
         body = QWidget()

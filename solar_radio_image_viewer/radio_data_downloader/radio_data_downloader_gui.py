@@ -54,7 +54,6 @@ from ..ui.download_window import (
     AROUND,
     CANCELLED,
     DAY_FORMAT,
-    DAY_HINT,
     IN_FUTURE,
     SPECTRA,
     DownloadSide,
@@ -63,7 +62,6 @@ from ..ui.download_window import (
     first_up,
     how_long,
     link,
-    read_time,
     shortened,
     show_get_data,
     window_text,
@@ -81,6 +79,7 @@ from ..ui.styles import (
 )
 from ..ui.widgets import ElidedLabel, kicker, segmented
 from ..utils.network import plain_reason
+from ..utils.typed_times import TYPE_A_DAY
 
 logger = logging.getLogger(__name__)
 
@@ -403,8 +402,6 @@ class RadioSide(DownloadSide):
         self.mode_note.setWordWrap(True)
         self.day_label = self.add_row("Day", self.day_edit, note=self.mode_note)
         self._range_fields()
-        self.range_note = LinkText("Hint")
-        self.range_note.linkActivated.connect(self._summary_link)
         self.start_label = self.add_row("From", self.start_edit)
         self.end_label = self.add_row("To", self.end_edit, note=self.range_note)
         yesterday = datetime.combine(datetime.utcnow().date() - timedelta(days=1), datetime.min.time())
@@ -492,7 +489,7 @@ class RadioSide(DownloadSide):
         return self.when.index() == DAY
 
     def day(self):
-        moment = read_time(self.day_edit.text(), DAY_FORMAT)
+        moment = self.time_in(self.day_edit, DAY_FORMAT)
         return moment and moment.date()
 
     def times(self):
@@ -906,7 +903,8 @@ class RadioSide(DownloadSide):
             return self._range_problem()
         good = self.day() is not None
         set_tone(self.day_edit, None if good else "error")
-        return "" if good else f"Write the day as {DAY_HINT}"
+        self._say_how(self.mode_note, "" if good else TYPE_A_DAY)
+        return "" if good else "The day cannot be read"
 
     def update_summary(self, *args):
         if self._updating:

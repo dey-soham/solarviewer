@@ -85,13 +85,14 @@ class _WrappingTable(QTableWidget):
 
 class HeaderTable(_WrappingTable):
     """The FITS header ``header`` as Keyword | Value | Comment: the keyword
-    as wide as the longest, the value as wide as its values up to a share of
-    the room, the comment taking the rest; a line that is a text (HISTORY) goes
+    as wide as the longest, the value as wide as its values as long as the
+    comment, which takes the rest, has its room; a line that is a text (HISTORY) goes
     over both. It may be a list, [(name, header)], of the parts of a file: each
     stands under its name. The lines that are selected can be copied, as the file
     has them, or the value of the last one alone. ``count`` is how many there are."""
 
     VALUE_SHARE = 0.62  # of the room after the keyword, at most, for the value
+    COMMENT = 200  # px that it leaves the comment: a few words in a line
 
     def __init__(self, header, parent=None):
         lines, names = [], {}  # (a line that is no card has the name of a part)
@@ -193,5 +194,5 @@ class HeaderTable(_WrappingTable):
 
     def fit_columns(self):
         room = self.viewport().width() - self.columnWidth(0)
-        self.setColumnWidth(1, max(80, min(self._value_wants, int(room * self.VALUE_SHARE))))
+        self.setColumnWidth(1, max(80, min(self._value_wants, int(room * self.VALUE_SHARE), room - self.COMMENT)))
         super().fit_columns()

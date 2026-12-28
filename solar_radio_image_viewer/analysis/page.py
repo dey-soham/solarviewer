@@ -577,7 +577,7 @@ class Page(QWidget):
         110.74 MHz · 13:25:00 to 13:29:54 UTC · Stokes I"."""
         model, (count, (frequency, rest)), when = self.model, self.shown_images(), ""
         if self.channel_names:
-            frequency, rest = self.said_channels(), f"Stokes {model.subject.settings.stokes}"
+            frequency, rest = self.said_channels(), product_words(model.subject.settings.stokes)
         if self.of_one_time:
             count, when = self.axis.count(), self.axis.when()
         elif model.timed:

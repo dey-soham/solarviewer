@@ -16,6 +16,7 @@ from ..processing.plasma import drift_rate, emission_height, speed_text
 from ..ui.controls import Section
 from ..ui.errors import show_error
 from ..ui.messages import toast
+from ..ui.saving import not_written
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.value_rows import true_minus
 from ..utils.whole_files import whole_file
@@ -246,7 +247,7 @@ class SpectraMeasuredMixin:
                 table.writeheader()
                 table.writerow(self._drift_table)
         except OSError as e:
-            show_error(self, "Could not save the drift", f"Nothing was written to {path}.", e)
+            show_error(self, "Could not save the drift", not_written(path, e), e)
             return
         toast(self, "Drift saved", path=path)
 

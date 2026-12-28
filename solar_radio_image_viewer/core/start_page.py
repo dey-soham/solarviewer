@@ -16,6 +16,8 @@ from ..ui.errors import show_error
 from ..ui.file_facts import facts_of, folder_text, joined
 from ..ui.messages import toast
 from ..ui.recent_files import remember_image
+from ..ui.saving import not_written
+from .places import COMMANDS
 from .session import SUFFIX, SessionError, images_in, read_session, summary
 
 logger = logging.getLogger(__name__)
@@ -167,8 +169,8 @@ class StartPageMixin:
     def _choose_data(self):
         """Which data to get: images, or dynamic spectra."""
         window, menu = self.window(), QMenu(self)
-        menu.addAction("Download solar images…", window.launch_data_downloader_gui)
-        menu.addAction("Download dynamic spectra…", window.launch_radio_data_downloader_gui)
+        menu.addAction(COMMANDS["download images"].name, window.launch_data_downloader_gui)
+        menu.addAction(COMMANDS["download spectra"].name, window.launch_radio_data_downloader_gui)
         self.empty_canvas.open_menu(menu)
         menu.deleteLater()
 
@@ -180,8 +182,7 @@ class StartPageMixin:
         except Cancelled:
             return
         except OSError as e:
-            where, why = e.filename or example_folder(), e.strerror or e
-            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
+            show_error(self, "No example", f"It is made the first time. {not_written(e.filename or example_folder(), e)}", e)
             return
         remember_image(example.spectrum)
         window = self.window()
