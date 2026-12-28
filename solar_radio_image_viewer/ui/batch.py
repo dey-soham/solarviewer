@@ -53,6 +53,7 @@ from ..processing.fits_io import image_stem, is_casa_image, is_fits
 from ..processing.outputs import discard_part, output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES, get_available_stokes
 from ..processing.workers import job_starts, jobs_started, process_pool, reason
+from ..utils.saved_settings import saved
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .controls import Switch
@@ -132,6 +133,8 @@ def _discard_output(task):
     discard_part(task[1])
 
 
+# The setting: how many processes work on files at once (0: as many as fit)
+PROCESSES = "work/processes"
 # What a worker takes, about: Python with astropy, sunpy and casatools, and an
 # image of a few million pixels
 WORKER_MEMORY = 0.6e9
@@ -143,6 +146,13 @@ def _workers_that_fit(cores):
     import psutil
 
     return max(1, min(cores - 1, int(psutil.virtual_memory().available / WORKER_MEMORY)))
+
+
+def processes_at_once():
+    """How many images to work on at once: as many as the user set in the preferences,
+    or, by itself, as fit into this computer."""
+    cores = multiprocessing.cpu_count()
+    return max(0, min(saved(PROCESSES, 0), cores)) or _workers_that_fit(cores)
 
 
 # What is said of a task whose process ended

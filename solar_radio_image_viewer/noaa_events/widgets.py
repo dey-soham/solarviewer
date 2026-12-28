@@ -19,9 +19,10 @@ from PyQt5.QtWidgets import (
     QSizePolicy,
     QStyle,
     QStyleOption,
+    QToolTip,
     QWidget,
 )
-from PyQt5.QtCore import QLineF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, QLineF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QContextMenuEvent, QFontMetrics, QPainter, QPen, QPixmap
 from ..ui.activity import ActivityLabel
 from ..ui.icons import set_icon
@@ -508,6 +509,16 @@ class EventTable(QTableWidget):
         self.model().rowsRemoved.connect(self._show_empty_note)
 
         follow_cell_tones(self)
+
+    def viewportEvent(self, event):
+        """A cell that is cut short and has no tooltip says all of it there."""
+        if event.type() == QEvent.ToolTip:
+            cell = self.indexAt(event.pos())
+            cut = cell.isValid() and self.sizeHintForIndex(cell).width() > self.columnWidth(cell.column())
+            if cut and not cell.data(Qt.ToolTipRole):
+                QToolTip.showText(event.globalPos(), cell.data(), self.viewport(), self.visualRect(cell))
+                return True
+        return super().viewportEvent(event)
 
     def _open(self, row):
         if row != self._opened_row:

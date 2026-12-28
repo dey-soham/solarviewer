@@ -149,7 +149,7 @@ def what_is_shown(pane):
     compared = pane.compared_on_screen()
     if pane.shown_composite() is not None:
         kind, cube = "Composite", ""
-        caption = pane.composite_caption().split(" · ")
+        caption = pane.composite_caption(whole=True).split(" · ")
         of_what = [part for part in caption if not re.fullmatch(r"\d\d:\d\d:\d\d", part)]
         clock = next((f"{part} UTC" for part in caption if part not in of_what), clock)
         first = [*of_what, clock]
@@ -372,8 +372,8 @@ class PageHeader(_CanvasBar):
         self.optional = [
             [_Step(self.combine_button.set_words_shown)],
             [_Step(self.title.show_line)],
+            [_Step(self._name_stokes)],  # (nothing is lost with it, as with the figures of a frequency)
             [_Step(self.title.show_whole)],
-            [_Step(self._name_stokes)],
             [_Step(self.save_button.set_words_shown)],
             [_Step(self.open_button.set_words_shown)],
             [_Step(self.title.show_uncut)],

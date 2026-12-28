@@ -508,6 +508,8 @@ class RegionPanelMixin:
             self.histogram_block.layout().setContentsMargins(0, SPACE_L, 0, 0)
             self._histogram_place.addWidget(self.histogram_block)
         self.histogram_block.wanted = on
+        if on:
+            self.page.show_page("Measure")  # (from the finder it can be another)
         self._refresh_histogram()
         if on:
             self._go_to_block(self.histogram_block)
