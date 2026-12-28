@@ -16,6 +16,7 @@ from PyQt5.QtCore import pyqtSignal, QThread
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
+from ..ui.value_rows import true_minus
 from ..ui.widgets import DecimalSpinBox
 
 logger = logging.getLogger(__name__)
@@ -187,6 +188,11 @@ def write_replacing(path, write, cancelled):
         raise
 
 
+def value_text(value, digits=4):
+    """``value`` as the window writes it: "−0.0283", "4.97 × 10⁷"."""
+    return true_minus(readable_number(value, digits))
+
+
 def value_texts(values, apart=math.inf, largest=0.0):
     """``values`` as a colorbar writes them, all in one way: "5,000", and from
     a million on "4.97 × 10⁷". They have three digits, or as many more as they
@@ -201,7 +207,7 @@ def value_texts(values, apart=math.inf, largest=0.0):
     powers = largest > 0 and not 1e-3 <= largest < 1e6
     room = {v: 0.02 * min([apart, *(abs(v - other) for other in known if other != v)]) for v in known}
     digits = next((n for n in range(3, 15) if all(abs(float(f"{v:.{n}g}") - v) <= room[v] for v in known)), 15)
-    return [readable_number(v, digits, powers) for v in values]
+    return [true_minus(readable_number(v, digits, powers)) for v in values]
 
 
 def limit_texts(low, high):
