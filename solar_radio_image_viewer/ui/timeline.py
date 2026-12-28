@@ -200,6 +200,7 @@ class Track(QWidget):
     wheeled = pyqtSignal(int)  # a notch of the wheel: 1 on, -1 back
     part_marked = pyqtSignal(object)  # (first, last) of the images to play; None: all
     hovered = pyqtSignal(int)  # the image under the mouse; -1: the mouse has left
+    resized = pyqtSignal()
 
     INSET = 10  # px left free at either end
     HEAD = 20  # px over the curve: the line its name stands on, and the handle at its highest point under that
@@ -317,6 +318,7 @@ class Track(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._renew()
+        self.resized.emit()
 
     # ------------------------------------------------------------ painting
     def _base(self):
@@ -735,6 +737,7 @@ class CurveName(QPushButton):
         self.setFocusPolicy(Qt.NoFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setAccessibleName("What the curve shows")
+        track.resized.connect(self.place)  # (what stands beside the track may come and go)
         self.hide()
         themed(self, lambda _palette: self.update())
 
@@ -773,6 +776,9 @@ class CurveName(QPushButton):
         metrics = QFontMetricsF(painter.font())
         words, more = self._said()
         room = self.width() - 2 * NAME_PAD - CHEVRON - 2 - metrics.horizontalAdvance(more)
+        first, _, of_what = words.partition(", ")
+        if metrics.horizontalAdvance(words) > room and metrics.horizontalAdvance(f"{first}, {of_what[:4]}…") > room:
+            words = first  # ("Peak", not "Peak, w…")
         words = metrics.elidedText(words, Qt.ElideRight, room)
         painter.setPen(QColor(palette["text_2"]))
         painter.drawText(QPointF(NAME_PAD, NAME_AT), words)
@@ -1200,7 +1206,6 @@ class TimelineStrip(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.give_way()
-        self.curve_label.place()
 
     def give_way(self):
         """In a narrow window the track goes before what can be had by a key."""
