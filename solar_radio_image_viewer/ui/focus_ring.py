@@ -18,6 +18,7 @@ Tab to Cancel and Enter had the settings applied, or the download begun.
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QAbstractScrollArea,
     QAbstractSpinBox,
@@ -36,6 +37,7 @@ from PyQt5.QtWidgets import (
     QToolButton,
 )
 
+from .controls import Segments
 from .field_names import name_field
 from .qt_exit import before_qt_exit
 from .styles import TAB_APART
@@ -56,7 +58,15 @@ def marks_itself(widget):
 
 def part_with_keys(widget):
     """The part of ``widget`` the keys go to: a tab, or as much as is drawn
-    of a control wider than its words."""
+    of a control wider than its words; for the one that is chosen of a few,
+    the track they are on, along which the arrow keys go. A widget that paints
+    its parts says it itself (``part_with_keys()``, and the signal
+    ``keys_moved``)."""
+    if hasattr(widget, "part_with_keys"):
+        return widget.part_with_keys()
+    track = widget.parentWidget()
+    if isinstance(track, Segments) and isinstance(widget, QAbstractButton) and widget.isChecked():
+        return QRect(-widget.pos(), track.size())
     if isinstance(widget, QTabBar) and widget.count():
         return widget.tabRect(widget.currentIndex()).adjusted(0, 0, -TAB_APART, 0)
     if isinstance(widget, (QCheckBox, QRadioButton, QLabel)):
@@ -105,9 +115,16 @@ class FocusRing(QFrame):
             self._watched.append(self._control.viewport())  # (which is what a click comes to)
         for widget in self._watched:
             widget.installEventFilter(self)
-        if isinstance(self._control, QTabBar):
-            self._control.currentChanged.connect(self.settle)
+        moved = self._moved_within()
+        if moved is not None:
+            moved.connect(self.settle)
         self.settle()
+
+    def _moved_within(self):
+        """The signal of its control that the keys are at another part of it, or None."""
+        if isinstance(self._control, QTabBar):
+            return self._control.currentChanged
+        return getattr(self._control, "keys_moved", None)
 
     def leave(self):
         """Lie round nothing. Returns the widgets it held on to."""
@@ -115,8 +132,10 @@ class FocusRing(QFrame):
         for widget in held:
             if not sip.isdeleted(widget):
                 widget.removeEventFilter(self)
-        if isinstance(self._control, QTabBar) and not sip.isdeleted(self._control):
-            self._control.currentChanged.disconnect(self.settle)
+        if self._control is not None and not sip.isdeleted(self._control):
+            moved = self._moved_within()
+            if moved is not None:
+                moved.disconnect(self.settle)
         self._control, self._watched = None, []
         self.hide()
         return held
