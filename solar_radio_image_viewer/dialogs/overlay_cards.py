@@ -15,7 +15,7 @@ import copy
 import math
 
 from PyQt5.QtCore import QPoint, Qt
-from PyQt5.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QPushButton
+from PyQt5.QtWidgets import QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QPushButton, QWidget
 
 from ..coordinates.sun_globe import SPACINGS
 from ..processing.plasma import HARMONICS, MODELS, emission_height
@@ -129,6 +129,8 @@ class OverlayCard(Card):
         """(The fields of all these cards begin at one line.)"""
         label = super().add_row(name, field)
         label.setMinimumWidth(self.names)
+        if not isinstance(field, QWidget):  # (two in one row: the name is that of the first)
+            label.setBuddy(field.itemAt(0).widget())
         return label
 
     def _colour(self, of, colours=COLORS):
@@ -201,7 +203,7 @@ class BeamCard(OverlayCard):
         self.edge_combo = self._colour("Of the line round the beam", ("black", "white", *COLORS[2:]))
         self.linewidth_spinbox = self._width("How wide the line round the beam is")
         self.face_combo = self._colour("Of the beam within that line", ("black", "white", *COLORS[2:]))
-        self.add_row("Edge", self._beside(self.edge_combo, self.linewidth_spinbox)).setBuddy(self.edge_combo)
+        self.add_row("Edge", self._beside(self.edge_combo, self.linewidth_spinbox))
         self.add_row("Fill", self.face_combo)
         self._opacity()
 
@@ -263,7 +265,7 @@ class SunGridCard(OverlayCard):
         self.linewidth_spinbox = self._width("How wide the lines are")
         self.add_row("Longitude", self.frame_combo)
         self.add_row("Spacing", self.spacing_combo)
-        self.add_row("Line", self._beside(self.color_combo, self.linewidth_spinbox)).setBuddy(self.color_combo)
+        self.add_row("Line", self._beside(self.color_combo, self.linewidth_spinbox))
         self._opacity()
         self.labels_checkbox = self._switch(
             "Degrees on the lines", "The longitudes and latitudes, as many as there is room for"
@@ -361,7 +363,7 @@ class SolarDiskCard(OverlayCard):
         self.linestyle_combo = self._dashes("Of the disk (the circle of the harmonic is always dotted)")
         self.linewidth_spinbox = self._width("How wide the line is")
         self.add_row("Colour", self.color_combo)
-        self.add_row("Line", self._beside(self.linestyle_combo, self.linewidth_spinbox)).setBuddy(self.linestyle_combo)
+        self.add_row("Line", self._beside(self.linestyle_combo, self.linewidth_spinbox))
         self._opacity()
         self.show_center_checkbox = self._switch("Cross at its centre", "Mark the Sun's centre with a small cross")
         self.has_place = hasattr(self.viewer, "sun_on_image")

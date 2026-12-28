@@ -85,7 +85,7 @@ from .icons import icon_pixmap, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
-from .widgets import ElidedLabel, ScrollPage, link_button, segmented
+from .widgets import ElidedLabel, NameLabel, ScrollPage, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
@@ -118,8 +118,7 @@ class Rows(QGridLayout):
     def add(self, name, field, wide=False):
         """``field`` (a widget or a layout) after its ``name``, or, if it is as
         ``wide`` as all the rows, under it. Returns the name's label."""
-        label, row = QLabel(name), self.rowCount()
-        label.setObjectName("Label")
+        label, row = NameLabel(name), self.rowCount()
         put = self.addLayout if isinstance(field, QLayout) else self.addWidget
         if wide:
             self.addWidget(label, row, 0, 1, 2)

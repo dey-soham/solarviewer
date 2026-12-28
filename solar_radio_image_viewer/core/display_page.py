@@ -37,7 +37,7 @@ from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S
-from ..ui.widgets import inline_unit, link_button, segmented, take_comma
+from ..ui.widgets import NameLabel, inline_unit, link_button, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
@@ -75,8 +75,7 @@ def _row(name, *fields):
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(SPACE_S)
-    label = QLabel(name)
-    label.setObjectName("Label")
+    label = NameLabel(name, fields[0])
     label.setFixedWidth(FIELDS_AT - SPACE_S)
     layout.addWidget(label)
     for index, field in enumerate(fields):
@@ -426,6 +425,7 @@ class DisplayPageMixin:
     # -------------------------------------------------------------- the range
     def _range_section(self, page):
         section = Section("Range", aside="", parent=page)
+        section.heading.setToolTip("The values that the first and the last of the colours stand for")
         self.range_unit_label = section.aside
         # What the range is by, where no button says it
         self.range_state_label = QLabel("")

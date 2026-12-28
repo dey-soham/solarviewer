@@ -100,7 +100,7 @@ class ContourCard(OverlayCard):
         for at, name in enumerate(LEVEL_COLORS.values()):
             self.color_combo.setItemText(at, name)
         self.linewidth_spin = self._width("How wide the lines are")
-        self.add_row("Line", self._beside(self.color_combo, self.linewidth_spin)).setBuddy(self.color_combo)
+        self.add_row("Line", self._beside(self.color_combo, self.linewidth_spin))
         self.note = self.add_note("")
         self.all_button = self.add_link("All settings…", self.viewer.show_contour_settings)
         self.all_button.setToolTip(

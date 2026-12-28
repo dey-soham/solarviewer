@@ -32,7 +32,7 @@ from PyQt5.QtWidgets import (
 from . import geometry
 from .popups import RISE, paint_card, popups
 from .styles import SPACE_L, SPACE_M, SPACE_S
-from .widgets import link_button, quiet_button
+from .widgets import NameLabel, link_button, quiet_button
 
 WIDTH = 300  # of a card, in pixels; 280 to 340 is what reads well
 
@@ -235,8 +235,7 @@ class Card(Popover):
             self._rows.setVerticalSpacing(SPACE_S)
             self._rows.setColumnStretch(1, 1)
             self.body.addLayout(self._rows)
-        label, row = QLabel(name), self._rows.rowCount()
-        label.setObjectName("Label")
+        label, row = NameLabel(name), self._rows.rowCount()
         self._rows.addWidget(label, row, 0)
         if isinstance(field, QWidget):
             label.setBuddy(field)
