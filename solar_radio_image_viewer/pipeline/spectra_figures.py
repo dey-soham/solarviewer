@@ -12,17 +12,20 @@ import matplotlib.dates as mdates
 import numpy as np
 import numpy.ma as ma
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize, PowerNorm
+from matplotlib.image import AxesImage
+from matplotlib.textpath import TextPath
 from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatter, Locator, NullFormatter
+from matplotlib.transforms import Bbox, TransformedBbox
 
 from ..processing.figure_colours import figure_palette
-from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, utc, value_texts
+from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, time_step, time_texts, utc, value_texts
 from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
 
 DAY0 = mdates.date2num(utc(0))  # (MJD seconds -> Matplotlib's days)
 INK = "black"  # of a saved figure's text and lines
 TEXT = 10  # and its text's size
-PIXELS = 1800, 1000  # that are drawn of a spectrum, more or less: of more samples, their means
+SAMPLES = 3600, 1000  # of time and frequency that a figure is made of, more or less: of more, their means
 
 
 def limits_of(values, scale):
@@ -51,30 +54,70 @@ def _taken(values, selector, axis):
     return out
 
 
-def _cut(block, axis, low, high, view, pixels):
+def _cut(block, axis, low, high, view):
     """(the part of ``block``, whose cells span ``low`` to ``high`` along
-    ``axis``, that is in ``view``, averaged to at most ``pixels`` cells or
-    so, its own low and high); None when it is out of view."""
+    ``axis``, that is in ``view``, its own low and high); None when it is out of
+    view."""
     n = block.shape[axis]
     cell = (high - low) / n
     first = max(0, int(np.floor((view[0] - low) / cell)))
     last = min(n, int(np.ceil((view[1] - low) / cell)))
     if last <= first:
         return None
-    part = block[first:last] if axis == 0 else block[:, first:last]
-    return rebin(part, (last - first) // pixels, axis), low + first * cell, low + last * cell
+    return block[first:last] if axis == 0 else block[:, first:last], low + first * cell, low + last * cell
 
 
 def in_view(parts, view):
     """What of the ``parts`` of a spectrum (see SpectrumPicture.parts) is in
-    ``view``, averaged to about as many values as PIXELS says."""
+    ``view``, averaged to about as many values as SAMPLES says."""
     found = []
     for block, (x0, x1, y0, y1) in parts:
-        along = _cut(block, 0, x0, x1, view[0], PIXELS[0])
-        across = along and _cut(along[0], 1, y0, y1, view[1], PIXELS[1])
+        along = _cut(block, 0, x0, x1, view[0])
+        across = along and _cut(along[0], 1, y0, y1, view[1])
         if across:
-            found.append((across[0], (*along[1:], *across[1:])))
+            values = across[0]
+            for axis, most in enumerate(SAMPLES):
+                values = rebin(values, values.shape[axis] // most, axis)
+            found.append((values, (*along[1:], *across[1:])))
     return found
+
+
+def _means(values, cells, axis):
+    """``values`` in as many ``cells`` along ``axis``, fewer than there are of
+    them: each the mean of what falls on it (NaN ignored), of a value that falls
+    on two by its shares. Without half a value in it, it is blank."""
+    edges = np.linspace(0, values.shape[axis], cells + 1)
+    at = np.minimum(edges.astype(int), values.shape[axis] - 1)
+    share = (edges - at).reshape((-1, 1) if axis == 0 else (1, -1))
+
+    def within(amount):
+        before = np.cumsum(amount, axis) - amount
+        return np.diff(np.take(before, at, axis) + share * np.take(amount, at, axis), axis=axis)
+
+    good = np.isfinite(values)
+    there = within(good.astype(np.float64))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(there > 0.499, within(np.where(good, values, 0.0)) / there, np.nan)
+
+
+class _Samples(AxesImage):
+    """A part of a spectrum on its axes, however large and fine the picture is
+    made: of more samples than it has pixels, each pixel is their mean, as on the
+    viewer's screen (Matplotlib would take one of them and leave out the rest)."""
+
+    def make_image(self, renderer, magnification=1.0, unsampled=False):
+        (x0, x1, y0, y1), view = self.get_extent(), self.axes.viewLim
+        along = _cut(self.get_array(), 1, x0, x1, sorted(view.intervalx))
+        across = along and _cut(along[0], 0, y0, y1, sorted(view.intervaly))
+        if not across:
+            return None, 0, 0, None
+        values, box = across[0], Bbox.from_extents(along[1], across[1], along[2], across[2])
+        drawn = TransformedBbox(box, self.get_transform())
+        for axis, size in enumerate((drawn.height, drawn.width)):
+            pixels = max(1, round(size * magnification))
+            if values.shape[axis] > pixels:
+                values = ma.masked_invalid(_means(ma.filled(values, np.nan), pixels, axis))
+        return self._make_image(values, box, drawn, self.axes.bbox, magnification, unsampled=unsampled)
 
 
 class _LogFrequencies(Locator):
@@ -105,47 +148,39 @@ def name_frequencies(axis, factor=1.0, logarithmic=False):
 
 
 class _Times(Locator):
-    """Round times along an axis, six at most and no more than there is room for:
-    the text of each takes ``wide`` points."""
+    """Round times along an axis, as many as there is room for, as the viewer
+    chooses them."""
 
-    def __init__(self, wide):
-        self._wide = wide
+    # Points from one to the next, at least: "13:05:00", "13:05", and "02-25 13:05" or "13:05:00.25"
+    ROOM, ROOM_OF_MINUTES, ROOM_OF_MORE = 60, 48, 76
 
     def __call__(self):
-        ax = self.axis.axes
-        room = ax.get_window_extent().width * 72 / ax.figure.dpi
-        most = int(np.clip(1 + room / self._wide, 3, 6))
-        locator = mdates.AutoDateLocator(minticks=max(2, most // 2), maxticks=most)
-        locator.set_axis(self.axis)
-        ticks, (low, high) = np.asarray(locator()), sorted(self.axis.get_view_interval())
-        while len(ticks) > 2 and (ticks[1] - ticks[0]) / (high - low) * room < self._wide:
-            # (it goes from minutes to hours and from hours to days too late: every second one, at a round time)
-            twice = ticks / (2 * (ticks[1] - ticks[0]))
-            fewer = ticks[np.abs(twice - np.round(twice)) < 0.01]
-            if not 1 < len(fewer) < len(ticks):
-                break
-            ticks = fewer
-        return ticks
+        low, high = ((x - DAY0) * 86400 for x in sorted(self.axis.get_view_interval()))
+        points = max(self.axis.axes.get_window_extent().width * 72 / self.axis.axes.figure.dpi, 1)
+        step = time_step(low, high, points / self.ROOM, points / self.ROOM_OF_MINUTES)
+        if step < 1 or low // 86400 != high // 86400:
+            step = time_step(low, high, points / self.ROOM_OF_MORE, points / self.ROOM_OF_MINUTES)
+        return DAY0 + np.arange(np.ceil(low / step - 1e-6), np.floor(high / step + 1e-6) + 1) * step / 86400
+
+
+class _TimeNames(Formatter):
+    """What stands at round times, wherever they are."""
+
+    def format_ticks(self, values):
+        times = [(x - DAY0) * 86400 for x in values]
+        apart = float(np.diff(times).min()) if len(times) > 1 else 1.0
+        return time_texts(times, float(f"{apart:.3g}"))  # (days are good to a millionth of a second)
+
+    def __call__(self, x, pos=None):
+        return self.format_ticks([x])[0]
 
 
 def name_times(ax):
     """The times along ``ax``, in UTC with their date below."""
-    low, high = ax.get_xlim()
-    first, last = (utc((x - DAY0) * 86400, 3) for x in (low, high))
-    seconds = (high - low) * 86400
-    digits = int(np.clip(np.ceil(1 - np.log10(seconds)), 1, 6)) if seconds < 5 else 0
-    text = "%H:%M:%S.%f" if digits else "%H:%M:%S" if seconds < 900 else "%H:%M"
-    date = f"{first:%Y-%m-%d}"
-    if last.date() != first.date():
-        text = "%m-%d " + text
-        date += f" – {last:%Y-%m-%d}"
-    cut = digits - 6 if 0 < digits < 6 else None  # (of the six of %f)
-    letters = len(utc(0).strftime(text)[:cut])
-    ax.xaxis.set_major_locator(_Times(TEXT * (0.52 * letters + 0.8)))
-    ax.xaxis.set_major_formatter(
-        FuncFormatter(lambda x, _: utc((x - DAY0) * 86400, digits).strftime(text)[:cut])
-    )
-    ax.set_xlabel(f"UTC · {date}")
+    first, last = (utc((x - DAY0) * 86400, 3) for x in ax.get_xlim())
+    ax.xaxis.set_major_locator(_Times())
+    ax.xaxis.set_major_formatter(_TimeNames())
+    ax.set_xlabel(f"UTC · {first:%Y-%m-%d}" + (f" – {last:%Y-%m-%d}" if last.date() != first.date() else ""))
 
 
 class _Round(AutoLocator):
@@ -174,8 +209,8 @@ def _round_values(norm, apart=0.1):
     return chosen if len(chosen) > 2 else list(norm.inverse(np.linspace(0, 1, 6)))
 
 
-class _Values(Formatter):
-    """A colorbar's values, as the viewer's colorbar writes them (not over a
+class Values(Formatter):
+    """The values along an axis or a colorbar, as the viewer writes them (not over a
     "1e10")."""
 
     def format_ticks(self, values):
@@ -244,10 +279,13 @@ class SpectrumPicture:
         ``whole``. Returns an image of them (for the colorbar)."""
         image = None
         for values, (x0, x1, y0, y1) in parts:
-            image = ax.imshow(
-                ma.masked_invalid(values.T), origin="lower", aspect="auto", norm=norm, cmap=cmap or self.cmap,
-                extent=(self._x(x0), self._x(x1), y0, y1), interpolation="nearest",
+            image = _Samples(
+                ax, cmap=cmap or self.cmap, norm=norm, interpolation="nearest", origin="lower",
+                extent=(self._x(x0), self._x(x1), y0, y1),
             )
+            image.set_data(ma.masked_invalid(values.T))
+            image.set_clip_path(ax.patch)
+            ax.add_image(image)
         x, y = [layout.extent() for layout in self.layouts] if whole else self.view
         ax.set_xlim(self._x(x[0]), self._x(x[1]))
         ax.set_ylim(*y)
@@ -275,11 +313,25 @@ class SpectrumPicture:
         bar = fig.colorbar(image, ax=ax, pad=0.02)
         if self.mode != "Linear":
             bar.ax.yaxis.set_major_locator(FixedLocator(_round_values(image.norm)))
-        bar.ax.yaxis.set_major_formatter(_Values())
+        bar.ax.yaxis.set_major_formatter(Values())
         bar.ax.yaxis.set_minor_formatter(NullFormatter())
         if label:
             bar.set_label(label)
         return bar
+
+
+def _in_lines(name, room):
+    """The ``name`` of an axis in as many lines as it takes for none to be longer
+    than ``room`` (points): "Intensity above the background (Jy)" is longer than a
+    figure for one column of a paper is tall."""
+    lines = [""]
+    for word in name.get_text().split(" "):
+        line = f"{lines[-1]} {word}".strip()
+        if lines[-1] and TextPath((0, 0), line, prop=name.get_fontproperties()).get_extents().width > room:
+            lines.append(word)
+        else:
+            lines[-1] = line
+    name.set_text("\n".join(lines))
 
 
 def plain(axes, dark=False):
@@ -295,6 +347,8 @@ def plain(axes, dark=False):
         for axis in (ax.xaxis, ax.yaxis):
             axis.label.set(color=ink, fontsize=TEXT)
             axis.get_offset_text().set(color=ink, fontsize=TEXT - 1)
+        # (it stands at the middle of the axes, which have the names of the other axis below them)
+        _in_lines(ax.yaxis.label, 72 * ax.figure.get_figheight() - 4 * TEXT)
         for spine in ax.spines.values():
             spine.set(edgecolor=ink, linewidth=0.8)
 
