@@ -4,6 +4,7 @@ Rendering the image tab: plot_image and its drawing steps.
 
 import logging
 import math
+import os
 import re
 import weakref
 from contextlib import contextmanager
@@ -33,6 +34,7 @@ from .canvas import READOUT_HINT
 from .loading import why_in_short
 from ..processing.sky_view import label_sky_axes, wcs_kind
 from ..processing.fits_io import is_fits, readable_image_path
+from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.controls import show_state
@@ -790,7 +792,7 @@ class RenderingMixin(ScreenPlotMixin):
                         self._cached_fits_header = dict(fits.getheader(readable_image_path(self.imagename)))
                     except Exception as e2:
                         logger.error(f"Error getting header: {e2}")
-                        self.show_status_message(f"The image's header could not be read: {e2}")
+                        self._say_unread("header", e2)
                         self._cached_fits_flag = False
 
             # (No coordinate system loaded: CASA could not read the file, and
@@ -803,9 +805,15 @@ class RenderingMixin(ScreenPlotMixin):
                     self._cached_csys_record = info.csys_record
                 except Exception as e:
                     logger.error(f"The image's coordinates could not be read: {e}")
-                    self.show_status_message(f"The image's coordinates could not be read: {e}")
+                    self._say_unread("coordinates", e)
 
             self._cached_imagename = self.imagename
+
+    def _say_unread(self, what, error):
+        """``error`` kept ``what`` of the image from being read. (What CASA says of a file
+        that is gone begins with its whole path and ends with a line of its code.)"""
+        why = reason(error) if os.path.exists(self.imagename) else "the file is not there any more"
+        self.show_status_message(f"The image's {what} could not be read: {why}")
 
     def _update_transposed_cache(self, data):
         """Cache data.T."""
@@ -884,7 +892,7 @@ class RenderingMixin(ScreenPlotMixin):
                     )
                 except Exception as e:
                     logger.error(f"Error creating WCS: {e}")
-                    self.show_status_message(f"The image's coordinates could not be read: {e}")
+                    self._say_unread("coordinates", e)
         return getattr(self, "_cached_wcs_obj", None)
 
     def _build_display_wcs(self, csys_tool, fits_flag, header, csys, summary):
