@@ -929,16 +929,20 @@ class _View(QTreeView):
         parts = self.selectionModel().selection()
         return sorted({row for part in parts for row in range(part.top(), part.bottom() + 1)})
 
+    def choose(self, rows):
+        """Choose these ``rows``, which are in order, and no others. (At once: thousands of them,
+        one by one, take minutes.)"""
+        model, chosen = self.model(), QItemSelection()
+        for _, together in groupby(enumerate(rows), lambda numbered: numbered[1] - numbered[0]):
+            part = [row for _, row in together]
+            chosen.select(model.index(part[0], NAME), model.index(part[-1], CHANGED))
+        self.selectionModel().select(chosen, QItemSelectionModel.ClearAndSelect)
+
     def selectAll(self):
         """(Ctrl+A.) All that opens, but for the folders: one is opened by itself."""
-        model, chosen = self.model(), QItemSelection()
-        opens = [row for row, file in enumerate(model.rows) if file.kind in OPENS]
-        if not opens or self.selectionMode() != QAbstractItemView.ExtendedSelection:
-            return
-        for _, together in groupby(enumerate(opens), lambda numbered: numbered[1] - numbered[0]):
-            rows = [row for _, row in together]
-            chosen.select(model.index(rows[0], NAME), model.index(rows[-1], CHANGED))
-        self.selectionModel().select(chosen, QItemSelectionModel.ClearAndSelect)
+        opens = [row for row, file in enumerate(self.model().rows) if file.kind in OPENS]
+        if opens and self.selectionMode() == QAbstractItemView.ExtendedSelection:
+            self.choose(opens)
 
     def keyPressEvent(self, event):
         key, held = event.key(), event.modifiers() & ~Qt.KeypadModifier
@@ -1332,6 +1336,7 @@ class OpenWindow(QDialog):
         self.filter_edit.blockSignals(False)
         self.model.letters = ""
         self.model.show([])
+        self.view.scrollToTop()
         self._list(stand_on, chosen)
         self.view.setFocus(Qt.OtherFocusReason)
 
@@ -1358,14 +1363,12 @@ class OpenWindow(QDialog):
         folder, stand_on, files, self.far, self._lacks = listed
         if folder != self.folder:  # (it is gone, or that was a file)
             self._be_in(folder)
+        stood_at = max(self.view.currentIndex().row(), 0)
         self.model.show(files)
         self._look_empty()
         self._choose(chosen)
         row = self.model.row_of(stand_on)
-        place = self.model.index(row or 0, 0)
-        self.view.selectionModel().setCurrentIndex(place, QItemSelectionModel.NoUpdate)
-        if row is not None:
-            self.view.scrollTo(place, QAbstractItemView.PositionAtCenter)
+        self._stand_on(min(stood_at, len(self.model.rows) - 1) if row is None else row, row is not None)
         self._settle()
         self._scrolled.start()
         self._ask("names", folder, lambda: [file.said() for file in files], self._named)
@@ -1388,10 +1391,21 @@ class OpenWindow(QDialog):
 
     def _choose(self, paths):
         """Have the files at ``paths`` chosen that are in the list."""
-        for row in map(self.model.row_of, paths):
-            if row is not None:
-                self.view.selectionModel().select(
-                    self.model.index(row, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
+        paths = set(paths)
+        self.view.choose([row for row, file in enumerate(self.model.rows) if file.path in paths])
+
+    def _stand_on(self, row, to_be_seen=True):
+        """The arrows go on from ``row``. The list goes to it if it is out of sight and is ``to_be_seen``."""
+        place = self.model.index(row, 0)
+        self.view.setAutoScroll(False)  # (it would go there by itself, to have it at the edge)
+        self.view.selectionModel().setCurrentIndex(place, QItemSelectionModel.NoUpdate)
+        self.view.setAutoScroll(True)
+        if to_be_seen and not self._in_sight(place):
+            self.view.scrollTo(place, QAbstractItemView.PositionAtCenter)
+
+    def _in_sight(self, place):
+        # (its middle: as far as Qt itself goes to a row, a pixel of it can be cut)
+        return self.view.viewport().rect().contains(self.view.visualRect(place).center())
 
     def _say_it_goes_on(self):
         """The disk takes its time: say what is waited for, in the list while that is empty."""
@@ -1431,7 +1445,8 @@ class OpenWindow(QDialog):
         """The folder as it is now."""
         self._inside.clear()
         self.disk.forget(self.folder)
-        self._list(chosen=[file.path for file in self.files_chosen()])
+        chosen, stands_on = self.files_chosen(), self.view.currentIndex().data(FILE)
+        self._list(stands_on.path if stands_on in chosen else "", [file.path for file in chosen])
 
     def _show_places(self):
         home, pinned = self.disk.home(), self._pinned()
@@ -1527,10 +1542,11 @@ class OpenWindow(QDialog):
         self._show_again()
 
     def _show_again(self):
-        chosen = [file.path for file in self.files_chosen()]
+        chosen, stands_on = self.files_chosen(), self.view.currentIndex().data(FILE)
         self.model.show()
-        self._choose(chosen)
-        self.view.selectionModel().setCurrentIndex(self.model.index(0, 0), QItemSelectionModel.NoUpdate)
+        self.view.scrollToTop()
+        self._choose(file.path for file in chosen)
+        self._stand_on(self.model.row_of(stands_on.path) or 0 if stands_on in chosen else 0)
         self._look_empty()
         self._settle()
         self._scrolled.start()
@@ -1644,7 +1660,10 @@ class OpenWindow(QDialog):
         return self.folder if all_of_them or not files else ""
 
     def _images_here(self):
-        return sum(file.kind in (CASA, IMAGE) for file in self.model.files)
+        """How many images Ctrl+A chooses, with nothing in the filter."""
+        return sum(
+            file.kind in (CASA, IMAGE) and (self.model.hidden or not file.name.startswith("."))
+            for file in self.model.files)
 
     def _beside(self, image):
         """How many others of the folder are stepped through with ``image``: those named like it."""
