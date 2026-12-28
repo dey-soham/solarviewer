@@ -1070,6 +1070,7 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self.timeline.close()
+        self.fits.close()
         if self._overview is not None:
             self._overview.close_down()
         self.forget_composite()
@@ -1220,7 +1221,7 @@ class SolarRadioImageViewerApp(
     def open_start_image(self):
         """Open the paths given to the constructor. Only now: a load says what
         it is doing in the status bar, the pill and its Cancel dialog, which
-        need the window on screen (and the splash, always on top, gone)."""
+        need the window on screen (and the splash gone)."""
         paths, self._start_paths = self._start_paths, []
         self.start_keeping_session()
         if not self.reopen_at_start(paths) and paths:

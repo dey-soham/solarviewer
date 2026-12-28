@@ -136,11 +136,12 @@ class Picture(NamedTuple):
     shape: tuple = ()  # how many the image has along x and y, as it was read
     # Of a composite (composite_pictures.py): how it is drawn, a composite_rules.Facts;
     # over the image its contours, and over all else there its names, its beams and
-    # the key, as over_image has them; the key beside the image: (row, column, its
-    # pixels) on the figure
+    # the key, as over_image has them; the boxes of these on the figure, where nothing
+    # else is to be written; the key beside the image: (row, column, its pixels) there
     facts: Optional[tuple] = None
     lines: Optional[tuple] = None
     marks: Optional[tuple] = None
+    taken: tuple = ()
     key: Optional[tuple] = None
     # There is no picture: the window has to draw the image itself (it is not
     # one for this Place)
