@@ -2125,12 +2125,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             text = plan_summary(name, self.plan, self.loader.memory_bytes)
         if wanted and not self.loading and ready < len(wanted):
             each = "frames" if self.lwa_mode else "images"
+            done = "read" if self.lwa_mode else "fetched"
             if ready + len(failed) < len(wanted):  # it was stopped
-                short = f"{ready:,} of {len(wanted):,} {each} are in" + (f", {len(failed):,} failed" if failed else "")
+                short = f"{ready:,} of {len(wanted):,} {each} are in" + (f", {len(failed):,} could not be {done}" if failed else "")
                 link = ("Load the rest", self.retry_failed)
             else:
-                many = f"{len(failed):,} of {len(wanted):,}" if ready else f"All {len(wanted):,}"
-                short = f"{many} {each} failed: {max(set(failed), key=failed.count)}"
+                none = f"{len(failed):,} of {len(wanted):,} {each} could not" if ready else f"None of the {len(wanted):,} {each} could"
+                short = because(f"{none} be {done}", max(set(failed), key=failed.count))
                 tone, link = "warning" if ready else "error", ("Try again", self.retry_failed)
             text = f"{short} · {text}"
         text = " · ".join([text, *notes])
@@ -2223,7 +2224,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _on_progress(self, done, failed, total):
         if self._gone() or self.lwa_mode or not self.movie:
             return
-        text = f"Fetching {total:,} images" + (f", {failed:,} failed" if failed else "")
+        text = f"Fetching {total:,} images" + (f", {failed:,} did not come" if failed else "")
         self.update_job("frames", text, done + failed, total)
 
     def _on_finished(self, cancelled):
