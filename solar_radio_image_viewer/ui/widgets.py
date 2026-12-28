@@ -449,16 +449,19 @@ def breakable(text, at="/_.-", longest=0):
 def start_clean_copies(app):
     """What is copied in ``app`` has no places to break at (``breakable``) in it: a
     path or a command with one, which nobody sees, does not work where it is pasted."""
-    board = app.clipboard()
 
-    def clean(mode, is_ours):
-        text = board.text(mode) if is_ours() else ""
+    def clean(mode):
+        # (asked for anew: Qt made it, and held by its own handlers alone it would go in
+        # Python's next garbage collection, and they with it: the next copy then crashed)
+        board = app.clipboard()
+        ours = board.ownsClipboard() if mode == QClipboard.Clipboard else board.ownsSelection()
+        text = board.text(mode) if ours else ""
         if "\u200b" in text:
             board.setText(text.replace("\u200b", ""), mode)
 
     # (a moment later: Qt is still busy with what was copied)
-    board.dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard, board.ownsClipboard)))
-    board.selectionChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Selection, board.ownsSelection)))
+    app.clipboard().dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard)))
+    app.clipboard().selectionChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Selection)))
 
 
 class WrappedLabel(QLabel):
