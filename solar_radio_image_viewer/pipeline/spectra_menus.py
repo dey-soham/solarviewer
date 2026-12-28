@@ -119,14 +119,14 @@ class SpectraMenusMixin:
     ``chooseStretch``, ``choose_range``, ``cleanSwitch``, ``cmapCombo``,
     ``compareOriginalCleaned``, ``current_theme``, ``deleteSelectedRegion``,
     ``emptyCanvas``, ``exportFigure``, ``hdul``, ``link``, ``loadMasks``,
-    ``normBtn``, ``onClearMasks``, ``onExtendMask``, ``onExtendSelectedMask``,
-    ``onImageAtTime``, ``onNextPage``, ``onOverviewToggled``, ``onPrevPage``,
-    ``openFile``, ``openRemote``, ``openRfiSettings``, ``redo``,
-    ``revertToOriginal``, ``rfiBtn``, ``saveCleanedData``,
-    ``saveCleanedToServer``, ``saveMasks``, ``showActivityAtTime``,
-    ``showGoTo``, ``showHelioviewerAtTime``, ``showRangeControls``,
-    ``stepBack``, ``stretchCombo``, ``swapTimeAndFrequency``, ``toolActs``,
-    ``undo``, ``viewMetadata``
+    ``minimap``, ``normBtn``, ``onClearMasks``, ``onExtendMask``,
+    ``onExtendSelectedMask``, ``onImageAtTime``, ``onNextPage``,
+    ``onOverviewToggled``, ``onPrevPage``, ``openFile``, ``openRemote``,
+    ``openRfiSettings``, ``redo``, ``revertToOriginal``, ``rfiBtn``,
+    ``saveCleanedData``, ``saveCleanedToServer``, ``saveMasks``,
+    ``showActivityAtTime``, ``showGoTo``, ``showHelioviewerAtTime``,
+    ``showRangeControls``, ``stepBack``, ``stretchCombo``,
+    ``swapTimeAndFrequency``, ``toolActs``, ``undo``, ``viewMetadata``
     """
 
     def _action(self, text, slot, tip, *keys, checked=None):

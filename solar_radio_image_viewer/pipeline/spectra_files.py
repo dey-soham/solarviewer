@@ -302,18 +302,19 @@ class SpectraFilesMixin:
     ``_forget_measurements``, ``_full_freq_axis``, ``_full_lowres_data``,
     ``_full_time_axis``, ``_get_slice_data``, ``_global_masked_freq_indices``,
     ``_goto_time``, ``_image_index``, ``_images``, ``_is_bandpass_enabled``,
-    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_masks``,
-    ``_metadata_dialog``, ``_nav_mode``, ``_orders``, ``_original_data``,
-    ``_overview_job``, ``_page_origin``, ``_page_read``, ``_pending_page``,
-    ``_previewing``, ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
-    ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
-    ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
-    ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
-    ``_time_dim``, ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
-    ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
-    ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
-    ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
-    ``navModeCombo``, ``openField``, ``overviewAct``, ``updateHoverInfo``
+    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_maps_timer``,
+    ``_masks``, ``_metadata_dialog``, ``_nav_mode``, ``_orders``,
+    ``_original_data``, ``_overview_job``, ``_page_origin``, ``_page_read``,
+    ``_pending_page``, ``_previewing``, ``_range``, ``_range_agreed``,
+    ``_redisplay``, ``_remote``, ``_remote_files``, ``_remote_reads``,
+    ``_restore_masks``, ``_rfi_job``, ``_saved_cleaning``, ``_scale_chosen``,
+    ``_scale_open``, ``_select_region``, ``_shown_raw``, ``_spectrum_index``,
+    ``_strip_peaks``, ``_strip_times``, ``_time_dim``, ``_total_pages``,
+    ``_unread``, ``_updateNavigationStats``, ``_update_mask_summary``,
+    ``_update_status_summary``, ``_working``, ``canvas``, ``current_filename``,
+    ``emptyCanvas``, ``gotoEdit``, ``hdul``, ``imageMenu``, ``levels``,
+    ``link``, ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``,
+    ``openField``, ``overviewAct``, ``updateHoverInfo``
     """
 
     @staticmethod
@@ -1019,6 +1020,7 @@ class SpectraFilesMixin:
         if remote is None:
             remember_spectrum(fileName)
             keep_picture(fileName, self.minimap.drawer())
+        self._maps_timer.start()
 
     def _name_window(self):
         """The window's title and its header name the file shown; the metadata

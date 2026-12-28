@@ -423,6 +423,7 @@ class MainWindow(
         self.viewStack.addWidget(self.emptyCanvas)
         self.viewStack.addWidget(page)
         self.set_view(self.viewStack)
+        self.banner.setProperty("over", "edges")
         self._furnish_head()
 
         # The plot, as wide as that the strip of the whole file, and the time bar
@@ -749,6 +750,10 @@ class MainWindow(
         there = self.hdul is not None
         self.head.setVisible(there)
         self.viewStack.setCurrentIndex(1 if there else 0)
+        if self.status_line.property("bare") != (not there):  # (the line over it parts nothing on the first page)
+            self.status_line.setProperty("bare", not there)
+            self.status_line.style().unpolish(self.status_line)
+            self.status_line.style().polish(self.status_line)
         times = self._full_time_axis
         span = ""
         if times is not None and len(times):
