@@ -39,6 +39,13 @@ def values_along(data, x1, y1, x2, y2, width=1):
     return line.x, line.y, np.divide(total, count, out=np.full(len(count), np.nan), where=count > 0)
 
 
+def spread(values):
+    """How far it is from the lowest of the ``values`` to the highest: nothing where pixels are
+    all the same, and what is taken between them differs only in how it was rounded."""
+    low, high = float(np.min(values)), float(np.max(values))
+    return high - low if high - low > 1e-12 * max(abs(low), abs(high)) else 0.0
+
+
 def full_width(distances, values):
     """The one clear peak of a cut: (the level halfway between the lowest
     and the highest value, the distances at which the cut crosses it on
@@ -94,7 +101,7 @@ def fit_gaussian(distances, values):
     if len(x) < 5:
         raise ValueError("too few values")
     low, high = float(y.min()), float(y.max())
-    if high == low:
+    if not spread(y):
         raise ValueError("all values are the same")
     reach, scale = float(np.ptp(x)), high - low
     over = x[y > (low + high) / 2]
@@ -106,10 +113,10 @@ def fit_gaussian(distances, values):
 
     try:
         # (in parts of the range: brightness temperatures are millions)
-        best, spread = curve_fit(shape, x, (y - low) / scale, p0=start, maxfev=4000)
+        best, covariance = curve_fit(shape, x, (y - low) / scale, p0=start, maxfev=4000)
     except RuntimeError:
         raise ValueError("none fits the values") from None
-    errors = np.sqrt(np.diag(spread))
+    errors = np.sqrt(np.diag(covariance))
     best[3] = abs(best[3])
     if not np.isfinite([*best, *errors]).all() or not x.min() <= best[2] <= x.max():
         raise ValueError("none fits the values")
