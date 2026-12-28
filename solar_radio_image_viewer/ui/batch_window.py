@@ -43,7 +43,7 @@ from .download_window import how_long
 from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .icons import icon
-from .images_choice import FOLDER, ONE, ImagesChoice, base, how_many
+from .images_choice import FOLDER, ImagesChoice, base, how_many
 from .saving import told_path
 from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
@@ -307,14 +307,20 @@ class BatchWindow(WorkWindow):
         files = self.images.files()
         return os.path.dirname(files[0]) if files else self.images.folder
 
+    def _the_one(self):
+        """The image whose new file has the very name given: the one on screen, or the only
+        one chosen. "" for several, and for a folder, which may hold more tomorrow."""
+        files = () if self.images.which == FOLDER else self.images.files()
+        return files[0] if len(files) == 1 else ""
+
     def _suggest(self):
         """Propose the folder and the names that go with what is chosen. What the user
         gave in place of an earlier proposal is left alone, and so is a field that was
         emptied to type into."""
         folder, names = self.suggested()
-        one = self.images.which == ONE and bool(self.images.image)
-        if one:  # (it has the name itself)
-            names = names.replace("*", image_stem(self.images.image))
+        one = self._the_one()
+        if one:
+            names = names.replace("*", image_stem(one))
         self._names_label.setText("Name" if one else "Names")
         self.output_pattern_edit.setToolTip(
             "What the new file is called" if one else "What the new files are called: * stands for the name of each image")
@@ -346,7 +352,7 @@ class BatchWindow(WorkWindow):
         """What a run makes of each of the images ``paths`` (which may be thousands), by
         the folder and names given."""
         names, inside, called = self.output_pattern_edit.text().strip(), "", None
-        if self.images.which == ONE and "*" not in names:  # (this is the name of the one file, but for its ending)
+        if "*" not in names and self._the_one():  # (this is the name of its file, but for the ending)
             inside, called = os.path.split(names)
             names = f"*{called[len(image_stem(called)):]}"
         casa, folders = self.makes_casa_images(), {}
