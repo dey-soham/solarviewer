@@ -20,9 +20,7 @@ current page's active pane.
 
 import logging
 import os
-import re
 from contextlib import contextmanager
-from datetime import datetime, timedelta
 
 from PyQt5.QtCore import (
     QAbstractAnimation,
@@ -59,6 +57,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
+from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import Small, SmallForm, Start
@@ -385,9 +384,9 @@ def pane_words(pane):
 
 
 def _taken(pane):
-    """When the image on the screen of ``pane`` was taken, None if it does not say."""
-    found = re.match(r"([\d-]{10})[T ](\d\d:\d\d:\d\d)(\.\d+)?", str(pane.image_on_screen()[2] or ""))
-    return found and datetime.fromisoformat(f"{found[1]}T{found[2]}") + timedelta(seconds=float(found[3] or 0))
+    """When the image on the screen of ``pane`` was taken, None if it does not say (or
+    says what is no time: 25:61)."""
+    return utc_time(pane.image_on_screen()[2])
 
 
 def words_of(panes):
