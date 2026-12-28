@@ -477,18 +477,25 @@ def ask_for_more(question, parent):
     )
 
 
-class _ToCopy(QFrame):
-    """A line of text to compare or to paste, with a button that copies it."""
+def _plainly(hostname):
+    """A server as known_hosts names it ("[spider.org]:2222"), without the brackets."""
+    return hostname.replace("[", "").replace("]", "")
 
-    def __init__(self, text, tip):
+
+class _ToCopy(QFrame):
+    """A line of text to compare or to paste, with a button that copies it. One that
+    ``wraps`` takes as many lines as it needs."""
+
+    def __init__(self, text, tip, wraps=False):
         super().__init__()
         self.setObjectName("Field")
         row = QHBoxLayout(self)
-        row.setContentsMargins(SPACE_S + 2, 0, 1, 0)
+        row.setContentsMargins(SPACE_S + 2, SPACE_XS if wraps else 0, 1, SPACE_XS if wraps else 0)
         row.setSpacing(SPACE_XS)
         label = set_mono(QLabel(text), small=True)
         label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         label.setSizePolicy(label.sizePolicy().Ignored, label.sizePolicy().verticalPolicy())
+        label.setWordWrap(wraps)
         row.addWidget(label, 1)
         self.button = QToolButton()
         self.button.setObjectName("RowButton")
@@ -512,7 +519,7 @@ class TrustDialog(SnugDialog):
         super().__init__("New server", "Is this the right computer?", parent=parent, wide=480)
         way = f", which is on the way to {on_the_way_to}" if on_the_way_to else ""
         self.body.addWidget(WrappedLabel(
-            f"This computer has never connected to {error.hostname} before{way}. It answered with a key that no "
+            f"This computer has never connected to {_plainly(error.hostname)} before{way}. It answered with a key that no "
             "other computer can show. This is the fingerprint of the key:"
         ))
         kind = error.key.get_name()  # ssh-ed25519, ecdsa-sha2-nistp256, ssh-rsa
@@ -539,6 +546,28 @@ class TrustDialog(SnugDialog):
         self.layout().addWidget(box)
         cancel.setDefault(True)  # (Enter pressed without reading trusts nothing)
         cancel.setFocus()
+
+
+class ChangedKeyDialog(SnugDialog):
+    """What to do about a server that shows another key than the one trusted before."""
+
+    def __init__(self, error, parent=None):
+        super().__init__("Connect to a server", "The key of the server has changed", parent=parent, wide=480)
+        self.body.addWidget(WrappedLabel(
+            f"{_plainly(error.hostname)} shows another key than the one it had when it was trusted. Somebody may be "
+            "posing as the server: ask those who run it before you connect. Nothing was sent to it."
+        ))
+        if error.commands:
+            these = "these commands" if len(error.commands) > 1 else "this command"
+            self.body.addWidget(WrappedLabel(
+                f"If the server was really set up anew, remove its old key with {these} in a terminal, then connect again."
+            ))
+        for command in error.commands:
+            self.body.addWidget(_ToCopy(command, "Copy the command", wraps=True))
+        self.body.addStretch()
+        box, buttons = button_bar(primary=("Close", self.accept))
+        self.layout().addWidget(box)
+        buttons["Close"].setFocus()  # (not in the command)
 
 
 class ImportDialog(SnugDialog):

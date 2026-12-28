@@ -646,7 +646,7 @@ class NOAAEventsCache:
             return None
         return table
 
-    # === OVRO-LWA's daily movie, for the Helioviewer browser ===
+    # === OVRO-LWA's daily movie, for Images of the Sun ===
     def lwa_movie_path(self, event_date: date) -> Path:
         """Where the movie of ``event_date`` is kept, whole."""
         return self._get_cache_path(event_date, "lwa_movie.mp4")

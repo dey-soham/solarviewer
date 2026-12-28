@@ -159,7 +159,7 @@ class HostKeyChanged(LoginRefused):
 
     def __init__(self, hostname):
         self.hostname = hostname
-        commands = [
+        self.commands = commands = [
             f"ssh-keygen -R {shlex.quote(hostname)} -f {shlex.quote(str(path))}"
             for path in (Path.home() / ".ssh" / "known_hosts", KNOWN_HOSTS_FILE)
             if _knows(path, hostname)

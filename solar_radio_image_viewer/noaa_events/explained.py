@@ -10,6 +10,7 @@ from ..ui.card import Card
 from ..ui.styles import SPACE_L, SPACE_S
 
 CARD_WIDTH = 480
+BAR = ("Bar at the left", "It was on at the time marked, or when your image was taken.")
 # The name of a page: what it shows, and its words
 EXPLAINED = {
     "Events": ("What NOAA's observers, the GOES satellites and the e-CALLISTO stations saw on the Sun that day.", (
@@ -23,7 +24,7 @@ EXPLAINED = {
         ("CME", "A coronal mass ejection: a cloud of the corona thrown out into space."),
         ("sfu", "Solar flux unit, 10⁻²² W/m²/Hz: how bright a burst is at one radio frequency."),
         ("<  >  ~", "Before, after, about: nobody saw the moment itself."),
-        ("Bar at the left", "It was on at the time marked, or when your image was taken."),
+        BAR,
     )),
     "Flare lists": ("Flares that other instruments found, with many that are too faint for NOAA's list.", (
         ("EOVSA", "Flares in microwaves, 1 to 18 GHz, from the Owens Valley. Each opens its spectrum."),
@@ -31,6 +32,7 @@ EXPLAINED = {
         ("HEK", "Coronal waves and eruptions of filaments that people and programs marked in the images, "
                 "from the Heliophysics Event Knowledgebase."),
         ("Class with ~", "STIX's own estimate of the GOES class."),
+        BAR,
     )),
     "Radio spectra": ("The dynamic spectra of the day, a lane for each observatory: how bright the Sun was at each "
                       "frequency and time.", (
@@ -52,6 +54,7 @@ EXPLAINED = {
         ("Source", "Where on the Sun it came from: degrees north or south, and east or west of the middle of the disk."),
         ("Half angle", "Half of how wide its cone opens. An apparent halo is one that comes towards us, or goes away."),
         ("Earth-directed", "NASA's model has it reach the Earth, at the time given."),
+        BAR,
     )),
     "Regions": ("The active regions, groups of sunspots with a number from NOAA, and how likely each was to flare.", (
         ("Location", "N14W42: 14° north, 42° west of the middle of the disk as seen from the Earth. West is right."),

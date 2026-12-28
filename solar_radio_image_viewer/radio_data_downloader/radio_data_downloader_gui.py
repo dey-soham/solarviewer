@@ -22,7 +22,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 try:
-    from PyQt5.QtCore import QRectF, QSize, Qt, QThread, pyqtSignal
+    from PyQt5.QtCore import QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
     from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen
     from PyQt5.QtWidgets import (
         QAbstractItemView,
@@ -183,10 +183,12 @@ def bursts_question(days):
 # ------------------------------------------------------------ the bursts of a day
 class BurstList(QListWidget):
     """The bursts that were reported, one in a row that is pressed to have its
-    time: ``chosen`` sends it. (Painted: a day can have hundreds.)"""
+    time: ``chosen`` sends it. (Painted: a day can have hundreds.) Those of the
+    time that is asked for are in sight."""
 
     chosen = pyqtSignal(dict)
     ROW, GAP = 28, 4  # px
+    LEAST = 2  # rows
 
     def __init__(self):
         super().__init__()
@@ -198,18 +200,27 @@ class BurstList(QListWidget):
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setSelectionMode(QAbstractItemView.NoSelection)
         self.setUniformItemSizes(True)
-        self.setMinimumHeight(3 * (self.ROW + self.GAP))
+        self.setMinimumHeight(self.LEAST * (self.ROW + self.GAP))
         self.viewport().setCursor(Qt.PointingHandCursor)
         self.itemClicked.connect(self._press)
         self.of_now = None  # the (start, end) that is asked for: that burst's row is tinted
         self._shown = None
+        self._placed = QTimer(self, singleShot=True, interval=0, timeout=self._go_to_the_time)  # (once its rows have their places)
+
+    def sizeHint(self):
+        """It takes the room there is, and asks for none: where there is little
+        the list alone scrolls, not all that is above it, too."""
+        return QSize(super().sizeHint().width(), self.minimumHeight())
 
     def show_bursts(self, bursts, station, of_now):
         """``bursts`` in rows; of those of a network, whether ``station`` saw
         them."""
-        self.of_now = of_now
+        if of_now != self.of_now:
+            self.of_now = of_now
+            self._placed.start()
         what = [id(burst) for burst in bursts], station
         if what != self._shown:
+            self._placed.start()
             self._shown = what
             self.clear()
             days = {burst["start"].date() for burst in bursts}
@@ -220,6 +231,21 @@ class BurstList(QListWidget):
                 item.setData(Qt.AccessibleTextRole, f"{_span_text(burst, True)}, type {burst['type']}")
                 self.addItem(item)
         self.viewport().update()
+
+    def _go_to_the_time(self):
+        """Bring the first burst of the time that is asked for into sight, under the
+        one before it. One that was pressed stays where it is."""
+        bursts = [self.item(row).data(Qt.UserRole)[0] for row in range(self.count())]
+        start = self.of_now[0]
+        own = [row for row, burst in enumerate(bursts) if burst_window(burst) == self.of_now]
+        if not bursts or start is None or self.currentRow() in own:
+            return
+        later = [row for row, burst in enumerate(bursts) if burst["start"] >= start]
+        row = (own or later or [len(bursts) - 1])[0]
+        place = self.visualItemRect(self.item(row))
+        self.setCurrentRow(row)  # (the keys go on from there)
+        if place.top() < 0 or place.bottom() - self.GAP > self.viewport().height():
+            self.scrollToItem(self.item(max(row - 1, 0)), QAbstractItemView.PositionAtTop)
 
     def _press(self, item):
         self.chosen.emit(item.data(Qt.UserRole)[0])
