@@ -2240,7 +2240,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             request, plan, events = before
             self._leave_movie()
             self._take_plan(request, same_times(plan, plan.view, request.layers), events=events, known=True)
-            self._warn(f"{max(set(failed), key=failed.count)}: the movie cannot be made now", retry=self.make_movie)
+            self._warn(f"{ended(max(set(failed), key=failed.count))} The movie cannot be made now.", retry=self.make_movie)
             return
         self._find_base()  # (the base may be among those that did not come)
         self._say_strip()

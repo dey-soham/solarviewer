@@ -62,7 +62,9 @@ _IN_WORDS = (
     ("^Permission denied", NO_READING),
     ("^No such file or directory", GONE),
     ("^timed out$", NO_ANSWER),
-    ("Name or service not known|name resolution|nodename nor servname|getaddrinfo failed", OFFLINE),
+    ("Name or service not known|name resolution|nodename nor servname|getaddrinfo failed|^Network is unreachable", OFFLINE),
+    ("^No online VSO mirrors", "none of its servers answers"),  # (sunpy's)
+    ("^Table .* does not exist", "it is not a CASA table, or a damaged one"),  # (casacore's, of a folder that is there)
     ("^Failure$", "the server gives no reason"),  # (paramiko's, of a server that says no more)
     ("encoded as UTF-8|surrogates not allowed", "its name has letters that are not valid: give it another name"),
 )
@@ -164,6 +166,8 @@ def why_failed(error, writing=None):
         return NO_WRITING if writing else NO_READING
     if number == errno.ENOENT and (writing or isinstance(path, str) and not os.path.isdir(os.path.dirname(path) or ".")):
         return NO_FOLDER
+    if number == errno.ENOTDIR and writing:
+        return "a file is in its way"
     if number in _BY_NUMBER:
         return _BY_NUMBER[number]
     if isinstance(error, MemoryError):
@@ -174,8 +178,13 @@ def why_failed(error, writing=None):
         return "it is not text"
     if isinstance(error, ModuleNotFoundError) and error.name:
         return not_installed(error.name.split(".")[0])
-    said = re.sub(r"\[Errno -?\d+\] ", "", getattr(error, "strerror", None) or str(error)).strip()
-    said = said.splitlines()[0] if said else ""
+    said = (getattr(error, "strerror", None) or str(error)).strip()
+    return in_its_words(error, said.splitlines()[0] if said else "", writing)
+
+
+def in_its_words(error, said, writing=False):
+    """Why ``error`` was raised, by what it ``said``, as the end of a sentence."""
+    said = re.sub(r"\[Errno -?\d+\] ", "", said)
     plain = in_plain_words(said)
     if plain:
         return NO_WRITING if writing and plain is NO_READING else plain

@@ -22,8 +22,8 @@ from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
-from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason
-from ..utils.reasons import why_failed
+from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason, refused
+from ..utils.reasons import BROKE_OFF, why_failed
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -1316,7 +1316,8 @@ class DHSpectraWorker(StoppableThread):
                     break
                 data += chunk
         if len(data) < promised:  # a read of a part says nothing of a cut connection
-            raise ConnectionError(f"{len(data)} of {promised} bytes came from {url}")
+            logger.warning("%d of %d bytes came from %s", len(data), promised, url)
+            raise ConnectionError(BROKE_OFF)
         return bytes(data)
 
     def _get_or_none(self, url, kinds, **kwargs):
@@ -1637,7 +1638,7 @@ class DHSpectraWorker(StoppableThread):
             that fails does not read as an empty archive."""
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code >= 500:
-                raise RuntimeError(f"HTTP {r.status_code} from {url}")
+                raise RuntimeError(refused("the archive", r.status_code))
             return Image.open(io.BytesIO(r.content)) if r.status_code == 200 else None
 
         # 1. Download legend and range

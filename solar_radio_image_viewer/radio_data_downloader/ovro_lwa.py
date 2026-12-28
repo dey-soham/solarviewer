@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
+from ..utils.network import plain_reason, refused
+from ..utils.reasons import BROKE_OFF
 from . import radio_data_downloader as rdd
 from .radio_data_downloader import ArchiveUnreachable, Cancelled, _check, _say
 
@@ -67,14 +69,15 @@ def read_range(url, first, last):
             if response.status_code == 404:
                 return None
             if response.status_code != 206:  # (200 would be the whole file)
-                raise ArchiveUnreachable(f"{host}: HTTP {response.status_code}")
+                whole = response.status_code == 200
+                why = "the server sends whole files only" if whole else refused("the server", response.status_code)
+                raise ArchiveUnreachable(f"{host}: {why}")
             data = response.content
-    except requests.Timeout as e:
-        raise ArchiveUnreachable(f"{host}: no answer in time") from e
-    except requests.RequestException as e:  # (its text is a chain of others')
-        raise ArchiveUnreachable(f"{host}: no connection") from e
+    except requests.RequestException as e:
+        raise ArchiveUnreachable(f"{host}: {plain_reason(e)}") from e
     if len(data) != last - first + 1:
-        raise ArchiveUnreachable(f"{host}: {len(data)} of {last - first + 1} bytes came")
+        rdd.logger.warning("%d of %d bytes came from %s", len(data), last - first + 1, url)
+        raise ArchiveUnreachable(f"{host}: {BROKE_OFF}")
     return data
 
 

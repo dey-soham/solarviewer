@@ -170,6 +170,8 @@ def turned_between(one, other):
 
 def why(error):
     """What ``error``, raised by reading an image, says to a user."""
+    if isinstance(error, IsADirectoryError):
+        return "It is a folder, not an image"
     if isinstance(error, OSError) and error.errno:
         return capital(why_failed(error))
     # (CASA ends with the place in its code)

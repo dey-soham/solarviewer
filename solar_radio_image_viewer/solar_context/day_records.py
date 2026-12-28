@@ -22,7 +22,7 @@ from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional
 
-from ..utils.network import once_more, patience
+from ..utils.network import once_more, patience, refusal
 from ..version import __version__
 from .archives import utc_today as _utc_today
 
@@ -102,7 +102,7 @@ def _get(url, params=None, data=None, files=None, timeout=TIMEOUT, none=NO_SUCH_
     if response.status_code in none:
         return None
     if response.status_code != 200 and response.status_code not in plain:
-        raise RecordProblem(f"answered with HTTP {response.status_code}")
+        raise RecordProblem(refusal(response.status_code))
     return response
 
 
@@ -171,7 +171,7 @@ def hapi_rows(server, dataset, parameters, day) -> List[List[str]]:
             return []  # HAPI's way of saying there is no data, in any HTTP status
         raise RecordProblem("said it could not answer")
     if response.status_code != 200:
-        raise RecordProblem(f"answered with HTTP {response.status_code}")
+        raise RecordProblem(refusal(response.status_code))
     rows, read = [], not text
     for line in text.splitlines():
         cells = line.strip().split(",")
@@ -400,7 +400,7 @@ def fetch_dst(day) -> Dict:
     # Some tier has every month: one that refuses them all is at fault, and
     # only a page that lacks the date says that it has none
     if len(refused) == len(tiers):
-        raise RecordProblem(f"answered with HTTP {refused[-1]}")
+        raise RecordProblem(refusal(refused[-1]))
     raise NoRecord("No Dst for this date yet")
 
 
