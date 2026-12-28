@@ -367,6 +367,8 @@ def apply_theme(app=None):
     sheet = theme_manager.stylesheet
     if app.styleSheet() != sheet or app.palette() != qt_palette:  # (each time costs Qt half a second an image)
         app.setPalette(qt_palette)
+        # (Not faster by taking the old sheet away first: Qt 5.15 then loses track of the
+        # widgets not shown yet, and the program ends at a later change, once they are gone)
         app.setStyleSheet(sheet)
 
     matplotlib = sys.modules.get("matplotlib")
