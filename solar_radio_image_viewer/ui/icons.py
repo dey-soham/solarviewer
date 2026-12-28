@@ -13,35 +13,9 @@ they are sharp at any scale and nobody has to set them again.
 - ``draw_icon(painter, "ruler", rect, colour)``: for what paints itself.
 - ``icon_url("check", colour)``: for a style sheet.
 
-16 pixels in buttons, rows and menus, 20 on tools, 14 for chevrons and small
-marks, 32 where there is nothing else yet.
-
-One drawing has one meaning, and a meaning always the same drawing:
-
-  folder-open  Open..., a file to choose    folder       a folder
-  image        an image, a file of one      images       several, a folder of images
-  spectrum     a dynamic spectrum           app-window   a session
-  server       a server                     laptop       this computer
-  history      what was there last          download     Get data, a download
-  save         Save...                      copy         Copy
-  search       find                         filter       only some of them
-  x            close, take away             trash-2      delete
-  plus         add, closer                  minus        farther
-  settings-2   the settings of one thing    ellipsis     more
-  info, circle-check, triangle-alert, circle-alert, circle-help: news, done, look, wrong, a question
-  hand, region, region-ellipse, ruler, profile, pencil: the tools
-  maximize     the whole image              sun          the Sun, a zoom to it
-  zoom-in, zoom-out                         refresh-cw   read or ask again
-  beam, solar-disk, solar-grid, coordinate-grid, contours, scale-bar: on the picture
-  blend        a composite                  columns-2    side by side
-  diff         a difference                 link-2       follow each other (link-2-off: do not)
-  square, columns-2, grid-2x2, grid-3x2: 1, 2, 4 and 6 images on a page
-  play, pause, chevron-left, chevron-right, chevron-first, chevron-last: through images and days
-  layout-grid  all images                   eye, eye-off shown, hidden
-  chart-line   a curve in time              film         a video
-  activity     Solar activity               telescope    Images of the Sun (Helioviewer)
-  clock        a time                       calendar     a day
-  sparkles     What's new                   check        chosen
+16 pixels in buttons, rows and menus, 20 on tools, 14 for chevrons beside words
+and small marks, 32 where there is nothing else yet. ``DRAWINGS`` says what each
+means and where it stands.
 """
 
 import os
@@ -53,6 +27,115 @@ from PyQt5.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPixmap
 from PyQt5.QtWidgets import QAbstractButton, QAction, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 from .icon_fit import best_move
+
+# What each drawing means, and where it stands. A drawing has one meaning, and a
+# meaning always the same drawing: tests/test_icons.py holds this table, the files
+# and the program to each other. One that is missing is taken from Lucide 0.460, or
+# drawn as Lucide's are: a grid of 24, lines of 2 with round ends, 2 free at each
+# side. (Some have a line half a unit from where Lucide has it: at 16 pixels it
+# fills whole ones.)
+DRAWINGS = {
+    # files, and what is in them
+    "folder-open": "Open…, a file to choose: header, start page, fields that hold a path",
+    "folder": "a folder: lists of files",
+    "folder-plus": "a new folder: Qt's file window",
+    "house": "the home folder: lists of files",
+    "file": "a file of no kind that SolarViewer opens: lists of files",
+    "image": "an image: lists of files, recent files, the image at a time of a spectrum",
+    "images": "several images: a folder of them, the Open window",
+    "spectrum": "a dynamic spectrum: lists of files, recent files",
+    "table": "a table of CASA: lists of files on a server",
+    "app-window": "a session: lists of files, recent files",
+    "history": "the last session: recent files",
+    "server": "a server: start page",
+    "cloud-download": "Get data…: start page",
+    # what every program has
+    "save": "Save: header, tool bars of plots",
+    "copy": "Copy: values of the calculator",
+    "search": "find: before the words of every search field",
+    "settings-2": "the settings of one thing: overlays, plots, annotations",
+    "ellipsis": "more: what a bar has no room for",
+    "plus": "one more, larger: a tab, the zoom, letters",
+    "minus": "smaller: the zoom, letters; a box ticked for a part",
+    "x": "close, take away: windows, banners, rows, fields",
+    "trash-2": "delete: annotations",
+    "undo-2": "back to the view before: plots",
+    "redo-2": "on to the view after: plots",
+    "refresh-cw": "read or ask again: lists of files, logs",
+    "check": "chosen, done: menus, lists, check boxes",
+    "dot": "chosen, one of a few: menus, radio buttons",
+    "eye": "seen, a click hides it: images in the picture",
+    "eye-off": "hidden, a click shows it: images in the picture",
+    "panel-right": "the inspector, there or folded away: header",
+    # where to
+    "chevron-left": "one back: images, days, pages",
+    "chevron-right": "one on: images, days, pages; closed, a click opens it",
+    "chevron-up": "one up: numbers, frequencies; sorted upwards",
+    "chevron-down": "one down: numbers, frequencies; sorted downwards; opens a list; open",
+    "chevron-first": "the first: images, pages",
+    "chevron-last": "the last: images, pages",
+    "chevron-top": "the beginning: logs",
+    "chevron-bottom": "the end: logs",
+    "arrow-left": "back to the folder before: lists of files",
+    "arrow-right": "on to the folder after: Qt's file window",
+    "arrow-up": "the folder above: lists of files",
+    # what is said
+    "info": "news: messages",
+    "circle-check": "done: messages",
+    "triangle-alert": "look here: messages",
+    "circle-alert": "wrong: messages",
+    "circle-help": "a question: messages",
+    # the tools
+    "hand": "Move",
+    "region": "Region, a rectangle",
+    "region-ellipse": "Region, an ellipse",
+    "ruler": "Ruler",
+    "profile": "Profile",
+    "pencil": "Annotate",
+    "type": "a text: Annotate",
+    "arrow-up-right": "an arrow: Annotate",
+    "rectangle": "a box: Annotate",
+    "oval": "an oval: Annotate",
+    "region-blank": "Mask: dynamic spectrum",
+    "region-keep": "Keep: dynamic spectrum",
+    "drift": "Drift: dynamic spectrum",
+    # how much of it is seen
+    "maximize": "the whole image: tools, plots",
+    "sun": "The Sun: tools, videos",
+    "zoom-in": "closer: bars over a plot, a video",
+    "zoom-out": "farther: bars over a plot, a video",
+    "frame": "the margins: plots, videos",
+    # on the picture
+    "beam": "Beam",
+    "solar-disk": "Solar disk",
+    "solar-grid": "Solar grid",
+    "coordinate-grid": "Coordinate grid",
+    "contours": "Contours",
+    "scale-bar": "Scale bar",
+    # several images
+    "combine": "Combine: header",
+    "blend": "a composite: menus",
+    "square": "one image on the page",
+    "columns-2": "two images side by side",
+    "grid-2x2": "four images on the page",
+    "grid-3x2": "six images on the page",
+    "link-2": "the panes follow each other",
+    "link-2-off": "a pane goes its own way",
+    "layout-grid": "All images: strip, page Time",
+    # through time
+    "play": "Play: strip, videos, Helioviewer",
+    "pause": "Pause: strip, videos, Helioviewer",
+    "clock": "a time to go to: dynamic spectrum",
+    "calendar": "a day to choose: fields that hold one",
+    "chart-line": "Light curves and spectra…: page Time",
+    "film": "Save video…: page Time",
+    # other windows
+    "activity": "Solar activity…: page Info",
+    "telescope": "Images of the Sun (Helioviewer)…: page Info",
+    # Qt's file window
+    "list": "names only",
+    "rows-3": "names, sizes and dates",
+}
 
 # Package root (solar_radio_image_viewer/), where assets/ lives
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
