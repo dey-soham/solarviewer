@@ -61,6 +61,7 @@ from ..ui.stokes_picker import BASE, MEANINGS
 from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..ui.styles import theme_manager
 from ..ui.widgets import as_typed
+from ..utils.saved_settings import saved
 from .compare import INSPECTOR_SHOWN
 from .copying import AS_PYTHON
 from .difference import OVER, Difference
@@ -344,7 +345,7 @@ class MenusMixin:
         in ``menu`` by its ``name`` in the table, or, for Preferences, by itself."""
         action = QAction(_with_key(name) if name in COMMANDS else name, self, checkable=True)
         action.setObjectName(name)
-        action.setChecked(QSettings("SolarViewer", "SolarViewer").value(setting, True, type=bool))
+        action.setChecked(saved(setting, True))
         action.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(setting, on))
         action.setStatusTip(tip)
         if menu is not None:

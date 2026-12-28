@@ -541,9 +541,9 @@ def remembered_settings(fps=None):
     return ExportSettings(
         kind=kind if kind in KINDS else "MP4",
         fps=int(fps) if fps else (saved_fps if saved_fps in FPS_CHOICES else 4),
-        stamp=store.value("helioviewer/export/stamp", True, type=bool),
-        overlays=store.value("helioviewer/export/overlays", False, type=bool),
-        difference=store.value("helioviewer/export/difference", False, type=bool),
+        stamp=saved("helioviewer/export/stamp", True, store),
+        overlays=saved("helioviewer/export/overlays", False, store),
+        difference=saved("helioviewer/export/difference", False, store),
         which=which if which in RANGES else "All",
     )
 
@@ -1235,7 +1235,7 @@ class HelioviewerExportMixin:
         into.addSeparator()
         full = actions["full"] = into.addAction("Full size")  # (how many pixels that is: _refresh_use_menu)
         full.setCheckable(True)
-        full.setChecked(_settings().value("helioviewer/fits_full_size", False, type=bool))
+        full.setChecked(saved("helioviewer/fits_full_size", False))
         full.toggled.connect(lambda on: _settings().setValue("helioviewer/fits_full_size", on))
         actions["picture"] = save.addAction("Picture…\tCtrl+S", self.save_current_frame)
         actions["movie"] = save.addAction("Movie…\tCtrl+E", lambda: self.export_animation())
