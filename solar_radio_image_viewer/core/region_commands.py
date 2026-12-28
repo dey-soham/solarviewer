@@ -29,6 +29,7 @@ from ..ui.errors import (
     show_error,
 )
 from ..ui.messages import toast
+from ..ui.product_names import product_words
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from ..version import __version__
@@ -79,7 +80,7 @@ def spec_of(region):
 
 def _image_words(pane):
     """What the numbers of a region are of: "sun.fits, Stokes I"."""
-    return f"{pane.shown_title()}, Stokes {pane.stokes_combo.currentText()}"
+    return f"{pane.shown_title()}, {product_words(pane.stokes_combo.currentText())}"
 
 
 def regions_sheet(pane):
@@ -243,7 +244,7 @@ class RegionCommandsMixin:
             return (TABLE,) if self._save_table(pane, path) else None
         program, frame = kinds[kind]
         specs = [spec_of(region) for region in these]
-        with self._saving(pane, "the region" if len(specs) == 1 else "the regions"):
+        with self._saving(pane, "the region" if len(specs) == 1 else "the regions", path):
             text = run_in_thread(
                 self, f"Writing {os.path.basename(path)}…", region_text, program, frame, specs, image
             )
@@ -344,7 +345,7 @@ class RegionCommandsMixin:
         from ..analysis.output import write_csv
 
         sheet = regions_sheet(pane)
-        with self._saving(pane, "the table"):
+        with self._saving(pane, "the table", path):
             with whole_file(path) as partial:
                 write_csv(partial, sheet)
             self._saved("Table", path)
