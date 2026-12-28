@@ -2053,7 +2053,7 @@ def _qt_dialogs(p):
         filedialog-parent-directory-icon: {icon('arrow-up')};
         filedialog-new-directory-icon: {icon('folder-plus')};
         filedialog-listview-icon: {icon('list')};
-        filedialog-detailedview-icon: {icon('table')};
+        filedialog-detailedview-icon: {icon('rows-3')};
         directory-icon: {icon('folder')};
         file-icon: {icon('file')};
     }}
@@ -2224,15 +2224,6 @@ def _qt_deleted(obj):
 
 # Global theme manager instance
 theme_manager = ThemeManager()
-
-
-def get_icon_path(icon_name):
-    """The file name of ``icon_name`` ('settings.png') in the current theme:
-    the ``_light`` version in the light theme."""
-    if theme_manager.is_dark:
-        return icon_name
-    name, ext = icon_name.rsplit(".", 1)
-    return f"{name}_light.{ext}"
 
 
 def themed(widget, style):
