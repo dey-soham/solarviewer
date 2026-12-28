@@ -18,7 +18,7 @@ from ...ui.open_image import choose_image
 from ...ui.searchable_combobox import ColormapSelector, colormap_name
 from ...ui.stretch_combo import StretchCombo, stretch_name
 from ...ui.styles import CONTROL_HEIGHT, SPACE_XS
-from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, link_button, segmented
+from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, link_button, quiet_button, segmented
 from ..coordinates import ConversionError
 from ..frame_data import why_no_unit
 from ..remote_video import localize
@@ -227,14 +227,14 @@ class ColoursMixin:
             edit.textEdited.connect(self._range_typed)
             edit.editingFinished.connect(self._order_range)
         self._range_words = block.add_row("Min, Max", beside((self.vmin_spinbox, 1), "to", (self.vmax_spinbox, 1)))
-        self.keep_link = link_button("Keep these for all images", self.fix_range, flush=True)
-        self.keep_link.setToolTip("Every image in the range of the one that is seen now")
-        block.body.addWidget(self.keep_link)
+        self.keep_button = quiet_button("Keep these for all images", self.fix_range)
+        self.keep_button.setToolTip("Every image in the range of the one that is seen now")
+        block.body.addWidget(self.keep_button, 0, Qt.AlignLeft)
 
         self._instrument = None  # the images', as processing.instruments.detect_instrument tells it
-        self.preset_button = link_button("", lambda: self.apply_instrument_preset(*self._instrument), flush=True)
+        self.preset_button = quiet_button("", lambda: self.apply_instrument_preset(*self._instrument))
         self.preset_button.setToolTip("The colormap, the stretch and the range the main window opens these images with")
-        block.body.addWidget(self.preset_button)
+        block.body.addWidget(self.preset_button, 0, Qt.AlignLeft)
         self.stretch_combo.currentIndexChanged.connect(self._follow_colours)
 
     def _follow_colours(self, *_):
@@ -265,7 +265,7 @@ class ColoursMixin:
         )
         self.show_row(self._percentile_words, not painted and not own and chosen == PERCENTILES)
         self.show_row(self._range_words, not painted and not own)
-        self.keep_link.setVisible(not painted and not own and self.range_mode == PER_FRAME)
+        self.keep_button.setVisible(not painted and not own and self.range_mode == PER_FRAME)
         self.preset_button.setVisible(bool(self._instrument) and not painted and kind == "none")
         if self.range_mode != GLOBAL or painted or own:
             self._say_of_range(None)

@@ -8,11 +8,11 @@ from PyQt5.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel
 from ...core.loading import BEAM_TIP
 from ...tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ...ui.overlay_row import OverlayRow
-from ...ui.widgets import chips, link_button
+from ...ui.widgets import chips, link_button, quiet_button
 from ..annotations import annotation_counts, annotations_from_viewer, has_annotations
 from .helpers import beside, enable_with_reason, offer
 
-# (the attribute, its name, its icon, the key of its card, what it is)
+# (the attribute, its name, its icon, the key of its card if it has one, what it is)
 OVERLAYS = (
     ("show_beam_check", "Beam", "beam", "beam", BEAM_TIP),
     ("show_solar_disk_check", "Solar disk", "solar-disk", "solar_disk",
@@ -20,6 +20,12 @@ OVERLAYS = (
     ("show_sun_grid_check", "Solar grid", "solar-grid", "sun_grid", SUN_GRID_TIP),
     ("show_grid_check", "Coordinate grid", "coordinate-grid", "grid", GRID_TIP),
     ("show_scale_bar_check", "Scale bar", "scale-bar", "scale_bar", SCALE_BAR_TIP),
+    ("show_annotations_check", "Drawings", "pencil", None,
+     "Shapes, text and arrows drawn in the main window, at the same\n"
+     "places in the sky (and sizes in arcsec) in every frame, or at the same\n"
+     "pixels in cut-outs that follow the Sun's rotation"),
+    ("frame_number_check", "Frame number", "film", None, "Which frame it is, of how many: Frame 1 of 100"),
+    ("filename_check", "Name of the file", "file", None, "The name of the image's file"),
 )
 
 # How large the letters are, times those of the window of 1.4, which are read on a
@@ -61,25 +67,19 @@ class OverlaysMixin:
             )
             row.switch.toggled.connect(self._say_overlays)
             setattr(self, name, row.switch)
-            self._overlay_rows[key] = row
+            self._overlay_rows[key or name] = row
             block.body.addWidget(row)
             row.show_for(True, "")
+            if key is None:
+                row.button.hide()
         self.wcs_coords_check.toggled.connect(self._update_grid_check)
 
         # The main window's shapes, text and arrows, tied to the sky
         self.annotations = None
-        self.show_annotations_check = QCheckBox("Drawings of the main window")
-        self.annotations_label = QLabel()
+        self.annotations_label = QLabel()  # how many there are
         self.annotations_label.setObjectName("Caption")
-        self._annotations_row = beside(self.show_annotations_check, (self.annotations_label, 1))
-        block.body.addWidget(self._annotations_row)
-        self.frame_number_check, self.filename_check = QCheckBox("Frame number"), QCheckBox("Name of the file")
-        self.frame_number_check.setToolTip("Which frame it is, of how many: Frame 1 of 100")
-        self.filename_check.setToolTip("The name of the image's file")
-        for check in (self.show_annotations_check, self.frame_number_check, self.filename_check):
-            check.toggled.connect(self._say_overlays)
-        block.body.addWidget(self.frame_number_check)
-        block.body.addWidget(self.filename_check)
+        self._annotations_row = self._overlay_rows["show_annotations_check"]
+        self._annotations_row.layout().insertWidget(3, self.annotations_label)
 
         self.text_size_combo = QComboBox()
         offer(self.text_size_combo, TEXT_SIZES)
@@ -87,9 +87,9 @@ class OverlaysMixin:
         self.text_size_combo.setToolTip("How large the letters of the axes, the time and the light curve are")
         block.add_row("Letters", self.text_size_combo)
 
-        self.plot_look_button = link_button("Change…", self._edit_plot_settings)
+        self.plot_look_button = link_button("Change…", self._edit_plot_settings, flush=True)
         self.plot_look_button.setToolTip("Labels, title, fonts, colours, ticks, borders and padding")
-        self.reset_look_btn = link_button("Reset", lambda: self._set_plot_settings(None, OWN_LOOK))
+        self.reset_look_btn = quiet_button("Reset", lambda: self._set_plot_settings(None, OWN_LOOK))
         self.reset_look_btn.setToolTip("Back to the video's own look")
         self.appearance_label = QLabel()
         self.appearance_label.setObjectName("Label")
@@ -101,12 +101,6 @@ class OverlaysMixin:
 
     def _say_overlays(self, *_):
         on = [text for name, text, *_rest in OVERLAYS if getattr(self, name).isChecked()]
-        on += [
-            what for check, what in (
-                (self.show_annotations_check, "drawings"), (self.frame_number_check, "frame number"),
-                (self.filename_check, "file name"),
-            ) if check.isChecked()
-        ]
         said = ", ".join(on[:2]).lower() + (f" and {len(on) - 2} more" if len(on) > 2 else "")
         self._overlays_block.set_aside(said or "none")
 
@@ -116,11 +110,6 @@ class OverlaysMixin:
         """The main window's annotations (see video.annotations), or None."""
         self.annotations = annotations if has_annotations(annotations) else None
         self._annotations_row.setVisible(self.annotations is not None)
-        self.show_annotations_check.setToolTip(
-            "Shapes, text and arrows drawn in the main window, at the same\n"
-            "places in the sky (and sizes in arcsec) in every frame, or at the same\n"
-            "pixels in cut-outs that follow the Sun's rotation"
-        )
         self.show_annotations_check.setChecked(self.annotations is not None)
         self.annotations_label.setText(annotation_counts(self.annotations) if self.annotations else "")
 

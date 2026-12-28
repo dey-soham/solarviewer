@@ -2,7 +2,7 @@
 Title, labels and fonts: what is written round the image, and how, and the ground
 it stands on, of the main window's picture or of a video's frames.
 
-In the main window each change is drawn at once (ui/live_window.py). Create video
+In the main window each change is drawn at once (ui/live_window.py). Save video
 asks with ``exec_()``, and takes ``get_settings()``.
 """
 
