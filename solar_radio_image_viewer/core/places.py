@@ -106,11 +106,10 @@ COMMANDS = {
     "copy as python": Command("Edit > Copy as Python", (), "clipboard script code matplotlib astropy"),
     "copy path": Command("Edit > Copy path", (), "file name folder clipboard where is the file"),
     "paste path": Command("Edit > Paste path", ("Ctrl+V",), "clipboard open file"),
-    "preferences": Command("Edit > Preferences…", ("Ctrl+,",),
-                           "settings options configure theme ui scale bigger larger text letters font size updates wayland",
+    "preferences": Command("Edit > Preferences…", ("Ctrl+,",), "settings options configure defaults",
                            ("settings", "options", "configure")),
     "storage": Command("Edit > Storage…", (),
-                       "cache clear delete free disk full space downloads kept copies previews masks manage"),
+                       "cache clear delete free disk full space downloads kept copies manage"),
     # ------------------------------------------------------------------ View
     "whole image": Command("View > Whole image", ("R", "Ctrl+0"), "reset view zoom fit to window home full all", ("reset",)),
     "the sun": Command("View > The Sun", (), "zoom to disk solar", ("sun",)),
