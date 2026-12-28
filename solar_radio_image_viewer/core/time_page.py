@@ -297,7 +297,7 @@ class TimePageMixin:
         self.series_label.setFullText(" · ".join(filter(None, (what, where))))
         self.series_label.setToolTip(as_typed("\n".join(filter(None, (
             self.source_path() if line.along_planes else folder,
-            "" if line.along_planes else f"Those named {self._file_filter_pattern}" + " (Which files… has the others)" * bool(chosen),
+            "" if line.along_planes else f"Those named {self._file_filter_pattern}",
         )))))
 
         for button, place, word in ((self._first_file_btn, 0, "First"), (self._last_file_btn, count - 1, "Last")):

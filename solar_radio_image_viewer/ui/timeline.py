@@ -202,7 +202,7 @@ class Track(QWidget):
     hovered = pyqtSignal(int)  # the image under the mouse; -1: the mouse has left
 
     INSET = 10  # px left free at either end
-    HEAD = 18  # px over the curve: the line its name stands on
+    HEAD = 20  # px over the curve: the line its name stands on, and the handle at its highest point under that
     RULER = 15  # px of the labels under the base line
 
     def __init__(self, parent=None):
