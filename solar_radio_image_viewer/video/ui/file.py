@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinB
 from ...ui.recent_files import in_own_cache
 from ...ui.saving import NOT_IN_NAMES, save_folder, told_path
 from ...ui.styles import SPACE_XS
-from ...ui.widgets import ElidedLabel, link_button
+from ...ui.widgets import ElidedLabel, as_typed, link_button
 from ...utils.saved_settings import saved
 from ..creator import QUALITY_CRF
 from ..output import EXTENSIONS, H264_EXTENSIONS, with_extension, with_format
@@ -22,7 +22,7 @@ from .progress import Job
 VIDEO_FOLDER = "video/folder"  # (setting) of the last video
 NAME_OF_1_4 = "output_video"  # as it proposed
 # What a difference adds to the name of its video
-LESS = {"running": "less the image before", "base": "less the base", "ratio": "divided by the base"}
+MINUS = {"running": "minus the image before", "base": "minus the base", "ratio": "divided by the base"}
 
 
 def encoded_size(frame, ext, options):
@@ -105,6 +105,7 @@ class SaveAs(QWidget):
 
     def _tell(self, *_):
         said, self._said = self._said, self.text()
+        self.folder_label.setToolTip(as_typed(self._said))
         if self._said != said:
             self.textChanged.emit(self._said)
 
@@ -269,7 +270,7 @@ class FileMixin:
             "" if says_it else source,
             "" if stokes == "I" else f"Stokes {stokes}",
             of_times(plan.updates.get("frame_times") or plan.span),
-            LESS.get(self._difference(), ""),
+            MINUS.get(self._difference(), ""),
         ]
         name = NOT_IN_NAMES.sub(lambda found: " " if found[0].isspace() else "_", " ".join(filter(None, parts)))
         return name.strip(" .")[:120] or "Video"

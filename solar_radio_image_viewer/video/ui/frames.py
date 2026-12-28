@@ -28,7 +28,7 @@ from ...ui.background import wait_for
 from ...ui.busy import busy
 from ...ui.styles import CONTROL_HEIGHT, SPACE_S
 from ...ui.widgets import as_typed, link_button
-from ..titles import file_name, has_tenths, time_text
+from ..titles import file_name, has_tenths, of_one_day, time_text
 from .helpers import _format_duration, counted, hint
 from .planner import PlanSpec
 
@@ -322,9 +322,8 @@ class FramesMixin:
         """From and To say, while empty, which images they stand for: at which
         of the ``times`` (None for one that is not known), also to show how a
         time is written: without the date where that is one for all."""
-        known, tenths = [when for when in times if when is not None], has_tenths(times)
+        known, tenths, one_day = [when for when in times if when is not None], has_tenths(times), of_one_day(times)
         ends = [time_text(at(known), tenths) for at in (min, max)] if known else ["first", "last"]
-        one_day = len({text[:10] for text in ends}) == 1 and all(len(text) > 10 for text in ends)
         self.times_fields.set_long(bool(known) and not one_day)
         for edit, text in zip((self.frame_start_edit, self.frame_end_edit), ends):
             edit.setPlaceholderText(text[11:] if one_day else text)
@@ -374,7 +373,7 @@ class FramesMixin:
             layer for layer in plan["layers"] if layer.get("enabled", True) and "frame_files" in layer
         ]
         composite = self.viewer_composite["composite"] if "composite_files" in plan else None
-        tenths = has_tenths(plan["times"])
+        tenths, one_day = has_tenths(plan["times"]), of_one_day(plan["times"])
         table = self.frames_table
         table.setRowCount(len(rows))
         with self._setting_items():
@@ -384,7 +383,8 @@ class FramesMixin:
                 tick.setCheckState(Qt.Checked)
                 tick.setData(Qt.UserRole, driver)
                 table.setItem(row, TICK, tick)
-                table.setItem(row, TIME, QTableWidgetItem(time_text(when, tenths) if when else "not known"))
+                time = time_text(when, tenths) if when else "not known"
+                table.setItem(row, TIME, QTableWidgetItem(time[11:] if when and one_day else time))
                 name = QTableWidgetItem(file_name(image))
                 name.setToolTip(as_typed(image))
                 table.setItem(row, IMAGE, name)
@@ -438,7 +438,7 @@ class FramesMixin:
         what = Counter(apart[row] for row in used if row in apart)
         if what:
             text += f" ({', '.join(f'{count:,} {APART[words][count > 1]}' for words, count in what.items())})"
-        self.frames_summary_label.setText(f"{text}. Untick an image to leave it out")
+        self.frames_summary_label.setText(f"{text}.\nUntick an image to leave it out")
         self._frames_block.set_aside(f"{out:,} left out" if out else "none")
         self._offer_include_all()
 
