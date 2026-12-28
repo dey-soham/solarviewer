@@ -51,7 +51,7 @@ class SpectrumPage(Page):
             ),
             lambda on: self._choose("mean", on),
         )
-        self.rows.add("Images", when)
+        self.when_row = self.rows.add("Images", when)
         scale, self.scale_buttons = scale_choice(
             "Frequencies and values as they are", LOGARITHMIC, lambda on: self._choose("logarithmic", on),
         )
@@ -160,6 +160,10 @@ class SpectrumPage(Page):
         return ("mean" if self.mean else "on screen") if self.axis.channels else None
 
     @property
+    def channel_names(self):
+        return self.axis.names if self.axis.channels else ()
+
+    @property
     def of_one_time(self):
         return not self.mean
 
@@ -225,6 +229,7 @@ class SpectrumPage(Page):
         return tuple(curves)
 
     def draw(self):
+        self.rows.show_row(self.when_row, any(len(track.x) > 1 for track in self.model.chosen))
         of_frequencies = self.axis.unit == "MHz"
         for row in (self.scale_row, self.law_row, self.band_row):
             self.rows.show_row(row, of_frequencies)
