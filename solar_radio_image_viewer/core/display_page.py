@@ -190,6 +190,7 @@ class DisplayPageMixin:
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSelected.connect(self.update_display)
         self.cmap_combo.colormapSeen.connect(self.update_display)  # (while one goes through the list)
+        self.cmap_combo.looks = self.instrument_looks
         section.body.addWidget(_row("Colormap", self.cmap_combo))
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
@@ -579,6 +580,9 @@ class DisplayPageMixin:
             button.setChecked(mode == rule)
         self._preset_group.setExclusive(True)
         self.more_ranges_button.setChecked(rule is not None and rule not in RANGE_PRESETS)
+        # (an image alone has none to share its range with; until its folder is listed that is not known)
+        alone = len(self.timeline.steps) == 1 and (self.page is None or len(self.page.panes) == 1)
+        self.keep_range_switch.setVisible(not alone)
         said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
         if said or self.current_image_data is None:
             pass
