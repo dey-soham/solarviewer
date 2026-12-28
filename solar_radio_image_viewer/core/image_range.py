@@ -320,7 +320,7 @@ class OneRange(QObject):
         if not self._series:
             return "", ""
         found, count = self._found(pane.range_rule), sum(len(series.steps) for series in self._series)
-        what = f"{pane.planes().kind.lower()}s" if pane.timeline.along_planes else "images"
+        what = f"{pane.timeline.kind}s"
         if found is None:
             return f"Reading {count:,} {what}…", "Once their values are known all are in one range"
         tip = f"From the lowest value to the highest in all {found[2]:,} {what}"
@@ -360,7 +360,7 @@ class OneRange(QObject):
             for series in self._series:
                 series.look_again()
             if all(series.done for series in self._series):
-                self._show_soon.start()
+                self._show_it_soon()
             elif not self._go_on.isActive():
                 self._go_on.start(0)
         self._tell()
@@ -414,7 +414,7 @@ class OneRange(QObject):
         self._answers.clear()
         if all(series.done for series in self._series):
             pictures.want(self, [])
-            self._show_soon.start()
+            self._show_it_soon()
             self._tell()
         else:
             self._read()
@@ -427,6 +427,10 @@ class OneRange(QObject):
             self._series = [_Series(series.pane, series.steps, series.how) for series in self._series]
             self._answers = {}
             self.follow()
+
+    def _show_it_soon(self):
+        if not self._show_soon.isActive():  # (the images of a movie follow one another faster)
+            self._show_soon.start()
 
     def _show(self):
         """The image is drawn in the range of all, if it is not; once the user is
