@@ -122,7 +122,7 @@ ALSO = {
 # In the timeline's menu, but the menus of the window have them by other names
 ELSEWHERE = ("Hide timeline",)
 # On the pages of the inspector, and found by other names too
-REPEATED = ("Search all colormaps", "All header entries…", "Solar activity…", "Images of the Sun…")
+REPEATED = ("Search all colormaps", "All header entries…", "Solar activity…", "Images of the Sun…", "Save video…")
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py)
 WHILE_IT_PLAYS = ("Timeline", "Zoom", "Files of the folder", "Open tab", "Inspector", "View")
