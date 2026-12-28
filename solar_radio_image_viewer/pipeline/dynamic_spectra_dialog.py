@@ -125,6 +125,7 @@ DEFAULT_LIMIT_S = 4 * 3600  # a Slurm job's time limit where there is no estimat
 _MJD_EPOCH = datetime(1858, 11, 17)
 _TERMINAL = ("DONE", "FAILED", "CANCELLED")
 SCAN_CLOCK_AFTER_S = 3  # a scan shows how long it has been going after this long
+SETTINGS_AFTER_S = 0.9  # ... and does not keep the settings waiting for longer than this
 LONG_RUN_S = 20  # from this long, a run tells how fast this computer reads
 SUBMIT_WAIT_MS = 90000  # how long a close waits for the server to answer about a job just started
 # How long "Opening the viewer…" lasts: the viewer gives no sign when it is up,
@@ -935,12 +936,15 @@ _ENGINE_ERRORS = (
      "The data holds autocorrelations only. Choose “None: autocorrelations” for the baselines."),
     ("no autocorrelations in the data",
      "The data has no autocorrelations. Choose others for the baselines."),
-    ("every autocorrelation is flagged", "Every autocorrelation in the data is flagged, so there is nothing to show."),
+    ("every autocorrelation is flagged",
+     "Every autocorrelation in the data is flagged, so there is nothing to show. Choose others for the baselines."),
     ("everything flagged or outside the uv range",
-     "No visibility was left: all are flagged, or no baseline has a length in the range chosen."),
+     "Nothing of the data was left: all of it is flagged, or no baseline has a length in the range chosen. "
+     "Set a wider range for the baselines."),
     ("no data in the chosen frequency range / polari[sz]ation",  # (z since 1.4)
-     "The data holds nothing for the product and the frequency range chosen."),
-    ("no data in the requested time range", "The data holds nothing in the time range chosen."),
+     "The data holds nothing for the product and the frequency range chosen. Choose another of them."),
+    ("no data in the requested time range",
+     "The data holds nothing in the time range chosen. Set another (Range and averaging)."),
     (r"the dynamic spectrum would be (\d+) x (\d+)",
      r"The spectrum would be too large: \1 times × \2 channels. Make the time bin longer, or average the "
      "channels (Range and averaging)."),
@@ -1667,6 +1671,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._scan_begun = time.monotonic()
         self._scan_clock = QTimer(self)
         self._scan_clock.timeout.connect(self._scan_tick)
+        self._scan_clock.timeout.connect(self._show_settings)
         self._start_text = ""  # what the start under way is at, for the clock
         self._link = ViewerLink("create_dynamic_spectra", self)
         self._link.message.connect(self._on_link_message)
@@ -2287,6 +2292,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._end_local_scan()
         self._scanning = bool(self.data_edit.text().strip()) and not (server and self._conn is None)
         if self._scanning:  # (else it is read once connected)
+            self._bring_settings(True)  # (it was read before)
             self._scan_begun = time.monotonic()
             self._scan_wait()
         else:
@@ -2882,21 +2888,28 @@ class DynamicSpectraDialog(WorkWindow):
                     "the Measurement Sets you want, separated by ;\n\n" + "\n".join(names[:20]) + ("\n…" if len(names) > 20 else ""))
         return "Make the time bin longer"
 
-    def _show_settings(self):
-        """What can be set is there once there is data to set it for, and beside the
-        titles of the blocks stands what is set in them."""
-        self.show_row(self.data_name, not self._away())
-        there = bool(self._data_name()) and not self._away()
-        if there != self._settings_there:
-            self._settings_there = there
-            for name in (self.time_bin_name, self.freq_bin_name, self.baselines_name, self.product_name, self.output_name):
-                self.show_row(name, there)
-            for block in self.blocks.values():
-                block.setVisible(there)
-        if not there:
+    def _bring_settings(self, there):
+        """What can be set shows only with data to set it for."""
+        if there == self._settings_there:
             return
-        p = self._gather()
-        low, high = (f"{p[key]:g}" if p[key] else "" for key in ("startfreq", "endfreq"))
+        self._settings_there = there
+        for name in (self.time_bin_name, self.freq_bin_name, self.baselines_name, self.product_name, self.output_name):
+            self.show_row(name, there)
+        for block in self.blocks.values():
+            block.setVisible(there)
+
+    def _show_settings(self):
+        """The settings come with the data, or once reading it takes a moment (not
+        with each letter of a path), and beside the titles of the blocks stands
+        what is set in them."""
+        self.show_row(self.data_name, not self._away())
+        if self.pages.currentWidget() in (self.empty_page, self.connect_page):
+            self._bring_settings(False)
+        elif not self._scanning or time.monotonic() - self._scan_begun >= SETTINGS_AFTER_S:
+            self._bring_settings(True)
+        if not self._settings_there:
+            return
+        low, high = (f"{spin.value():g}" if spin.value() else "" for spin in (self.startfreq_spin, self.endfreq_spin))
         first, last = (edit.text().strip() for edit in (self.tstart_edit, self.tend_edit))
         parts = [f"{a} to {b}{unit}" if a and b else f"from {a}{unit}" if a else f"to {b}{unit}"
                  for a, b, unit in ((low, high, " MHz"), (first, last, "")) if a or b]
@@ -2904,9 +2917,9 @@ class DynamicSpectraDialog(WorkWindow):
         if averaged > 1 and self.chanavg_spin.isEnabled():
             parts.append(f"{averaged:,} channels averaged")
         self.range_block.set_aside(", ".join(parts) or "all of it")
-        files = "FITS and plot" if p["saveplot"] else "FITS alone"
-        if p["remote"]:
-            files += ", copied here" if p["download"] else ", on the server"
+        files = "FITS and plot" if self.plot_check.isChecked() else "FITS alone"
+        if self._is_server():
+            files += ", copied here" if self.download_check.isChecked() else ", on the server"
         self.files_block.set_aside(files)
         cpus = self.ncpu_spin.value()
         kind = self._run_kind()
@@ -3380,8 +3393,8 @@ class DynamicSpectraDialog(WorkWindow):
         busy = self._state != IDLE
         self._show_connection()  # (it can drop at any time)
         self._show_subject()
-        self._show_settings()
         self._show_left()
+        self._show_settings()
         self._show_title()
         self.resume_bar.setVisible(not busy and self._resume_handle is not None)
         self.last_btn.setVisible(not busy and not self._final_status and bool(self._result_path))
