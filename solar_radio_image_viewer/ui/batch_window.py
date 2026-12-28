@@ -30,28 +30,31 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.fits_io import image_stem
 from ..processing.outputs import output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES
 from ..processing.workers import reason
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .batch import BatchRunner, _discard_output, _existing_outputs, processes_at_once, stokes_planes
+from .controls import RestOfChoice
 from .download_parts import LinkText, _escape, _label, _muted, _size_text, ask_in_background
 from .download_window import how_long
 from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .icons import icon
-from .images_choice import FOLDER, ImagesChoice, base, how_many
+from .images_choice import FOLDER, ONE, ImagesChoice, base, how_many
 from .recent_files import recent_folders
 from .saving import told_path
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PathEdit, as_typed, discard, empty_note, empty_page, kicker, link_button
+from .widgets import PathEdit, as_typed, discard, empty_note, empty_page, kicker, link_button, segmented
 from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
 RECENT = 4  # folders, to begin with
 FILES = "file", "files"
 START, READY = range(2)  # the pages at the left
+TOGETHER, EACH = "All", "Split"  # what is written of an image with several Stokes planes, or the one plane
 
 
 class Place(NamedTuple):
@@ -88,9 +91,20 @@ class Waits(NamedTuple):
     busy: bool = False
 
 
+def hint():
+    """A line of small text under a setting."""
+    note = _label(role="Hint")
+    note.setTextFormat(Qt.PlainText)  # (it may name a unit as a file writes it)
+    note.setWordWrap(True)
+    return note
+
+
 class FilesPage(QWidget):
     """What a run is going to make, and then what it has made: one figure that counts,
-    what else there is to say of it, and the table of the files."""
+    what else there is to say of it, and the table of the files.
+
+    What stands at the left before a run is such a page or another one with the same
+    ``say_ready``, ``say_problem``, ``say_waits`` and ``put``."""
 
     ROWS = "Folder", "There already", "Left out"
 
@@ -147,6 +161,19 @@ class FilesPage(QWidget):
         self.said.setText(said)
         self.said.setVisible(bool(said))
 
+    def say_ready(self, count, said, _tasks):
+        """A run makes ``count`` files, by the (image, output, plane) ``_tasks``; ``said``
+        is what else there is to say of them."""
+        self.say("You will get", count, said)
+
+    def say_problem(self, count, said, tone):
+        """It would, but for what is ``said``."""
+        self.say("You will get", count, said, tone)
+
+    def say_waits(self, count, said, tone, busy):
+        """It is not known what it makes, or there is nothing to make."""
+        self.say("You will get", count, said, tone, busy)
+
     def put(self, name, text="", aside="", tone=None):
         """``text`` after its ``name``, and ``aside`` in a muted colour; the row is
         not there without."""
@@ -171,6 +198,7 @@ class BatchWindow(WorkWindow):
 
     NAME = ""  # as the menu calls it
     VERB, DOING, DONE = "Convert", "Converting", "converted"
+    AGAIN, GO_ON = "Convert again", "Convert the rest"  # the main button after a run, and after one that was stopped
     WHAT_FOR = ""  # shown while there are no images
     WHAT_TO_CHOOSE = ""  # beside the main button, while it is idle()
 
@@ -198,12 +226,18 @@ class BatchWindow(WorkWindow):
         self.table.opened.connect(self.open_in_viewer)
         self.pages = QStackedWidget()
         self.pages.addWidget(self._make_start_page())
-        self.pages.addWidget(self.make_ready_page())
+        self.ready_page = self.make_ready_page()
+        for page in dict.fromkeys((self.ready_page, self.files_page)):
+            self.pages.addWidget(page)
         self.set_result(self.pages)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self.refresh)
 
     def make_ready_page(self):
-        """What is at the left once there are images."""
+        """What is at the left once there are images (see FilesPage)."""
+        return self.files_page
+
+    def page_of_run(self, lines):
+        """What is at the left while a run makes the ``lines``, and after it."""
         return self.files_page
 
     # ------------------------------------------------------------ without images
@@ -254,7 +288,7 @@ class BatchWindow(WorkWindow):
         self.output_pattern_edit.setToolTip("What the new files are called: * stands for the name of each image")
         add_row("Save in", self.out_dir_edit)
         self.names_note = _label("* is the name of the image", "Hint")
-        add_row("Names", self.output_pattern_edit, note=self.names_note)
+        self._names_label = add_row("Names", self.output_pattern_edit, note=self.names_note)
         for edit, name in ((self.out_dir_edit, "Save in"), (self.output_pattern_edit, "Names of the new files")):
             edit.setAccessibleName(name)
             edit.textChanged.connect(self._settle_soon)
@@ -282,13 +316,19 @@ class BatchWindow(WorkWindow):
         """Propose the folder and the names that go with what is chosen. What the user
         gave in place of an earlier proposal is left alone."""
         folder, names = self.suggested()
+        one = self.images.which == ONE and bool(self.images.image)
+        if one:  # (it has the name itself)
+            names = names.replace("*", image_stem(self.images.image))
+        self._names_label.setText("Name" if one else "Names")
+        self.names_note.setVisible(not one)
         folders = {os.path.dirname(path) for path in self.images.files()} or {self.images.folder}
         if len(folders) == 1:  # (else each new file goes into this folder beside its own image)
-            folder = os.path.join(next(iter(folders)), folder)
+            folder = os.path.normpath(os.path.join(next(iter(folders)), folder))
         for edit, before, text in zip((self.out_dir_edit, self.output_pattern_edit), self._suggested, (folder, names)):
             if edit.text().strip() in ("", before) and edit.text() != text:
                 was = edit.blockSignals(True)
                 edit.setText(text)
+                edit.setCursorPosition(0)  # (a long one is seen from its beginning)
                 edit.blockSignals(was)
         self._suggested = folder, names
 
@@ -302,17 +342,72 @@ class BatchWindow(WorkWindow):
 
     def output_for(self, path):
         """What a run makes of the image ``path``, by the folder and names given."""
-        name = output_name(self.output_pattern_edit.text().strip(), path, self.makes_casa_images())
-        return os.path.join(self.output_dir_for(path), name)
+        folder, names, called = self.output_dir_for(path), self.output_pattern_edit.text().strip(), path
+        if self.images.which == ONE and "*" not in names:  # (this is the name of the one file, but for its ending)
+            inside, called = os.path.split(names)
+            folder, names = os.path.join(folder, inside), f"*{called[len(image_stem(called)):]}"
+        return os.path.join(folder, output_name(names, called, self.makes_casa_images()))
+
+    # -------------------------------------------------------------- the Stokes planes
+    def add_stokes(self):
+        """The row that says which planes are written; it is there for images that have
+        several (``follow_stokes``)."""
+        self.stokes_track = segmented(("All", "Apart"))
+        self.stokes_track.setAccessibleName("Stokes")
+        self.stokes_alone = RestOfChoice("Only")
+        self.stokes_track.take_rest(self.stokes_alone, self.stokes_alone.is_on)
+        self.stokes_note = hint()
+        self.stokes_label = self.add_row("Stokes", self.stokes_track, note=self.stokes_note)
+        self._planes = ()  # those there are, of which one can be chosen alone
+        self.stokes_track.chosen.connect(self._stokes_chosen)
+        self.stokes_alone.chosen.connect(self._plane_chosen)
+
+    def follow_stokes(self, kinds):
+        planes = [plane for plane in STANDARD_STOKES if any(plane in kind.stokes for kind in kinds)]
+        several = any(len(kind.stokes) > 1 for kind in kinds)
+        self.show_row(self.stokes_label, several)
+        if planes == self._planes:
+            return
+        before, self._planes = self.stokes(), planes
+        self.stokes_alone.offer([(f"Only {plane}", "") for plane in planes])
+        if before in planes:
+            self._choose_plane(planes.index(before))
+        elif before not in (TOGETHER, EACH) or not several:
+            self.stokes_track.choose(0)
+        self._say_stokes()
+
+    def _stokes_chosen(self, _at):
+        self.stokes_alone.choose(-1)
+        self._say_stokes()
+        self.refresh()
+
+    def _plane_chosen(self, number):
+        self._choose_plane(number)
+        self.refresh()
+
+    def _choose_plane(self, number):
+        """One plane alone: none of the words before it."""
+        group = self.stokes_track.layout().itemAt(0).widget().group()
+        group.setExclusive(False)
+        for button in group.buttons():
+            button.setChecked(False)
+        group.setExclusive(True)
+        self.stokes_alone.choose(number)
+        self._say_stokes()
+
+    def _say_stokes(self):
+        self.stokes_note.setText({TOGETHER: "All planes in one file", EACH: "A file for each plane"}.get(self.stokes(), "That plane alone"))
+
+    def stokes(self):
+        """The planes to write: TOGETHER, one of STANDARD_STOKES, or EACH in a file of its own."""
+        if self.stokes_alone.is_on():
+            return self.stokes_alone.text().split()[-1]
+        return EACH if self.stokes_track.index() == 1 else TOGETHER
 
     # ---------------------------------------------------------- what a subclass says
     def makes_casa_images(self):
         """Whether a run makes CASA images, not FITS files."""
         return False
-
-    def stokes(self):
-        """The planes to write: "All", one of STANDARD_STOKES, or "Split": a file each."""
-        return "All"
 
     def follow(self, kinds):
         """The images are of these ``kinds`` (conversions.Kind), as far as is known."""
@@ -343,8 +438,8 @@ class BatchWindow(WorkWindow):
         """(image, output, its Stokes plane or None for all) for each file that a run
         makes of ``files``, as far as the planes of each are known."""
         stokes = self.stokes()
-        if stokes != "Split":
-            plane = None if stokes == "All" else stokes
+        if stokes != EACH:
+            plane = None if stokes == TOGETHER else stokes
             return [(path, self.output_for(path), plane) for path in files]
         kinds = self.images.kinds()
         usual = next(iter(kinds.values())).stokes if kinds else ("I",)
@@ -464,17 +559,17 @@ class BatchWindow(WorkWindow):
 
     def _say_ready(self, files, tasks, kinds, waits):
         """The page says what one will get, or what is in the way."""
-        page = self.files_page
+        page = self.ready_page
         noun = ("CASA image", "CASA images") if self.makes_casa_images() else ("FITS file", "FITS files")
         self._facts = self.facts(files, tasks)
         said = " · ".join(filter(None, (self._facts, self._how_large(kinds, files))))
         said = said[:1].upper() + said[1:]
         if waits is None:
-            page.say("You will get", how_many(tasks, noun), said)
+            page.say_ready(how_many(tasks, noun), said, tasks)
         elif waits.count:
-            page.say("You will get", waits.count, waits.said, waits.tone, waits.busy)
+            page.say_waits(waits.count, waits.said, waits.tone, waits.busy)
         else:
-            page.say("You will get", how_many(tasks or files, noun), waits.said or said, waits.tone if waits.said else None)
+            page.say_problem(how_many(tasks or files, noun), waits.said or said, waits.tone if waits.said else None)
         self._say_folder(files if waits is None else [])
         page.put("There already")
         left = self.left_out
@@ -484,11 +579,11 @@ class BatchWindow(WorkWindow):
 
     def _say_folder(self, images, aside="", tone=None):
         """Where the new files of ``images`` go: one folder, or one of that name in each of theirs."""
-        folders = sorted({self.output_dir_for(image) for image in images})
+        folders, page = sorted({self.output_dir_for(image) for image in images}), self.pages.currentWidget()
         if len(folders) > 1:
-            self.files_page.put("Folder", self.out_dir_edit.text().strip(), aside or "in the folder of each image", tone)
+            page.put("Folder", self.out_dir_edit.text().strip(), aside or "in the folder of each image", tone)
         else:
-            self.files_page.put("Folder", told_path(folders[0]) if folders else "", aside, tone)
+            page.put("Folder", told_path(folders[0]) if folders else "", aside, tone)
 
     def _how_large(self, kinds, files):
         """How large the new files are together and how long they take, about."""
@@ -520,7 +615,7 @@ class BatchWindow(WorkWindow):
         self._say_place(self._place)
 
     def _say_place(self, place):
-        page, images = self.files_page, [image for image, _output in self._looked_at]
+        page, images = self.ready_page, [image for image, _output in self._looked_at]
         if place.trouble:
             page.put("Folder", place.trouble, tone="warning")
             self.cannot("Choose another folder to save in")
@@ -570,7 +665,7 @@ class BatchWindow(WorkWindow):
         written and the user has said, if some are there already, whether to
         replace or skip those. None: the run is off."""
         try:
-            if self.stokes() == "Split":
+            if self.stokes() == EACH:
                 planes = run_in_background(self, "Reading which Stokes planes the images have…", stokes_planes, images)
                 tasks = [
                     (path, with_plane(self.output_for(path), plane), plane)
@@ -636,8 +731,8 @@ class BatchWindow(WorkWindow):
         self._failed = {}  # of the tasks: why it could not be done
         self._made = sum(line.state == MADE for line in lines)
         self._total = sum(line.state != SKIPPED for line in lines)
-        self.pages.setCurrentWidget(self.files_page)
-        page = self.files_page
+        page = self.page_of_run(lines)
+        self.pages.setCurrentWidget(page)
         page.put("There already")
         page.put("Left out")
         self._say_folder([line.image for line in lines])
@@ -695,7 +790,7 @@ class BatchWindow(WorkWindow):
             left = [(task, now_at[row]) for task, row in left]
         self._left = left
         self.made_images = [line.output for line in lines if line.state == MADE]
-        self.main_button.setText(f"{self.VERB} again")
+        self.main_button.setText(self.AGAIN)
         if runner.aborted:
             self._stopped()
         elif self.made_images:
@@ -709,7 +804,7 @@ class BatchWindow(WorkWindow):
         self._say_count("Stopped")
         self._goes_on = bool(self.made_images)
         if self._goes_on:
-            self.main_button.setText(f"{self.VERB} the rest")
+            self.main_button.setText(self.GO_ON)
         self.stopped("What was done by then is kept" if self.made_images else "Stopped")
 
     def _done(self):

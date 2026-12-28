@@ -50,7 +50,8 @@ FOOT = 36  # px
 
 class _Foot(QFrame):
     """The last line: how far the measuring is, or what there is to know of the
-    plot, and what can be done about it, or how the plot is read."""
+    plot, and what can be done about it, or how the plot is read. It is there
+    with something to say."""
 
     def __init__(self):
         super().__init__()
@@ -85,6 +86,7 @@ class _Foot(QFrame):
             self.job.start(text, stop)
             self.job.show()
             self.at_rest.hide()
+            self.show()
         self.job.say(text)
         self.job.progress(done, total)
 
@@ -99,6 +101,7 @@ class _Foot(QFrame):
         verb, self._does = link or ("", None)
         self.way.setText(verb)
         self.way.setVisible(bool(verb))
+        self.setVisible(bool(text))
 
 
 class TimeSeriesWindow(ReadingOrder, ViewWindow):
@@ -253,11 +256,12 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             self.badge.style().unpolish(self.badge)
             self.badge.style().polish(self.badge)
         self.card.renew(self.page)
+        self.head.setVisible(model.series is not None)
         if model.series is None:
             self.set_subject("")
             return
         self.set_subject(self.page.subject(), lambda: self.card.open_at(self.head.change_button, "below"))
-        self.head.subject.setToolTip(self.page.sentence())
+        self.head.subject.setToolTip(self.page.in_full())
 
     def _say_progress(self):
         """How far the measuring is, while it goes on; then what there is to know

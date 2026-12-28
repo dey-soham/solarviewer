@@ -141,12 +141,15 @@ def _park(thread):
 # ---------------------------------------------------------------- times
 
 
-def parse_field(text) -> Optional[datetime]:
+def parse_field(text, day: Optional[datetime] = None) -> Optional[datetime]:
     """``2024-05-14 16:15:00`` (seconds and the time optional) as a datetime,
     also as a header or a message has it to copy (``2024-05-14T16:15:00.352Z``,
-    ``2024-05-14 16:15 UTC``); or None."""
+    ``2024-05-14 16:15 UTC``); a time alone (``16:15``) is of the ``day``, if
+    one is given; or None."""
     text = re.sub(r"\s*(UTC?|Z)$", "", (text or "").strip())
     text = re.sub(r"(?<=:\d\d)\.\d*$", "", re.sub(r"(?<=\d)T(?=\d)", " ", text))
+    if day is not None and re.fullmatch(r"\d\d?:\d\d(:\d\d)?", text):
+        text = f"{day:%Y-%m-%d} {text}"
     for fmt in (TIME_FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             return datetime.strptime(text, fmt)
@@ -741,7 +744,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             )
         self.column = PictureColumn(page, view, self.start_edit, self.end_edit, (
             ("Solar activity", "Flares, radio bursts and active regions at this time", self.show_solar_activity),
-            ("Radio spectra", "Dynamic spectra of e-Callisto and others at this time, to download", self.show_radio_spectra),
+            ("Radio spectra", "Dynamic spectra of e-CALLISTO and others at this time, to download", self.show_radio_spectra),
             ("Science data", "The instruments' own data at this time, to download", self.show_science_data),
         ))
 
@@ -991,8 +994,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         field = self.radio_fov if self.target.fov is not None else self.open_image.field if near else None
         self.view.set_contours(contours)
         self.view.set_radio_field(field, self._radio_label())
-        coming = near and not self.open_image.placed  # (their switches are there already, and do not jump in)
-        self.column.shown.offer(bool(contours) or coming, field is not None or coming, self.view.earth_view, not self.lwa_mode)
+        geometry = self.view.frame_geometry
+        if geometry is None:  # (no picture yet: in the one that is asked for)
+            view = self.request_view()
+            geometry = hvw.Geometry(view.image_scale, view.x0, view.y0, view.width, view.height)
+        coming = near and not self.open_image.placed  # (their switch is there already, and does not jump in)
+        self.column.shown.offer(
+            bool(contours) or coming, field is not None and hvw.sides_in_view(field, geometry), self.view.earth_view, not self.lwa_mode
+        )
 
     def _radio_label(self) -> str:
         name = self.open_image.name if self.open_image is not None else ""
@@ -1071,7 +1080,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _fields(self) -> Tuple[Optional[datetime], Optional[datetime]]:
         """What Start and End read as (None for one that does not)."""
-        return parse_field(self.start_edit.text()), parse_field(self.end_edit.text())
+        first, last = self._filled
+        return parse_field(self.start_edit.text(), first), parse_field(self.end_edit.text(), last)
 
     def _other_end(self, field) -> Optional[datetime]:
         start, end = self._fields()
@@ -1280,9 +1290,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _time_entered(self):
         """A time was typed or picked: to the image nearest to it."""
-        when = parse_field(self.time_edit.text())
+        when = parse_field(self.time_edit.text(), self._time_shown() or self._focus)
         if when is None:
-            self.say("Give a time as 2023-03-10 13:25, in UTC", tone="warning")
+            self.say("Give a time as 2023-03-10 13:25, or 13:25 for the same day, in UTC", tone="warning")
             self.time_edit.selectAll()
             return
         self.view.setFocus()
@@ -1366,7 +1376,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _time_tip(self, frame) -> str:
         """What the field is for, and what else there is to say of the time in it."""
-        tip = "Time of the image, UTC: type another one, or pick a day, and the image nearest to it is shown"
+        tip = "Time of the image, UTC: type another one, or 13:25 for the same day, and the image nearest to it is shown"
         if frame is None:
             return tip
         about = []

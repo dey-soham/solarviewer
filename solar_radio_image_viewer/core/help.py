@@ -91,9 +91,11 @@ class HelpMixin:
         self.refresh_welcome()  # (which points to it till it has been opened)
 
     def show_keyboard_shortcuts(self, words=""):
-        """Every key and mouse gesture, or those for ``words``."""
+        """Every key and mouse gesture, or those for ``words``; while all images are shown those of that first."""
+        pane = self.tab_widget.currentWidget()
+        first = "All images" if pane is not None and pane.overview_open() else ""
         dialog = self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(
-            self, card=(self.settings.value(KEYS_ON_PICTURE, False, type=bool), self.show_keys_card)))
+            self, first, (self.settings.value(KEYS_ON_PICTURE, False, type=bool), self.show_keys_card)))
         if words:
             dialog.search.setText(words)
 

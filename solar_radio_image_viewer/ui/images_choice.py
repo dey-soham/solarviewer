@@ -1,5 +1,5 @@
 """
-Which images a window works on (ui/batch.py): the one on screen, those of its folder,
+Which images a window works on (ui/batch_window.py): the one on screen, those of its folder,
 or files that the user chose. The choice stands in the head of the window, before the
 line that says how many they are and where.
 
