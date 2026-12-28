@@ -648,14 +648,14 @@ class _Script:
             alpha=_opaque(artist),
         )
 
-    @staticmethod
-    def _line_of_arrow(artist):
+    def _line_of_arrow(self, artist):
         if artist.get_text() or not artist.arrowprops or (artist.xycoords, artist.anncoords) != ("data", "data"):
             return None
         (x1, y1), (x2, y2) = artist.xyann, artist.xy
         look = _given(alpha=_opaque(artist), annotation_clip=False)
         arrow = f'ax.annotate("", ({_n(x2)}, {_n(y2)}), ({_n(x1)}, {_n(y1)}), arrowprops=dict({_given(**artist.arrowprops)}), {look})'
-        return f"{arrow}.arrow_patch.set_clip_box(ax.bbox)"
+        defined, halo = self._halo_of(artist.arrow_patch)
+        return f"{defined}{arrow}.arrow_patch.set(clip_box=ax.bbox{halo})"
 
     def _line_of_text(self, artist):
         x, y = artist.get_position()

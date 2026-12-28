@@ -1,22 +1,24 @@
 """
 The annotations of an image (text, arrows and shapes put on it for show):
-what they are and how one is made, sized and moved. No Qt and no Matplotlib
-here.
+what they are and how one is made, sized and moved. No Qt here.
 
 An annotation is a dictionary, placed in pixels of the image, kept in one of
 three lists of its pane:
 
 - ``text_annotations``: ``x``, ``y`` (where its first letter stands),
-  ``text``, ``color``, ``fontsize``, ``fontweight``, ``fontstyle``,
+  ``text``, ``color``, ``casing``, ``fontsize``, ``fontweight``, ``fontstyle``,
   ``background`` (None for none), ``alpha``;
 - ``arrow_annotations``: ``x1``, ``y1`` (its tail), ``x2``, ``y2`` (its
-  head), ``color``, ``linewidth``, ``head_width``, ``alpha``;
+  head), ``color``, ``casing``, ``linewidth``, ``head_width``, ``alpha``;
 - ``shape_annotations``: ``type`` (circle, ellipse, square or rectangle),
   ``center_x``, ``center_y``, ``width``, ``height``, ``unit`` (of the two
   sizes: pixels or arcsec), ``angle`` (degrees anticlockwise), ``color``,
-  ``linestyle``, ``linewidth``, ``alpha``, ``fill``, ``facecolor``,
+  ``casing``, ``linestyle``, ``linewidth``, ``alpha``, ``fill``, ``facecolor``,
   ``label``; and ``was_square``, of a rectangle that a square became on an
   image that is turned.
+
+``casing`` is a thin line round it, dark round a light colour, so that it is
+seen on any image; one of an older session has none.
 
 They are drawn by ``shape_annotations.py``, carried to where they lie on
 the sky when the image changes by ``core/marks.py`` (one that the image has no
@@ -27,6 +29,7 @@ videos by ``video/annotations.py``.
 import copy
 
 from ..processing.sky_view import EVEN, TURNS
+from ..processing.sun_artists import outline_of
 from .geometry import box_outline
 
 TEXT, ARROW, SHAPE = "text", "arrow", "shape"
@@ -41,27 +44,34 @@ TOOLS = {
     "rectangle": (SHAPE, "rectangle"),
     "ellipse": (SHAPE, "ellipse"),
 }
-TOOL_NAMES = {"text": "Text", "arrow": "Arrow", "rectangle": "Rectangle", "ellipse": "Ellipse"}
+# (what is measured in is a region, and has their names: Rectangle, Ellipse)
+TOOL_NAMES = {"text": "Text", "arrow": "Arrow", "rectangle": "Box", "ellipse": "Oval"}
+SHAPE_NAMES = {"rectangle": "Box", "square": "Square", "ellipse": "Oval", "circle": "Circle"}
+# The shape with equal sides, and the one it is of
+EVEN_ONE = {"rectangle": "square", "ellipse": "circle"}
 
-COLORS = ["yellow", "white", "red", "cyan", "lime", "magenta", "orange", "blue", "black"]
-SHAPE_TYPES = ["circle", "ellipse", "square", "rectangle"]
+COLORS = ["white", "yellow", "orange", "red", "magenta", "cyan", "lime", "blue", "black"]
 SOLAR_RADII = (1, 1.5, 2, 2.5, 3, 5, 10)
 
+CASING_TIP = "A thin black line round it, or a white one round a dark colour: it is seen on any picture"
+
 # How a new annotation looks until the user chooses otherwise
-DEFAULT_COLOR = "yellow"
+DEFAULT_COLOR = "white"
 DEFAULTS = {
     TEXT: {
         "color": DEFAULT_COLOR,
+        "casing": True,
         "fontsize": 12,
         "fontweight": "normal",
         "fontstyle": "normal",
         "background": None,
         "alpha": 1.0,
     },
-    ARROW: {"color": DEFAULT_COLOR, "linewidth": 2.0, "head_width": 14, "alpha": 1.0},
+    ARROW: {"color": DEFAULT_COLOR, "casing": True, "linewidth": 2.0, "head_width": 14, "alpha": 1.0},
     SHAPE: {
         "unit": "pixels",
         "color": DEFAULT_COLOR,
+        "casing": True,
         "linestyle": "-",
         "linewidth": 1.5,
         "alpha": 0.9,
@@ -71,9 +81,20 @@ DEFAULTS = {
         "label": "",
     },
 }
+# The sizes there are to choose from, small, middling (as it is at first) and
+# large; any other can be typed
+SIZES = {
+    TEXT: {"S": {"fontsize": 9}, "M": {"fontsize": 12}, "L": {"fontsize": 18}},
+    ARROW: {
+        "S": {"linewidth": 1.2, "head_width": 9},
+        "M": {"linewidth": 2.0, "head_width": 14},
+        "L": {"linewidth": 3.5, "head_width": 24},
+    },
+    SHAPE: {"S": {"linewidth": 1.0}, "M": {"linewidth": 1.5}, "L": {"linewidth": 3.0}},
+}
 # What of an annotation is its look (the rest is where and what it is):
-# the next one drawn takes the look of the last one changed. The colour is
-# one for every kind
+# the next one drawn takes the look of the last one changed. The colour and
+# whether there is a casing are one for every kind
 STYLE_KEYS = {
     TEXT: ("fontsize", "fontweight", "fontstyle", "background"),
     ARROW: ("linewidth", "head_width"),
@@ -82,13 +103,26 @@ STYLE_KEYS = {
 
 
 def describe(kind, annotation):
-    """An annotation in a few words: for the status bar."""
+    """An annotation in a few words: what is said to be deleted, or added."""
     if kind == TEXT:
         words = str(annotation.get("text", "")).strip()
         return f"Text “{words if len(words) <= 24 else words[:23] + '…'}”"
-    if kind == ARROW:
-        return "Arrow"
-    return str(annotation.get("type", "shape")).capitalize()
+    return "Arrow" if kind == ARROW else SHAPE_NAMES.get(annotation.get("type"), "Shape")
+
+
+def casing_name(color):
+    """What the casing of an annotation in ``color`` is called."""
+    return "Dark edge" if outline_of(color) == "black" else "Light edge"
+
+
+def size_of(kind, look):
+    """Which of the SIZES of its ``kind`` an annotation of this ``look`` has:
+    "S", "M", "L", or "" for another."""
+    look = {**DEFAULTS[kind], **look}
+    for name, size in SIZES[kind].items():
+        if all(look[key] == value for key, value in size.items()):
+            return name
+    return ""
 
 
 def style_of(kind, annotation):

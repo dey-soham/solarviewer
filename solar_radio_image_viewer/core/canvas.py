@@ -226,7 +226,7 @@ class CanvasMixin(PictureNotesMixin):
     Host attributes/methods used:
 
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
-    ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
+    ``annotation_picture_stale``, ``composite_field``,
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
     ``init_measuring``, ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
@@ -651,7 +651,7 @@ class CanvasMixin(PictureNotesMixin):
             layer.refresh()
         if self._measure_layer is not None:
             self._measure_layer.refresh()
-        self._annot_refresh()
+        self.refresh_annotation_layer()
         self.place_tool_card()
         self.place_notes()
 
@@ -808,10 +808,11 @@ class CanvasMixin(PictureNotesMixin):
             page.pane_drawn(self)
 
     def _mouse_left(self):
-        """The mouse left the canvas. (The readout stays, to be read or
-        copied; a click on the next image's button refreshes it.)"""
+        """The mouse left the canvas. (What was under it can be read a while
+        longer, and a click on the next image's button refreshes it.)"""
         self._mouse_at = None
         self._cursor_left()
+        self.cursor_readout.pointer_left()
 
     def _cursor_left(self):
         """The mouse left the image: no crosshair in the other panes."""
@@ -932,11 +933,11 @@ class CanvasMixin(PictureNotesMixin):
             self._cursor_left()
             return
 
-        cursor = self.region_cursor(event)
-        if cursor is None:
-            cursor = self.annotation_cursor(event)
+        cursor = self.region_cursor(event)  # (in the order in which a press goes to them)
         if cursor is None:
             cursor = self.measure_cursor(event)
+        if cursor is None:
+            cursor = self.annotation_cursor(event)
         if cursor is None:
             cursor = Qt.OpenHandCursor if self._in_pan_mode() else Qt.CrossCursor
         self.canvas.setCursor(cursor)

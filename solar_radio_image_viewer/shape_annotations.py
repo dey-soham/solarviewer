@@ -10,11 +10,16 @@ import logging
 import math
 
 from matplotlib.patches import Circle, Ellipse, Rectangle
+from matplotlib.patheffects import withStroke
 
 # (the tools take both from here)
 from .processing.image_meta import pixel_scales_deg, world_degrees  # noqa: F401
+from .processing.sun_artists import outline_of
 
 logger = logging.getLogger(__name__)
+CASING = 0.9  # points of it at each side of a line
+CASING_ALPHA = 0.7
+LETTERS = 0.6  # as if letters had a line of so many points round them
 
 
 # ---------------------------------------------------------------------------
@@ -121,10 +126,30 @@ def redraw_annotation(tab, ax, kind, annotation):
     return draw_text(ax, annotation) if kind == "text" else draw_arrow(ax, annotation)
 
 
-def _in_view(ax):
-    """Of a text: only what is within the axes ``ax`` is drawn. (By its box,
-    too: the outline of these axes is a path, which texts do not heed.)"""
-    return dict(clip_on=True, clip_box=ax.bbox)
+def _casing(a, width, color):
+    """The path effects of the annotation ``a`` for what is drawn of it with a
+    line of ``width`` points in ``color``: the thin line round that, which is seen
+    on any image; none for one without."""
+    if not a.get("casing"):
+        return None
+    alpha = CASING_ALPHA * a.get("alpha", 1.0)
+    return [withStroke(linewidth=width + 2 * CASING, foreground=outline_of(color), alpha=alpha)]
+
+
+def _words(ax, a, x, y, text, color, alpha, **look):
+    """``text`` of the annotation ``a`` at (x, y), and the thin line round its
+    letters as a text of its own under it: as an effect of the words themselves it
+    would make outlines of them in an SVG or a PDF, which nobody can select or
+    write anew. Returns the artists."""
+    # (By the box of the axes, too: the outline of these axes is a path, which
+    # texts do not heed)
+    look.update(clip_on=True, clip_box=ax.bbox)
+    texts, casing = [], None if look.get("bbox") else _casing(a, LETTERS, color)
+    if casing:
+        texts.append(
+            ax.text(x, y, text, color=outline_of(color), alpha=CASING_ALPHA * alpha, path_effects=casing, **look)
+        )
+    return [*texts, ax.text(x, y, text, color=color, alpha=alpha, **look)]
 
 
 def draw_text(ax, a):
@@ -132,30 +157,28 @@ def draw_text(ax, a):
     bbox_props = None
     if a.get("background"):
         bbox_props = dict(boxstyle="round,pad=0.3", facecolor=a["background"], alpha=0.7)
-    t = ax.text(
-        a["x"], a["y"], a["text"],
-        color=a.get("color", "yellow"),
+    texts = _words(
+        ax, a, a["x"], a["y"], a["text"], a.get("color", "yellow"), a.get("alpha", 1.0),
         fontsize=a.get("fontsize", 12),
         fontweight=a.get("fontweight", "normal"),
         fontstyle=a.get("fontstyle", "normal"),
         bbox=bbox_props,
-        alpha=a.get("alpha", 1.0),
-        **_in_view(ax),
     )
-    return [_mark(t, "text", a)]
+    return [_mark(text, "text", a) for text in texts]
 
 
 def draw_arrow(ax, a):
     """Draw the arrow annotation ``a`` (its head exactly at its end);
     returns its artists."""
+    color, width = a.get("color", "red"), a.get("linewidth", 2.0)
     ann = ax.annotate(
         "",
         xy=(a["x2"], a["y2"]),
         xytext=(a["x1"], a["y1"]),
         arrowprops=dict(
             arrowstyle="-|>",
-            color=a.get("color", "red"),
-            lw=a.get("linewidth", 2.0),
+            color=color,
+            lw=width,
             mutation_scale=a.get("head_width", 8),
             shrinkA=0,
             shrinkB=0,
@@ -163,107 +186,64 @@ def draw_arrow(ax, a):
         alpha=a.get("alpha", 1.0),
         annotation_clip=False,  # (or all of it goes once its head is out of view)
     )
-    ann.arrow_patch.set_clip_box(ax.bbox)
+    ann.arrow_patch.set(clip_box=ax.bbox, path_effects=_casing(a, width, color))
     return [_mark(ann, "arrow", a)]
+
+
+def _outline(s, width, height, **look):
+    """The patch that is the shape ``s``, ``width`` x ``height`` pixels large, in
+    ``look``; None for one of a type that there is not."""
+    cx, cy, angle = s["center_x"], s["center_y"], s.get("angle", 0.0)
+    if s["type"] == "circle":
+        return Circle((cx, cy), radius=width / 2.0, **look)
+    if s["type"] == "ellipse":
+        return Ellipse((cx, cy), width=width, height=height, angle=angle, **look)
+    if s["type"] == "square":
+        return Rectangle((cx - width / 2.0, cy - width / 2.0), width, width, angle=0, **look)
+    if s["type"] == "rectangle":
+        # Turned about its centre (a Rectangle turns about its corner)
+        t = math.radians(angle)
+        corner = (
+            cx - (width / 2.0) * math.cos(t) + (height / 2.0) * math.sin(t),
+            cy - (width / 2.0) * math.sin(t) - (height / 2.0) * math.cos(t),
+        )
+        return Rectangle(corner, width, height, angle=angle, **look)
+    return None
 
 
 def draw_shape(tab, ax, s):
     """Draw a single shape dict *s* onto *ax*; returns its artists."""
-    cx = s["center_x"]
-    cy = s["center_y"]
-    unit = s.get("unit", "pixels")
-    color = s.get("color", "white")
-    linestyle = s.get("linestyle", "-")
-    linewidth = s.get("linewidth", 1.5)
-    alpha = s.get("alpha", 0.8)
-    fill = s.get("fill", False)
-    facecolor = s.get("facecolor", "none")
-    angle = s.get("angle", 0.0)
-    label = s.get("label", "")
-    shape_type = s["type"]
+    color, linewidth, alpha = s.get("color", "white"), s.get("linewidth", 1.5), s.get("alpha", 0.8)
+    fill, facecolor = s.get("fill", False), s.get("facecolor", "none")
+    width = s["width"]
+    height = s.get("height", width)
+    if s.get("unit", "pixels") == "arcsec":
+        width, height = _arcsec_to_pixels(width, tab), _arcsec_to_pixels(height, tab)
 
-    w = s["width"]
-    h = s.get("height", w)
-
-    if unit == "arcsec":
-        w = _arcsec_to_pixels(w, tab)
-        h = _arcsec_to_pixels(h, tab)
-
-    if shape_type == "circle":
-        patch = Circle(
-            (cx, cy),
-            radius=w / 2.0,
-            fill=fill,
-            facecolor=facecolor if fill else "none",
-            edgecolor=color,
-            linestyle=linestyle,
-            linewidth=linewidth,
-            alpha=alpha,
-        )
-    elif shape_type == "ellipse":
-        patch = Ellipse(
-            (cx, cy),
-            width=w,
-            height=h,
-            angle=angle,
-            fill=fill,
-            facecolor=facecolor if fill else "none",
-            edgecolor=color,
-            linestyle=linestyle,
-            linewidth=linewidth,
-            alpha=alpha,
-        )
-    elif shape_type == "square":
-        patch = Rectangle(
-            (cx - w / 2.0, cy - w / 2.0),
-            w,
-            w,
-            angle=0,
-            fill=fill,
-            facecolor=facecolor if fill else "none",
-            edgecolor=color,
-            linestyle=linestyle,
-            linewidth=linewidth,
-            alpha=alpha,
-        )
-    elif shape_type == "rectangle":
-        # Turned about its centre (a Rectangle turns about its corner)
-        t = math.radians(angle)
-        corner = (
-            cx - (w / 2.0) * math.cos(t) + (h / 2.0) * math.sin(t),
-            cy - (w / 2.0) * math.sin(t) - (h / 2.0) * math.cos(t),
-        )
-        patch = Rectangle(
-            corner,
-            w,
-            h,
-            angle=angle,
-            fill=fill,
-            facecolor=facecolor if fill else "none",
-            edgecolor=color,
-            linestyle=linestyle,
-            linewidth=linewidth,
-            alpha=alpha,
-        )
-    else:
-        return []
-
-    artists = [_mark(patch, "shape", s)]
-    ax.add_patch(patch)
+    looks = [dict(
+        fill=fill, facecolor=facecolor if fill else "none", edgecolor=color, linestyle=s.get("linestyle", "-"),
+        linewidth=linewidth, alpha=alpha,
+    )]
+    casing = _casing(s, linewidth, color)
+    if fill and casing:
+        # (with a casing a patch would be filled twice over: its ground is one of its own)
+        looks = [dict(facecolor=facecolor, edgecolor="none", linewidth=0, alpha=alpha), {**looks[0], "fill": False}]
+    artists = []
+    for look in looks:
+        patch = _outline(s, width, height, **look)
+        if patch is None:
+            return []
+        artists.append(_mark(patch, "shape", s))
+        ax.add_patch(patch)
+    artists[-1].set_path_effects(casing)
 
     # Optional label
+    label = s.get("label", "")
     if label:
-        txt = ax.text(
-            cx,
-            cy,
-            f"  {label}",
-            color=color,
-            fontsize=9,
-            alpha=alpha,
-            verticalalignment="center",
-            **_in_view(ax),
+        texts = _words(
+            ax, s, s["center_x"], s["center_y"], f"  {label}", color, alpha, fontsize=9, verticalalignment="center"
         )
-        artists.append(_mark(txt, "shape", s))
+        artists += [_mark(text, "shape", s) for text in texts]
     return artists
 
 
@@ -280,13 +260,19 @@ def _resolve_solar_center(tab):
     return tab.solar_disk_center
 
 
+def sun_has_a_place(tab):
+    """Whether this image's sky reaches the Sun (it may lie beside the image)."""
+    center = _resolve_solar_center(tab)
+    return center is not None and all(math.isfinite(float(v)) for v in center)
+
+
 def solar_radius_circle(tab, multiplier):
     """A dashed circle at *multiplier* × 1 R☉ centred on the solar disk, as
     a shape annotation; None without an image, or with the Sun somewhere
     this image's sky does not reach."""
-    center = _resolve_solar_center(tab)
-    if center is None or not all(math.isfinite(float(v)) for v in center):
+    if not sun_has_a_place(tab):
         return None
+    center = tab.solar_disk_center
     tab._say_if_disk_is_a_guess("Circle")
 
     # The Sun's size on the image's date, or 960 arcsec without it
@@ -303,7 +289,7 @@ def solar_radius_circle(tab, multiplier):
         "width": radius_arcsec * 2.0,
         "height": radius_arcsec * 2.0,
         "unit": "arcsec",
-        "color": "cyan",
+        "color": "white",
         "linestyle": "--",
         "linewidth": 1.2,
         "alpha": 0.7,
