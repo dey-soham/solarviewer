@@ -1213,6 +1213,7 @@ class ImagePage(QWidget):
         self.header.refresh()  # (it says which of them is shown)
         window = self.window()
         if hasattr(window, "refresh_commands"):
+            window.name_window()
             window.refresh_commands()
 
     def refresh_timelines(self):
