@@ -1,24 +1,16 @@
 """
-Small helpers of the Create Video window: output formats, frame size
-presets, durations, its form controls, and images of the main window.
+Small helpers of the window Save video: its formats and sizes, lengths of time in
+words, boxes that keep what they say under other words, and images of the main window.
 """
 
 import os
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
-    QFormLayout,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from ...processing.fits_io import is_casa_image
 from ...processing.planes import cube_of
-from ...ui.styles import SPACE_M, SPACE_XL
-from ...ui.widgets import ScrollPage
+from ...ui.styles import CONTROL_HEIGHT, SPACE_S
 
 
 OUTPUT_FORMATS = [
@@ -29,82 +21,35 @@ OUTPUT_FORMATS = [
     ("PNG frames", ".png"),
 ]
 
+# How high the frames are, in pixels (0: the longer side has 1,000)
+SIZE_PRESETS = [
+    ("720 px high", 720),
+    ("1080 px high", 1080),
+    ("1440 px high", 1440),
+    ("2160 px high (4K)", 2160),
+    ("1000 px, longer side", 0),
+]
 
 OWN_TIP = Qt.UserRole + 1  # an item's tooltip while it is offered (set_item_enabled)
-
-SIZE_PRESETS = [
-    ("Auto (1,000 px)", 0),
-    ("720 px tall", 720),
-    ("1080 px tall", 1080),
-    ("1440 px tall", 1440),
-    ("2160 px tall (4K)", 2160),
-]
+KEPT_AS = Qt.UserRole + 2  # what settings that are kept have for an item, if not its words
 
 
 def hint(text):
-    """A form row's name, or a word between its controls."""
+    """A word between the controls of a row."""
     label = QLabel(text)
     label.setObjectName("Label")
     return label
 
 
-def tab_page():
-    """A tab's scrolling page: (its scroll area, the layout to fill)."""
-    content = QWidget()
-    layout = QVBoxLayout(content)
-    layout.setContentsMargins(0, SPACE_M, SPACE_M, SPACE_M)
-    layout.setSpacing(SPACE_XL)
-    return ScrollPage(content), layout
-
-
-class Form(QFormLayout):
-    """Rows of a name and its controls, or of controls alone, some of which
-    can be hidden: out of the layout then, as Qt leaves the gap of a row
-    whose widgets are hidden."""
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.rows = []  # [(name, controls) or (None, controls)], shown or not
-
-    def addRow(self, *widgets):
-        super().addRow(*widgets)
-        self.rows.append((None, *widgets)[-2:])
-
-    def show_row(self, controls, visible=True):
-        """Show or hide the row of the widget ``controls``."""
-        if visible == (self.indexOf(controls) >= 0):
-            return
-        index = [widget for _, widget in self.rows].index(controls)
-        widgets = [widget for widget in self.rows[index] if widget is not None]
-        if visible:
-            above = sum(self.indexOf(widget) >= 0 for _, widget in self.rows[:index])
-            self.insertRow(above, *widgets)
-        else:
-            self.takeRow(controls)
-        for widget in widgets:
-            widget.setVisible(visible)
-
-
-def form_group(title, layout):
-    """A titled group of rows (a name and its controls) added to ``layout``:
-    (the group, its Form)."""
-    group = QGroupBox(title)
-    form = Form(group)
-    form.setContentsMargins(0, 0, 0, 0)
-    form.setVerticalSpacing(8)
-    form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-    layout.addWidget(group)
-    return group, form
-
-
-def controls_row(*items, stretch=False):
-    """Controls side by side in one row of a form: a string is a word between
-    them, and a (widget, stretch) pair shares the row's width. ``stretch``
-    leaves the rest of the row free."""
+def beside(*items, stretch=False):
+    """Controls side by side in one row: a string is a word between them, and a
+    (widget, stretch) pair shares the row's width. ``stretch`` leaves the rest of
+    the row free."""
     row = QWidget()
+    row.setMinimumHeight(CONTROL_HEIGHT)
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(8)
+    layout.setSpacing(SPACE_S)
     for item in items:
         if isinstance(item, str):
             layout.addWidget(hint(item))
@@ -124,21 +69,45 @@ def enable_with_reason(widget, enabled, tip, reason=""):
     widget.setToolTip(tip if enabled else reason)
 
 
-def same_width(*labels):
-    """Give ``labels`` the width of the widest: words between controls in
-    rows one above the other ("Min" / "Low"), so the controls line up."""
-    width = max(label.sizeHint().width() for label in labels)
-    for label in labels:
-        label.setMinimumWidth(width)
+# --- boxes with a list
+
+def offer(combo, items):
+    """Fill ``combo`` with ``items``, each (its words, its data) or, where the
+    settings of 1.4 have other words for it, (its words, its data, those)."""
+    for words, data, *kept_as in items:
+        combo.addItem(words, data)
+        if kept_as:
+            combo.setItemData(combo.count() - 1, kept_as[0], KEPT_AS)
 
 
-def line_up_forms(container):
-    """Give the row names of every form in ``container`` (a tab's groups,
-    each a form of its own) one width, so their fields start at one x."""
-    labels = [name for form in container.findChildren(Form) for name, _ in form.rows if name]
-    if labels:
-        same_width(*labels)
+def kept_text(combo):
+    """What settings that are kept have for the item of ``combo`` that is chosen."""
+    return combo.currentData(KEPT_AS) or combo.currentText()
 
+
+def index_of_kept(combo, text):
+    """The item of ``combo`` for what settings have: its words, as they are now or
+    were, in any case (older files say "Fixed Range"); -1 for none."""
+    index = combo.findData(text, KEPT_AS, Qt.MatchFixedString)
+    return index if index >= 0 else combo.findText(text, Qt.MatchFixedString)
+
+
+def set_item_enabled(combo, index, enabled, reason=""):
+    """Offer the item ``index`` of ``combo``, with its own tooltip, or grey it
+    with one that says why it is not. Quietly: the item chosen stays."""
+    item = combo.model().item(index)
+    flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+    was_blocked = combo.blockSignals(True)
+    try:
+        if item.data(OWN_TIP) is None:
+            item.setData(item.toolTip(), OWN_TIP)
+        item.setFlags(item.flags() | flags if enabled else item.flags() & ~flags)
+        item.setToolTip(item.data(OWN_TIP) if enabled else reason)
+    finally:
+        combo.blockSignals(was_blocked)
+
+
+# --- in words
 
 def _format_duration(seconds):
     """'0.3 s', '45 s', '3 min', '1 h 20 min'."""
@@ -152,6 +121,13 @@ def _format_duration(seconds):
         return f"{minutes} min"
     return f"{minutes // 60} h {minutes % 60} min"
 
+
+def counted(number, what):
+    """"1 image", "59 images"."""
+    return f"{number:,} {what}{'' if number == 1 else 's'}"
+
+
+# --- images
 
 def is_image(path):
     """Whether ``path`` is an image the video can show: a FITS file (also
@@ -180,18 +156,3 @@ def viewer_image(main_window):
         return None, "native", "native"
     frame, unit = tab.converted_to()
     return tab.source_path(), {"solar": "hpc", None: "native"}.get(frame, frame), unit or "native"
-
-
-def set_item_enabled(combo, index, enabled, reason=""):
-    """Offer the item ``index`` of ``combo``, with its own tooltip, or grey it
-    with one that says why it is not. Quietly: the item chosen stays."""
-    item = combo.model().item(index)
-    flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
-    was_blocked = combo.blockSignals(True)
-    try:
-        if item.data(OWN_TIP) is None:
-            item.setData(item.toolTip(), OWN_TIP)
-        item.setFlags(item.flags() | flags if enabled else item.flags() & ~flags)
-        item.setToolTip(item.data(OWN_TIP) if enabled else reason)
-    finally:
-        combo.blockSignals(was_blocked)
