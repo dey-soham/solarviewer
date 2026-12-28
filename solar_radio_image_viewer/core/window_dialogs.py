@@ -1,6 +1,6 @@
 """
 Opening the main window's tool windows: batch conversions, phase shift,
-Create Video, the solar events viewer, image information and the log.
+Save video, the solar events viewer, image information and the log.
 """
 
 import logging
