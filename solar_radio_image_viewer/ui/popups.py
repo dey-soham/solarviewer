@@ -20,10 +20,9 @@ the mouse moves along it, and shifts every place that Qt works out.
 import math
 from functools import lru_cache
 
-import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QVariantAnimation
-from PyQt5.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QVariantAnimation
+from PyQt5.QtGui import QColor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -84,23 +83,33 @@ def paint_card(painter, card, round_corners=True):
 def _shadow(width, height, ratio, tint):
     """The shadow of a card ``width`` by ``height`` as a picture, BLUR pixels
     larger than the card on every side. (A shadow this soft does not show that
-    the corners are round: it is one curve across times one down.)"""
+    the corners are round: it is one curve across times one down. Qt multiplies
+    them: numpy, which the splash screen would wait for, is not needed for it.)"""
     soft = BLUR / 2 * math.sqrt(2)
 
-    def across(length):
-        at = (np.arange(round((length + 2 * BLUR) * ratio)) + 0.5) / ratio - BLUR
-        return np.array([0.5 * (math.erf(x / soft) - math.erf((x - length) / soft)) for x in at])
+    def curve(length, end):
+        """How strong it is along ``length``, as a gradient to the point ``end``."""
 
+        def seen(at):
+            return 0.5 * (math.erf(at / soft) - math.erf((at - length) / soft))
+
+        gradient, edge = QLinearGradient(QPointF(0, 0), end), seen(-BLUR)  # (it ends at nothing)
+        for at in range(-BLUR, min(2 * BLUR, length + BLUR) + 1, 2):
+            strength = QColor.fromRgbF(0, 0, 0, max(0.0, (seen(at) - edge) / (1 - edge)))
+            for place in (at, length - at):  # (the same from both ends)
+                gradient.setColorAt((place + BLUR) / (length + 2 * BLUR), strength)
+        return gradient
+
+    wide, high = (round((length + 2 * BLUR) * ratio) for length in (width, height))
+    image = QImage(wide, high, QImage.Format_ARGB32_Premultiplied)
     red, green, blue, strength = tint
-    seen = np.outer(across(height), across(width))
-    edge = seen[:, 0].max()  # (what is left at the picture's edge, so that it ends at nothing)
-    alpha = np.clip((seen - edge) / (1 - edge), 0, 1) * strength
-    pixels = np.zeros(alpha.shape, np.uint32)
-    for shift, part in ((24, 255), (16, red), (8, green), (0, blue)):
-        pixels |= np.round(alpha * part).astype(np.uint32) << shift
-    high, wide = pixels.shape
-    image = QImage(pixels.tobytes(), wide, high, 4 * wide, QImage.Format_ARGB32_Premultiplied)
-    pixmap = QPixmap.fromImage(image.copy())  # (a pixmap goes on using the memory of its image, which is Python's)
+    image.fill(QColor(int(red), int(green), int(blue), round(255 * strength)))
+    painter = QPainter(image)
+    painter.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+    painter.fillRect(image.rect(), curve(width, QPointF(wide, 0)))
+    painter.fillRect(image.rect(), curve(height, QPointF(0, high)))
+    painter.end()
+    pixmap = QPixmap.fromImage(image)
     pixmap.setDevicePixelRatio(ratio)
     return pixmap
 

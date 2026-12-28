@@ -145,9 +145,9 @@ class FindImageCard(StripCard):
 
         self._typing.stop()
         pattern = self._pane.file_filter if files else ""
-        self.search.blockSignals(True)
+        self.search.textChanged.disconnect(self._typed)  # (not blocked: the "×" at its end goes by that signal, too)
         self.search.setText("" if pattern == "*" else pattern)
-        self.search.blockSignals(False)
+        self.search.textChanged.connect(self._typed)
         self.search.setPlaceholderText("All files" if files else self._ways())
         self.search.setToolTip(HOW if files else "Up and Down go along the list, Enter takes the one they are at")
         self.search.setAccessibleName(self.heading.text())

@@ -13,12 +13,15 @@ images of the open folder by their time, their number or a part of their name.
 
 import os
 import re
+from functools import partial
 
 import matplotlib
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton, QWidget
 
+from ..processing.combine_choices import BESIDE, COMPOSITE, SIDE_BY_SIDE
+from ..processing.composite_choices import TITLES
 from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FindField, FolderFiles
 from ..ui.controls import Section
@@ -30,6 +33,7 @@ from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
+from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .moved import MOVED, PREFERENCES, Now
 from .places import BETWEEN, COMMANDS, menu_path
@@ -62,6 +66,23 @@ ALSO = {
     "V/I · how much of the light is circularly polarized": "vfrac fraction",
     "Angle · which way the light is polarized, in degrees": "pang polarization angle",
 }
+# The rows of the card "Combine" that are found by themselves, by their kind, and what else they may be looked for as
+IN_ONE = {
+    "frequencies": "multi frequency spectrum rgb colours", "euv": "aia radio overlay superimpose sdo suvi",
+    "corona": "lasco soho cor radio aia coronagraph cme", "radio": "overlay superimpose contours", "channels": "aia rgb colours",
+    "contours": "overlay levels", "times": "three rgb colours motion", "stokes": "circular polarization",
+    "page": "side by side panes into one overlay",
+}
+BESIDE_IT = {
+    "spectrum": "multi frequency four six panels", "three": "panels series evolution", "peak": "burst evolution panels",
+    "next": "compare two panes",
+}
+# What is done most: this the finder has before anything is typed, after what was used lately
+OFTEN = frozenset((
+    "open", "download images", "connect", "save figure", "save video", "copy picture", "the sun", "all images", "range 1-99",
+    "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
+    "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
+))
 # The page that a word means before anything else: 1.4 had a tab Statistics
 FIRST = {"Measure": ("statistics", "stats", "numbers")}
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
@@ -73,7 +94,8 @@ PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
 # of the menus see to it themselves.)
-WHILE_IT_PLAYS = ("Timeline", "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
+PAGE_TIME = "Page Time"
+WHILE_IT_PLAYS = ("Timeline", PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
                   "stokes", "move", "play", "composite", "calculator", "about")))
 # Commands about a server, which are there only while there is one
 OF_A_SERVER = ("open from server", "reconnect", "disconnect")
@@ -161,10 +183,11 @@ def window_entries(window):
     page, pane = window.tab_widget.currentPage(), window.tab_widget.currentWidget()
     window.look_up_commands()
     entries = _of_commands(window)
-    named = {entry.text for entry in entries}
+    named = {text for entry in entries for text in (entry.text, entry.name)}
     entries += _of_timeline(page, pane, named)
     entries += _of_choices(pane)
     entries += _of_looks(pane)
+    entries += _of_combinations(pane)
     entries += _of_fields(page, pane)
     entries += _of_inspector_tabs(page)
     entries += _of_sections(page, pane)
@@ -227,9 +250,12 @@ def _of_commands(window):
             chosen = bool(action.property("one_of"))
             state = ("in use" if chosen else "on") if action.isChecked() else "" if chosen else "off"
         keys = QKeySequence(command.keys[0]).toString(QKeySequence.NativeText) if command.keys else ""
+        text, first = _plain(action.text()), command.first
+        if command.full and text == command.name:
+            text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
-            _plain(action.text()), command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
-            also=command.also, first=command.first, name=command.name)
+            text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
+            also=command.also, first=first, name=command.name, often=name in OFTEN)
         _give_words(entry, name)
         entries.append(entry)
     return entries
@@ -238,7 +264,7 @@ def _of_commands(window):
 def _of_what_is_shown(window, entries):
     """What 1.4 had that is none of the ``entries``: gestures, what a right click
     offers, what is about several images. These show where they are now."""
-    there = {entry.text.rstrip("…") for entry in entries}
+    there = {text.rstrip("…") for entry in entries for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
               also=one.name.lower(), was=one.place.lower(), shows=True)
@@ -278,28 +304,31 @@ def _own_tip(action):
 
 # -------------------------------------------------------------- the active pane
 def _of_timeline(page, pane, named):
-    """What the strip under the picture has to choose, but for what the menus
-    of the window have too (``named``)."""
-    strip = pane.timeline.strip
+    """What the strip under the picture and the page Time have to choose, but for
+    what the menus of the window have too (``named``)."""
+    strip, spectrum = pane.timeline.strip, pane.frequencies
     if not strip.isVisibleTo(page):
         return []
-    entries = _of_menu(strip.speed_menu, f"Timeline{BETWEEN}Speed")
+    entries = _of_menu(strip.speed_menu, f"{PAGE_TIME}{BETWEEN}Play")
     for entry in entries:
         entry.also, entry.first = "faster slower fps", ("speed", "fps", "faster", "slower")
-    if strip.frequency_button.isVisibleTo(strip):
-        entries += _of_menu(strip.frequency_menu, f"Timeline{BETWEEN}Frequency")
+    entries += [
+        Entry(name, f"{PAGE_TIME}{BETWEEN}{spectrum.kind}", partial(spectrum.go_to, which),
+              "The image of the same time there", state="in use" if which == spectrum.current() else "")
+        for which, name in enumerate(spectrum.names()) if len(spectrum.names()) > 1
+    ]
     # ("Mean" alone does not say of what)
     curves = {QUANTITIES[name].label for name in CURVES} | {"Of the whole image", "Of the selected region"}
     scales = {text for _name, text, _tip in SCALINGS}
     for entry in _of_menu(strip.more_button.menu(), "Timeline"):
         if entry.text in curves:
-            entry.place, entry.also = f"Timeline{BETWEEN}Curve", "light"
+            entry.place, entry.also = f"{PAGE_TIME}{BETWEEN}Curve in the strip", "light"
         elif entry.text in scales:
-            entry.place = f"Timeline{BETWEEN}Scale of the curve"
+            entry.place = f"{PAGE_TIME}{BETWEEN}Curve in the strip"
         if entry.text not in ELSEWHERE and entry.text not in named:
             entries.append(entry)
     return entries + [
-        Entry(button.text(), f"Page Time{BETWEEN}At the end", button.click, button.toolTip(),
+        Entry(button.text(), f"{PAGE_TIME}{BETWEEN}Play", button.click, button.toolTip(),
               state="in use" if button.isChecked() else "", also="play movie")
         for button in pane._goes_group.buttons()
     ]
@@ -365,6 +394,27 @@ def _of_looks(pane):
               also="preset display presets euv")
         for name, instrument in INSTRUMENTS.items() if instrument.in_menu
         for variant, preset in instrument.presets.items() if preset.label not in commands
+    ]
+
+
+def _of_combinations(pane):
+    """What can be made of the image and others: the card opens at that row,
+    which says of which images."""
+    needed = IMAGE_NEEDED if pane.current_image_data is None else ""
+
+    def why_not(kind):
+        """(From a difference the card goes back to the images themselves.)"""
+        return needed or ("" if pane.compared is not None or needs_of(kind)(pane) else NOT_OF_THIS[kind])
+
+    in_one, beside = (f"Combine{BETWEEN}{part}" for part in ("Composite", "Side by side"))  # (the parts of the card)
+    return [
+        Entry(TITLES[kind], in_one, lambda kind=kind: pane.open_combine_card(COMPOSITE, kind),
+              "Several images in one picture", why_not=why_not(kind), also=also)
+        for kind, also in IN_ONE.items()
+    ] + [
+        Entry(SIDE_BY_SIDE[kind], beside, lambda kind=kind: pane.open_combine_card(BESIDE, kind),
+              "Several images beside one another", why_not=needed, also=also)
+        for kind, also in BESIDE_IT.items()
     ]
 
 

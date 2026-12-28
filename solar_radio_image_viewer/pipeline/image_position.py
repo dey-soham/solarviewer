@@ -25,11 +25,13 @@ from PyQt5.QtCore import QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer,
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import QAbstractButton, QApplication
 
+from ..ui.messages import notice_of
 from ..ui.styles import palette_for
 from .spectra_common import clock, digits_apart, set_tip, set_usable, utc
 from .spectrum_canvas import frequency_text, mark_colour, tick_font
 
 DAY_0 = datetime(1858, 11, 17)  # of the days the times are counted in
+NO_IMAGE = "No image of that time"
 
 
 class ShownImage(NamedTuple):
@@ -407,8 +409,8 @@ class ImagePositionMixin:
 
     Host attributes/methods used:
 
-    ``_action``, ``_full_time_axis``, ``_go_to``, ``_update_status_summary``,
-    ``_working``, ``canvas``, ``link``, ``minimap``
+    ``_action``, ``_full_time_axis``, ``_go_to``, ``statusBar``,
+    ``_update_status_summary``, ``_working``, ``canvas``, ``link``, ``minimap``
     """
 
     IMAGE_TIP = "A line at the time of the image on screen in SolarViewer, with a mark at its frequency"
@@ -510,6 +512,17 @@ class ImagePositionMixin:
             message["freq_mhz"] = self._shown_images[0].frequency  # (another of the same)
         if self.link.send(message) and held:
             self._asking.start()
+
+    def _on_no_image(self, why):
+        """SolarViewer shows no image of the time it was asked for, and ``why``;
+        "" once it does again. It is said over the plot, where one looks while
+        the line is dragged."""
+        said = notice_of(self)
+        if why:
+            self.statusBar().clearMessage()  # (that it was asked)
+            said.say(NO_IMAGE, why, tone="info")
+        elif said.said().startswith(NO_IMAGE):
+            said.hide()
 
     def _link_lost(self):
         """SolarViewer is gone, and its images with it."""

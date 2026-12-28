@@ -83,6 +83,7 @@ class Entry:
     lasting: bool = True  # whether it comes first once used: not a file or a tab
     name: str = ""  # what it is always called, if its text changes ("Undo", of "Undo delete region")
     shows: bool = False  # where it is, and does nothing: after what does something
+    often: bool = False  # among the first before anything is typed
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
 
@@ -219,15 +220,16 @@ def _points(words, entry):
 
 def found(query, entries, used=(), files=None):
     """The ``entries`` that ``query`` finds, the best first; with nothing typed
-    all of them, those ``used`` lately (their keys, the last one first) at the
-    front. ``files``, if given, is a ``FolderFiles`` to look in too. Where
+    all of them: those ``used`` lately (their keys, the last one first), what is
+    done often, the others, and at the end what cannot act now. ``files``, if given, is a ``FolderFiles`` to look in too. Where
     nothing is called that, those that say it of what they do ("theme"), and
     those of which it is a slip ("contuors"), come before those that merely have
     its letters."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
-        return _once_each(sorted(entries, key=lambda entry: lately.get(entry.key, len(lately))))
+        return _once_each(sorted(entries, key=lambda entry: (
+            lately.get(entry.key, len(lately)), bool(entry.why_not), not entry.often)))
     fits = [_points(words, entry) for entry in entries]
     in_folder = list(files.found(words)) if files is not None else []
     if not in_folder and not any(typed for _points, typed in fits):
@@ -464,16 +466,18 @@ def _paint_colormap(painter, rect, name):
 
 class FindField(QPushButton):
     """The field "Find a command" at the end of the menu bar, with its ``key``:
-    a press opens the finder. (A button: the typing is done there.)"""
+    a press opens the finder. (A button: the typing is done there.) Where many
+    tabs need the room beside the menus it is its lens alone (``show_brief``)."""
 
     WIDE = 208
     HEIGHT = 22
+    TIP = "Any command, setting, colormap, tab or image, by a few letters of its name"
 
     def __init__(self, text, key, parent=None):
         super().__init__(parent)
         self.setObjectName("FindField")
         self.setAccessibleName(text)
-        self.setToolTip("Any command, setting, colormap, tab or image, by a few letters of its name")
+        self.setToolTip(self.TIP)
         self.setFocusPolicy(Qt.NoFocus)  # (Ctrl+K is its key)
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_S, 0, SPACE_XS, 0)
@@ -491,6 +495,16 @@ class FindField(QPushButton):
         row.addWidget(self._cap, 0, Qt.AlignVCenter)
         self.setFixedSize(self.WIDE, self.HEIGHT)
         themed(self, lambda palette: self._lens.setPixmap(icon_pixmap("search", 14, palette["text_3"])))
+
+    def width_for(self, brief):
+        return 14 + 2 * SPACE_S if brief else self.WIDE
+
+    def show_brief(self, brief):
+        """The lens alone, or the words and the key too."""
+        for label in (self._words, self._cap):
+            label.setVisible(not brief)
+        self.setFixedWidth(self.width_for(brief))
+        self.setToolTip(f"{self._words.text()} ({self._cap.text()})\n{self.TIP}" if brief else self.TIP)
 
 
 class _Field(QLineEdit):

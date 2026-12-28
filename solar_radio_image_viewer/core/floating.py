@@ -5,11 +5,27 @@ the panes and where the picture under it is to be seen.
 """
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt
+from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import QFrame
 
 from ..ui.styles import RADIUS_LG, SPACE_S, theme_manager
+
+
+MIDDLE = 8  # the part of a picture either way of its middle that is left in sight
+
+
+def covered(box, other):
+    """How many pixels of ``other`` lie under ``box``."""
+    both = box & other
+    return max(both.width(), 0) * max(both.height(), 0)
+
+
+def middle_of(picture):
+    """What stays in sight of a ``picture``, where there is a choice: there the Sun is."""
+    middle = QRect(0, 0, picture.width() // MIDDLE * 2, picture.height() // MIDDLE * 2)
+    middle.moveCenter(picture.center())
+    return middle
 
 
 class Floating(QFrame):
