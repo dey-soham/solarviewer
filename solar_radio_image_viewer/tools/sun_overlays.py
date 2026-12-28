@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_frame, north_of
+from ..coordinates.sun_globe import compass_at, from_observer, globe_on, meridian_zero, no_frame, north_of
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import header_time, pixel_scales_deg
 from ..processing.sky_view import wcs_kind
@@ -73,17 +73,30 @@ class SunOverlaysMixin:
             known = self._globe_found = (*key, (globe, place, zero))
         return known[3]
 
+    def _on_the_disk(self, globe, place):
+        """``place``, which gives the pixels of points of the ``globe``, on the
+        solar disk where the user moved and sized that."""
+        if self.solar_disk_auto_compute:
+            return place
+        centre = place(np.array([globe.distance, 0.0, 0.0]))
+        size = self.solar_disk_diameter_arcmin / (120 * math.degrees(math.asin(1 / globe.distance)))
+        return lambda points: self.solar_disk_center + size * (place(points) - centre)
+
     def sun_grid(self, globe, place, zero):
         """The Sun grid of an image, whose ``globe`` and the rest are as
-        _globe gives them: on the solar disk where the user moved and sized
-        that."""
-        if not self.solar_disk_auto_compute:
-            true, centre = place, place(np.array([globe.distance, 0.0, 0.0]))
-            size = self.solar_disk_diameter_arcmin / (120 * math.degrees(math.asin(1 / globe.distance)))
-            place = lambda points: self.solar_disk_center + size * (true(points) - centre)  # noqa: E731
+        _globe gives them."""
         # (the solar disk has the limb, where that is drawn)
         limb = self.sun_grid_style["limb"] and not self.show_solar_disk_checkbox.isChecked()
-        return SunGrid(globe, place, self.as_a_grid(self.sun_grid_style), zero, limb)
+        return SunGrid(globe, self._on_the_disk(globe, place), self.as_a_grid(self.sun_grid_style), zero, limb)
+
+    def on_the_sun(self, lon, lat):
+        """Where the Sun's surface at the Stonyhurst ``lon`` and ``lat`` (degrees,
+        arrays) is on the image shown, one that a Sun grid can be on: its pixels
+        (n, 2), and how far before the limb it is for the image's observer, in
+        solar radii: less than 0 behind it."""
+        globe, place, _zero = self._globe()
+        points = from_observer(globe, lon, lat)
+        return self._on_the_disk(globe, place)(points), globe.distance - points[..., 0] - 1 / globe.distance
 
     def limb_is_drawn(self):
         """Whether the solar disk or the Sun grid draws the Sun's limb on the

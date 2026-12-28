@@ -197,7 +197,7 @@ class Region:
     def text(self) -> str:
         x1, y1, x2, y2 = self.corners_true
         return (
-            f"Region {self.size_text()} · "
+            f"{self.size_text()} · "
             f"X {signed_arcsec(x1)} to {signed_arcsec(x2)} · Y {signed_arcsec(y1)} to {signed_arcsec(y2)}"
         )
 
@@ -1147,12 +1147,13 @@ class Readout(QWidget):
     def show_scale(self, shown: bool):
         """The picture's scale at the right, or its room for the rest."""
         self._scale_shown = shown
-        self.aside.setVisible(shown and not self.view.reframing)
+        self.aside.setVisible(shown and self._image_shown and not self.view.reframing)
 
     def set_image_shown(self, shown: bool):
         """With a message in the image's place there is nothing to point at."""
         if shown != self._image_shown:
             self._image_shown = shown
+            self.show_scale(self._scale_shown)
             self._pointer_text = self._blank()
             if not self.view.reframing:
                 self.coords.setFullText(self._pointer_text)

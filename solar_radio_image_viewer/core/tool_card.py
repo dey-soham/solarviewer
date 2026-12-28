@@ -447,11 +447,14 @@ class ToolCardMixin:
         return MOVE if self.region_mode == RegionMode.PAN else REGION
 
     def tool_line(self):
-        """What to do now with the tool in the hand, in one line."""
+        """What to do now with the tool in the hand, or for the Time series
+        window, in one line."""
         tool = self.tool_in_hand()
+        asked = next((layer.hint for layer in self.series_layers if layer.hint), "")
+        if asked:
+            return asked
         if tool == REGION:
-            asked = next((layer.hint for layer in self.series_layers if layer.hint), "")
-            return asked or LINES[tool]["rectangle" if self.region_mode == RegionMode.RECTANGLE else "ellipse"]
+            return LINES[tool]["rectangle" if self.region_mode == RegionMode.RECTANGLE else "ellipse"]
         step = {RULER: self.ruler_step, PROFILE: self.profile_step, ANNOTATE: self.annotation_step}.get(tool)
         return LINES[tool][step() if step else ""]
 
@@ -481,11 +484,10 @@ class ToolCardMixin:
             return
         if page.put_line is not None and self.tool_in_hand() != MOVE:
             page.put_line.leave()  # (it stands where the card comes)
-        if page.tool_card is None:
-            if self.tool_in_hand() == MOVE:
-                return
+        if page.tool_card is None and self.tool_in_hand() != MOVE:
             page.tool_card = ToolCard(page)
-        page.tool_card.show_tool(self)
+        if page.tool_card is not None:
+            page.tool_card.show_tool(self)
         if self.profile_panel is not None and self._shown_card() is not None:
             self.profile_panel.make_way(page.tool_card.geometry())
         status_line = getattr(self.window(), "status_line", None)
