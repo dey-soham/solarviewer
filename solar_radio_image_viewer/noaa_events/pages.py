@@ -83,6 +83,7 @@ class Pages(QWidget):
         super().__init__()
         self.names = list(names)
         self._pages, self._offers = {}, {}
+        self._idle = set()  # the pages whose own controls have nothing to choose from
         self.buttons = {}
         group = QButtonGroup(self)
         for name, tip in names.items():
@@ -116,6 +117,14 @@ class Pages(QWidget):
         if name == self.name():
             self._show(name)
 
+    def offer(self, name, there):
+        """Whether the page ``name`` has its own controls at the end of the line
+        of names: with nothing on it there is nothing to choose."""
+        if there == (name in self._idle):
+            self._idle ^= {name}
+            if name == self.name():
+                self._bar.offer(self._offers[name] if there else None)
+
     def name(self):
         """The page that is on show."""
         return self.names[max(self.track.index(), 0)]
@@ -133,5 +142,5 @@ class Pages(QWidget):
 
     def _show(self, name):
         self._stack.setCurrentWidget(self._pages[name])
-        self._bar.offer(self._offers[name])
+        self._bar.offer(None if name in self._idle else self._offers[name])
         self.changed.emit(name)

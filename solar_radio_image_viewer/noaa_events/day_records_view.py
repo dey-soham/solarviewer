@@ -40,6 +40,7 @@ STIX_NOTE = (
     "at that minute, whatever made it."
 )
 SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive (Enter)"
+FETCHING = "Fetching…"
 FLARE_TONES = {"M": "warning", "X": "error"}
 
 
@@ -194,7 +195,7 @@ class DayRecordsMixin:
         lists = [self.day_records[key] for key in LIST_KEYS if key in self.day_records]
         failed = sum(bool(record.get("trouble")) for record in lists)
         if not lists or (len(lists) < len(LIST_KEYS) and not ended):
-            text = NOT_FETCHED if ended else "Fetching…"
+            text = NOT_FETCHED if ended else FETCHING
         elif failed == len(lists):
             text = "The flare lists could not be reached"
         elif failed:
@@ -202,6 +203,7 @@ class DayRecordsMixin:
         else:
             text = "Nothing in the flare lists for this day"
         self.lists_table.set_empty_text(text)
+        self.pages.offer("Flare lists", bool(self.lists_table.rowCount()) or text == FETCHING)
 
     @staticmethod
     def _hek_sentence(record):
@@ -220,7 +222,7 @@ class DayRecordsMixin:
     def _ask_day_records(self, day, only_cached):
         self._leave_day_records()
         self.day_records = {}
-        self._clear_record_views("Fetching…" if not only_cached else "")
+        self._clear_record_views(FETCHING if not only_cached else "")
         self.records_worker = DayRecords(day, only_cached)
         self.records_worker.found.connect(self._on_day_record)
         self.records_worker.finished.connect(lambda worker=self.records_worker: self._on_records_ended(worker))

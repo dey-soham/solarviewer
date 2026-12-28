@@ -107,10 +107,11 @@ class SolarEventsMixin:
         return min(xs), min(ys), max(xs), max(ys)
 
     def open_helioviewer_with_time(self):
-        """Open Images of the Sun (Helioviewer) on the image's time: its images
-        half an hour each side, the image's field boxed and its time marked. It
-        opens without a network too: it says itself what did not answer, and
-        still plays the OVRO-LWA movies saved before."""
+        """Open Images of the Sun (Helioviewer) on the image's time: the one
+        nearest to it (a movie would be of half an hour each side), the image's
+        field boxed and its time marked. It opens without a network too: it says
+        itself what did not answer, and still plays the OVRO-LWA movies saved
+        before."""
 
         try:
             with busy("Opening Images of the Sun…", self):
@@ -124,7 +125,7 @@ class SolarEventsMixin:
                     mark = ("Radio image", when)
                     self.show_status_message(f"Opening Images of the Sun around {when:%Y-%m-%d %H:%M:%S} UTC")
                 else:
-                    self.show_status_message("The image has no time: Images of the Sun opens on the range it showed last")
+                    self.show_status_message("The image has no observation time: Images of the Sun asks for one")
                 open_helioviewer(
                     self,
                     at=when,

@@ -510,6 +510,10 @@ def _grounds(p):
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_TOKENS['accent_text']};
     }}
+    /* (one that fills its place in a window from edge to edge) */
+    QFrame#ImageWell[flat="true"] {{
+        border-radius: 0px;
+    }}
 
     QFrame#MessageBanner {{
         background-color: {p['info_soft']};
@@ -665,7 +669,10 @@ _QUIET = (
     "QPushButton#SplitQuiet, QToolButton#SplitQuietArrow, QPushButton#PathSegment"
 )
 # The main action: by its role, and in Qt's own boxes the button that Enter presses
-_MAIN = "QPushButton#PrimaryButton, QDialogButtonBox QPushButton:default"
+_MAIN = (
+    'QPushButton#PrimaryButton, QDialogButtonBox QPushButton:default, QPushButton#SplitMain[main="true"], '
+    'QToolButton#SplitArrow[main="true"]'
+)
 _DANGER = 'QPushButton#DangerButton, QPushButton[tone="error"]'
 _LINKS = "QPushButton#LinkButton, QPushButton#SmallLink"
 
@@ -811,6 +818,10 @@ def _buttons(p):
     }}
     QPushButton#GhostButton {{
         padding: 0px 10px;
+    }}
+    /* (beside a heading: ui.controls.Section) */
+    QPushButton#GhostButton[dense="true"] {{
+        min-height: {CONTROL_SMALL}px;
     }}
     QPushButton#NavButton {{
         padding: 0px {SPACE_S}px;
@@ -992,7 +1003,7 @@ def _buttons(p):
     QToolButton#FoldHeading {{
         border-radius: {RADIUS_S}px;
         padding: 0px {SPACE_XS}px 0px 0px;
-        min-height: 24px;
+        min-height: {CONTROL_SMALL - 3}px;
         color: {p['text']};
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
