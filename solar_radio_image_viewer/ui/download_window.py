@@ -38,6 +38,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.image_meta import header_time, offset_text, utc_time
+from ..utils.sizes import size_text
 from .activity import Spinner, activity
 from .busy import busy
 from .controls import Switch
@@ -57,7 +58,6 @@ from .download_parts import (
     in_colour,
     render_log,
     role_label,
-    size_text,
 )
 from .errors import ask, message_box, show_error
 from .geometry import bring_forward
@@ -257,7 +257,7 @@ def look_in_folder(folder, patterns, start, end, one_per_time):
     while not folder.exists() and folder != folder.parent:
         folder = folder.parent
     try:
-        free = shutil.disk_usage(folder).free / 1024 ** 2
+        free = shutil.disk_usage(folder).free / 1e6
     except OSError:
         free = None
     return {"files": [found[t][1] for t in sorted(found)], "free_mb": free}
@@ -694,7 +694,7 @@ class DownloadSide(WorkSide):
             free = self._here[1]["free_mb"] if self._here and self._here[0] == self._here_key else None
             if free is None or not size_mb or size_mb < free:
                 return ""
-            said = f"The folder's disk has only {size_text(free)} free"
+            said = f"The folder's disk has only {size_text(1e6 * free)} free"
         return f"{escaped(said)}. {link('elsewhere', 'Save in another folder')}"
 
     def _folder_problem(self):

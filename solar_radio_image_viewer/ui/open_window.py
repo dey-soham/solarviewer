@@ -82,9 +82,9 @@ from ..remote.browser_parts import (
     folder_name,
     folder_places,
     header_rows,
-    size_text,
 )
 from ..utils.saved_settings import saved
+from ..utils.sizes import size_text
 from .activity import ActivityLabel
 from .download_parts import ask_in_background
 from .empty_canvas import Picture, picture_of

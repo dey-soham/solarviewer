@@ -151,19 +151,6 @@ def role_label(text="", role=None):
     return label
 
 
-def size_text(mb):
-    """How large ``mb`` megabytes are, in words; None: it is not known."""
-    if mb is None:
-        return "size varies"
-    if mb >= 1024 ** 2:
-        return f"{mb / 1024 ** 2:.1f} TB"
-    if mb >= 1024:
-        return f"{mb / 1024:.1f} GB"
-    if mb >= 1:
-        return f"{mb:.0f} MB"
-    return f"{max(mb * 1024, 1):.0f} KB"
-
-
 def _duration_text(seconds):
     if seconds < 90:
         return f"{max(10, int(round(seconds / 10.0)) * 10)} s"

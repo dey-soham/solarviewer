@@ -599,7 +599,7 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
 
     def _storage_page(self):
         window = self.parent()
-        self.storage = StoragePage(window._format_size, self.measure_space, self.stack)
+        self.storage = StoragePage(self.measure_space, self.stack)
         self.storage.clearRequested.connect(lambda keys: window.clear_caches(keys, self))
         return self.storage
 

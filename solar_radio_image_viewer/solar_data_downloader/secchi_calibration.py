@@ -49,6 +49,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 from astropy.io import fits
 
+from ..utils.sizes import size_text
 from ..utils.whole_files import is_whole, whole_file
 from .lasco_calibration import CalibrationError, _download, _north_up, _prepared_meta, _store
 
@@ -140,7 +141,7 @@ def fetch(name, directory=None, quiet=False):
         return local
     data = _download(url)
     if not quiet and len(data) > 200000:
-        print(f"  Fetched {name} ({len(data) / 1e6:.1f} MB) into {directory}", flush=True)
+        print(f"  Fetched {name} ({size_text(len(data))}) into {directory}", flush=True)
     _store(local, data, url)
     return local
 

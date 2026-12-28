@@ -20,6 +20,7 @@ from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
 from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.previews import previews_folder
+from ..utils.sizes import size_text
 from .places import COMMANDS, menu_path
 
 logger = logging.getLogger(__name__)
@@ -85,9 +86,9 @@ _CACHES = {
     "pieces": ("Parts of dynamic spectra", "Those looked at in files on servers."),
     "masks": ("Dynamic spectrum masks", "What was marked on dynamic spectra to be left out."),
     "noaa": ("Solar activity", "Events, images, active regions and radio spectra of the days looked at."),
-    "helioviewer": ("Images of the Sun", "Those shown from Helioviewer. The oldest go by themselves at 2 GB."),
+    "helioviewer": ("Images of the Sun", "Those shown from Helioviewer. The oldest go by themselves from about 2 GB on."),
     "previews": ("Previews", "The small pictures of the recent files on the start page."),
-    "unpacked": ("Unpacked images", "Copies of compressed images, to read them from. The oldest go by themselves at 2 GB."),
+    "unpacked": ("Unpacked images", "Copies of compressed images, to read them from. The oldest go by themselves from about 2 GB on."),
     "other": (
         "Other downloads",
         "Calibration tables for LASCO and SECCHI images, time tables, and answers of web services.",
@@ -160,7 +161,7 @@ def _measure_caches():
     return measured
 
 
-def _sunpy_folders_text(format_size):
+def _sunpy_folders_text():
     """The SunPy folders that clearing deletes, a line each with what is
     in it ("" if there are none), for the question asked first."""
     lines = []
@@ -169,7 +170,7 @@ def _sunpy_folders_text(format_size):
             continue
         try:
             size, count = _folder_size(folder)
-            held = f"{format_size(size)}, {count:,} file{'s' * (count != 1)}"
+            held = f"{size_text(size)}, {count:,} file{'s' * (count != 1)}"
         except OSError:
             held = "size unknown"
         lines.append(f"• {folder}  ({held})")
@@ -628,7 +629,7 @@ class RemoteModeMixin:
         if "sunpy" in keys and not ask(
             window,
             "Delete SunPy's folders?",
-            f"{_sunpy_folders_text(self._format_size)}\n\n"
+            f"{_sunpy_folders_text()}\n\n"
             "They are SunPy's own. What was downloaded with SunPy outside SolarViewer (Fido, sample "
             "data) is kept there too, and goes with them.",
             "Delete them",
@@ -642,7 +643,7 @@ class RemoteModeMixin:
         """Clear the caches ``keys``, as the user wants it in ``window``, that of the
         preferences. How much they take is known there."""
         kept = {one.key: one for one in window.storage.kept}
-        size = self._format_size(sum(kept[key].size for key in keys))
+        size = size_text(sum(kept[key].size for key in keys))
         keys = self._may_clear(keys, window, size)
         if not keys:
             return
@@ -682,20 +683,6 @@ class RemoteModeMixin:
                 f"Some of it is left: {', '.join(left)}. Close the windows that use it and try again. "
                 f"{menu_path('messages')} says what stood in the way.",
             )
-
-    def _format_size(self, size_bytes: int) -> str:
-        """Format bytes to human readable string."""
-        if size_bytes == 0:
-            return "0 B"
-
-        power = 1024
-        n = 0
-        power_labels = {0: "", 1: "K", 2: "M", 3: "G", 4: "T"}
-        while size_bytes >= power:
-            size_bytes /= power
-            n += 1
-
-        return f"{size_bytes:.1f} {power_labels[n]}B"
 
     def measure_caches(self, tell):
         """``tell``, a method of a QObject, is called with all that is kept on this

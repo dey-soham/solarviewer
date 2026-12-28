@@ -30,7 +30,7 @@ except ImportError:
 
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
 from ..ui.controls import Switch
-from ..ui.download_parts import LinkText, SteadyCombo, abandon, escaped, in_colour, role_label, size_text
+from ..ui.download_parts import LinkText, SteadyCombo, abandon, escaped, in_colour, role_label
 from ..ui.download_window import (
     AROUND,
     CANCELLED,
@@ -57,6 +57,7 @@ from ..ui.styles import set_tone, theme_manager
 from ..ui.timeline import EPOCH
 from ..ui.widgets import segmented
 from ..utils.own_process import working_folder
+from ..utils.sizes import size_text
 from ..utils.whole_files import UNFINISHED
 
 try:
@@ -1305,7 +1306,7 @@ class SolarSide(DownloadSide):
 
         # the count: the archive's once it has answered, the one the cadence
         # gives until then
-        about = ["size varies"] if size is None else [f"about {size_text(size)}", how_long(est["seconds"])]
+        about = ["size varies"] if size is None else [f"about {size_text(1e6 * size)}", how_long(est["seconds"])]
         tone = None
         if bad:
             head, said, tone = plural(1, unit) if self.nearest() else unit[1].capitalize(), escaped(bad), "warning"
@@ -1438,7 +1439,7 @@ class SolarSide(DownloadSide):
         if not trouble and self._failed and self._other_archive():
             text = escaped("JSOC has these images, too. ") + link("jsoc", "Ask JSOC")
         elif not trouble and not nothing and est["native_count"]:
-            size = size_text(est["native_size_mb"]).replace(" ", "\u00a0")  # (never "3.5" / "GB")
+            size = size_text(1e6 * est["native_size_mb"]).replace(" ", "\u00a0")  # (never "3.5" / "GB")
             text = escaped(f"Every image, {_cadence_text(est['native'])} apart, would be about "
                            f"{est['native_count']:,} · {size}. ") + link("native", "Use every image")
         self._say_note(text, "warning" if trouble else None)
@@ -1611,7 +1612,7 @@ class SolarSide(DownloadSide):
 
     def _progress_facts(self):
         size_mb = self._fetched * (self.source.size_mb or 0)
-        facts = [f"about {size_text(size_mb)}"] if size_mb else []
+        facts = [f"about {size_text(1e6 * size_mb)}"] if size_mb else []
         prepared = self._processed - self._unprepared
         if self.calibrate_checkbox.isChecked() and prepared:
             facts.append(f"{prepared:,} prepared")

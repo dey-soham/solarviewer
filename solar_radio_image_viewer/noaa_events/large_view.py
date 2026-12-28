@@ -32,8 +32,9 @@ from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.widgets import link_button
 from ..ui.tab_order import ReadingOrder
 from ..ui.work_window import ViewWindow
+from ..utils.sizes import progress_text
 from ..utils.whole_files import whole_file
-from .widgets import ImageZoomView, ZoomRow, image_problem, megabytes_text
+from .widgets import ImageZoomView, ZoomRow, image_problem
 from .workers import ImageLoader, ImageUrlResolver
 
 BAR = 40  # pixels: the line under the picture
@@ -237,7 +238,7 @@ class FullImageViewer(LargeView):
         self.downloader.start()
 
     def on_image_received(self, done, total):
-        self.status.start(f"Downloading the image… {megabytes_text(done, total)}")
+        self.status.start(f"Downloading the image… {progress_text(done, total)}")
 
     def on_image_loaded(self, data):
         image = QImage.fromData(data)

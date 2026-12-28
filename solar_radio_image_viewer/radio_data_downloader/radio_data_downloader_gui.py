@@ -48,7 +48,7 @@ from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
 from ..ui.activity import Spinner
 from ..ui.controls import Switch
-from ..ui.download_parts import LinkText, SteadyCombo, ask_in_background, escaped, role_label, size_text
+from ..ui.download_parts import LinkText, SteadyCombo, ask_in_background, escaped, role_label
 from ..ui.download_window import (
     AROUND,
     CANCELLED,
@@ -81,6 +81,7 @@ from ..ui.styles import (
 )
 from ..ui.widgets import ElidedLabel, kicker, segmented
 from ..utils.network import plain_reason
+from ..utils.sizes import size_text
 
 logger = logging.getLogger(__name__)
 
@@ -936,7 +937,7 @@ class RadioSide(DownloadSide):
             said, night = f"{said}{self._ways_out(start, end, night)}", ""  # (that it is night is the reason)
         else:
             count = plural(spectra, self.RESULTS)
-            said = escaped(f"About {size_text(est['size_mb'])} · {how_long(est['seconds'])}")
+            said = escaped(f"About {size_text(1e6 * est['size_mb'])} · {how_long(est['seconds'])}")
         self._say_count(count, said, tone, asking=checking)
         # (while the archive is asked all keeps its place: one presses one burst after another)
         self._show_details(est, bool(bad) or spectra == 0)

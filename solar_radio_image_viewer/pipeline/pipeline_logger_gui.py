@@ -89,6 +89,7 @@ from ..ui.styles import (
 )
 from ..ui.widgets import link_button, quiet_button, segmented
 from ..utils.saved_settings import saved
+from ..utils.sizes import size_text
 from .log_lines import ERROR, INFO, LEVELS, LogLines, log_entry
 from .spectra_common import write_replacing
 
@@ -186,10 +187,11 @@ class LogFileLoader(QThread):
 
     def run(self):
         try:
-            megabytes = os.path.getsize(self.path) // 1000000
+            size = os.path.getsize(self.path)
+            megabytes = size // 1000000
             if megabytes > 1:
                 name = os.path.basename(self.path)
-                self.task.update(label=f"Reading {name}, {megabytes:,} MB…", done=0, total=megabytes)
+                self.task.update(label=f"Reading {name}, {size_text(size)}…", done=0, total=megabytes)
             entries = []
             count = 0
             with open(self.path, "rb") as f:

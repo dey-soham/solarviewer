@@ -72,6 +72,7 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.widgets import empty_note, link_button, segmented
+from ..utils.sizes import progress_text, size_text
 from ..utils.whole_files import whole_file
 
 from .cache import _noaa_cache, keep
@@ -575,11 +576,6 @@ class SpectrumDecoder(StoppableThread):
 
 
 FILE_KINDS = {"srs": "Learmonth levels"}
-
-
-def file_size(size):
-    """``1.1 GB``, in the units a person thinks of a download in."""
-    return f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{size / 1e6:.0f} MB"
 
 
 def load_hidden_lanes():
@@ -1857,7 +1853,7 @@ class RadioSpectraTabMixin:
             if links.get("movie"):
                 menu.addAction("Open the day's imaging movie", lambda: QDesktopServices.openUrl(QUrl(links["movie"])))
             if links.get("fits"):
-                size = file_size(links["fits_bytes"])
+                size = size_text(links["fits_bytes"])
                 menu.addAction(f"Save the day's FITS ({size})…", lambda: self.save_lwa_fits(links["fits"], links["fits_bytes"]))
         return menu
 
@@ -1881,7 +1877,7 @@ class RadioSpectraTabMixin:
             return
         box = QMessageBox(self)
         box.setWindowTitle("Save the FITS file?")
-        box.setText(f"This file is {file_size(size)}, and holds the day's OVRO-LWA dynamic spectrum.")
+        box.setText(f"This file is {size_text(size)}, and holds the day's OVRO-LWA dynamic spectrum.")
         box.setInformativeText("It can take a long time. Cancel stops it, and leaves no part of it behind.")
         box.setStandardButtons(QMessageBox.Save | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
@@ -1892,7 +1888,7 @@ class RadioSpectraTabMixin:
             return
         folder = os.path.dirname(target) or "."
         if shutil.disk_usage(folder).free < size:
-            show_error(self, "Not enough room", f"{file_size(size)} will not fit in:\n{folder}")
+            show_error(self, "Not enough room", f"{size_text(size)} will not fit in:\n{folder}")
             return
         self._start_fits(url, target, size)
 
@@ -1901,12 +1897,12 @@ class RadioSpectraTabMixin:
         saver.received.connect(self._on_fits_received)
         saver.saved.connect(self._on_fits_saved)
         saver.error.connect(lambda error: self._on_fits_failed(error, lambda: self._start_fits(url, target, size)))
-        self.begin_job("fits", f"Saving FITS, {file_size(size)}…", self.cancel_lwa_fits)
+        self.begin_job("fits", f"Saving FITS, {size_text(size)}…", self.cancel_lwa_fits)
         saver.start()
 
     def _on_fits_received(self, done, total):
         if self._fits_saver is not None:
-            self.update_job("fits", f"Saving FITS, {file_size(done)} of {file_size(total or done)}…")
+            self.update_job("fits", f"Saving FITS, {progress_text(done, total)}…")
 
     def _on_fits_saved(self, path):
         self.cancel_lwa_fits()  # (it is still running, having said how it ended)
