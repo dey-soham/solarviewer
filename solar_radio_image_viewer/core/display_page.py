@@ -688,7 +688,7 @@ class DisplayPageMixin:
         if key == "beam" and self.shown_composite() is None:
             self._update_beam_position(ax)
         elif key == "grid" and hasattr(ax, "coords"):
-            ax.coords.grid(True, **self.grid_style)
+            ax.coords.grid(True, **self.grid_lines())
         elif key == "solar_disk":
             self._draw_solar_disk(ax)
             self._draw_sun_overlays(ax)  # (the solar grid lies on the disk)
