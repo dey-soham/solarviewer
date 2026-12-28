@@ -314,7 +314,7 @@ class MeasuringMixin:
         if self.tool_in_hand() == "move":
             self._choose_line(name)  # (then Delete is for it)
         menu.addSection(KINDS[name])
-        menu.entry("Copy its numbers", self.copy_ruler if name == RULER else self.profile_panel.copy)
+        menu.entry("Copy its numbers", self.copy_ruler if name == RULER else self.profile_panel.copy_numbers)
         menu.entry("Remove", lambda: self.remove_line(name), QKeySequence(Qt.Key_Delete).toString(QKeySequence.NativeText))
         menu.addSeparator()
 

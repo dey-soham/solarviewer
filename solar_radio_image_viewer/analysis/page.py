@@ -41,6 +41,7 @@ from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Section, Switch
+from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
 from ..ui.value_rows import true_minus
@@ -522,6 +523,11 @@ class Page(QWidget):
         return self.controls
 
     @property
+    def plots(self):
+        """Every plot that it has, one of which is its ``plot`` now."""
+        return [self.plot]
+
+    @property
     def plot_area(self):
         """Where the plot is, or what is said in its place."""
         return self._stack
@@ -554,8 +560,8 @@ class Page(QWidget):
         return " · ".join(filter(None, [self.of_what(), images(count), unit_once(frequency), when, rest]))
 
     def how_to(self):
-        """What the mouse does on the plot, in a sentence."""
-        return "Click to go to an image, drag over a part to see only that, double-click to see all"
+        """What the mouse does on the plot."""
+        return f"Click to go to an image. {how_to_go_about(self.plot.moves)}"
 
     def build_rows(self):
         """Add this page's own to the ``rows``."""

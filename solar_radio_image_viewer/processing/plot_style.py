@@ -22,6 +22,7 @@ _FONT_FILES = ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "I
 _font_params = None
 _settings_are_ours = False
 _reading_tex = threading.RLock()  # (Matplotlib has one reader for all threads)
+KEPT_OF_TEXT = 4000  # letters drawn, and texts laid out (a plot has two hundred and twenty; about 3 MB)
 
 
 def reset_settings():
@@ -83,6 +84,77 @@ def _draw_slips_as_typed():
     MathTextParser.parse = parse
 
 
+def _draw_text_once():
+    """Matplotlib 3.11 lays out a text and draws it letter by letter, each from its font
+    again, whenever the figure is drawn: a third of the time that a plot takes. From here
+    on it takes both from the last time: a text as it was laid out in the same font and
+    size, a letter if it was turned alike too, and as far into a pixel. The pixels are
+    the same."""
+    import matplotlib
+
+    if matplotlib.__version_info__[:2] != (3, 11):  # (3.10 draws a text as a whole, and faster)
+        return
+    from matplotlib.backends.backend_agg import RendererAgg, get_hinting_flag
+
+    draw_letters, laid_out, drawn = RendererAgg._draw_text_glyphs_and_boxes, {}, {}
+
+    def kept(store, key, make, *args):
+        found = store.get(key)
+        if found is None:
+            if len(store) >= KEPT_OF_TEXT:
+                store.clear()
+            found = store[key] = make(*args)
+        return found
+
+    @functools.wraps(RendererAgg.draw_text)
+    def draw_text(renderer, gc, x, y, s, prop, angle, ismath=False, mtext=None):
+        if ismath:  # (which Matplotlib itself keeps laid out)
+            renderer.draw_mathtext(gc, x, y, s, prop, angle)
+            return
+        font, size, hinting = renderer._prepare_font(prop), prop.get_size_in_points(), get_hinting_flag()
+        features, language = (None, None) if mtext is None else (mtext.get_fontfeatures(), mtext.get_language())
+        # (a font is of the thread that opened it)
+        key = s, font.fname, font.face_index, size, renderer.dpi, hinting, str(features), str(language), threading.get_ident()
+        letters = kept(laid_out, key, _letters, font, s, size, hinting, features, language)
+        renderer._draw_text_glyphs_and_boxes(gc, x, y, angle, letters, ())
+
+    @functools.wraps(draw_letters)
+    def draw_letters_once(renderer, gc, x, y, angle, glyphs, boxes):
+        cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        look = renderer.dpi, angle, bool(gc.get_antialiased()), get_hinting_flag()
+        height = int(renderer.height)
+        for font, size, glyph, slant, extend, dx, dy in glyphs:
+            # As Matplotlib has them: in 64ths of a pixel, upwards
+            right, up = round(64 * (x + dx * cos - dy * sin)), round(64 * (renderer.height - y + dx * sin + dy * cos))
+            how = size, glyph, slant, extend, right % 64, up % 64, *look
+            pixels, left, top = kept(drawn, (font.fname, font.face_index, *how), _letter, font, *how)
+            renderer._renderer.draw_text_image(pixels, left + right // 64, height - top - up // 64 + len(pixels), 0, gc)
+        if boxes:
+            draw_letters(renderer, gc, x, y, angle, (), boxes)
+
+    RendererAgg.draw_text, RendererAgg._draw_text_glyphs_and_boxes = draw_text, draw_letters_once
+
+
+def _letters(font, text, size, hinting, features, language):
+    """The letters of a ``text`` and where each is in it, as RendererAgg._draw_text_glyphs_and_boxes takes them."""
+    laid = font._layout(text, flags=hinting, features=features, language=language)
+    return [(one.ft_object, size, one.glyph_index, 0, 1, one.x, one.y) for one in laid]
+
+
+def _letter(font, size, glyph, slant, extend, right, up, dpi, angle, smooth, hinting):
+    """The ``glyph`` of a ``font``, 64ths of a pixel to the ``right`` and ``up``: its
+    pixels (0 to 255), and where the left and the top one are."""
+    import numpy as np
+    from matplotlib.ft2font import RenderMode
+
+    cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    turned = 0x10000 * np.array([[cos, -sin], [sin, cos]]) @ [[extend, extend * slant], [0, 1]]
+    font.set_size(size, dpi)
+    font._set_transform(turned.round().astype(int), [right, up])
+    made = font._render_glyph(glyph, hinting, RenderMode.NORMAL if smooth else RenderMode.MONO)
+    return made.buffer * (1 if smooth else 0xFF), made.left, made.top
+
+
 def font_params():
     """Matplotlib rcParams that set a figure's text, the superscripts of its
     hours, minutes and seconds too, in the application's own font. {} where
@@ -92,6 +164,7 @@ def font_params():
         from matplotlib import font_manager
 
         _draw_slips_as_typed()
+        _draw_text_once()
         try:
             for name in _FONT_FILES:
                 font_manager.fontManager.addfont(os.path.join(_ASSETS, name))

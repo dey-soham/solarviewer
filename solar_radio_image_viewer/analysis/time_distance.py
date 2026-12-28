@@ -138,7 +138,8 @@ class TimeDistancePage(MapPage):
         self._drags, _buttons = choice(
             (
                 (True, "Measure a speed", "Drag along a streak on the map: its slope is the speed"),
-                (False, "Choose a time range", "Drag over the map to see that part of the time"),
+                (False, "Choose the time", "Drag over the map to see that part of the time, and then to move it.\n"
+                                           "The right button takes a part always"),
             ),
             self._choose_drag,
         )
@@ -182,7 +183,7 @@ class TimeDistancePage(MapPage):
     def how_to(self):
         others = ". Up and Down go to the next frequency" if len(self.model.chosen) > 1 else ""
         if self.plot.drags_speed:
-            return f"Drag along a streak to measure its speed, click to go to an image{others}"
+            return f"Drag along a streak to measure its speed, click to go to an image, scroll to zoom in time{others}"
         return super().how_to() + others
 
     # ------------------------------------------------------- what is chosen
@@ -331,7 +332,7 @@ class TimeDistancePage(MapPage):
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())
         plot.name_colours(self.colours_name, self.unit)
-        plot.show_map(self.map, self.levels, self.colours, model.whole, model.part)
+        plot.show_map(self.map, self.levels, self.colours, model.whole, model.part or model.whole)
         self.show_colours()
         self.width_box.blockSignals(True)
         self.width_box.setValue(line.width if line is not None else 1)
@@ -373,7 +374,7 @@ class TimeDistancePage(MapPage):
         if image is None:
             return None
         value = self.value_text(self.map.values[image, at])
-        return MapReading(x, y, self.axis.text_at(self._mapped.x[image]), (
+        return MapReading(x, y, self.axis.title_at(self._mapped.x[image]), (
             ("Distance", self._length(y)), ("Value", f"{value} {self.unit}".rstrip()),
         ))
 

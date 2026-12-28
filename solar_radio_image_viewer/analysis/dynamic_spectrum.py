@@ -111,9 +111,6 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         times = any(len(track.x) > 1 for track in model.tracks)
         return times and (model.several_frequencies or bool(self.channels_there)) or model.beside is not None
 
-    def how_to(self):
-        return "Click to go to an image, drag over a part to see only that time, double-click to see all"
-
     # ------------------------------------------------------- what is chosen
     @property
     def map_key(self):
@@ -234,7 +231,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())
         plot.name_colours(self.values_name, self.unit)
-        plot.show_map(self.map, self.levels, self.colours, model.whole, model.part, self.logarithmic)
+        plot.show_map(self.map, self.levels, self.colours, model.whole, model.part or model.whole, self.logarithmic)
         self.show_colours()
         self.open_button.setVisible(model.timed and self.has_numbers())
         self.move()
@@ -263,7 +260,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         if image is None:
             return None
         images, value = self.images[row], self.value_text(self.map.rows[row].values[image])
-        return MapReading(x, y, self.axis.text_at(images.track.x[image]), (
+        return MapReading(x, y, self.axis.title_at(images.track.x[image]), (
             ("Frequency", images.name), (self.values_name, f"{value} {self.unit}".rstrip()),
         ))
 
