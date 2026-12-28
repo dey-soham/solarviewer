@@ -123,7 +123,8 @@ SHOWN_BY = {
 
 # What these are there for, which are not always there: by a part, or a page
 THERE_FOR = {
-    "stokes_picker": MORE_STOKES, POLARIZATION: MORE_STOKES, REGION: "a region", REGIONS: "several regions",
+    "stokes_picker": MORE_STOKES, POLARIZATION: "a ratio or an angle of the polarization", REGION: "a region",
+    REGIONS: "several regions",
     "timeline.strip": "the images of a folder", "Page Time": "the images of a folder",
     **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "several images side by side"),
     IMAGES: "a composite", **dict.fromkeys((TABS, RIGHT_TAB), "several tabs"),
