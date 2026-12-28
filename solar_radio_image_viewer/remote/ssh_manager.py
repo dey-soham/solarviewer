@@ -809,12 +809,6 @@ class SSHConnection:
                 self.login_refused = None
                 return False
 
-    @property
-    def reconnecting(self) -> bool:
-        """Whether a reconnect() is under way (reads waiting for it then
-        make no progress, for as long as ``timeout``)."""
-        return self._reconnecting.locked()
-
     def is_connected(self) -> bool:
         """Check if currently connected (passive check only)."""
         if not self._connected or not self._client:

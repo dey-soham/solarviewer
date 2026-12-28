@@ -16,7 +16,7 @@ from .noaa_events.day_axis import GOES_COLOUR, GUTTER, KeptPicture, decades_of, 
 from .ui.icons import set_icon
 from .ui.messages import JobLine, job_bar
 from .ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, text_font, theme_manager
-from .ui.widgets import ElidedLabel, link_button, with_widest_digits
+from .ui.widgets import ElidedLabel, icon_button, link_button, with_widest_digits
 
 PLAY = 36  # px across, as in the main window
 
@@ -155,7 +155,7 @@ class MovieStrip(QFrame):
         self.save_button.setToolTip("As an MP4 video, a GIF or a folder of pictures (Ctrl+E)")
         self.save_button.clicked.connect(self.saved)
         top.addWidget(self.save_button)
-        self.close_button = self._button("x", "Back to one image", self.closed)
+        self.close_button = icon_button("x", "Back to one image", self.closed.emit)
         top.addWidget(self.close_button)
         column.addLayout(top)
 
@@ -163,8 +163,8 @@ class MovieStrip(QFrame):
         row.setSpacing(0)
         self.band = HelioBand(inset=0)
         self.playback = Playback(self.band)
-        self.prev_button = self._button("chevron-left", "The image before ([)", lambda: self.band.step_frame(-1))
-        self.next_button = self._button("chevron-right", "The next image (])", lambda: self.band.step_frame(1))
+        self.prev_button = icon_button("chevron-left", "The image before ([)", lambda: self.band.step_frame(-1))
+        self.next_button = icon_button("chevron-right", "The next image (])", lambda: self.band.step_frame(1))
         self.play_button = QPushButton()
         self.play_button.setObjectName("PlayButton")
         self.play_button.setFixedSize(PLAY, PLAY)
@@ -197,17 +197,6 @@ class MovieStrip(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._bar.setGeometry(0, 0, self.width(), self._bar.sizeHint().height())  # (along its upper edge)
-
-    @staticmethod
-    def _button(icon, tip, slot):
-        button = QPushButton()
-        button.setObjectName("IconOnlyNBGButton")
-        button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
-        set_icon(button, icon)
-        button.setToolTip(tip)
-        button.setAccessibleName(tip.partition(" (")[0])
-        button.clicked.connect(lambda: slot.emit() if hasattr(slot, "emit") else slot())
-        return button
 
     def _playing(self, playing):
         set_icon(self.play_button, "pause" if playing else "play", 16, ink="accent_text" if playing else "text")

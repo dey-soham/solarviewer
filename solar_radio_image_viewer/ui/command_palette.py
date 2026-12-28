@@ -614,7 +614,7 @@ class FindField(QPushButton):
     ``tip`` says what is found."""
 
     WIDE = 208
-    HEIGHT = 22
+    HEIGHT = 24
     TIP = "Any command, setting, colormap, tab or image, by a few letters of its name"
 
     def __init__(self, text, key, parent=None, tip=TIP):

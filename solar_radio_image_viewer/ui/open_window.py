@@ -366,7 +366,7 @@ def on_the_network(folder):
 
 def what_it_holds(folder):
     """What is in ``folder``, by the names there, in two words."""
-    images = folders = files = 0
+    images = spectra = folders = files = 0
     try:
         with os.scandir(folder) as found:
             for entry in found:
@@ -374,14 +374,15 @@ def what_it_holds(folder):
                     continue
                 within = is_folder(entry)
                 if (named_as_casa_image if within else named_as_fits)(entry.name):
-                    images += 1
+                    of_time = not within and named_as_spectrum(entry.name)
+                    images, spectra = images + (not of_time), spectra + of_time
                 elif within:
                     folders += 1
                 else:
                     files += 1
     except OSError:
         return ""
-    return in_two_words(images, folders, files)
+    return in_two_words(images, spectra, folders, files)
 
 
 def how_large(image):
@@ -399,11 +400,15 @@ def bytes_of(file):
     return None if file.kind == FOLDER or (file.kind == CASA and not file.holds) else file.size
 
 
-def in_two_words(images, folders, files):
-    """What there is in a folder: "208 images", "48 folders", "empty"."""
-    for count, one in ((images, "image"), (folders, "folder"), (files, "file")):
+def in_two_words(images, spectra, folders, files):
+    """What there is in a folder: "208 images", "2 dynamic spectra", "48 folders", "empty"."""
+    if images and spectra:
+        return f"{counted(images, 'image')}, {counted(spectra, 'spectrum', 'spectra')}"
+    for count, *one in (
+        (images, "image"), (spectra, "dynamic spectrum", "dynamic spectra"), (folders, "folder"), (files, "file")
+    ):
         if count:
-            return counted(count, one)
+            return counted(count, *one)
     return "empty"
 
 
@@ -1089,6 +1094,7 @@ class _Places(QFrame):
             title = kicker(heading)
             title.setContentsMargins(SPACE_S, SPACE_L if self.rows else 0, 0, SPACE_XS)
             column.addWidget(title)
+            title.show()  # (at once, as each row: Qt would do it after the next painting)
             # (where the others are is told by what tells them apart: that home is elsewhere says nothing)
             where_they_are = folder_places(folders) if heading == "Recent" else [("", False), *folder_places(pinned)]
             for path, (where, where_end) in zip(folders, where_they_are):
@@ -1102,6 +1108,7 @@ class _Places(QFrame):
                     row.setContextMenuPolicy(Qt.CustomContextMenu)
                     row.customContextMenuRequested.connect(partial(self._menu, fill, row, path))
                 column.addWidget(row)
+                row.show()
                 self.rows.append(row)
         column.addStretch()
 
@@ -1181,6 +1188,7 @@ class _Details(QFrame):
                 label.setTextFormat(Qt.PlainText)
                 label.setWordWrap(bool(column))
                 self.grid.addWidget(label, row, column, Qt.AlignTop)
+                label.show()  # (at once: Qt would do it after the next painting, which had no numbers)
         self._line.setVisible(bool(said.rows))
         self.header_link.setVisible(bool(said.header))
 

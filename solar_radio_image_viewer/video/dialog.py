@@ -33,7 +33,7 @@ from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.saving import remember_folder, told_path
 from ..ui.work_window import WorkWindow
-from ..utils.reasons import because, clause, ended
+from ..utils.reasons import because, clause, ended, together
 from ..utils.sizes import size_text
 from ..utils.words import counted
 from .creator import NOT_SHOWN
@@ -194,7 +194,7 @@ class VideoCreationDialog(
         buttons["in"].clicked.connect(lambda: self._zoom(factor=0.5))
         buttons["out"].clicked.connect(lambda: self._zoom(factor=2.0))
         buttons["reset"].clicked.connect(lambda: self._set_region(None))
-        buttons["degree"].clicked.connect(self._zoom_one_degree)
+        buttons["sun"].clicked.connect(self._zoom_to_the_sun)
         self.set_result(self._make_start_page(panel))
 
         self._make_times_row()
@@ -526,7 +526,7 @@ class VideoCreationDialog(
         """Say why there is no video."""
         logger.error(f"Video: {error_message}")
         why = because("The video could not be made", clause(error_message.strip().partition("\n")[0]))
-        text = f"{ended(why)} Nothing was written or replaced."
+        text = together(ended(why), "Nothing was written or replaced.")
         self.fail(text, ("Try again", self.create_video))
         self._end_watching()
         if self._after_video is not None and self._main_window is not None:

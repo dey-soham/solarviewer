@@ -7,20 +7,17 @@ A line is kept in pixels of the image: it goes with the sky under it as the
 regions do (core/marks.py), and stays when the tool is put away.
 """
 
-import logging
 import math
 from contextlib import suppress
 
 from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QFontMetricsF, QKeySequence, QPainter, QPen
 
-from ..shape_annotations import world_degrees
+from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, text_font
 from .geometry import segment_distance, snap_to_axis, snapped_end
 from .preview import contrast_colors, halo
 from .roi_stats import CASING, CHOSEN, CLICK_PX, GRAB_PX, HANDLE_GRAB_PX, CanvasOverlay, shift_held
-
-logger = logging.getLogger(__name__)
 
 RULER, PROFILE = "ruler", "profile"
 ENDS = ("x1", "y1", "x2", "y2")
@@ -195,7 +192,7 @@ class MeasuringMixin:
     ``_refresh_overlays``, ``refresh_tool_card``, ``_region_press_at``,
     ``remember_change``, ``_ruler_ends``, ``_ruler_mode``, ``_ruler_start``,
     ``say_undoable``, ``select_annotation``, ``selected_region``, ``select_region``,
-    ``show_status_message``, ``tool_in_hand``, ``window``
+    ``show_status_message``, ``tool_card_gives_way``, ``tool_in_hand``, ``window``
 
     ``_ruler_start`` and ``_profile_start`` are the first click of a line,
     ``{"x", "y"}``, until the second; ``_ruler_ends`` and ``_profile_cut`` the
@@ -208,6 +205,7 @@ class MeasuringMixin:
     _measure_press = None  # the mouse button is down on a line, or draws one
     _line_now = None  # the line from the first click to the mouse
     _line_chosen = None  # the line that was clicked with Move: RULER or PROFILE
+    _scales = None  # the coordinates of an image, and the size of its pixels
 
     def init_measuring(self):
         """The ears of both tools on the mouse and the keys: their lines are
@@ -556,16 +554,20 @@ class MeasuringMixin:
         (core/pane_figure.py)."""
         return hasattr(self.canvas, "view_preview")
 
-    def refresh_measurements(self):
+    def refresh_measurements(self, moving=False):
         """The lines on the picture, the plot of the profile and the tool's card
-        as they are now."""
+        as they are now. The card says the same while a line is ``moving``, and only
+        goes out of its way."""
         shown = self._measured_line(RULER) or self._measured_line(PROFILE) or self._measuring_now()
         if self._measure_layer is None and shown:
             self._measure_layer = MeasureLayer(self)
         if self._measure_layer is not None:
             self._measure_layer.refresh()
         self.refresh_profile()
-        self.refresh_tool_card()
+        if moving:
+            self.tool_card_gives_way()
+        else:
+            self.refresh_tool_card()
 
     def _point_mark(self, x, y, marker="o", size=6, **kwargs):
         """A point on a figure, in the colours that stand out on the image."""
@@ -618,6 +620,13 @@ class MeasuringMixin:
             self._draw_profile_cut()
 
     # ------------------------------------------------------------- the sky
+    def degrees_per_pixel(self):
+        """Along x and y of the image shown, which has coordinates. (CASA is asked once for
+        an image: with each step of a line that is drawn it is wanted several times.)"""
+        if self._scales is None or self._scales[0] is not self.current_wcs:
+            self._scales = self.current_wcs, pixel_scales_deg(self.current_wcs)
+        return self._scales[1]
+
     def _sky_axes(self):
         """What the image's sky coordinates are called, and their unit:
         ("Solar X", "Solar Y", "arcsec") or ("RA", "Dec", "deg")."""

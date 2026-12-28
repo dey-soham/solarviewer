@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QComboBox, QSpinBox
 from ..ui.icons import tile_icon
 from ..ui.styles import themed
 from ..ui.widgets import DecimalSpinBox
+from ..utils.words import superscript
 
 
 def follow_swatches(combo):
@@ -103,23 +104,23 @@ def name_in_title(widget, name, room=450):
     return QFontMetrics(widget.font()).elidedText(name, Qt.ElideMiddle, room)
 
 
-_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
 def readable_number(value, digits=4, powers=None):
     """``value`` to ``digits`` significant digits in plain decimals with
     thousands separated ("312,200", "0.01234"), or very large or small as
-    "3.122 × 10⁻⁵" rather than "3.122e-05"; "—" for none (NaN). ``powers``
-    says which of the two it is to be, for one beside others."""
+    "3.122 × 10⁻⁵" rather than "3.122e-05"; "—" for none (NaN), and below
+    zero with the sign for a minus. ``powers`` says which of the two it is to
+    be, for one beside others."""
     value = float(value)
     if not math.isfinite(value):
         return "—" if math.isnan(value) else str(value)
-    size = abs(value)
+    size, sign = abs(value), "−" if value < 0 else ""
     if size == 0 or not (powers if powers is not None else not 1e-3 <= size < 1e7):
         decimals = 0 if size == 0 else max(0, digits - 1 - math.floor(math.log10(size)))
-        return _trimmed(f"{float(f'{value:.{digits}g}'):,.{decimals}f}")
-    mantissa, exponent = f"{value:.{digits - 1}e}".split("e")
-    return f"{_trimmed(mantissa)} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
+        return sign + _trimmed(f"{float(f'{size:.{digits}g}'):,.{decimals}f}")
+    mantissa, exponent = f"{size:.{digits - 1}e}".split("e")
+    return f"{sign}{_trimmed(mantissa)} × 10{superscript(int(exponent))}"
 
 
 def _trimmed(number):

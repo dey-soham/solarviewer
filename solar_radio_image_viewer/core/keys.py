@@ -98,7 +98,7 @@ GROUPS = (
         Row(("Esc",), "Drop what is being drawn, or put the tool away; with the tool Move, deselect. "
                       "It also stops the images that play, leaves a field, and ends the full screen"),
     )),
-    Group("Colours and range", (
+    Group("Range and colours", (
         "full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look",
         Row(("Drag",), "On the histogram: an end of the range; a double-click takes the full one", "limits min max handle"),
     )),

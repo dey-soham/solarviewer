@@ -223,6 +223,10 @@ def find_fonts(sizes):
 
 
 USUAL_DIAMETER = 32.0  # arcmin, the Sun's for an image without a date
+SUN_RADII = 1.15  # from the Sun's middle to the edge of the view "The Sun"
+# A radio image shows more of the Sun than its disk: this far, in arcminutes, and
+# this far from the middle of an image that does not say where the Sun is
+RADIO_SUN = 30
 
 DEFAULT_SOLAR_DISK_STYLE = {
     "color": "white",

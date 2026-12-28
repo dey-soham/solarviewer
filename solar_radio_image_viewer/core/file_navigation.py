@@ -954,7 +954,7 @@ class FileNavigationMixin:
         thread.error.connect(on_error)
         FileNavigationMixin._remote_listings.add(thread)
         ended = base_finished(thread)
-        ended.connect(begin_activity(f"Listing {folder}…", self, blocking=False, stop=stop).finish)
+        ended.connect(begin_activity(f"Listing {self._folder_name()}…", self, blocking=False, stop=stop).finish)
         ended.connect(lambda: FileNavigationMixin._remote_listings.discard(thread))
         if on_done is not None:
             ended.connect(on_done)

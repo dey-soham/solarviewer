@@ -14,7 +14,7 @@ from typing import NamedTuple
 from ..solar_context.active_regions import region_number
 from ..solar_context.archives import NotCovered
 from ..solar_context.realtime_data import g_scale
-from ..utils.words import grouped
+from ..utils.words import grouped, superscript
 from . import noaa_events as ne
 
 EVENT_KINDS = {"xray": "X-ray", "optical": "H-alpha", "radio": "Radio", "cme": "CME", "other": "Other"}
@@ -59,7 +59,6 @@ AREAS = {
 BRIGHTNESS = {"F": "F faint", "N": "N normal", "B": "B brilliant"}
 LISTS_SEE = {"EOVSA": "A flare seen in microwaves. ", "STIX": "A flare in hard X-rays, seen from Solar Orbiter. "}
 SFU = "1 sfu, a solar flux unit, is 10⁻²² W/m²/Hz"
-SUPERSCRIPTS = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
 # ---------------------------------------------------------------- the rows
@@ -94,10 +93,11 @@ def clock_hours(when):
     return when.hour + when.minute / 60 + when.second / 3600
 
 
-def clock(hours):
-    """``hours`` from 00:00 as "13:16"."""
-    minutes = int(round(hours * 60))
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+def clock(hours, exact=False):
+    """``hours`` from 00:00 as "13:16"; ``exact``: with its seconds, "13:26:41", if it has some."""
+    seconds = round(hours * 3600) if exact else 60 * round(hours * 60)
+    text = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}"
+    return f"{text}:{seconds % 60:02d}" if seconds % 60 else text
 
 
 def _time_text(text, marks=TIME_MARKS, none="—"):
@@ -263,7 +263,7 @@ def class_meaning(text):
     if size:
         power = -8 + "ABCMX".index(text[0])
         return (
-            f"{text}: at its peak the X-rays at 1–8 Å reached {float(text[1:]):g} × 10{str(power).translate(SUPERSCRIPTS)} "
+            f"{text}: at its peak the X-rays at 1–8 Å reached {float(text[1:]):g} × 10{superscript(power)} "
             "W/m². A, B, C, M, X: each ten times the one before."
         )
     kind = radio_type(text)

@@ -19,6 +19,7 @@ from ..ui.batch import processes_at_once
 from ..ui.batch_window import APART, TOGETHER, BatchWindow
 from ..ui.styles import CONTROL_HEIGHT
 from ..ui.widgets import discard, hint, segmented
+from ..utils.words import listed
 
 NAME = "Convert files"
 UNIT, FRAME, FORMAT = "unit", "frame", "format"  # what it can be opened for
@@ -52,11 +53,6 @@ def _cannot(kinds, choices, now, lacks):
             why = lacks(others[0])
             cannot[choice] = why if len(kinds) == 1 else f"Not one of them can be: {why[:1].lower()}{why[1:]}"
     return cannot
-
-
-def _listed(words, last="and"):
-    """"a, b and c"."""
-    return f"{', '.join(words[:-1])} {last} {words[-1]}" if len(words) > 1 else "".join(words)
 
 
 class Change(QWidget):
@@ -209,7 +205,7 @@ class ConvertFiles(BatchWindow):
             return
         now = [unit for unit in UNITS if all(in_unit(kind.unit, unit) for kind in kinds)]
         self.unit.offer(now[0] if now else None, but=cannot)
-        units = _listed([unit or "no unit" for unit in units], "or")
+        units = listed([unit or "no unit" for unit in units], "or")
         said = "K is the brightness temperature" if now else f"Now in {units}"
         self.unit_note.setText(said if self.unit.can_change() else next(iter(cannot.values())))
 
@@ -267,7 +263,7 @@ class ConvertFiles(BatchWindow):
         ways += ["other coordinates"] if self.frame.can_change() else []
         ways += ["single Stokes planes"] if not self.stokes_label.isHidden() else []
         ways += ["another file format"] if self.format.can_change() else []
-        return f"Choose {_listed(ways or ['other images'], 'or')}"
+        return f"Choose {listed(ways or ['other images'], 'or')}"
 
     def suggested(self):
         """Those of 1.4 for each conversion alone; of several, the names say all of them."""
@@ -287,7 +283,7 @@ class ConvertFiles(BatchWindow):
         wanted, stokes = self.wanted(), self.stokes()
         ways = [UNITS[wanted.unit][0]] if wanted.unit else []
         ways += [FRAMES[self.frame.value][0]] if self.frame.value else []
-        said = [f"In {_listed(ways)}"] if ways else []
+        said = [f"In {listed(ways)}"] if ways else []
         if stokes == APART:
             said.append("one for each Stokes plane")
         elif stokes != TOGETHER:

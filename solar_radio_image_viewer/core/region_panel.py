@@ -417,9 +417,6 @@ class RegionPanelMixin:
         self.show_flux(np.nan)
         self.stats_table.hide()
         layout.addWidget(self.stats_table)
-        self.region_place = RegionPlace(self, values_at)
-        layout.addWidget(self.region_place)
-
         self.fit_gaussian_btn = _button(
             "Fit a source", self._fit_gaussian,
             "Find the flux density, the place and the size of the source in this region: a 2D Gaussian (Ctrl+G)",
@@ -456,6 +453,8 @@ class RegionPanelMixin:
             row.addStretch()
             actions.addLayout(row)
         layout.addLayout(actions)
+        self.region_place = RegionPlace(self, values_at)
+        layout.addWidget(self.region_place)
         # (most panes never have these: they are made as they are first asked for)
         self.fits, self.fit_block, self.histogram_block = SourceFits(self), None, None
         self.fits.changed.connect(self._fits_changed)

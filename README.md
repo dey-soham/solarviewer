@@ -341,7 +341,7 @@ Options:
 <summary><b>How to do what, and the keys</b></summary>
 
 #### Opening and Saving
-- **Open…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), a CASA image, a dynamic spectrum, a region file or a session; **Open recent** has the last thirty
+- **Open…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), a CASA image, a dynamic spectrum, a region file or a session; **Open recent** has the last thirty, and the right button on one opens it in a new tab
 - **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on the window that makes dynamic spectra of them. A path copied elsewhere opens with Ctrl+V
 - **Save figure…** (Ctrl+S), **Save image data**, **Save regions**, **Save video…** and **Save session…** — In the menu File. **Copy picture** (Ctrl+C), **Copy numbers** and **Copy as Python** are in the menu Edit
 

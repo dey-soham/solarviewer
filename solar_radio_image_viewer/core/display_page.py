@@ -6,7 +6,6 @@ Its controls are the state of the pane: what draws, compares, exports or keeps
 a pane reads them, by their names here.
 """
 
-import logging
 import math
 
 from PyQt5.QtCore import Qt, QTimer
@@ -42,8 +41,6 @@ from .panels import NO_IMAGE, STATS_TO_COME
 from .places import COMMANDS
 from .presets import AUTO_RANGES, format_gamma
 from .radial_filter import MODES
-
-logger = logging.getLogger(__name__)
 
 # The rules of the range with a button (modes of presets.AUTO_RANGES), and those
 # behind "More", with what the button says of each: ZScale too, which is a stretch
@@ -104,12 +101,12 @@ class DisplayPageMixin:
         for section in (self._polarization_section, self._colours_section, self._range_section):
             own.addWidget(section(self.intensity_block))
         self.chosen_block = self.settings_of_chosen(body)  # (composite_layers.py)
-        overlays, reading = self._overlays_section(body), self._reading_section(body)
-        for block in (self.intensity_block, self.chosen_block, overlays, reading):
+        overlays, resolution = self._overlays_section(body), self._resolution_section(body)
+        for block in (self.intensity_block, self.chosen_block, overlays, resolution):
             layout.addWidget(block)
         layout.addStretch()
         page.fold(overlays, within=(own,))
-        page.follow(reading)
+        page.follow(resolution)
         page.folded.connect(self._say_what_is_on)
         return page
 
@@ -119,11 +116,11 @@ class DisplayPageMixin:
         with one of those (_follow_threshold_use)."""
         self.polarization_block = section = Section("Polarization", parent=page)
         self.threshold_entry = QLineEdit("10")
-        self.threshold_entry.setAccessibleName("Threshold")
+        self.threshold_entry.setAccessibleName("Blank where weaker than")
         self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
         inline_unit(self.threshold_entry, "σ")
         self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
-        self.sun_limit_entry.setAccessibleName("Within")
+        self.sun_limit_entry.setAccessibleName("Blank further from the Sun than")
         self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
         inline_unit(self.sun_limit_entry, "′")
         for entry in (self.threshold_entry, self.sun_limit_entry):
@@ -754,10 +751,12 @@ class DisplayPageMixin:
         self.canvas.draw_idle()
 
     # -------------------------------------------------------- how it is read
-    def _reading_section(self, page):
-        """How the image is read: at which resolution, and with how many pixels then."""
-        section = Section("Reading", aside="", fold="reading", parent=page)
-        section.heading.setToolTip("How large images are read")
+    def _resolution_section(self, page):
+        """How many of its pixels the image is read with. It is there for an image
+        that can be read with fewer (show_image_stats)."""
+        self.resolution_block = section = Section("Resolution", aside="", fold="resolution", parent=page)
+        section.heading.setToolTip("How many of the image's pixels are read")
+        section.hide()
         self.downsample_status = section.aside  # says so of an image that is reduced (show_image_stats)
         self.downsample_toggle = Switch("Read large images at a lower resolution")
         self.downsample_toggle.setToolTip(
@@ -798,6 +797,7 @@ class DisplayPageMixin:
         self._image_size = size
         self.name_own_image()
         if not size:
+            self.resolution_block.hide()
             self.image_summary_meta.setToolTip("")
             self.image_info_label.setText(STATS_TO_COME)
             self.image_stats_table.hide()
