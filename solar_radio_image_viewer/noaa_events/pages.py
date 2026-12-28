@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
     QGridLayout,
+    QHBoxLayout,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -77,6 +78,9 @@ class Pages(QWidget):
     """``names``: {the name of a page: what it shows}, in their order. Each page
     comes with ``add``; ``changed`` tells the name of the one that is on show.
 
+    They reach to the right edge of the window. What is on them keeps SPACE_L from
+    it, but for the bar of what scrolls, which stands there (ScrollPage).
+
     A page is best added empty and filled then: Qt works out the style of all
     that is in a widget anew each time it is moved into another one."""
 
@@ -105,7 +109,10 @@ class Pages(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        layout.addWidget(self._bar)
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 0, SPACE_L, 0)
+        line.addWidget(self._bar)
+        layout.addLayout(line)
         layout.addWidget(self._stack, 1)
 
     def add(self, name, page):
