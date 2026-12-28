@@ -88,6 +88,7 @@ from .compare_sync import (
     sync_button,
 )
 from .header import PageHeader, clock_text, without_spacecraft
+from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
 from .status_line import PaneValues
@@ -1296,6 +1297,7 @@ class ImagePage(QWidget):
             self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
+        share_anew(self)
 
     def series_changed(self):
         """The images a pane goes through are others: its timeline may come
@@ -1463,6 +1465,7 @@ class ImagePage(QWidget):
         if on:
             pane.take_range_switch()
             self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def sync_all(self):
@@ -1473,6 +1476,7 @@ class ImagePage(QWidget):
         for pane in self.panes:
             if pane is not self._active:
                 self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def refresh_sync(self):

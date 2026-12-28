@@ -452,6 +452,13 @@ class OneRange(QObject):
         self._tell()
 
 
+def share_anew(page):
+    """Others of the panes of ``page`` are in one range now, as one was linked, let
+    go or closed: what it holds is found again, and said."""
+    for pane in page.panes:
+        pane.one_range.follow()
+
+
 def _in_sight(panes, rule):
     """(low, high) of what ``rule`` gives the images that the ``panes`` show."""
     ends = []
