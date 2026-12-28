@@ -39,6 +39,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
+from ..processing.fits_io import image_stem
 from ..processing.image_meta import observation_time
 from ..ui.controls import Choice, Switch, show_state
 from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
@@ -900,7 +901,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """An image in few words: when it was taken, or what stands beside and over it in a table."""
         headings = self._standing[1]
         if headings is None:
-            return self.caption(number)[-1]
+            its = self.caption(number)
+            return its[0 if self._pane.timeline.own_part(self._paths[number]) else -1]
         row, column = self.grid.cells.where(number)
         return f"{headings.rows[row]} {headings.columns[column]}"
 
@@ -919,7 +921,9 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         when = self._time_of(path)
         if when is None:
             return (os.path.basename(path.rstrip("/")),)
-        clock = time_text(when, self._decimals)
+        clock, own = time_text(when, self._decimals), self._pane.timeline.own_part(path)
+        if own:  # (one of several taken then)
+            return f"{clock} {own}", image_stem(own), clock
         if number not in self._dated:
             return (clock,)
         day = moment(when)
@@ -969,6 +973,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         when, frequency = self._time_and_frequency(path)
         name = os.path.basename(path.rstrip("/"))
         said = [name if when is None else f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC"]
+        said += [name] * bool(self._pane.timeline.own_part(path))  # (its time is that of others, too)
         said += (text[:1].upper() + text[1:] for text in self._its_peak(number))  # (a reason can begin small)
         if frequency is not None:
             said += frequency_names([frequency])

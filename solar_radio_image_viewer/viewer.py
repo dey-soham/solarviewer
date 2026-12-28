@@ -1399,7 +1399,8 @@ class SolarRadioImageViewerApp(
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
             given = self.tab_widget.tabBar().given_name(self.tab_widget.currentIndex())
-            self.setWindowTitle(f"{given or what_is_shown(tab).first} — SolarViewer")
+            shown = what_is_shown(tab)
+            self.setWindowTitle(f"{given or ' · '.join(filter(None, (shown.first, shown.own)))} — SolarViewer")
         else:
             self.setWindowTitle("SolarViewer")
 

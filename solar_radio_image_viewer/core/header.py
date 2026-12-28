@@ -71,8 +71,9 @@ class Shown(NamedTuple):
     first: str  # "13:26:41 UTC · 110.74 MHz"
     second: str = ""  # "10 March 2023 · image 21 of 59"
     shorter: tuple = ()  # the first in ever less room: "13:26:41 UTC · 111 MHz", ... "13:26:41"
-    whole: str = ""  # where it is, for the tooltip
+    whole: str = ""  # where it is, for the tooltip, and the day if the second line has no room for that
     name: str = ""  # that of its file, where the first line has it
+    own: str = ""  # what that has of its own, of several of one time: "…uniform.fits"
 
 
 def day_text(time):
@@ -182,8 +183,10 @@ def what_is_shown(pane):
     if is_made_up(pane.current_header):
         kind = MADE_UP
     first = re.sub("^an image ", "An image ", " · ".join(filter(None, first))) or name  # (at three times, say)
-    second = " · ".join(filter(None, [kind, day, cube, at]))
-    return Shown(first, second, shorter_forms(first), _place_of(pane, path), name if first.endswith(name) else "")
+    own = line.own_part(path) if clock and path else ""
+    second = " · ".join(filter(None, [kind, own or day, cube, at]))
+    whole = "\n".join(filter(None, [_place_of(pane, path), own and day]))
+    return Shown(first, second, shorter_forms(first), whole, name if first.endswith(name) else "", own)
 
 
 def _width(text, font):

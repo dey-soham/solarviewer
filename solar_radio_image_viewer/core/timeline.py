@@ -42,8 +42,9 @@ from ..processing.sky_view import suns_middle
 from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
+from ..ui.document_tabs import own_parts
 from ..ui.errors import SELECTION_NEEDED
-from ..ui.timeline import EPOCH, Bubble, TimelineStrip
+from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
@@ -98,6 +99,7 @@ class Line:
     def __init__(self, steps, times, gaps=()):
         self.steps, self.gaps = steps, gaps
         self.places = {step: place for place, step in enumerate(steps)}
+        self._own_parts = {}  # the first of several taken at one time -> what each has of its own in its name
         self.times = None  # in seconds
         if any(time is not None for time in times):
             seconds = np.array([np.nan if time is None else (time - EPOCH).total_seconds() for time in times])
@@ -141,6 +143,17 @@ class Line:
         """When an image was taken, in seconds, or None."""
         place = self.places.get(step) if self.exact else None
         return None if place is None or self.times is None else float(self.times[place])
+
+    def own_part(self, step):
+        """What tells the image by its name from the others that were taken when it was."""
+        when = self.time_of(step)
+        if when is None:
+            return ""
+        first, after = (int(np.searchsorted(self.times, when, side)) for side in ("left", "right"))
+        if first not in self._own_parts:
+            names = {os.path.basename(path.rstrip("/")) for path in self.steps[first:after]}
+            self._own_parts[first] = own_parts(names) if len(names) > 1 else {}
+        return self._own_parts[first].get(os.path.basename(step.rstrip("/")), "")
 
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""
@@ -317,6 +330,16 @@ class PaneTimeline(QObject):
     def time_of(self, step):
         """When an image was taken, in seconds, or None."""
         return None if self._line is None else self._line.time_of(step)
+
+    def clock_of(self, step):
+        """The time of the day of an image with the digits of the strip, "" if that is not known."""
+        when = self.time_of(step)
+        return "" if when is None else time_text(when, self.strip.track.decimals)
+
+    def own_part(self, step):
+        """What the name of an image has that tells it from the others of its time, at one
+        frequency (one observation, cleaned in several ways); "" of one that is alone at its time."""
+        return "" if self._line is None or self.along_planes else self._line.own_part(step)
 
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""

@@ -553,7 +553,7 @@ class ImageRangeMixin:
         vanish, before = self.one_range.quiet_vanishes, self._range_to_keep()
         if before is not None:
             low, high = before
-            self._keep_link.setText(f"Keep {readable_number(low, 3)} to {readable_number(high, 3)}")
+            self._keep_link.setText(f"Keep {readable_number(low, 3)} to {readable_number(high, 3)}".replace("-", "−"))
             self._keep_link.setToolTip(
                 f"{self.range_words(low, high)}, which this image had by itself, for all of them")
         self._keep_link.setVisible(before is not None)
