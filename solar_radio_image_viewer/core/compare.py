@@ -374,7 +374,7 @@ def _taken(pane):
 def words_of(panes):
     """{pane: what its image is}, as :func:`pane_words` has it. Where images are of several
     days, or are taken so soon after each other that two would say the same, the time
-    says that, too: "03-09 13:00 · 110.74 MHz", "13:26:41.5 · 110.74 MHz"."""
+    says that, too: "9 Mar 13:00 · 110.74 MHz", "13:26:41.5 · 110.74 MHz"."""
     said = {pane: pane_words(pane) for pane in panes}
     times = {pane: _taken(pane) for pane in panes}
     times = {pane: time for pane, time in times.items() if time and said[pane].split(" · ")[0] == f"{time:%H:%M:%S}"}

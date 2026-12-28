@@ -450,11 +450,11 @@ def far_apart(*times):
 def clocks(*times):
     """When some images were taken, as short as tells them apart: "13:21:48"; with parts of
     a second where they are less than one from each other, and with the day where they
-    are far apart: "03-09 13:00", which no line ends within."""
+    are far apart: "9 Mar 13:00", which no line ends within."""
     in_order = sorted(times)
     if far_apart(*times):
-        year = "" if in_order[0].year == in_order[-1].year else "%Y-"
-        return [f"{time:{year}%m-%d\u00a0%H:%M}" for time in times]
+        year = "" if in_order[0].year == in_order[-1].year else "%Y "
+        return [f"{time.day} {time:%b {year}%H:%M}".replace(" ", "\u00a0") for time in times]
     second = timedelta(seconds=1)
     least = min((after - before for before, after in zip(in_order, in_order[1:]) if after > before), default=second)
     end = next(end for end, step in ((-7, second), (-5, second / 10), (-3, second / 1000), (None, least)) if least >= step)
