@@ -101,6 +101,7 @@ LETTERS = "ABCDEF"
 LAYOUTS = (
     (1, "square", "One image"),
     (2, "columns-2", "Two images side by side"),
+    (3, "columns-3", "Up to three images side by side"),
     (4, "grid-2x2", "Up to four images in a grid"),
     (6, "grid-3x2", "Up to six images in two rows of three"),
 )
@@ -138,8 +139,8 @@ def _positions(size):
     """(row, column) of each slot of a layout of ``size``."""
     if size == 1:
         return [(0, 0)]
-    if size == 2:
-        return [(0, 0), (0, 1)]
+    if size in (2, 3):
+        return [(0, column) for column in range(size)]
     if size == 4:
         return [(0, 0), (0, 1), (1, 0), (1, 1)]
     return [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
@@ -1132,7 +1133,7 @@ class ImagePage(QWidget):
             self.offer_page("Layers", pane.composite is not None)
 
     def _layout_choices(self):
-        """The commands that give the page one, two, four or six slots."""
+        """The commands that give the page so many slots as LAYOUTS has them."""
         group, actions = QActionGroup(self), {}
         group.setExclusive(True)
         for size, name, tip in LAYOUTS:
@@ -1663,7 +1664,7 @@ class ImagePage(QWidget):
         return MAX_PANES
 
     def set_layout(self, size):
-        """Show ``size`` slots (1, 2, 4 or 6); not fewer than there are panes."""
+        """Show ``size`` slots (one of LAYOUTS); not fewer than there are panes."""
         if size not in self._layout_actions or size < len(self.panes):
             self._layout_actions[self.layout_size].setChecked(True)
             return

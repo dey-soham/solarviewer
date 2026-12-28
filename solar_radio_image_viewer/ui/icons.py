@@ -116,6 +116,7 @@ DRAWINGS = {
     "combine": "Combine: header",
     "square": "one image on the page",
     "columns-2": "two images side by side",
+    "columns-3": "three images side by side",
     "grid-2x2": "four images on the page",
     "grid-3x2": "six images on the page",
     "link-2": "the panes follow each other",
