@@ -154,7 +154,8 @@ class ContourCard(OverlayCard):
         self.chips.set_levels(layer["pos_levels"], offered)
         self.negative_switch.setChecked(bool(layer["neg_levels"]))
         _set_colour(self.color_combo, layer["pos_color"])
-        self.linewidth_spin.setValue(layer["pos_linewidth"])
+        if self.linewidth_spin.value() != layer["pos_linewidth"]:  # (else it is being typed: "2", and then ".5")
+            self.linewidth_spin.setValue(layer["pos_linewidth"])
         self.show_image()
 
     def _offer_stokes(self, layer):
@@ -215,8 +216,11 @@ class ContourCard(OverlayCard):
         """Draw the set with these ``settings``; the others stay."""
         layers = [contour_layer_settings(layer) for layer in self.viewer.contour_layers]
         layers[self._at] = {**self.style, **settings}
+        there = self.isVisible()
         self.viewer.set_contours(layers)
         self.show_style()
+        if there and self.isHidden():  # (the window that says what is being read, if it takes long, had it go)
+            self.open_again()
 
     def _set_chosen(self, at):
         if not self._filling and at >= 0:

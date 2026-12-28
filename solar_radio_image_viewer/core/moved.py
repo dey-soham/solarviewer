@@ -59,10 +59,23 @@ class Moved(NamedTuple):
         panel ("Page Display > Range")."""
         if not isinstance(self.now, Now):
             return [self.now]
+        ways = sorted(filter(self.now.place.startswith, SHOWN_BY), key=len, reverse=True)  # (the nearest first)
+        return [what for what in (*self.itself, *(SHOWN_BY[way] for way in ways)) if what]
+
+    @property
+    def itself(self):
+        """Those of ``shown_by`` that are the thing, and not the way to it."""
+        if not isinstance(self.now, Now):
+            return [self.now]
+        return [self.now.part, self.now.place if self.now.place.startswith(PAGE) else ""]
+
+    @property
+    def there_for(self):
+        """What it is there for, if it is not always there."""
+        if not isinstance(self.now, Now):
+            return ""
         place = self.now.place
-        on_page = [place] if place.startswith(PAGE) else []
-        others = [what for start, what in SHOWN_BY.items() if place.startswith(start)]
-        return [what for what in (self.now.part, *on_page, *others) if what]
+        return next((THERE_FOR[what] for what in (self.now.part, place, place.split(BETWEEN)[0]) if what in THERE_FOR), "")
 
 
 # Places that are in no menu
@@ -101,16 +114,18 @@ RIGHT_TAB = "Right click on a tab"
 # way to what is not there now, as a page that comes with several images
 SHOWN_BY = {
     OVERVIEW: "all images", COMPOSITES: "composite", CARD: "annotate", START: "new tab", PREFERENCES: "preferences",
-    STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "window.tab_widget.strip", PANEL: "inspector",
+    STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "tabs", PANEL: "inspector",
     IMAGES: "composite", **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "two images"),
-    RIGHT_TAB: "window.tab_widget.strip",
+    RIGHT_TAB: "tabs", REGION: "draw_block",
     **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
 }
 
 # What these are there for, which are not always there: by a part, or a page
 THERE_FOR = {
-    "stokes_picker": MORE_STOKES, POLARIZATION: MORE_STOKES, REGIONS: "several regions",
+    "stokes_picker": MORE_STOKES, POLARIZATION: MORE_STOKES, REGION: "a region", REGIONS: "several regions",
     "timeline.strip": "the images of a folder", "Page Time": "the images of a folder",
+    **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "several images side by side"),
+    IMAGES: "a composite", **dict.fromkeys((TABS, RIGHT_TAB), "several tabs"),
 }
 
 MOVED = tuple(Moved(*one) for one in (
@@ -295,9 +310,9 @@ MOVED = tuple(Moved(*one) for one in (
     ("layout-four", "Up to four images in a grid", "Bar under the image", "four images"),
     ("layout-six", "Up to six images in two rows of three", "Bar under the image", "six images"),
     ("pane-add", "Add image…", "Empty pane of the page", Now("Open… or drop an image here", AN_EMPTY_PANE)),
-    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a pane", A_PANE)),
-    ("pane-close", "Close pane", "Header of a pane", Now("Close pane", A_PANE)),
-    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other panes", A_PANE)),
+    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a pane", A_PANE, "frame.header")),
+    ("pane-close", "Close pane", "Header of a pane", Now("Close pane", A_PANE, "frame.close_button")),
+    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other panes", A_PANE, "frame.link_button")),
     ("sync", "How the panes follow each other (chain, A B)", "Bar under the image", Now("Follow each other on", FOLLOW)),
     ("sync-view", "Zoom & pan", "Panes follow each other on", Now("Place", FOLLOW)),
     ("sync-cursor", "Cursor crosshair", "Panes follow each other on", Now("Pointer", FOLLOW)),

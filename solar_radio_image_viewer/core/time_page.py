@@ -201,6 +201,7 @@ class TimePageMixin:
         self._highest_line = QWidget()
         highest = QHBoxLayout(self._highest_line)
         highest.setContentsMargins(0, 0, 0, 0)
+        highest.setSpacing(SPACE_S)
         highest.addStrut(LINE)
         highest.addWidget(self._highest_label, 1)
         highest.addWidget(self.highest_button)

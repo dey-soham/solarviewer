@@ -154,8 +154,6 @@ class Moment(QFrame):
         self.leave_button = QToolButton()
         self.leave_button.setObjectName("RowButton")
         self.leave_button.setFixedSize(HEAD, HEAD)
-        self.leave_button.setAccessibleName("Leave this event")
-        self.leave_button.setToolTip("Leave this event (Esc): what was on at the time marked shows again")
         set_icon(self.leave_button, "x")
         self.leave_button.clicked.connect(leave)
         self.leave_button.hide()
@@ -180,12 +178,14 @@ class Moment(QFrame):
         lines.addLayout(top)
         lines.addLayout(under)
 
-    def say(self, heading, facts=(), ways=(), note="", leaves=False):
+    def say(self, heading, facts=(), ways=(), note="", leaves=""):
         """``heading`` over the ``facts`` (Ways, a plain one with no ``go``) and
-        a ``note`` on what it means, with the ``ways`` from here. ``leaves``: it
-        is of an event, which its x leaves."""
+        a ``note`` on what it means, with the ``ways`` from here. ``leaves``: the
+        word for what is chosen, an "event" or a "region", which its x leaves."""
         self.heading.setFullText(heading)
-        self.leave_button.setVisible(leaves)
+        self.leave_button.setVisible(bool(leaves))
+        self.leave_button.setAccessibleName(f"Leave this {leaves}")
+        self.leave_button.setToolTip(f"Leave this {leaves} (Esc): what was on at the time marked shows again")
         self.facts.show_ways(facts)
         self.ways.show_ways(ways)
         self.note.setFullText(note)

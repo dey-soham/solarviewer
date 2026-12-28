@@ -39,7 +39,7 @@ NO_FLARES = "No flares listed for this range"
 
 
 def offset_text(seconds):
-    """``−3 s``, ``+2 min``, ``−1.5 h``, ``−35 d``: how far one time is from another."""
+    """``−3 s``, ``+2 min``, ``−1.5 h``, ``−35 d``, ``+3.8 years``: how far one time is from another."""
     sign = "−" if seconds < 0 else "+"
     size = abs(seconds)
     if size < 90:
@@ -49,7 +49,10 @@ def offset_text(seconds):
     if size < 48 * 3600:
         hours = f"{size / 3600:.1f}"
         return f"{sign}{hours[:-2] if hours.endswith('.0') else hours} h"
-    return f"{sign}{size / 86400:.0f} d"
+    if size < 730 * 86400:
+        return f"{sign}{size / 86400:.0f} d"
+    years = size / 86400 / 365.25
+    return f"{sign}{years:.{0 if years >= 10 else 1}f} years"
 
 
 class HelioAxis(DayAxis):
@@ -644,16 +647,23 @@ class FrameBand(QWidget):
             text = f"{when:%H:%M:%S} · {offset_text(gap)[1:]} {'earlier' if before else 'later'}"
             width = metrics.horizontalAdvance(text)
             box = QRectF(x + size + 4, y, width, self.LANE) if before else QRectF(x - size - 4 - width, y, width, self.LANE)
-        painter.setPen(QColor(palette["text_3"]))
+        self._say(painter, palette, box, text, "text_3")
+
+    @staticmethod
+    def _say(painter, palette, box, text, token):
+        """``text`` in ``box``, on a ground of its own: no line of the ruler goes through it."""
+        painter.fillRect(box.adjusted(-2, 1, 2, -1), QColor(palette["window"]))
+        painter.setPen(QColor(palette[token]))
         painter.drawText(box, Qt.AlignVCenter, text)
 
     def _paint_flares(self, painter, palette, y, left, right):
         height = self.LANE
         if not self.flares:
             painter.setFont(text_font(FONT_CAPTION))
-            painter.setPen(QColor(palette["text_3"]))
-            text = painter.fontMetrics().elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
-            painter.drawText(QRectF(left, y, right - left, height), Qt.AlignCenter, text)
+            metrics = painter.fontMetrics()
+            text = metrics.elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
+            width = metrics.horizontalAdvance(text)
+            self._say(painter, palette, QRectF((left + right - width) / 2, y, width, height), text, "text_3")
             return
         spots = []  # (x0, x1, label)
         for start, peak, end, label, _tip in self.flares:
@@ -687,8 +697,7 @@ class FrameBand(QWidget):
             if place is None:
                 continue
             taken.append(place)
-            painter.setPen(QColor(palette["text"]))
-            painter.drawText(QRectF(place[0], y, width, height), Qt.AlignVCenter, label)
+            self._say(painter, palette, QRectF(place[0], y, width, height), label, "text")
 
     def _cursor_label(self):
         """The observed time of the frame shown, or where the cursor is."""

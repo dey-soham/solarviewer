@@ -392,6 +392,7 @@ class Key:
             self.room = _widest([self.taken, *(self._needs(words(other, kelvin), True) for other in others)])
         self.columns = 0  # of those beside the image: 3, 2 or 1, 0 where the names are on it
         self.below = False  # those are not beside the image, but under its axes
+        self.apart = False  # and as wide as its figure lets it be, however wide the image is
         self.after = 0  # points: what stands between the image and them, as the colorbar of one under contours
         self.corners = _CORNERS  # of the image, where the names may stand
         self._artist = None
@@ -456,12 +457,14 @@ class Key:
             self._artist.remove()
             self._artist = None
 
-    def stand(self, columns, below=False, after=0):
+    def stand(self, columns, below=False, after=0, apart=False):
         """Stand beside the image with so many ``columns``, whatever room there
         is, ``after`` so many points for what is there too, or whole ``below`` the
         axes; with 0 on the image. (For a page and for the frames of a video,
-        which are laid out round it.)"""
-        self.columns, self.below, self.after = columns, below, after
+        which are laid out round it.) Below them it begins where the image does; or,
+        ``apart``, as far to the left of that as it takes to be within the figure, with
+        the rows of many images in two columns: the image is not made smaller for it."""
+        self.columns, self.below, self.after, self.apart = columns, below, after, apart
         self.settle()
 
     def width(self, columns, room=None):
@@ -485,11 +488,18 @@ class Key:
         axes.apply_aspect()
         # (under the ticks and what is written there)
         low = axes.get_tightbbox(axes.figure.canvas.get_renderer()).y0 - axes.get_window_extent().y0
-        box = self._box(3, *_INKS[self.dark])
-        return self._add(
-            AnnotationBbox(box, (0, 0), xycoords="axes fraction", xybox=(0, low * 72 / axes.figure.dpi - 8),
+        at, box = 0, self._box(3, *_INKS[self.dark])
+        if self.apart:
+            page, scale = axes.figure.bbox, 72 / axes.figure.dpi
+            wide = self.wide_below(page.width * scale)
+            box = self._box_below(page.width * scale, max(wide, axes.bbox.width * scale))
+            at = min(0, (page.x1 - axes.bbox.x0) * scale - _PAGE_EDGE - wide)
+        made = self._add(
+            AnnotationBbox(box, (0, 0), xycoords="axes fraction", xybox=(at, low * 72 / axes.figure.dpi - 8),
                            boxcoords="offset points", box_alignment=(0, 1), frameon=False, pad=0, annotation_clip=False)
         )
+        made.set_in_layout(not self.apart)
+        return made
 
     def _on_image(self, columns):
         """Put it there. Returns how much of the axes it takes, across and up,
@@ -581,44 +591,98 @@ class Key:
         def wide(text, size, weight="normal"):
             return _width(re.sub(r"\d", _WIDEST_DIGIT, text) if any_digits else text, size, weight)
 
+        # (sooner or later one of them has none)
+        columns = self._columns(rows, wide, wide(NONE_THERE, self.size) if any_digits else 0.0)
+        return *columns, max((wide(line, small) for line in words_.foot), default=0.0), wide(words_.short, small)
+
+    def _columns(self, rows, wide=None, least=0.0):
+        """The widths of the three columns of these ``rows``, in points, of the values
+        at ``least`` that; ``wide`` measures a text."""
+        wide, small = wide or _width, self.size - 0.5
         columns = [
             max((wide(texts[k], self.size, _WEIGHTS[k]) for ramp, texts, _ in rows if ramp is not None), default=0.0)
             for k in range(3)
         ]
-        if any_digits:  # (sooner or later one of them has none)
-            columns[2] = max(columns[2], wide(NONE_THERE, self.size))
+        columns[2] = max(columns[2], least)
         for name, _, value in (texts for ramp, texts, _ in rows if ramp is None):
             # (a heading of the values may reach over the columns before them, up to one of the names)
             before = sum(w + _COLUMN_GAP for w in columns[:2] if w)
             columns[2] = max(columns[2], wide(value, small) + (wide(name, small) + _COLUMN_GAP if name else 0) - before)
-        return *columns, max((wide(line, small) for line in words_.foot), default=0.0), wide(words_.short, small)
+        return columns
 
     def _widths(self, columns, room=None):
         """(of each column of the rows, of the whole box), in points: in its
         ``room``, or another."""
         room = room or self.room
         widths, foot = room[:columns], room[3 if columns == 3 else 4]
-        table = _RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP if self._rows() else 0
-        return widths, max(table, _PATCH[0] if self._polarized() else 0, foot)
+        return widths, max(_wide(widths) if self._rows() else 0, _PATCH[0] if self._polarized() else 0, foot)
 
-    def _box(self, columns, ink, soft, warning, small=False):
+    def _box(self, columns, ink, soft, warning, small=False, foot=None):
         """All of it, or with fewer ``columns``; with none the layers are the
         line of their colours, under the names of the pictures."""
-        from matplotlib.offsetbox import TextArea, VPacker
+        from matplotlib.offsetbox import VPacker
 
+        rows, widths = [row for row in self._rows() if columns == 3 or row[0] is not None], self._widths(max(columns, 1))[0]
         if columns == 0:
-            parts = [self._table(1, ink, soft, warning, len(self.words.pictures))] if self.words.pictures else []
+            rows = rows[: len(self.words.pictures)]
+            parts = [self._table(rows, widths, ink, soft, warning)] if rows else []
             return VPacker(children=[*parts, self._line_of_colours(ink)], align="left", pad=0, sep=6)
         parts = []
-        if self._rows():
-            parts.append(self._table(columns, ink, soft, warning))
+        if rows:
+            parts.append(self._table(rows, widths, ink, soft, warning))
         if self._polarized():
             parts.append(_polarized_patch(self.drawing.facts.layers[1].range.high, ink, soft, self.size, small))
-        foot = self.words.foot if columns == 3 else [self.words.short] if self.words.short else []
+        foot = foot or (self.words.foot if columns == 3 else [self.words.short] if self.words.short else [])
         if foot and not (small and self._polarized()):  # (the small patch says it)
-            style = dict(color=soft, fontsize=self.size - 0.5, linespacing=1.35)
-            parts.append(TextArea("\n".join(foot), textprops=style))
+            parts.append(self._foot(foot, soft))
         return VPacker(children=parts, align="left", pad=0, sep=6)
+
+    def _foot(self, lines, soft):
+        from matplotlib.offsetbox import TextArea
+
+        style = dict(color=soft, fontsize=self.size - 0.5, linespacing=1.35)
+        return TextArea("\n".join(lines), textprops=style)
+
+    def wide_below(self, room):
+        """How wide it is under the axes, in points, where it may have so much ``room``."""
+        parts = self._halves(room)
+        if not parts:
+            return self._widths(3)[1]
+        pictures, *halves = parts
+        rows = sum(_wide(self._columns(half)) for half in halves) + _HALVES_GAP
+        return max(rows, _wide(self._columns(pictures)) if pictures else 0, self.room[3])
+
+    def _halves(self, room):
+        """(the rows of the pictures, the first half of those of the layers, the others),
+        each half with the heading, where there are many and both have ``room`` beside
+        each other; None: all are under each other."""
+        rows, count = self._rows(), len(self.words.pictures)
+        pictures, heading = rows[:count], [row for row in rows if row[0] is None]
+        layers = [row for row in rows[count:] if row[0] is not None]
+        if len(layers) < _MANY:
+            return None
+        middle = (len(layers) + 1) // 2
+        halves = [*heading, *layers[:middle]], [*heading, *layers[middle:]]
+        wide = sum(_wide(self._columns(half)) for half in halves) + _HALVES_GAP
+        return (pictures, *halves) if wide <= room - 2 * _PAGE_EDGE else None
+
+    def _box_below(self, room, across):
+        """All of it, as wide as ``room`` points at most, and what is said under the rows
+        on as few lines as it takes ``across``."""
+        from matplotlib.offsetbox import HPacker, VPacker
+
+        (ink, soft, warning), parts, foot = _INKS[self.dark], self._halves(room), []
+        for said in self.words.foot:
+            if foot and _width(f"{foot[-1]} · {said}", self.size - 0.5) <= across:
+                foot[-1] += f" · {said}"
+            else:
+                foot.append(said)
+        if not parts:
+            return self._box(3, ink, soft, warning, foot=foot)
+        pictures, *halves = [self._table(rows, self._columns(rows), ink, soft, warning) if rows else None for rows in parts]
+        rows = HPacker(children=halves, align="top", pad=0, sep=_HALVES_GAP)
+        parts = [pictures, rows, self._foot(foot, soft) if foot else None]
+        return VPacker(children=[part for part in parts if part], align="left", pad=0, sep=6)
 
     def _line_of_colours(self, ink):
         """The colours of the layers side by side, as along an axis, with the
@@ -643,17 +707,14 @@ class Key:
             line.add_artist(Text(x, y, name, **style))
         return line
 
-    def _table(self, columns, ink, soft, warning, count=None):
-        """A row for each image, or the first ``count``: its colours, its name,
-        when it was taken, its peak."""
+    def _table(self, rows, widths, ink, soft, warning):
+        """The ``rows``, each of an image: its colours, its name, when it was taken, its
+        peak; or as many of these columns as have ``widths``."""
         from matplotlib.offsetbox import DrawingArea
         from matplotlib.text import Text
 
-        rows, size = self._rows()[:count], self.size
-        if columns < 3:
-            rows = [row for row in rows if row[0] is not None]
-        widths, line = self._widths(columns)[0], 1.62 * size
-        table = DrawingArea(_RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP, len(rows) * line)
+        size, line = self.size, 1.62 * self.size
+        table = DrawingArea(_wide(widths), len(rows) * line)
         for number, (ramp, texts, far) in enumerate(rows):
             y, x = (len(rows) - number - 0.5) * line, _RAMP[0] + 8
             if ramp:
@@ -673,9 +734,17 @@ class Key:
 _RAMP = 24, 7  # points: the bar of an image's colours
 _LINE = 48  # and the most that a line of many images' colours is long
 _COLUMN_GAP = 11
+_HALVES_GAP = 18  # and between the two halves of the rows of many images
+_MANY = 5  # so many are in two halves under a narrow image
+_PAGE_EDGE = 2  # points: that keeps from the edge of its figure
 _WEIGHTS = "medium", "normal", "normal"  # of the names, the offsets, the values
 _WIDEST_DIGIT = "4"  # in the application's font
 _PATCH = 134, 34  # points: that of Stokes V and I
+
+
+def _wide(columns):
+    """How wide the rows of a key with these ``columns`` are, in points."""
+    return _RAMP[0] + 8 + sum(width + _COLUMN_GAP for width in columns if width) - _COLUMN_GAP
 
 
 def _widest(needs):

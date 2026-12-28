@@ -49,6 +49,7 @@ CELL = 28  # px, a row of the table
 AT_ONCE = 4  # rows of it: it scrolls in itself
 BAR = 3  # px, at the left of the row that is chosen
 NAME, PEAK, MEAN, FLUXES = range(4)  # its columns
+COPY_TIP = "Copy where the region is and its numbers: a spreadsheet takes them as cells"
 # While the mouse has a region it is measured so often, unless its box has more pixels
 HELD_MS, HELD_PIXELS = 40, 200_000
 
@@ -326,8 +327,7 @@ class RegionPanelMixin:
     ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``, ``measure_page``,
     ``own_label``, ``page``, ``place_text``, ``psf``, ``rect_action``, ``_region_layer``, ``_region_press_at``,
     ``region_in_short``, ``regions``, ``region_marks``, ``selected_region``, ``series_layers``,
-    ``show_status_message``, ``stokes_combo``,
-    ``value_unit``, ``window``
+    ``show_status_message``, ``show_words``, ``stokes_combo``, ``value_unit``, ``window``
     """
 
     def create_region_blocks(self, values_at):
@@ -338,8 +338,7 @@ class RegionPanelMixin:
 
     # ------------------------------------------------------ none is selected
     def _draw_block(self):
-        """In the place of a region's numbers: how one is drawn, or why it has
-        none."""
+        """Where no region is selected: how one is drawn."""
         self.draw_block = QWidget()
         layout = QVBoxLayout(self.draw_block)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -430,10 +429,7 @@ class RegionPanelMixin:
             "Light curve", lambda: self.window().show_time_series(),
             "How this region changes from image to image of the folder (Ctrl+Shift+T)",
         )
-        self.copy_region_btn = _button(
-            "Copy", lambda: self.window().copy_region_numbers(),
-            "Copy where the region is and its numbers: a spreadsheet takes them as cells",
-        )
+        self.copy_region_btn = _button("Copy", lambda: self.window().copy_region_numbers(), COPY_TIP)
         # What needs values in the region, with their tooltips
         self._region_uses = {button: button.toolTip() for button in (self.histogram_btn, self.fit_gaussian_btn)}
         self.export_region_btn = QPushButton("Save…")
@@ -532,8 +528,15 @@ class RegionPanelMixin:
         """The regions, which is selected, or the image are others: the
         page follows."""
         region = self.selected_region
-        measured = region is not None and self.current_roi is not None
-        self.draw_block.setVisible(not measured)
+        self.draw_block.setVisible(region is None)
+        # (why the selected one has no numbers stands in the place of those)
+        where = self.draw_block if region is None else self.region_block
+        if self.info_label.parentWidget() is not where:
+            where.layout().insertWidget(0 if region is None else 1, self.info_label)
+        measured = self.current_roi is not None
+        self.info_label.setVisible(not measured)
+        self.copy_region_btn.setEnabled(measured)
+        self.copy_region_btn.setToolTip(COPY_TIP if measured else self.info_label.text())
         for control in (self.draw_region_btn, self.regions_of_file_btn):
             control.setVisible(not self.regions)
         self.region_block.setVisible(region is not None)
@@ -547,6 +550,7 @@ class RegionPanelMixin:
         self.fits.follow()
         self.show_fit()
         self._refresh_histogram()
+        self.show_words()
 
     def region_drawn(self, done):
         """One has just been drawn: its numbers are seen, unless more are to

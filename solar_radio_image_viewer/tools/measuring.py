@@ -12,7 +12,7 @@ import math
 from contextlib import suppress
 
 from PyQt5.QtCore import QPointF, QRectF, Qt
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen
+from PyQt5.QtGui import QColor, QFontMetricsF, QKeySequence, QPainter, QPen
 
 from ..shape_annotations import world_degrees
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, text_font
@@ -187,7 +187,7 @@ class MeasuringMixin:
     Host attributes/methods used:
 
     ``canvas``, ``card_can_come_back``, ``chosen_annotations``, ``content_changed``,
-    ``current_image_data``, ``current_wcs``, ``cut_is_radial``, ``cut_through``,
+    ``copy_ruler``, ``current_image_data``, ``current_wcs``, ``cut_is_radial``, ``cut_through``,
     ``_data_in_axes``, ``_draw_profile_cut``, ``_draw_ruler``, ``end_tool``,
     ``imagename``, ``keep_card_clear``, ``_log_distance``, ``_nav_axes``, ``page``,
     ``_profile_cut``, ``_profile_method``, ``_profile_mode``, ``profile_panel``,
@@ -301,6 +301,22 @@ class MeasuringMixin:
             if segment_distance((mouse.x(), mouse.y()), (begin.x(), begin.y()), (end.x(), end.y())) <= GRAB_PX:
                 return name, "all"
         return None
+
+    def line_at(self, event):
+        """Whose line the mouse at ``event`` is on, of those that this tool can
+        take: RULER or PROFILE, or None."""
+        grab = self.measure_grab(event)
+        return grab[0] if grab is not None else None
+
+    def offer_line(self, menu, name):
+        """What one does with the line ``name`` under the pointer, for the
+        ``menu`` of a right click on it (core/canvas_menu.py)."""
+        if self.tool_in_hand() == "move":
+            self._choose_line(name)  # (then Delete is for it)
+        menu.addSection(KINDS[name])
+        menu.entry("Copy its numbers", self.copy_ruler if name == RULER else self.profile_panel.copy)
+        menu.entry("Remove", lambda: self.remove_line(name), QKeySequence(Qt.Key_Delete).toString(QKeySequence.NativeText))
+        menu.addSeparator()
 
     def measure_cursor(self, event):
         """The cursor for the mouse at ``event``: over a line that a press takes,

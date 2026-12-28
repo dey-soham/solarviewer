@@ -11,8 +11,9 @@ shows, if that has times about then, of its folder, or of the frequency folder
 beside it nearest ``f`` (pipelines writing final_images/FREQ_*MHz/), a cube
 at its channel nearest that, and brings this window to the front; not so with
 "passing": true, one of many as a time is dragged along, or false, where it is
-let go. {"open_image": path} opens an image here, and {"open_spectrum": path}
-a dynamic spectrum in the dynamic spectrum viewer. To a tool that said hello:
+let go. {"open_image": path} opens an image here, {"open_spectrum": path} a
+dynamic spectrum in the dynamic spectrum viewer, and {"start_tool":
+"create_dynamic_spectra"} starts that tool. To a tool that said hello:
 {"open": path, "raise": true} (the dynamic spectrum viewer), {"raise": true},
 {"theme": "light"}, {"close": true} (all of them), and to the dynamic spectrum
 viewer {"images": [{"time": "<UTC ISO time>", "freq_mhz": f, "bandwidth_mhz":
@@ -44,7 +45,7 @@ from ..processing.fits_io import is_casa_image
 from ..processing.image_meta import casa_header, exposure_time, image_header
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
-from .external_tools import SPECTRUM_VIEWER
+from .external_tools import SPECTRUM_MAKER, SPECTRUM_VIEWER
 from .image_of_time import FAR, ROUNDED, by_headers, by_names
 from .on_screen import images_on_screen
 
@@ -281,6 +282,8 @@ class ToolLink(QObject):
                 QTimer.singleShot(
                     0, lambda m=message: self.main_window.open_spectrum(str(m["open_spectrum"]))
                 )
+            if message.get("start_tool") == SPECTRUM_MAKER:
+                QTimer.singleShot(0, lambda: self.main_window._launch_pipeline_tool(SPECTRUM_MAKER))
 
     def _open_image(self, path):
         """Show an image a tool was given (it belongs here), in front."""
