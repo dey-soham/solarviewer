@@ -20,11 +20,13 @@ from PyQt5.QtWidgets import (
     QMenu,
     QMenuBar,
     QScrollArea,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from ..ui.focus_ring import FocusRing
+from ..ui.controls import Section
+from ..ui.focus_ring import REACH, FocusRing
 from ..ui.overlay_row import OverlayRow
 from ..ui.popups import Shade
 from ..ui.styles import RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
@@ -68,10 +70,10 @@ class _Picture(QWidget):
 
 
 class _Card(QFrame):
-    """What it is called, where, its keys, why it cannot act now; and the way
-    ``back`` to the list."""
+    """What it is called, where, its keys; ``said``: why it cannot act now, or
+    what brings it; and the way ``back`` to the list."""
 
-    def __init__(self, window, name, place, keys, why_not, back):
+    def __init__(self, window, name, place, keys, said, back):
         super().__init__(window)
         self.setObjectName("OverlayCard")
         layout = QVBoxLayout(self)
@@ -86,7 +88,7 @@ class _Card(QFrame):
             head.addWidget(key_caps(keys[:1]))
         head.addStretch()
         layout.addLayout(head)
-        for words in filter(None, (place, why_not)):
+        for words in filter(None, (place, said)):
             line = QLabel(words)
             line.setObjectName("Hint")
             line.setWordWrap(True)
@@ -106,7 +108,7 @@ class Pointer(QObject):
         self._window, self._shown, self._shades = window, [], []
         self.card = self._ring = self._watched = None
 
-    def point_at_command(self, action, name, place, keys, back=None):
+    def point_at_command(self, action, name, place, keys, said="", back=None):
         """Show the entry ``action`` in its menu. False if it is not in one now."""
         self.leave()
         path = _menus_of(action)
@@ -122,11 +124,11 @@ class Pointer(QObject):
         self._ring.setGeometry(word.adjusted(-2, -2, 2, 2))
         self._shown = [self._ring]
         place_of, room = word.bottomLeft() + QPoint(0, SPACE_XS + 1), self._window.rect()
-        why_not, before = "", None
+        before = None
         for menu, entry in path[1:]:
             menu.aboutToShow.emit()  # (which fills it, and greys what cannot act)
             if entry is action and not entry.isEnabled():
-                why_not = entry.statusTip()
+                said = entry.statusTip()
             picture = _Picture(self._window, menu, menu.actionGeometry(entry), entry is not action)
             menu.aboutToHide.emit()
             left = place_of.x()
@@ -142,14 +144,14 @@ class Pointer(QObject):
         around = self._shown[1].geometry()
         for picture in self._shown[2:]:
             around |= picture.geometry()
-        self._say(name, place, keys, why_not, back)
+        self._say(name, place, keys, said, back)
         below = QPoint(around.left(), around.bottom() + SPACE_M)
         if below.y() + self.card.height() > room.bottom() - SPACE_S:
             below = QPoint(around.right() + SPACE_M, around.top())
         self._show_at(below)
         return True
 
-    def point_at_part(self, widget, name, place, keys=(), back=None):
+    def point_at_part(self, widget, name, place, keys=(), said="", back=None):
         """Put a ring round ``widget``, on whatever page it is. False if it is
         not to be seen now."""
         self.leave()
@@ -157,10 +159,11 @@ class Pointer(QObject):
         bring_up(page, widget)
         if not widget.isVisible():
             return False
-        self._ring = FocusRing(self._window)
+        # (the words of a section begin at its very edge)
+        self._ring = FocusRing(self._window, SPACE_S if _is_section(widget) else REACH)
         self._ring.go_round(widget)
         self._shown = [self._ring]
-        self._say(name, place, keys, "" if widget.isEnabled() else widget.toolTip(), back)
+        self._say(name, place, keys, said if widget.isEnabled() else widget.toolTip(), back)
         self._ring.installEventFilter(self)  # (it follows the control as the page takes its place)
         self._beside_ring()
         return True
@@ -180,12 +183,12 @@ class Pointer(QObject):
         self.card = self._ring = None
 
     # ------------------------------------------------------------------ inside
-    def _say(self, name, place, keys, why_not, back):
+    def _say(self, name, place, keys, said, back):
         def return_to_list():
             self.leave()
             back()
 
-        self.card = _Card(self._window, name, place, keys, why_not, None if back is None else return_to_list)
+        self.card = _Card(self._window, name, place, keys, said, None if back is None else return_to_list)
         self.card.adjustSize()
         self._shown.append(self.card)
 
@@ -208,13 +211,19 @@ class Pointer(QObject):
             self._watched.installEventFilter(self)
 
     def _beside_ring(self):
-        """The card beside the control: to its left where there is room, as over
-        the picture for what is in the inspector."""
+        """The card beside the control: over the picture for what is in the panel,
+        all of which can be seen then; else under it, or over it, or in it where it
+        takes the window."""
         ring, card = self._ring.geometry(), self.card
-        left = ring.left() - card.width() - SPACE_M
-        place = QPoint(left, ring.top()) if left >= SPACE_S else QPoint(ring.left(), ring.bottom() + SPACE_M)
-        if place.y() + card.height() > self._window.height() - SPACE_S and left < SPACE_S:
-            place.setY(ring.top() - card.height() - SPACE_M)
+        panel = self._window.tab_widget.currentPage().inspector_tabs
+        edge = panel.mapTo(self._window, QPoint()).x()
+        under, over = ring.bottom() + SPACE_M, ring.top() - card.height() - SPACE_M
+        if panel.isVisible() and ring.left() >= edge:
+            place = QPoint(edge - card.width() - SPACE_M, ring.top())
+        elif under + card.height() <= self._window.height() - SPACE_S:
+            place = QPoint(ring.left(), under)
+        else:
+            place = QPoint(ring.left(), over) if over >= SPACE_S else ring.topLeft() + QPoint(SPACE_L, SPACE_L)
         for shade in self._shades:
             shade.hide()
             shade.deleteLater()
@@ -246,16 +255,24 @@ def _menus_of(action):
     return []
 
 
+def _is_section(widget):
+    """Whether it is a block of a page, and not one control."""
+    return isinstance(widget, Section) or type(widget) is QWidget
+
+
 def part_of(pane, path):
     """The widget that ``path`` names, from the ``pane`` on ("vmin_entry",
-    "timeline.strip") or from its window ("window.tab_widget.strip"), or a
-    section of the panel ("Page Display > Range"); of an action the button that
-    has it. None if there is none."""
+    "timeline.strip"), from its frame among several ("frame.close_button") or
+    from its window ("window.status_line"), the tabs, or a section of the panel
+    ("Page Display > Range"); of an action the button that has it. None if there
+    is none."""
     if path.startswith(PAGE):
         return _on_page(pane, path)
-    found = pane
-    for name in path.split("."):
-        found = pane.window() if name == "window" else getattr(found, name, None)
+    window, (first, *others) = pane.window(), path.split(".")
+    begin = {"window": window, "tabs": window.tab_widget.tabBar(), "frame": pane.page.frames[pane]}
+    found = begin[first] if first in begin else getattr(pane, first, None)
+    for name in others:
+        found = getattr(found, name, None)
     if isinstance(found, QAction):
         found = next((w for w in found.associatedWidgets() if isinstance(w, QAbstractButton)), None)
     if not isinstance(found, QWidget):
@@ -265,18 +282,21 @@ def part_of(pane, path):
 
 
 def _on_page(pane, place):
-    """The section that ``place`` names, or its page if that has none so called;
-    None if the page is not there now."""
-    name, _, section = place.removeprefix(PAGE).partition(BETWEEN)
+    """The section that ``place`` names ("Page Display > On the picture, the mark
+    in its row"), or its page; None if that is not there now."""
+    name, _, section = place.partition(",")[0].removeprefix(PAGE).partition(BETWEEN)
     tabs = pane.page.inspector_tabs
     root = next((tabs.widget(i) for i in range(tabs.count()) if tabs.tabText(i) == name and tabs.isTabVisible(i)), None)
+    if isinstance(root, QStackedWidget):  # (each pane has a page of its own)
+        root = root.currentWidget()
     if root is None or not section:
         return root
-    if section == "Region":  # (it has the name of the region; without one, how one is drawn is there)
-        return pane.draw_block if pane.region_block.isHidden() else pane.region_block
+    if section == "Region":  # (its heading is the name of the region)
+        return pane.region_block
     return next(
         (heading.parentWidget() for heading in root.findChildren(QWidget)
-         if heading.objectName() in ("Heading", "FoldHeading") and heading.text() == section.split(BETWEEN)[0]), root)
+         if heading.objectName() in ("Heading", "FoldHeading") and heading.text() == section.split(BETWEEN)[0]
+         and heading.parentWidget().isVisibleTo(root)), None)
 
 
 def bring_up(page, widget):
