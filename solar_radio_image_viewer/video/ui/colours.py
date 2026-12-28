@@ -414,7 +414,7 @@ class ColoursMixin:
             "The image all others are compared with, of any folder: type, paste or\n"
             "choose it. Empty for the first in time, at each frequency."
         )
-        browse = link_button("Choose…", self._browse_base)
+        browse = link_button("Choose…", self._browse_base, flush=True)
         browse.setToolTip("Choose the image that the others are compared with")
         self.difference_base_edit.textChanged.connect(self._say_difference)
         self._base_words = block.add_row("Or another", beside((self.difference_base_edit, 1), browse))

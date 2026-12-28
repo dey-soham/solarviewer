@@ -1761,7 +1761,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.log_view.setMaximumBlockCount(5000)
         self.log_view.setMinimumHeight(96)
         self.log_view.setAccessibleName("Log of the run")
-        self.last_btn = link_button("Open the last one", self._open_viewer)
+        self.last_btn = link_button("Open the last one", self._open_viewer, flush=True)
         self.last_btn.setToolTip("The spectrum that the last run made")
         self.last_btn.hide()
         self.log_section = Section("Log", self.last_btn, aside="", fold="create_spectra/log")
