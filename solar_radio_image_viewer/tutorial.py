@@ -666,12 +666,12 @@ SECTIONS = (
         Heading("Difference images"),
         Para("{Combine} shows what changed: the image minus another one."),
         Bullets((
-            "{Combine > Less the image before} takes away the image before it in time, at the same "
-            "frequency; {Combine > Less the image some time before…} the one so many images or seconds "
+            "{Combine > Minus the image before} takes away the image before it in time, at the same "
+            "frequency; {Combine > Minus the image some time before…} the one so many images or seconds "
             "before. In a cube of times that is the time before.",
-            "{Combine > Less the first image} takes away one and the same image: the first in time, or the "
-            "one you choose with {Combine > Less this image} or "
-            "{Combine > Less another image…}. {Combine > Divided by the first image} divides "
+            "{Combine > Minus the first image} takes away one and the same image: the first in time, or the "
+            "one you choose with {Combine > Minus this image} or "
+            "{Combine > Minus another image…}. {Combine > Divided by the first image} divides "
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UTC. `[` and `]` go on from difference "
             "to difference, and {Combine > The image itself} shows the image itself again.",
@@ -981,7 +981,7 @@ SECTIONS = (
             "map, as `Delete` does the one clicked last.",
         )),
         Bullets((
-            "**Map**: **Running difference**, each image less the one before, brings out what moves; "
+            "**Map**: **Running difference**, each image minus the one before, brings out what moves; "
             "**Divided by the median** makes what stays the same fade.",
             "**Width** averages that many pixels across the line, for less noise. The distance is in "
             "**arcsec**, **R☉** or **Mm**.",

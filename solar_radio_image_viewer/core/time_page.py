@@ -172,7 +172,7 @@ class TimePageMixin:
 
     def _time_page(self):
         self.setup_navigation()
-        page, layout = self._blank_page()
+        page, layout = self._blank_page("Time")
         page.setProperty(APART, True)  # (a movie goes on, whatever is said of how)
         images, play, curve, make = (
             self._series_section(), self._play_section(), self._curve_section(), self._make_section()

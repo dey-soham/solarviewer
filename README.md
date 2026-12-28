@@ -334,7 +334,7 @@ Options:
 - **All images** (O) — The folder as small pictures; a double-click goes to an image
 - **Find an image…** (Ctrl+F) — By its name, or by its time or number in the finder
 - **Composite…** (C) — Choose what to put into one picture; then C shows the one image, and the composite again
-- **Combine > Less the image before** (D) — Running difference images; base differences and ratios are beside it
+- **Combine > Minus the image before** (D) — Running difference images; base differences and ratios are beside it
 
 #### Navigating the Image
 - **Scroll or pinch** — Zoom about the pointer

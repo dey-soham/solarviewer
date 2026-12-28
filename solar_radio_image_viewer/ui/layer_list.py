@@ -31,7 +31,6 @@ from .styles import CONTROL_HEIGHT, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme
 from .widgets import ElidedLabel, NumberEdit, PercentEdit, field_row, keeps_its_room, link_button, quiet_button, segmented
 
 GAMMA_STEPS = 20  # of its slider, to a gamma of 1
-UNIT_MOST = 56  # pixels that the unit of a range takes beside its two fields
 # The levels that are offered: in parts of a peak, and for Stokes V in times its noise
 OFFERED, OFFERED_OF_V = (0.1, 0.3, 0.5, 0.7, 0.9), (5, 10, 20)
 # How images are drawn, and what that is of a Composite
@@ -237,7 +236,7 @@ class ImageSettings(Section):
         self.colormap_row = QWidget()
         _column(self.colormap_row)
 
-        self.low, self.high, self.unit = NumberEdit(figures=4), NumberEdit(figures=4), ElidedLabel(role="Meta", least=1)
+        self.low, self.high = NumberEdit(figures=4), NumberEdit(figures=4)
         for field, name, words, tip in (
             (self.low, "low", "Range from", "What is as faint as this, or fainter, is black"),
             (self.high, "high", "Range to", "What is as bright as this, or brighter, is as bright as it gets"),
@@ -247,10 +246,10 @@ class ImageSettings(Section):
             field.setToolTip(tip)
         to = QLabel("to")
         to.setObjectName("Label")
-        fields = _line(self.low, to, self.high, self.unit)
-        for part, share in ((self.low, 1), (self.high, 1), (self.unit, 0)):
-            fields.layout().setStretchFactor(part, share)
+        fields = _line(self.low, to, self.high)
+        fields.layout().setStretchFactor(self.low, 1)
         self.range_row = field_row("Range", fields)
+        self.range_name = self.range_row.findChild(QLabel)
         self.gamma, self.gamma_row = self._slider(
             "Gamma", GAMMA_MIN * GAMMA_STEPS, GAMMA_MAX * GAMMA_STEPS, "gamma", GAMMA_STEPS,
             "Below 1 its faint parts are brighter, above 1 darker",
@@ -315,8 +314,7 @@ class ImageSettings(Section):
             for field, value in zip((self.low, self.high), one.range):
                 if field.value() != value:  # (what is typed stays as it is typed)
                     field.setValue(value)
-            self.unit.setFullText(one.unit)
-            self.unit.setMinimumWidth(min(self.unit.fontMetrics().horizontalAdvance(one.unit) + 1, UNIT_MOST))
+            self._say_unit(one.unit)
             for slider, row, value, usual, whole in (
                 (self.gamma, self.gamma_row, one.gamma, one.usual[0], GAMMA_STEPS),
                 (self.top, self.top_row, one.top, one.usual[1], 100),
@@ -327,6 +325,14 @@ class ImageSettings(Section):
                     slider.setValue(round(value * whole))
         finally:
             self._filling = False
+
+    def _say_unit(self, unit):
+        """The ``unit`` of the range beside its name, where there is room for that, as
+        for "DN/s" ("Jy/beam" stands in the header, too), and in any case in its tooltip."""
+        name = f"Range, {unit}" if unit else "Range"
+        fits = self.range_name.fontMetrics().horizontalAdvance(name) <= self.range_name.width()
+        self.range_name.setText(name if fits else "Range")
+        self.range_name.setToolTip(f"From where it is black to where it is as bright as it gets{', in ' if unit else ''}{unit}")
 
     def _show_colormap(self, name):
         if self.colormap is None:
