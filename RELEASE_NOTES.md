@@ -1,5 +1,105 @@
 # SolarViewer Release Notes
 
+## Version 2.0.0
+
+*   **New**: the window itself. What the mouse does is at the left, how the image looks and what is measured on it at the right, the folder it is of under it, and nothing else. A start page to begin from, an example to practise on, first steps on your own image, and one button for everything that puts images together.
+*   **Nothing is lost**: every command of 1.4 and of 1.3 is there, with the key it had. Its name or its place may be another: **Help > Where is it now?** takes the old one and shows the new.
+*   **Better throughout**: every window, message, icon and word was gone through again, in the dark theme and the light one.
+
+### Coming From an Earlier Version
+*   **Where Is It Now?** in the menu Help lists what the commands were called and what they are called now. Type the old name; a click on the row points at the place in the window. **Find a command…** (Ctrl+K) takes the old names as well.
+*   **Menus**: There are nine, by what you want to do: File, Edit, View, Image, Measure, Time, Combine, Tools and Help. None has more than fifteen rows, each shows the keys, and what cannot act now says why.
+*   **Keys**: All are as they were. New are D for the difference, Ctrl+F to find an image, Ctrl+V for a path you copied, Ctrl+0, Ctrl++ and Ctrl+- to zoom, I to put the panel away and ? for the list of keys. While the whole image is shown, Left and Right go to the image before and after.
+*   **Files and Numbers**: Figures, exported images, region files and tables are what 1.4 wrote. The numbers of a region have plainer names on the screen (Peak, Noise, Dynamic range) and keep their old ones in files and scripts.
+*   **What Comes Out Differently**: A dynamic spectrum that is cleaned keeps the front of its bursts, and its figure shows the mean of the samples in each pixel instead of one of them. A new video has larger letters and one range for all of its images; with settings saved by 1.4 it is the same, byte for byte.
+*   **Sessions and Settings** of 1.4 are read. A composite saved by 2.0 with an image that stays at every step, or with a colormap of its own, cannot be read by 1.4.
+
+### The Window
+*   **More Room for the Image**: It takes 37% of a window of 1440 × 900 pixels, 28% before, and stands still while you step, zoom or play. Its time and frequency are in the line over it, not in a title on the picture; saved figures have their title as before.
+*   **Tools at the Left**, with their names: Move, Region, Ruler, Profile and Annotate, and under them the zoom. After a region is drawn the mouse moves the image again.
+*   **Pages at the Right**: Display, Measure, Time and Info, and Images while there are several in the picture. The panel can be made wider, or put away with I.
+*   **The Strip Under the Image** has every image of the folder in time, with the light curve and a mark on the brightest. A strong burst no longer flattens the rest of the curve.
+*   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
+*   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
+*   **Tabs** are there from the second image on, and say time and frequency. The window opens as large as it was closed.
+*   **What Went Wrong** stands where the image would be, with what to do about it, and not in a box to press away. What was done is said at the foot of the picture for some seconds, with **Undo** where there is something to undo.
+
+### Beginning
+*   **Start Page**: Open, From a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
+*   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies.
+*   **Help > Try an example** makes a burst of 72 images at three frequencies and its dynamic spectrum. They are made up, and say so.
+*   **Help > First steps** shows the main things on the window itself, on your own image, in seven cards.
+*   **Find a Command** is a field at the right end of the menu bar. It takes everyday words ("brighter", "subtract"), an image's time or number, and settings.
+
+### How an Image Looks
+*   **Colours**: The list of colormaps has a search and shows each on the image while you go through it. The looks of AIA, HMI, LASCO and others are in the same list.
+*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, with more behind the dots. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three.
+*   **EUV Images** open brighter: between 1% and 99.7% of the values above 0, and not up to the brightest pixel.
+*   **What Lies on the Picture** has a row each: beam, solar disk, solar grid, coordinate grid, contours and scale bar. The settings of each are a card beside its switch that acts at once; Esc takes back what was changed.
+*   **Contours** of another image follow in time: with each step the image of its folder that is nearest is taken, and the key says how far off it is.
+*   **Title, Labels and Fonts** are set in a small window beside the picture, which draws each change.
+
+### Measuring
+*   **The Page Measure** opens by itself when a region is drawn, and its numbers change while it is dragged. It gives the place of the peak, and a click on a number copies it with all its digits.
+*   **Fit a Source** (Ctrl+G) fits at once and draws the ellipse on the picture. The fit follows the region and the image.
+*   **Ruler and Profile** show their length and their curve at the line, whose ends can be dragged. The profile follows the images, keeps an earlier one in grey, and fits a Gaussian.
+*   **The Noise Box** is put on the picture and dragged to where there is no source.
+*   **The Page Info** says when, where and with what the image was taken, and the Sun's centre, distance, radius and angles at its time.
+*   **Annotations** have a card beside them in place of a window, and the arrow keys move them.
+
+### Combining Images
+*   **One Button, Combine** (C): a composite, images side by side, or a difference. It lists what can be made of the images there are, and says why not of others.
+*   **Side by Side**: this time at every frequency, or before, now and after, in one click. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
+*   **Differences**: D shows the last kind and goes back to the image. A label on the picture says what is taken away.
+*   **An Image of Another Kind** opened while one is there offers to go on top of it, beside it or in its place.
+*   **The Page Images** has all that is in the picture. A layer taken out comes back with **Undo**, and an EUV layer can have a colormap of its own.
+
+### Saving
+*   **Save Figure…** (Ctrl+S; Ctrl+E as well) has a large preview, sizes drawn as they are (a column, a page, a slide), and the rest in three blocks that say what is set in them. The images selected in **All images** and several panes are saved in the same window.
+*   **Names of Files** begin with time and frequency: `2023-03-10 13.25.00 UTC 110.74 MHz.png`.
+
+### Saving a Video
+*   **Save Video…** (menu File) begins with what the window shows, and draws the picture at once as the video will have it. Seven rows are enough for most: times, what is shown, brightness, speed, size, what is in the picture, and the file. The rest is in blocks under them, each of which says what is set.
+*   **One Range for All Images** is how it begins, so that brightness can be compared from picture to picture. Broken images do not count for it, and a line says how many there are.
+*   **While It Is Made** you see its pictures, how long it will take, and **Stop**. Then **Open video** and **Show in folder** are there.
+*   **Its Name** says time and frequency, and it goes to the folder of your last video. Letters are as large as a slide needs them.
+
+### Dynamic Spectra
+*   **A First Page** says what a dynamic spectrum is and leads to a file, a server, the archives, an example, or to making one from Measurement Sets. The spectra you opened last are there as small pictures with their bursts.
+*   **Interference No Longer Hides the Sun**: A file opens in colours that leave out the channels with interference. The buttons for 0.5–99.5% and for the full range are beside it.
+*   **Clean** is one switch for interference and background together, from **Gentle** to **Strong**. **Steps** has the two apart, with the masks; the settings act at once.
+*   **The Front of a Burst Stays In**: The search for interference took it out, 28% of the burst in the example, as it rises as steeply as interference comes on. Now sharp edges are left in where a burst rises; the panel says so, and a link takes them out all the same.
+*   **Spectra of One Channel** were an empty plot. Now they are drawn, and **Show the light curve** is one click away.
+*   **Drift** gives heights in solar radii beside the rate and the speeds, and can be saved as a table.
+*   **At This Time** leads from the pointer to the image of that time, to Solar activity and to Helioviewer. An image of another day is no longer shown for it; the window says of when the images are.
+*   **Save Figure…** offers sizes for a paper or a slide, with a preview. The names of the times no longer run into each other in a figure one column wide.
+
+### Light Curves and Spectra
+*   **The Window That Was Called Time Series** (Ctrl+Shift+T) says in its first line what is measured, and **Change…** beside it sets images, frequencies, times and regions. Its pages are Light curves, Spectrum, Dynamic spectrum, Along a line and Position of the source, and only those that these images can give are there.
+*   **What a Broken Image Does**: One that stands out ten times over those beside it no longer flattens every curve. It is marked at the edge and named under the plot, and can be shown, or left out of means and fits.
+*   **Names Stand at the Curves**, the value under the pointer can be read, and a click goes to that image. A fit says how sure it is in words: "no clear change" where the slope is less than twice its error.
+*   **Save Figure…** is the window you know from the image; **Save numbers…** writes the tables of 1.4.
+*   **At This Time** leads from the image you are at to Solar activity, to Helioviewer and to the radio spectra.
+
+### Data From the Archives
+*   **Get Data** is one window with a side for solar images and one for radio spectra. Opened from an image it begins with the one image nearest to it in time, and a line of ticks shows every other there is. It says beforehand how many files come, how large they are and where they go.
+*   **While It Downloads** the main window says how far it is. Then the image nearest to yours opens, and can be put on top of yours at once.
+*   **A Time Without Data** is no dead end: links lead to a day, a station or an archive that has some.
+*   **Solar Activity** fetches a day as soon as it is chosen. Two lines say what was on at the time of your image, and every event leads to its spectrum, to your nearest image, to its place on your image and to the pictures of that time. Active regions can be marked on your image.
+*   **Images of the Sun (Helioviewer)** opens with the one picture nearest in time to your image and says how far from it that is. **Put under my image** makes a composite of the two, **Beside it** shows them side by side. A movie of the time around it comes second. The list has the instruments that have images of that day, each with what it shows.
+*   **Out of Step With the Archive**: Being offline or an archive that does not answer is said once, with one **Try again**, and what was fetched before is still shown.
+
+### Files on a Server
+*   **Connect to a Server** has your saved servers as cards: one click connects. A new one needs an address, a user name and a password, or **Use a key instead**; port, gateway and name are folded away.
+*   **What Goes Wrong Is Said in Plain Words** with the way out beside it: a wrong password, a name that is not known, no answer, a key that has changed. Before the first connection you are asked whether it is the right computer, and told what to compare its key with.
+*   **The Same Window as Open** shows the files of the server, with times, frequencies and what folders hold. A whole folder opens at once: the first image is fetched, the others as you go to them. What is fetched is kept on this computer, and the window says how much that is.
+*   **A Lost Connection** has a banner with **Connect again**; what is open stays open.
+*   **Ctrl+O** always opens files of this computer, also while you are connected. Ctrl+Shift+R leads to those of the server, and a switch at the top of the window goes from one to the other.
+
+### Calibration Tables and Log Files
+*   **Calibration Tables** finds out by itself what kind of table it opens. **Over frequency**, **Over time**, **By antenna** and **Waterfall** are the views (keys 1 to 4), each with amplitude, phase or both; Ctrl+F finds an antenna. The plots zoom and move as the image does, and **Save figure…** has the sizes for a paper or a slide.
+*   **Log Files** has the levels side by side, marks what you search for, folds long lines, and follows a log that is being written.
+
 ## Version 1.4.0
 
 *   **New**: composite images, a timeline that plays a folder with its light curve, the planes of a cube, difference images, time series and dynamic spectra of the images, a Sun grid and other overlays, an export window for figures, an overview of a folder, sessions and a command palette.
