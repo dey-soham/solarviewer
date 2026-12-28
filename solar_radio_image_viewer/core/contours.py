@@ -51,13 +51,24 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
-from ..ui.file_facts import facts_of, joined
+from ..ui.file_facts import facts_of, joined, keep_facts
+from ..ui.geometry import stand_beside
 
 logger = logging.getLogger(__name__)
+
+AT_THE_SAME_TIME = "at the same time"
 
 
 def _gone(path):
     return f"{os.path.basename(path.rstrip('/'))} is not there any more"
+
+
+def _keep_facts(path):
+    """What a CASA image says of itself: its time and its unit stand in the key."""
+    try:
+        keep_facts(path)
+    except Exception as e:  # (they are not known then)
+        logger.warning(f"No facts of {path}: {e}")
 
 
 def image_words(path, plane=0):
@@ -191,9 +202,13 @@ class ContoursMixin:
         if self.current_image_data is None:
             say_image_needed(self)
             return
-        self.settings_window(
-            "contours", lambda: ContourSettingsDialog(self, self.contour_layers, self.contour_options, self.set_contours)
-        )
+
+        def made():
+            window = ContourSettingsDialog(self, self.contour_layers, self.contour_options, self.set_contours)
+            stand_beside(window, self.window())
+            return window
+
+        self.settings_window("contours", made)
 
     def set_contours(self, layers, options=None, shown=True):
         """Draw the contours of ``layers`` (their settings) from now on, with
@@ -236,7 +251,7 @@ class ContoursMixin:
         if begins is None or when is None:
             return what, ""
         offset = offset_text((begins - when).total_seconds())
-        return what, f"{offset[1:]} {'later' if offset[0] == '+' else 'earlier'}" if offset else "at the same time"
+        return what, f"{offset[1:]} {'later' if offset[0] == '+' else 'earlier'}" if offset else AT_THE_SAME_TIME
 
     def contour_unit(self, layer):
         """The unit of the values that ``layer`` has contours of."""
@@ -313,6 +328,8 @@ class ContoursMixin:
                 self._plane_read[1] if layer["source"] == "same" else layer.get("plane", 0),
             )
             layer.update(contour_data=data, contour_wcs=csys, loaded_path=path)
+            if layer["source"] != "same" and not is_fits(path):
+                _keep_facts(path)
         except Cancelled:
             raise
         except Exception as e:
@@ -431,7 +448,7 @@ class ContoursMixin:
         if layer["source"] != "same":
             what, apart = self.contour_image_words(layer)
             product = "" if layer["stokes"] == "I" else product_words(layer["stokes"])
-            return " · ".join(filter(None, [what, product, apart]))
+            return joined(what, product, "" if apart == AT_THE_SAME_TIME else apart)
         composite, shown = self.shown_composite(), self.stokes_combo.currentText()
         words = []
         if composite is not None:  # (which of its images that is; its Stokes follows in any case)

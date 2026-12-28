@@ -21,6 +21,7 @@ from PyQt5.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QAbstractSpinBox,
     QButtonGroup,
     QComboBox,
     QFileDialog,
@@ -56,7 +57,6 @@ from ..ui.busy import busy, is_busy
 from ..ui.controls import Switch
 from ..ui.errors import ask
 from ..ui.file_facts import facts_of
-
 from ..ui.item_delegates import MARK, ListRows
 from ..ui.open_image import choose_image
 from ..ui.recent_files import in_own_cache
@@ -111,6 +111,7 @@ CORNERS = (
     ("Where there is room", "best"),
 )
 TYPED_MS = 350  # after the last key, what was typed is drawn
+OF_THE_IMAGE = "The picture is a difference: these contours are of the image itself."
 
 
 # ------------------------------------------------------------------- levels
@@ -139,6 +140,11 @@ def in_numbers(level, kind):
     return 100 * level if kind == "fraction" else level
 
 
+def level_of(number, kind):
+    """The level of a layer that a ``number`` shown or typed is: see in_numbers."""
+    return number / 100 if kind == "fraction" else number
+
+
 def level_text(level, kind):
     """A ``level`` of a layer as it stands on its chip: "30", "1,500"."""
     return readable_number(in_numbers(level, kind), 6)
@@ -165,16 +171,18 @@ def of_another_image(path, layer, shown=""):
     """The settings that make ``layer`` of the image ``path``. As one goes on to other
     images, that of its folder is taken which is the nearest in time; but not where
     that would be the image ``shown`` itself, being of its kind, nor of a file that was
-    fetched, beside which are only those looked at so far."""
-    settings = {"source": "external", "external_image": path, "plane": 0, "follows": False}
+    fetched, beside which are only those looked at so far. Of a cube with as many planes
+    as the one before, that is the plane."""
+    before = layer["external_image"]
+    planes, plane = plane_to_show(path, layer["plane"], len(plane_to_show(before, 0)[0]) if before else 0)
+    settings = {"source": "external", "external_image": path, "plane": plane, "follows": False}
     try:
-        planes = get_available_stokes(path)
-        if missing_planes(layer["stokes"], planes):
-            settings["stokes"] = next(iter(planes), "I")
+        available = get_available_stokes(path)
+        if missing_planes(layer["stokes"], available):
+            settings["stokes"] = next(iter(available), "I")
         facts = facts_of(path)
-        settings["follows"] = bool(
-            facts.begins and facts.source != facts_of(shown).source and not in_own_cache(path) and len(plane_to_show(path, 0)[0]) < 2
-        )
+        of_another_kind = bool(facts.begins) and facts.source != facts_of(shown).source
+        settings["follows"] = of_another_kind and not in_own_cache(path) and len(planes) < 2
     except Exception as e:  # (it is said where the image is read)
         logger.warning(f"{path}: {e}")
     return settings
@@ -275,8 +283,8 @@ class _SetRows(ListRows):
         return pressed
 
 
-def _hint():
-    label = QLabel()
+def _hint(text=""):
+    label = QLabel(text)
     label.setObjectName("Hint")
     label.setWordWrap(True)
     return label
@@ -329,8 +337,8 @@ class ContourSettingsDialog(WorkWindow):
             self.set_subject("On each frame of the video")
         else:
             self.cancel_button.setToolTip("The contours as they were before this window was opened")
-        self.show_image()
         self._load(self.layers[self._row])
+        self.show_image()
         set_hand_cursor(self)
 
     def _switched_on(self):
@@ -427,6 +435,8 @@ class ContourSettingsDialog(WorkWindow):
         self.series_radio.clicked.connect(self._of_a_folder)
         offered = (self.same_image_radio, self.external_image_radio, *([self.series_radio] if self.for_video else []))
         self.add_row("Of", segmented(offered, stretch=True))
+        self.difference_hint = _hint(OF_THE_IMAGE)
+        self._difference_row = self.add_row("", self.difference_hint)
 
         # (another image: what it is, and which file)
         self.image_label = ElidedLabel(least=10, mode=Qt.ElideRight)
@@ -526,6 +536,7 @@ class ContourSettingsDialog(WorkWindow):
     # -------------------------------------------- what few people set of it
     def _below_zero(self):
         block = self.add_block("Below zero", "below")
+        block.heading.setToolTip("The levels below zero, and how their lines look")
         self.neg_levels_edit = self._levels_field(
             "Levels below zero",
             "The levels, with or without their minus. They go with those above zero as long as they are the same. Empty: none",
@@ -537,6 +548,7 @@ class ContourSettingsDialog(WorkWindow):
 
     def _noise(self):
         block = self.add_block("Noise", "noise")
+        block.heading.setToolTip("Where the noise is measured that the levels are multiples of")
         self.use_default_rms_box = self._switch(
             "The image's noise box", "Off: for this set the noise is measured in a box that you give"
         )
@@ -552,6 +564,7 @@ class ContourSettingsDialog(WorkWindow):
 
     def _key(self):
         block = self.add_block("Key", "key")
+        block.heading.setToolTip("What the picture says of the contours, and where")
         self.show_legend_switch = self._switch("Shown on the picture", "What the lines are, in a corner of the picture")
         block.add_row("", self.show_legend_switch)
         self.layer_label_edit = QLineEdit()
@@ -580,6 +593,7 @@ class ContourSettingsDialog(WorkWindow):
 
     def _drawing(self):
         block = self.add_block("Large images", "drawing")
+        block.heading.setToolTip("How much of them is drawn, and how fast")
         self.show_full_extent_switch = self._switch(
             "As far as they go",
             "Contours of another image are drawn wherever it has some. Off: up to a quarter of this image's size "
@@ -598,7 +612,9 @@ class ContourSettingsDialog(WorkWindow):
         blocks hold."""
         layer = self.layers[self._row]
         another, series = layer["source"] == "external", layer["source"] == "series"
+        difference = getattr(self.parent(), "compared", None) is not None and not self.for_video
         for row, shown in (
+            (self._difference_row, difference and layer["source"] == "same"),
             (self._image_row, another), (self._apart_row, another),
             (self.plane_label, another and self.plane_combo.count() > 1),
             (self._follow_row, another and not self.for_video and bool(layer["external_image"])),
@@ -632,7 +648,7 @@ class ContourSettingsDialog(WorkWindow):
     def show_image(self):
         """What the picture has of them now, after a change or on another image: which
         image follows, what the levels are parts of, what is not drawn, and why."""
-        if self.for_video:
+        if self.for_video or self._loading:  # (as a file is read, this window may come to the front)
             return
         viewer = self.parent()
         self.set_subject(f"On {image_words(viewer.source_path())[0]}")
@@ -642,8 +658,14 @@ class ContourSettingsDialog(WorkWindow):
             if layer["follows"] and of is not None and of["external_image"] != layer["external_image"]:
                 layer["external_image"] = of["external_image"]
             self._show_on_item(self.layer_list.item(at), layer)
-        if not self._loading:
-            self._say_what_is_drawn()
+        self._show_what_matters()
+        self._say_what_is_drawn()
+
+    def changeEvent(self, event):
+        # Come back to, the picture may be a difference, or not any more
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self.show_image()
+        super().changeEvent(event)
 
     def _say_what_is_drawn(self):
         """The image and the levels of the set that is chosen, in words."""
@@ -667,6 +689,7 @@ class ContourSettingsDialog(WorkWindow):
         else:
             note = "" if self.for_video else self.parent().contour_note()
             self.will(note or ("" if self.for_video else "Each change is drawn at once"))
+            self.main_button.setToolTip("Close this window: the contours stay as they are now")
 
     @staticmethod
     def _hint_says(hint, wrong, usual):
@@ -1007,8 +1030,6 @@ class ContourSettingsDialog(WorkWindow):
             layer,
             label=self.layer_label_edit.text().strip(),
             source=sources.get(self._sources.checkedButton(), "same"),
-            series_dir=self.series_dir_edit.text().strip(),
-            series_pattern=self.series_pattern_edit.text().strip() or "*.fits",
             # (the planes of one that is not there, now, are not known)
             plane=max(self.plane_combo.currentIndex(), 0) if self.plane_combo.count() else layer["plane"],
             follows=self.follow_switch.isChecked(),
@@ -1020,6 +1041,9 @@ class ContourSettingsDialog(WorkWindow):
             pos_linestyle=self.pos_linestyle_combo.currentData(),
             show_labels=self.show_labels_switch.isChecked(),
         )
+        if self.for_video:
+            settings["series_dir"] = self.series_dir_edit.text().strip()
+            settings["series_pattern"] = self.series_pattern_edit.text().strip() or "*.fits"
         settings.update(self._levels_from_fields(layer, kind))
         for what, field in (("color", self.neg_color_combo.currentData()), ("linewidth", self.neg_linewidth_spin.value())):
             # (those below zero go with those above, unless they have a look of their own)
@@ -1037,7 +1061,7 @@ class ContourSettingsDialog(WorkWindow):
         no number they are as they were."""
         try:
             above, below = (
-                [level / 100 if kind == "fraction" else level for level in read_levels(field.text())]
+                [level_of(number, kind) for number in read_levels(field.text())]
                 for field in (self.pos_levels_edit, self.neg_levels_edit)
             )
         except ValueError:
@@ -1102,7 +1126,10 @@ class ContourSettingsDialog(WorkWindow):
         return (self.get_layers(), self.get_options()) != self._before[:2]
 
     def keyPressEvent(self, event):
-        """Esc asks first where something was changed: it is pressed by accident too."""
+        """Enter in a field takes what is typed there and does not close the window. Esc
+        asks first where something was changed: it is pressed by accident too."""
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and isinstance(self.focusWidget(), (QLineEdit, QAbstractSpinBox)):
+            return
         if event.key() == Qt.Key_Escape and not self.for_video and self._is_changed():
             if not ask(
                 self, "Take the changes back?", "The contours will be as they were before this window was opened.",

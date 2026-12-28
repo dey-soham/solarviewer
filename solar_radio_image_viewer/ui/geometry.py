@@ -52,6 +52,16 @@ def fit_to_screen(window, width, height, fraction=0.9):
     window.resize(min(width, max_w), min(height, max_h))
 
 
+def stand_beside(window, main_window, down=88):
+    """Have ``window``, about to be shown, open at the right of the ``main_window``,
+    ``down`` from its top: beside it if the screen has the room, else over its right
+    part, so that as much as can be of the picture at its left stays in sight."""
+    round_, room = main_window.frameGeometry(), screen_round(main_window.frameGeometry().center())
+    x = min(round_.right() + 1, room.right() + 1 - window.width())
+    y = min(round_.top() + down, room.bottom() + 1 - window.height())
+    window.move(max(x, room.left()), max(y, room.top()))
+
+
 def needed_height(widget, width):
     """How tall ``widget`` has to be to show all its text at ``width``. (A
     size hint goes by the width a wrapped text would like, and such a text is

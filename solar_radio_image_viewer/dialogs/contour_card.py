@@ -17,7 +17,9 @@ from .contour_settings import (
     FIRST_LEVELS,
     LEVEL_COLORS,
     NUMBERS_OF,
+    OF_THE_IMAGE,
     ask_contour_image,
+    level_of,
     level_text,
     of_another_image,
     offer_open_images,
@@ -44,6 +46,7 @@ class ContourCard(OverlayCard):
     def add_fields(self):
         self._at = 0  # which of the sets it shows
         self._others = {}  # kind of numbers -> the levels that were set in it since the card was opened
+        self._offered = {}  # kind of numbers -> all that had a chip since then
 
         self.set_combo = QComboBox()
         self.set_combo.setToolTip("Which of the sets of contours this is about")
@@ -85,7 +88,9 @@ class ContourCard(OverlayCard):
             button.clicked.connect(lambda _on, kind=kind: self._type_chosen(kind))
         self._types = self._one_of(*self.type_buttons.values())
         self.add_row("Levels", segmented(self.type_buttons.values(), stretch=True))
-        self.chips = LevelChips(lambda level: level_text(level, self._type()))
+        self.chips = LevelChips(
+            lambda level: level_text(level, self._type()), lambda number: level_of(number, self._type())
+        )
         self.chips.changed.connect(self._chosen)
         self.add_wide(self.chips)
         self.negative_switch = self._switch(
@@ -123,7 +128,7 @@ class ContourCard(OverlayCard):
     def open_beside(self, widget):
         layers = self.viewer.contour_layers
         self._at = next((at for at, layer in enumerate(layers) if layer.get("enabled", True)), 0)
-        self._others = {}
+        self._others, self._offered = {}, {}
         super().open_beside(widget)
 
     def fill(self, layer):
@@ -144,7 +149,9 @@ class ContourCard(OverlayCard):
         kind = layer["level_type"]
         self.type_buttons["absolute"].setText(self.viewer.contour_unit(layer) or NUMBERS_OF["absolute"][0])
         self.type_buttons[kind].setChecked(True)
-        self.chips.set_levels(layer["pos_levels"], USUAL_LEVELS[kind])
+        offered = self._offered.setdefault(kind, set(USUAL_LEVELS[kind]))
+        offered.update(layer["pos_levels"])
+        self.chips.set_levels(layer["pos_levels"], offered)
         self.negative_switch.setChecked(bool(layer["neg_levels"]))
         _set_colour(self.color_combo, layer["pos_color"])
         self.linewidth_spin.setValue(layer["pos_linewidth"])
@@ -167,7 +174,9 @@ class ContourCard(OverlayCard):
         """What the picture has of them now: which image it is that follows, how far
         it is, and what is not drawn, and why."""
         layer, said = self.style, self.viewer.contour_note()
-        if layer["source"] != "same":
+        if layer["source"] == "same":
+            said = said or (OF_THE_IMAGE if self.viewer.compared is not None else "")
+        else:
             what, apart = self.viewer.contour_image_words(layer)
             self.image_label.setFullText(what)
             self.image_label.setToolTip(layer["external_image"])
@@ -211,7 +220,7 @@ class ContourCard(OverlayCard):
 
     def _set_chosen(self, at):
         if not self._filling and at >= 0:
-            self._at, self._others = at, {}
+            self._at, self._others, self._offered = at, {}, {}
             self.show_style()
 
     def _type_chosen(self, kind):
@@ -248,7 +257,7 @@ class ContourCard(OverlayCard):
 
     def reset(self):
         """The look and the levels of a new set; what it is of stays."""
-        new, self._others = new_contour_layer(self._at), {}
+        new, self._others, self._offered = new_contour_layer(self._at), {}, {}
         self._take({key: new[key] for key in new if key.startswith(("pos_", "neg_")) or key in ("level_type", "show_labels")})
 
     def _state(self):

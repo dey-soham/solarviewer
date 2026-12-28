@@ -17,14 +17,15 @@ _NUMBER = re.compile(r"[-−]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|[-−]?\.\d+")
 class LevelChips(QWidget):
     """``set_levels(levels, usual)`` shows the ``levels``, pressed, among the
     ``usual`` ones, in their order; ``written(level)`` is how one is written
-    (without its unit, which stands elsewhere). A click takes one away or adds
-    it, "+" opens a field for others. ``changed`` is for what the user does."""
+    (without its unit, which stands elsewhere), ``level_of(number)`` the level that
+    such a number is. A click takes one away or adds it, "+" opens a field for
+    others. ``changed`` is for what the user does."""
 
     changed = pyqtSignal()
 
-    def __init__(self, written, parent=None):
+    def __init__(self, written, level_of=float, parent=None):
         super().__init__(parent)
-        self._written = written
+        self._written, self._level_of = written, level_of
         self._chips = {}  # level -> its button
         self._add = QPushButton("+")
         self._add.setObjectName("LevelChip")
@@ -52,18 +53,16 @@ class LevelChips(QWidget):
         self._show(levels, {*levels, *usual})
 
     def _show(self, pressed, all_of_them):
-        for chip in self._chips.values():
+        """(A level that had a chip keeps it: the keys may be in that.)"""
+        before, self._chips = self._chips, {}
+        for level in sorted(all_of_them):
+            chip = self._chips[level] = before.pop(level, None) or self._new_chip()
+            chip.setText(self._written(level))
+            chip.setChecked(level in pressed)
+            chip.show()
+        for chip in before.values():
             chip.hide()
             chip.deleteLater()
-        self._chips = {}
-        for level in sorted(all_of_them):
-            chip = QPushButton(self._written(level), self)
-            chip.setObjectName("LevelChip")
-            chip.setCheckable(True)
-            chip.setChecked(level in pressed)
-            chip.clicked.connect(self.changed)
-            chip.show()
-            self._chips[level] = chip
         before = None
         for part in (*self._chips.values(), self._add, self._field):
             if before is not None:
@@ -71,6 +70,13 @@ class LevelChips(QWidget):
             before = part
         self._place()
         self.updateGeometry()
+
+    def _new_chip(self):
+        chip = QPushButton(self)
+        chip.setObjectName("LevelChip")
+        chip.setCheckable(True)
+        chip.clicked.connect(self.changed)
+        return chip
 
     # ------------------------------------------------------------ the field
     def _ask(self):
@@ -82,7 +88,7 @@ class LevelChips(QWidget):
         self._field.setFocus()
 
     def _take(self):
-        typed = {float(number.replace("−", "-")) for number in _NUMBER.findall(self._field.text())}
+        typed = {self._level_of(float(number.replace("−", "-"))) for number in _NUMBER.findall(self._field.text())}
         levels, usual = self.levels(), set(self._chips)
         self._put_field_away()
         if typed - set(levels):
