@@ -13,7 +13,7 @@ from functools import partial
 
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QApplication, QMessageBox
+from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QApplication, QLineEdit, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
@@ -157,6 +157,16 @@ def _with_key(name):
     return f"{command.name}\t{shown_key(name)}" if own else command.name
 
 
+def take_what_is_typed():
+    """What is still being typed in a field counts, as if that was left: the
+    key of a command (Ctrl+S) does not leave it, as Enter, Tab or a click do."""
+    field = QApplication.focusWidget()
+    if isinstance(field, QAbstractSpinBox):
+        field.interpretText()
+    elif isinstance(field, QLineEdit) and field.isModified():
+        field.editingFinished.emit()
+
+
 def why_greyed(control):
     """Why a ``control`` of a pane (a button, a switch or an action) cannot act,
     as the last line of its tooltip has it; "" if it can."""
@@ -278,8 +288,9 @@ class MenusMixin:
     def _add(self, menu, name, slot, tip, needs=None, settles=True, tick=None, why=None, words=None):
         """Add the command ``name`` of the table in core.places to ``menu``.
         ``needs``: what it does not work without, one of NEEDS or several.
-        The pane goes over to the image on its screen first (settle_player),
-        unless the command ``settles`` that itself, as a step does. ``tick``,
+        What is being typed is taken first, and the pane goes over to the
+        image on its screen (settle_player), unless the command ``settles``
+        that itself, as a step does. ``tick``,
         ``why`` and ``words`` are asked with the active pane as the menu opens:
         whether the command has a tick, why it cannot act now ("" if it can),
         and what it is called; ``tip`` may be asked so too."""
@@ -290,6 +301,7 @@ class MenusMixin:
         else:
             action.setStatusTip(tip)
         action.setShortcuts([QKeySequence(key) for key in window_keys(name)])
+        action.triggered.connect(take_what_is_typed)
         if settles:
             action.triggered.connect(lambda _on=False: self.settle_player(ends=bool(needs)))
         action.triggered.connect(lambda _on=False: slot())
@@ -486,21 +498,23 @@ class MenusMixin:
         add("save figure", self.export_data,
             "Save the picture for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)", IMAGE_NEEDED)
         self.image_data_menu = data = self._submenu(menu, "save image data", IMAGE_NEEDED)
-        for name, slot, tip, needs in (
+        for name, slot, tip, needs, why in (
             ("save fits", self.export_as_fits,
-             "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes", IMAGE_NEEDED),
+             "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes", IMAGE_NEEDED, None),
             ("save casa image", self.export_as_casa_image,
-             "Save the image as a CASA image, with all its Stokes planes, in RA/Dec", IMAGE_NEEDED),
+             "Save the image as a CASA image, with all its Stokes planes, in RA/Dec", IMAGE_NEEDED, None),
             ("save channel", self.export_plane,
-             "Save the channel shown, alone, as FITS or a CASA image, with all its Stokes planes", CUBE_NEEDED),
+             "Save the channel shown, alone, as FITS or a CASA image, with all its Stokes planes", CUBE_NEEDED, None),
             ("save solar xy", self.export_as_hpc_fits,
-             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", (IN_SOLAR_XY, PLACE_NEEDED)),
+             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", (IN_SOLAR_XY, PLACE_NEEDED),
+             lambda pane: pane.why_not_in("solar")),
             ("save kelvin", self.save_tb_map_as_fits,
-             "Save the image in brightness temperature (K), with all its Stokes planes", (IN_KELVIN, UNIT_NEEDED)),
+             "Save the image in brightness temperature (K), with all its Stokes planes", (IN_KELVIN, UNIT_NEEDED),
+             lambda pane: pane.why_not_in("k")),
             ("save part", self.save_sub_image,
-             "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED),
+             "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED, None),
         ):
-            self._add(data, name, slot, tip, needs)
+            self._add(data, name, slot, tip, needs, why=why)
         self.region_data_menu = files = self._submenu(menu, "save region files", REGIONS_NEEDED)
         self._add(files, "save regions", self.export_all_regions,
                   "All the regions on this image in one file: for CASA, for DS9, or a table of their numbers (CSV)",
@@ -604,14 +618,14 @@ class MenusMixin:
             if shown and shown != label:
                 getattr(pane, control).clicked.emit(False)
 
-        tips = {
-            "ra dec": "The image in equatorial coordinates (right ascension and declination)",
-            "solar xy": "The image in helioprojective coordinates, with the Sun's north up",
-            "jy/beam": "The values as a flux density in every beam",
-            "kelvin": "The values as a brightness temperature",
-        }
-        self._add(menu, name, self._with_pane(convert), tips[name], (IMAGE_NEEDED, needs),
-                  tick=lambda pane: getattr(pane, control).current_label() == label)
+        to, tip = {
+            "ra dec": ("radec", "The image in equatorial coordinates (right ascension and declination)"),
+            "solar xy": ("solar", "The image in helioprojective coordinates, with the Sun's north up"),
+            "jy/beam": ("jy", "The values as a flux density in every beam"),
+            "kelvin": ("k", "The values as a brightness temperature"),
+        }[name]
+        self._add(menu, name, self._with_pane(convert), tip, (IMAGE_NEEDED, needs),
+                  tick=lambda pane: getattr(pane, control).current_label() == label, why=lambda pane: pane.why_not_in(to))
 
     def _show_timelines(self):
         for page in self.tabs:

@@ -19,7 +19,7 @@ from ..utils.saved_settings import saved
 from .along import CHANNELS_HAVE, FrequencyAxis
 from .curves import whole_image_grey
 from .output import Column, Drawing, Sheet
-from .page import Missing, Page, choice, hint, key_of, scale_choice, way, within
+from .page import Missing, Page, choice, column_name, hint, key_of, scale_choice, way, within
 from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
@@ -184,14 +184,19 @@ class SpectrumPage(Page):
         unit = units[0] if units else value_of(region, quantity, planes[0])[1]
         if not self.mean:
             return axis.values(lambda plane: value_of(region, quantity, plane)[0]), unit
-        if axis.channels:
-            return np.array([_mean(value_of(region, quantity, plane)[0][self.model.wanted]) for plane in planes]), unit
-        means = []
-        for track in axis.tracks:
-            shown = self.model.places_in(track)
-            counted = self.model.counted(region, track)[shown.start : shown.stop]
-            means.append(_mean(value_of(region, quantity)[0][track.places[shown.start : shown.stop][counted]]))
-        return np.array(means), unit
+        return np.array([known.mean() if len(known) else np.nan for known in self._averaged(region, quantity)]), unit
+
+    def _averaged(self, region, quantity):
+        """The values that the mean at each frequency is of: those that are known of the
+        images of the time range, but for the ones that are left out."""
+        axis, model, values = self.axis, self.model, []
+        for plane, _value in axis.channels:
+            values.append(model.values(region, quantity, plane)[0][model.wanted])
+        for track in () if axis.channels else axis.tracks:
+            shown = model.places_in(track)
+            counted = model.counted(region, track)[shown.start : shown.stop]
+            values.append(model.values(region, quantity)[0][track.places[shown.start : shown.stop][counted]])
+        return [some[np.isfinite(some)] for some in values]
 
     def _find_entries(self, dark=None):
         """(key, region, Curve) of each curve."""
@@ -285,10 +290,11 @@ class SpectrumPage(Page):
         if not self._law:
             return [("", "")] * len(self._entries)
         texts, count = [], int(np.count_nonzero(self._in_band)) if self._entries else 0
+        none = NO_LAW + (" from {:g} to {:g} MHz".format(*self.band) if self.band else "")
         for key, *_rest in self._entries:
             law = self._laws_shown.get(key)
             if law is None:
-                texts.append((NO_LAW, LAW + ABOVE_ZERO) if self.model.all_there else ("", ""))
+                texts.append((none, LAW + ABOVE_ZERO) if self.model.all_there else ("", ""))
                 continue
             some = f", from {law.count:,} of {count:,} points" if law.count < count else ""
             texts.append((f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
@@ -334,13 +340,25 @@ class SpectrumPage(Page):
                 )
         used = self._used()
         if self.mean:
-            of = Column("images", "Images", np.array([float(len(places)) for places in used]))
+            of = self._how_many(regions, quantities)
         else:
-            of = Column("file", "File", [", ".join(map(self.model.name_of, places)) for places in used])
+            of = [Column("file", "File", [", ".join(map(self.model.name_of, places)) for places in used])]
         what, name = CHANNELS_HAVE[self.axis.unit]
         frequencies = Column(name, f"{what} ({self.axis.unit})", self.axis.frequencies)
         among = sorted({place for places in used for place in places})
-        return Sheet((*head, *self.said_last(regions, among)), (of, frequencies, *measured))
+        return Sheet((*head, *self.said_last(regions, among)), (*of, frequencies, *measured))
+
+    def _how_many(self, regions, quantities):
+        """The columns that say how many images the means are of: one, or one for each of
+        ``regions`` where not all are of as many (an image may be left out of some)."""
+        counts = [
+            np.max([[float(len(known)) for known in self._averaged(region, quantity)] for quantity in quantities], axis=0)
+            for region in regions
+        ] or [np.zeros(len(self.axis.frequencies))]
+        if all(np.array_equal(count, counts[0]) for count in counts):
+            return [Column("images", "Images", counts[0])]
+        names = [f"{region.name if region else 'Whole image'} images" for region in regions]
+        return [Column(column_name(name), name, count) for name, count in zip(names, counts)]
 
     def _used(self):
         """The places of the images each point of the spectrum is made of."""
@@ -351,12 +369,6 @@ class SpectrumPage(Page):
             return [[place] if place >= 0 else [] for place in self.axis.images().tolist()]
         shown = [(track, self.model.places_in(track)) for track in self.axis.tracks]
         return [track.places[places.start : places.stop].tolist() for track, places in shown]
-
-
-def _mean(values):
-    """Of those that are known."""
-    known = values[np.isfinite(values)]
-    return float(known.mean()) if len(known) else np.nan
 
 
 def index_text(law):

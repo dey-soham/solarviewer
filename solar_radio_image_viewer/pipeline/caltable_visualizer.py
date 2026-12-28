@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.plot_style import clear_figure
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.controls import RestOfChoice
@@ -90,12 +91,12 @@ class PlotArea(QStackedWidget):
 
     def draw(self, draw):
         """What ``draw(figure, palette)`` draws, or the reason why it does not."""
-        self.figure.clear()
+        clear_figure(self.figure)
         self.pointed.emit([])
         try:
             letters_as_drawn_by_qt(draw)(self.figure, theme_manager.palette)
         except caltables.NotShown as reason:
-            self.figure.clear()
+            clear_figure(self.figure)
             self._say_why_not(str(reason))
         else:
             style_figure(self.figure)

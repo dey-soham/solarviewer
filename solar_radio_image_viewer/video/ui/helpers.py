@@ -145,12 +145,10 @@ def counted(number, what):
 def is_image(path):
     """Whether ``path`` is an image the video can show: a FITS file (also
     compressed), a CASA image or a plane of a cube (planes.plane_path)."""
-    from ...processing.fits_io import FITS_SUFFIXES
+    from ...processing.fits_io import is_fits
 
     path = cube_of(path)[0]
-    return is_casa_image(path) or (
-        os.path.isfile(path) and path.lower().endswith(FITS_SUFFIXES)
-    )
+    return is_casa_image(path) or os.path.isfile(path) and is_fits(path)
 
 
 def viewer_tab(main_window):

@@ -41,6 +41,7 @@ from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Section, Switch
+from ..ui.geometry import bring_forward
 from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
@@ -300,14 +301,31 @@ class _CurveBox(QCheckBox):
         painter.drawControl(QStyle.CE_CheckBox, option)
 
 
+class _Row(QWidget):
+    """What the list has of a curve. It says whether the pointer is over it."""
+
+    pointed = pyqtSignal(bool)
+
+    def enterEvent(self, event):
+        self.pointed.emit(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.pointed.emit(False)
+        super().leaveEvent(event)
+
+
 class CurveList(Section):
     """The curves of a plot by their names: a tick shows or hides each, and
-    at the right is its value at the image on screen."""
+    at the right is its value at the image on screen. The one that the pointer is
+    over here stands out on the plot: no eight colours are apart for every eye."""
 
-    def __init__(self, toggled, toggled_all):
+    def __init__(self, toggled, toggled_all, point_out):
         self._all = way("Hide all", lambda: toggled_all(self._any_shown))
         super().__init__("Curves", aside="", action=self._all)
         self._toggled = toggled  # called with the key of a curve
+        self._point_out = point_out  # and this with a curve, or None
+        self._curves, self._under = [], None  # those shown, in the order of the rows (None: hidden); the row under the pointer
         self.where = self.aside
         self._any_shown = True
         self._rows = QVBoxLayout()
@@ -335,6 +353,17 @@ class CurveList(Section):
             box.blockSignals(True)
             box.setChecked(on)
             box.blockSignals(False)
+        self._curves = [curve if on else None for _key, curve, on in entries]
+        self._tell()
+
+    def _look(self, row, over):
+        """The pointer is over the ``row``, or has left it."""
+        self._under = row if over else None
+        self._tell()
+
+    def _tell(self):
+        rows = [box.parentWidget().parentWidget() for box, *_rest in self._made[: len(self._curves)]]
+        self._point_out(self._curves[rows.index(self._under)] if self._under in rows else None)
 
     def show_values(self, where, texts, notes=()):
         """``texts``, the value of each curve, are those at ``where``;
@@ -364,7 +393,8 @@ class CurveList(Section):
         note.hide()
         layout.addWidget(box)
         layout.addWidget(value, 1, Qt.AlignRight)
-        whole = QWidget()
+        whole = _Row()
+        whole.pointed.connect(lambda over: self._look(whole, over))
         column = QVBoxLayout(whole)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -573,7 +603,7 @@ class Page(QWidget):
     def build_list(self, column):
         """Add the list of what the plot shows to the ``column``, and under it the
         way to one more."""
-        self.list = CurveList(self._toggle, self._toggle_all)
+        self.list = CurveList(self._toggle, self._toggle_all, self._point_out)
         self.region_link = way(DRAW_REGION, self.draw_region, self.region_tip)
         self.list.body.addWidget(self.region_link)
         column.addWidget(self.list)
@@ -720,8 +750,7 @@ class Page(QWidget):
         self.model.pane.close_overview()
         window, canvas = self.window(), self.model.pane.canvas
         there = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
-        canvas.window().raise_()
-        canvas.window().activateWindow()
+        bring_forward(canvas.window(), stays=True)
         if window.frameGeometry().intersects(there):
             window.hide()
 
@@ -737,10 +766,7 @@ class Page(QWidget):
         self.come_back()
 
     def come_back(self):
-        window = self.window()
-        window.show()
-        window.raise_()
-        window.activateWindow()
+        bring_forward(self.window())
 
     # ------------------------------------------------------- what it shows
     @property
@@ -924,6 +950,10 @@ class Page(QWidget):
         """The curve ``key`` is shown from now on, or hidden."""
         self.hidden ^= {key}
         self.show_anew()
+
+    def _point_out(self, curve):
+        """The pointer is over that ``curve`` in the list, or over none (None)."""
+        self.plot.point_out(curve)
 
     def _toggle_all(self, hide):
         """All of them are."""

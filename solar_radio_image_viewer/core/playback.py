@@ -44,12 +44,13 @@ from ..processing.differences import saved_difference
 from ..processing.fits_io import IMAGE
 from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_box
 from ..processing.series_frames import why
-from ..processing.series_pool import WORKERS, give_memory_back, series_pool
+from ..processing.series_pool import WORKERS, series_pool
 from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
 from ..ui.errors import SERIES_NEEDED
 from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
+from ..utils.memory import give_memory_back
 from ..utils.saved_settings import saved
 from .presets import detect_instrument, get_preset, resolve_cmap
 
@@ -1400,7 +1401,7 @@ class PlaybackMixin:
 
     ``background_subtracted``, ``canvas``, ``composite_to_come``, ``converted_to``,
     ``current_rms_box``, ``cursor_readout``, ``curtain``, ``difference``, ``difference_of``, ``dir_entry``,
-    ``figure``, ``_file_list``, ``_file_list_index``, ``_file_pos_label``, ``image_plot``, ``image_summary_meta``,
+    ``figure``, ``_file_list``, ``_file_list_index``, ``image_plot``, ``image_summary_meta``,
     ``info_of_label``, ``_last_norm_params``, ``levels``, ``_load_target_size``, ``look_to_come``, ``name_layers``,
     ``name_own_image``, ``numbers_of_label``, ``observation_time``, ``own_label``, ``page``, ``plane``,
     ``plane_count``, ``plot_title``, ``_presets_automatic``, ``radial_filter``, ``range_chosen``, ``range_rule``,
@@ -1544,11 +1545,10 @@ class PlaybackMixin:
         return self.difference_of() if self.passing is None else self.passing.picture.compared
 
     def _name_on_screen(self):
-        """The path field, the position in the list, the plane of a cube, the
-        tab and the pane's header name the image on screen."""
+        """The path field, the plane of a cube, the tab and the pane's header name
+        the image on screen."""
         self.dir_entry.setText(self.image_on_screen()[0])
         self.show_channel()
-        self._file_pos_label.setText(f"{self.place_on_screen() + 1:,}/{len(self._file_list):,}")
         self.name_layers()
         self.timeline.show_place()
         self.cursor_readout.refresh()

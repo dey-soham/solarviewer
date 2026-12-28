@@ -16,9 +16,10 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QImage, QPainter
+from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter
 import matplotlib.pyplot as plt
 from ..ui.busy import busy
+from ..ui.geometry import bring_forward
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
 from ..ui.value_axis import ValueAxis, value_width
@@ -334,6 +335,7 @@ class TimeAxisItem(pg.AxisItem):
 
     ROOM = 100  # px from a label to the next, at least
     ROOM_OF_MINUTES = 72  # where they are as short as "13:05"
+    APART = 14  # and between two of them, where they are longer
 
     numbered = False
 
@@ -341,7 +343,9 @@ class TimeAxisItem(pg.AxisItem):
         low, high, size = min(minVal, maxVal), max(minVal, maxVal), max(size, 1)
         if self.numbered or not high > low:
             return super().tickSpacing(minVal, maxVal, size)
-        return [(time_step(low, high, size / self.ROOM, size / self.ROOM_OF_MINUTES), 0)]
+        letters = QFontMetricsF(self.style["tickFont"] or QtWidgets.QApplication.font())
+        return [(time_step(
+            low, high, size, self.ROOM, self.ROOM_OF_MINUTES, lambda text: letters.horizontalAdvance(text) + self.APART), 0)]
 
     def tickStrings(self, values, scale, spacing):
         return [f"{v:g}" for v in values] if self.numbered else time_texts(values, spacing)
@@ -1537,8 +1541,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             if sample is None:
                 return None
             self.show_profiles(*sample)
-        self._follower.raise_()
-        self._follower.activateWindow()
+        bring_forward(self._follower)
         return self._follower
 
     def renew_profiles(self):

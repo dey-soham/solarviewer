@@ -31,6 +31,9 @@ from .temp_files import session_folder, session_id
 logger = logging.getLogger(__name__)
 
 FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz", ".fit.gz")
+# How astropy writes the header of another file: what it could read it can write, also a
+# card that the standard does not allow (LASCO's history has tabs)
+AS_IT_IS = "ignore"
 
 
 def _own_cache():
@@ -136,18 +139,48 @@ def sky_axes_first(header):
     return moved
 
 
+def mend_header(header):
+    """Have every line of the astropy ``header`` one that the FITS standard allows: of the
+    others astropy raises, when the whole of it is read or written. AIA's have nan for a
+    number, some a time without its quotes. Returns whether there was such a line."""
+    from astropy.io.fits import VerifyError
+
+    mended = False
+    for place, card in enumerate(list(header.cards)):
+        try:
+            card.verify("exception")
+        except VerifyError:
+            del header[place]
+            header.insert(place, _mended_card(card))
+            mended = True
+    return mended
+
+
+def _mended_card(card):
+    """``card`` with what is no value as the text it is; or, where its first word can be
+    no keyword, all of it as a comment."""
+    from astropy.io import fits
+
+    line = re.sub("[^ -~]", " ", card._image).rstrip()  # (a tab is not allowed either)
+    for one in (card, fits.Card.fromstring(line)):
+        with suppress(fits.VerifyError):
+            one.verify("silentfix")
+            return fits.Card.fromstring(one.image)
+    return fits.Card("COMMENT", line[:72])
+
+
 def readable_image_path(path, gunzip=True):
     """Return a path whose image data is in the primary HDU of a plain FITS file.
 
     For CASA images, non-FITS files and plain FITS files that already have
-    their image in the primary HDU, with axes everything can read, this is
-    ``path`` itself. Otherwise the image is written (decompressed, its axes in
+    their image in the primary HDU, with a header everything can read, this is
+    ``path`` itself. Otherwise the image is written (decompressed, its header in
     the standard's words) to a cache file with the same base name, which is
     reused while the source file is unchanged. With ``gunzip`` False a gzipped
     file with its image in the primary HDU is returned as it is: astropy reads
     it, CASA does not.
     """
-    if not path or not os.path.isfile(path) or not path.lower().endswith(FITS_SUFFIXES):
+    if not path or not os.path.isfile(path) or not (path.lower().endswith(FITS_SUFFIXES) or begins_as_fits(path)):
         return path
 
     try:
@@ -184,11 +217,11 @@ def _resolve(path, stat, gunzip=True):
         with fits.open(path) as hdul:
             index = _image_hdu_index(hdul)
             first = hdul[0].header
-            image = index is None and first.get("NAXIS", 0) >= 2
-            rename = image and bool(standard_axes(first))
+            image, mended = index is None and first.get("NAXIS", 0) >= 2, mend_header(first)
+            anew = image and (mended or bool(standard_axes(first)))
             if image and (first["BITPIX"] == 64 or _sky_order(first)):
                 index = 0  # (its pixels are written anew as well)
-            if index is None and not rename and not (gunzip and image and _is_gzipped(path)):
+            if index is None and not anew and not (gunzip and image and _is_gzipped(path)):
                 return os.path.abspath(path)
 
             key = f"{os.path.abspath(path)}|{stat.st_mtime_ns}|{stat.st_size}"
@@ -208,8 +241,8 @@ def _resolve(path, stat, gunzip=True):
             tmp = f"{cached}.{os.getpid()}.part"
             if index is not None:
                 _write_image_hdu(hdul, index, tmp)
-            elif rename:
-                _write_renamed(path, tmp)
+            elif anew:
+                _write_anew(path, tmp)
             else:
                 # The file as it was before gzip, its other HDUs with it (the
                 # background plane of a LASCO image is one)
@@ -245,6 +278,7 @@ def _write_image_hdu(hdul, index, path):
             "",
         ):
             header.append(card)
+    mend_header(header)
     use_standard_axes(header)
     data, order = hdu.data, _sky_order(header)
     if order is not None:
@@ -272,7 +306,7 @@ def write_with_beams(hdul, path, data, header, polarization=None):
             beams.data["POL"] = 0
             beams.header["NPOL"] = 1
         hdus.append(beams)
-    fits.HDUList(hdus).writeto(path, overwrite=True)
+    fits.HDUList(hdus).writeto(path, overwrite=True, output_verify=AS_IT_IS)
 
 
 def write_scaled(hdul, path, header, factor):
@@ -300,14 +334,15 @@ def write_scaled(hdul, path, header, factor):
             written.append(hdul["BEAMS"].copy())
 
 
-def _write_renamed(path, copy):
-    """The FITS file ``path`` as ``copy``, with the axes of its image in the
+def _write_anew(path, copy):
+    """The FITS file ``path`` as ``copy``, with the header of its image in the
     standard's words, and all else as it is."""
     from astropy.io import fits
 
     with fits.open(path, do_not_scale_image_data=True) as hdul:
+        mend_header(hdul[0].header)
         use_standard_axes(hdul[0].header)
-        hdul.writeto(copy, overwrite=True, output_verify="ignore")
+        hdul.writeto(copy, overwrite=True, output_verify=AS_IT_IS)
 
 
 def _keep_to_size(cached):
@@ -393,10 +428,10 @@ def named_as_casa_image(name):
 
 
 def is_fits(path):
-    """Whether ``path`` is a FITS file by its name (``named_as_fits``). A
-    CASA image (a folder) is not, even so named. The one rule for choosing
-    between FITS and CASA readers."""
-    return named_as_fits(path) and not is_casa_image(path)
+    """Whether ``path`` is a FITS file by its name or by its contents. A CASA image (a
+    folder) is not, even so named. The one rule for choosing between FITS and CASA
+    readers. (What a file to write is goes by its name alone: ``named_as_fits``.)"""
+    return (named_as_fits(path) or begins_as_fits(path)) and not is_casa_image(path)
 
 
 def begins_as_fits(path):
@@ -405,7 +440,7 @@ def begins_as_fits(path):
     try:
         with open(path, "rb") as contents:
             return contents.read(9) == b"SIMPLE  ="
-    except OSError:
+    except (OSError, ValueError):  # (the latter: it can be no path)
         return False
 
 

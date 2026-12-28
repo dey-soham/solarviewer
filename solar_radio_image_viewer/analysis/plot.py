@@ -29,6 +29,7 @@ POINT = 6  # px across, of a point
 NEAR = 8  # px from the mark, or from a point, that count as on it
 ROOM = 0.06  # of the values' range, above and below
 NAMED = 6  # curves have their names beside them, at most: more are told apart in the list
+PALE = 0.2  # how much of the other curves is seen while one of them is pointed out
 
 
 def superscript(power):
@@ -279,6 +280,7 @@ class Marks(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         self._paint_beyond(painter)
         self._paint_names(painter)
+        painter.setOpacity(1)
 
     def paintEvent(self, _event):
         painter, palette, ground = QPainter(self), theme_manager.palette, self._plot.ground()
@@ -343,6 +345,7 @@ class Marks(QWidget):
         for curve, box in self.names(font):
             path = QPainterPath()
             path.addText(box.left(), box.top() + QFontMetricsF(font).ascent(), font, curve.name)
+            painter.setOpacity(PALE if self._plot.pointed_out not in (None, curve) else 1)
             halo = QPen(QColor(theme_manager.palette["surface"]), 2 * self.HALO, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
             painter.strokePath(path, halo)
             painter.fillPath(path, QColor(curve.colour))
@@ -451,16 +454,33 @@ class Marks(QWidget):
                 painter.setPen(QPen(QColor(palette["window"]), 2))
                 painter.setBrush(QColor(curve.colour))
                 painter.drawEllipse(plot._screen(reading.x, height), POINT / 2 + 1, POINT / 2 + 1)
-        rows = []
-        for curve, _value, text in reading.lines:
+        under = plot.curve_under(self.pointer)
+        lines = self._lines_with_room(reading.lines, ground, under)
+        rows, lit = [], next((at for at, (curve, *_rest) in enumerate(lines) if curve is under), None)
+        for curve, _value, text in lines:
             pen = plot._pen(curve)
             pen.setWidthF(2.0)
             rows.append((pen, curve.name, text))
-        self._paint_box(painter, palette, ground, x, reading.title, rows)
+        if len(lines) < len(reading.lines):
+            rows.append((None, f"and {len(reading.lines) - len(lines)} more", ""))
+        self._paint_box(painter, palette, ground, x, reading.title, rows, lit if len(reading.lines) > 1 else None)
 
-    def _paint_box(self, painter, palette, ground, x, title, rows):
+    def _lines_with_room(self, lines, ground, under):
+        """As many of the reading's ``lines`` as the plot is high for: that of the curve
+        ``under`` the pointer, and those of the nearest to it."""
+        room = max(1, int((ground.height() - 4 * SPACE_XS - 2) / self.ROW) - 1)  # (under the title)
+        if len(lines) <= room:
+            return lines
+        plot, away = self._plot, []
+        heights = plot._heights(np.array([value for _curve, value, _text in lines])).tolist()
+        for at, ((curve, *_rest), height) in enumerate(zip(lines, heights)):
+            far = abs(plot._screen(0, height).y() - self.pointer.y()) if math.isfinite(height) else math.inf
+            away.append((curve is not under, far, at))
+        return [lines[at] for at in sorted(at for *_far, at in sorted(away)[: max(1, room - 1)])]
+
+    def _paint_box(self, painter, palette, ground, x, title, rows, lit=None):
         """What there is at ``x``: a ``title`` over ``rows`` of (the pen of the
-        line that is a key to it, or None; a name; a text)."""
+        line that is a key to it, or None; a name; a text), of which one may be ``lit``."""
         font = text_font(FONT_CAPTION)
         metrics = QFontMetricsF(font)
         rows = [(pen, metrics.elidedText(name, Qt.ElideRight, self.NAME), text) for pen, name, text in rows]
@@ -480,12 +500,14 @@ class Marks(QWidget):
         painter.setFont(font)
         painter.setPen(QColor(palette["text"]))
         painter.drawText(row, Qt.AlignLeft | Qt.AlignVCenter, title)
-        for pen, name, text in rows:
+        for at, (pen, name, text) in enumerate(rows):
             row.translate(0, self.ROW)
+            if at == lit:
+                painter.fillRect(QRectF(box.left() + 1, row.top(), box.width() - 2, self.ROW), QColor(palette["accent_soft"]))
             if pen is not None:
                 painter.setPen(pen)
                 painter.drawLine(QPointF(row.left(), row.center().y()), QPointF(row.left() + key, row.center().y()))
-            painter.setPen(QColor(palette["text_3"]))
+            painter.setPen(QColor(palette["text" if at == lit else "text_3"]))
             painter.drawText(row.adjusted(key + SPACE_S, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, name)
             painter.setPen(QColor(palette["text"]))
             painter.drawText(row, Qt.AlignRight | Qt.AlignVCenter, text)
@@ -520,6 +542,7 @@ class SeriesPlot(MovedPlot):
         self.logarithmic = False
         self._name, self._unit = "", ""
         self.values_label, self.power = "", 0  # the name of the values' axis, and the power of ten it says
+        self._out = None  # the curve that is pointed out, in the list of them
         self._lines, self._points, self._bars = [], [], []  # the items the curves are drawn with, used again
         self._dragging = None  # "mark", or where the points being taken begin
         self.marks = self.over(self)
@@ -602,10 +625,6 @@ class SeriesPlot(MovedPlot):
                 continue
             curve = curve.past([point for point, _above in self._beyond(curve)])
             drawn = replace(curve, values=self._heights(curve.values))
-            depth = -2 * at - (200 if curve.behind else 0)  # (the first on top)
-            line.setZValue(depth)
-            points.setZValue(depth + 1)
-            bars.setZValue(depth - 0.5)
             inside = curve.inside(low, high)
             count = inside.stop - inside.start
             if curve.errors is not None:
@@ -633,6 +652,30 @@ class SeriesPlot(MovedPlot):
                 known = np.isfinite(np.concatenate([[np.nan], y, [np.nan]]))
                 alone = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
                 points.setData(x[alone], y[alone], size=3, brush=pg.mkBrush(curve.colour))
+        self._order()
+
+    @property
+    def pointed_out(self):
+        """The curve that stands out of the others, or None."""
+        return self._out if any(curve is self._out for curve in self.curves) else None
+
+    def point_out(self, curve):
+        """``curve`` stands out of the others, which are pale; None: none does."""
+        if curve is not self._out:
+            self._out = curve
+            self._order()
+
+    def _order(self):
+        """The first of the curves lies on top, and the one that is pointed out over all."""
+        out, stands = self.pointed_out, True
+        for at, (curve, line, points, bars) in enumerate(zip(self.curves, self._lines, self._points, self._bars)):
+            if out is not None and curve.name:  # (a line through its points has none, and comes after it)
+                stands = curve is out
+            depth = -2 * at - (200 if curve.behind else 0) + (1000 if out is not None and stands else 0)
+            for item, over in ((line, 0), (points, 1), (bars, -0.5)):
+                item.setZValue(depth + over)
+                item.setOpacity(1 if stands else PALE)
+        self.marks.draw_anew()
 
     @staticmethod
     def _pen(curve):
@@ -708,6 +751,22 @@ class SeriesPlot(MovedPlot):
         x = ground.left() + (x[known] - left) * ground.width() / (right - left or 1.0)
         y = ground.bottom() - (heights[known] - bottom) * ground.height() / (top - bottom or 1.0)
         return x, y
+
+    def curve_under(self, point):
+        """The curve that has a name and passes nearest to ``point``, in this widget's
+        pixels, or None where none is near."""
+        found = None
+        for curve in self.curves:
+            if not curve.name:
+                continue
+            track = self.track_of(curve)
+            reach = _reach(track, point.x() - NEAR / 2, point.x() + NEAR / 2, curve.joined)
+            if reach is None:
+                continue
+            away = max(0, reach[0] - point.y(), point.y() - reach[1]), abs(float(np.interp(point.x(), *track)) - point.y())
+            if away[0] <= NEAR and (found is None or away < found[0]):
+                found = away, curve
+        return found and found[1]
 
     def _beyond(self, curve):
         """(which point it is, whether it is above) of each point of ``curve``

@@ -3,6 +3,7 @@ Opening files and stepping through a folder (of this computer or a server).
 """
 
 import fnmatch
+import glob
 import logging
 from contextlib import nullcontext
 from functools import partial
@@ -59,7 +60,7 @@ def _own_pattern(path):
     stem, extension = os.path.splitext(os.path.basename(path))
     if extension.lower() in (".gz", ".fz"):
         extension = os.path.splitext(stem)[1] + extension
-    return f"*{extension}"
+    return f"*{glob.escape(extension)}"
 
 
 def images_listed(entries):
@@ -80,8 +81,10 @@ def images_as_named(path, entries):
 
 def images_beside(path, pattern=""):
     """The images in the folder of ``path`` that the glob ``pattern`` lets
-    through; without one, those that are named like it."""
-    return _images_in_folder(os.path.dirname(path) or ".", pattern or _own_pattern(path))
+    through; without one, those that are named like it. It is one itself, whatever
+    it is called."""
+    folder, name = os.path.split(path)
+    return _images_in_folder(folder or ".", pattern or _own_pattern(path), {os.path.join(folder or ".", name)})
 
 
 def _images_in_folder(folder, pattern, known=()):
@@ -256,15 +259,15 @@ class FileNavigationMixin:
 
     ``_against``, ``canvas``, ``closed``, ``close_overview``, ``compared``, ``composite_waits``,
     ``content_changed``, ``converted_to``, ``current_image_data``, ``current_rms_box``, ``dir_entry``,
-    ``display_to_hold``, ``end_passing``, ``figure``, ``_file_pos_label``, ``_filter_btn``,
-    ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
+    ``display_to_hold``, ``end_passing``, ``figure``, ``_filter_btn``,
+    ``_first_file_btn``, ``given_in_unit``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
     ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``,
     ``offer_highest``, ``on_visualization_changed``, ``overview_asked``, ``own_name``, ``page``, ``place_in_list``,
     ``place_on_screen``, ``plane``, ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
-    ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
+    ``range_by_hand``, ``range_rule``, ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
     ``show_status_message``, ``show_time_page``, ``show_view``, ``source_folder``, ``source_path``,
     ``steps_in_time``, ``stokes_combo``, ``sun_limit``, ``threshold_entry``, ``timeline``,
-    ``update_tab_name_from_path``, ``_view_left``, ``window``, ``with_range_note``
+    ``update_tab_name_from_path``, ``_view_kind``, ``_view_left``, ``window``, ``with_range_note``
     """
 
     # Remote folder listings still running (one replaced by a newer listing
@@ -277,6 +280,9 @@ class FileNavigationMixin:
     _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _folder_unlisted = False  # the server's folder could not be listed
     _step_view = None  # what the pane showed when the step under way began (a sky_view.KeptView)
+    _step_display = None  # the display that a step under way keeps (a _shown_display)
+    _step_rule = None, False  # ...and how its range was found: range_rule, range_by_hand
+    _step_given = None  # the unit it began in, and what was given in that (given_in_unit)
     _view_due = None  # (the file shown, the sky frame and unit it could not be converted to: the next ones are)
     _passing_image = False  # the marks wait for the converted image (MarksMixin._carry_marks)
     state_before = None  # ...and all of it, as a session has it, if that ends in a converted view
@@ -583,6 +589,7 @@ class FileNavigationMixin:
                 _images_in_folder,
                 self._file_base_dir,
                 self._file_filter_pattern,
+                {os.path.join(self._file_base_dir, os.path.basename(path))},  # (whatever it is called)
             )
         except Exception as e:
             if isinstance(e, Cancelled):
@@ -634,7 +641,7 @@ class FileNavigationMixin:
     def refresh_file_list(self, on_done=None):
         """Look at the folder again without waiting for it: images written
         to it since join the file list in their places, the one shown stays,
-        and the position label counts them. ``on_done(added)``, if given, is
+        and the strip counts them. ``on_done(added)``, if given, is
         then called with the paths that are new ([] if there are none, or
         the folder could not be read). Returns whether there is a folder to
         look at.
@@ -783,11 +790,11 @@ class FileNavigationMixin:
         return after - 1, after
 
     def _update_nav_buttons(self):
-        """The buttons and the position label follow the file list and the
-        place in it of the image shown."""
+        """The buttons and the strip follow the file list and the place in it
+        of the image shown."""
         if not hasattr(self, "_prev_file_btn"):
             return
-        total, place, opened = len(self._file_list), self.place_on_screen(), bool(self._shown_path())
+        opened = bool(self._shown_path())
         now = f"those {how_chosen(self._file_filter_pattern)}".removeprefix("those named ")
         which = f"step through a part of the folder only, by their names (now {now})"
         for button, name, use in (
@@ -799,9 +806,6 @@ class FileNavigationMixin:
         self._refresh_overview_button()
         self.timeline.show_place()  # (and the buttons that step)
         self.content_changed.emit()
-
-        said = f"{place + 1:,}" if place >= 0 else "—"
-        self._file_pos_label.setText(f"{said}/{total:,}" if opened else "—/—")
         self.show_time_page()
 
     def refresh_step_buttons(self):
@@ -1058,6 +1062,8 @@ class FileNavigationMixin:
         frame, unit = view or (due[1:] if due and due[0] == self.imagename else self.converted_to())
         self._step_view = self._view_left(listed_path, turned=frame is not None)
         self._step_display = display or self.display_to_hold(listed_path)
+        self._step_rule = self.range_rule, self.range_by_hand
+        self._step_given = self._view_kind()[1], self.given_in_unit()
         # The file as it is stays unseen when a converted view follows it
         held = (frame or unit) and self.canvas.updatesEnabled()
         if held:
@@ -1086,7 +1092,7 @@ class FileNavigationMixin:
         finally:
             self.composite_waits, self.state_before = False, None
             view, self._step_view = self._step_view, None
-            self._step_display = None
+            self._step_display = self._step_given = None
             self._marks_carried = None
             # (still on the file as it is: its conversion did not come)
             unconverted, self._passing_image = self._passing_image, False
@@ -1119,7 +1125,7 @@ class FileNavigationMixin:
             folder = os.path.dirname(path)
             try:
                 files = run_in_thread(
-                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along
+                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along, {path}
                 )
             except (Cancelled, OSError) as e:
                 why = "cancelled" if isinstance(e, Cancelled) else f"could not be listed: {e.strerror or e}"

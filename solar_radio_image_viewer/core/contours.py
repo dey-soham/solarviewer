@@ -41,6 +41,7 @@ from ..processing.contour_layers import (
     level_words,
     merge_contour_layers,
     product_words,
+    rms_box_of,
 )
 from ..processing.image_data import default_rms_box, downsample_factor, read_image
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
@@ -138,6 +139,12 @@ class ContoursMixin:
     contours_drawn = ()  # (layer, how ax.contour was told to draw it) of each set of lines
     _contour_artists = ()  # these sets as they are on the axes, and their key
     _drawn_at = {}  # a layer's "id" -> its levels that are drawn, above and below zero, and what they are parts of
+
+    def all_contour_sets(self):
+        """The contour layers, and those that a window of theirs would bring back: what is in
+        the unit or in the pixels of the image goes with it in all of them."""
+        window = self.settings_windows.get("contours")
+        return [*self.contour_layers, *(window.kept_sets() if window is not None else ())]
 
     def contour_note(self):
         """Which contours are not on the image, or not where they belong,
@@ -279,7 +286,7 @@ class ContoursMixin:
         """The peak, or the noise, that the levels of the layer with this "id" are
         parts of, as "2,906 Jy/beam"; None while it is not drawn."""
         layer = self._layer_with(layer_id)
-        if layer is None or layer_id not in self._drawn_at:
+        if layer is None or layer_id not in self._drawn_at or not self.show_contours_checkbox.isChecked():
             return None
         return f"{figure_text(self._drawn_at[layer_id][2])} {self.contour_unit(layer)}".rstrip()
 
@@ -357,11 +364,11 @@ class ContoursMixin:
         contours of the image itself, for those of another image the box that
         one would open with; unless the layer has a box of its own (in the
         pixels of the image shown, or of that other image)."""
-        own = None if layer.get("use_default_rms_region", True) else layer["rms_box"]
         if layer["source"] == "same":
-            return tuple(own or self.current_rms_box)
+            return rms_box_of(layer, self.current_rms_box)
         size = sky_shape(path)
         factor = downsample_factor(size, self._load_target_size())
+        own = rms_box_of(layer, ())
         if own:
             return tuple(round(v / factor) for v in own)
         return tuple(default_rms_box([-(-n // factor) for n in size]))
@@ -411,6 +418,10 @@ class ContoursMixin:
             self._contour_artists.append(legend)
         if self._contour_notes:
             self.show_status_message(self.contour_note())
+
+    def tell_contour_settings(self):
+        """The card or the window of the contours, where one is open, says what is on the
+        image now: other contours, or none."""
         for open_ in (self.overlay_cards.get("contours"), self.settings_windows.get("contours")):
             if open_ is not None and open_.isVisible():
                 open_.show_image()
@@ -425,6 +436,7 @@ class ContoursMixin:
         if self.show_contours_checkbox.isChecked():
             self.draw_contours(ax)
             self.case_contours(ax)
+        self.tell_contour_settings()
 
     @staticmethod
     def _goes_with_the_image(layer):

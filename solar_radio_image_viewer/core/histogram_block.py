@@ -32,6 +32,7 @@ class HistogramBlock(HistogramFiles, Section):
         super().__init__("Histogram", action=close)
         self._pane, self.histogram, self.bars = pane, None, None
         self._region = self._of = None  # the region that it is of, and with that the image and its place
+        self._unit = None  # ...that is counted, None: the values given (SpanFields) are in the one that comes
         self.wanted = False  # by the user
         self.close_button = close
         close.clicked.connect(self._close)
@@ -86,13 +87,22 @@ class HistogramBlock(HistogramFiles, Section):
             self._soon.stop()
             self._take()
 
+    def give_span(self, span):
+        """The values counted are those of ``span`` in the unit of the image that comes."""
+        self.span.span, self._unit = span, None
+
     def _take(self):
         """Take the values that are in the region now."""
         pane, region = self._pane, self._region
         if not self.isVisible() or not pane.measured(region).pixels:
             self._of = None
             return
-        self._of = pane.current_image_data, region.shape, region.corners, region.angle, region.name, pane.value_unit()
+        *_, unit = self._of = (
+            pane.current_image_data, region.shape, region.corners, region.angle, region.name, pane.value_unit()
+        )  # fmt: skip
+        if self._unit not in (None, unit):  # (of a ratio, say: what was given means nothing there)
+            self.span.span = None
+        self._unit = unit
         self.histogram = pane.region_histogram(region)
         self._count()
 

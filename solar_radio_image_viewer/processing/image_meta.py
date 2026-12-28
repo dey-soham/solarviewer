@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from .fits_io import _image_hdu_index, is_fits, readable_image_path, sky_axes_first
+from .fits_io import _image_hdu_index, is_fits, mend_header, readable_image_path, sky_axes_first
 from .solar_axes import use_standard_axes
 
 logger = logging.getLogger(__name__)
@@ -155,10 +155,14 @@ def file_signature(path):
     For a CASA image (a directory) this covers every file inside it, so
     rewriting the pixels or the header changes the signature.
     """
+
+    def unread(error):  # (else a directory that may not be read is one without files)
+        raise error
+
     try:
         if os.path.isdir(path):
             entries = []
-            for root, _dirs, files in os.walk(path):
+            for root, _dirs, files in os.walk(path, onerror=unread):
                 for name in files:
                     full = os.path.join(root, name)
                     stat = os.stat(full)
@@ -484,6 +488,7 @@ def fits_header(imagename):
 
         with fits.open(readable_image_path(imagename), memmap=True) as hdul:
             header = hdul[0].header.copy()
+        mend_header(header)  # (of a file of which no copy could be written)
         _cache_put(_fits_headers, signature, header)
     return header.copy()
 
@@ -499,6 +504,7 @@ def file_header(imagename):
         header = hdul[index or 0].header.copy()
         if index is not None:
             header.extend(hdul[0].header, unique=True)
+    mend_header(header)
     use_standard_axes(header)
     return sky_axes_first(header)
 

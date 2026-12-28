@@ -261,7 +261,7 @@ class Card:
 # ------------------------------------------------- Qt's window for tooltips
 
 
-def _control(label):
+def control_of(label):
     """What the tooltip in the window ``label`` is about. (Qt leaves it there for
     the style sheet; the window's parent is what its first tooltip was about.)
     Of a list or a table Qt names the part that scrolls."""
@@ -329,7 +329,7 @@ def _place_of(control, mouse):
 def lay_out(label):
     """The :class:`Card` for the tooltip that Qt has just put in its window
     ``label``, which gets its size and its place."""
-    control, mouse = _control(label), QCursor.pos()
+    control, mouse = control_of(label), QCursor.pos()
     if control is None or not control.rect().contains(control.mapFromGlobal(mouse)):
         mouse = label.pos() - QPoint(2, 16)  # (so far from it Qt puts the window)
     offered = _offered(control, mouse)
@@ -338,7 +338,7 @@ def lay_out(label):
     card.text = label.text()
     wide, high = card.size.width(), card.size.height()
     thing, side = _place_of(control, mouse)
-    room = geometry.screen_round(mouse)
+    room = geometry.screen_round(mouse) if control is None else geometry.room_round(control, mouse)
     if side == "right":
         x, y = thing.right() + 1 + APART, thing.top()
         if x + wide > room.right() + 1:

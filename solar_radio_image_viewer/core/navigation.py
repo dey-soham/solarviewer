@@ -4,7 +4,6 @@ From image to image of the folder: the buttons in the strip under the image
 """
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QLabel
 
 from ..ui.widgets import link_button
 from .planes import PlaneStepper
@@ -45,9 +44,6 @@ class NavigationMixin:
         self._last_file_btn = self._time_link("Last image", "last")
         for button in (self._first_file_btn, self._last_file_btn):
             button.setProperty(APART, True)  # (a step sees to a movie itself)
-        # Which file of the list it is: not in sight, for the strip says it
-        self._file_pos_label = QLabel("—/—", strip)
-        self._file_pos_label.hide()
 
     def _time_link(self, name, kind):
         """The time of the first image, or of the last, which is a link to it."""

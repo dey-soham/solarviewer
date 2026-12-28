@@ -259,7 +259,7 @@ class ProfilePanel(PlotFiles, Floating):
         if len(values):
             for name, value in (
                 ("Peak", values.max()), ("Lowest", values.min()), ("Mean", values.mean()),
-                ("Standard deviation", values.std()),
+                ("Standard deviation", values.std() if values.max() > values.min() else 0.0),
             ):
                 text[name] = number_shown(value)
         if found.peak is not None:
