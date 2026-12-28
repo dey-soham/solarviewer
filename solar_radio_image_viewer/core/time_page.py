@@ -192,6 +192,7 @@ class TimePageMixin:
         lines.addWidget(self.series_label)
         # From when to when they go: two links, to the first and to the last
         self._to_label, self._zone_label = QLabel("to"), QLabel("UTC")
+        self._to_label.setContentsMargins(SPACE_XS, 0, 0, 0)  # (as beside a link that does not begin the line)
         lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label, apart=0))
         self._highest_label = ElidedLabel(mode=Qt.ElideRight, least=12)
         self._highest_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
