@@ -77,7 +77,7 @@ DRAWINGS = {
     "chevron-top": "the beginning: logs",
     "chevron-bottom": "the end: logs",
     "arrow-left": "back to the folder before: lists of files",
-    "arrow-right": "on to the folder after: Qt's file window",
+    "arrow-right": "on: to the folder after, from an old name to the new, to what a first step asks for",
     "arrow-up": "the folder above: lists of files",
     # what is said
     "info": "news: messages",

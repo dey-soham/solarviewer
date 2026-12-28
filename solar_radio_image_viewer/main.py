@@ -259,8 +259,7 @@ def main():
 
     # === STANDARD VIEWER LAUNCH SEQUENCE ===
 
-    # 1. Show Splash Screen, first of all: nothing else is on screen yet
-    # (Imports are fast due to pkg_resources removal)
+    # 1. The splash, first of all: nothing else is on screen yet
     from .splash import ModernSplashScreen
 
     splash = ModernSplashScreen(version=__version__)

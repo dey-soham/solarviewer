@@ -1,0 +1,190 @@
+"""
+What the Solar activity window says of one time of the day, or of one event, in
+two lines over the day band: what it is, with the ways from there to other
+windows at the right, and under it what was on, each a way to more of it.
+"""
+
+from typing import Callable, NamedTuple
+
+from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QSizePolicy,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..ui.icons import set_icon
+from ..ui.styles import CONTROL_SMALL, SPACE_L, SPACE_S, SPACE_XS
+from ..ui.widgets import ElidedLabel, discard, link_button
+
+HEAD, LINE = CONTROL_SMALL, 20  # the heights of its two lines, in pixels
+APART = "·"
+AROUND_DOT = 6  # pixels to each side of it
+
+
+class Way(NamedTuple):
+    """Words that lead somewhere: what they say, their tooltip, where they go."""
+
+    text: str
+    tip: str
+    go: Callable
+
+
+def fill_menu(menu, ways):
+    """``ways`` as the lines of a ``menu``."""
+    menu.setToolTipsVisible(True)
+    for way in ways:
+        action = menu.addAction(way.text)
+        action.setToolTip(way.tip)
+        action.setEnabled(way.go is not None)
+        if way.go is not None:
+            action.triggered.connect(lambda _on=False, go=way.go: go())
+
+
+class _Links(QWidget):
+    """``ways`` in one line. Those at its end that there is no room for are in a
+    menu, behind ``more`` ("%d more")."""
+
+    def __init__(self, more, right=False):
+        super().__init__()
+        self._more_words, self._right = more, right
+        self._ways, self._parts = [], []  # each way's button, and what stands before it
+        self._more = self._link("", self._show_rest)
+        self._more.hide()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setFixedHeight(LINE)
+
+    def _link(self, text, slot):
+        button = link_button(text, slot, self, flush=True)
+        button.setProperty("inline", "true")
+        return button
+
+    def show_ways(self, ways):
+        """Words alone, those of a way that goes nowhere, are plain."""
+        ways = list(ways)
+        if [(way.text, way.tip, way.go is None) for way in ways] == [(way.text, way.tip, way.go is None) for way in self._ways]:
+            self._ways = ways  # (the same words: nothing moves under the pointer)
+            return
+        for button, dot in self._parts:
+            discard(button)
+            if dot is not None:
+                discard(dot)
+        self._ways, self._parts = ways, []
+        for number, way in enumerate(ways):
+            dot = None
+            if number:
+                dot = QLabel(APART, self)
+                dot.setObjectName("Hint")
+            if way.go is None:
+                part = QLabel(way.text, self)
+                part.setObjectName("SecondaryText")
+            else:
+                part = self._link(way.text, lambda _on=False, n=number: self._ways[n].go())
+            part.setToolTip(way.tip)
+            self._parts.append((part, dot))
+        self._lay_out()
+
+    def ways(self):
+        return self._ways
+
+    def _show_rest(self):
+        """Those that are not seen, in a menu."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        fill_menu(menu, [way for way, (part, _dot) in zip(self._ways, self._parts) if part.isHidden()])
+        menu.popup(self._more.mapToGlobal(self._more.rect().bottomLeft()))
+
+    def _width(self, shown):
+        """How wide the first ``shown`` are, with what stands for the rest."""
+        parts = self._parts[:shown]
+        width = sum(part.sizeHint().width() for part, _dot in parts)
+        width += sum(dot.sizeHint().width() + 2 * AROUND_DOT for _part, dot in parts if dot is not None)
+        if shown < len(self._parts):
+            self._more.setText(self._more_words.replace("%d", str(len(self._parts) - shown)))
+            width += self._more.sizeHint().width() + (SPACE_S if shown else 0)
+        return width
+
+    def sizeHint(self):
+        return QSize(self._width(len(self._parts)), LINE)
+
+    def minimumSizeHint(self):
+        return QSize(self._width(0) if self._parts else 0, LINE)
+
+    def _lay_out(self):
+        shown = len(self._parts)
+        while shown and self._width(shown) > self.width():
+            shown -= 1
+        x = self.width() - self._width(shown) if self._right else 0
+        for number, (part, dot) in enumerate(self._parts):
+            for widget in filter(None, (dot, part)):
+                if number < shown:
+                    x += AROUND_DOT if widget is dot else 0
+                    widget.setGeometry(x, 0, widget.sizeHint().width(), LINE)
+                    x += widget.width() + (AROUND_DOT if widget is dot else 0)
+                widget.setVisible(number < shown)
+        if shown < len(self._parts):
+            self._more.setGeometry(x + (SPACE_S if shown else 0), 0, self._more.sizeHint().width(), LINE)
+        self._more.setVisible(shown < len(self._parts))
+        self.updateGeometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._lay_out()
+
+
+class Moment(QFrame):
+    """``say`` puts words in it. ``leave`` is what its x does, there while an
+    event is chosen."""
+
+    def __init__(self, leave):
+        super().__init__()
+        self.heading = ElidedLabel(role="Strong", mode=Qt.ElideRight)
+        self.heading.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.heading.setFixedHeight(HEAD)
+        self.leave_button = QToolButton()
+        self.leave_button.setObjectName("RowButton")
+        self.leave_button.setFixedSize(HEAD, HEAD)
+        self.leave_button.setAccessibleName("Leave this event")
+        self.leave_button.setToolTip("Leave this event (Esc): what was on at the time marked shows again")
+        set_icon(self.leave_button, "x", 14)
+        self.leave_button.clicked.connect(leave)
+        self.leave_button.hide()
+        self.ways = _Links("Go from here", right=True)
+        self.facts = _Links("%d more")
+        self.facts.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.note = ElidedLabel(role="Hint", mode=Qt.ElideRight)
+        self.note.setFixedHeight(LINE)
+        top = QHBoxLayout()
+        top.setSpacing(SPACE_XS)
+        top.addWidget(self.heading)
+        top.addWidget(self.leave_button)
+        top.addSpacing(SPACE_L - SPACE_XS)
+        top.addWidget(self.ways, 1)
+        under = QHBoxLayout()
+        under.setSpacing(SPACE_L)
+        under.addWidget(self.facts)
+        under.addWidget(self.note, 1)
+        lines = QVBoxLayout(self)
+        lines.setContentsMargins(SPACE_L, SPACE_XS, SPACE_L, SPACE_S)
+        lines.setSpacing(0)
+        lines.addLayout(top)
+        lines.addLayout(under)
+
+    def say(self, heading, facts=(), ways=(), note="", leaves=False):
+        """``heading`` over the ``facts`` (Ways, a plain one with no ``go``) and
+        a ``note`` on what it means, with the ``ways`` from here. ``leaves``: it
+        is of an event, which its x leaves."""
+        self.heading.setFullText(heading)
+        self.leave_button.setVisible(leaves)
+        self.facts.show_ways(facts)
+        self.ways.show_ways(ways)
+        self.note.setFullText(note)
+
+    def text(self):
+        """Its two lines, as one reads them."""
+        return "\n".join([self.heading.fullText(), f" {APART} ".join(way.text for way in self.facts.ways())])
