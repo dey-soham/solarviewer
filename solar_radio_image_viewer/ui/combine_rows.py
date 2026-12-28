@@ -36,6 +36,7 @@ from ..processing.composite_choices import TITLES, Option, counted
 from .icons import IconLabel
 from .sketches import SKY, disk, glow, sun
 from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
+from .widgets import breakable
 
 OPTIONS_WIDTH = 132
 PICTURE = 40, 32
@@ -124,7 +125,7 @@ class ChoiceRow(QFrame):
         self.only.setText("" if only in title or title.endswith("…") else only)
         self.only.setVisible(bool(self.only.text()))
         self.title.setText(title)
-        self.said.setText(said)
+        self.said.setText(" ".join(breakable(word) if len(word) > 30 else word for word in said.split(" ")))
         self.setAccessibleName(title)
         self.setAccessibleDescription(said)
 
@@ -209,6 +210,8 @@ class OptionBox(QComboBox):
         has chosen, or the one that the user took already."""
         options, chosen = choice.options, choice.chosen[0]
         chosen = next((n for n, option in enumerate(options) if option.which == self._taken and not option.why), chosen)
+        if (options, chosen) == (self._options, self.currentIndex()):
+            return  # (its list may be open)
         self._options = options
         which = "How many" if choice.kind == "places" else "How far apart" if options[0].name.endswith("apart") else "Which image"
         self.setAccessibleName(which)
@@ -276,6 +279,8 @@ class AgoBox(QComboBox):
 
     def offer(self, choice):
         """The options of a ``choice``; what the user typed stays."""
+        if choice.options == self._options:
+            return  # (its list may be open)
         typed = self.currentText() if self._options and self.lineEdit().isModified() else None
         to_type_over = self.lineEdit().hasSelectedText() and self.lineEdit().selectedText() == self.currentText()
         self._options = choice.options
@@ -491,19 +496,19 @@ def _tiles(columns, rows, gap=2.0):
     ]
 
 
-def _tile(painter, place, source=None, colour="#ffd24a", disk=False):
+def _tile(painter, place, source=None, colour="#ffd24a", disk=False, ground="#2a1245", halo="#b04a7a"):
     """One of several pictures: its ground, the Sun in it, and a radio ``source``
     (x, y, radius, strength), as parts of its size."""
     painter.save()
     painter.setClipRect(place, Qt.IntersectClip)
-    painter.fillRect(place, QColor("#2a1245"))
+    painter.fillRect(place, QColor(ground))
     middle, size = place.center(), min(place.width(), place.height())
     if disk:
         painter.fillRect(place, QColor("#15151b"))
         sun(painter, middle.x(), middle.y(), 0.42 * size)
     if source:
         x, y, radius, strength = source
-        glow(painter, middle.x() + x * size, middle.y() + y * size, radius * size, "#b04a7a", strength)
+        glow(painter, middle.x() + x * size, middle.y() + y * size, radius * size, halo, strength)
         glow(painter, middle.x() + x * size, middle.y() + y * size, 0.55 * radius * size, colour, strength)
     painter.restore()
 
@@ -512,6 +517,11 @@ def _next(painter):
     first, second = _tiles(2, 1)
     _tile(painter, first, (0.05, 0.02, 0.5, 1.0))
     _tile(painter, second, disk=True)
+
+
+def _apart(painter):
+    for place, colour in zip(_tiles(3, 1), reversed(palette(3))):  # (as it has them on top of each other)
+        _tile(painter, place, (0.0, 0.0, 0.62, 1.0), colour, ground="#17171d", halo=colour)
 
 
 def _spectrum(painter):
@@ -602,6 +612,7 @@ _PICTURES = {
     "channels": _channels,
     "radio": _euv,
     "next": _next,
+    "apart": _apart,
     "spectrum": _spectrum,
     "three": _three,
     "peak": _peak,

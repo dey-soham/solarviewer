@@ -217,6 +217,7 @@ class StokesPicker(QWidget):
             self._group.addButton(button)
             self._buttons[name] = button
         self._track = segmented(list(self._buttons.values()))
+        self._track.glides = False
         self._track.take_rest(self.combo, lambda: self.combo.currentText() not in BASE)
         layout.addWidget(self._track)
         self._only = QLabel()  # where there is nothing to choose from

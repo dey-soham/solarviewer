@@ -14,16 +14,20 @@ from .companions import spread
 from .composite_choices import (
     A_FILE,
     LOOKING,
+    UNITS,
     Choice,
     Option,
     clock_of,
+    clocks,
     from_it,
-    how_long,
+    in_unit,
     listed,
+    listed_clocks,
     names_of,
     of_open_images,
     order_of_three,
     three_times,
+    whereabouts,
     within,
 )
 from .differences import Difference, NotAlike, base_for, image_before
@@ -80,6 +84,9 @@ def offered(rows):
 # ------------------------------------------------------------------ side by side
 
 
+MEASURED = "Once all images are measured"
+
+
 class Page(NamedTuple):
     """What is on the page of the image on screen already."""
 
@@ -92,7 +99,8 @@ def beside(shown, around=None, page=None, peak="", count=0):
     """The :class:`Offer` of images side by side with the one ``shown``
     (composite_choices.Shown); ``around`` as there, None while it is looked for.
     ``page``: the Page it is on. ``peak``: which image of its series has the highest
-    value, if that is known. ``count``: so many images there are to pick from."""
+    value, "" where nobody can say, None while they are measured. ``count``: so many
+    images there are to pick from."""
     page = page or Page()
     rows = [_open(shown, page), _composite_apart(page), *_of_series(shown, around, peak, page), _places(page)]
     if count > 1:
@@ -154,7 +162,9 @@ def _of_series(shown, around, peak, page):
     if not around.why_no_times():
         rows.append(_three("three", around, page, order_of_three(around)))
         about = around.beside(peak) if peak and peak != around.path else None
-        if about is not None and not about.why_no_times():
+        if peak is None:
+            rows.append(Choice("peak", MEASURED, looking=True, possible=False))
+        elif about is not None and not about.why_no_times():
             rows.append(_three("peak", about, page))
     return rows
 
@@ -163,9 +173,9 @@ def _three(kind, around, page, title=""):
     """Three times of the image that is ``around``."""
     options = []
     for name, found in three_times(around):
-        clocks = ", ".join(f"{around.own.time + timedelta(seconds=one.seconds):%H:%M:%S}" for one in found)
+        when = ", ".join(listed_clocks(*(around.own.time + timedelta(seconds=one.seconds) for one in found)))
         where = "in one range" if page.images == 1 else "in a new tab"
-        options.append(Option(name, f"{clocks}, {where}", layers=tuple(found)))
+        options.append(Option(name, f"{when}, {where}", layers=tuple(found)))
     return Choice(kind, "", title, options=tuple(options), chosen=(0,))
 
 
@@ -207,7 +217,7 @@ def less(shown, stepped):
         divide = [
             Option("The first", "How many times as bright it is", title=DIFFERENCES["ratio"]),
             Option("This image", _from_here(shown), path=shown.path, title="Divided by this image"),
-            *(option._replace(title=f"Divided by {option.name}") for option in others),
+            *(option._replace(title=f"Divided by {option.title or option.name}") for option in others),
             A_FILE._replace(said=QUIET, title="Divided by another image…"),
         ]
         rows += [
@@ -215,8 +225,9 @@ def less(shown, stepped):
             Choice("ratio", "", options=tuple(divide), chosen=(0,)),
             Choice("this", _from_here(shown)),
         ]
-    title = f"Minus {others[0].name}" if len(others) == 1 else ""
-    rows.append(Choice("other", QUIET, title, options=(*others, A_FILE._replace(said=QUIET)), chosen=(0,)))
+    take = [option._replace(title=f"Minus {option.title or option.name}") for option in others]
+    a_file = A_FILE._replace(said=QUIET, title=DIFFERENCES["other"])
+    rows.append(Choice("other", QUIET, options=(*take, a_file), chosen=(0,)))
     return Offer(tuple(row._replace(title=row.title or DIFFERENCES[row.kind]) for row in rows), why)
 
 
@@ -233,11 +244,13 @@ def _others(shown, stepped):
     options = {}
     if stepped.base and stepped.base != shown.path:
         name = stepped.base_name
-        options[stepped.base] = Option(name, f"{name}, the one chosen last", path=stepped.base, listed=f"{name}, chosen last")
+        listed = f"{name}, chosen last"
+        options[stepped.base] = Option(name, name, path=stepped.base, listed=listed, title="the image chosen last")
     for image in shown.open:
         if image.kind == shown.kind and image.path != shown.path and image.path not in options:
             when = clock_of(shown, image.time)
-            said = ", ".join(filter(None, (when, from_it(shown, image.time), "open in another tab")))
+            away, where = from_it(shown, image.time), whereabouts(shown, image)
+            said = f"{away}, {where}" if away else where[:1].upper() + where[1:]
             name = f"{image.name}, {when}" if when else image.name
             options[image.path] = Option(when or image.name, said, path=image.path, listed=f"{name}, open")
     return list(options.values())
@@ -262,8 +275,9 @@ def _of_times(shown, stepped):
 
 def _times_of(shown, there):
     """What the difference is now, and how it goes on; "" if one has no time."""
-    known = shown.time and there.time
-    return f"{shown.clock} minus {there.time:%H:%M:%S}, and so {STEP}" if known else ""
+    if not (shown.time and there.time):
+        return ""
+    return f"{' minus '.join(clocks(shown.time, there.time))}, and so on"
 
 
 def _found(stepped, asked):
@@ -284,7 +298,9 @@ def _first(shown, stepped):
     first, _why = _found(stepped, None)
     if first is None or first.path == stepped.series.frames[stepped.index].path:
         return THE_FIRST
-    return f"{first.time:%H:%M:%S}, the first in time, {STEP}" if first.time else f"The first in time, {STEP}"
+    if not first.time:
+        return f"The first in time, {STEP}"
+    return f"{clocks(first.time, shown.time or first.time)[0]}, the first in time, {STEP}"
 
 
 def _some_before(shown, stepped):
@@ -336,9 +352,10 @@ def ago_text(asked):
     """How far back a running difference goes: "10 s", "1.5 min", "5 images"."""
     if not asked.seconds:
         return f"{asked.steps} image{'' if asked.steps == 1 else 's'}"
-    for size in (3600, 60):
-        if asked.seconds >= size and abs(round(asked.seconds / size, 1) * size - asked.seconds) < 1e-6:
-            return how_long(asked.seconds)
+    for size, unit in UNITS[:-1]:
+        count = round(asked.seconds / size, 1)
+        if count >= 1 and abs(count * size - asked.seconds) < 1e-6:
+            return in_unit(count, unit)
     return f"{asked.seconds:g} s"
 
 
