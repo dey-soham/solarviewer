@@ -454,17 +454,15 @@ def fetch_from_solarmonitor(event_date: date) -> List[ContextImage]:
 
 def fetch_context_images(
     event_date: date,
-    use_helioviewer: bool = True,
     progress: Optional[Callable[[int, int], None]] = None,
     when: Optional[time] = None,
 ) -> List[ContextImage]:
     """
-    Fetch context images for a given date.
+    Fetch context images for a given date: Helioviewer's, or SolarMonitor's
+    if it has none of the day.
 
     Args:
         event_date: Date to fetch images for
-        use_helioviewer: If True, use Helioviewer API (default, returns PNG).
-                        If False, use SolarMonitor (strict backup only).
         progress: Called with (images looked up, images in all), for Helioviewer
         when: The UTC time of day to look near, instead of the day's noon list.
               Helioviewer only: SolarMonitor has one image a day.
@@ -475,17 +473,13 @@ def fetch_context_images(
     if when is not None:
         return fetch_from_helioviewer(event_date, progress, when)
 
-    if use_helioviewer:
-        images = fetch_from_helioviewer(event_date, progress)
-        # The list is built whether or not Helioviewer answers, and what it
-        # answers may be from another date: only an image of the day will do
-        if any(image_day(image) == event_date for image in images):
-            return images
-        # Fall back to SolarMonitor if Helioviewer fails
-        logger.info("Helioviewer has no image of %s, falling back to SolarMonitor", event_date)
-        return fetch_from_solarmonitor(event_date) or images
-
-    return fetch_from_solarmonitor(event_date)
+    images = fetch_from_helioviewer(event_date, progress)
+    # The list is built whether or not Helioviewer answers, and what it
+    # answers may be from another date: only an image of the day will do
+    if any(image_day(image) == event_date for image in images):
+        return images
+    logger.info("Helioviewer has no image of %s, falling back to SolarMonitor", event_date)
+    return fetch_from_solarmonitor(event_date) or images
 
 
 def resolve_full_image_url(page_url: str) -> Optional[str]:

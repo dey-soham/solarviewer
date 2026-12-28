@@ -790,7 +790,6 @@ class SmallForm(QWidget):
         beside.addStretch()
         for way in small.links:
             link = link_button(way.text, lambda _=False, run=way.run: run())
-            link.setAutoDefault(False)
             link.setToolTip(as_typed(joined(way.line, way.keys)))
             beside.addWidget(link, 0, Qt.AlignHCenter)
             self.links.append(link)

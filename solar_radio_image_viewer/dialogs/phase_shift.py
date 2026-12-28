@@ -117,7 +117,6 @@ class SunPage(QWidget):
         self.image = ElidedLabel()
         self.back_button, self.on_button = self._step("chevron-left", "The image before"), self._step("chevron-right", "The next image")
         self.other_link = link_button("Another…", None)
-        self.other_link.setAutoDefault(False)
         self.other_link.setToolTip("Find the Sun in another image, which need not be one of these")
         self._image_row = QWidget()
         shown = QHBoxLayout(self._image_row)

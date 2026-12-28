@@ -319,19 +319,6 @@ class ScrollColumn(QScrollArea):
         self.column.setContentsMargins(0, 0, max(0, self._gap - bar), 0)
 
 
-class SmallLink(QPushButton):
-    """A link in the smallest type (the SmallLink role): "Reconnect"."""
-
-    def __init__(self, text, slot=None, parent=None):
-        super().__init__(text, parent)
-        self.setObjectName("SmallLink")
-        self.setCursor(Qt.PointingHandCursor)
-        self.setAutoDefault(False)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        if slot is not None:
-            self.clicked.connect(slot)
-
-
 # -------------------------------------------------------------- path bar ----
 
 

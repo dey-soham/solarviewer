@@ -21,6 +21,7 @@ from ..dialogs.form import name_in_title, readable_number
 from ..processing.fits_io import image_stem
 from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
+from ..ui.product_names import product_words
 from ..ui.styles import DARK_TOKENS
 from ..ui.value_rows import true_minus
 from ..utils.words import counted
@@ -768,7 +769,7 @@ class RoiStatsMixin:
             return None
         shape = "ellipse in " if region.shape == "ellipse" else "turned rectangle in " if region.angle else ""
         title, short = (
-            f"{image}, Stokes {self.stokes_combo.currentText()}: {shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
+            f"{image}, {product_words(self.stokes_combo.currentText())}: {shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
             for image in (name, name_in_title(self, name, 380))
         )
         stem = f"{image_stem(self.source_path())}{self.shown_suffix()}_{region.name.replace(' ', '_')}_histogram"

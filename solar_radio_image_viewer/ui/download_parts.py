@@ -152,16 +152,6 @@ def role_label(text="", role=None):
     return label
 
 
-def _duration_text(seconds):
-    if seconds < 90:
-        return f"{max(10, int(round(seconds / 10.0)) * 10)} s"
-    minutes = seconds / 60.0
-    if minutes < 90:
-        return f"{int(round(minutes))} min"
-    hours = minutes / 60.0
-    return f"{hours:.1f} h" if hours < 48 else f"{round(hours / 24)} days"
-
-
 def escaped(text):
     """``text`` as it is, within rich text."""
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

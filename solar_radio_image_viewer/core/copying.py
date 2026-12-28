@@ -14,6 +14,7 @@ from ..ui.busy import busy
 from ..ui.errors import show_error, show_warning
 from ..ui.messages import toast
 from ..ui.open_image import copied_paths
+from ..ui.product_names import product_words
 from ..ui.styles import theme_manager
 
 SHARPER = 2  # times the pixels a picture has on the screen
@@ -94,7 +95,7 @@ class CopyingMixin:
 
     def copy_image_numbers(self, pane):
         """The numbers of the whole image of the ``pane``, and what they are of."""
-        head = f"{pane.shown_title()}, Stokes {pane.stokes_combo.currentText()}: the whole image"
+        head = f"{pane.shown_title()}, {product_words(pane.stokes_combo.currentText())}: the whole image"
         QApplication.clipboard().setText("\n".join([head, *pane.image_numbers()]) + "\n")
         toast(self, "Numbers of the whole image copied")
 

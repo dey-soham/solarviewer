@@ -125,12 +125,11 @@ class BatchRunner(QThread):
     result = pyqtSignal(int, object)
     error = pyqtSignal(int, str)
 
-    def __init__(self, worker, tasks, processes=1, preload=(), parent=None, cleanup=None):
+    def __init__(self, worker, tasks, processes=1, parent=None, cleanup=None):
         super().__init__(parent)
         self.worker = worker
         self.tasks = list(tasks)
         self.processes = max(1, min(int(processes), len(self.tasks) or 1))
-        self.preload = preload
         self.cleanup = cleanup
         self.aborted = False
         # Quitting the app stops the batch (a running QThread must not be destroyed)
@@ -154,7 +153,7 @@ class BatchRunner(QThread):
         waiting = set(range(len(self.tasks)))
         try:
             started = jobs_started(len(self.tasks))  # (which process works on each)
-            pool = process_pool(self.processes, self.preload, started)
+            pool = process_pool(self.processes, started)
         except Exception as e:  # (this user has as many as are allowed, there is no memory for one…)
             for index in sorted(waiting):
                 self.error.emit(index, f"No process could be started to work on it ({reason(e)})")

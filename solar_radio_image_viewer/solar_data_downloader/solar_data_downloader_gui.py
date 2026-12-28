@@ -28,7 +28,8 @@ except ImportError:
     print("  pip install PyQt5")
     sys.exit(1)
 
-from ..utils.words import counted
+from ..utils.sizes import size_text
+from ..utils.words import counted, roughly
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
 from ..ui.controls import Switch
 from ..ui.download_parts import LinkText, SteadyCombo, abandon, escaped, in_colour, role_label
@@ -42,7 +43,6 @@ from ..ui.download_window import (
     aside,
     facts,
     first_up,
-    how_long,
     link,
     shortened,
     show_get_data,
@@ -54,7 +54,6 @@ from ..ui.styles import set_tone, theme_manager
 from ..ui.timeline import EPOCH
 from ..ui.widgets import segmented
 from ..utils.own_process import working_folder
-from ..utils.sizes import size_text
 from ..utils.typed_times import TYPE_A_TIME
 from ..utils.whole_files import UNFINISHED
 
@@ -1303,7 +1302,7 @@ class SolarSide(DownloadSide):
 
         # the count: the archive's once it has answered, the one the cadence
         # gives until then
-        about = ["size varies"] if size is None else [f"about {size_text(1e6 * size)}", how_long(est["seconds"])]
+        about = ["size varies"] if size is None else [f"about {size_text(1e6 * size)}", roughly(est["seconds"])]
         tone = None
         if bad:
             head, said, tone = counted(1, *unit) if self.nearest() else unit[1].capitalize(), escaped(bad), "warning"
