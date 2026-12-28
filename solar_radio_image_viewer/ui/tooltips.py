@@ -121,7 +121,8 @@ def read(text, called="", offered=True, shown=""):
     found = _KEYS.search(lines[0])
     keys = ()
     if found:
-        keys = tuple(re.split(r", (?=\S)| or ", found["keys"]))
+        # (the minus is as wide as the plus, as in the menus)
+        keys = tuple(re.sub("-$", "−", key) for key in re.split(r", (?=\S)| or ", found["keys"]))
         lines[0] = lines[0][: found.start()] + lines[0][found.end():]
     name = ""
     if sum(bool(_FACT.match(line)) for line in lines) < 2:  # (several "Peak: 12.5" are a list of facts)

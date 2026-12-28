@@ -12,6 +12,7 @@ casacore reads the table in a process of its own: it must not be loaded
 beside Qt, and a read that hangs can be stopped.
 """
 
+import errno
 import io
 import os
 import pickle
@@ -204,6 +205,8 @@ def frequency_range(freq):
 def read_caltable(path, timeout=READ_TIMEOUT_S, on_start=None):
     """The CalTable of the CASA table ``path``. ``on_start(process)`` is
     given the process that reads it, so that it can be stopped by killing it."""
+    if os.path.isdir(path) and not os.access(path, os.R_OK | os.X_OK):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
     if os.path.isdir(path) and not os.path.exists(os.path.join(path, "table.dat")):
         raise NotShown("It is a folder, but not a CASA table: choose the table's own folder.")
     process = subprocess.Popen(

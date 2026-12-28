@@ -11,6 +11,7 @@ A PDF and an SVG keep text as text, and an image in its own pixels.
 """
 
 import io
+import math
 import re
 from contextlib import contextmanager
 
@@ -22,6 +23,11 @@ from matplotlib.backends.backend_pdf import Op, PdfFile, RendererPdf
 from matplotlib.backends.backend_ps import FigureCanvasPS
 from matplotlib.backends.backend_svg import FigureCanvasSVG
 from PIL import Image
+
+from .figure_colours import look
+from .plot_style import clear_figure
+
+INCH = 25.4  # mm
 
 # The kinds of file, and what their names end in: a name typed without gets the first
 KINDS = {"PDF": (".pdf",), "PNG": (".png",), "SVG": (".svg",), "TIFF": (".tiff", ".tif")}
@@ -113,6 +119,46 @@ def write_figure(figure, path, kind, scale, dpi, transparent=False):
     with matplotlib.rc_context({"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none"}):
         with _drawn_with(figure, dpi * scale, transparent):
             write(figure, path, scale)
+
+
+class NoRoom(Exception):
+    """What stands round the images or plots of a page leaves no room for them."""
+
+
+class Page:
+    """A figure that is drawn, as large as it is written: ``width`` x ``height``
+    in inches. ``dark``: the look it was drawn in."""
+
+    def __init__(self, figure, scale, dark):
+        self.figure = figure
+        self._scale, self._dark = scale, dark
+        self.width, self.height = figure.get_size_inches() * scale
+
+    def size_in_pixels(self, dpi):
+        return size_in_pixels(self.width, self.height, dpi)
+
+    def most_dpi(self):
+        """The resolution at which it has as many pixels as are drawn at most."""
+        return math.sqrt(MOST_PIXELS / (self.width * self.height))
+
+    def pixels(self, dpi, transparent=False):
+        """The page at ``dpi``, as (rows, columns, RGBA) bytes."""
+        with look(self._dark):
+            return pixels(self.figure, self._scale, dpi, transparent)
+
+    def pixels_in_steps(self, dpi, transparent=False):
+        """The same as a generator, which draws a bit of it each time. To be run
+        in its look."""
+        return pixels_in_steps(self.figure, self._scale, dpi, transparent)
+
+    def clear(self):
+        """Give the memory of its images back: it is not shown any more."""
+        for part in self.figure.subfigs or [self.figure]:
+            clear_figure(part)
+
+    def write(self, path, kind, dpi, transparent=False):
+        with look(self._dark):
+            write_figure(self.figure, path, kind, self._scale, dpi, transparent)
 
 
 def _write_pdf(figure, path, scale):
