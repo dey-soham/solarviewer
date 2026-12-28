@@ -26,7 +26,6 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QContextMenuEvent, QFontMetrics, QMouseEvent, QPainter, QPen, QPixmap
 from ..ui.activity import ActivityLabel
-from ..ui.icons import set_icon
 from ..ui.painted_plot import paint_reading
 from ..ui.plot_moves import DOUBLE_CLICK_ZOOM, MIN_ZOOM_BOX, STEP_ZOOM, WHEEL_ZOOM
 from ..ui.styles import (
@@ -41,7 +40,7 @@ from ..ui.styles import (
     theme_manager,
     themed,
 )
-from ..ui.widgets import empty_note, with_widest_digits
+from ..ui.widgets import empty_note, icon_button, with_widest_digits
 from ..utils.network import refused
 
 from .day_events import on_at
@@ -109,20 +108,6 @@ def image_problem(error):
     if error.startswith(("Google Drive", "Not shown", "The archive sent", "The connection", NO_ANSWER, MOVIE_NO_STILL)):
         return error
     return NOT_LOADED
-
-
-def icon_button(icon, name, keys, slot):
-    """A quiet button that is an ``icon``: its tooltip has the ``name`` of what
-    it does and the ``keys`` for it."""
-    button = QPushButton()
-    button.setObjectName("IconOnlyNBGButton")
-    button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
-    set_icon(button, icon)
-    button.setAccessibleName(name)
-    button.setToolTip(f"{name} ({keys})")
-    button.setAutoDefault(False)
-    button.clicked.connect(lambda: slot())
-    return button
 
 
 class ElidedLabel(QLabel):
@@ -460,10 +445,10 @@ class ZoomRow(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
-        row.addWidget(icon_button("minus", "Zoom out", "-", view.zoom_out))
+        row.addWidget(icon_button("minus", "Zoom out (-)", view.zoom_out))
         row.addWidget(self.scale)
-        row.addWidget(icon_button("plus", "Zoom in", "+", view.zoom_in))
-        row.addWidget(icon_button("maximize", "The whole picture", "R", view.fit))
+        row.addWidget(icon_button("plus", "Zoom in (+)", view.zoom_in))
+        row.addWidget(icon_button("maximize", "The whole picture (R)", view.fit))
         view.zoom_changed.connect(self._say)
 
     def _say(self, _scale):
