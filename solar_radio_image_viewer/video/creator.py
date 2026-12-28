@@ -1117,7 +1117,7 @@ def _broken(files, results, options, beside=None, executor=None, progress=None):
 
     most, taken = np.full((2, len(files), 3), np.nan)  # of each the image before it, its own, and that after it
     most[:, 1] = peaks(results)
-    taken[:, 1] = seconds(options.get("frame_times") or file_times(files))
+    taken[:, 1] = seconds(options.get("frame_times") or _by_worker(executor, file_times, files))
     seem = standing_out(most[:, 1], np.ones(len(files), bool)) if beside else ()
     if seem:
         paths, at = [path for place in seem for path in beside[files[place]]], np.ix_(seem, (0, 2))
@@ -1125,7 +1125,8 @@ def _broken(files, results, options, beside=None, executor=None, progress=None):
         if others:  # (they are compared with the image that it is)
             options = dict(options, difference_files=[others[place] for place in seem for _path in range(2)])
         read = _scan_frames(paths, options, {"range"}, executor, progress)
-        most[at], taken[at] = (np.reshape(of, (-1, 2)) for of in (peaks(read), seconds(file_times(paths))))
+        times = _by_worker(executor, file_times, paths)
+        most[at], taken[at] = (np.reshape(of, (-1, 2)) for of in (peaks(read), seconds(times)))
     found = standing_out(most.ravel(), np.ones(most.size, bool), taken.ravel())
     return [place // 3 for place in found if place % 3 == 1]
 
@@ -1206,6 +1207,13 @@ def scan_keys(files, options):
         shared = sorted((k, repr(v)) for k, v in options.items() if k not in left_out)
         keys[need] = repr((files, shared, of_their_own[need]))
     return keys
+
+
+def _by_worker(executor, fn, *args):
+    """``fn(*args)``, by one of ``executor``'s worker processes if given: the window draws
+    and saves in threads, and casatools, which reads CASA images and is asked where a
+    telescope is, is not thread-safe."""
+    return fn(*args) if executor is None else executor.submit(fn, *args).result()
 
 
 def _scan_frames(files, options, needs, executor=None, progress=None):
@@ -1639,7 +1647,7 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
     _layers_from_contour_mode(options)
     options["total_frames"] = len(files)
     neighbours = options.pop("beside_files", None)  # (for _broken: they need not go to the workers with each frame)
-    first = _first_frame(files, options)
+    first = _by_worker(executor, _first_frame, files, options)
     header = first[-1]
     shape = header["NAXIS2"], header["NAXIS1"]
 
@@ -1667,7 +1675,7 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
     line_plot = line_plot_options(options)
     if options.get("timestamp") or line_plot:
         # (given when they are known already, e.g. from the headers on a server)
-        options["frame_times"] = options.get("frame_times") or file_times(files)
+        options["frame_times"] = options.get("frame_times") or _by_worker(executor, file_times, files)
         options["time_tenths"] = has_tenths(options["frame_times"])
 
     # One read of every frame for the global range, the line plot and steady
