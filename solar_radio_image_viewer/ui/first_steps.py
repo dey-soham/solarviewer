@@ -21,6 +21,7 @@ from PyQt5.QtGui import QColor, QKeyEvent, QPainter, QPainterPath, QPen, QPolygo
 from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..processing.example_data import is_made_up
+from ..tools.image_stats import FLUX
 from .busy import is_busy
 from .controls import Glide, Section
 from .focus_ring import keys_in_use
@@ -192,9 +193,11 @@ class WhatYouSee(Step):
         return "When the picture was taken, by which telescope, and in which coordinates it is."
 
     def asks(self, now):
-        if now.pane.tb_btn.current_label() == "Jy/beam":
+        pane = now.pane
+        # (without a beam or a frequency there is no K, without a time no Solar XY)
+        if pane.tb_btn.current_label() == "Jy/beam" and pane.psf and pane.image_frequency():
             return "Press K: the values are temperatures then"
-        if now.pane.hpc_btn.current_label() == "RA/Dec":
+        if pane.hpc_btn.current_label() == "RA/Dec" and pane.sun_on_image()[0] is not None:
             return "Press Solar XY: the Sun's middle is at 0 then"
         return ""
 
@@ -320,7 +323,8 @@ class RegionAndNumbers(Step):
 
     def says(self, now):
         if self._drawn(now):
-            first = "its flux density, its highest value" if now.pane.stokes_offered() else "its highest value, its mean"
+            flux = now.pane.stats_table.shows(FLUX)  # (which not every image says enough for)
+            first = "its flux density, its highest value" if flux else "its highest value, its mean"
             return (
                 f"The numbers of the region: {first}, how much the values scatter. "
                 "They follow as you move it or change its size."
