@@ -30,7 +30,7 @@ from ..ui.controls import Switch
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS, set_tone, theme_manager
 from ..ui.widgets import button_bar, dialog_layout
-from .browser_parts import ElidedLabel, SmallLink, WrappedLabel
+from .browser_parts import PLACE_PAD, ElidedLabel, SmallLink, WrappedLabel
 
 try:
     import paramiko
@@ -109,8 +109,8 @@ class ServerRow(QFrame):
         self.index = index
         self.setObjectName("ServerRow")
         layout = QGridLayout(self)
-        layout.setContentsMargins(6, 7, 6, 7)
-        layout.setHorizontalSpacing(8)
+        layout.setContentsMargins(PLACE_PAD, SPACE_S, PLACE_PAD, SPACE_S)
+        layout.setHorizontalSpacing(SPACE_S)
         layout.setVerticalSpacing(1)
         layout.setColumnStretch(1, 1)
 

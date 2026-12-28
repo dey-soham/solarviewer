@@ -130,13 +130,17 @@ def what_is_shown(pane):
         if name:
             return Shown(name, "Loading…", whole=str(path), name=name)
         return Shown("No image", "Open one, or drop it here")
-    place, total = pane.place_on_screen(), len(pane._file_list)
+    line = pane.timeline  # (its places are those of the strip, at one frequency of several)
+    place, total, of_times = line.place_on_screen(), len(line.steps), line.along_planes and line.kind == "image"
+    if line.along_planes and not of_times:
+        place, total = pane.place_on_screen(), len(pane._file_list)
     at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
     when = str(time).replace("T", " ", 1)
     parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]
     cube = [_of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
-    cube, day, clock = " · ".join(filter(None, cube)), day_text(time), clock_text(time)
+    cube = "" if of_times else " · ".join(filter(None, cube))
+    day, clock = day_text(time), clock_text(time)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()
@@ -331,10 +335,9 @@ class PageHeader(_CanvasBar):
         self.panes.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addWidget(self.panes)
         row.addStretch(1)
-        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, QMenu(self), quiet=True)
+        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, quiet=True)
         self.combine_button.button.setCheckable(True)
-        self.combine_button.arrow.setToolTip("Side by side, differences")
-        self.combine_button.arrow.menu().aboutToShow.connect(self._fill_combine_menu)
+        self.combine_button.opened.connect(self.open_combine_card)  # (its arrow says that something opens)
         self.alone_button = QToolButton()  # (while several images are combined)
         self.alone_button.setObjectName("AloneButton")
         self.alone_button.setAccessibleName("Show this image alone")
@@ -417,6 +420,7 @@ class PageHeader(_CanvasBar):
             else "Combine (C): this image with others, in one picture, side by side or as a difference"
         )
         for part in (button, self.combine_button.arrow):  # (the three are one while it is on)
+            part.setToolTip(button.toolTip())
             part.setProperty("on", bool(state))
             self.style().unpolish(part)
             self.style().polish(part)
@@ -476,18 +480,7 @@ class PageHeader(_CanvasBar):
         ``button``."""
         self.refresh()  # (the press has turned it on)
         self._page.player.stop()
-        self._page.active_pane.offer_composites()
-
-    def _fill_combine_menu(self):
-        page, menu, window = self._page, self.combine_button.arrow.menu(), self._window()
-        page.player.stop()
-        menu.clear()
-        menu.addAction("Composite…\tC").triggered.connect(lambda: self.open_combine_card())
-        menu.addSection("Side by side")
-        menu.addActions(list(page._layout_actions.values()))
-        menu.addSection("Difference")
-        window._check_difference_action()
-        menu.addActions(window.difference_menu.actions())
+        self._page.active_pane.open_combine_card()
 
     def _show_alone(self):
         self._page.player.stop()

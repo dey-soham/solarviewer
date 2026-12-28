@@ -9,7 +9,7 @@ a button opens over the page: a card, the calendar, the list of the colormaps.
 """
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import (
     QAbstractButton,
@@ -24,7 +24,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenuBar,
-    QPushButton,
     QTabBar,
     QVBoxLayout,
     QWidget,
@@ -33,7 +32,7 @@ from PyQt5.QtWidgets import (
 from . import geometry
 from .popups import RISE, paint_card, popups
 from .styles import SPACE_L, SPACE_M, SPACE_S
-from .widgets import link_button
+from .widgets import link_button, quiet_button
 
 WIDTH = 300  # of a card, in pixels; 280 to 340 is what reads well
 
@@ -100,9 +99,7 @@ class Popover(QFrame):
         "above"), or on the other where there is no room."""
         self.of = widget
         at, width, height = widget.mapToGlobal(QPoint(0, 0)), self.width(), self.height()
-        window, along = widget.window().geometry(), at.x()
-        if along + width > window.right() + 1 and at.x() + widget.width() - width >= window.left():
-            along = at.x() + widget.width() - width  # (their right edges in line: it stays over its window)
+        along = geometry.edge_along(QRect(at, widget.size()), width, widget.window().geometry())
         places = {
             # (its heading in line with what was pressed)
             "left": QPoint(at.x() - width - apart, at.y() - SPACE_M),
@@ -211,8 +208,7 @@ class Card(Popover):
         self.heading.setObjectName("Heading")
         head.addWidget(self.heading)
         head.addStretch()
-        self.reset_button = QPushButton("Reset")
-        self.reset_button.setObjectName("SmallLink")
+        self.reset_button = quiet_button("Reset")
         self.reset_button.setAccessibleName(f"Reset: {title}")
         self.reset_button.setVisible(reset is not None)
         if reset is not None:

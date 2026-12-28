@@ -10,6 +10,7 @@ Pieces every window is built from, so they all read the same way.
 - ``kicker``: a heading alone; ``kicker_row`` one with a fact at its right
 - ``segmented``: a row of choices on one track, one chosen
 - ``chips``: a row of choices each on a ground of its own, any number on
+- ``quiet_button``: one without a ground, for what is done with a block
 - ``link_button``: a text button in the accent, for what goes somewhere
 - ``toggle_row``: a switch in a row of its own
 - ``vrule``: a short vertical line between groups in a bar
@@ -25,6 +26,7 @@ Pieces every window is built from, so they all read the same way.
 - ``StatusDotButton``: a status bar button led by a green or red dot
 - ``ScrollPage``: a page of controls that scrolls where there is no room for
   all of it
+- ``StatusBar``: a window's line of messages, in line with its contents
 - ``key_caps``: a keyboard shortcut drawn as keys
 """
 
@@ -48,7 +50,9 @@ from PyQt5.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSlider,
+    QStatusBar,
     QStyle,
+    QStyleOption,
     QStyleOptionFrame,
     QToolButton,
     QToolTip,
@@ -83,29 +87,28 @@ def button_bar(primary=None, secondary=None, extras=(), parent=None):
     """
     box = QDialogButtonBox(parent)
     buttons = {}
+
+    def add(text, slot, place, role):
+        # (its role first: the box shows it at once, and it would stay drawn as
+        # what it was then)
+        button = buttons[text] = QPushButton(text)
+        button.setObjectName(role)
+        button.clicked.connect(slot)
+        box.addButton(button, place)
+        return button
+
     for text, slot in extras:
-        button = box.addButton(text, QDialogButtonBox.ResetRole)
-        button.setObjectName("GhostButton")
+        button = add(text, slot, QDialogButtonBox.ResetRole, "GhostButton")
+        button.setProperty("extra", "true")
         button.setAutoDefault(False)  # the accent stays on the main action
-        button.clicked.connect(slot)
-        buttons[text] = button
     if secondary is not None:
-        text, slot = secondary
-        button = box.addButton(text, QDialogButtonBox.RejectRole)
-        if primary is not None:  # (alone, it is the one thing to press here)
-            button.setObjectName("GhostButton")
-        button.setAutoDefault(False)
-        button.clicked.connect(slot)
-        buttons[text] = button
+        # (alone, it is the one thing to press here)
+        add(*secondary, QDialogButtonBox.RejectRole, "GhostButton" if primary is not None else "").setAutoDefault(False)
     if primary is not None:
-        text, slot = primary
         # (The box makes it the dialog's default as it is shown. Not here: a
         # button that is one before it is in a dialog stays unknown to it, and
         # Enter then presses the first other button)
-        button = box.addButton(text, QDialogButtonBox.AcceptRole)
-        button.setObjectName("PrimaryButton")
-        button.clicked.connect(slot)
-        buttons[text] = button
+        add(*primary, QDialogButtonBox.AcceptRole, "PrimaryButton")
     return box, buttons
 
 
@@ -168,6 +171,7 @@ def segmented(choices, parent=None, stretch=False):
         button = choice
         if isinstance(choice, str):
             button = QPushButton(choice)
+            button.setAutoDefault(False)  # (Enter is for the main button of a window)
             button.setCheckable(True)
             button.setChecked(not number)
             one_of_them.addButton(button)
@@ -193,10 +197,22 @@ def chips(boxes, parent=None):
     return row
 
 
+def quiet_button(text, slot=None, parent=None):
+    """A button of the block or the line it is in ("Reset", "Draw a region"),
+    with no ground until the pointer is on it."""
+    button = QPushButton(text, parent)
+    button.setObjectName("GhostButton")
+    button.setAutoDefault(False)
+    if slot is not None:
+        button.clicked.connect(slot)
+    return button
+
+
 def link_button(text, slot=None, parent=None, flush=False):
-    """A text button in the accent, for a small thing beside a line that goes
-    somewhere ("RMS box…", "All recent files →"). ``flush``: it begins a
-    line, and its text lines up with the lines above and below."""
+    """Words in the accent that lead somewhere, after a sentence or among
+    others ("Try again", "All recent files"); what is done with a block is a
+    ``quiet_button``. ``flush``: it begins or ends a line, and its text lines
+    up with the lines above and below."""
     button = QPushButton(text, parent)
     button.setObjectName("LinkButton")
     button.setProperty("flush", flush)
@@ -234,6 +250,27 @@ def vrule(height=20, parent=None):
     line.setFrameShape(QFrame.NoFrame)
     line.setFixedHeight(height)
     return line
+
+
+class StatusBar(QStatusBar):
+    """The line of messages at the foot of a window. Qt begins one 6 px from
+    the edge, whatever margin the window has, and lets a long one run on under
+    what stands at the right."""
+
+    def paintEvent(self, event):
+        text = self.currentMessage()
+        if not text:
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        option = QStyleOption()
+        option.initFrom(self)
+        self.style().drawPrimitive(QStyle.PE_PanelStatusBar, option, painter, self)
+        beside = [w.x() for w in self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if w.isVisible()]
+        room = self.rect().adjusted(SPACE_L, 0, 0, 0)
+        room.setRight(min(beside, default=self.width()) - SPACE_S)
+        painter.setPen(self.palette().color(QPalette.WindowText))
+        painter.drawText(room, Qt.AlignLeft | Qt.AlignVCenter, self.fontMetrics().elidedText(text, Qt.ElideRight, room.width()))
 
 
 def empty_note(text, parent=None):

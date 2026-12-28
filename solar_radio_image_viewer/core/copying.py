@@ -5,7 +5,9 @@ clipboard.
 
 import os
 
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtCore import QEvent
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import QApplication, QLabel
 
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
@@ -35,6 +37,16 @@ class CopyingMixin:
         self.copy_python_action = self._action(
             menu, "Copy as Python", self.copy_as_python, AS_PYTHON, needs=IMAGE_NEEDED)
         menu.aboutToShow.connect(self._check_copy_as_python)
+
+    def event(self, event):
+        """While some words of a label are selected, Ctrl+C is theirs (a label
+        does not say so: the question comes up to its window)."""
+        if event.type() == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy):
+            words = QApplication.focusWidget()
+            if isinstance(words, QLabel) and words.hasSelectedText():
+                event.accept()
+                return True
+        return super().event(event)
 
     def copy_picture(self):
         """Image > Copy picture: the image of the active pane as it is on the
@@ -70,9 +82,9 @@ class CopyingMixin:
         except Cancelled:
             self.statusBar().showMessage("Cancelled", 8000)
         except CannotWrite as why:
-            show_warning(self, "Copy as Python", str(why))
+            show_warning(self, "This cannot be copied as Python", str(why))
         except OSError as e:
-            show_error(self, "Copy as Python", f"The file of the image could not be read: {reason(e)}")
+            show_error(self, "Could not copy it as Python", f"The file of the image could not be read: {reason(e)}")
         else:
             QApplication.clipboard().setText(script)
             toast(self, f"Python script copied, {len(script.splitlines())} lines", "Paste it into a file or a notebook: it draws this figure.")

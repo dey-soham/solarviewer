@@ -115,7 +115,8 @@ class ScreenPlotMixin:
     Host attributes/methods used:
 
     ``compact_plot``, ``figure``, ``grid_style``, ``image_plot``, ``pane_axes``,
-    ``pane_colorbar``, ``plot_settings``, ``plot_style``, ``_size_of_strip``
+    ``pane_colorbar``, ``plot_settings``, ``plot_style``, ``_size_of_strip``,
+    ``whole_extent``
     """
 
     # (a figure that is saved is not: core/pane_figure.py)
@@ -236,11 +237,12 @@ class ScreenPlotMixin:
     def _in_the_middle(self, left, right, width, tall):
         """The margins at the left and the right, at least as large as these,
         that have the image in the middle of the canvas, or as near as they let
-        it without being smaller. ``tall``: the room there is for its height."""
+        it without being smaller. (The whole image, wherever one has zoomed to.)
+        ``tall``: the room there is for its height."""
         if self.image_plot is None or self.image_plot.axes is None:
             return left, right
-        x0, x1, y0, y1 = self.image_plot.get_extent()  # (not the view: that comes and goes without a new layout)
-        wide = min(width - left - right, tall * abs((x1 - x0) / (y1 - y0)))
+        x0, x1, y0, y1 = self.whole_extent()
+        wide = min(width - left - right, tall * (x1 - x0) / (y1 - y0))
         beside = (width - wide) / 2
         if beside >= max(left, right):
             return max(left, right), max(left, right)  # (it stays there when the view is wider)

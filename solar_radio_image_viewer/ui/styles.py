@@ -98,6 +98,7 @@ WEIGHT_REGULAR, WEIGHT_MEDIUM, WEIGHT_SEMIBOLD = 400, 456, 504
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L, SPACE_XL, SPACE_XXL = 4, 8, 12, 16, 24, 32
 # The heights of a control: in dense rows, the rule, on a page that is empty
 CONTROL_SMALL, CONTROL_HEIGHT, CONTROL_LARGE = 24, 28, 36
+FIELD_INSET = 11  # from the edge of a field or a list to its words: its line, 8 px, and 2 of Qt's
 STATUS_DOT = 7  # the diameter of a status bar button's dot, in pixels
 TAB_APART = 20  # between a tab's word and the next one's, in pixels
 RADIUS_S = 4  # of boxes, thumbs, rows of a menu, key caps
@@ -187,12 +188,9 @@ ROLES = {
     "of a viewer, a line below)",
     "WorkResult": "the large part of such a window, with what it makes",
     "WorkFoot": "its last line: what is going to happen, and the main button (a line above)",
-    "PanelSplitter": "a QSplitter between a window's columns, one of them dragged wider or narrower: its "
-    "handle shows only under the pointer",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
     "tone=\"info\", \"success\", \"warning\" or \"error\")",
     # What lies over the page
-    "CanvasTools": "a QFrame of icon buttons over the image (the Annotate tool's strip)",
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
     "Clear": "nothing but what is in it",
@@ -203,6 +201,7 @@ ROLES = {
     "NavList": "a QListWidget of the sections of a window, in a Sidebar",
     "KeyValue": "a QTableWidget of names and values, on the ground it lies on",
     "FileList": "a QTreeView of files, its rows painted by their delegate",
+    "RowList": "a QListView of things to go to, its rows painted by their delegate (ui/row_list.py)",
     "Console": "a QPlainTextEdit of log text, monospace",
     "QuietLog": "a QTextEdit of small log lines, no frame or ground",
     "ThinProgress": "a QProgressBar (every one is a bar of 4px)",
@@ -345,60 +344,6 @@ LIGHT_TOKENS = {
 }
 
 
-def _with_old_names(t, **more):
-    """The tokens ``t`` with the names 1.4 had for them, for what still reads
-    those: a name goes from here once nothing does."""
-    old = {
-        "base": t["field"],
-        "surface_elevated": t["overlay"],
-        "canvas_glow": t["canvas"],
-        "button": t["fill"],
-        "button_hover": t["fill_hover"],
-        "button_pressed": t["fill_press"],
-        "border": t["line"],
-        "border_light": t["line"],
-        "divider": t["line"],
-        "row_rule": t["line"],
-        "hover": t["fill"],
-        "pressed": t["fill_hover"],
-        "text_strong": t["text"],
-        "text_dim": t["text_2"],
-        "text_secondary": t["text_3"],
-        "text_faint": t["text_3"],
-        "text_bright": t["text"],
-        "input_text": t["text"],
-        "disabled": t["text_off"],
-        "highlight": t["accent_text"],
-        "highlight_hover": t["accent_text"],
-        "highlight_soft": t["accent_soft"],
-        "highlight_on_soft": t["accent_text"],
-        "highlight_deep": t["accent"],
-        "highlight_knob": t["knob"],
-        "highlight_text": t["on_accent"],
-        "accent_hover": t["accent_soft"],
-        "accent_pressed": t["accent_soft_over"],
-        "slider_handle": t["knob"],
-        "slider_groove": t["fill_press"],
-        "hist_out": t["fill"],
-        "link": t["accent_text"],
-        "outline": t["edge"],
-        "status_on": t["success"],
-        "status_off": t["error"],
-        "secondary": t["accent_text"],
-        "switch_track": t["edge"],
-        "switch_track_hover": t["edge"],
-        "switch_knob": t["knob"],
-        "plot_bg": t["canvas"],
-        "plot_text": t["text_2"],
-        "plot_grid": t["line"],
-        "toolbar_bg": t["window"],
-        "highlight_glow": t["accent_soft"],
-        "button_gradient_start": t["accent"],
-        "button_gradient_end": t["accent"],
-    }
-    return {**old, **t, **more}
-
-
 # (the splash screen's own golden sun look, until it has the window's)
 _BRAND = {
     "brand_gold": "#d4a535",
@@ -406,36 +351,36 @@ _BRAND = {
     "brand_star": "#ffffff",
     "brand_shadow": "#000000",
 }
-DARK_PALETTE = _with_old_names(
-    DARK_TOKENS,
+DARK_PALETTE = {
+    **DARK_TOKENS,
     **_BRAND,
-    brand_glow="#ffd700",
-    brand_glow_mid="#e8b84a",
-    brand_glow_edge="#d4a535",
-    brand_ground="#080810",
-    brand_ground_edge="#0c0c18",
-    brand_text="#f8f8fc",
-    brand_text_dim="#7a7a8c",
-    shadow="rgba(0, 0, 0, 0.55)",
-    pane_colors=PANE_COLORS_DARK,
-    curve_colors=CURVE_COLORS_DARK,
-    curve=CURVE_COLORS_DARK[0],
-)
-LIGHT_PALETTE = _with_old_names(
-    LIGHT_TOKENS,
+    "brand_glow": "#ffd700",
+    "brand_glow_mid": "#e8b84a",
+    "brand_glow_edge": "#d4a535",
+    "brand_ground": "#080810",
+    "brand_ground_edge": "#0c0c18",
+    "brand_text": "#f8f8fc",
+    "brand_text_dim": "#7a7a8c",
+    "shadow": "rgba(0, 0, 0, 0.55)",
+    "pane_colors": PANE_COLORS_DARK,
+    "curve_colors": CURVE_COLORS_DARK,
+    "curve": CURVE_COLORS_DARK[0],
+}
+LIGHT_PALETTE = {
+    **LIGHT_TOKENS,
     **_BRAND,
-    brand_glow="#c47f17",
-    brand_glow_mid="#b8860b",
-    brand_glow_edge="#a67c00",
-    brand_ground="#ffffff",
-    brand_ground_edge="#faf8f5",
-    brand_text="#1a1a1a",
-    brand_text_dim="#6b6b7a",
-    shadow="rgba(27, 29, 34, 0.18)",
-    pane_colors=PANE_COLORS_LIGHT,
-    curve_colors=CURVE_COLORS_LIGHT,
-    curve=CURVE_COLORS_LIGHT[0],
-)
+    "brand_glow": "#c47f17",
+    "brand_glow_mid": "#b8860b",
+    "brand_glow_edge": "#a67c00",
+    "brand_ground": "#ffffff",
+    "brand_ground_edge": "#faf8f5",
+    "brand_text": "#1a1a1a",
+    "brand_text_dim": "#6b6b7a",
+    "shadow": "rgba(27, 29, 34, 0.18)",
+    "pane_colors": PANE_COLORS_LIGHT,
+    "curve_colors": CURVE_COLORS_LIGHT,
+    "curve": CURVE_COLORS_LIGHT[0],
+}
 
 
 def palette_for(theme):
@@ -499,23 +444,18 @@ def _grounds(p):
     QScrollArea > QWidget > QWidget {{
         background-color: transparent;
     }}
+    /* (a line, which can be gripped two pixels to either side of it, too) */
     QSplitter::handle {{
         background-color: {p['line']};
+    }}
+    QSplitter::handle:hover, QSplitter::handle:pressed {{
+        background-color: {p['edge']};
     }}
     QSplitter::handle:horizontal {{
         width: 1px;
     }}
     QSplitter::handle:vertical {{
         height: 1px;
-    }}
-    QSplitter#PanelSplitter::handle {{
-        background-color: transparent;
-    }}
-    QSplitter#PanelSplitter::handle:hover {{
-        background-color: {p['fill_hover']};
-    }}
-    QSplitter#PanelSplitter::handle:pressed {{
-        background-color: {p['edge']};
     }}
 
     /* Bars and columns: the window's ground, and one line towards what is beside them */
@@ -535,6 +475,10 @@ def _grounds(p):
     }}
     QFrame#Inspector {{
         border-left: 1px solid {p['line']};
+    }}
+    /* (beside a handle, which is the line) */
+    QSplitter > QFrame#Sidebar, QSplitter > QFrame#Inspector {{
+        border: none;
     }}
     QFrame#SidePanel {{
         background-color: {p['surface']};
@@ -1019,16 +963,16 @@ def _buttons(p):
         background-color: transparent;
         color: {p['text_off']};
     }}
-    /* The first thing on a line: its text lines up with the lines above and below */
+    /* At an end of a line: its text lines up with the lines above and below */
     QPushButton#LinkButton[flush="true"] {{
-        padding-left: 0px;
+        padding: 0px;
     }}
     QPushButton#LinkButton[inline="true"] {{
         min-height: 0px;
     }}
     QPushButton#SmallLink {{
         font-size: {FONT_CAPTION}pt;
-        padding: 0px 2px;
+        padding: 0px;
         text-align: left;
     }}
 
@@ -1069,10 +1013,6 @@ def _buttons(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
-    /* (that it is open its arrow says, and what is under it) */
-    QToolButton#FoldHeading:checked {{
-        background-color: transparent;
-    }}
     QToolButton#FoldHeading:hover {{
         background-color: {p['fill']};
     }}
@@ -1082,7 +1022,7 @@ def _buttons(p):
     QToolButton#FoldHeading:disabled {{
         color: {p['text_off']};
     }}
-    /* (that it is open is nothing that is on) */
+    /* (that it is open its arrow says, and what is under it: nothing is on) */
     QToolButton#FoldHeading:checked {{
         background-color: transparent;
     }}
@@ -1100,6 +1040,10 @@ def _buttons(p):
     }}
     QDialogButtonBox QPushButton#GhostButton, QPushButton#GhostButton[foot="true"] {{
         min-width: 52px;
+    }}
+    /* (with no ground to be seen, a wide one would begin nowhere in particular) */
+    QDialogButtonBox QPushButton#GhostButton[extra="true"] {{
+        min-width: 0px;
     }}
 """
 
@@ -1152,6 +1096,10 @@ def _choices(p):
     }}
     QFrame#CanvasBar[tight="true"] QWidget#Segmented QToolButton {{
         padding: 0px 6px;
+    }}
+    /* (where the buttons share the room there is: core/time_page.py) */
+    QFrame#Segmented[tight="true"] QPushButton, QFrame#Segmented[tight="true"] QToolButton {{
+        padding: 0px {SPACE_XS}px;
     }}
     QFrame#CanvasBar[tight="true"] > QPushButton {{
         padding: 0px {SPACE_S}px;
@@ -1224,12 +1172,16 @@ def _fields(p):
         padding: 0px {SPACE_S - 1}px;
         min-height: {CONTROL_HEIGHT - 4}px;
     }}
+    /* (its words begin where those of a field do; the scroll bar stays at the edge) */
     {_TEXTS} {{
-        padding: 1px;
+        padding: 1px 1px 1px 6px;
     }}
     {_of(_TEXTS, ":editable:focus")}, QComboBox:editable:focus, QFrame#PathBar[editing="true"] {{
         border: 2px solid {p['accent_text']};
         padding: 0px;
+    }}
+    {_of(_TEXTS, ":editable:focus")} {{
+        padding-left: 5px;
     }}
     QLineEdit[tone="error"], QLineEdit[tone="error"]:hover, QLineEdit[tone="error"]:focus {{
         border-color: {p['error']};
@@ -1307,7 +1259,7 @@ def _fields(p):
         color: {p['text']};
         border: none;
         border-radius: {RADIUS}px;
-        padding: 0px {SPACE_S}px 0px 10px;
+        padding: 0px {SPACE_S}px 0px {FIELD_INSET}px;
     }}
     QComboBox:!editable:hover {{
         background-color: {p['fill_hover']};
@@ -1320,11 +1272,11 @@ def _fields(p):
         color: {p['text_off']};
     }}
     QComboBox:editable {{
-        padding: 0px {SPACE_S}px;
+        padding: 0px {SPACE_S}px 0px {FIELD_INSET - 1}px;
         min-height: {CONTROL_HEIGHT - 2}px;
     }}
     QComboBox:editable:focus {{
-        padding: 0px {SPACE_S - 1}px;
+        padding: 0px {SPACE_S - 1}px 0px {FIELD_INSET - 2}px;
         min-height: {CONTROL_HEIGHT - 4}px;
     }}
     QComboBox::drop-down {{
@@ -1477,6 +1429,7 @@ def _ticks(p):
         background-color: {p['accent_soft_over']};
     }}
     QPushButton#LevelChip:checked:hover, QPushButton#LevelChip:pressed {{
+        color: {p['text']};
         background-color: {p['accent_soft_press']};
     }}
     QPushButton#LevelChip:disabled {{
@@ -1707,7 +1660,7 @@ def _lists(p):
         background-color: transparent;
         border: none;
     }}
-    QListWidget#NavList, QTableWidget#KeyValue, QTreeView#FileList {{
+    QListWidget#NavList, QTableWidget#KeyValue, QTreeView#FileList, QListView#RowList {{
         background-color: transparent;
         alternate-background-color: transparent;
         border-radius: 0px;
@@ -1918,7 +1871,7 @@ def _popups(p):
     """What lies over the page: menus, lists that drop down, tooltips, notices."""
     return f"""
     /* ===== What lies over the page ===== */
-    QFrame#CanvasTools, QFrame#Notice, QFrame#OverlayCard, QFrame#CommandPalette, QFrame#PathSuggestions {{
+    QFrame#Notice, QFrame#OverlayCard, QFrame#CommandPalette, QFrame#PathSuggestions {{
         background-color: {p['overlay']};
         border: 1px solid {p['line']};
         border-radius: {RADIUS_LG}px;

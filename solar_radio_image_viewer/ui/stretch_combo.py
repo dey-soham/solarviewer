@@ -15,7 +15,7 @@ STRETCHES = {
     "sqrt": ("Square root", "Brings out what is faint"),
     "log": ("Log", "Faint and bright together"),
     "arcsinh": ("Arcsinh", "As Log, below zero too"),
-    "power": ("Power", "Gamma under 1 brings out what is faint"),
+    "power": ("Power", "With a gamma of your own"),
     "histeq": ("Histogram", "Each colour on as many pixels"),
     ZSCALE: ("ZScale", "Linear, in a range it finds itself"),
 }

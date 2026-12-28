@@ -22,8 +22,9 @@ from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QActionGroup, QMenu
 
 from ..dialogs.form import readable_number
-from ..processing.companions import HERE, folders_beside, of_that_time
+from ..processing.companions import HERE, folders_beside, name_frequency, of_that_time
 from ..processing.fits_io import is_casa_image, still_being_written
+from ..processing.image_meta import observation_time
 from ..processing.series import QUANTITIES, RegionSpec, Settings
 from ..processing.series_frames import (
     Frame,
@@ -45,6 +46,7 @@ from ..ui.timeline import EPOCH, Bubble, TimelineStrip
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
+from .finding import find
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
@@ -58,7 +60,9 @@ TIMELINE = "view/timeline"  # the setting of View > Timeline
 CURVE, OF_REGION, SCALING = ("timeline/curve", "max"), ("timeline/curve_of_region", True), ("timeline/scale", "auto")
 MEASURE_MS = 600  # the images are measured once nothing has moved for this long
 MANY = 200  # images: of so many it is said that their times are being read
+NAMES_AT_ONCE = 1000  # files whose names are read before their folder is shown, in some 20 ms: more are on a thread
 WHOLE, NAME_WIDTH = "whole image", 24  # what the curve is of; a region's name in no more letters
+SHORT_NAME = 9  # ... and on the page Time, where it stands beside another word
 GROWING_MS = 1000  # a file still being written is looked at again after this long
 # While images play, or their folder is followed, some may be written again
 # under their names: their files are looked at after so long (s), or after so
@@ -85,6 +89,8 @@ class Line:
     """The images along the track, in the order of ``times`` (a datetime or
     None for each). ``steps`` says which they are, as a player has it, and
     ``gaps`` has the places after which images are missing."""
+
+    exact = True  # the times are those of the images: not put between those of a few
 
     def __init__(self, steps, times, gaps=()):
         self.steps, self.gaps = steps, gaps
@@ -114,18 +120,43 @@ class Line:
         line.indices = np.array(indices, int)
         return line
 
+    @classmethod
+    def between(cls, steps, known):
+        """The images ``steps``, of which the times of a few are ``known`` (place
+        -> datetime), the others evenly between them. None where those are not
+        in the order of time."""
+        places = sorted(place for place, when in known.items() if when is not None)
+        times = [(known[place] - EPOCH).total_seconds() for place in places]
+        if len(places) < 2 or min(np.diff(times)) <= 0:
+            return None
+        line = cls(steps, ())
+        line.times, line.exact = np.interp(np.arange(len(steps)), places, times), False
+        return line
+
     def time_of(self, step):
         """When an image was taken, in seconds, or None."""
-        place = self.places.get(step)
+        place = self.places.get(step) if self.exact else None
         return None if place is None or self.times is None else float(self.times[place])
 
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""
-        if when is None or self.times is None:
+        if when is None or self.times is None or not self.exact:
             return None
         after = int(np.searchsorted(self.times, when))
         near = [place for place in (after - 1, after) if 0 <= place < len(self.times)]
         return self.steps[min(near, key=lambda place: abs(self.times[place] - when))]
+
+
+def by_names(files):
+    """The Series of ``files`` as their names have it, or None where these do not
+    say when each was taken, and at what time of its day."""
+    times = [observation_time(None, path) for path in files]
+    if None in times or not any(when.hour or when.minute or when.second for when in times):
+        return None
+    megahertz = [name_frequency(path) for path in files]
+    return Series([
+        Frame(path, when, at and 1e6 * at) for path, when, at in zip(files, times, megahertz)
+    ])
 
 
 def _much_the_same(what, was):
@@ -154,6 +185,8 @@ class PaneTimeline(QObject):
     # of each, how many seconds it took)
     _read = pyqtSignal(object, object, object, object)
     _few_read = pyqtSignal(object, object)  # (which reading it is, what _read_few found)
+    _named = pyqtSignal(object, object)  # (which reading, the Series by_names)
+    _few_times = pyqtSignal(object, object)  # (which reading, place -> the time of a few)
     _looked = pyqtSignal(object, object, float)
     _folders_found = pyqtSignal(object, object)  # (what they were asked for as, companions.folders_beside)
 
@@ -177,6 +210,7 @@ class PaneTimeline(QObject):
         self._growing_soon = QTimer(self, singleShot=True, interval=GROWING_MS)
         self._growing_soon.timeout.connect(self._read_series)
         self._lines = {}  # (frequency, origin) -> Line
+        self._by_names = self._between = None  # till the headers are read: the Series by_names, or a Line between a few
         self._line = None  # the one on the track
         self._ordered = None, False  # (a Line, its own_order)
         self._frequency = self._origin = None  # and what it is of
@@ -191,6 +225,8 @@ class PaneTimeline(QObject):
         self.written = 0  # how often its files were written anew
         self._read.connect(self._take_series, Qt.QueuedConnection)
         self._few_read.connect(self._take_few, Qt.QueuedConnection)
+        self._named.connect(self._take_names, Qt.QueuedConnection)
+        self._few_times.connect(self._take_few_times, Qt.QueuedConnection)
         self._looked.connect(self._take_look, Qt.QueuedConnection)
         self._folders_found.connect(self._take_folders, Qt.QueuedConnection)
         settings = QSettings("SolarViewer", "SolarViewer")
@@ -222,7 +258,7 @@ class PaneTimeline(QObject):
         strip.setProperty(APART, True)
         strip.play_asked.connect(lambda: self._player.toggle())
         strip.fps_chosen.connect(lambda fps: self._player.set_fps(fps))
-        strip.frequency_chosen.connect(self._go_to_frequency)
+        strip.frequency_chosen.connect(self.go_to_frequency)
         strip.frequency_stepped.connect(self.step_frequency)
         strip.place_asked.connect(lambda: pane.find_image())
         strip.appeared.connect(self._measure_soon.start)
@@ -257,7 +293,7 @@ class PaneTimeline(QObject):
         at its frequency has none here: from that the list goes on.)"""
         if self._line is None or self._line is not self._ordered[0]:
             line, series = self._line, self._series
-            listed = [] if line is None or self.along_planes else [
+            listed = self._files if series is None or self.along_planes else [
                 frame.path for frame in series.frames if not frame.error and frame.path not in self._growing
             ]
             self._ordered = line, line is not None and len(line.steps) > 1 and line.steps != listed
@@ -281,6 +317,24 @@ class PaneTimeline(QObject):
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""
         return None if self._line is None else self._line.nearest(when)
+
+    def name_of(self, step):
+        """What is said for an image along the track: its time, of a channel its
+        frequency, or its number."""
+        place = self.place(step)
+        return self.strip.when_text(place) if self.strip.named else f"{self.kind} {place + 1:,}"
+
+    @property
+    def has_all_planes(self):
+        """Whether the planes of a cube are along it, all of them in their order."""
+        return self.along_planes and list(self.steps) == list(range(self._pane.plane_count))
+
+    @property
+    def kind(self):
+        """What one of those along it is called: "image", or of a cube of one time
+        "channel", or "plane"."""
+        planes = self._pane.planes()
+        return "image" if planes.in_time or not self.along_planes else planes.kind.lower()
 
     def places_of(self, part):
         """The places here of the images ``part`` (first, last) of a series,
@@ -358,6 +412,21 @@ class PaneTimeline(QObject):
         return self._frequency is not None or self._origin is not None
 
     @property
+    def what(self):
+        """What the curve is of (light_curve.Of), None while there is none."""
+        return self._of
+
+    @property
+    def curve_words(self):
+        """What the curve shows, and of what: ("Peak", "whole image")."""
+        return QUANTITIES[self.quantity].label, self._region_name()
+
+    @property
+    def scaling(self):
+        """How the curve is drawn, one of SCALINGS."""
+        return self._scaling
+
+    @property
     def measures(self):
         """Whether the images are measured, or will be, for the curve."""
         return self._of is not None and not self._curve.of(self._of, self.steps).done.all()
@@ -390,6 +459,7 @@ class PaneTimeline(QObject):
         for timer in (self._measure_soon, self._growing_soon, self._newest_soon, self._look_soon):
             timer.stop()
         self._watch.stop()
+        self._pane.one_range.close()
         self._composite.close()
         self._curve.forget()
 
@@ -434,7 +504,16 @@ class PaneTimeline(QObject):
         if self._line is not None and step is not None and step not in self._line.places:
             self._arrange()  # (it is at another frequency)
         self.strip.set_current(self.place_on_screen())
+        self._show_base()
         self.changed.emit()
+
+    def _show_base(self):
+        """Where the image stands that is taken away from the one on screen."""
+        pane, step, path = self._pane, self._on_screen(), ""
+        if pane.difference is not None and isinstance(step, str) and pane._known_beside(step):
+            against = pane._against(step, pane.plane, ahead=True)
+            path = against.path if against is not None else ""
+        self.strip.track.set_base(self.place(path) if path else -1)
 
     def take_planes(self, signature):
         """The pane has read another image, or plane, and draws it next. The
@@ -470,8 +549,22 @@ class PaneTimeline(QObject):
         pane = self._pane
         if self.along_planes:
             return pane.plane if pane.passing is None else pane.passing.step
-        place = pane.place_on_screen()
+        return self._file_at(pane.place_on_screen())
+
+    def _file_at(self, place):
         return self._files[place] if 0 <= place < len(self._files) else None
+
+    def time_on_screen(self):
+        """When the image on screen was taken, as the strip has it, or ""."""
+        place = self.place_on_screen()
+        return self.strip.when_text(place) if self.strip.timed and place >= 0 else ""
+
+    def own_name(self):
+        """What the pane's own image is called along the track, whichever is on
+        screen: its time, or its number; "" if it is not there."""
+        pane = self._pane
+        step = pane.plane if self.along_planes else self._file_at(pane._file_list_index)
+        return self.name_of(step) if self.place(step) >= 0 else ""
 
     def _take_files(self):
         """There are other files: what their headers say is read on a thread.
@@ -489,6 +582,8 @@ class PaneTimeline(QObject):
         if self._series is None or set(before).isdisjoint(self._files):
             self._series, self._along, self._lines, others = None, None, {}, True
             self._signed, self._found, self._anew = {}, set(), set()
+            self._by_names = by_names(self._files) if 1 < len(self._files) <= NAMES_AT_ONCE else None
+            self._between = None
         self._look_for_folders()
         if others:
             self._arrange()
@@ -522,8 +617,10 @@ class PaneTimeline(QObject):
         that at the place ``at`` of the ``files``, those beside it, and the first,
         the middle and the last. ``frames`` gives the Frames of some."""
         try:
-            few = {at - 1, at, at + 1, 0, len(files) // 2, len(files) - 1}
-            found = frames([files[place] for place in sorted(few) if 0 <= place < len(files)])
+            few = [place for place in sorted({at - 1, at, at + 1, 0, len(files) // 2, len(files) - 1}) if 0 <= place < len(files)]
+            found = frames([files[place] for place in few])
+            if len(found) == len(few) and len({frame.frequency for frame in found}) == 1 and not sip.isdeleted(self):
+                self._few_times.emit(reading, dict(zip(few, (frame.time for frame in found))))
             own = next((frame for frame in found if frame.path == files[at]), None)
             if own is None or not own.seen:
                 return
@@ -539,6 +636,17 @@ class PaneTimeline(QObject):
             self._along = grid
             self._pane.curtain.series_known()
 
+    def _take_names(self, reading, named):
+        if reading is self._reading and self._series is None and named is not None:
+            self._by_names = named
+            self._arrange()
+
+    def _take_few_times(self, reading, times):
+        if reading is self._reading and self._series is None and self._line is None:
+            self._between = Line.between(self._files, times)
+            if self._between is not None:
+                self._arrange()
+
     def _read_series(self):
         # (of the files known already nothing is asked again)
         out = self._growing | self._anew
@@ -553,6 +661,8 @@ class PaneTimeline(QObject):
     def _read_headers(self, reading, files, known, at):
         """On a thread: the Series of ``files``, ``known`` having the frames of
         some of them. That of the place ``at`` is on screen (-1: none is)."""
+        if not known and len(files) > NAMES_AT_ONCE and not sip.isdeleted(self):
+            self._named.emit(reading, by_names(files))
         if 0 <= at < len(files) and not is_casa_image(files[at]):  # (all of them can take a while)
             self._read_few(
                 reading, files, at, lambda paths: [read_frame(path) for path in paths if not is_casa_image(path)]
@@ -576,8 +686,9 @@ class PaneTimeline(QObject):
     def _take_series(self, reading, series, growing, signed):
         if reading is not self._reading:
             return  # (others are being read by now)
-        last = self._line is not None and self.place_on_screen() == len(self.steps) - 1
+        last = (self._series is not None or self.along_planes) and self.place_on_screen() == len(self.steps) - 1
         self._series, self._growing, self._lines = series, growing, {}
+        self._by_names = self._between = None
         self._signed.update((one[0], one) for one in signed.values() if one is not None)
         self._anew = (self._anew - set(signed)).intersection(self._files)
         self._pane.know_beside(self._files, series)
@@ -663,7 +774,7 @@ class PaneTimeline(QObject):
         if self.along_planes:
             self._line = Line(*self._pane.planes().series_of(step))
         elif series is None:
-            self._line = None
+            self._line = self._between if self._by_names is None else self._line_by_names(step)
         else:
             index = None if step is None else series.index_of(step)
             if index is None:  # (the filter leaves that out: those at its frequency, if there are any)
@@ -675,6 +786,18 @@ class PaneTimeline(QObject):
         self._show_track()
         self._show_frequencies()
 
+    def _line_by_names(self, step):
+        """The images by the times in their names, at the frequency of the one on
+        screen, whose header says how far off the names are. So they stand where
+        they are on the track from the first moment, while the headers are read."""
+        named, pane = self._by_names, self._pane
+        index = named.index_of(step) if step is not None else None
+        line = Line.of_series(named, None if index is None else named.frequency_of(index))
+        if index is not None and step == pane.source_path():
+            seen = observation_time(pane.current_header, step)
+            line.times = line.times + (seen - named.frames[index].time).total_seconds()
+        return line
+
     def _line_at(self, frequency, origin=None):
         of, series = (frequency, origin), self._series
         if of not in self._lines:
@@ -685,22 +808,28 @@ class PaneTimeline(QObject):
 
     def _show_track(self):
         """The track is of other images."""
-        line = self._line
+        line, name = self._line, None
         if self.along_planes:
-            timeless = f"{self._pane.planes().kind.lower()}s of the cube"
-        elif line is not None:
+            planes, steps = self._pane.planes(), self.steps
+            timeless = f"{self.kind}s of the cube"
+            if planes[steps[0]].value and not planes.in_time:
+                timeless, name = self.kind, lambda place: planes[steps[place]].value
+        elif line is not None and line.exact:
             timeless = "without times"
-        elif self._on_server:
+        elif self.on_server:
             timeless = "on a server"
         else:  # (of few images they are known at once)
             timeless = "reading the times…" if len(self.steps) >= MANY else " "
         track, before, self._on_track = self.strip.track, self._on_track, self.steps
         marked_from = -1 if track.marking is None else self.place(before[track.marking])
-        self.strip.set_series(len(self.steps), line and line.times, line.gaps if line else (), timeless)
+        self.strip.set_series(
+            len(self.steps), line and line.times, line.gaps if line else (), timeless, not line or line.exact, name
+        )
         if marked_from >= 0:
             track.marking = marked_from
         self.strip.set_left_out(self.left_out)
         self.strip.set_current(self.place_on_screen())
+        self._show_base()
         if self._player is not None:
             self._player.steps_changed(self._pane)
             self._pane.page.series_changed()
@@ -721,7 +850,7 @@ class PaneTimeline(QObject):
         return self.along_planes or self._others
 
     @property
-    def _on_server(self):
+    def on_server(self):
         """Whether the images are on a server: only the one shown is here,
         with all its planes."""
         return self._pane._is_remote_mode and not self.along_planes
@@ -792,6 +921,7 @@ class PaneTimeline(QObject):
         """The pane was drawn anew."""
         if self._frequency is None and self._with_composite != self._pane.composite_is_on():
             self._arrange()
+        self._pane.one_range.follow()
         self.renew_curve()
         self._composite.renew()
 
@@ -809,37 +939,42 @@ class PaneTimeline(QObject):
             self._measure_soon.start()
         else:
             self._show_caption()  # (a difference is shown now, or none)
+            self._show_base()
             if self._hovered >= 0:
                 self._show_bubble()  # (in the look of the images now)
-            if not (self._curve.measuring or self._curve.of(what, self.steps).done.all()):
+            if what is not None and not (self._curve.measuring or self._curve.of(what, self.steps).done.all()):
                 self._measure_soon.start()  # (some were left)
 
-    def _what_it_is_of(self):
+    def _what_it_is_of(self, planes=None):
+        """The light_curve.Of of the curve, None while there is nothing to measure;
+        or of the ``planes`` (their numbers) of the cube on screen."""
         pane = self._pane
-        if self._line is None or pane.current_image_data is None:
+        if planes is None and self.along_planes:
+            planes = self.steps
+        if self._series is None and planes is None or pane.current_image_data is None:
             return None
         reading, usual = pane.reading(), Settings()
         settings = Settings(
             reading.stokes, reading.threshold, reading.rms_box if uses_rms(reading.stokes) else usual.rms_box,
             reading.sun_radius, reading.target_size,
-            plane=self.steps[0] if self.along_planes else reading.plane,  # (of a cube each in its turn)
+            plane=reading.plane if planes is None else planes[0],  # (of a cube each in its turn)
             of_planes=reading.of_planes,
         )
         (region, file, view), turned, grid, along = self._region(), False, None, False
         if region is not None:
-            corners, angle, middle, along = region.corners, region.angle, self._middle(), self.turns_along
+            corners, angle, middle, along = region.corners, region.angle, self._middle(planes), self.turns_along
             if file is not None:
                 along = self.goes_along(file)
                 middle = None if along else suns_middle(view.wcs)
             if middle is None:
-                grid = self._grid_of(file or self._on_screen())
+                grid = self._grid_of(file or (self._on_screen() if planes is None else None))
             else:  # (where it really is: put on the pixels of each image it is a part of one beside that)
                 turned, (x, y, width, height, angle) = True, region.exact_box
                 x, y = x - middle[0], y - middle[1]
                 corners = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
                 corners, angle = tuple(round(value, 4) for value in corners), round(angle, 4)
             region = RegionSpec(region.shape, corners, angle, carried=() if turned else region.carried)
-        cube, along = pane.source_path() if self.along_planes else "", along and grid is not None
+        cube, along = pane.source_path() if planes is not None else "", along and grid is not None
         elsewhere = frozenset()
         if along and self._series is not None:
             elsewhere = self._series.centred_elsewhere(file or self._on_screen())
@@ -905,13 +1040,13 @@ class PaneTimeline(QObject):
         frames = () if self._series is None else self._series.frames
         return next((frame.grid for frame in frames if frame.path == step), None)
 
-    def _middle(self):
+    def _middle(self, planes):
         """What the marks on the pane's image are moved with from one image to
-        the next (sky_view.marks_map), in its pixels: the Sun's middle in Solar
-        XY, else that of the image, if it is turned to other coordinates. None:
-        they stay at their pixels."""
+        the next (sky_view.marks_map), or to other ``planes`` of it, in its pixels:
+        the Sun's middle in Solar XY, else that of the image, if it is turned to
+        other coordinates. None: they stay at their pixels."""
         pane, converted = self._pane, self._pane.converted_to()[0] is not None
-        if frame_kind(pane) == "solar" and (converted or not self.along_planes) and not self.turns_along:
+        if frame_kind(pane) == "solar" and (converted or planes is None) and not self.turns_along:
             return to_pixel(pane, 0, 0)
         nx, ny = pane.current_image_data.shape
         return (nx / 2, ny / 2) if converted else None
@@ -959,22 +1094,37 @@ class PaneTimeline(QObject):
         if is_busy() or self._player.playing or self._pane.passing is not None:
             self._measure_soon.start()
         else:
-            (region, file, _view), turned = self._region(), None
-            if self._of.turned and region is not None:
-                turned = file or self._pane.imagename, RegionSpec(
-                    region.shape, region.corners, region.angle, carried=region.carried
-                )
-            self._curve.measure(self._of, self.steps, turned, file or self._on_screen(), self.goes_along)
+            self._curve.measure(self._of, self.steps, *self._drawn_on(self._of))
+
+    def _drawn_on(self, what):
+        """What the region of ``what`` was drawn on, as LightCurve.measure asks for it."""
+        (region, file, _view), turned = self._region(), None
+        if what.turned and region is not None:
+            turned = file or self._pane.imagename, RegionSpec(
+                region.shape, region.corners, region.angle, carried=region.carried
+            )
+        return turned, file or self._on_screen(), self.goes_along
+
+    def measure_too(self, light_curve, steps, planes=False):
+        """Have the ``light_curve`` of somebody else measure the images ``steps``, or
+        ``planes`` of the one on screen, as the strip's own is. Returns its Curve;
+        None while there is nothing to measure."""
+        what = self._what_it_is_of(steps if planes else None)
+        if what is None:
+            return None
+        what = what._replace(frequency=tuple(steps))
+        light_curve.measure(what, steps, *self._drawn_on(what))
+        return light_curve.of(what, steps)
 
     def _show_curve(self, grown=None):
         """The curve, as far as it is known, and what it is of."""
         curve = None if self._of is None else self._curve.of(self._of, self.steps)
         if grown is not None and grown is not curve:
             return  # (it was asked for before this one)
-        if curve is None:
-            self.strip.set_curve(None)
+        if curve is None:  # (their headers are read first, or they are not here)
+            self.strip.set_curve(None if self.on_server else np.full(len(self.steps), np.nan), 0.0)
         else:
-            values = self._values_of(curve)
+            values, self.unit = self.values_of(curve)
             self.strip.set_curve(values, float(curve.done.mean()), standing_out(values, curve.done))
         self._show_caption()
         self._say_note()
@@ -986,10 +1136,10 @@ class PaneTimeline(QObject):
     def _show_caption(self):
         """What the curve is of, at its beginning."""
         strip, pane, curve = self.strip, self._pane, None if self._of is None else self._curve.of(self._of, self.steps)
-        if self._on_server:
+        if self.on_server:
             strip.set_caption("")  # (there is none)
             return
-        name, of, tip = QUANTITIES[self.quantity].label, self._region_name(), CURVES[self.quantity]
+        (name, of), tip = self.curve_words, CURVES[self.quantity]
         if curve and curve.done.all() and not np.isfinite(strip.track.values).any():
             region, image = pane.selected_region if self._of.region is not None else None, pane.current_image_data
             if region is not None and image is not None and not region.on_image(image.shape):
@@ -1021,33 +1171,34 @@ class PaneTimeline(QObject):
         """What else is to say of the images, at the right end over the curve."""
         track, said = self.strip.track, []
         if track.apart:
-            count = len(track.apart)
-            which = self.strip.when_text(track.apart[0]) if track.times is not None else f"image {track.apart[0] + 1:,}"
+            count, which = len(track.apart), self.name_of(self.steps[track.apart[0]])
             said.append(f"1 image left out of the scale: {which}" if count == 1 else f"{count:,} images left out of the scale")
         if self.following:
             said.append("New images are shown as they come")
         track.set_note(" · ".join(said))
 
-    def _values_of(self, curve):
-        """What the curve shows: in K where the images are turned to that (a
-        ratio stays one)."""
+    def values_of(self, curve):
+        """What is shown of a Curve, and its unit: K where the images are turned to
+        that (a ratio stays one)."""
         if self.quantity in ("max", "mean", "rms") and self._in_kelvin():
-            self.unit = "K"
             with np.errstate(divide="ignore", invalid="ignore"):  # (by the beam of each)
-                return curve.values[self.quantity] * (curve.values["tb"] / curve.values["max"])
-        self.unit = curve.unit_of(self.quantity)
-        return curve.in_one_unit(self.quantity)
+                return curve.values[self.quantity] * (curve.values["tb"] / curve.values["max"]), "K"
+        return curve.in_one_unit(self.quantity), curve.unit_of(self.quantity)
 
     def _in_kelvin(self):
-        return self._kelvin and not uses_rms(self._of.settings.stokes)
+        return self._kelvin and self._of is not None and not uses_rms(self._of.settings.stokes)
 
     def _region_name(self):
         """What of the images is measured, in two or three words."""
-        region, regions = self._pane.selected_region, self._pane.regions
         if self._of is None or self._of.region is None:
             return WHOLE
+        return self._name_among_regions() or "region"
+
+    def _name_among_regions(self):
+        """What the selected region is called where there are others, else ""."""
+        region, regions = self._pane.selected_region, self._pane.regions
         if len(regions) < 2 or region not in regions:
-            return "region"
+            return ""
         return region.name if len(region.name) <= NAME_WIDTH else f"{region.name[:NAME_WIDTH - 1].rstrip()}…"
 
     def state(self):
@@ -1103,13 +1254,15 @@ class PaneTimeline(QObject):
         picture = self._player.expect(self._pane, [step])[0]
         self._seen = picture is not None
         lines = [self.strip.number_text(place)]
-        if track.times is None or track.alike(place):
-            lines.append(self._pane.planes()[step].value if self.along_planes else os.path.basename(step.rstrip("/")))
+        if self.along_planes:
+            lines += [self._pane.planes()[step].value] * (not self.strip.named)
+        elif not self.strip.timed or track.alike(place):
+            lines.append(os.path.basename(step.rstrip("/")))
         if picture is not None and picture.error:
             lines.insert(0, "cannot be read")
         elif track.values is not None and np.isfinite(track.values[place]):
             lines.insert(0, f"{readable_number(track.values[place])} {self.unit}".strip())
-        if track.times is not None:
+        if self.strip.named:
             lines.insert(0, self.strip.when_text(place))
         if place in track.apart:
             lines.append("left out of the curve's scale")
@@ -1118,7 +1271,7 @@ class PaneTimeline(QObject):
         if track.at_highest:
             lines.append("The highest point: a click goes there")
         side = round(Bubble.PICTURE * track.devicePixelRatioF())
-        self.strip.show_bubble(place, lines, picture and _small(picture, side), not self._on_server)
+        self.strip.show_bubble(place, lines, picture and in_small(picture, side), not self.on_server)
 
     def _picture_made(self, _job):
         if self._hovered >= 0 and not self._seen:
@@ -1151,9 +1304,36 @@ class PaneTimeline(QObject):
         else:
             self._mark_part(None)
 
+    def mark_part_typed(self, end, text):
+        """What was typed for the first (``end`` 0) or the last (1) image of the
+        part that is played: a time, a number, or of a channel its frequency."""
+        place, ends = self._place_typed(text), list(self.strip.track.part)
+        if place < 0:
+            self._pane._part_fields.put_back()
+            ways = "a time such as 13:27 or " if self.strip.timed else "a frequency in MHz or " if self.strip.named else ""
+            self._pane.show_status_message(
+                f"“{text}” is none of these {self.kind}s: type {ways}a number from 1 to {len(self.steps):,}"
+            )
+            return
+        ends[end] = place
+        if ends[0] == ends[1]:  # (one image is no movie)
+            ends[1 - end] += 1 if (end == 0 and place < len(self.steps) - 1) or place == 0 else -1
+        self._mark_part(tuple(sorted(ends)))
+
+    def _place_typed(self, text):
+        """The place of the image that is meant by it, -1 for none."""
+        strip, here = self.strip, self.place_on_screen()
+        place = find(text, len(self.steps), strip.track.times if strip.timed else None, here).place
+        if place < 0 and strip.named and not strip.timed:
+            try:
+                place = self.place(self._pane.planes().find(text, self.steps[here]))
+            except ValueError:  # (it is none of them)
+                pass
+        return place
+
     def _mark_part(self, part):
         """Only the images from one place to another are played, or all."""
-        if part is not None and self._on_server:
+        if part is not None and self.on_server:
             self._pane.show_status_message(self._player.why_not(self._pane))
             return
         self._player.set_part(part and tuple(self.steps[place] for place in part))
@@ -1176,20 +1356,45 @@ class PaneTimeline(QObject):
         in its folder or in those beside it."""
         return len(self.frequencies) > 1 or bool(self._folders)
 
-    def _show_frequencies(self):
-        """Those to choose from are in the strip: of the folder or, where that
-        has one alone, of those beside it."""
+    def frequency_choices(self):
+        """(The frequencies in MHz there are images at, the lowest first; which of
+        them is on screen, or -1): those of the folder or, where that has one alone,
+        of those beside it."""
         frequencies = self.frequencies
         if len(frequencies) > 1 or not self._folders:
-            names, at = frequency_names(frequencies), -1
-            if self._frequency in frequencies:
-                at = frequencies.index(self._frequency)
-        else:
-            names, at = self._folder_names(), self._own_folder()
-        self.strip.set_frequencies(names, at)
+            at = frequencies.index(self._frequency) if self._frequency in frequencies else -1
+            return [hertz / 1e6 for hertz in frequencies], at
+        return [mhz for mhz, _folder in self._folders], self._own_folder()
 
-    def _folder_names(self):
-        return frequency_names([mhz * 1e6 for mhz, _folder in self._folders])
+    def frequency_names(self):
+        """What those are called, in the same order."""
+        return frequency_names([mhz * 1e6 for mhz in self.frequency_choices()[0]])
+
+    def of_this_moment(self):
+        """The image taken with the one on screen at each of the ``frequencies`` of
+        the folder, None where there is none; [] while that is not known."""
+        index = self._series.index_of(self._on_screen() or "") if self.frequencies else None
+        if index is None:
+            return []
+        there = {self._series.frequency_of(at): self._series.frames[at].path for at in self._series.spectrum(index)}
+        return [there.get(frequency) for frequency in self.frequencies]
+
+    def counts_at_frequencies(self):
+        """How many images there are at each of the ``frequencies``."""
+        return [len(self._line_at(frequency).steps) for frequency in self.frequencies]
+
+    def folders_of_frequencies(self):
+        """[(MHz, folder)] of the images' own and of those beside it, the lowest
+        first, where each frequency has one; [] where one has several, or none."""
+        return [] if len(self.frequencies) > 1 else self._folders
+
+    def frequency_name(self):
+        """That of the images along the track, "" where they have none."""
+        return "" if self.along_planes or self._frequency is None else _mhz(self._frequency)
+
+    def _show_frequencies(self):
+        """Those to choose from are in the strip."""
+        self.strip.set_frequencies(self.frequency_names(), self.frequency_choices()[1])
 
     def _own_folder(self):
         """Which of the folders the images are in, -1 for none."""
@@ -1262,11 +1467,13 @@ class PaneTimeline(QObject):
             if 0 <= which + way < len(self._folders):
                 self._pane.step_when_ready(lambda: self._go_to_folder(*_others_of(len(self._folders), which, way)))
             else:
-                self._pane.show_status_message(f"{self._folder_names()[which]} is the {most} frequency there is")
+                self._pane.show_status_message(f"{self.frequency_names()[which]} is the {most} frequency there is")
         elif self._frequency is not None:
             self._pane.show_status_message(f"{_mhz(self._frequency)} is the {most} frequency in its folder")
 
-    def _go_to_frequency(self, which):
+    def go_to_frequency(self, which):
+        """Go to the image of the same time at one of the frequencies, counted from
+        the lowest. Images that play go on there."""
         if len(self.frequencies) < 2 and self._folders:
             if which != self._own_folder():
                 self._go_to_folder(which)
@@ -1279,7 +1486,7 @@ class PaneTimeline(QObject):
         """The pane goes to the image of the same time in another of the folders
         beside, and through that from then on: past one that would not open to
         the first ``beyond`` that is not known not to."""
-        pane, names, folders, first = self._pane, self._folder_names(), self._folders, None
+        pane, names, folders, first = self._pane, self.frequency_names(), self._folders, None
         plays, follows = self._plays(), self.following
         self._player.stop()  # (on the image on screen)
         files, path = pane.composite_files()
@@ -1322,16 +1529,13 @@ class PaneTimeline(QObject):
         )
         self.measured_in = _choice(menu, "Measured", [
             (False, "Of the whole image", "Whole image", "The curve is of all of each image"),
-            (True, "Of the selected region", "Selected region",
+            (True, "Of the selected region", "Region",
              "The curve is of the region selected on the image, and of the whole image while there is none"),
         ], self._choose_region)
         self.scalings = _choice(
-            menu, "Scale", [(name, text, None, tip) for name, text, tip in SCALINGS], self._choose_scaling
+            menu, "Scale", [(name, text, "Log" if name == "log" else None, tip) for name, text, tip in SCALINGS],
+            self._choose_scaling
         )
-        menu.addSection("Play")
-        self._one_range = menu.addAction("One range")
-        self._one_range.setCheckable(True)
-        self._one_range.triggered.connect(lambda on: self._player.set_one_range(on))
         menu.addSeparator()
         hide = menu.addAction("Hide timeline")
         hide.setToolTip("View > Timeline shows it again")
@@ -1342,15 +1546,11 @@ class PaneTimeline(QObject):
     def refresh_choices(self):
         """The menu, and the page Time, say how things are."""
         self.curves[self.quantity].setChecked(True)
-        self.measured_in[self._by_region].setChecked(True)
         self.scalings[self._scaling].setChecked(True)
-        always = self._player.why_one_range(self._pane)
-        self._one_range.setEnabled(not always)
-        self._one_range.setChecked(self._player.one_range or bool(always))
-        self._one_range.setToolTip(
-            always or "The images play in the range of the one on screen, so that their brightness can be compared.\n"
-            "Off: each is in its own range, as it is when you step to it"
-        )
+        name, of_it = self._name_among_regions(), self.measured_in[True]
+        of_it.setText(f"Of {name}" if name else "Of the selected region")
+        of_it.setIconText(name if 0 < len(name) <= SHORT_NAME else "Region")
+        self.measured_in[self._by_region].setChecked(True)
 
     def why_not_follow(self):
         """Why the folder cannot be followed, "" where it can."""
@@ -1380,7 +1580,7 @@ def _choice(menu, heading, entries, choose):
     return actions
 
 
-def _small(picture, side):
+def in_small(picture, side):
     """A QImage of a :class:`Picture`, no wider and no higher than ``side``."""
     if picture.pixels is None:
         return None
