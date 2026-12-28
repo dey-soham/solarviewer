@@ -8,6 +8,7 @@ first; it is without Qt.
 """
 
 import functools
+import itertools
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -49,6 +50,8 @@ ROWS_SHOWN = 11
 FILES_SHOWN = 50
 # The states of what is chosen already, of several
 CHOSEN = ("in use", "shown")
+# What merely shows where it is comes so many points after what does something
+AFTER = 25
 # Typed between the words that tell, but no part of most names
 LITTLE_WORDS = ("a", "an", "of", "the", "to", "in", "on", "my", "how", "do", "i")
 # A word with so many letters may have one that is wrong, missing, too many or
@@ -76,7 +79,8 @@ class Entry:
     state: str = ""  # of a switch or a choice ("on", "off", one of CHOSEN), or a number set
     colormap: str = ""  # shown beside its name
     also: str = ""  # other words somebody may look for it with
-    first: tuple = ()  # those that mean it before anything else
+    first: tuple = ()  # those that mean it before anything else, whatever is called so
+    once: tuple = ()  # what it was called in the version before
     was: str = ""  # other places it may be looked for in: where it was in the version before
     path: str = ""  # of the file it shows: that is listed once, as what fits best
     lasting: bool = True  # whether it comes first once used: not a file or a tab
@@ -185,9 +189,11 @@ def _points(words, entry):
     be of its place ("colormap hot"), or one of those it is called by others;
     a little one ("angle of polarization") need not be there."""
     typed = " ".join(words)
+    if typed in entry.first:
+        return 130 + AFTER * entry.shows, True
     if typed == entry.low.rstrip("…"):
         return 125, True
-    if typed in entry.first:
+    if typed in entry.once:
         return 115, True
     in_that_menu = typed == _low(entry.place.rpartition(" > ")[2])
     total, counted, place, typed, of_its_place = 0, 0, f"{entry.place} {entry.was}".lower(), True, True
@@ -220,10 +226,10 @@ def _points(words, entry):
 def found(query, entries, used=(), files=None):
     """The ``entries`` that ``query`` finds, the best first; with nothing typed
     all of them: those ``used`` lately (their keys, the last one first), what is
-    done often, the others, and at the end what cannot act now. ``files``, if given, is a ``FolderFiles`` to look in too. Where
-    nothing is called that, those that say it of what they do ("theme"), and
-    those of which it is a slip ("contuors"), come before those that merely have
-    its letters."""
+    done often, the others, and at the end what cannot act now. ``files``, if
+    given, is a ``FolderFiles`` to look in too. Where nothing is called that,
+    those that say it of what they do ("theme"), and those of which it is a slip
+    ("contuors"), come before those that merely have its letters."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
@@ -252,7 +258,7 @@ def found(query, entries, used=(), files=None):
         # Of two that fit as well: the one used lately, the one that can act
         # and is not in use already, and one with a shortcut
         points += 12 / (1 + lately[entry.key]) + 4 if entry.key in lately else 0
-        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN) - 25 * entry.shows
+        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN) - AFTER * entry.shows
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
@@ -275,7 +281,7 @@ class FolderFiles:
     written, or without its marks ("1325" is in "sun_13_25_00.fits"); by their
     number in the folder ("17"); or by when they were taken ("13:26"), if their
     ``times`` are known (in seconds, None for one without): the one nearest to
-    it."""
+    it, and the others of that minute."""
 
     _MARKS = str.maketrans("", "", "_-:., ")
     _NUMBER = re.compile(r"(?:image )?#?(\d{1,6})")
@@ -301,19 +307,34 @@ class FolderFiles:
             if not away:
                 return None
             far, at = min(away)
-            text = f"{_clock(self._times[at])} UTC, image {at + 1:,} of {count:,}"
+            text = self._when(at)
             nearest = f"The nearest to {query} of this folder: " if far > 60 else ""
         else:
             return None
+        return 120, self._way_to(at, text, nearest)
+
+    def _when(self, at):
+        return f"{_clock(self._times[at])} UTC, image {at + 1:,} of {len(self._paths):,}"
+
+    def _way_to(self, at, text, nearest=""):
         path = self._paths[at]
-        return 120, Entry(
-            text, "Go to", lambda: self._open(path), tip=nearest + self._name_of(path), path=path, lasting=False)
+        return Entry(text, "Go to", lambda: self._open(path), tip=nearest + self._name_of(path), path=path, lasting=False)
+
+    def _of_that_time(self, query):
+        """The images taken in the minute, or the second, that is typed."""
+        time = self._TIME.fullmatch(query)
+        if time and self._times is not None and len(self._times) == len(self._paths):
+            begin = f"{int(time[1]):02}:{time[2]}" + (f":{time[3][:2]}" if time[3] else "")
+            of_it = (at for at, when in enumerate(self._times) if when is not None and _clock(when).startswith(begin))
+            for at in itertools.islice(of_it, FILES_SHOWN):
+                yield 110, self._way_to(at, self._when(at))
 
     def found(self, words):
         """(points, Entry) of those that have all the ``words``."""
         pointed = self.pointed_at(" ".join(words))
         if pointed is not None:
             yield pointed
+            yield from self._of_that_time(" ".join(words))
         words = [word.translate(self._MARKS) for word in words]
         words = [word for word in words if word]
         if not words or max(map(len, words)) < 2:

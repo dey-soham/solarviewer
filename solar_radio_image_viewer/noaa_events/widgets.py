@@ -26,6 +26,7 @@ from ..ui.activity import ActivityLabel
 from ..ui.icons import set_icon
 from ..ui.styles import (
     CONTROL_HEIGHT,
+    DARK_TOKENS,
     FONT_CAPTION,
     SPACE_L,
     SPACE_S,
@@ -229,6 +230,18 @@ class ClickableLabel(QLabel):
             self.loading.move(self.rect().center() - self.loading.rect().center())
 
 
+class _TimeLine(QGraphicsLineItem):
+    """A line down a picture that can have any colour: light, with a dark edge,
+    in both themes as the well is black in both."""
+
+    def paint(self, painter, _option, _widget=None):
+        for colour, width in ((QColor(0, 0, 0, 160), 3), (QColor(DARK_TOKENS["accent_text"]), 1)):
+            pen = QPen(colour, width)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.drawLine(self.line())
+
+
 class ImageZoomView(QGraphicsView):
     """One image on the black well: it opens fitted and stays fitted through
     resizes until it is zoomed. The wheel zooms at the pointer, a drag pans."""
@@ -253,10 +266,9 @@ class ImageZoomView(QGraphicsView):
         self._marker = self._new_line()
         self._marker_rest = []  # the lines of a figure with more than one time axis
         self._fitted = True
-        themed(self, self._style_marker)
 
     def _new_line(self):
-        line = QGraphicsLineItem()
+        line = _TimeLine()
         line.setZValue(1)
         line.hide()
         self.scene().addItem(line)
@@ -264,12 +276,6 @@ class ImageZoomView(QGraphicsView):
 
     def _lines(self):
         return [self._marker, *self._marker_rest]
-
-    def _style_marker(self, palette):
-        pen = QPen(QColor(palette["accent_text"]), 1)
-        pen.setCosmetic(True)
-        for line in self._lines():
-            line.setPen(pen)
 
     def set_image(self, image):
         """Show the QImage ``image`` at Fit."""
@@ -321,7 +327,6 @@ class ImageZoomView(QGraphicsView):
         being the image's own edges, and no others."""
         while len(self._lines()) < len(marks):
             self._marker_rest.append(self._new_line())
-            self._style_marker(theme_manager.palette)
         height = self._picture.boundingRect().height()
         lines = self._lines()
         for line, (image_x, top, bottom) in zip(lines, marks):

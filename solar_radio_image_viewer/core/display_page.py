@@ -148,7 +148,7 @@ class DisplayPageMixin:
         for words, field, tip in (
             (
                 "Blank where weaker than", self.threshold_entry,
-                "In units of the noise (σ, the RMS in the RMS box). A ratio is blank where its numerator is "
+                "In units of the noise (σ, the RMS in the noise box). A ratio is blank where its numerator is "
                 "weaker than this, the angle where the polarized intensity is.\n"
                 "Blank pixels count for nothing in statistics, the range and contours.",
             ),

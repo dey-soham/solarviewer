@@ -301,7 +301,7 @@ class NOAAEventsViewer(
         """The day has been on show for a moment: what is not here of it is
         asked for, once for as long as the window is open."""
         self._asked.add(self.shown_date)
-        self.fetch_data(with_spectra=False)
+        self.fetch_data(with_spectra=False, day=self.shown_date)  # (the field may have another half typed)
 
     def _show_nothing(self, day, text):
         """The date has no data yet: nothing of another date stays under it, and
@@ -606,6 +606,7 @@ class NOAAEventsViewer(
             self.want_spectra()
         elif name == IMAGES:
             self._process_download_queue()
+        self._say_moment()  # (a way to the page that is on show is none)
 
     def _create_events_page(self):
         """All that happened, in one table in time order."""
@@ -833,7 +834,8 @@ class NOAAEventsViewer(
             heading = f"At {image:%H:%M:%S}, the time of your image"
         else:
             heading = f"At {clock(hours)}, the time marked"
-        self.moment.say(heading, self._facts_at(hours), [*self._ways_to_image(hours), *self._ways_at(self._time_of(hours))])
+        when = self._time_of(hours)
+        self.moment.say(heading, self._facts_at(hours), self._ways_at(when, self._ways_to_image(hours)))
 
     def _facts_of_day(self):
         """What there is to say of the day with no time marked in it."""
@@ -900,7 +902,7 @@ class NOAAEventsViewer(
         if hours is None:
             return []
         when = self._time_of(hours, event["day"])
-        return [*self._way_to_nearest(when), *self._ways_at(when, event)]
+        return self._ways_at(when, self._way_to_nearest(when), event)
 
     def _way_to_nearest(self, when):
         """The image of the open one's folder nearest to ``when``, if that is of
@@ -913,14 +915,17 @@ class NOAAEventsViewer(
         tip = f"Of the images in the folder of yours the nearest to {when:%H:%M}: {nearest:%H:%M:%S}. The main window shows it"
         return [Way(f"Your nearest image, {far}", tip, lambda: self.image.show(nearest))]
 
-    def _ways_at(self, when, event=None):
-        """The other windows and pages at ``when``."""
+    def _ways_at(self, when, to_image, event=None):
+        """The ways on from ``when``: to another page of this window first, as
+        that way goes once it is there, and no other must move under the pointer;
+        then ``to_image``, and to the other windows."""
         ways = [
+            *to_image,
             Way("Images of the Sun", f"Helioviewer's images about {when:%H:%M}, of any telescope", lambda: self._open_images(when, event)),
             Way("Get data…", f"Images of the Sun, or radio spectra, of about {when:%H:%M} as files", lambda: self._get_data(when)),
         ]
         if self.pages.name() != SPECTRA:
-            ways.append(Way("Radio spectra", "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
+            ways.insert(0, Way("Radio spectra", "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
         return ways
 
     def _open_images(self, when, event=None):
@@ -991,16 +996,17 @@ class NOAAEventsViewer(
 
     # -------------------------------------------------------------- the fetch
 
-    def fetch_data(self, with_spectra=None):
-        """Ask for the day in the field: its lists and images, then its curves
-        and, one job at a time, its spectra. Without ``with_spectra``, those are
-        asked for if somebody has looked at their page, or looks at it now."""
+    def fetch_data(self, with_spectra=None, day=None):
+        """Ask for ``day``, or the one in the field: its lists and images, then
+        its curves and, one job at a time, its spectra. Without ``with_spectra``,
+        those are asked for if somebody has looked at their page, or looks at it
+        now."""
         if "fetch" in self._jobs:
             if not self.worker.only_cached:
                 return
             self._cancel_fetch()
 
-        day = self.selected_date()
+        day = day or self.selected_date()
         if day is None:
             return
         self._ask_timer.stop()

@@ -55,7 +55,7 @@ AUTO_RANGES = {
     "p5_95": AutoRange("5–95%", "The 5th to the 95th percentile"),
     # What pictures in the EUV open in, and a composite draws them in
     "above_0": AutoRange("1–99.7% above 0", "The 1st to the 99.7th percentile of the values above 0: for pictures of the Sun's disk"),
-    "median_rms": AutoRange("Median ± 3 × noise", "The median, three times the noise (σ, of the RMS box) either side"),
+    "median_rms": AutoRange("Median ± 3 × noise", "The median, three times the noise (σ, in the noise box) either side"),
 }
 
 # --------------------------------------------------------------------------
@@ -289,9 +289,9 @@ class PresetsMixin:
         vmin, vmax, found_by = range_found(self.display_data(), mode, self.current_rms_box)
         note = ""
         if found_by == "box_rms":
-            note = f"σ = {readable_number((vmax - vmin) / 6)} in the RMS box"
+            note = f"σ = {readable_number((vmax - vmin) / 6)} in the noise box"
         elif found_by == "median_rms":
-            note = "σ of the whole image: the RMS box has no noise in it"
+            note = "σ of the whole image: the noise box has no noise in it"
         elif found_by != mode:
             note = "the whole range, as nearly every pixel has the same value"
         return vmin, vmax, note
