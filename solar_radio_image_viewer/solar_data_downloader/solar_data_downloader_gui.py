@@ -1319,7 +1319,7 @@ class SolarSide(DownloadSide):
         about = ["size varies"] if size is None else [f"about {_size_text(size)}", how_long(est["seconds"])]
         tone = None
         if bad:
-            head, said = unit[1].capitalize(), ""
+            head, said, tone = plural(1, unit) if self.nearest() else unit[1].capitalize(), _escape(bad), "warning"
         elif why:
             head, said, tone = f"No {unit[1]}", _escape(why) + self._instead_link(), "warning"
         elif found is not None and not found:
@@ -1334,12 +1334,12 @@ class SolarSide(DownloadSide):
         self._show_details(est, found, bad or why)
         self._show_timeline(est, found, bool(bad or why))
 
-        nothing = why or (f"{first_up(self.archive_name())} has none for this time" if found is not None and not found else "")
-        needed = "" if nothing else bad or self._needed()
-        self._show_note(est, bad or nothing)
-        some = found or self.nearest() and not nothing and not bad
+        nothing = bad or why or (f"{first_up(self.archive_name())} has none for this time" if found is not None and not found else "")
+        needed = "" if nothing else self._needed()
+        self._show_note(est, nothing)
+        some = found or self.nearest() and not nothing
         self._offer(f"Download {plural(count, unit)}" if some and count else "Download",
-                    nothing or needed or self._folder_problem(), said=not needed)
+                    nothing or needed or self._folder_problem(), beside=bool(needed))
 
     def _unit_said(self):
         """What is counted: of three exposures through a polarizer one image is

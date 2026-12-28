@@ -555,12 +555,12 @@ class DownloadSide(WorkSide):
         self.note_label.setText(text)
         self.note_label.setVisible(bool(text))
 
-    def _offer(self, verb, why_not="", said=False):
-        """The main button is ``verb`` ("Download 13 images"). It waits for what
-        ``why_not`` says is missing, which stands beside it unless that is
-        ``said`` already."""
+    def _offer(self, verb, why_not="", beside=False):
+        """The main button is ``verb`` ("Download 13 images"). ``why_not`` is what it
+        waits for: its tooltip, and written ``beside`` it where the card does not
+        say so."""
         self.download_button.setText(verb)
-        self._say("" if said else why_not, why_not)
+        self._say(why_not if beside else "", why_not)
         if not why_not:
             self.download_button.setToolTip(f"Save in {_short_home(self.output_dir())}")
         self.changed.emit()

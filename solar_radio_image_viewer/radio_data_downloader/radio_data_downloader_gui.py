@@ -852,7 +852,7 @@ class RadioSide(DownloadSide):
         # the count and its line
         tone = None
         if bad:
-            count, said = "Spectra", ""
+            count, said, tone = "Spectra", _escape(bad), "warning"
         elif failed:
             count, said = "Spectra", "Not known until the archive answers"
         elif checking:
@@ -881,7 +881,7 @@ class RadioSide(DownloadSide):
         if not bad and source.listed and not station and not failed:
             nothing = nothing or "Waiting for the archive's list of stations"
         self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download",
-                    bad or nothing or self._folder_problem(), said=not bad)
+                    bad or nothing or self._folder_problem())
         self._ask_bursts(start, end)
         self._render_bursts()
 
