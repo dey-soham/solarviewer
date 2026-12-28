@@ -15,7 +15,7 @@ import numpy as np
 from astropy.io import fits
 
 from ..processing.differences import NotAlike
-from ..processing.fits_io import is_fits
+from ..processing.fits_io import AS_IT_IS, is_fits
 from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.image_parts import _plane_header, write_plane
 from ..processing.planes import header_of, header_planes
@@ -61,7 +61,7 @@ def lay_on(imagename, plane, other, other_plane, outfile):
         new["CTYPE3"] = "STOKES"
         for key in ("CRVAL", "CDELT", "CRPIX"):
             new[f"{key}3"] = header.get(f"{key}{axis}", 1.0)
-    fits.writeto(outfile, laid if axis is not None else laid[0], new, overwrite=True)
+    fits.writeto(outfile, laid if axis is not None else laid[0], new, overwrite=True, output_verify=AS_IT_IS)
     return "the Sun" if by_sun else "the sky"
 
 

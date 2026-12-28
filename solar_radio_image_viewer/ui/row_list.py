@@ -11,11 +11,11 @@ import math
 from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QAbstractListModel, QModelIndex, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath
+from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter
 from PyQt5.QtWidgets import QAbstractItemView, QFrame, QListView, QStyle, QStyledItemDelegate
 
 from .styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_S, SPACE_XS, text_font, theme_manager
-from .widgets import with_widest_digits
+from .widgets import paint_picture, with_widest_digits
 
 ONE_LINE, WITH_PICTURE = 28, 44  # pixels: the height of a row
 PICTURE = 36
@@ -87,7 +87,7 @@ class _Painter(QStyledItemDelegate):
         two_lines = self.high == WITH_PICTURE
         if two_lines:
             well = QRectF(place.left() + SPACE_XS, place.top() + SPACE_XS, PICTURE, PICTURE)
-            self._paint_picture(painter, well, row.picture, palette)
+            paint_picture(painter, well, row.picture)
             line.setLeft(well.right() + SPACE_S)
         first = QRectF(line.left(), line.top() + FIRST[0], line.width(), FIRST[1]) if two_lines and row.note else line
 
@@ -115,22 +115,6 @@ class _Painter(QStyledItemDelegate):
             write(row.note, small, "text_3", second, mode=Qt.ElideMiddle)
         if self.bars is not None and row.bar is not None:
             self._paint_bar(painter, place, row.bar, palette)
-        painter.restore()
-
-    def _paint_picture(self, painter, well, picture, palette):
-        """The small ``picture`` in its ``well``; the well alone while it is not
-        there."""
-        shape = QPainterPath()
-        shape.addRoundedRect(well, RADIUS_S, RADIUS_S)
-        painter.fillPath(shape, QColor(palette["canvas"]))
-        if picture is None:
-            return
-        painter.save()
-        painter.setClipPath(shape)
-        size = picture.size().scaled(QSize(PICTURE, PICTURE), Qt.KeepAspectRatio)
-        box = QRectF(0, 0, size.width(), size.height())
-        box.moveCenter(well.center())
-        painter.drawImage(box, picture)
         painter.restore()
 
     def _paint_bar(self, painter, place, part, palette):
