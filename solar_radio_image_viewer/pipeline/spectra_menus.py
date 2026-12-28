@@ -29,7 +29,8 @@ REMEMBERED = 20  # commands that were chosen in the finder last
 
 # Other words that somebody may look for a command with
 ALSO = {
-    "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", "Metadata…": "header keywords fits view",
+    "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", 
+    "Spectrum information…": "metadata header keywords fits view telescope properties",
     "Save figure…": "export image picture plot png pdf svg paper print", "Save cleaned FITS…": "write store data flagged",
     "Remove interference and background": "clean rfi flag normalise normalize bandpass",
     "Remove interference": "rfi flag flagging clean", "Remove the background": "bandpass normalise normalize median quiet",
@@ -204,7 +205,9 @@ class SpectraMenusMixin:
             "off, the strip is made of every few-th sample. Files on this computer always use every sample",
             checked=QSettings("SolarViewer", "DynamicSpectrumViewer").value("overview_remote", False, type=bool),
         )
-        self.viewMetaAct = action("Metadata…", self.viewMetadata, "The headers of all parts of the file", "Ctrl+M")
+        self.viewMetaAct = action(
+            "Spectrum information…", self.viewMetadata, "What the file says of itself, and the headers of all its parts", "Ctrl+M",
+        )
 
         self.cleanAct = action(
             "Remove interference and background", lambda on: self.cleanSwitch.setChecked(on),

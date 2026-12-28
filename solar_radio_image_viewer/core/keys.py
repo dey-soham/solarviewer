@@ -159,7 +159,7 @@ GROUPS = (
         Row(("Ctrl+O",), "Open a spectrum; with Shift, from a server"),
         Row(("Ctrl+S",), "Save the cleaned spectrum"),
         Row(("Ctrl+E",), "Save the figure", "export"),
-        Row(("Ctrl+M",), "The headers of the file", "metadata"),
+        Row(("Ctrl+M",), "What the file says of itself, and its headers", "metadata"),
         Row(("Ctrl+Z",), "Undo the last mask, Keep box or Revert; with Shift, make it again"),
         Row(("Ctrl+K",), "Find a command"),
         Row(("Ctrl+W", "Ctrl+Q"), "Close the window"),

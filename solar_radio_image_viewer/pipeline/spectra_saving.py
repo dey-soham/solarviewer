@@ -22,7 +22,7 @@ from ..ui.errors import ask, ask_text, message_box, show_error, show_warning
 from ..ui.messages import toast
 from ..ui.recent_files import recent_spectra
 from ..ui.saving import ask_save_path
-from .spectra_common import NAMES, file_stem, rebin, times_text, utc, write_replacing
+from .spectra_common import NAMES, QUANTITIES, file_stem, rebin, times_text, utc, write_replacing
 
 logger = logging.getLogger(__name__)
 
@@ -551,7 +551,7 @@ class SpectraSavingMixin:
     def _quantity(self):
         """What the file's values are, and what they are in ("" if it does not say)."""
         unit = self._unit()
-        if unit.lower() in ("amplitude", "intensity", "power", "flux", "flux density"):
+        if unit.lower() in QUANTITIES:
             # (what is measured, not its unit: "Amplitude" in this package's own spectra)
             return unit.capitalize(), ""
         return "Intensity", unit

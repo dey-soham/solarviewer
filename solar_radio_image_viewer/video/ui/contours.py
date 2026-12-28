@@ -12,7 +12,7 @@ from ...processing.contour_layers import (
     new_contour_layer,
 )
 from ...ui.busy import busy
-from ...ui.widgets import link_button
+from ...ui.widgets import link_button, quiet_button
 from ...ui.work_window import set_role
 from .helpers import beside, counted, offer, viewer_tab
 
@@ -34,7 +34,7 @@ class ContoursMixin:
         block.body.addWidget(self.contour_sets_label)
 
         self.edit_layers_btn = link_button("", self._edit_contour_layers, flush=True)
-        self.clear_layers_btn = link_button("Remove all", lambda: self._set_contour_layers([]))
+        self.clear_layers_btn = quiet_button("Remove all", lambda: self._set_contour_layers([]))
         self.clear_layers_btn.setToolTip("No contours in the video")
         block.body.addWidget(beside(self.edit_layers_btn, self.clear_layers_btn, stretch=True))
 
