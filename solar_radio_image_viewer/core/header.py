@@ -29,7 +29,7 @@ from PyQt5.QtWidgets import (
 from ..processing.dependencies import CASA_AVAILABLE, NO_CASA
 from ..processing.differences import SIGNS, WORDS, in_words
 from ..processing.example_data import MADE_UP, is_made_up
-from ..ui.controls import SplitButton
+from ..ui.controls import CardButton, SplitButton
 from ..ui.conversion_control import ConversionControl
 from ..ui.document_tabs import shorter_frequency
 from ..ui.icons import set_icon
@@ -60,8 +60,8 @@ MONTHS = (
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
 )  # fmt: skip
-# What a difference is called under its times
-DIFFERENCES = {"running": "Running difference", "base": "Difference from the base", "ratio": "Ratio to the base"}
+# What a difference is called under its times: the others are all compared with one image
+DIFFERENCES = {"running": "Running difference", "base": "Difference from {}", "ratio": "Ratio to {}"}
 
 
 # ------------------------------------------------------------ what is shown
@@ -103,6 +103,13 @@ def _clock_in_strip(time, strip, place):
         return clock_text(time)
     clock, whole = clock_text(time, 1), time_text(track.times[place], track.decimals)
     return whole if clock and whole.startswith(clock) else clock
+
+
+def difference_called(pane, kind):
+    """What the difference of a ``kind`` that the ``pane`` shows is called. (A file can
+    be one itself: which image was taken away there is not known.)"""
+    from_the_first = pane.difference is not None and not pane.difference.base
+    return DIFFERENCES[kind].format("the first image" if from_the_first else "another image")
 
 
 def shorter_forms(first):
@@ -172,7 +179,7 @@ def what_is_shown(pane):
         clock = clock if clock.startswith(own) else f"{own} UTC"
         first = [*of_what, clock]
     elif compared is not None:
-        kind, words = DIFFERENCES[compared.kind], in_words(compared)
+        kind, words = difference_called(pane, compared.kind), in_words(compared)
         sign = f" {SIGNS[compared.kind]} "
         of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
         first = [words.clocks or clock, *of_what]
@@ -368,9 +375,8 @@ class PageHeader(_CanvasBar):
         self.panes.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addWidget(self.panes)
         row.addStretch(1)
-        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, quiet=True)
-        self.combine_button.button.setCheckable(True)
-        self.combine_button.opened.connect(self.open_combine_card)  # (its arrow says that something opens)
+        self.combine_button = CardButton("Combine", "combine", self.open_combine_card)
+        self.combine_button.setCheckable(True)
         self.alone_button = QToolButton()  # (while several images are combined)
         self.alone_button.setObjectName("AloneButton")
         self.alone_button.setAccessibleName("Show this image alone")
@@ -442,7 +448,7 @@ class PageHeader(_CanvasBar):
     def _say_combined(self, state):
         """Combine says as what several images are shown now ("Composite"), is
         on, and has beside it the way back; ``state`` is "" for one image."""
-        button, word = self.combine_button.button, state or "Combine"
+        button, word = self.combine_button, state or "Combine"
         button.setChecked(bool(state))
         if button.property("words") == word and button.property("on") == bool(state):
             return
@@ -455,11 +461,9 @@ class PageHeader(_CanvasBar):
             f"{state} (C): other images with this one, or in another way" if state
             else "Combine (C): this image with others, in one picture, side by side or as a difference"
         )
-        for part in (button, self.combine_button.arrow):  # (the three are one while it is on)
-            part.setToolTip(button.toolTip())
-            part.setProperty("on", bool(state))
-            self.style().unpolish(part)
-            self.style().polish(part)
+        button.setProperty("on", bool(state))  # (it and the way back are one then)
+        self.style().unpolish(button)
+        self.style().polish(button)
         self.alone_button.setVisible(bool(state))
         self.alone_button.setToolTip("Show this image alone")
 

@@ -23,7 +23,6 @@ from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
 from ..ui.product_names import product_words
 from ..ui.styles import DARK_TOKENS
-from ..ui.value_rows import true_minus
 from ..utils.words import counted
 from .fitting import ellipse_outline
 from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
@@ -753,7 +752,7 @@ class RoiStatsMixin:
         says = f"{name} of {own}: {count}" if own else f"{name}: {count}"
         if found.values:
             says += "".join(
-                f" · {name} {true_minus(readable_number(found.statistics[key]))}"
+                f" · {name} {readable_number(found.statistics[key])}"
                 for name, key in (("mean", "Mean"), ("sum", "Sum"), ("RMS", "RMS"))
             )
         return says

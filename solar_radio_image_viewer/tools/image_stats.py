@@ -74,12 +74,12 @@ class ImageStatsMixin:
     Host attributes/methods used:
 
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``centre_view``, ``close_overview``, ``contour_layers``, ``current_image_data``,
+    ``_cached_summary``, ``can_be_reduced``, ``centre_view``, ``close_overview``, ``contour_layers``, ``current_image_data``,
     ``current_rms_box``, ``difference_title``, ``_downsample``, ``downsample_status``,
     ``_get_wcs_object``, ``image_info_label``, ``image_kind``, ``image_peak_link``,
     ``image_stats_table``, ``_nav_axes``, ``noise_box``, ``on_visualization_changed``, ``page``,
     ``plane_shown``, ``_refresh_metadata_cache``, ``_region_layer``, ``region_peak_link``,
-    ``selected_region``, ``show_image_summary``, ``show_status_message``, ``show_words``, ``value_unit``,
+    ``resolution_block``, ``selected_region``, ``show_image_summary``, ``show_status_message``, ``show_words``, ``value_unit``,
     ``_view_target``
     """
 
@@ -130,6 +130,7 @@ class ImageStatsMixin:
         self.show_image_summary(size)
         step = getattr(self, "_downsample", 1) or 1
         self.downsample_status.setText(f"1/{step} resolution" if step > 1 else "")
+        self.resolution_block.setVisible(self.can_be_reduced())
 
     def say_numbers(self, table):
         """The numbers of the image that ``table`` has rows for."""

@@ -195,6 +195,12 @@ def difference_kind(pane):
     return OVER if difference.kind == "running" and difference != Difference("running") else difference.kind
 
 
+def from_one_chosen(pane):
+    """Whether the ``pane`` shows the difference from an image that was chosen, and not
+    from the one before or the first."""
+    return pane.difference is not None and bool(pane.difference.base)
+
+
 def stokes_note(name):
     """What the Stokes product ``name`` is, in a few words for beside it."""
     first, _, second = MEANINGS.get(name, "").partition(": ")
@@ -880,15 +886,16 @@ class MenusMixin:
             (IMAGE_NEEDED, COMPOSITE_NEEDED), tick=lambda pane: pane.composite is not None and pane.shown_composite() is None)
         add("close composite", self._close_composite, "This image alone from now on, as it was before the composite",
             (IMAGE_NEEDED, COMPOSITE_NEEDED))
-        self._heading(menu, "Side by side")
+        menu.addSeparator()
+        beside = partial(self._add, self._submenu(menu, "side by side"))
         for size, name in LAYOUTS.items():
-            add(name, self._with_pane(lambda pane, size=size: pane.page._layout_actions[size].trigger()),
-                "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
-                tick=lambda pane, size=size: pane.page.layout_size == size,
-                why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
-        add("other images beside", self._with_pane(lambda pane: pane.choose_beside()),
-            "Choose them from any folder: each has a picture of its own, beside this one", IMAGE_NEEDED,
-            why=lambda pane: NO_ROOM if len(pane.page.panes) >= MOST_BESIDE else "")
+            beside(name, self._with_pane(lambda pane, size=size: pane.page._layout_actions[size].trigger()),
+                   "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
+                   tick=lambda pane, size=size: pane.page.layout_size == size,
+                   why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
+        beside("other images beside", self._with_pane(lambda pane: pane.choose_beside()),
+               "Choose them from any folder: each has a picture of its own, beside this one", IMAGE_NEEDED,
+               why=lambda pane: NO_ROOM if len(pane.page.panes) >= MOST_BESIDE else "")
         self._heading(menu, "Difference")
         self.difference_actions = {}
         for kind, name in DIFFERENCES.items():
@@ -897,21 +904,25 @@ class MenusMixin:
                     "": "The image, and not its difference from another",
                     "running": "The image minus the one before it in time, at the same frequency (running difference)",
                     OVER: "The image minus the one so many images, or seconds, before it (running difference)",
-                    "base": lambda pane: f"The image minus the base (base difference). The base: {pane.base_in_words()}",
-                    "ratio": lambda pane: "The image divided by the base (base ratio), blank where that is only noise. "
-                    f"The base: {pane.base_in_words()}",
-                }[kind], IMAGE_NEEDED, settles=False, tick=lambda pane, kind=kind: difference_kind(pane) == kind)
-        for name, choose, tip in (
-            ("minus this image", "use_as_base", "Show the other images of the folder minus the one shown now"),
-            ("minus another image", "choose_base", "Show the images of the folder minus one that you choose, such as a mean of quiet times"),
-        ):
-            add(name, lambda choose=choose: getattr(self._pane_to_compare(), choose)(), tip, IMAGE_NEEDED, settles=False)
+                    "base": lambda pane: f"The image minus {pane.first_in_words()} (base difference)",
+                    "ratio": lambda pane: f"The image divided by {pane.first_in_words()} (base ratio), blank where that is only noise",
+                }[kind], IMAGE_NEEDED, settles=False,
+                tick=lambda pane, kind=kind: difference_kind(pane) == kind and not from_one_chosen(pane))
+        add("minus this image", lambda: self._pane_to_compare().use_as_base(),
+            "Show the other images of the folder minus the one shown now", IMAGE_NEEDED, settles=False)
+        add("minus another image", lambda: self._pane_to_compare().choose_base(),
+            "Show the images of the folder minus one that you choose, such as a mean of quiet times",
+            IMAGE_NEEDED, settles=False, tick=lambda pane: difference_kind(pane) == "base" and from_one_chosen(pane))
 
     def _choose_difference(self, kind):
         """Show the difference ``kind``. The one from the image before is on or
-        off, as its key has it."""
+        off, as its key has it; that from the first is of the first, whichever
+        was chosen before."""
         shown = difference_kind(self.tab_widget.currentWidget())
-        self._show_difference("" if kind == shown == "running" else kind)
+        if kind in ("base", "ratio"):
+            self._pane_to_compare().compare_with("", ratio=kind == "ratio")
+        else:
+            self._show_difference("" if kind == shown == "running" else kind)
 
     # --------------------------------------------------------------- Tools
     def _fill_tools_menu(self, menu):

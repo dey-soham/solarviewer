@@ -71,7 +71,7 @@ class ColoursMixin:
     # ---------- Brightness ----------
 
     def _make_brightness_row(self):
-        self.brightness = segmented(("Same for all", "Each its own"), stretch=True)
+        self.brightness = segmented(("One for all", "Each image its own"), stretch=True)
         self.brightness.chosen.connect(self._choose_brightness)
         # What is worth knowing of the range of all
         self.quiet_label = QLabel("Quiet images vanish")
@@ -255,8 +255,8 @@ class ColoursMixin:
         self.show_row(self._gamma_words, stretch == "power" and not painted)
         enable_with_reason(
             self.brightness, not own,
-            "Same for all: the images can be compared, a burst is brighter than the quiet Sun.\n"
-            "Each its own: faint images show too, and brightness says nothing from one to the next.",
+            "One range for all: the images can be compared, a burst is brighter than the quiet Sun.\n"
+            "Each image its own: faint images show too, and brightness says nothing from one to the next.",
             "ZScale finds a range of its own in each image",
         )
         self.brightness.blockSignals(True)

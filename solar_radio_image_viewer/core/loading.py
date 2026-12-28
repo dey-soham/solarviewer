@@ -48,6 +48,7 @@ from .places import menu_path
 
 logger = logging.getLogger(__name__)
 
+LOWER = 800  # about so many pixels a side an image has that is read at a lower resolution
 BEAM_TIP = "The restoring beam, in the lower left corner"
 NO_BEAM = (
     "This image has no beam information" if CASA_AVAILABLE else f"The beam is read with CASA, which {NO_CASA}"
@@ -280,8 +281,13 @@ class LoadingMixin:
     def _load_target_size(self):
         """Max dimension to downsample loads to in fast load mode, 0 for none."""
         if hasattr(self, "downsample_toggle") and self.downsample_toggle.isChecked():
-            return 800  # Smart downsampling to ~800px max dimension
+            return LOWER
         return 0
+
+    def can_be_reduced(self):
+        """Whether the image shown is, or could be, read at a lower resolution:
+        it is large, and has a coordinate system (_rescale_for_fast_load)."""
+        return self.current_wcs is not None and downsample_factor(self._full_image_shape, LOWER) > 1
 
     def _read_image(
         self,

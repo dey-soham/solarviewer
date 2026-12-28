@@ -154,8 +154,7 @@ ROLES = {
     "PillButton": "the button on the pill that says what goes on (ui/activity.py)",
     "SplitMain": "the main half of ui.controls.SplitButton",
     "SplitArrow": "its arrow",
-    "SplitQuiet": "the main half of a quiet one",
-    "SplitQuietArrow": "its arrow",
+    "CardButton": "ui.controls.CardButton: a quiet one that opens a card, which the arrow it paints says",
     "FoldHeading": "ui.controls.FoldHeading, one that folds what is under it (it paints itself; small=\"true\": of a "
     "part of a section)",
     "PickerTitle": "the month and year over the date picker",
@@ -661,7 +660,7 @@ def _words(p):
 _QUIET = (
     "QToolButton, QPushButton#GhostButton, QPushButton#NavButton, QPushButton#IconOnlyNBGButton, "
     "QPushButton#PickerTitle, QPushButton#StatusButton, QPushButton#StripButton, "
-    "QPushButton#SplitQuiet, QToolButton#SplitQuietArrow, QPushButton#PathSegment"
+    "QPushButton#CardButton, QPushButton#PathSegment"
 )
 # The main action: by its role, and in Qt's own boxes the button that Enter presses
 _MAIN = (
@@ -790,7 +789,7 @@ def _buttons(p):
         background-color: {p['fill']};
         color: {p['text']};
     }}
-    {_of(_QUIET, ":pressed")}, QToolButton#SplitQuietArrow:open {{
+    {_of(_QUIET, ":pressed")} {{
         background-color: {p['fill_hover']};
         color: {p['text']};
     }}
@@ -968,7 +967,7 @@ def _buttons(p):
 
     /* A main action with an arrow for what belongs to it: two buttons, one look
        (ui/controls.py) */
-    QPushButton#SplitMain, QToolButton#SplitArrow, QPushButton#SplitQuiet, QToolButton#SplitQuietArrow {{
+    QPushButton#SplitMain, QToolButton#SplitArrow, QPushButton#CardButton {{
         max-height: {CONTROL_HEIGHT}px;
     }}
     QPushButton#SplitMain {{
@@ -986,14 +985,12 @@ def _buttons(p):
         border-top-left-radius: 0px;
         border-bottom-left-radius: 0px;
     }}
-    QPushButton#SplitQuiet {{
-        padding: 0px {SPACE_XS}px 0px {SPACE_S}px;
+    /* (its arrow, 14 px, stands 4 px from the words and from the edge) */
+    QPushButton#CardButton {{
+        padding: 0px 22px 0px {SPACE_S}px;
     }}
-    QToolButton#SplitQuietArrow {{
-        padding: 0px;
-        min-width: 18px;
-        max-width: 18px;
-        min-height: {CONTROL_HEIGHT}px;
+    QPushButton#CardButton[bare="true"] {{
+        padding: 0px 20px 0px {SPACE_XS}px;
     }}
 
     /* One order everywhere: other actions, Cancel, then the main action. None narrower than 72 */
@@ -2059,7 +2056,7 @@ def _qt_dialogs(p):
 
 def _header(p):
     """The row over the image: while images are combined, the button that says
-    how, its arrow and the way back are one."""
+    how and the way back are one."""
     alone, on = "QToolButton#AloneButton", '[on="true"]'
     return f"""
     /* ===== The main window's header (core/header.py) ===== */
@@ -2070,11 +2067,11 @@ def _header(p):
         min-height: {CONTROL_HEIGHT}px;
         max-height: {CONTROL_HEIGHT}px;
     }}
-    QPushButton#SplitQuiet{on} {{
+    QPushButton#CardButton{on} {{
         border-top-right-radius: 0px;
         border-bottom-right-radius: 0px;
     }}
-    QToolButton#SplitQuietArrow{on}, {alone}{on} {{
+    {alone}{on} {{
         background-color: {p['accent_soft']};
         border-radius: 0px;
         min-width: 24px;
@@ -2084,8 +2081,7 @@ def _header(p):
         border-top-right-radius: {RADIUS}px;
         border-bottom-right-radius: {RADIUS}px;
     }}
-    QPushButton#SplitQuiet{on}:hover, {_of("QToolButton#SplitQuietArrow" + on, ":hover")},
-    QToolButton#SplitQuietArrow{on}:open, {alone}{on}:hover {{
+    QPushButton#CardButton{on}:hover, QPushButton#CardButton{on}:pressed, {alone}{on}:hover {{
         background-color: {p['accent_soft_over']};
     }}
 """

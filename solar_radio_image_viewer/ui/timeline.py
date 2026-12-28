@@ -940,7 +940,7 @@ class Arrows(QWidget):
         for button, icon, way in ((self.up, "chevron-up", 1), (self.down, "chevron-down", -1)):
             button.setObjectName("StripArrow")
             button.setFocusPolicy(Qt.NoFocus)
-            button.setFixedSize(QSize(24, 20))
+            button.setFixedSize(QSize(24, 24))
             button.clicked.connect(lambda _on, way=way: self.stepped.emit(way))
             set_icon(button, icon, 14)
             layout.addWidget(button)

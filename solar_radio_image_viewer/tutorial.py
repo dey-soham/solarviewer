@@ -224,7 +224,7 @@ SECTIONS = (
                  "Image > Image information…"),
             "{File > Read again} reads the file once more, after it was written anew.",
         )),
-        Tip("Large images come faster with **Read large images at a lower resolution**, under {Page Display > Reading}. "
+        Tip("Large images come faster with **Read large images at a lower resolution**, under {Page Display > Resolution}. "
             "Switch it off before you measure: the values are then of the pixels read."),
     ), also="load browse file folder casa cube fits tab tabs path field drag and drop paste recent clear forget list preview image "
             "header metadata rename reload please wait cancel",
@@ -442,7 +442,7 @@ SECTIONS = (
         Para("Each image in a picture of its own, all moved and zoomed together: up to six in a tab."),
         Steps((
             Item("Press `C`, and choose under **Side by side**: this time at other frequencies, **Before, now and "
-                 "after**, **Pick from all images…**, or **Empty places** to drop images on.", "Combine > With other images…"),
+                 "after**, **Pick from all images…**, or **Empty places** to drop images on.", "Combine > Side by side > With other images…"),
             "Click a picture. What stands round it, the tools and the panel, is of this one from then on.",
             "A double-click on the line over a picture shows it alone, large; again, all of them.",
         )),
@@ -459,8 +459,9 @@ SECTIONS = (
         )),
     ), also="comparing images compare layout panes pane split sync sync all link zoom & pan cursor crosshair frame stepping intensity "
             "range one two three four six images grid other frame no overlap editing",
-        places=("Page Images > Images side by side", "The head of a picture", "An empty place", "Combine > One image", "Combine > Two",
-                "Combine > Three", "Combine > Four", "Combine > Six")),
+        places=("Page Images > Images side by side", "The head of a picture", "An empty place", "Combine > Side by side > One image",
+                "Combine > Side by side > Two", "Combine > Side by side > Three", "Combine > Side by side > Four",
+                "Combine > Side by side > Six")),
     Section("differences", "Combine images", "Difference", (
         Para("What has changed: the image minus another one, or divided by it."),
         Bullets((
@@ -661,7 +662,7 @@ SECTIONS = (
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
                  "strip that is marked.", "File > Save video…"),
             "What most videos need is at the right: the **Times**, the part that it **Shows**, the **Brightness** "
-            "(**Same for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
+            "(range: **One for all**, or **Each image its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
             "Press **Save video**. The name and the format, MP4 or GIF among them, are chosen under **Save as**.",
         )),
         Bullets((

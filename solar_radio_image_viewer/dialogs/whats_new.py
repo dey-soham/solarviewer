@@ -67,7 +67,7 @@ NEW = (
           Now("All images", "The folder in small pictures; another press brings the image back", "timeline.strip.all_button",
               ("O",)), "all images", "play"),
     Thing("Numbers beside the picture", "They come as you draw a region, and change as you drag it. Fit a source, and its "
-          "size without the beam stands there as well.",
+          "size without the blur of the beam stands there as well.",
           Now("Region", "Drag over a source: its numbers come at the right, and Fit a source stands under them",
               "rect_action", ("B",)), "measure", "region"),
     Thing("Light curves and spectra", "How the flux, peak, size and place of a source change through a folder, at every "
@@ -101,7 +101,7 @@ ALSO = (
 # What 1.3 gave wrong, for whoever measured with it
 CHANGED = (
     "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar XY",
-    "Gaussian fits in Solar XY: the position angle, and with it the size without the beam. The flux of Stokes Q, U and V "
+    "Gaussian fits in Solar XY: the position angle, and with it the size without the blur of the beam. The flux of Stokes Q, U and V "
     "was 0",
     "Contours in σ: up to 9% too low, and more where the noise box had been moved",
     "Contours of a STEREO or Solar Orbiter image over one taken from Earth",

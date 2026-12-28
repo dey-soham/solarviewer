@@ -27,7 +27,7 @@
 *   **What Went Wrong** stands where the image would be, with what to do about it, and not in a box to press away. What was done is said at the foot of the picture for some seconds, with **Undo** where there is something to undo.
 
 ### Beginning
-*   **Start Page**: Open, From a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
+*   **Start Page**: Open, Connect to a server, Get data or Try an example; under them the files and sessions you opened last, as small pictures with time, frequency and folder.
 *   **Open…** (Ctrl+O) is one window for images, CASA images, dynamic spectra, regions and sessions. It shows time and frequency beside each name, a small picture, and what the header says. A folder of images opens as one, and so does a folder of frequencies.
 *   **Help > Try an example** makes a burst of 72 images at three frequencies and its dynamic spectrum. They are made up, and say so.
 *   **Help > First steps** shows the main things on the window itself, on your own image, on a few small cards.
@@ -142,7 +142,7 @@
 ### Results That Change: The Image
 *   **For Whoever Measured With 1.3**: These four sections say what it gave wrong, or in another way, and how far off it was.
 *   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar XY as if north were up, up to 1,900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off, and lengths measured on the latter up to twice or half as long. Images with SOLAR-X and SOLAR-Y axes, such as LASCO's as the archive has them, were shown and measured without their roll: with SOHO upside down every position had the opposite sign.
-*   **Gaussian Fits**: In Solar XY the position angle was mirrored, and the size without the beam wrong with it: 309 × 117″ for a source of 270 × 190″. The flux of Stokes Q, U and V was 0, and so was that of an image in K. Where the pixels are not square the size was up to 15% off. Fits of Stokes I in RA/Dec and Jy/beam were right.
+*   **Gaussian Fits**: In Solar XY the position angle was mirrored, and the size without the blur of the beam wrong with it: 309 × 117″ for a source of 270 × 190″. The flux of Stokes Q, U and V was 0, and so was that of an image in K. Where the pixels are not square the size was up to 15% off. Fits of Stokes I in RA/Dec and Jy/beam were right.
 *   **Contours in σ**: σ was not the RMS shown but that of a band of their own, up to 9% lower in LOFAR images, in videos too. An RMS box set before the contours were switched on was left out, and one chosen in their own settings was dropped with the next image: in two examples the levels were 28% and 21% too low.
 *   **Contours of Another Image**: Contours of a STEREO or Solar Orbiter image over one taken from Earth lay beside their source, some 140″ for STEREO-A in March 2023 and more the farther apart the two are. They lie on it now, as SunPy has it. Between two RA/Dec images of different times they follow the Sun; they stayed at their place among the stars.
 *   **Brightness Temperature**: Images in mJy/beam were 1,000 times too hot in K. A channel cut out of a cube, or a cube whose reference channel is not its first, was converted at the frequency of the reference channel, which also stood in the title: the 60 MHz channel of a cube that begins at 20 MHz came out 9 times too hot.
