@@ -23,6 +23,7 @@ from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, ask, message_box, show_error
+from ..ui.file_facts import by_name, facts_of, joined
 from ..ui.messages import toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
@@ -82,9 +83,9 @@ def _read(path, kept):
 
 
 def _told(path):
-    """(what the session in the file ``path`` has, the names of its files, when
-    it was written, its first image on this computer), or None if it cannot be
-    read."""
+    """(how much the session in the file ``path`` has, that in the words of its
+    picture, the names of its files, when it was written, its first image on this
+    computer), or None if it cannot be read."""
     try:
         session, written = read_session(path), os.path.getmtime(path)
     except (SessionError, OSError):
@@ -92,7 +93,19 @@ def _told(path):
     images = images_in(session)
     names = [os.path.basename(str(named.get("path", "")).rstrip("/")) for named in images]
     first = next((str(named.get("path", "")) for named in images if not named.get("server")), "")
-    return summary(session), names, written, first
+    return summary(session), _what_it_is(session, images, names, first), names, written, first
+
+
+def _what_it_is(session, images, names, first):
+    """One image by its time and its frequency, or its name; several by how many
+    they are, with the time of the first where there is room for it."""
+    has = summary(session)
+    if not images or len(session.get("tabs", [])) > 1:
+        return has
+    facts = facts_of(first) if first else by_name(str(images[0].get("path", "")))
+    if len(images) > 1:
+        return joined(has, facts.clock.removesuffix(" UTC"))
+    return joined(facts.clock.removesuffix(" UTC"), facts.source) or names[0]  # (as on a tab)
 
 
 class _Keeping(QObject):
@@ -230,11 +243,9 @@ class SessionsMixin:
         for path in paths:
             if told.get(path) is None:
                 continue
-            has, names, written, first = told[path]
-            # (there are two where two SolarViewers ran: by the first image one tells which)
-            line = " · ".join([has, *names[:1]])
+            has, line, names, written, first = told[path]
             if path in kept.cut_short:
-                text, line = "Restore what was open", f"After a crash · {line}"
+                text, line = "Restore what was open", f"After a crash · {has}"
                 tip = "SolarViewer did not get to closing. What was open then, or a minute before:"
             else:
                 text, tip = "Last session", "What was open when SolarViewer was last closed:"

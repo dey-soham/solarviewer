@@ -82,7 +82,7 @@ from .ui.busy import is_busy
 from .ui.controls import SplitButton
 from .ui.date_picker import attach_date_picker
 from .ui.icons import set_icon
-from .ui.messages import toast
+from .ui.messages import notice_of, toast
 from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from .ui.widgets import link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
@@ -465,7 +465,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.lwa_entry = None  # and of which of its entries
         self._lwa_known = False  # the frames of the movie load under way are known, and shown
         self.lwa_notes: List[str] = []
-        self._warned_of_one = False  # what the banner says is about one image that did not come
+        self._warned_of = ""  # what the banner is about: an "image" that did not come, a "file" that was not saved
         self._lwa_request = None  # what ``_load_lwa`` was asked for the frames shown
         self._way = 0  # the way one steps, +1 or -1: the next image that way is fetched ahead
         self._ahead = False  # what is being fetched is that one
@@ -1029,6 +1029,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         the job ends then, now or as soon as it can."""
         self._jobs.pop(key, None)
         self._jobs[key] = [text, stop, 0, 0]
+        if self._warned_of == "file" and key in self.under_way and self.under_way[key].writes:
+            self.banner.hide()  # (another one is saved: it has been read)
         if self._job_said is not None and self._job_said[0] == key:
             self._job_said = None  # (another one of that name: with its own Stop, and time to take)
         self._show_jobs()
@@ -1792,12 +1794,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
         return self.loaded is not None and bool(self.frames) and look(self.loaded) == look(request)
 
-    def _warn(self, text, advice="", details=None, retry=None, one=False, verb="Try again"):
-        """What went wrong, over a picture that is still there; ``one`` when it
-        is about one image, and over with the next that comes."""
+    def _warn(self, text, advice="", details=None, retry=None, about="", verb="Try again"):
+        """What went wrong, over a picture that is still there; ``about`` an
+        "image" it is over with the next that comes, about a "file" with the
+        next that is saved."""
         self.banner.say(text, "warning", (verb, retry or self.load))
         self.banner.setToolTip("\n".join(filter(None, (advice, details))))
-        self._warned_of_one = one
+        self._warned_of = about
 
     def _kept_plan(self, request) -> Optional[Plan]:
         """The images of a request that failed that are in the cache, as a plan;
@@ -2261,7 +2264,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             text, verb = ("Stopped", "Look again") if stopped else (f"{what}\n{missing.error}.", "Try again")
             self._show_message(text, verb, self.retry_failed)
         elif not stopped:
-            self._warn(f"{what}: {missing.error}", retry=lambda: self.go_to(missing.observed), one=True)
+            self._warn(f"{what}: {missing.error}", retry=lambda: self.go_to(missing.observed), about="image")
 
     def _ready(self, index) -> bool:
         if index is None or not 0 <= index < len(self.frames):
@@ -2499,7 +2502,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             if note or self.view.frame is None:
                 self._show_message(note)
             return  # (no note: the image to subtract is on its way from disk, the frame before stays until then)
-        if self._warned_of_one:
+        if self._warned_of == "image":
             self.banner.hide()
         self._shown = (self.source_name(), frame)
         self.view.set_name(self.source_name(), f"{frame.observed:%Y-%m-%d %H:%M:%S} UTC", *self._minus(index))
@@ -2842,10 +2845,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def did_not_come(self, what, error, again):
         plain = hv.plain_error(error)
-        self._warn(f"{what} did not come: {plain}", hv.advice(error), str(error) if str(error) != plain else None, again, one=True)
+        self._warn(f"{what} did not come: {plain}", hv.advice(error), str(error) if str(error) != plain else None, again, about="image")
 
     def not_saved(self, what, why, again):
-        self._warn(f"The {what} could not be saved: {why}", retry=again, verb="Save elsewhere…")
+        notice_of(self).hide()  # (it can say that the one before was saved)
+        self._warn(f"The {what} could not be saved: {why}", retry=again, about="file", verb="Save elsewhere…")
 
     def _other_window(self, launch):
         """``launch(parent, when)`` opens another window on the time of the picture."""

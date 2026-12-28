@@ -633,7 +633,7 @@ class DisplayPageMixin:
         """What lies on the picture, a row each. The switches are read by what
         draws them; a row's button opens its settings."""
         self.plot_style_btn = _quiet_button(
-            "Title and labels…", self.show_plot_customization_dialog,
+            "Title, labels and fonts…", self.show_plot_customization_dialog,
             "The title, the names of the axes and of the colorbar, the size of the text, and the ground of the picture",
         )
         self.overlays_block = section = Section(
