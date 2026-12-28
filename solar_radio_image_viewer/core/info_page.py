@@ -60,7 +60,7 @@ class InfoPageMixin:
         self.helioviewer_btn = QPushButton("Images of the Sun…")
         for button, icon, slot in (
             (self.noaa_events_btn, "activity", self.show_noaa_events_for_current_image),
-            (self.helioviewer_btn, "sun", self.open_helioviewer_with_time),
+            (self.helioviewer_btn, "telescope", self.open_helioviewer_with_time),
         ):
             set_icon(button, icon)
             button.setEnabled(False)  # until an image is loaded
