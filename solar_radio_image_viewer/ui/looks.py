@@ -43,11 +43,18 @@ DIFFERENCE_RANGE = "p01_999"
 def usual_look():
     """(stretch, colormap, gamma) of an image that no preset is for."""
     stretch = saved(*USUAL_STRETCH)
-    return (
-        stretch if stretch in STRETCHES else USUAL_STRETCH[1],
-        _colormap(USUAL_CMAP),
-        min(max(saved(*USUAL_GAMMA), GAMMA_MIN), GAMMA_MAX),
+    stretch, gamma = as_shown(
+        stretch if stretch in STRETCHES else USUAL_STRETCH[1], min(max(saved(*USUAL_GAMMA), GAMMA_MIN), GAMMA_MAX)
     )
+    return stretch, _colormap(USUAL_CMAP), gamma
+
+
+def as_shown(stretch, gamma):
+    """(stretch, gamma) as the controls have them: Linear is Power with a gamma
+    of 1, and goes by that name."""
+    if stretch == "linear" or (stretch == "power" and gamma == 1):
+        return "linear", 1.0
+    return stretch, gamma
 
 
 def difference_look(ratio=False):

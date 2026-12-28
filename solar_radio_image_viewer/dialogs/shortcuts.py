@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import as_search_field
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
+from ..ui.styles import SPACE_M, SPACE_S
 from ..ui.widgets import button_bar, dialog_layout, empty_note, key_caps, key_parts
 
 # What a key does is given at least this width (pixels)
@@ -95,7 +95,7 @@ class ShortcutsDialog(QDialog):
     def _group(self, title, rows):
         group = QGroupBox(title)
         grid = QGridLayout(group)
-        grid.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
+        grid.setContentsMargins(0, 0, 0, SPACE_M)
         grid.setHorizontalSpacing(SPACE_M)
         grid.setVerticalSpacing(SPACE_S)
         grid.setColumnStretch(1, 1)

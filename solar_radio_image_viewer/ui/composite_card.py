@@ -32,9 +32,10 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.colour_mixing import palette
-from .icons import launcher_icon
+from .card import Popover
+from .icons import IconLabel
 from .styles import SPACE_M, SPACE_S, theme_manager, themed
-from .widgets import Popover, kicker_row, link_button, rule
+from .widgets import kicker_row, link_button, rule
 
 WIDTH = 452
 OPTIONS_WIDTH = 112
@@ -176,7 +177,7 @@ class ChoiceRow(QFrame):
         words.setSpacing(1)
         name = QHBoxLayout()
         name.setSpacing(6)
-        self.title, self.tick = QLabel(), QLabel()
+        self.title, self.tick = QLabel(), IconLabel("check", 14, "accent_text")
         self.tick.setToolTip("In the composite")
         name.addWidget(self.title)
         name.addWidget(self.tick)
@@ -220,7 +221,6 @@ class ChoiceRow(QFrame):
             self.options.offer(choice.options, choice.chosen[0])
         self._say()
         self.setFocusPolicy(Qt.StrongFocus if live else Qt.NoFocus)
-        self.setCursor(Qt.PointingHandCursor if live else Qt.ArrowCursor)
         self.setAccessibleName(choice.title)
         self.setProperty("live", live)
         self.style().unpolish(self)
@@ -239,7 +239,6 @@ class ChoiceRow(QFrame):
     def _draw(self):
         if self._choice is not None:
             self.picture.setPixmap(small_picture(self.kind, self.property("live"), self.devicePixelRatioF()))
-            self.tick.setPixmap(launcher_icon("tick.svg", 14).pixmap(14, 14))
 
     def focusInEvent(self, event):
         super().focusInEvent(event)

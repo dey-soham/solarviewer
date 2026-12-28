@@ -49,9 +49,10 @@ from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..tools.roi_stats import Region
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
+from ..ui.card import Popover
 from ..ui.controls import Switch
 from ..ui.styles import SPACE_L, SPACE_M
-from ..ui.widgets import Popover, discard, kicker, kicker_row, link_button, rule, toggle_row
+from ..ui.widgets import discard, kicker, kicker_row, link_button, rule, toggle_row
 from ..processing.regions import with_its_pixels
 from ..processing.sky_view import moved_boxes
 from ..processing.sky_view import snap as _snap

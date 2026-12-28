@@ -63,7 +63,6 @@ class SpeedList(QWidget):
         button.setFixedSize(24, 24)
         set_icon(button, "x", 14)
         button.setAccessibleName(f"Remove speed {number + 1}")
-        button.setCursor(Qt.PointingHandCursor)
         button.setToolTip("Remove this speed and its line (Delete, when it is the one clicked last)")
         button.clicked.connect(lambda: self._removed(number))
         layout = QHBoxLayout(row)

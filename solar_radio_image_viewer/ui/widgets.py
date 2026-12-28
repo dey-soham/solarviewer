@@ -25,15 +25,14 @@ Pieces every window is built from, so they all read the same way.
 - ``StatusDotButton``: a status bar button led by a green or red dot
 - ``ScrollPage``: a page of controls that scrolls where there is no room for
   all of it
-- ``Popover``: a small window over the page, for what a button is about
 - ``key_caps``: a keyboard shortcut drawn as keys
 """
 
 import math
 import re
 
-from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QRegExp, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPalette, QPen, QRegExpValidator, QValidator
+from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -58,7 +57,7 @@ from PyQt5.QtWidgets import (
 
 from .controls import Segments
 from .geometry import fit_width_to_text
-from .styles import CONTROL_HEIGHT, RADIUS_LG, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
 
 
 def dialog_layout(dialog):
@@ -165,7 +164,6 @@ def segmented(buttons, parent=None, stretch=False):
     for button in buttons:
         if hasattr(button, "toggled"):
             group.take(button)
-        button.setCursor(Qt.PointingHandCursor)
         if stretch:
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         layout.addWidget(button, 1 if stretch else 0)
@@ -182,7 +180,6 @@ def chips(boxes, parent=None):
     layout.setSpacing(SPACE_XS)
     for box in boxes:
         box.setObjectName("Chip")
-        box.setCursor(Qt.PointingHandCursor)
         layout.addWidget(box)
     return row
 
@@ -204,7 +201,7 @@ def toggle_row(switch, settings_button=None, parent=None):
     """A ``switch`` (its name is its own text, so that a click on the name
     switches it too) and, at the right, its settings button, whose icon is
     brighter while it is on."""
-    from .icons import launcher_icon
+    from .icons import set_icon
 
     row = QWidget(parent)
     layout = QHBoxLayout(row)
@@ -218,7 +215,7 @@ def toggle_row(switch, settings_button=None, parent=None):
 
     def follow(on):
         if settings_button is not None:
-            settings_button.setIcon(launcher_icon("gear_on.svg" if on else "gear_off.svg"))
+            set_icon(settings_button, "settings-2", ink="text" if on else "text_3")
 
     switch.toggled.connect(follow)
     row.refresh = lambda: follow(switch.isChecked())  # (after a theme change)
@@ -794,33 +791,6 @@ class Ground(QWidget):
 
     def focusInEvent(self, event):
         self.heir.setFocus(event.reason())
-
-
-class Popover(QFrame):
-    """A small window over the page with what a button is about. It goes with a
-    click beside it and with Esc. It is clear and paints its own ground, that
-    of the menus: Qt fills a window out to its corners, and round ones would
-    lie on a square."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-        self.setObjectName("Popover")
-        self.setAttribute(Qt.WA_TranslucentBackground)
-
-    def paintEvent(self, _event):
-        palette = theme_manager.palette
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QColor(palette["overlay"]))
-        painter.setPen(QPen(QColor(palette["line"]), 1))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
-        painter.end()
-
-    def place_over(self, button, height, right=False):
-        """Stand over the ``button``, ``height`` high, with their left edges in
-        line, or the ``right`` ones."""
-        corner = button.mapToGlobal(QPoint(button.width() if right else 0, 0))
-        self.move(corner.x() - (self.width() if right else 0), corner.y() - height - SPACE_S)
 
 
 def key_parts(key):

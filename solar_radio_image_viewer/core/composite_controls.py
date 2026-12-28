@@ -28,9 +28,8 @@ from ..processing.composite_sorting import composite_of, in_files, kind_of
 from ..processing.instruments import short_name
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import COMPOSITE_NEEDED, ITSELF_NEEDED, say_image_needed
-from ..ui.icons import launcher_icon
+from ..ui.icons import set_icon
 from ..ui.open_image import choose_image, choose_images
-from ..ui.styles import themed
 from ..ui.widgets import segmented
 
 logger = logging.getLogger(__name__)
@@ -145,7 +144,7 @@ class CompositeControlsMixin:
         action.setToolTip(BUTTON_TIP)
         action.triggered.connect(lambda: self.offer_composites())  # (not with its state for a folder)
         button = self.composite_button = self._tool_button(action)
-        themed(button, lambda _palette: action.setIcon(launcher_icon("composite.svg")))
+        set_icon(action, "blend")
         return segmented([button])
 
     # --------------------------------------------------------- the card

@@ -15,7 +15,8 @@ from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
 from ..pipeline.spectra_profile import line_in_view
-from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_ticks, tick_font
+from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_ticks
+from ..ui.plot_theme import name_style, style_plot
 from ..ui.styles import FONT_CAPTION, RADIUS, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.value_axis import ValueAxis, raised_html
 from .time_map import spans
@@ -284,7 +285,7 @@ class Marks(QWidget):
         painter.setPen(QPen(QColor(palette["text"]), 1))
         painter.drawLine(QPointF(x, ground.top()), QPointF(x, ground.bottom()))
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(palette["knob"]))
+        painter.setBrush(QColor(palette["text"]))
         painter.drawEllipse(QPointF(x, ground.bottom()), self.KNOB, self.KNOB)
         if not self.mark_text:
             return
@@ -409,7 +410,7 @@ class SeriesPlot(pg.PlotWidget):
 
     def name_axis(self, text):
         axis = self.getAxis("bottom")
-        axis.setLabel(text, **self._label_style())
+        axis.setLabel(text, **name_style(theme_manager.palette))
 
     def _heights(self, values):
         """Where on the plot ``values`` are."""
@@ -523,7 +524,7 @@ class SeriesPlot(pg.PlotWidget):
         self.values_label = f"{self._name} ({unit})" if unit else self._name
         axis.logarithmic, axis.power = self.logarithmic, self.power
         axis.picture = None
-        axis.setLabel(self.values_label, **self._label_style())
+        axis.setLabel(self.values_label, **name_style(theme_manager.palette))
 
     # -------------------------------------------------------- the image on screen
     def set_mark(self, x, text=""):
@@ -640,23 +641,14 @@ class SeriesPlot(pg.PlotWidget):
         event.ignore()  # (the keys are the window's: the view would eat the arrows)
 
     # -------------------------------------------------------- the look
-    @staticmethod
-    def _label_style():
-        return {"color": theme_manager.palette["text_3"], "font-size": f"{FONT_CAPTION}pt"}
-
     def _restyle(self, palette):
-        """In the theme, as the dynamic spectrum viewer's profiles."""
-        self.setBackground(palette["window"])
+        """In the theme, as the dynamic spectrum viewer's profiles, with a grid."""
+        style_plot(self, palette)
         for side in ("left", "bottom"):
             axis = self.getAxis(side)
-            axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
             axis.setTickPen(pg.mkPen(palette["line"], width=1))
-            axis.setTextPen(palette["text_2"])
-            axis.setTickFont(tick_font())
-            axis.setStyle(tickLength=0, tickTextOffset=8)
-            axis.setLabel(axis.labelText, **self._label_style())
+            axis.setStyle(tickAlpha=None)
             axis.setGrid(130)
-        self.getViewBox().setBorder(pg.mkPen(palette["line"], width=1))
         self.marks.update()
 
     def resizeEvent(self, event):

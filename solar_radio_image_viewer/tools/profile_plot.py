@@ -158,7 +158,7 @@ class ProfileCurve(QWidget):
                 self._paint_width(painter, palette, box, *place([left, right], [half, half]))
             if found.gaussian is not None:
                 at = np.linspace(first, last, 200)
-                pen = QPen(QColor(palette["warning"]), 1.5, Qt.CustomDashLine, Qt.FlatCap)
+                pen = QPen(QColor(palette["curve_colors"][1]), 1.5, Qt.CustomDashLine, Qt.FlatCap)
                 pen.setDashPattern([4, 2.5])
                 painter.setPen(pen)
                 painter.drawPolyline(_polygon(*place(at, found.gaussian.at(at))))
@@ -215,8 +215,8 @@ class ProfileCurve(QWidget):
     @staticmethod
     def _paint_curve(painter, palette, box, x, y):
         """The line, broken where nothing is known, over a ground of its colour."""
-        accent = QColor(palette["accent_text"])
-        ground = QColor(accent)
+        colour = QColor(palette["curve"])
+        ground = QColor(colour)
         ground.setAlphaF(0.16)
         known = np.flatnonzero(np.isfinite(y))
         for run in np.split(known, np.flatnonzero(np.diff(known) > 1) + 1):
@@ -229,7 +229,7 @@ class ProfileCurve(QWidget):
                 QPointF(points[0].x(), box.bottom()), *points, QPointF(points[-1].x(), box.bottom()),
             ]))
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(accent, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.setPen(QPen(colour, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             if len(run) == 1:
                 painter.drawPoint(points[0])
             else:
@@ -269,7 +269,7 @@ class ProfileCurve(QWidget):
         painter.drawLine(QPointF(round(x) + 0.5, box.top()), QPointF(round(x) + 0.5, box.bottom()))
         if math.isfinite(value):
             painter.setPen(QPen(QColor(palette["overlay"]), 1.5))
-            painter.setBrush(QColor(palette["accent_text"]))
+            painter.setBrush(QColor(palette["curve"]))
             painter.drawEllipse(QPointF(x, y), DOT + 1.5, DOT + 1.5)
         rows = [
             text.replace("-", "−") for text in (
@@ -335,11 +335,11 @@ def profile_figure(profile, found):
         # (constrained: the labels stay in the figure)
         figure = Figure(figsize=(8, 5), layout="constrained")
         ax = figure.add_subplot(111)
-        accent, ink, second = (LIGHT_PALETTE[token] for token in ("accent_text", "text_2", "warning"))
+        colour, ink, second = LIGHT_PALETTE["curve"], LIGHT_PALETTE["text_2"], LIGHT_PALETTE["curve_colors"][1]
         distances, values = profile.distances, profile.values
         low, high = limits(profile, found)
-        ax.fill_between(distances, values, low, color=accent, alpha=0.16, linewidth=0)
-        ax.plot(distances, values, "-", color=accent, linewidth=1.5)
+        ax.fill_between(distances, values, low, color=colour, alpha=0.16, linewidth=0)
+        ax.plot(distances, values, "-", color=colour, linewidth=1.5)
         ax.set_xlabel(f"Distance from {'centre' if profile.radial else 'start'} ({profile.unit})")
         # (a "1e6" of its own would stand over the scale on top, and the title with it)
         unit = scaled_unit_of(ax.yaxis, max(abs(low), abs(high)), profile.value_unit)

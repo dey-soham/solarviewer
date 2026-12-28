@@ -39,7 +39,6 @@ from .ui.styles import (
 from .ui.app import apply_theme, start_again_at_exit
 from .ui import geometry
 from .ui.icons import launcher_icon, themed_icon
-from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
@@ -1000,78 +999,6 @@ class SolarRadioImageTab(
             return  # (cancelled or failed: that has been said)
         self.show_status_message(self.blank_product_note() or said)
 
-    def update_gamma_value(self):
-        """Update gamma from slider - debounced for responsiveness."""
-        gamma = self.gamma_slider.value() / 20.0
-        self.gamma_entry.setText(f"{gamma:.1f}")
-
-        # A drag is drawn when it ends (sliderReleased); steps, by the keyboard
-        # or a click beside the knob, a moment after the last
-        if not self.gamma_slider.isSliderDown():
-            self._gamma_debounce_timer.start(30)
-
-    def _apply_gamma_change(self):
-        """Draw with the gamma in the box (the power stretch's)."""
-        if self.current_image_data is not None and self.stretch_combo.currentText() == "power":
-            self.plot_from_controls()
-
-    def update_gamma_slider(self):
-        """A gamma was typed: what is no number, or more or less than the
-        slider can show (a power of 0 or less draws nothing), is put right,
-        and the status bar says so."""
-        typed = self.gamma_entry.text().strip()
-        try:
-            gamma = float(typed)
-        except ValueError:
-            gamma = math.nan
-        drawn = getattr(self, "_last_norm_params", None)
-        used = drawn[3] if drawn is not None else self.gamma_slider.value() / 20
-        allowed = used if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
-        if allowed != gamma:
-            self.gamma_entry.setText(f"{allowed:g}")
-            self.show_status_message(
-                f"Gamma is a number from 0.05 to 3{f' (not “{typed}”)' if typed else ''}: it is {allowed:g}"
-            )
-        elif allowed != used:
-            self.show_status_message(f"Gamma: {allowed:g}")
-        self.gamma_slider.blockSignals(True)
-        self.gamma_slider.setValue(round(allowed * 20))
-        self.gamma_slider.blockSignals(False)
-        self._apply_gamma_change()
-
-    def on_stretch_changed(self, index):
-        self.update_gamma_slider_state()
-        stretch = self.stretch_combo.currentText()
-        # The plot reads the range, stretch and gamma from the controls
-        if self.current_image_data is not None:
-            self.schedule_plot()
-        if self.window():
-            self.show_status_message(f"Stretch: {stretch_name(stretch)}")
-
-    def update_gamma_slider_state(self):
-        """Grey what does nothing: Gamma is the power stretch's alone,
-        zscale finds its own range in the image, whatever Min and Max say,
-        and without an image there is no range to set."""
-        stretch = self.stretch_combo.currentText()
-        loaded = self.current_image_data is not None
-        is_power = stretch == "power"
-        for widget in (self.gamma_slider, self.gamma_entry):
-            widget.setEnabled(loaded and is_power)
-            widget.setToolTip(
-                "Open an image first" if not loaded
-                else "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
-                if is_power else "Only the Power stretch has a gamma"
-            )
-        uses_range = loaded and stretch != "zscale"
-        note = (
-            f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
-            if loaded else "Open an image first"
-        )
-        for widget, tip in getattr(self, "_range_controls", {}).items():
-            widget.setEnabled(uses_range)
-            if widget is not self.levels:
-                widget.setToolTip(tip if uses_range else f"{note}\n\n{tip}" if tip else note)
-
     def _on_theme_change(self, theme):
         """Handle theme change - update icons"""
         # Update ruler icon
@@ -1315,7 +1242,6 @@ class SolarRadioImageViewerApp(
         # Remote connection status indicator in status bar (clickable),
         # its dot green while connected and red while not
         self.remote_status_btn = StatusDotButton("Not connected")
-        self.remote_status_btn.setCursor(Qt.PointingHandCursor)
         self.remote_status_btn.setToolTip(NOT_CONNECTED)
         self.remote_status_btn.clicked.connect(self._on_remote_status_clicked)
         self.statusBar().addPermanentWidget(self.remote_status_btn)
@@ -1324,7 +1250,6 @@ class SolarRadioImageViewerApp(
         self.update_btn = QPushButton("Update available")
         self.update_btn.setObjectName("StatusButton")
         set_tone(self.update_btn, "success")
-        self.update_btn.setCursor(Qt.PointingHandCursor)
         self.update_btn.setVisible(False)
         self.update_btn.clicked.connect(self._on_update_clicked)
         self.statusBar().addPermanentWidget(self.update_btn)
@@ -1582,7 +1507,7 @@ class SolarRadioImageViewerApp(
         self._set_hand_cursor_recursive(self)
 
     def _set_hand_cursor_recursive(self, widget):
-        """Recursively set PointingHandCursor for all buttons and interactive widgets."""
+        """Show the pointing hand over the links under ``widget``."""
         set_hand_cursor(widget)
 
 
