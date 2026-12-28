@@ -216,12 +216,12 @@ class Card(Popover):
         self.reset_button = quiet_button("Reset")
         self.reset_button.setAccessibleName(f"Reset: {title}")
         self.reset_button.setProperty("dense", "true")
-        self.reset_button.setVisible(reset is not None)
         if reset is not None:
             self.reset_button.clicked.connect(lambda: reset())
         head.addWidget(self.reset_button)
         head.addStrut(CONTROL_SMALL)  # (as the headings of the pages)
         layout.addLayout(head)
+        self.reset_button.setVisible(reset is not None)  # (it is on the card now: before, it would be a window)
         self.body = QVBoxLayout()
         self.body.setSpacing(SPACE_S)
         layout.addLayout(self.body)

@@ -1398,15 +1398,15 @@ class PlaybackMixin:
 
     Host attributes/methods used:
 
-    ``background_subtracted``, ``canvas``, ``composite_to_come``, ``converted_to``, ``current_image_data``,
+    ``background_subtracted``, ``canvas``, ``composite_to_come``, ``converted_to``,
     ``current_rms_box``, ``cursor_readout``, ``curtain``, ``difference``, ``difference_of``, ``dir_entry``,
     ``figure``, ``_file_list``, ``_file_list_index``, ``_file_pos_label``, ``image_plot``, ``image_summary_meta``,
     ``_last_norm_params``, ``levels``, ``_load_target_size``, ``look_to_come``, ``name_layers``, ``name_own_image``,
-    ``numbers_of_label``, ``observation_time``, ``page``, ``painted_composite``, ``plane``, ``plane_count``,
-    ``plane_stepper``, ``planes``, ``plot_title``, ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
-    ``saved_as``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``, ``shown_composite``,
-    ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``, ``stokes_combo``, ``sun_grid_style``,
-    ``sun_limit``, ``threshold``, ``timeline``
+    ``numbers_of_label``, ``observation_time``, ``own_label``, ``page``, ``plane``, ``plane_count``,
+    ``plot_title``, ``_presets_automatic``, ``radial_filter``, ``range_chosen``, ``range_rule``, ``_refresh_cursor``,
+    ``saved_as``, ``show_channel``, ``show_range``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
+    ``shown_composite``, ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``, ``stokes_combo``,
+    ``sun_grid_style``, ``sun_limit``, ``threshold``, ``timeline``, ``usual_range``
     """
 
     passing = None  # the Passing on screen before the pane's own image
