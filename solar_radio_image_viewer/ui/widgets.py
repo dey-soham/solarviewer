@@ -38,9 +38,20 @@ Pieces every window is built from, so they all read the same way.
 import math
 import re
 
-from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPalette, QRegExpValidator, QValidator
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import (
+    QClipboard,
+    QColor,
+    QDesktopServices,
+    QFontMetricsF,
+    QLinearGradient,
+    QPainter,
+    QPalette,
+    QRegExpValidator,
+    QValidator,
+)
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QAbstractSpinBox,
     QApplication,
     QButtonGroup,
@@ -435,6 +446,21 @@ def breakable(text, at="/_.-", longest=0):
     return text
 
 
+def start_clean_copies(app):
+    """What is copied in ``app`` has no places to break at (``breakable``) in it: a
+    path or a command with one, which nobody sees, does not work where it is pasted."""
+    board = app.clipboard()
+
+    def clean(mode, is_ours):
+        text = board.text(mode) if is_ours() else ""
+        if "\u200b" in text:
+            board.setText(text.replace("\u200b", ""), mode)
+
+    # (a moment later: Qt is still busy with what was copied)
+    board.dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard, board.ownsClipboard)))
+    board.selectionChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Selection, board.ownsSelection)))
+
+
 class WrappedLabel(QLabel):
     """Plain text that wraps, inside its long words too: an address or a path
     has no space to end a line at, and was cut at the label's edge."""
@@ -459,21 +485,25 @@ class WrappedLabel(QLabel):
 
 
 def linked(text, links):
-    """A label of ``text`` with a link, (name, address), in the place of each {}."""
+    """A label of ``text`` with a link in the place of each {}: (name, address), or
+    (name, what it does)."""
     label = QLabel()
     label.setWordWrap(True)
-    label.setOpenExternalLinks(True)
     label.setTextInteractionFlags(Qt.TextBrowserInteraction)  # (to be copied, too)
+    does = {f"#{place}": to for place, (_name, to) in enumerate(links) if callable(to)}
+    label.linkActivated.connect(lambda to: does[to]() if to in does else QDesktopServices.openUrl(QUrl(to)))
     # (a label keeps the link colour it first laid out with)
     themed(label, lambda palette: label.setText(text.format(*(
-        f'<a href="{address}" style="color: {palette["accent_text"]}">{name}</a>' for name, address in links
+        f'<a href="{f"#{place}" if callable(to) else to}" style="color: {palette["accent_text"]}">{name}</a>'
+        for place, (name, to) in enumerate(links)
     ))))
     return label
 
 
 class NameLabel(QLabel):
     """What a field beside it is called, its buddy. Who does not know the word
-    points at the word, not at the field: it has the field's tooltip."""
+    points at the word, not at the field: it has the field's tooltip, or that of the
+    one of its buttons that is chosen."""
 
     def __init__(self, name, field=None, parent=None):
         super().__init__(name, parent)
@@ -483,7 +513,9 @@ class NameLabel(QLabel):
 
     def event(self, event):
         if event.type() == QEvent.ToolTip and not self.toolTip() and self.buddy() is not None:
-            QToolTip.showText(event.globalPos(), self.buddy().toolTip(), self)
+            chosen = (button for button in self.buddy().findChildren(QAbstractButton) if button.isChecked())
+            tips = (field.toolTip() for field in (self.buddy(), *chosen))
+            QToolTip.showText(event.globalPos(), next(filter(None, tips), ""), self)
             return True
         return super().event(event)
 

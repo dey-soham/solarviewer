@@ -30,6 +30,7 @@ from ..processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
     default_style,
 )
+from ..processing.ranges import RULES
 from ..processing.sky_view import KeptView
 from ..processing.sun_artists import ARC, MEGAMETRES, RADII
 from ..tools.annotation_model import LISTS
@@ -213,6 +214,12 @@ def _look_to_save(pane, look, files):
     }
 
 
+def _rule(name):
+    """The rule a range was found by, None if there is none of that ``name``:
+    1.4 had two more for pictures in the EUV (zero_max, zero_p99.5)."""
+    return name if name in RULES else None
+
+
 def _kept_look(pane, saved, files):
     image, display = saved["image"], saved["display"]
     if display:
@@ -223,7 +230,7 @@ def _kept_look(pane, saved, files):
         image and (_find_image(pane, image[0], files), int(image[1])),
         (stretch, colormap, float(gamma)),
         tuple(saved["filters"]),
-        saved["rule"],
+        _rule(saved["rule"]),
         display,
         bool(saved.get("by_hand")),
     )
@@ -297,7 +304,10 @@ def _restore_display(pane, saved, _files):
         pane.show_range(low, high)
     # (1.4 kept the range of one image for the next, however that was found: one range by a rule is of them all now)
     given = bool(saved["keep_for_next"]) and "rule_for_next" not in saved
-    pane.show_range_preset(None if given else saved["range_rule"], by_hand=saved.get("by_hand") == saved["range"])
+    rule = None if given else saved["range_rule"]
+    # (found by a rule there is no more, it is the usual one of such an image, and stays)
+    found = _rule(rule) or (rule and (low, high))
+    pane.show_range_preset(found, by_hand=saved.get("by_hand") == saved["range"])
     pane._set_look(saved["stretch"], saved["colormap"], float(saved["gamma"]))
     pane.set_radial_filter(saved["radial_filter"], redraw=False)
     # (set_background_subtraction asks for the image's header, not read yet)

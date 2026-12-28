@@ -49,7 +49,7 @@ from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
-from ..ui.work_window import REACH, WorkWindow, YouWillGet
+from ..ui.work_window import WorkWindow, YouWillGet
 from .browser_parts import SmallLink, waited
 from .connection_parts import (
     AskDialog,
@@ -362,7 +362,6 @@ class ConnectionDialog(WorkWindow):
         self._blocks.setContentsMargins(left, SPACE_M, right, bottom)
         for heading in (self.teach.heading, self.form_heading):  # (in line, as beside the button "New server")
             heading.setFixedHeight(CONTROL_HEIGHT)
-        self.form_heading.setContentsMargins(REACH, 0, 0, 0)  # (over the names of the fields)
 
         self.host_edit = QLineEdit()
         self.host_edit.setPlaceholderText("server.institute.org")
@@ -419,7 +418,6 @@ class ConnectionDialog(WorkWindow):
         self.keep_link = SmallLink("Keep both", self._keep_both)
         self.keep_link.setToolTip("Save this server as another one, and leave that one as it is")
         self.change_note = _beside(self.change_label, self.keep_link)
-        self.change_note.setContentsMargins(REACH, 0, 0, 0)
         self.change_note.hide()
         self._blocks.insertWidget(2, self.change_note)
 

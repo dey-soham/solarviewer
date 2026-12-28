@@ -324,6 +324,7 @@ class KeptSessions:
         self._held = {}  # stem -> its open lock file, or None where there are no locks
         self._own = None  # this one's stem, once there is a file of it
         self._closed = False
+        self._some_closed = False  # whether there is one of the last closing: it stays
         self.cut_short = []  # the paths of the sessions to offer, the newest first
         self.open_again = set()  # the paths of those that were opened since
 
@@ -347,6 +348,12 @@ class KeptSessions:
         that were cut short, and those of the last closing."""
         closed = [path for path in (self.last, self.last_too) if os.path.exists(path)]
         return sorted([*self.cut_short, *closed], key=_written_at, reverse=True)
+
+    def any_to_reopen(self):
+        """Whether there is any. The commands ask with every image that comes, and
+        the folder may be on a network: it is not looked into once this is known."""
+        self._some_closed = self._some_closed or any(map(os.path.exists, (self.last, self.last_too)))
+        return self._some_closed or bool(self.cut_short)
 
     def taken(self, path):
         """The session in the file ``path`` is open again: it was not lost."""

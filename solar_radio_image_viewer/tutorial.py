@@ -47,7 +47,7 @@ from PyQt5.QtWidgets import (
 
 from .core.keys import GROUPS as KEY_GROUPS
 from .core.keys import ON_A_CARD, native, row_of
-from .core.moved import MOVED, PAGE, Now
+from .core.moved import BEFORE, PAGE, Now
 from .core.places import BETWEEN, COMMANDS, MENUS
 from .dialogs.try_it import TryIt
 from .ui.icons import as_search_field, draw_icon
@@ -291,7 +291,7 @@ SECTIONS = (
         Heading("Range"),
         Bullets((
             Item("{Page Display > Range}: press **1–99%** (`F6`), which leaves out the lowest and the highest hundredth "
-                 "of the pixels, **0.1–99.9%** (`F7`), or **Full** (`F5`). The three dots beside them have more, such "
+                 "of the pixels, **0.1–99.9%** (`F7`), or **Full** (`F5`). **More** beside them has others, such "
                  "as **5–95%** and **Median ± 3 × noise**.",
                  "Page Display > Range"),
             "Or drag an end of the bar under the histogram, or type the two values. A double-click on the histogram "
@@ -688,11 +688,12 @@ SECTIONS = (
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),
         Heading("Solar radio calculator"),
-        Item("{Tools > Solar radio calculator…} goes from a frequency to the density and the height in the corona, and "
-             "back; from a drift to a speed; from Jy/beam to K; and has the Sun's size and distance on a day. **From the "
-             "image** fills in what the image says.", "Tools > Solar radio calculator…"),
+        Item("{Tools > Solar radio calculator…} has the small sums on one page: from a frequency to the density and the "
+             "height in the corona, from the drift of a burst to its speed, from Jy/beam to K, and the Sun's distance "
+             "and size on a day. The frequency, the beam and the time of the image on the picture stand in it. Type "
+             "another value, and the others follow.", "Tools > Solar radio calculator…"),
     ), also="tools menu batch conversion converter phase shift phase centre center solar centre brightness temperature helioprojective "
-            "split stokes calculator plasma frequency newkirk gyrofrequency ephemeris resolution overwrite skip"),
+            "split stokes calculator plasma frequency newkirk gyrofrequency ephemeris resolution sfu overwrite skip"),
     # ------------------------------------------------------------ Other windows
     Section("downloads", "Other windows", "Get data", (
         Para("One window with two sides, **Images of the Sun** and **Radio spectra**. At the right it asks what, when "
@@ -856,14 +857,17 @@ SECTIONS = (
             Item("**The text is too small, or blurred.** {Edit > Preferences…|Ctrl+,} has the **Size of text and "
                  "controls** and, on Linux, the **Window system**: Wayland is sharper on a scaled screen.",
                  "Edit > Preferences…"),
-            Item("**What has happened?** {Help > Messages of SolarViewer|Ctrl+L} has all that it said, and **Copy all** "
-                 "takes it along for a report.", "Help > Messages of SolarViewer"),
-            "**Something is wrong with SolarViewer?** {Help > About SolarViewer} has the link **Report a problem**, and "
-            "**Copy version details**. After a crash there is a report in %%~/.solarviewer/crash_reports%%: look through "
-            "it before you send it, as it names your files.",
+            Item("**What has happened?** {Help > Messages of SolarViewer|Ctrl+L} has all that it said.",
+                 "Help > Messages of SolarViewer"),
+            Item("**Something is wrong with SolarViewer?** {Help > Report a problem…} takes what you have to say of it, and "
+                 "adds the version and the latest messages. Look through them, as they may name your files. **Copy and "
+                 "open GitHub** then opens the page to paste it into: SolarViewer sends nothing by itself.",
+                 "Help > Report a problem…"),
+            "**It has crashed?** The next start offers what was open. The crash report is in "
+            "%%~/.solarviewer/crash_reports%%.",
             "**Is there a newer version?** {Help > Check for updates…} says so, and can install it.",
         )),
-    ), also="troubleshooting problem error trouble broken crash bug slow startup missing package disk space cache wayland x11 scale "
+    ), also="troubleshooting problem error trouble broken crash report bug slow startup missing package disk space cache wayland x11 scale "
             "update version log terminal solarviewer.log"),
 )
 
@@ -1064,13 +1068,13 @@ class Names:
     def moved(self, commands):
         """What core/moved.py has of these ``commands``, of its places and of its names."""
         return [
-            one for one in MOVED if bare(one.new_name) in self.bold or (
+            one for one in BEFORE if bare(one.new_name) in self.bold or (
                 f"{one.now.place}{BETWEEN}{one.now.name}".startswith(self.places) if isinstance(one.now, Now) else one.now in commands
             )
         ]
 
     def all(self):
-        """The names themselves, those of now and those of 1.4, with what stands behind
+        """The names themselves, those of now and those of before, with what stands behind
         each: 3 what a link of the topic does, 2 another thing it writes of, 1 a name
         that it has in bold."""
         names = dict.fromkeys(self.bold, 1)
@@ -1078,7 +1082,7 @@ class Names:
             names.update(dict.fromkeys((bare(one.name), bare(one.new_name)), 2))
         for weight, commands in ((2, self.commands), (3, self.done)):
             for name in commands:
-                called = COMMANDS[name].name, COMMANDS[name].full, *(one.name for one in MOVED if one.now == name)
+                called = COMMANDS[name].name, COMMANDS[name].full, *(one.name for one in BEFORE if one.now == name)
                 names.update(dict.fromkeys(map(bare, called), weight))
         names.pop("", None)
         return names
@@ -1099,7 +1103,7 @@ def typed(text):
 def said_otherwise(section):
     """What else one may look for ``section`` as: its ``also``, the everyday words
     that core/places.py has for the commands it names, those of its rows of keys,
-    and what all of these were called in 1.4."""
+    and what all of these were called before 2.0."""
     names = Names(section)
     rows = [row for block in section.blocks if isinstance(block, Keys) for row in block.rows]
     named = names.commands | {row for row in rows if isinstance(row, str)}
@@ -1362,7 +1366,7 @@ class MainWindowFigure(QWidget):
         plan.line(left, 311, right, 311, "accent_text", 3)
         for x in (left, right):
             plan.box(x - 4, 306, 8, 10, "knob", "edge", 3)
-        plan.segments(left, 326, 28, (("Full", 58), ("1–99%", 70), ("0.1–99.9%", 86)), 1)
+        plan.segments(left, 326, 28, (("Full", 40), ("1–99%", 58), ("0.1–99.9%", 72), ("More", 44)), 1)
         plan.words(left, 384, "On the picture", size=15, weight="semibold")
         for index, (icon, name) in enumerate((
             ("beam", "Beam"), ("solar-disk", "Solar disk"), ("solar-grid", "Solar grid"),
@@ -1684,7 +1688,7 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
     def matches(self, text):
         """The ids of the topics for what is typed, in their order: those with every
         word of it, or words that begin so, and those that are looked for as that (by
-        an everyday word, or by what a thing was called in 1.4). If there are none, the
+        an everyday word, or by what a thing was called before). If there are none, the
         words may stand within others."""
         words, named = typed(text), self._named(bare(text))
         for begins in (r"(?<!\w)", ""):
@@ -1710,7 +1714,7 @@ class TutorialDialog(TryIt, _KeepsItsSize, QDialog):
     def best_match(self, text):
         """The topic that ``text`` is most likely after, or None (nothing typed, or
         nothing found). Of those that match it is the one that writes of a thing with
-        this very name, now or in 1.4, and rather if a link there does it; then the
+        this very name, now or before, and rather if a link there does it; then the
         one with all the words in its title or its ``also``; then the one with the
         name in bold, with some of the words in its title, with them together as they
         were typed, or in its headings; then the one that uses them most; then the

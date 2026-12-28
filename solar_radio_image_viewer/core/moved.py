@@ -1,10 +1,11 @@
 """
-Where the commands of SolarViewer 1.4 are now: all 239 of them, for "Where is
-it now?" (dialogs/where_is_it.py) and for the finder, which knows them by their
-old names too (core/window_commands.py).
+Where the commands of the versions before 2.0 are now, for "Where is it now?"
+(dialogs/where_is_it.py) and for the finder, which knows them by their old names
+too (core/window_commands.py): all 239 of 1.4, and what 1.3 had under another
+name.
 
-tests/test_nothing_is_lost.py holds this against the list of what 1.4 had, and
-against the window: every one of them has its place, and its keys.
+tests/test_nothing_is_lost.py holds this against the lists of what 1.4 and 1.3
+had, and against the window: every one of them has its place, and its keys.
 """
 
 from typing import NamedTuple
@@ -406,3 +407,39 @@ MOVED = tuple(Moved(*one) for one in (
     ("right-click", "Right click", "Image, region, annotation, timeline, layer, tab, overview",
      Now("Right click", "The picture, a region, an annotation, the strip, a tab, an image of a composite")),
 ))
+
+# What 1.3 called otherwise: its name there, its place, and the one of 1.4 that it became
+PRESETS, OVERLAYS = "Image > Display presets", "Inspector > Display > Overlays"
+IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key]) for name, place, key in (
+    ("Open file…", "Start page", "open-image"),
+    ("Solar activity viewer", "Apps", "solar-activity"),
+    ("1° × 1° Zoom", "Bar under the image", "zoom-1deg"),
+    ("Interactive scroll zoom", "View", "scroll-zoom-switch"),
+    ("Auto min/max", PRESETS, "range-auto"),
+    ("Auto percentile (1%,99%)", PRESETS, "range-1-99"),
+    ("Auto percentile (0.1%,99.9%)", PRESETS, "range-01-999"),
+    ("Auto percentile (5%,95%)", PRESETS, "range-5-95"),
+    ("Auto median ± 3×RMS", PRESETS, "range-3sigma"),
+    ("Grid", OVERLAYS, "overlay-grid"),
+    ("Grid settings (gear)", OVERLAYS, "overlay-grid-settings"),
+    ("Customize solar disk (gear)", OVERLAYS, "overlay-disk-settings"),
+    ("AIA presets", PRESETS, "preset-aia"),
+    ("HMI preset", PRESETS, "preset-hmi"),
+    ("SOHO/EIT presets", PRESETS, "preset-eit"),
+    ("SOHO/LASCO presets", PRESETS, "preset-lasco"),
+    ("IRIS SJI presets", PRESETS, "preset-iris"),
+    ("GOES SUVI presets", PRESETS, "preset-suvi"),
+    ("STEREO presets", PRESETS, "preset-stereo"),
+    ("Divide by radial median, Sigma from radial median, Sigma from Fourier background (FNRGF)",
+     f"{PRESETS} > Radial filter", "radial-filter"),
+    ("Subtract the F corona and stray light", "Inspector > Display", "subtract-background"),
+    ("Reload image", "Inspector > Display > Loading", "reload"),
+    ("Clear all", "Inspector > Statistics > Regions", "region-clear"),
+    ("Fit Gaussian", "Inspector > Statistics > Region", "region-gaussian"),
+    ("Export region as sub-image…", "Image", "export-subimage"),
+    ("Export region as CASA region…", "Image", "export-crtf"),
+    ("Solar phase center shift…", "Tools", "phase-shift"),
+))
+
+# All that anything was called, the names of 1.3 after those of 1.4 for the same
+BEFORE = tuple(one for then in MOVED for one in (then, *(older for older in IN_1_3 if older.key == then.key)))

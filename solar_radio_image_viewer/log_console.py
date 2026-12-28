@@ -8,10 +8,9 @@ print and log, as it comes, for the report of a fault. The log file has all of i
 import re
 import time
 
-from PyQt5.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, QUrl, pyqtSignal
+from PyQt5.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import (
     QColor,
-    QDesktopServices,
     QKeySequence,
     QPainter,
     QSyntaxHighlighter,
@@ -35,6 +34,7 @@ from PyQt5.QtWidgets import (
 )
 
 from . import app_logging
+from .crash_handler import LOG_TAIL_CHARS
 from .log_listener import MOST_LINES, TIME, listen
 from .ui.app_keys import show_keys_of
 from .ui.empty_canvas import Small, Start
@@ -46,7 +46,6 @@ from .ui.status_line import StatusLine
 from .ui.styles import SPACE_L, SPACE_M, set_hand_cursor, theme_manager
 from .ui.widgets import ElidedLabel, link_button, linked, segmented
 from .ui.work_window import ViewWindow
-from .utils.update_checker import ISSUES_PAGE
 
 _CAME = QTextBlockFormat.UserProperty  # of a line: its time
 _PROBLEM = re.compile(
@@ -62,8 +61,8 @@ LEVELS = (  # (the words are those of the window Log files)
     ("Errors", "errors, each with the lines that belong to it"),
 )
 ABOUT = (
-    "What SolarViewer, its libraries and the programs it runs say as they work. If something went wrong, copy all of "
-    "it and {}."
+    "What SolarViewer, its libraries and the programs it runs say as they work. If something went wrong, {}: the "
+    "latest of it goes along."
 )
 
 
@@ -123,6 +122,7 @@ class _Times(QWidget):
         painter.setPen(QColor(theme_manager.palette["text_3"]))
         for text, y in self.seen():
             painter.drawText(QPointF(self._lines.document().documentMargin(), y), text)
+        painter.end()
 
 
 class _Messages(QPlainTextEdit):
@@ -243,7 +243,7 @@ class LogConsole(ViewWindow):
         column = QVBoxLayout(page)
         column.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
         column.setSpacing(SPACE_M)
-        column.addWidget(linked(ABOUT, [("report the problem", ISSUES_PAGE)]))
+        column.addWidget(linked(ABOUT, [("report the problem", self.report)]))
         column.addWidget(self.stack, 1)
         self.set_view(page)
         self._foot()
@@ -274,7 +274,7 @@ class LogConsole(ViewWindow):
         self.search_input.setMaximumWidth(260)
         self.head.layout().setStretchFactor(self.search_input, 100)
         self.search_input.textChanged.connect(lambda _text: self._sift_all())
-        self.btn_copy = self.add_step("Copy all", self.copy_logs, "copy", main=True)
+        self.btn_copy = self.add_step("Copy all", self.copy_logs, "copy")
         self.add_step(self._more())
 
     def _more(self):
@@ -435,7 +435,7 @@ class LogConsole(ViewWindow):
         self.status_line.pointed.show_line(f"{shown:,} of {counted}" if sifted else counted)
         self.btn_copy.setEnabled(bool(lines))
         self.btn_copy.setToolTip(
-            "Every message, also those not shown now, and the version, for a report" if lines else "There is no message yet"
+            "Every message, also those not shown now, with the version" if lines else "There is no message yet"
         )
         kind = ("message", "warning", "error")[self._level]
         if not lines:
@@ -501,12 +501,22 @@ class LogConsole(ViewWindow):
             block = block.next()
         return "\n".join(lines)
 
-    def copy_logs(self):
-        """Everything, with the version in front: what the report of a fault needs."""
+    def _version(self):
         from .dialogs.about import screen_line, version_details
 
-        QApplication.clipboard().setText(f"{version_details(screen_line())}\n\n{self.with_times()}")
-        toast(
-            self, "Messages copied", "Paste them into the report.",
-            link=("Report the problem", lambda: QDesktopServices.openUrl(QUrl(ISSUES_PAGE))),
-        )
+        return version_details(screen_line())
+
+    def copy_logs(self):
+        """Everything, with the version in front."""
+        QApplication.clipboard().setText(f"{self._version()}\n\n{self.with_times()}")
+        toast(self, "Messages copied", "All of them, with the version of SolarViewer in front.")
+
+    def for_report(self):
+        """The version and the latest of them, as many as the report of a crash has."""
+        latest = self.with_times()[-LOG_TAIL_CHARS:].strip()
+        return f"{self._version()}\n\n```\n{latest}\n```" if latest else self._version()
+
+    def report(self):
+        from .dialogs.report import report
+
+        report(self, self.for_report())

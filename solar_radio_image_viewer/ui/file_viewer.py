@@ -132,8 +132,8 @@ class OpenField(PathEdit):
         if not paths:
             menu.addAction("No others opened lately").setEnabled(False)
         menu.addSeparator()
-        clear = menu.addAction("Clear list")
-        clear.setToolTip("Forget these files; the files themselves stay")
+        clear = menu.addAction("Forget the recent files")
+        clear.setToolTip("Only the list: the files stay")
         clear.triggered.connect(self._clear)
         return menu
 

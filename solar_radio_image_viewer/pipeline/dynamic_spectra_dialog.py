@@ -81,7 +81,6 @@ from .dynamic_spectra_parts import (
 )
 from .viewer_link import ViewerLink
 from ..remote.file_cache import server_name
-from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
@@ -100,6 +99,7 @@ from ..ui.widgets import (
     PathEdit,
     as_typed,
     discard,
+    elided_path,
     link_button,
     segmented,
     toggle_row,
@@ -186,6 +186,12 @@ class RunLog:
         r"|\(see the CASA documentation or your system admin\)"
     )
 
+    # the engine says where in the window something is chosen: by the names of 1.4
+    CALLED_NOW = (
+        ('"Use only autocorrelations" unticked', "another choice of “Baselines”"),
+        ('"Use only autocorrelations"', "“Baselines”, “None: autocorrelations”"),
+    )
+
     def __init__(self):
         self.done = 0
         self.total = 0
@@ -198,6 +204,8 @@ class RunLog:
     def feed(self, line):
         """Take in ``line``; the text to show in the log for it, or None
         (progress lines are not shown)."""
+        for name, now in self.CALLED_NOW:
+            line = line.replace(name, now)
         kind, value = parse_svds_line(line)
         if kind == "PROGRESS":
             done, total = value
@@ -231,23 +239,23 @@ def run_stage_text(log):
     "": the rows take the bar to 100%, and the writing comes after them."""
     stage = log.info.get("stage")
     if stage == "writing":
-        return "Writing the FITS file…"
+        return "Writing the FITS file"
     if stage == "plotting":
-        return "Drawing the plot…"
+        return "Drawing the plot"
     if stage == "done":
-        return "Finishing…"
+        return "Finishing"
     if log.total > 0:
-        return "Finishing the spectrum…" if log.done >= log.total else ""
+        return "Finishing the spectrum" if log.done >= log.total else ""
     if stage == "reading":
-        return f"Opening {count_sets(log.info.get('found'))}…"
+        return f"Opening {count_sets(log.info.get('found'))}"
     if stage in ("inputs", "plan"):
-        return "Preparing the data…"
+        return "Preparing the data"
     return ""
 
 
 def count_sets(n):
     """"the Measurement Set" or "18 Measurement Sets"."""
-    return f"{n} Measurement Sets" if n and n != 1 else "the Measurement Set" if n else "the Measurement Sets"
+    return f"{n:,} Measurement Sets" if n and n != 1 else "the Measurement Set" if n else "the Measurement Sets"
 
 
 def info_text(info):
@@ -274,7 +282,7 @@ def info_text(info):
             return "Drawing the plot."
         if stage == "done":
             read, uvcut = info["samples"], info["uvcut"]
-            cut = f", and {percent(uvcut / read)} outside the UV range" if uvcut else ""
+            cut = f", and {percent(uvcut / read)} outside the range of baselines" if uvcut else ""
             return (f"Of {read:,} samples (rows × channels), {percent(info['flagged'] / read)} were flagged{cut}. "
                     f"The spectrum is {percent(info['filled_fraction'])} filled.")
     except (KeyError, TypeError, ZeroDivisionError):
@@ -822,7 +830,7 @@ def describe_summary(summary, p=None):
         if spw > 1:
             layout += f" in {spw} spectral windows"
     else:
-        layout = f"{count} Measurement Sets"
+        layout = count_sets(count)
         if len(channels) == 1:
             nchan = channels.pop()
             layout += f" of {nchan:,} channel{'s' if nchan != 1 else ''}"
@@ -832,12 +840,12 @@ def describe_summary(summary, p=None):
     rows = [("Layout", layout)]
     if summary.get("failed"):
         n = len(summary["failed"])
-        rows.append(("Skipped", f"{n} of {count + n} cannot be used and {'are' if n > 1 else 'is'} left out: "
-                                f"{summary['failed'][0]}" + (" …" if n > 1 else "")))
+        rows.append(("Skipped", f"{n:,} of {count + n:,} cannot be used and "
+                                f"{'are left out, such as' if n > 1 else 'is left out:'} {summary['failed'][0]}"))
     same = summary["overlapping"]
     if same:
-        rows.append(("Overlap", f"{len(same)} of {count} cover the channels and times of another, and the spectrum "
-                                f"mixes them: {same[0]} and {same[1]}" + (" …" if len(same) > 2 else "")))
+        rows.append(("Overlap", f"{len(same):,} of {count:,} cover the channels and times of another, and the spectrum "
+                                f"mixes them{', such as' if len(same) > 2 else ':'} {same[0]} and {same[1]}"))
     if summary["fmin"] is not None and summary["fmax"] is not None:
         rows.append(("Frequency", f"{summary['fmin']:.3f} to {summary['fmax']:.3f} MHz"))
     if summary["tmin"] is not None and summary["tmax"] is not None:
@@ -853,10 +861,9 @@ def describe_summary(summary, p=None):
         size += " of " + ", ".join(summary["corr"])
     rows.append(("Size", size))
     rows.append(("Spectrum", spectrum_text(summary, p or {})))
-    step, blank = time_step(summary, p or {})
+    blank = time_step(summary, p or {})[1]
     if blank:
-        rows.append(("Blank", f"{percent(blank)} of the times will be blank: the time bin is {p['binwidth']:g} s, and "
-                              f"the data has a time every {step:.4g} s"))
+        rows.append(("Blank", f"{percent(blank)} of the times will be blank"))  # (the line under the time bin says why)
     return rows
 
 
@@ -1040,7 +1047,7 @@ def done_text(log, took, fits, plot="", server=""):
             tone = "warning"
     filled = info.get("filled_fraction")
     if filled is not None and filled < 0.999:
-        why = ["no data"] + ["flagged"] * bool(info.get("flagged")) + ["outside the UV range"] * bool(info.get("uvcut"))
+        why = ["no data"] + ["flagged"] * bool(info.get("flagged")) + ["outside the range of baselines"] * bool(info.get("uvcut"))
         why = " or ".join([", ".join(why[:-1])] + why[-1:] if len(why) > 1 else why)
         lines.append(f"{percent(1 - filled)} of the spectrum is blank: {why}.")
         tone = "warning" if filled < 0.5 else tone
@@ -1116,7 +1123,7 @@ def validate_params(p, summary=None):
     if p.get("autocorr"):
         pass  # no baselines to cut by their length
     elif uvmin < 0 or uvmax < 0:
-        err("uvmin", "The UV range cannot be negative.")
+        err("uvmin", "The length of a baseline cannot be negative.")
     elif uvmax > 0 and uvmax <= uvmin:  # 0 means no limit on that side
         err("uvmax", "The longest baseline must be longer than the shortest (0: no limit).")
 
@@ -1687,6 +1694,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._viewer_timer.setSingleShot(True)
         self._viewer_timer.timeout.connect(self._viewer_started)
         self._setup_ui()
+        self._bring_settings(False)  # (before they are drawn for the first time)
         self._load_settings()
         self._wire()
         set_hand_cursor(self)
@@ -1704,6 +1712,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.head.subject.setMode(Qt.ElideRight)
         self.run_btn, self.close_btn = self.main_button, self.cancel_button
         self.stop_btn, self.open_btn = self.foot.job.stop_button, self.foot.next_button
+        self.foot.done.said.setMode(Qt.ElideRight)  # ("saved on" a server, whose name may be long)
         # (a job on a server goes on without the window, whose own buttons are not there meanwhile)
         self.leave_btn = self.foot.job.add_action("Close and let it run", self.close)
         self.leave_btn.setToolTip("The job goes on on the server, and is offered here the next time")
@@ -1716,12 +1725,13 @@ class DynamicSpectraDialog(WorkWindow):
         self._build_files()
         self._build_run()
         # fields may shrink with the column (a spin box or list keeps its widest text by default)
-        for field in self.column.findChildren(QAbstractSpinBox):
-            field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            field.setMinimumWidth(LEAST_FIELD)
-        for field in self.column.findChildren(QComboBox):
-            field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            field.setMinimumContentsLength(8)
+        for field in self.column.findChildren((QAbstractSpinBox, QComboBox)):
+            if isinstance(field, QComboBox):
+                field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                field.setMinimumContentsLength(8)
+            else:
+                field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                field.setMinimumWidth(LEAST_FIELD)
         for button in self.findChildren(QPushButton):
             if button is not self.run_btn:
                 button.setAutoDefault(False)  # Enter in a field is for the main button
@@ -1730,6 +1740,7 @@ class DynamicSpectraDialog(WorkWindow):
         """The large part: the card of an earlier job, one page at a time, and
         under it the log of the last run, folded."""
         whole = QWidget()
+        self.set_result(whole)  # (first: a widget is dressed anew each time that it is moved with what holds it)
         column = QVBoxLayout(whole)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -1744,10 +1755,16 @@ class DynamicSpectraDialog(WorkWindow):
         column.addWidget(self.resume_bar)
 
         self.pages = QStackedWidget()
-        self.empty_page = EmptyPage()
+        column.addWidget(self.pages, 1)
+
+        def page(new):
+            self.pages.addWidget(new)
+            return new
+
+        self.empty_page = page(EmptyPage())
         self.empty_page.form.pathRequested.connect(self.data_chosen)
         self._offered = None  # what the empty page says now
-        self.get_page = Page("You will get")
+        self.get_page = page(Page("You will get"))
         self.scan_spinner, self.scan_label = self.get_page.spinner, self.get_page.text
         self._remarks = QVBoxLayout()
         self._remarks.setSpacing(SPACE_S)
@@ -1758,13 +1775,13 @@ class DynamicSpectraDialog(WorkWindow):
         column_of_page.addWidget(self.coverage, 3)
         column_of_page.addWidget(self.get_facts)
         column_of_page.addStretch(1)
-        self.connect_page = Page("The server")
+        self.connect_page = page(Page("The server"))
         self.connect_page.spinner.show()
         stop = self.connect_page.add_action("Stop", self._stop_connecting)
         stop.setToolTip("Give up connecting")
         self.connect_page.offer(stop)
         self.connect_page.column.addStretch(1)
-        self.trouble_page = Page("The data could not be read")
+        self.trouble_page = page(Page("The data could not be read"))
         self.software_btn = self.trouble_page.add_action("Give the path of one…", lambda: self._show_field("container"))
         self.software_btn.setToolTip("The field Container, under How it runs")
         self.again_btn = self.trouble_page.add_action("Try again", self._scan_soon)
@@ -1772,7 +1789,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.sign_in_btn = self.trouble_page.add_action("Sign in again…", self._connect_dialog)
         self.sign_in_btn.setToolTip("The server may want a password or a code")
         self.trouble_page.column.addStretch(1)
-        self.run_page = Page()
+        self.run_page = page(Page())
         self.status_label = self.run_page.text
         self.run_page.note.setToolTip("How long it has taken so far")
         self.run_sign_in_btn = self.run_page.add_action("Sign in again…", self._connect_dialog)
@@ -1789,9 +1806,6 @@ class DynamicSpectraDialog(WorkWindow):
         self.run_page.column.addWidget(self.run_facts)
         self.run_page.column.addWidget(self.plot_picture, 1)
         self.run_page.column.addStretch(0)
-        for page in (self.empty_page, self.connect_page, self.get_page, self.trouble_page, self.run_page):
-            self.pages.addWidget(page)
-        column.addWidget(self.pages, 1)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("Console")
@@ -1814,7 +1828,6 @@ class DynamicSpectraDialog(WorkWindow):
         self._left = column
         self.log_section.heading.toggled.connect(self._log_folded)
         self._log_folded(self.log_section.is_open())
-        self.set_result(whole)
 
     def _setting(self, key, field, note=None, block=None):
         """``field`` is that of the setting ``key``, which can be wrong; the line
@@ -2049,17 +2062,14 @@ class DynamicSpectraDialog(WorkWindow):
         # What was wrong, and how the last run ended, is over as soon as any setting
         # is changed (typing in a spin box or the partition's field is typing in the
         # line edit inside it, which does not tell of the steps of the arrows)
-        for w in self.column.findChildren(QLineEdit):
-            w.textChanged.connect(self._setting_changed)
-        for w in self.column.findChildren(QAbstractSpinBox):
-            w.valueChanged.connect(self._setting_changed)
-        for w in self.column.findChildren(QComboBox):
-            w.currentIndexChanged.connect(self._setting_changed)
         # (a block that opens changes nothing, and _switch_view sees to the choice of the computer)
         others = [self.local_btn, self.server_btn, *(block.heading for block in self.blocks.values())]
-        for w in self.column.findChildren(QAbstractButton):
-            if w.isCheckable() and w not in others:
-                w.toggled.connect(self._setting_changed)
+        for w in self.column.findChildren((QLineEdit, QAbstractSpinBox, QComboBox, QAbstractButton)):
+            changed = (w.textChanged if isinstance(w, QLineEdit) else w.valueChanged if isinstance(w, QAbstractSpinBox)
+                       else w.currentIndexChanged if isinstance(w, QComboBox)
+                       else w.toggled if w.isCheckable() and w not in others else None)
+            if changed is not None:
+                changed.connect(self._setting_changed)
 
     @staticmethod
     def _num(key, default, cast=float, lo=None, hi=None):
@@ -2508,7 +2518,7 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _scan_progress(self, token, done, total):
         if token == self._scan_token and total > 1:
-            self._scan_doing = f"{done} of {total} Measurement Sets"
+            self._scan_doing = f"{done:,} of {count_sets(total)}"
             self._scan_tick()
 
     def _end_local_scan(self):
@@ -2703,10 +2713,10 @@ class DynamicSpectraDialog(WorkWindow):
         if self._away():
             self.set_subject(self.WHAT)
             return
-        if not name:
+        if not name or self.data_note.wrong():
             self.set_subject(self.WHAT, self._choose_data, "Choose data…")
             return
-        facts = [name]
+        facts = [name if len(name) <= 30 else f"{name[:16]}…{name[-13:]}"]  # (there is more to say in the line)
         if data:
             facts += [count_sets(data["count"])] if data["count"] > 1 and len(split_paths(self.data_edit.text())) == 1 else []
             facts += [text for label, text in describe_summary(data, self._gather()) if label in ("Frequency", "Time")]
@@ -2824,7 +2834,7 @@ class DynamicSpectraDialog(WorkWindow):
             times = f"{bins:,} time{'s' if bins != 1 else ''} × " if bins else ""
             self.get_page.say(f"{times}{channels:,} channel{'s' if channels != 1 else ''}")
         else:
-            self.get_page.say("Nothing", as_sentence(rows["Spectrum"]) + ".", "error")
+            self.get_page.say("Nothing", as_sentence(rows["Spectrum"]) + ".")  # (in red it is told at the field)
         for label in ("Skipped", "Overlap", "Blank"):
             if label in rows:
                 self._remarks.addWidget(Remark(f"{rows[label]}.", "warning", self._row_tip(label, summary)))
@@ -2908,7 +2918,8 @@ class DynamicSpectraDialog(WorkWindow):
         """The settings come with the data, or once reading it takes a moment (not
         with each letter of a path), and beside the titles of the blocks stands
         what is set in them."""
-        self.show_row(self.data_name, not self._away())
+        if self.data_name.isHidden() != self._away():
+            self.show_row(self.data_name, not self._away())
         if self.pages.currentWidget() in (self.empty_page, self.connect_page):
             self._bring_settings(False)
         elif not self._scanning or time.monotonic() - self._scan_begun >= SETTINGS_AFTER_S:
@@ -3232,14 +3243,14 @@ class DynamicSpectraDialog(WorkWindow):
     def _data_menu(self):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)  # (the whole paths)
-        menu.addAction("Folder of Measurement Sets…", self._browse_folder)
-        menu.addAction("One or more Measurement Sets…", self._browse_files)
+        menu.addAction("Choose a folder…", self._browse_folder)
+        menu.addAction("Several Measurement Sets…", self._browse_files)
         now = self.data_edit.text().strip()
         lately = [path for path in MEASUREMENT_SETS.paths() if path != now][:LATELY]
         if lately:
             menu.addSeparator()
         for path in lately:
-            action = menu.addAction(menu.fontMetrics().elidedText(told_path(path), Qt.ElideMiddle, 360).replace("&", "&&"))
+            action = menu.addAction(elided_path(menu.fontMetrics(), told_path(path), 360).replace("&", "&&"))
             action.setToolTip(as_typed(path))
             action.triggered.connect(lambda _=False, path=path: self.data_chosen(path))
         return menu
@@ -3705,9 +3716,7 @@ class DynamicSpectraDialog(WorkWindow):
     def _fail_start(self, text):
         self._log("Error: " + text)
         self._show_log_box()
-        self._leave()
-        self.fail(text, ("Show the log", self._show_log))
-        self._run_ended("Failed")
+        self._failed(text)
 
     def _cancel_start(self, text):
         """Give up before the run exists (Stop pressed, or the output not to be replaced)."""
@@ -3727,7 +3736,7 @@ class DynamicSpectraDialog(WorkWindow):
             self._tick_timer.start(1000)
         else:
             self._tick_timer.stop()
-        self.start_job({STARTING: "Starting", DOWNLOADING: "Downloading the result"}.get(state, self.JOB), self._stop_run)
+        self.start_job("Downloading the result" if state == DOWNLOADING else self.JOB, self._stop_run)
         self.stop_btn.setToolTip(stop)
         self._tick()
         self._update_state()
@@ -3742,8 +3751,13 @@ class DynamicSpectraDialog(WorkWindow):
         self._offer_resume()  # (the others that were left on the server)
 
     def _say_run(self, figure, text="", tone=None):
-        """What the page of the run says."""
-        self.run_page.heading.setText(self.JOB)
+        """What the page of the run says: where it is, and what it is at (how far,
+        and the time left, are in the foot)."""
+        if self._state in (REMOTE, DOWNLOADING) or self._is_server():
+            host = server_name(self._conn) if self._conn is not None else "the server"
+            self.run_page.heading.setFullText(f"{'From' if self._state == DOWNLOADING else 'On'} {host}")
+        else:
+            self.run_page.heading.setFullText("On this computer")
         self.run_page.say(figure, text, tone)
 
     def _log(self, text):
@@ -4028,7 +4042,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._remote_result = remote_path
         self._enter(DOWNLOADING)
         self._show_title("Downloading")
-        self._say_run("Downloading", f"The spectrum is made. It is copied to {told_folder(self._p['download_dir'])}")
+        self._say_run("The spectrum is made", f"It is copied to {told_folder(self._p['download_dir'])}")
         self._fetch = _Fetch(
             self._remote(), self._conn, self._handle, self._p["download_dir"],
             self._p["saveplot"],
@@ -4129,6 +4143,8 @@ class DynamicSpectraDialog(WorkWindow):
     @staticmethod
     def _unknown_key_in(error):
         """The UnknownHostKey behind ``error`` (a RemoteError chains the cause), or None."""
+        from ..remote.ssh_manager import UnknownHostKey  # (not before there is a server: it takes as long as the window)
+
         seen = 0
         while error is not None and seen < 8:
             if isinstance(error, UnknownHostKey):
@@ -4148,8 +4164,10 @@ class DynamicSpectraDialog(WorkWindow):
             return
         if handle is not self._handle or self._state != REMOTE:
             return  # the job ended or the window moved on while the question was open: trust nothing
+        from ..remote import ssh_manager
+
         try:
-            trust_host_key(key.hostname, key.key)  # only after the explicit click
+            ssh_manager.trust_host_key(key.hostname, key.key)  # only after the explicit click
         except Exception as e:
             self._stop_answered(handle, False, f"the key of {node} could not be saved: {plain_error(e)}")
             return
@@ -4241,23 +4259,18 @@ class DynamicSpectraDialog(WorkWindow):
         lost = silent or remote and self._unknown_reason and self._unknown_node is None
         goes_on = known and not lost and not self._stopping
         stage = run_stage_text(log)
-        share = f"{100 * log.done / log.total:.0f}%" if log.total > 0 else ""
         lines = []
         if self._stopping:
             figure = "Stopping…"
         elif pending:
             figure = "In the queue"
             lines.append(f"Waiting in the Slurm queue{queue_text(self._slurm_reason)}")
-        elif stage and log.total <= 0:
-            figure = "Starting"
-            lines.append(stage)
         elif stage:
-            figure = "Almost done"
-            lines.append(stage)
-        elif share:
-            figure = share + (" when last seen" if lost else "")
-            what = "autocorrelations" if log.info.get("autocorr") else "baselines"
-            lines.append(f"Averaging the {what} of {count_sets(log.info.get('ms') or log.info.get('found'))}")
+            figure = stage
+        elif log.total > 0:
+            figure = f"Averaging the {'autocorrelations' if log.info.get('autocorr') else 'baselines'}"
+            if lost:
+                lines.append(f"{100 * log.done / log.total:.0f}% done when last seen")
         elif not known:  # (picked up again, and not answered for yet)
             figure = "No answer yet" if silent else "Job not found" if self._gave_up else "Asking the server"
             lines += [] if silent or self._gave_up else ["How the job is doing is known in a moment"]
@@ -4340,15 +4353,19 @@ class DynamicSpectraDialog(WorkWindow):
         info, handle, facts = self._runlog.info, self._handle, []
         if info.get("ntime") and info.get("nfreq"):
             facts.append(("Makes", f"{info['ntime']:,} times × {info['nfreq']:,} channels", ""))
+        sets = info.get("ms") or info.get("found")
+        if sets:
+            facts.append(("From", count_sets(sets) if sets > 1 else "One Measurement Set", ""))
         fits = self._params.get("outfits", "")
         if self._state == REMOTE and handle is not None:
-            job = ("Job", f"Slurm job {handle.pid_or_slurm_id} on {handle.host}", "") if handle.mode == "slurm" else (
-                "Runs on", handle.host, "")
-            facts += [("File", posixpath.basename(fits), fits), job, ("Its log", handle.log_path, "")]
+            facts.append(("File", posixpath.basename(fits), fits))
+            if handle.mode == "slurm":
+                facts.append(("Slurm job", handle.pid_or_slurm_id, ""))
+            facts.append(("Its log", handle.log_path, ""))
         else:
             facts.append(("File", os.path.basename(fits), as_typed(fits)))
             if info.get("ncpu"):
-                facts.append(("Runs on", f"this computer, {info['ncpu']} CPU{'s' if info['ncpu'] != 1 else ''}", ""))
+                facts.append(("CPUs", str(info["ncpu"]), ""))
         self.run_facts.say(facts)
 
     # --- ending
@@ -4363,7 +4380,7 @@ class DynamicSpectraDialog(WorkWindow):
             plot = ""
         host = getattr(self._conn, "host", "") if remote else ""
         text, tone = done_text(self._runlog, self._took(), path, plot, server=host)
-        self._log(text)
+        self._log(text.replace(" The log says why.", ""))
         self._show_what_came(path, plot, host, text.split("\n")[1:], tone if tone == "warning" else None)
         if remote:
             self.finish(f"Dynamic spectrum saved on {host}", next=("Copy it here", self._retry_download))
@@ -4376,7 +4393,7 @@ class DynamicSpectraDialog(WorkWindow):
     def _show_what_came(self, path, plot, host, lacks, tone):
         """The page of the run says what came of it, and shows its plot."""
         info, took = self._runlog.info, self._took()
-        self.run_page.heading.setText(f"Done in {format_duration(took)}" if took and took >= 1 else "Done")
+        self.run_page.heading.setFullText(f"Done in {format_duration(took)}" if took and took >= 1 else "Done")
         self.run_page.note.setText("")
         if info.get("ntime") and info.get("nfreq"):
             figure = f"{info['ntime']:,} times × {info['nfreq']:,} channels"
@@ -4413,8 +4430,16 @@ class DynamicSpectraDialog(WorkWindow):
         text = as_sentence(text)
         if not self._runlog.errors:  # (else the log has it in the engine's words)
             self._log(text)
+        self._failed(text)
+
+    def _failed(self, text):
+        """``text`` says what happened and what to do; it stays in sight over the log."""
+        def show_log():
+            self._show_log()
+            self.banner.say(text, "error")
+
         self._leave()
-        self.fail(text, ("Show the log", self._show_log))
+        self.fail(text, ("Show the log", show_log))
         self._run_ended("Failed")
 
     def _run_ended(self, how):

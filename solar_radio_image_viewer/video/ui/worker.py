@@ -61,7 +61,7 @@ class VideoWorker(QThread):
                 self.cancelled.emit()
                 return
             except Exception as e:
-                self.error.emit(f"Could not fetch the images from {self.remote.label}: {e}")
+                self.error.emit(f"Could not fetch the images from {self.remote.label}. {e}")
                 return
         try:
             result = create_video(

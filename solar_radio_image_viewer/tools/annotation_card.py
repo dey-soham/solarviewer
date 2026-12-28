@@ -103,7 +103,7 @@ class AnnotationCard(Card):
         self._row("Line", self.line_combo, self.width_box)
         self.fill_combo = self._colours("facecolor", "Within its line", none="None")
         self.add_row("Fill", self.fill_combo)
-        self.alpha_slider = SliderField(5, 100, 5, "%", "Opacity")
+        self.alpha_slider = SliderField(5, 100, 5, "%", "Opacity", usual=round(100 * DEFAULTS[SHAPE]["alpha"]))
         self.alpha_slider.setToolTip("How solid it is over the picture")
         self.alpha_slider.changed.connect(lambda value: self._take(alpha=value / 100))
         self._fills.append(lambda: self.alpha_slider.set_value(100 * self.annotation.get("alpha", DEFAULTS[SHAPE]["alpha"])))

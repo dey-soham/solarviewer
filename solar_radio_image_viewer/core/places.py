@@ -232,7 +232,9 @@ COMMANDS = {
     "convert files": Command("Tools > Convert files…", (), "conversion transform batch folder many images"),
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
                             "solar phase centre center shift align offset wrong position gaussian fit of mass"),
-    "calculator": Command("Tools > Solar radio calculator…", (), "plasma frequency density height ephemeris drift speed"),
+    "calculator": Command("Tools > Solar radio calculator…", (),
+                          "plasma frequency density height ephemeris drift speed brightness temperature baseline resolution "
+                          "sfu solar flux units jansky gyrofrequency magnetic field p angle b0 l0 carrington rotation"),
     "log files": Command("Tools > Log files", (), "log viewer pipeline casa simpl"),
     # ------------------------------------------------------------------ Help
     "first steps": Command("Help > First steps", (), "tutorial manual guide introduction learn how tour help"),
@@ -241,9 +243,10 @@ COMMANDS = {
     "keyboard shortcuts": Command("Help > Keyboard shortcuts", ("F1", "?"), "keys hotkeys mouse gestures manual guide help"),
     "what's new": Command("Help > What's new", (), "whats changes release notes news version"),
     "where is it now": Command("Help > Where is it now?", (), "old names 1.4 moved gone missing help"),
-    "messages": Command("Help > Messages of SolarViewer", ("Ctrl+L",), "log console terminal errors output report fault crash"),
+    "messages": Command("Help > Messages of SolarViewer", ("Ctrl+L",), "log console terminal errors output fault crash"),
+    "report": Command("Help > Report a problem…", (), "bug fault crash error issue github help"),
     "updates": Command("Help > Check for updates…", (), "new version upgrade install"),
-    "about": Command("Help > About SolarViewer", (), "version bug report license licence fonts icons author credits"),
+    "about": Command("Help > About SolarViewer", (), "version license licence fonts icons author credits"),
 }
 
 # Those that are choices of one thing, by what is chosen: a page's layouts, by how

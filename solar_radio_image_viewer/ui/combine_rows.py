@@ -32,7 +32,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.colour_mixing import palette
-from ..processing.combine_choices import AGO_SAID, STEP, ago_from
+from ..processing.combine_choices import AGO_SAID, ago_from, so_far
 from ..processing.composite_choices import TITLES, Option, counted
 from .icons import IconLabel
 from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
@@ -258,7 +258,8 @@ class AgoBox(QComboBox):
         self.setEditable(True)
         self.setInsertPolicy(QComboBox.NoInsert)
         self.setCompleter(None)
-        self.setToolTip(AGO_SAID)
+        self.lineEdit().setTextMargins(-2, 0, 0, 0)  # (Qt has 2 px there: in line with the other boxes)
+        self.setToolTip(f"How long before: {AGO_SAID[0].lower()}{AGO_SAID[1:]}")
         self.setAccessibleName("How long before")
         self._options = ()
         self.editTextChanged.connect(self._read)
@@ -269,7 +270,8 @@ class AgoBox(QComboBox):
         text = self.currentText().strip()
         option = next((option for option in self._options if option.name == text), None)
         if option is None:
-            option = Option(text, f"And so {STEP}") if ago_from(text) else Option(text, AGO_SAID, why=AGO_SAID)
+            ago = ago_from(text)
+            option = Option(text, so_far(ago)) if ago else Option(text, AGO_SAID, why=AGO_SAID)
         return choice._replace(options=(option,), chosen=(0,))
 
     def offer(self, choice):
@@ -290,7 +292,7 @@ class AgoBox(QComboBox):
 
     def _read(self):
         text = self.currentText().strip()
-        set_tone(self.lineEdit(), "" if ago_from(text) else "error")
+        set_tone(self, None if ago_from(text) else "error")
         self.changed.emit()
 
     def keyPressEvent(self, event):
@@ -562,8 +564,10 @@ def _places(painter):
     painter.setPen(pen)
     painter.setBrush(Qt.NoBrush)
     painter.drawRect(second.adjusted(1, 1, -1, -1))
-    painter.drawLine(QPointF(second.center().x() - 3, second.center().y()), QPointF(second.center().x() + 3, second.center().y()))
-    painter.drawLine(QPointF(second.center().x(), second.center().y() - 3), QPointF(second.center().x(), second.center().y() + 3))
+    middle = second.center()
+    painter.setPen(QPen(QColor("#8a8a96"), 1))
+    painter.drawLine(middle - QPointF(3, 0), middle + QPointF(3, 0))
+    painter.drawLine(middle - QPointF(0, 3), middle + QPointF(0, 3))
 
 
 def _pick(painter):
@@ -574,24 +578,19 @@ def _pick(painter):
     painter.drawRect(_tiles(4, 3, 1.4)[5].adjusted(-0.6, -0.6, 0.6, 0.6))
 
 
-# --- a difference: red is more, blue is less, on what stayed the same
+# --- a difference, in the colours it is drawn with (processing/colormaps.py): orange is
+# more, blue is less, grey what stayed the same
+
+SAME = "#636363"
+MORE, LESS = ("#f6c894", "#f27000", "#b6442b"), ("#9adcfb", "#0d7cdf", "#356dbc")  # from its middle outwards
 
 
 def _change(painter, *blobs):
-    painter.fillRect(0, 0, *PICTURE, QColor("#e9e9ea"))
-    for x, y, radius, colour in blobs:
-        clear = QColor(colour)
+    painter.fillRect(0, 0, *PICTURE, QColor(SAME))
+    for x, y, radius, (middle, colour, edge) in blobs:
+        clear = QColor(edge)
         clear.setAlphaF(0)
-        full = QColor(colour)
-        gradient = QRadialGradient(QPointF(x, y), radius)
-        gradient.setColorAt(0, full)
-        gradient.setColorAt(0.35, full)
-        gradient.setColorAt(1, clear)
-        painter.setBrush(gradient)
-        painter.drawEllipse(QPointF(x, y), radius, radius)
-
-
-MORE, LESS = "#c8323a", "#2f62b8"
+        _round(painter, x, y, radius, (0, middle), (0.4, colour), (0.7, edge), (1, clear))
 
 
 def _running(painter):
@@ -607,7 +606,7 @@ def _base(painter):
 
 
 def _ratio(painter):
-    _change(painter, (20, 16, 13, "#e08a2e"), (20, 16, 7, MORE))
+    _change(painter, (20, 16, 15, ("#f3e2cb", "#f7ac62", "#d54200")))  # (many times as bright)
 
 
 def _this(painter):

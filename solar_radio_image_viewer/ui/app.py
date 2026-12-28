@@ -32,6 +32,7 @@ from .icons import app_icon
 from .popups import start_popups
 from .qt_exit import end_on_interrupt
 from .styles import theme_manager
+from .widgets import start_clean_copies
 
 SETTINGS = ("SolarViewer", "SolarViewer")
 LOWEST_UI_SCALE, LARGEST_UI_SCALE = 0.5, 2.0
@@ -300,6 +301,7 @@ def create_app(theme=None, argv=None):
     start_indicator()
     start_focus_ring(app)
     start_app_keys(app)
+    start_clean_copies(app)
     return app
 
 
