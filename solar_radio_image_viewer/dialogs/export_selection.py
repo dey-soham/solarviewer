@@ -6,16 +6,18 @@ the other or as a table of times and frequencies.
 
 from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QSpinBox
 
-from ..core.figure_page import INCH, Words, columns_for
+from ..core.figure_page import Words, columns_for
+from ..processing.figure_files import INCH
 from ..processing.figure_words import by_row_and_column, told_apart
-from .export_figure import CARDS, ON_SCREEN, Choices, Form, Subject, one_of
+from .export_figure import Choices, OfImages
+from .figure_window import CARDS, ON_SCREEN, Form, one_of
 
 SETTING = "figure_export_selection"
 FULL = 2 / 3  # images that fill so much of a table are laid out as one at first
 NAMED = 12  # images left out, in the tip that says why
 
 
-class OfChosen(Subject):
+class OfChosen(OfImages):
     """``images`` (each an unopened.Unopened) chosen among all. ``cells`` are
     their places (row, column) where the overview has them in a table of
     frequencies and times, and ``left_out`` those that cannot be shown (each an
@@ -107,8 +109,9 @@ class OfChosen(Subject):
         own_colorbars = self.choices.shown["colorbar"] and len({image.scale() for image in self.images}) > 1
         return columns_for(len(self.images), self.images[0].shape(), wide, tall, scale, own_colorbars)
 
-    def more_room(self):
-        return super().more_room() if self.by_frequency else "Choose a larger size, smaller text or fewer columns."
+    def no_room(self):
+        what, instead = super().no_room()
+        return what, instead if self.by_frequency else "Choose a larger size, smaller text or fewer columns."
 
     def panes(self):
         if self.by_frequency:
@@ -124,8 +127,10 @@ class OfChosen(Subject):
             return Words(title)
         return Words(title, dict(zip(self.images, said.corners)), said.heads, said.sides)
 
-    def title_tip(self):
-        return "What the images have in common: the day, the frequency, what took them"
+    def tip(self, shown):
+        if shown == "title":
+            return "What the images have in common: the day, the frequency, what took them"
+        return super().tip(shown)
 
 
 class ColumnsSpinBox(QSpinBox):

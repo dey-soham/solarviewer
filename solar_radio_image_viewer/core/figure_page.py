@@ -24,14 +24,13 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure, SubplotParams
 
 from ..processing.contour_layers import colour_legend
-from ..processing.figure_files import MOST_PIXELS, pixels, pixels_in_steps, size_in_pixels, write_figure
-from ..processing.plot_style import clear_figure, strip_beside
+from ..processing.figure_colours import look
+from ..processing.figure_files import INCH, NoRoom, Page
+from ..processing.plot_style import strip_beside
 from ..tools.preview import contrast_colors, halo
 from ..ui.busy import busy
-from .pane_figure import AS_ON_SCREEN, draw_in_look, look, write_region_names
+from .pane_figure import AS_ON_SCREEN, draw_in_look, write_region_names
 from .rendering import CB_GAP_PT, CB_WIDTH_PT
-
-INCH = 25.4  # mm
 
 # In inches of the page as it is drawn
 EDGE = 3 / 72  # blank round the page
@@ -58,10 +57,6 @@ HARDLY_SMALLER = 0.95  # what is said of images is not said where it leaves them
 WORDS = re.compile(r"(?<!\d) | (?=\d)")  # where a title may be broken: a number keeps its unit
 
 
-class NoRoom(Exception):
-    """What stands round the images leaves no room for them."""
-
-
 class Words(NamedTuple):
     """What a page says of images that have no titles of their own."""
 
@@ -69,40 +64,6 @@ class Words(NamedTuple):
     corners: Mapping = {}  # pane -> the facts in the corner of its image, after its letter
     heads: tuple = ()  # over the columns
     sides: tuple = ()  # beside the rows
-
-
-class Page:
-    """A page that is drawn: ``width`` x ``height`` in inches, as written."""
-
-    def __init__(self, figure, scale, dark):
-        self.figure = figure
-        self._scale, self._dark = scale, dark
-        self.width, self.height = figure.get_size_inches() * scale
-
-    def size_in_pixels(self, dpi):
-        return size_in_pixels(self.width, self.height, dpi)
-
-    def most_dpi(self):
-        """The resolution at which it has as many pixels as are drawn at most."""
-        return math.sqrt(MOST_PIXELS / (self.width * self.height))
-
-    def pixels(self, dpi, transparent=False):
-        """The page at ``dpi``, as (rows, columns, RGBA) bytes."""
-        with busy(), look(self._dark):
-            return pixels(self.figure, self._scale, dpi, transparent)
-
-    def pixels_in_steps(self, dpi, transparent=False):
-        """The same as a generator, as page_in_steps."""
-        return pixels_in_steps(self.figure, self._scale, dpi, transparent)
-
-    def clear(self):
-        """Give the memory of its images back: it is not shown any more."""
-        for part in self.figure.subfigs:
-            clear_figure(part)
-
-    def write(self, path, kind, dpi, transparent=False):
-        with busy(), look(self._dark):
-            write_figure(self.figure, path, kind, self._scale, dpi, transparent)
 
 
 def draw_page(

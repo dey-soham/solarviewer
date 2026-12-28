@@ -36,6 +36,15 @@ def raised_html(text, size):
 class ValueAxis(pg.AxisItem):
     """An axis that draws them so in the values at its ticks."""
 
+    NAME_ROOM = 5  # px between its name and the values, which pyqtgraph lets touch
+
+    def _updateWidth(self):
+        super()._updateWidth()
+        if self.fixedWidth is None and self.isVisible() and self.label.isVisible():
+            wide = self.minimumWidth() + self.NAME_ROOM
+            self.setMaximumWidth(wide)
+            self.setMinimumWidth(wide)
+
     def drawPicture(self, p, axisSpec, tickSpecs, textSpecs):
         powers = [(RAISED.search(text), rect, flags) for rect, flags, text in textSpecs]
         plain = [spec for spec, (found, *_place) in zip(textSpecs, powers) if found is None]

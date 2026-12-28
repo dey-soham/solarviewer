@@ -9,16 +9,14 @@ here; and the pane, its canvas and the window stay as they are.
 """
 
 import copy
-from contextlib import contextmanager
 from inspect import getattr_static
 from types import FunctionType, MethodType
 from typing import NamedTuple
 
-import matplotlib
 import numpy as np
 from matplotlib.patches import Ellipse, Rectangle
 
-from ..processing.figure_colours import figure_params
+from ..processing.figure_colours import look
 from ..processing.plot_style import ground_is_dark
 from ..tools.fitting import ellipse_outline
 from ..tools.preview import contrast_colors, halo
@@ -62,14 +60,6 @@ def there_is(pane):
         ),
         regions=bool(pane.regions),
     )
-
-
-@contextmanager
-def look(dark):
-    """Matplotlib's settings for a figure with the ``dark`` look or for paper,
-    whichever theme the application is in: to draw it, and to write it."""
-    with matplotlib.rc_context(figure_params(dark)):
-        yield
 
 
 def draw_pane(pane, figure, dark=False, shown=AS_ON_SCREEN, compact=False):

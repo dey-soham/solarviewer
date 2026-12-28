@@ -865,7 +865,7 @@ class ImagePage(QWidget):
 
     def _strip_wanted(self):
         """Whether there are images to go through in any pane (so that the strip
-        does not come and go with the active one), and View > Timeline is on."""
+        does not come and go with the active one), and the View menu has it on."""
         return timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
 
     def float_strip(self, shown):
