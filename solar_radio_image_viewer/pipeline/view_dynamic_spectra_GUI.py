@@ -1294,9 +1294,15 @@ class MainWindow(
         )
 
     def _apply_set(self):
-        """Averaging or a sensitivity just set, applied now and not in a
-        moment: what is saved or compared has it, all of it."""
-        for timer, apply in ((self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed)):
+        """What was just set, and a number still being typed, applied now and not
+        in a moment: what is saved or compared has it, all of it."""
+        field = QtWidgets.QApplication.focusWidget()
+        if field in (self.gammaValue, self.vminEntry, self.vmaxEntry):
+            field.editingFinished.emit()  # (a key like Ctrl+E does not leave the field)
+        for timer, apply in (
+            (self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed),
+            (self._gamma_timer, self._apply_gamma_change),
+        ):
             if timer.isActive():
                 timer.stop()
                 apply()
