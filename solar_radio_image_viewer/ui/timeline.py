@@ -202,7 +202,7 @@ class Track(QWidget):
     hovered = pyqtSignal(int)  # the image under the mouse; -1: the mouse has left
 
     INSET = 10  # px left free at either end
-    HEAD = 18  # px over the curve: the line its name stands on
+    HEAD = 20  # px over the curve: the line its name stands on, and the handle at its highest point under that
     RULER = 15  # px of the labels under the base line
 
     def __init__(self, parent=None):
@@ -936,7 +936,6 @@ class TimelineStrip(QFrame):
     play_asked = pyqtSignal()
     fps_chosen = pyqtSignal(int)
     frequency_asked = pyqtSignal()  # another one is to be chosen
-    frequency_chosen = pyqtSignal(int)  # which of those it was given
     frequency_stepped = pyqtSignal(int)  # to the next one up (1), or down (-1)
     place_asked = pyqtSignal()  # another image is looked for
     appeared, vanished = pyqtSignal(), pyqtSignal()
@@ -995,7 +994,7 @@ class TimelineStrip(QFrame):
             "Go to a frequency…: the image of the same time is shown there (Alt+Up, Alt+Down: the next one)"
         )
         self.frequency_button.clicked.connect(self.frequency_asked)
-        self.frequency_menu = QMenu(self.frequency_button)  # (for who looks for a command: Ctrl+K lists them)
+        self._frequencies = []
         self.frequency_arrows = Arrows()
         self.frequency_arrows.stepped.connect(self.frequency_stepped)
         for widget in (self.frequency_button, self.frequency_arrows):
@@ -1132,6 +1131,14 @@ class TimelineStrip(QFrame):
         dated = self.over_days
         return f"{moment(self.track.times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
 
+    def when_in_short(self, index):
+        """That where there is one line for two of them: "10 Mar 06:20", or the day
+        alone where they go over years, "10 Mar 2023"."""
+        if not self.over_days:
+            return self.when_text(index)
+        first, when, last = (moment(self.track.times[place]) for place in (0, index, -1))
+        return f"{when.day} {when:%b} {when.year if first.year != last.year else f'{when:%H:%M}'}"
+
     def number_text(self, index):
         """``14 of 59``"""
         return f"{index + 1:,} of {self.track.count:,}"
@@ -1143,23 +1150,14 @@ class TimelineStrip(QFrame):
         return " · ".join([*([f"{when.day} {when:%b}"] if when else []), self.number_text(index)])
 
     def set_frequencies(self, names, current):
-        """The frequencies there are to choose from, and which is on screen;
-        with one or none there is no choice, and no button."""
+        """What the frequencies are called that there are images at, and which is
+        on screen; with one or none there is no choice, and no button."""
         button, arrows, there = self.frequency_button, self.frequency_arrows, 0 <= current < len(names)
         arrows.wanted = len(names) > 1
         button.setVisible(arrows.wanted)
-        if [action.text() for action in self.frequency_menu.actions()] != list(names):
-            self.frequency_menu.clear()
-            group = QActionGroup(self.frequency_menu)
-            for index, name in enumerate(names):
-                action = group.addAction(name)
-                action.setCheckable(True)
-                action.triggered.connect(lambda _checked, index=index: self.frequency_chosen.emit(index))
-                self.frequency_menu.addAction(action)
-            longest, last = max(names, key=len, default=""), f"{len(names):,} of {len(names):,}"
-            button.keep_room(longest, last)
-        for index, action in enumerate(self.frequency_menu.actions()):
-            action.setChecked(index == current)
+        if names != self._frequencies:
+            self._frequencies = names
+            button.keep_room(max(names, key=len, default=""), f"{len(names):,} of {len(names):,}")
         button.set_words(names[current] if there else "Frequency", f"{current + 1:,} of {len(names):,}" if there else "")
         arrows.tell(current if there else -1, len(names), *FREQUENCY_STEPS)
         self.give_way()
