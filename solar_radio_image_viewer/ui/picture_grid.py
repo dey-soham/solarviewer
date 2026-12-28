@@ -606,8 +606,6 @@ class PictureGrid(QAbstractScrollArea):
     def mouseMoveEvent(self, event):
         if self._press is None or not event.buttons() & Qt.LeftButton:
             self._look_at(self._picture_at(event.pos()))
-            headed = self._heading_at(event.pos())[1]
-            self.viewport().setCursor(Qt.PointingHandCursor if headed else Qt.ArrowCursor)
             return
         self._mouse_at = event.pos()
         far = (self._on_view(QRect(self._press, QSize(1, 1))).topLeft() - event.pos()).manhattanLength()
