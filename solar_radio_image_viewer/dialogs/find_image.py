@@ -57,6 +57,10 @@ class StripCard(Card):
         corner = picture.mapToGlobal(picture.rect().bottomRight())
         self._move_to(corner - QPoint(self.width() + SPACE_S, self.height() + SPACE_S), self.height())
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._pane.timeline.strip.track.look_away()  # (the picture of the image under the pointer would stay)
+
     def hideEvent(self, event):
         super().hideEvent(event)
         self._pane.canvas.setFocus()  # (its keys are the picture's again)

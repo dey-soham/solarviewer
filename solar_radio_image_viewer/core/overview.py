@@ -99,7 +99,7 @@ NAMED = 12  # lines of a tip: the files that are not shown and why, the ranges o
 # (what the pictures are in the order of; in the menu; its tip)
 ORDERS = (
     ("time", "By time", "In the order they were taken"),
-    ("peak", "By peak", "The brightest first: by the highest value of each, or of the region the timeline's curve is of"),
+    ("peak", "By peak", "The brightest first: by the highest value of each, or of the region the curve in the strip is of"),
     ("change", "By change", "First those whose highest value is furthest from that of the image before"),
 )
 
@@ -1432,7 +1432,7 @@ class OverviewMixin:
                 self.go_to_file(path)
 
     def _refresh_overview_button(self):
-        """The button beside the File list's is as the overview is."""
+        """The strip's button for all images is as the overview is."""
         why, shown = self.why_no_overview(), self.overview_open()
         does = "The image again" if shown else "The images of the folder at a glance, as small pictures"
         self._overview_btn.setEnabled(not why)

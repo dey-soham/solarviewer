@@ -6,11 +6,11 @@ what the curve of the strip under the picture is, and what can be made of them.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QButtonGroup,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
     QToolButton,
     QVBoxLayout,
@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
-from ..ui.controls import Choice, Section, Switch
+from ..ui.controls import Section, Switch
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.timeline import Arrows
@@ -254,9 +254,13 @@ class TimePageMixin:
     def _curve_section(self):
         line = self.timeline
         section = Section("Curve in the strip", fold="time_curve")
-        self._curve_choice = Choice(menu=QMenu(self))
-        self._curve_choice.menu().setToolTipsVisible(True)
-        self._curve_choice.menu().addActions(line.curves.values())
+        self._curve_choice = QComboBox()
+        # (its longest entry asked for more than the inspector has)
+        self._curve_choice.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        for place, (name, curve) in enumerate(line.curves.items()):
+            self._curve_choice.addItem(curve.iconText(), name)
+            self._curve_choice.setItemData(place, curve.toolTip(), Qt.ToolTipRole)
+        self._curve_choice.activated.connect(lambda place: line.curves[self._curve_choice.itemData(place)].trigger())
         section.body.addWidget(field_row("Value", self._curve_choice))
         section.body.addWidget(field_row("Measured", _of_actions(line.measured_in.values())))
         section.body.addWidget(field_row("Scale", _of_actions(line.scalings.values())))
@@ -349,7 +353,8 @@ class TimePageMixin:
             self._part_fields.show_ends(*ends, strip.over_days or named and not strip.timed)
         self._part_fields.setVisible(track.part is not None)
         line.refresh_choices()
-        self._curve_choice.setText(line.curves[line.quantity].text())
+        self._curve_choice.setCurrentIndex(self._curve_choice.findData(line.quantity))
+        self._curve_choice.setToolTip(line.curves[line.quantity].toolTip())
         self.video_button.setToolTip(
             f"A video file of the {kind}s of this cube" if line.along_planes else "A video file of the images of this folder"
         )
