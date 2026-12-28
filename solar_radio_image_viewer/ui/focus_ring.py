@@ -94,8 +94,9 @@ class FocusRing(QFrame):
 
     clicked = pyqtSignal()  # its control was, with the mouse
 
-    def __init__(self, window):
+    def __init__(self, window, reach=REACH):
         super().__init__(window)
+        self._reach = reach
         self.setObjectName("FocusRing")
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
@@ -149,7 +150,8 @@ class FocusRing(QFrame):
         if place.isEmpty():
             self.hide()
             return
-        self.setGeometry(place.adjusted(-REACH, -REACH, REACH, REACH) & self.parentWidget().rect())
+        reach = self._reach
+        self.setGeometry(place.adjusted(-reach, -reach, reach, reach) & self.parentWidget().rect())
         self.raise_()
         self.show()
 
