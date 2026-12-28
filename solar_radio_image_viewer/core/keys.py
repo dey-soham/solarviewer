@@ -76,7 +76,8 @@ GROUPS = (
     Group("Colours and range", ("full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look")),
     Group("Combine", (
         "composite",
-        Row(("D",), "The difference from the image before, or the one shown last; again, the image itself", "running base"),
+        Row(("D",), "The difference from the image before, or the one shown last; again, the image itself",
+            "less the image before running base difference subtract"),
     )),
     Group("Files", (
         "open", "paste path", "connect", "save figure", "save fits", "save solar xy", "save part", "save region casa")),

@@ -399,10 +399,9 @@ SECTIONS = (
         Bullets((
             "The round button, or `Space`, plays the images and stops. The menu beside it sets how "
             "many are shown a second.",
-            "The intensity range of the image you start from is kept for all of them, so that "
-            "brightness can be compared; **Reset** gives the image you stop on its own. Where a burst "
-            "is many times brighter than the Sun before it, switch **One range** off in the **…** "
-            "menu: each image is then in its own range, the frequencies of a composite too.",
+            "Each image has a range of its own, by the rule chosen for it (**Full**, **1–99%** and so "
+            "on), the frequencies of a composite too. With {Image > Range > Same range for all images} "
+            "one range holds what that rule gives each of them, so that their brightness can be compared.",
             "Zoom, move the view, or change the colormap or the Stokes product while they play: they "
             "go on that way. A tool, `Esc`, or a menu command that works with the image stops them at "
             "the one on screen.",
@@ -449,15 +448,14 @@ SECTIONS = (
             "With images at several frequencies there is a row for each and a column for each time, so "
             "that a burst that drifts down in frequency is a diagonal. **Times** has them one after "
             "another, by time, or the brightest first, or those that changed most.",
-            "With **One range** all images of a frequency are shown in one range of values, so that "
-            "their brightness can be compared. Without it each has its own.",
+            "With **Same range for all images** those of a frequency are shown in one range of values, "
+            "so that their brightness can be compared. Without it each has its own.",
         )),
         Heading("Go on with several"),
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
              "frequency at the edge for all of it. In the bar that comes up:"),
         Bullets((
-            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]). With "
-            "**One range** those of a frequency are in one that fits them.",
+            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]).",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
             "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "

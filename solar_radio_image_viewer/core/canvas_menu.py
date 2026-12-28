@@ -123,6 +123,8 @@ class CanvasMenuMixin:
         ``annotation`` (kind, annotation) is or else, maybe, a region: that is
         selected."""
         region = None if annotation is not None else self.region_at(x, y)
+        if region is not None:
+            self.select_region(region)  # (then the commands for it can act)
         menu = SpotMenu(self.canvas, self.window())
         if annotation is not None:
             self._offer_annotation(menu, annotation)
@@ -173,9 +175,8 @@ class CanvasMenuMixin:
         menu.addSeparator()
 
     def _offer_region(self, menu, region):
-        """What one does with the ``region`` under the pointer."""
+        """What one does with the ``region`` under the pointer, which is selected."""
         window = self.window()
-        self.select_region(region)
         menu.addSection(region.name)
         menu.entry("Show its numbers", lambda: self.page.show_page("Measure"))
         menu.commands("copy numbers", "fit a source", "light curves")

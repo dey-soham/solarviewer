@@ -44,7 +44,7 @@ from ..ui.styles import (
     theme_manager,
 )
 from ..ui.widgets import as_typed, with_widest_digits
-from . import menus
+from . import places
 from .figure_toolbar import _CanvasBar
 
 HEADER_HEIGHT = 48
@@ -457,9 +457,9 @@ class PageHeader(_CanvasBar):
         window.look_up_commands()
         window.offer_in(menu, "composite")
         menu.addSection("Side by side")
-        window.offer_in(menu, *menus.LAYOUTS.values())
+        window.offer_in(menu, *places.LAYOUTS.values())
         menu.addSection("Difference")
-        window.offer_in(menu, *menus.DIFFERENCES.values(), "less this image", "less another image")
+        window.offer_in(menu, *places.DIFFERENCES.values(), "less this image", "less another image")
 
     def _show_alone(self):
         self._page.player.stop()

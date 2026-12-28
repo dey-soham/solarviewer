@@ -29,6 +29,7 @@ from ..ui.saving import ask_save_path
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .compare import MAX_PANES, PANES
+from .places import menu_path
 from .session import (
     FORMAT,
     SUFFIX,
@@ -210,7 +211,7 @@ class SessionsMixin:
         return ask(
             self, "Close SolarViewer?",
             "Your tabs and images are kept. The start page offers them as “Last session” the next time, and so "
-            "does File > Reopen last session.",
+            f"does {menu_path('reopen session')}.",
             "Close", "Keep it open", harmless=True,
         )
 

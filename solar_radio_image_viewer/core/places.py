@@ -229,6 +229,14 @@ COMMANDS = {
     "about": Command("Help > About SolarViewer", (), "version bug report license"),
 }
 
+# Those that are choices of one thing, by what is chosen: a page's layouts, by how
+# many images there is room for, and the differences, by their kind (core/difference.py)
+LAYOUTS = {1: "one image", 2: "two images", 4: "four images", 6: "six images"}
+DIFFERENCES = {
+    "": "image itself", "running": "running difference", "running over": "running over", "base": "base difference",
+    "ratio": "base ratio",
+}
+
 
 def menu_path(name):
     """Where the command ``name`` is, as a text says it: "File > Open…"."""

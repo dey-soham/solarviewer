@@ -60,7 +60,7 @@ from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
 from .last_change import deed
-from .places import COMMANDS, MENUS, ON_THE_PICTURE, menu_path, window_keys
+from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, menu_path, window_keys
 from .pointing import bring_up
 from .presets import AUTO_RANGES
 from .put_it import PutIt, is_of_another
@@ -108,15 +108,8 @@ THERE_OR_NOT = frozenset((
     FREQUENCIES_NEEDED, COMPOSITE_NEEDED, CUBE_NEEDED, POLARIZATION_NEEDED, UNIT_NEEDED, PLACE_NEEDED, BACKGROUND_NEEDED,
 ))
 
-# The layouts of a page as the menu has them, by how many images there is room for
-LAYOUTS = {1: "one image", 2: "two images", 4: "four images", 6: "six images"}
-# The differences, by the kind that core/difference.py knows them as
-DIFFERENCES = {
-    "": "image itself", "running": "running difference", OVER: "running over", "base": "base difference",
-    "ratio": "base ratio",
-}
-# The rules for the range, by the mode of core/presets.py
 NONE_OPENED = "No image was opened yet"
+# The rules for the range, by the mode of core/presets.py
 RANGES = {
     "minmax": "full range", "p1_99": "range 1-99", "p01_999": "range 0.1-99.9", "p5_95": "range 5-95",
     "above_0": "range above 0", "median_rms": "range by noise", ZSCALE: "zscale",
