@@ -578,8 +578,8 @@ SECTIONS = (
             "along it, and its slope is the speed, in km/s.",
             "Drag an end of a speed, or a point of the line, to put it right.",
         )),
-        Para("Under **Value**, **Running difference** brings out what moves. **Width** takes the mean across the line, "
-             "for less noise."),
+        Para("Under **Value**, **Running difference** brings out what moves. Under **Line**, **Width** takes the mean "
+             "across it, for less noise."),
         Heading("Position of the source"),
         Steps((
             "Draw a region that holds all the places the source goes to.",
@@ -597,7 +597,7 @@ SECTIONS = (
             Item("Switch on **Contours**, under {Page Display > On the picture}. The mark beside the switch has their "
                  "settings.", "Page Display > On the picture"),
             "**Levels**: a click on a number takes a line in, or leaves it out. They are parts of the peak (**% of "
-            "peak**), so many **× noise**, or **Values** in the unit of the image.",
+            "peak**), so many **× noise**, or values in the unit of the image, such as Jy/beam.",
             "**Of**: **This image**, whichever is shown, or **Another image…**, of another frequency or instrument. With "
             "**The nearest in time follows** its contours are those of the time that is shown.",
         )),
