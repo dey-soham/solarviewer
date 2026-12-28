@@ -12,7 +12,7 @@ from bisect import bisect_left
 from datetime import timedelta
 from functools import partial
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QEvent, QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
@@ -519,6 +519,13 @@ class QuietText(QTextEdit):
         return QSize(100, int((self._lines + 0.5) * self.fontMetrics().lineSpacing()))
 
     minimumSizeHint = sizeHint
+
+    def createMimeDataFromSelection(self):
+        """A file's name that is copied is that of the file, without the marks
+        where a line may break (_write_log_line)."""
+        copied = QMimeData()
+        copied.setText(self.textCursor().selection().toPlainText().replace("\u200b", ""))
+        return copied
 
 
 def render_log(view, lines):

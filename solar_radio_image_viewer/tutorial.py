@@ -1559,7 +1559,8 @@ SECTIONS = (
             Item("{File > Get data > Download dynamic spectra…} opens it on this side.", "File > Get data > Download dynamic spectra…"),
             "Choose the source, on the ground (RSTN, e-CALLISTO, OVRO-LWA) or in space (Wind/WAVES, "
             "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and under it a station, a "
-            "receiver or a spacecraft.",
+            "receiver or a spacecraft. Most archives get their spectra weeks later; e-CALLISTO has "
+            "those of the last days.",
             "Choose **Around my image**, **Whole day** or **Range**. Under what you will get are the bursts "
             "that were reported on the day, with their types: press one to have its time.",
             "Press **Download**: the spectra are written as FITS files, and the first one opens in the "
