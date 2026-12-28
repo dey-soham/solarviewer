@@ -547,6 +547,8 @@ class _WorkParts:
         self.main_button.setToolTip(why_not)
         if not self._job:
             self.foot.ready()
+            if self.focusWidget() is self and not why_not:  # (it waited for this)
+                self.main_button.setFocus()
 
     def cannot(self, why):
         """The main button waits, and ``why`` is said beside it: what is
@@ -618,9 +620,10 @@ class _WorkParts:
 
 class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
     """See the module. ``title`` is the window's, ``verb`` that of its main
-    button, which ``go()`` answers."""
+    button, which ``go()`` answers, ``leave`` that of the button which closes it:
+    "Close" where what is set is kept for the next time."""
 
-    def __init__(self, parent, title, verb, remembers, size=(1080, 680)):
+    def __init__(self, parent, title, verb, remembers, size=(1080, 680), leave="Cancel"):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
@@ -630,7 +633,7 @@ class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
         whole.setContentsMargins(0, 0, 0, 0)
         whole.setSpacing(0)
         whole.addWidget(self.head)
-        self._furnish(whole, verb, remembers)
+        self._furnish(whole, verb, remembers, leave)
         self.foot.ready()  # (in the dialog by now, which else does not know its default button)
         self._open_as_left(remembers, size)
 
@@ -670,7 +673,8 @@ class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
         super().showEvent(event)
         if not event.spontaneous():
             _order_tabs((self.head, *self.parts))
-            self.main_button.setFocus()
+            # (as long as the button waits, none of the others has the keyboard)
+            (self.main_button if self.main_button.isEnabled() else self).setFocus()
 
 
 class WorkSide(_WorkParts, QWidget):
