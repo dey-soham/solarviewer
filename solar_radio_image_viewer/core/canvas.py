@@ -127,6 +127,7 @@ class _ViewPreview(QWidget):
             painter.drawPixmap(QRect(at, size), self._pixmap)
         else:
             painter.drawPixmap(target, self._pixmap, QRectF(self._pixmap.rect()))
+        painter.end()
 
 
 def _scaled(rect, by):
@@ -201,6 +202,11 @@ class _ImageCanvas(FigureCanvas):
         painter.scale(1 / self.device_pixel_ratio, 1 / self.device_pixel_ratio)
         top = int(self.figure.bbox.height) - high  # (drawn for another height it stands at the foot)
         painter.drawImage(0, top, QImage(drawn, wide, high, QImage.Format_RGBA8888))
+        # (Not left to Python: an error that the drawing above has caught may keep this
+        # call, and all that is in it, till the garbage is collected. The widget has other
+        # memory to be painted in by then, and a painter still at work in the old one ends
+        # the program.)
+        painter.end()
 
     def keyPressEvent(self, event):
         if self._view_key_handler(event):

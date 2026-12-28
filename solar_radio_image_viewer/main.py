@@ -277,11 +277,10 @@ def main():
 
     app_logging.setup()
 
-    # Redirect stdout/stderr to the console window
-    # Initialize AFTER theme is set so it picks up the correct style
-    from .log_console import LogConsole
+    # What is written from here on is kept for the window that shows it
+    from .log_listener import listen
 
-    LogConsole.get_instance()
+    listen()
 
     # 2. Setup Loading Thread
     loader = LoaderThread()

@@ -165,9 +165,7 @@ class CompositeLayersMixin:
             self._withdraw_undo()  # (it would bring images of another time back)
         if self.composite is not None:
             count = len(self.composite.layers) + len(self.composite.pictures)
-            self.layers_block.show_which(
-                drawing is not None, f"The {count} images of the composite wait: C shows them in one picture again"
-            )
+            self.layers_block.show_which(drawing is not None, f"The {count} images of the composite wait: C shows them")
         if drawing is not None:
             self._show_drawing(drawing)
         self.place_settings()

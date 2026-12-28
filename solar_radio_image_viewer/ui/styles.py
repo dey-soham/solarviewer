@@ -124,7 +124,6 @@ ROLES = {
     "DialogTitle": "Title, as 1.4 named it",
     "SecondaryText": "a QLabel with a fact in small type, one step stronger than a Hint",
     "Meta": "Caption, as 1.4 named it",
-    "Mono": "a QLabel in the monospace font: a path, a command (numbers need none)",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
     "Key": "a QLabel drawn as a key of the keyboard",
     "Tip": "a QLabel of advice, on a ground of its own",
@@ -583,7 +582,7 @@ def _words(p):
         font-size: {FONT_CAPTION}pt;
     }}
     /* Paths, commands and logs: the only places for the monospace font */
-    *[mono="true"], *[mono="small"], QLabel#Mono {{
+    *[mono="true"], *[mono="small"] {{
         font-family: {MONO_FAMILY};
     }}
     *[mono="small"] {{
@@ -1179,6 +1178,10 @@ def _fields(p):
     }}
     {_of(_TEXTS, ":editable:focus")} {{
         padding-left: 5px;
+    }}
+    /* (a text to read has no line to type on) */
+    {_of(_TEXTS, ":read-only")}, {_of(_TEXTS, ":read-only:hover")} {{
+        border-color: {p['line']};
     }}
     {_of(_TYPED, '[tone="error"]')}, {_of(_TYPED, '[tone="error"]:hover')}, {_of(_TYPED, '[tone="error"]:focus')},
     QComboBox[tone="error"]:editable, QComboBox[tone="error"]:editable:hover, QComboBox[tone="error"]:editable:focus {{
