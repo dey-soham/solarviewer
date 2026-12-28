@@ -61,7 +61,6 @@ DRAWINGS = {
     "x": "close, take away: windows, banners, rows, fields",
     "trash-2": "delete: a region, annotations",
     "undo-2": "undo: annotations; the view before: plots",
-    "redo-2": "the view after: plots",
     "refresh-cw": "read or ask again: lists of files, logs, Solar activity",
     "check": "chosen, done: menus, lists, check boxes",
     "dot": "chosen, one of a few: menus, radio buttons",

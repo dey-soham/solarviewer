@@ -611,8 +611,10 @@ class VisualizationApp(FileViewer):
         self.canvas.draw_idle()
 
     def step_back(self):
-        """What was done last to what is seen is undone: the mark of an antenna,
-        its plot alone, then the zoom."""
+        """What was done last to what is seen is undone: a drag that is under way, the
+        mark of an antenna, its plot alone, then the zoom."""
+        if self.plot.moves.cancel():
+            return
         if self._found is not None or self.find_field.text():
             self.find_field.clear()
         elif self.grid == 1 != self._grid_before and self.table is not None and self.way().paged:
@@ -804,9 +806,11 @@ def _reason(error, is_table):
 
 def main():
     """The command viewcaltable."""
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
+    from .launch import NAMES
 
     parser = command("Calibration tables: bandpasses, crossphases and self-calibration gains")
     parser.add_argument("table", nargs="?", help="A calibration table or crossphase file to open")
@@ -818,6 +822,7 @@ def main():
     if args.table:
         window.open_first(args.table)
     window.show()
+    look_after(window, NAMES["caltable_visualizer"])
     close_on_interrupt(window)
     sys.exit(app.exec_())
 

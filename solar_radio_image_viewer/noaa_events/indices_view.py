@@ -1,16 +1,18 @@
 """
 The day's indices as strips on the window's time column: Kp with Hp30, Dst and
-the solar wind. Each follows the day band's zoom and cursor, and a click or a
-drag on one works as it does on the band.
+the solar wind. Each follows the day band's zoom and cursor, and whatever the
+mouse does on one works as it does on the band.
 """
 
 from PyQt5.QtCore import QPointF, QRectF, Qt
-from PyQt5.QtGui import QColor, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QPen
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
 from ..solar_context.realtime_data import g_scale
-from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, text_font
-from .day_axis import SCALE_INSET, KeptPicture
+from ..ui.plot_window import how_to_go_about
+from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, text_font, theme_manager
+from ..ui.value_rows import true_minus
+from .day_axis import HINT, SCALE_INSET, KeptPicture, draw_curve
 from .radio_spectra_tab import TimeRow
 
 STRIP_GAP = 2
@@ -20,11 +22,6 @@ LABEL_HEIGHT = 14  # of a bar's
 STRIP_HEIGHT, STRIP_LOW = 38, 31
 GROWN = 2.5  # times that at most, in a high window
 KP_MOST = 9
-
-
-def true_minus(number):
-    """A number's text with a minus sign, not the hyphen a format gives it."""
-    return number.replace("-", "−")
 
 
 def kp_text(value):
@@ -48,6 +45,19 @@ def g_level(kp):
     return f"G{level}" if level else ""
 
 
+def points_of(values, hours, x, y, numbers, stepped):
+    """For draw_curve, those ``numbers`` of ``values`` that are so many ``hours`` apart;
+    ``stepped``: each is one of all the time to the next."""
+    for number in numbers:
+        value = values[number]
+        if value is None:
+            yield None
+            continue
+        yield QPointF(x(number * hours), y(value))
+        if stepped:
+            yield QPointF(x((number + 1) * hours), y(value))
+
+
 class IndexStrip(TimeRow):
     """One index: its name, its reading at the cursor (or its extreme over the
     day) and its scale in the gutter, the values on the column, or a sentence."""
@@ -60,9 +70,14 @@ class IndexStrip(TimeRow):
         self.trouble = False
         self.setFixedHeight(self.heights[1])
         self.setCursor(Qt.CrossCursor)
-        self.setToolTip(tip)
+        self._tip = tip
+        self._explain()
+        axis.moves.changed.connect(self._explain)
         for signal in (axis.window_changed, axis.cursor_changed, axis.column_changed):
             signal.connect(self.update)
+
+    def _explain(self):
+        self.setToolTip(f"{self._tip}\n{HINT.format(how_to_go_about(self.axis.moves))}")
 
     def has_values(self):
         raise NotImplementedError
@@ -71,9 +86,20 @@ class IndexStrip(TimeRow):
         self.text, self.trouble = text, trouble
         self.update()
 
+    def value_text_at(self, hours):
+        """What it is at ``hours``, or "no data"."""
+        raise NotImplementedError
+
+    def told_at(self, hours):
+        return hours, self.value_text_at(hours) if self.has_values() else "", None
+
+    def largest(self):
+        """Its extreme over the day, "" if none of its values is known."""
+        raise NotImplementedError
+
     def reading(self):
         """The gutter's second line."""
-        return ""
+        return self.largest() if self.axis.cursor is None else self.value_text_at(self.axis.cursor)
 
     def scale(self):
         """``(top, bottom)`` of the column, as text."""
@@ -127,7 +153,7 @@ class SeriesStrip(IndexStrip):
 
     def set_values(self, values, step):
         self.values, self.step, self.text = values, step, ""
-        known = [value for value in values if value is not None]
+        known = [value for value in values if value is not None] or [self.least]
         pad = 0.08 * ((max(known) - min(known)) or 1)
         self.low = self.least if min(known) >= self.least else min(known) - pad
         self.high = self.most if max(known) <= self.most else max(known) + pad
@@ -140,23 +166,38 @@ class SeriesStrip(IndexStrip):
     def _value_text(self, value):
         return true_minus(f"{value:.{self.digits}f} {self.unit}")
 
-    def value_at(self, hours):
-        return self.values[min(int(hours * 60 // self.step), len(self.values) - 1)]
+    def _index_at(self, hours):
+        """Of the value at ``hours``: the one that is over them, or on a curve the nearest."""
+        steps = hours * 60 / self.step
+        return min(int(steps) if self.stepped else round(steps), len(self.values) - 1)
 
-    def reading(self):
-        hours = self.axis.cursor
-        if hours is not None:
-            value = self.value_at(hours)
-            return "no value" if value is None else self._value_text(value)
+    def value_text_at(self, hours):
+        value = self.values[self._index_at(hours)]
+        return "no data" if value is None else self._value_text(value)
+
+    def told_at(self, hours):
+        if not self.has_values():
+            return super().told_at(hours)
+        index = self._index_at(hours)
+        value = self.values[index]
+        point = None if value is None else (self._height_of(value), theme_manager.palette["curve"])
+        return hours if self.stepped else index * self.step / 60, self.value_text_at(hours), point
+
+    def largest(self):
         known = [value for value in self.values if value is not None]
         word = "max" if self.extreme is max else "min"
-        return f"{word} {self._value_text(self.extreme(known))}"
+        return f"{word} {self._value_text(self.extreme(known))}" if known else ""
 
     def scale(self):
         return true_minus(f"{self.high:.0f}"), true_minus(f"{self.low:.0f}")
 
+    def _height_of(self, value):
+        """Where on the strip that is."""
+        bottom = self.height() - STRIP_GAP - 1
+        return bottom - 2 - (value - self.low) / (self.high - self.low) * (bottom - 4)
+
     def paint_values(self, painter, body, x, palette):
-        y = lambda value: body.bottom() - 2 - (value - self.low) / (self.high - self.low) * (body.height() - 4)
+        y = self._height_of
         for level in self.levels:
             if self.low <= level <= self.high:
                 painter.setPen(QPen(QColor(palette["line"]), 1, Qt.DotLine))
@@ -164,27 +205,11 @@ class SeriesStrip(IndexStrip):
         if self.zero and self.low <= 0 <= self.high:
             painter.setPen(QPen(QColor(palette["text_3"]), 1))
             painter.drawLine(QPointF(body.left(), y(0)), QPointF(body.right(), y(0)))
-        hours = self.step / 60
+        there = self.axis.in_view(self.step, len(self.values))
 
         def curve(painter):
             painter.setPen(QPen(QColor(palette["curve"]), 1.2))
-            run = []
-
-            def finish():
-                if len(run) == 1:
-                    painter.drawPoint(run[0])
-                elif run:
-                    painter.drawPolyline(QPolygonF(run))
-                run.clear()
-
-            for index, value in enumerate(self.values):
-                if value is None:
-                    finish()
-                elif self.stepped:
-                    run += [QPointF(x(index * hours), y(value)), QPointF(x((index + 1) * hours), y(value))]
-                else:
-                    run.append(QPointF(x(index * hours), y(value)))
-            finish()
+            draw_curve(painter, points_of(self.values, self.step / 60, x, y, there, self.stepped))
 
         self._curve.paint(painter, self, (body, x(0), x(24), self.values, self.step), curve)
 
@@ -217,14 +242,14 @@ class KpStrip(IndexStrip):
     def scale(self):
         return f"{self.top:.0f}", "0"
 
-    def reading(self):
-        known = [value for value in self.kp if value is not None]
-        hours = self.axis.cursor
-        if hours is None:
-            return f"max {kp_text(max(known))} {g_level(max(known))}".rstrip()
-        value = self.kp[int(hours // 3)]
-        text = "no value" if value is None else f"{kp_text(value)} {g_level(value)}".rstrip()
-        half = self.hp30[int(hours * 2)] if self.hp30 else None
+    def largest(self):
+        most = max((value for value in self.kp if value is not None), default=None)
+        return "" if most is None else f"max {kp_text(most)} {g_level(most)}".rstrip()
+
+    def value_text_at(self, hours):
+        value = self.kp[min(int(hours // 3), 7)]
+        text = "no data" if value is None else f"{kp_text(value)} {g_level(value)}".rstrip()
+        half = self.hp30[min(int(hours * 2), 47)] if self.hp30 else None
         return text if half is None else f"{text}, Hp30 {half:.1f}"
 
     def paint_values(self, painter, body, x, palette):
@@ -251,16 +276,7 @@ class KpStrip(IndexStrip):
                 painter.drawText(QRectF(left, place, right - left, LABEL_HEIGHT), Qt.AlignCenter, label)
         if self.hp30:
             painter.setPen(QPen(QColor(palette["curve"]), 1))
-            run = []
-            for index, value in enumerate(self.hp30):
-                if value is None:
-                    if run:
-                        painter.drawPolyline(QPolygonF(run))
-                    run = []
-                else:
-                    run += [QPointF(x(index / 2), y(value)), QPointF(x((index + 1) / 2), y(value))]
-            if run:
-                painter.drawPolyline(QPolygonF(run))
+            draw_curve(painter, points_of(self.hp30, 0.5, x, y, range(len(self.hp30)), stepped=True))
 
 
 class IndicesPanel(QWidget):

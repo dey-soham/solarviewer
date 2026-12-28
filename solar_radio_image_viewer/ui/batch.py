@@ -13,6 +13,7 @@ with processing/outputs.py.
 import errno
 import multiprocessing
 import os
+import re
 from multiprocessing.reduction import ForkingPickler
 
 from PyQt5.QtCore import QCoreApplication, QThread, pyqtSignal
@@ -21,6 +22,10 @@ from ..processing.outputs import discard_part
 from ..processing.stokes import get_available_stokes
 from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from ..utils.saved_settings import saved
+
+
+# A full disk in the words of the system and of astropy, and a share of it used up
+NO_ROOM = re.compile("No space left on device|Not enough space on disk|Disk quota exceeded")
 
 
 def _run_task(job):
@@ -36,7 +41,8 @@ def _run_task(job):
     except Exception as e:
         # (the image comes first in the tasks of the tools)
         image = task[0] if isinstance(task, (tuple, list)) and isinstance(task[0], str) else None
-        return index, False, reason(e, image)
+        why = reason(e, image)
+        return index, False, "The disk is full" if NO_ROOM.search(why) else why
 
 
 def _check_folder(folder):
@@ -104,7 +110,7 @@ def processes_at_once():
 
 # What is said of a task whose process ended
 PROCESS_ENDED = (
-    "The process working on it stopped unexpectedly (CASA crashed, or it ran out of memory)"
+    "The process at work stopped unexpectedly (CASA crashed, or it ran out of memory)"
 )
 
 

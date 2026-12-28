@@ -261,20 +261,6 @@ class RemoteFileCache:
             )
             self._save_metadata()
 
-    def _get_directory_size(self, path: Path) -> int:
-        """Calculate total size of a directory recursively."""
-        total = 0
-        try:
-            for entry in os.scandir(path):
-                # Don't follow symlinks
-                if entry.is_file(follow_symlinks=False):
-                    total += entry.stat(follow_symlinks=False).st_size
-                elif entry.is_dir(follow_symlinks=False):
-                    total += self._get_directory_size(Path(entry.path))
-        except Exception:
-            pass
-        return total
-
     def _partials(self):
         """(path, id of the process that writes it) of the copies not whole."""
         for root, folders, files in os.walk(self.cache_dir):
@@ -308,21 +294,18 @@ class RemoteFileCache:
         Returns:
             (total_bytes, file_count)
         """
+        from ..processing.temp_files import size_of
+
         self._remove_leftovers()
         total_size = 0
         file_count = 0
 
         for entry in list(self._metadata.values()):
-            local_path = Path(entry.local_path)
-            if local_path.exists():
-                try:
-                    if local_path.is_dir():
-                        total_size += self._get_directory_size(local_path)
-                    else:
-                        total_size += local_path.stat().st_size
-                    file_count += 1
-                except Exception:
-                    pass
+            try:
+                total_size += size_of(entry.local_path)
+                file_count += 1
+            except OSError:  # (it was deleted)
+                pass
 
         return total_size, file_count
 

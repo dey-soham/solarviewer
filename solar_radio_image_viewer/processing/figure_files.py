@@ -96,10 +96,14 @@ def pixels_in_steps(figure, scale, dpi, transparent=False):
         return np.array(canvas.buffer_rgba())
 
 
-def write_figure(figure, path, kind, scale, dpi, transparent=False, title=""):
-    """``figure`` as the file ``path`` of ``kind``. In one that is not of
+def figure_file(figure, kind, scale, dpi, transparent=False, title=""):
+    """The bytes of a file of ``kind`` with ``figure``. In one that is not of
     pixels ``dpi`` is of what cannot be kept as it is. A PNG, a PDF and an SVG
-    have the ``title`` among their own properties, if there is one."""
+    have the ``title`` among their own properties, if there is one.
+
+    In memory, since Pillow and Matplotlib, when they write to a disk that is
+    full, end in errors of their own that do not say so."""
+    file = io.BytesIO()
     if kind in OF_PIXELS:
         columns, rows = size_in_pixels(*(figure.get_size_inches() * scale), dpi)
         if columns * rows > MOST_PIXELS:  # (of a name typed: the window had another kind chosen)
@@ -114,14 +118,15 @@ def write_figure(figure, path, kind, scale, dpi, transparent=False, title=""):
         if title and kind == "PNG":
             said["pnginfo"] = PngInfo()
             said["pnginfo"].add_text("Title", title)
-        image.save(path, format=kind, dpi=(dpi, dpi), **OF_PIXELS[kind], **said)
-        return
+        image.save(file, format=kind, dpi=(dpi, dpi), **OF_PIXELS[kind], **said)
+        return file.getvalue()
     write = {"PDF": _write_pdf, "SVG": _write_svg, "EPS": _write_eps}[kind]
     says = {"Title": title} if title else None
     # Text as text: the letters embedded, or in an SVG named by their font
     with matplotlib.rc_context({"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none"}):
         with _drawn_with(figure, dpi * scale, transparent):
-            write(figure, path, scale, says)
+            write(figure, file, scale, says)
+    return file.getvalue()
 
 
 class NoRoom(Exception):
@@ -160,35 +165,41 @@ class Page:
         for part in self.figure.subfigs or [self.figure]:
             clear_figure(part)
 
-    def write(self, path, kind, dpi, transparent=False):
+    def as_file(self, kind, dpi, transparent=False):
+        """The bytes of a file of ``kind`` with the page."""
         with look(self._dark):
-            write_figure(self.figure, path, kind, self._scale, dpi, transparent, self._title)
+            return figure_file(self.figure, kind, self._scale, dpi, transparent, self._title)
+
+    def write(self, path, kind, dpi, transparent=False):
+        data = self.as_file(kind, dpi, transparent)
+        with open(path, "wb") as file:
+            file.write(data)
 
 
 # (Matplotlib's writers of these three load what cuts fonts to size, 60 ms: with the
 # first file and not with the window)
-def _write_pdf(figure, path, scale, says):
+def _write_pdf(figure, file, scale, says):
     """As FigureCanvasPdf.print_pdf, but on a page ``scale`` times as large."""
     from matplotlib.backends.backend_mixed import MixedModeRenderer
     from matplotlib.backends.backend_pdf import Op, PdfFile, RendererPdf
 
     dpi, figure.dpi = figure.dpi, 72  # (the points of a PDF)
     width, height = figure.get_size_inches()
-    file = PdfFile(path, metadata=says)
+    pdf = PdfFile(file, metadata=says)
     try:
-        file.newPage(width * scale, height * scale)
-        file.output(scale, 0, 0, scale, 0, 0, Op.concat_matrix)
+        pdf.newPage(width * scale, height * scale)
+        pdf.output(scale, 0, 0, scale, 0, 0, Op.concat_matrix)
         # (what lies beyond these is left out: in the units it is drawn in)
-        file.width, file.height = width, height
-        renderer = MixedModeRenderer(figure, width, height, dpi, RendererPdf(file, dpi, height, width))
+        pdf.width, pdf.height = width, height
+        renderer = MixedModeRenderer(figure, width, height, dpi, RendererPdf(pdf, dpi, height, width))
         figure.draw(renderer)
         renderer.finalize()
-        file.finalize()
+        pdf.finalize()
     finally:
-        file.close()
+        pdf.close()
 
 
-def _write_svg(figure, path, scale, says):
+def _write_svg(figure, file, scale, says):
     from matplotlib.backends.backend_svg import FigureCanvasSVG
 
     text = io.StringIO()
@@ -198,21 +209,19 @@ def _write_svg(figure, path, scale, says):
     # How large the picture is, and not the units it is drawn in (its viewBox)
     for name, side in sides:
         text = re.sub(rf'(<svg\b[^>]*\b{name}=")[^"]*', rf"\g<1>{side:g}pt", text, count=1)
-    with open(path, "w", encoding="utf-8") as file:
-        file.write(text)
+    file.write(text.encode())
 
 
-def _write_eps(figure, path, scale, _says):
+def _write_eps(figure, file, scale, _says):
     from matplotlib.backends.backend_ps import FigureCanvasPS
 
-    file = io.BytesIO()
+    drawn = io.BytesIO()
     width, height = figure.get_size_inches() * 72 * scale
-    FigureCanvasPS(figure).print_eps(file)
-    text = file.getvalue()
+    FigureCanvasPS(figure).print_eps(drawn)
+    text = drawn.getvalue()
     text = re.sub(rb"%%BoundingBox:.*", b"%%%%BoundingBox: 0 0 %d %d" % (np.ceil(width), np.ceil(height)), text, count=1)
     text = re.sub(rb"%%HiResBoundingBox:.*", b"%%%%HiResBoundingBox: 0 0 %f %f" % (width, height), text, count=1)
     # The first command of the page itself
     prolog, end, page = text.partition(b"%%EndProlog")
     page = page.replace(b"mpldict begin\n", b"mpldict begin\n%f %f scale\n" % (scale, scale), 1)
-    with open(path, "wb") as out:
-        out.write(prolog + end + page)
+    file.write(prolog + end + page)
