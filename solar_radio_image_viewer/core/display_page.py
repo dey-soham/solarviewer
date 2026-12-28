@@ -30,6 +30,7 @@ from ..tools.image_stats import IMAGE_STATISTICS_TIPS
 from ..tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.controls import Section, Switch
 from ..ui.errors import say_image_needed
+from ..ui.folding_page import APART, FoldingPage
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.icons import set_icon
@@ -38,7 +39,7 @@ from ..ui.overlay_row import OverlayRow
 from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
-from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
+from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, set_tone
 from ..ui.widgets import inline_unit, link_button, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
@@ -105,19 +106,22 @@ class DisplayPageMixin:
     """
 
     def _display_page(self):
-        page = QWidget()
-        layout = _rows_of(page, SPACE_XL)
+        body = QWidget()
+        layout = _rows_of(body, APART)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         # What is of the pane's own image: a composite in its place has its own
         # colours (composite_layers.show_layers)
         self.intensity_block = QWidget()
-        own = _rows_of(self.intensity_block, SPACE_XL)
+        own = _rows_of(self.intensity_block, APART)
         for section in (self._polarization_section(), self._colours_section(), self._range_section()):
             own.addWidget(section)
-        layout.addWidget(self.intensity_block)
-        layout.addWidget(self._overlays_section())
-        layout.addWidget(self._reading_section())
+        overlays, reading = self._overlays_section(), self._reading_section()
+        for block in (self.intensity_block, overlays, reading):
+            layout.addWidget(block)
         layout.addStretch()
+        page = FoldingPage(body, overlays, within=(own,))
+        page.follow(reading)
+        page.folded.connect(self._say_what_is_on)
         return page
 
     # ------------------------------------------------------- the polarization
@@ -126,15 +130,15 @@ class DisplayPageMixin:
         with one of those (_follow_threshold_use)."""
         self.polarization_block = section = Section("Polarization")
         self.threshold_entry = QLineEdit("10")
-        fit_width_to_text(self.threshold_entry, "000.0σ")
         self.threshold_entry.setAccessibleName("Threshold")
         self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
         inline_unit(self.threshold_entry, "σ")
         self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
-        fit_width_to_text(self.sun_limit_entry, "000.0′")
         self.sun_limit_entry.setAccessibleName("Within")
         self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
         inline_unit(self.sun_limit_entry, "′")
+        for entry in (self.threshold_entry, self.sun_limit_entry):
+            fit_width_to_text(entry, "000.0σ")  # (one as wide as the other)
         take_comma(self.threshold_entry, self.sun_limit_entry)
         self._threshold_controls = {}  # with their tooltips
         for words, field, tip in (
@@ -190,6 +194,7 @@ class DisplayPageMixin:
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSelected.connect(self.update_display)
         self.cmap_combo.colormapSeen.connect(self.update_display)  # (while one goes through the list)
+        self.cmap_combo.looks = self.instrument_looks
         section.body.addWidget(_row("Colormap", self.cmap_combo))
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
@@ -579,6 +584,9 @@ class DisplayPageMixin:
             button.setChecked(mode == rule)
         self._preset_group.setExclusive(True)
         self.more_ranges_button.setChecked(rule is not None and rule not in RANGE_PRESETS)
+        # (an image alone has none to share its range with; until its folder is listed that is not known)
+        alone = len(self.timeline.steps) == 1 and (self.page is None or len(self.page.panes) == 1)
+        self.keep_range_switch.setVisible(not alone)
         said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
         if said or self.current_image_data is None:
             pass
@@ -610,13 +618,17 @@ class DisplayPageMixin:
             "Title and labels…", self.show_plot_customization_dialog,
             "The title, the names of the axes and of the colorbar, the size of the text, and the ground of the picture",
         )
-        section = Section("On the picture", action=self.plot_style_btn)
+        self.overlays_block = section = Section("On the picture", action=self.plot_style_btn, fold="on_the_picture")
         self._overlay_rows = []
+        one_list = QWidget()  # (one row right under the other)
+        rows = _rows_of(one_list, 0)
+        section.body.addWidget(one_list)
 
         def row(name, icon, tip, called, settings, changed=self.on_checkbox_changed):
             its = OverlayRow(name, icon, tip, called, settings)
             its.switch.stateChanged.connect(changed)
-            section.body.addWidget(its)
+            its.switch.toggled.connect(self._say_what_is_on)
+            rows.addWidget(its)
             self._overlay_rows.append(its)
             return its.switch, its.button
 
@@ -646,6 +658,15 @@ class DisplayPageMixin:
         )
         return section
 
+    def _say_what_is_on(self, *_):
+        """Folded, the block says at its heading what lies on the picture."""
+        folded = not self.overlays_block.is_open()
+        rows = [row for row in self._overlay_rows if not row.isHidden()]
+        on = [row.label.text() for row in rows if row.switch.isChecked()] if folded else []
+        self.plot_style_btn.setVisible(not folded)
+        self.overlays_block.set_aside(", ".join(on) if len(on) < 3 else f"{len(on)} of {len(rows)}")
+        self.overlays_block.aside.setToolTip(", ".join(on) if len(on) > 2 else "")
+
     def _open_card(self, key):
         """The settings of the overlay ``key`` ("beam"), in a card beside its
         row. The menus and the search field ask for it too."""
@@ -660,7 +681,7 @@ class DisplayPageMixin:
         if row.isHidden():
             self.show_status_message(switch.toolTip())  # (why this image has none)
             return
-        self.display_page.ensureWidgetVisible(row)
+        self.display_page.bring(row)
         show_overlay_card(self, key, row)
 
     def show_beam_settings(self):
