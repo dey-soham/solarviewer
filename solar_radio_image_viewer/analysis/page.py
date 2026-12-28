@@ -1,11 +1,14 @@
 """
-What the pages of the Time series window have in common: a plot, beside it a
-narrow column of controls with the list of the curves, and in the plot's place,
-while there is nothing to show, what to do about it.
+What the pages of the window Light curves and spectra have in common: a plot, at
+its right what can be set of it in a few rows, with blocks that open for the
+rest, and in the plot's place, while there is nothing to show, what is missing
+and what brings it.
 """
 
+import math
 import re
 from collections import Counter
+from functools import partial
 from itertools import zip_longest
 from typing import Callable, NamedTuple, Optional
 
@@ -17,7 +20,6 @@ from PyQt5.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -38,10 +40,12 @@ from ..processing.fits_io import image_stem
 from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
-from ..ui.controls import Switch
+from ..ui.controls import Section, Switch
 from ..ui.product_names import product_words
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
-from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, quiet_button, segmented
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
+from ..ui.value_rows import true_minus
+from ..ui.widgets import ScrollPage, empty_note, link_button, segmented
+from ..ui.work_window import COLUMN, REACH, Block, Rows
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .measuring import NUMBERS, images
@@ -51,8 +55,12 @@ from .speeds import RSUN
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
 ALL_CSV = FileKind("CSV files, every quantity", (".csv",))
 LENGTH_UNIT = "timeSeries/lengthUnit", "arcsec"
-SIDE = 304  # px, the column of controls: "110.74 MHz" and "1.72941 ± 0.00045" go beside each other
+SIDE = REACH + COLUMN  # px, the column of what can be set
+NOTE_WIDTH = 440  # px, of the lines that say what is missing
+MANY = 6  # curves: with more there is a button to hide them all
+DIGITS = 5  # of a value: as many as mean something
 WHOLE = "whole"  # the key of the whole image's curve
+DRAW_REGION = "Draw a region"
 
 # What of a region a page can show, by its name in QUANTITIES, and what a menu
 # says of it
@@ -64,11 +72,13 @@ TIPS = {
     "rms": "The root mean square of the values",
     "min": "The lowest value",
     "noise": "The RMS of the RMS box: the whole image's, whatever the region",
-    "snr": "The highest value over the noise",
+    "snr": "The highest value over the noise: how far the brightest point stands out of it",
     "x_peak": "Where the highest value is: its column in the image",
     "y_peak": "Where the highest value is: its row in the image",
 }
-
+# What the window calls some of them, by the words there are for them elsewhere.
+# (In files they are called what they are in QUANTITIES.)
+CALLED = {"min": "Lowest", "snr": "Dynamic range"}
 
 # What some of them need, which not all images have
 NEEDS = {
@@ -81,9 +91,12 @@ NEEDS = {
 class Missing(NamedTuple):
     """Why a page has nothing to show, and what the user can do."""
 
-    note: str
+    title: str  # what is missing: "No line yet"
+    note: str = ""  # why, and what to do, in a sentence
     button: str = ""
     does: Optional[Callable] = None
+    takes: str = ""  # what that takes: "9,984 images, about 40 s"
+    other: Optional[tuple] = None  # another way: (a verb, what it does)
 
 
 def key_of(region):
@@ -91,12 +104,12 @@ def key_of(region):
     return WHOLE if region is None else region.key
 
 
-def frequency_colours(count, on_white=None):
+def frequency_colours(count, dark=None):
     """A colour for each of ``count`` frequencies, from red for the lowest to
-    blue, as a composite image has them; darker on white (None: in the light
-    theme)."""
+    blue, as a composite image has them; darker where the ground is not ``dark``
+    (None: as in the theme)."""
     colours = [QColor(colour) for colour in colours_in_order(count)]
-    if on_white if on_white is not None else not theme_manager.is_dark:
+    if not (theme_manager.is_dark if dark is None else dark):
         colours = [_dark_enough(colour) for colour in colours]
     return [colour.name() for colour in colours]
 
@@ -119,6 +132,23 @@ def column_name(name):
 def within(name):
     """The ``name`` of a curve within a sentence: a region's is as it is."""
     return "the whole image" if name == "Whole image" else name
+
+
+def in_a_column(values):
+    """How ``values`` (NaN: none) are written one under the other: with the same decimals, those of
+    the largest, or more where a small one would have less than three digits. Where they are
+    too far apart for that each is as it is alone."""
+    texts = [readable_number(value, DIGITS) for value in values]
+    sizes = [abs(value) for value in values if value and np.isfinite(value)]
+    if len(sizes) > 1 and not any("×" in text for text in texts):
+        high, low = (math.floor(math.log10(size)) + 1 for size in (max(sizes), min(sizes)))  # (digits before the point)
+        decimals = max(0, DIGITS - high, 3 - low)
+        if high + decimals <= DIGITS + 2:
+            wanted = [f"{value:,.{decimals}f}" if np.isfinite(value) else "" for value in values]
+            spare = min(len(text) - len(text.rstrip("0")) for text in wanted if text) if decimals else 0
+            cut = decimals + 1 if spare >= decimals > 0 else spare  # (with the point, where nothing follows it)
+            texts = [(own[: len(own) - cut] if own else text) for own, text in zip(wanted, texts)]
+    return list(map(true_minus, texts))
 
 
 def _dark_enough(colour):
@@ -180,6 +210,52 @@ def show_length_unit(buttons, known):
     return unit
 
 
+def scale_choice(linear, logarithmic, chosen):
+    """Buttons for a linear or a logarithmic scale, in this order on every page, as
+    from ``choice``: the first two are what their tooltips say."""
+    return choice(((False, "Linear", linear), (True, "Logarithmic", logarithmic)), chosen)
+
+
+def one_of(names, tip=""):
+    """A list to choose from as wide as its place, however long its texts are:
+    ``names`` are (text, what it stands for, its tooltip) of each."""
+    box = QComboBox()
+    box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    box.setMinimumContentsLength(8)
+    box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+    box.setToolTip(tip)
+    for text, stands_for, own_tip in names:
+        box.addItem(text, stands_for)
+        box.setItemData(box.count() - 1, own_tip, Qt.ToolTipRole)
+    return box
+
+
+def show_state(switch, on):
+    """The ``switch`` is on or off, as it was chosen elsewhere."""
+    switch.blockSignals(True)
+    switch.setChecked(on)
+    switch.blockSignals(False)
+    switch.update()
+
+
+def way(words, does, tip=""):
+    """A link in a column, as wide as its ``words``, that ``does`` something."""
+    link = link_button(words, lambda: does(), flush=True)
+    link.setAutoDefault(False)
+    link.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+    link.setToolTip(tip)
+    return link
+
+
+def hint(text="", tip=""):
+    """A line of small text about what is over it."""
+    label = QLabel(text)
+    label.setObjectName("Hint")
+    label.setWordWrap(True)
+    label.setToolTip(tip)
+    return label
+
+
 def _line_icon(curve):
     """The line ``curve`` is drawn with, as a key to it."""
     ratio, size = 2, QSize(18, 14)
@@ -213,27 +289,37 @@ class _CurveBox(QCheckBox):
         painter.drawControl(QStyle.CE_CheckBox, option)
 
 
-class CurveList(QWidget):
+class Heading(Section):
+    """A block that is always open, its heading and what is in it in line with the rows."""
+
+    def __init__(self, title, action=None):
+        super().__init__(title, aside="", action=action)
+        for part in (self.head, self.body):
+            part.setContentsMargins(REACH, 0, 0, 0)
+
+
+class CurveList(Heading):
     """The curves of a plot by their names: a tick shows or hides each, and
     at the right is its value at the image on screen."""
 
-    def __init__(self, toggled):
-        super().__init__()
+    def __init__(self, toggled, toggled_all):
+        self._all = way("Hide all", lambda: toggled_all(self._any_shown))
+        super().__init__("Curves", action=self._all)
         self._toggled = toggled  # called with the key of a curve
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
-        head, self.where = kicker_row("Curves")
-        layout.addWidget(head)
+        self.where = self.aside
+        self._any_shown = True
         self._rows = QVBoxLayout()
         self._rows.setSpacing(2)
-        layout.addLayout(self._rows)
+        self.body.addLayout(self._rows)
         self._made = []  # (box, value, what else is known of it) of each row there is
 
     def show_curves(self, entries):
         """``entries``: (key, curve, whether it is shown) of each."""
         while len(self._made) < len(entries):
             self._add_row()
+        self._any_shown = any(on for _key, _curve, on in entries)
+        self._all.setText("Hide all" if self._any_shown else "Show all")
+        self._all.setVisible(len(entries) > MANY)
         for at, (box, _value, _note) in enumerate(self._made):
             there = at < len(entries)
             box.parentWidget().parentWidget().setVisible(there)
@@ -251,7 +337,7 @@ class CurveList(QWidget):
     def show_values(self, where, texts, notes=()):
         """``texts``, the value of each curve, are those at ``where``;
         ``notes``, (text, tooltip) of each, stand under them."""
-        self.where.setText(where)
+        self.set_aside(where)
         for (_box, value, note), text, more in zip_longest(self._made, texts, notes):
             more, tip = more or ("", "")
             value.setText(text or "")
@@ -269,7 +355,7 @@ class CurveList(QWidget):
         box.setIconSize(QSize(18, 14))
         box.toggled.connect(lambda _on: self._toggled(box.key))
         value, note = QLabel(), QLabel()
-        value.setToolTip("Its value in the image on screen")
+        value.setToolTip("Its value in the image on the picture")
         note.setObjectName("Meta")
         note.setAlignment(Qt.AlignRight)
         note.setWordWrap(True)
@@ -286,30 +372,103 @@ class CurveList(QWidget):
         self._made.append((box, value, note))
 
 
+class Nothing(QWidget):
+    """In the place of a plot that cannot be: what is missing, and what brings it."""
+
+    def __init__(self):
+        super().__init__()
+        self._instead = None  # the Missing that it says
+        self.title, self.note, self.takes = QLabel(), empty_note(""), QLabel()
+        self.title.setObjectName("Title")
+        self.takes.setObjectName("Hint")
+        for label in (self.title, self.takes):
+            label.setAlignment(Qt.AlignCenter)
+        self.title.setWordWrap(True)
+        self.remedy = QPushButton()
+        self.remedy.setObjectName("PrimaryButton")
+        self.remedy.setAutoDefault(False)
+        self.remedy.clicked.connect(lambda: self._instead.does())
+        self.other = link_button("", lambda: self._instead.other[1]())
+        self.other.setAutoDefault(False)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(SPACE_S)
+        layout.addStretch(2)
+        for widget, before in ((self.title, 0), (self.note, 0), (self.remedy, SPACE_S), (self.takes, 0), (self.other, 0)):
+            layout.addSpacing(before)
+            layout.addWidget(widget, 0, Qt.AlignHCenter)
+        layout.addStretch(3)
+
+    def say(self, instead):
+        self._instead = instead
+        for label, text in ((self.title, instead.title), (self.note, instead.note)):
+            label.setText(text)
+            label.setFixedSize(NOTE_WIDTH, label.heightForWidth(NOTE_WIDTH))  # (a layout asks only for one line)
+        self.remedy.setText(instead.button)
+        self.takes.setText(instead.takes)
+        self.other.setText(instead.other[0] if instead.other else "")
+        for widget, there in (
+            (self.note, instead.note), (self.remedy, instead.button), (self.takes, instead.takes), (self.other, instead.other)
+        ):
+            widget.setVisible(bool(there))
+
+
+class AtThisTime(Heading):
+    """The ways to the other windows, at the time of the image on screen."""
+
+    WAYS = (
+        (
+            "Solar activity", "The flares, radio bursts and mass ejections of that day",
+            lambda model: model.pane.show_noaa_events_for_current_image(),
+        ),
+        ("Helioviewer", "What the Sun looked like then in other light", lambda model: model.pane.open_helioviewer_with_time()),
+        (
+            "Radio spectra", "Get the spectra that radio telescopes on the ground took then",
+            lambda model: model.viewer.launch_radio_data_downloader_gui(),
+        ),
+    )
+
+    def __init__(self, model):
+        super().__init__("At this time")
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_M)
+        for words, tip, does in self.WAYS:
+            row.addWidget(way(words, partial(does, model), tip))
+        row.addStretch()
+        self.body.addLayout(row)
+
+    def say(self, when):
+        """It is of the image taken ``when``, a datetime; None: of one that does not say it."""
+        self.set_aside(f"{when:%H:%M:%S} UTC" if when is not None else "")
+        self.setVisible(when is not None)
+
+
 class Page(QWidget):
     """One way to look at what the images measure. The window has a button
-    for each (``name``, ``tip``), and asks it for its ``table``."""
+    for each (``word``, ``tip``), and asks it for its ``sheet``."""
 
-    name = tip = ""
+    name = word = tip = ""  # (its name is that in files; ``word`` is what it is called on screen)
     # What there is to choose from: {name: (what it is called, what a menu says
-    # of it)}, under this title
+    # of it)}
     quantities = {name: (QUANTITIES[name].label, tip) for name, tip in TIPS.items()}
-    quantity_title = "Quantity"
+    called = CALLED  # and on screen, where that is another word
+    offered = tuple(quantities)  # which of them the list has
     needs = NEEDS  # what some of them take
+    quantity_title = "Value"
     follow_text = "Regions follow the Sun"
-    follow_tip = (
-        "The Sun moves through images in RA and Dec: each region is measured where it was\n"
-        "drawn on the Sun. Off, it stays at the same pixels. The Sun's own rotation is not followed"
+    follow_tip = "The Sun's own rotation is not followed"
+    followed = (
+        "The Sun moves through images in RA and Dec: a region is measured where it was drawn on the Sun. Off, it stays at the "
+        "same pixels."
     )
-    region_tip = "Drag a box over a source on the image: it gets a curve of its own"
-    without_region = "None yet: the whole image is measured"
-    data_kinds = (SHOWN_CSV, ALL_CSV)  # what Save data… offers
+    region_tip = "Drag a box over a source on the picture: it gets a curve of its own"
+    data_kinds = (SHOWN_CSV, ALL_CSV)  # what Save numbers… offers
     # What the window's buttons take along of it
     copies = "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)"
-    exports = "Save the plot as a figure for a paper: PNG, PDF or SVG"
-    saves = "Save the numbers shown, or those of every quantity, as a table (CSV)"
+    exports = "Save the plot as a figure for a paper or a talk (Ctrl+S)"
+    saves = "Save the numbers shown, or those of every value, as a table (CSV)"
     finds = NUMBERS  # what is measured for it, of measuring.NUMBERS, SOURCE and LINE
     layer_class = None  # what shows something of it on the image, a tools/series_layer.SeriesLayer
+    divide_switch = region_link = None  # (build_divide, build_list)
     turned_to = pyqtSignal(str)  # the user wants the page of that name
     changed = pyqtSignal()  # the user has chosen something else to see on this one
 
@@ -321,93 +480,114 @@ class Page(QWidget):
         # What is on the image of the pane followed, while the page is shown:
         self.layer = None  # what shows something of it, and ...
         self._asking = None  # ... what asks for a region (tools/series_layer.RegionWanted)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_L)
-        self._stack = QStackedWidget()
-        self._note = empty_note("")
-        self._remedy = QPushButton()
-        self._remedy.setAutoDefault(False)
-        self._remedy.clicked.connect(lambda: self._instead.does())
-        self._stack.addWidget(plot)
-        self._nothing = empty_page(self._note, self._remedy)
-        self._stack.addWidget(self._nothing)
-        layout.addWidget(self._stack, 1)
         self._missing = None  # why there is nothing to show at all (a Missing)
         self._instead = None  # the Missing that is shown in the plot's place
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(SPACE_L, 0, 0, SPACE_M)
+        layout.setSpacing(SPACE_XL - REACH)
+        self._stack = QStackedWidget()
+        self._nothing = Nothing()
+        self._note, self._remedy = self._nothing.note, self._nothing.remedy
+        self._stack.addWidget(plot)
+        self._stack.addWidget(self._nothing)
+        layout.addWidget(self._stack, 1)
+        self.side = ScrollPage(self._build_side())
+        self.side.setFixedWidth(SIDE + SPACE_L)
+        layout.addWidget(self.side)
 
+    def _build_side(self):
+        """What can be set of the plot: a few rows, then blocks."""
         self.controls = QWidget()
-        column = self._column = QVBoxLayout(self.controls)
-        column.setContentsMargins(SPACE_L, SPACE_L, 0, SPACE_L)
-        column.setSpacing(SPACE_M)
-        self.quantity_box = QComboBox()
+        column = QVBoxLayout(self.controls)
+        column.setContentsMargins(0, 0, SPACE_L, 0)  # (the scroll bar stands in the margin)
+        column.setSpacing(SPACE_L)
+        self.rows = Rows()
+        self.rows.setContentsMargins(REACH, 0, 0, 0)
+        column.addLayout(self.rows)
+        names = [(self.called.get(name, self.quantities[name][0]), name, self.quantities[name][1]) for name in self.offered]
+        self.quantity_box = one_of(names)
         self.quantity_box.setAccessibleName(self.quantity_title)
-        for name, (label, tip) in self.quantities.items():
-            self.quantity_box.addItem(label, name)
-            self.quantity_box.setItemData(self.quantity_box.count() - 1, tip, Qt.ToolTipRole)
-        self.quantity_box.activated.connect(lambda _index: self._quantity_chosen())
-        head, self.quantity_label = kicker_row(self.quantity_title)
-        column.addWidget(head)
-        column.addWidget(self.quantity_box)
-        self._whose_kelvin = QLabel()
-        self._whose_kelvin.setObjectName("Hint")
-        self._whose_kelvin.setWordWrap(True)
-        column.addWidget(self._whose_kelvin)
-        self.follow_switch = Switch(self.follow_text)
-        self.follow_switch.toggled.connect(model.choose_follow)
-        self.build_controls(column)
-        column.addWidget(self.follow_switch)
-        self.build_list(column)
-        column.addStretch()
-        side = QFrame()
-        side.setObjectName("SidePanel")
-        side.setFixedWidth(SIDE)
-        box = QVBoxLayout(side)
-        box.setContentsMargins(0, 0, 0, 0)
-        inside = QWidget()
-        parts = QVBoxLayout(inside)
-        parts.setContentsMargins(0, 0, SPACE_M, 0)
-        parts.setSpacing(0)
-        self.build_top(parts)
-        parts.addWidget(self.controls, 1)
-        box.addWidget(ScrollPage(inside))
-        layout.addWidget(side)
         self.quantity_box.setToolTip(self.quantities[self.quantity][1])
+        self.quantity_box.activated.connect(lambda _index: self._quantity_chosen())
+        self._whose_kelvin = hint()
+        self.rows.add(self.quantity_title, self.quantity_box, note=self._whose_kelvin)
+        self.follow_switch = Switch(self.follow_text)
+        self.follow_switch.toggled.connect(self.model.choose_follow)
+        self.build_rows()
+        self.build_blocks(column)
+        column.addStretch()
+        self.at_this_time = AtThisTime(self.model)
+        column.addWidget(self.at_this_time)
+        return self.controls
+
+    @property
+    def plot_area(self):
+        """Where the plot is, or what is said in its place."""
+        return self._stack
 
     # ------------------------------------------------ for each page to say
-    def build_top(self, column):
-        """Add what can be chosen even while there is nothing to show, over
-        the rest of the controls, to the ``column``."""
+    def possible(self):
+        """Whether it can be had of the images there are, whatever is chosen of
+        them, or after something that the user can do here."""
+        return True
 
-    def build_controls(self, column):
-        """Add this page's own controls to the ``column``."""
+    def of_what(self):
+        """What is measured, for the window's first line: "Region 1"."""
+        regions = self.model.subject.regions
+        if len(regions) > 2:
+            return f"{len(regions)} regions and the whole image"
+        return " and ".join([", ".join(region.name for region in regions), "the whole image"]) if regions else "The whole image"
 
-    def build_region_block(self, column, *controls):
-        """Add what has to do with the regions to the ``column``: the way to
-        draw one, the ``controls``, and what is measured while there is none."""
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_S)
-        head = QHBoxLayout()
-        self.region_button = quiet_button("Draw a region", self._draw_region)
-        self.region_button.setToolTip(self.region_tip)
-        head.addWidget(kicker("Region"))
-        head.addStretch()
-        head.addWidget(self.region_button)
-        block.addLayout(head)
-        self._no_region = QLabel(self.without_region)
-        self._no_region.setObjectName("Hint")
-        for widget in (*controls, self._no_region):
-            block.addWidget(widget)
-        column.addLayout(block)
+    def subject(self):
+        """That and of which images, in one line: "Region 1 · 59 images ·
+        110.74 MHz · 13:25:00 to 13:29:54 UTC · Stokes I"."""
+        model, (count, (frequency, rest)), when = self.model, self.shown_images(), ""
+        if self.of_one_time:
+            count, when = self.axis.count(), self.axis.when()
+        elif model.timed:
+            low, high = model.part or model.whole
+            dated = utc(low).date() != utc(high).date()
+            when = " to ".join(dict.fromkeys((self.time_text(low, dated), self.time_text(high, dated)))) + " UTC"
+        frequency = re.sub(r"(\S+) (\S+) to (\S+) \2", r"\1 to \3 \2", frequency)  # (its unit once)
+        return " · ".join(filter(None, [self.of_what(), images(count), frequency, when, rest]))
 
-    def _say_of_regions(self):
-        """What is measured while there is none."""
-        self._no_region.setVisible(not self.model.subject.regions)
+    def how_to(self):
+        """What the mouse does on the plot, in a sentence."""
+        return "Click to go to an image, drag over a part to see only that, double-click to see all"
+
+    def build_rows(self):
+        """Add this page's own to the ``rows``."""
+
+    def build_blocks(self, column):
+        """Add what stands under the rows to the ``column``: the list of what the
+        plot shows, then the blocks."""
 
     def build_list(self, column):
-        """Add the list of what the plot shows to the ``column``."""
-        self.list = CurveList(self._toggle)
+        """Add the list of what the plot shows to the ``column``, and under it the
+        way to one more."""
+        self.list = CurveList(self._toggle, self._toggle_all)
+        self.region_link = way(DRAW_REGION, self.draw_region, self.region_tip)
+        self.list.body.addWidget(self.region_link)
         column.addWidget(self.list)
+
+    def build_divide(self, tip):
+        """Add the switch that divides what is shown by its median: one for all pages."""
+        self.divide_switch = Switch("Divided by the median")
+        self.divide_switch.setToolTip(tip)
+        self.divide_switch.toggled.connect(lambda on: self._choose("divided", on))
+        self.divide_row = self.rows.add("", self.divide_switch)
+
+    def build_follow(self, column, title, name, *rows):
+        """Add the block of how the regions, or the line, go along with the Sun, after
+        ``rows``, (a name, its field) each."""
+        block = self.follow_block = Block(title, "", f"timeSeries/{name}")
+        for row in rows:
+            block.add_row(*row)
+        block.body.addWidget(self.follow_switch, 0, Qt.AlignLeft)
+        self._follow_note = hint(self.followed)
+        block.body.addWidget(self._follow_note)
+        column.addWidget(block)
+        return block
 
     def layer_put(self, layer):
         """``layer`` is on the image from now on."""
@@ -420,11 +600,15 @@ class Page(QWidget):
         """Why there is nothing to show (Missing), or None."""
         model = self.model
         if model.subject.why == "none":
-            return Missing("Open an image to measure the images of its folder.", "Open image…", self._open_image)
+            return Missing(
+                "No image yet", "Open one, and all images of its folder are measured: how bright they are against time, their "
+                "spectrum, and what moves.", "Open an image…", self.open_image,
+            )
         if model.subject.why == "server":
             return Missing(
-                "Images on a server cannot be measured. Download the folder and open one of its images here.",
-                "Open image…", self._open_image,
+                "These images are on a server",
+                "They can be looked at there, not measured. Download the folder and open one of its images here.",
+                "Open an image…", self.open_image,
             )
         return None
 
@@ -434,16 +618,21 @@ class Page(QWidget):
         model = self.model
         if model.series is None or any(len(track.x) > 1 for track in model.chosen):
             return None
-        many = "There is one image at each frequency: they make" if len(model.tracks) > 1 else ""
-        if not many and len(model.subject.channels) > 1:
+        title, many = f"No {what}", ""
+        if len(model.tracks) > 1:
+            many = "There is one image at each frequency: they make"
+        elif len(model.subject.channels) > 1:
             many = f"There is one cube, of one time: its {model.subject.channel_count:,} channels make"
         if many:
-            return Missing(f"{many} a spectrum, but no {what}.", "Show the spectrum", lambda: self.turned_to.emit("Spectrum"))
-        pane, one = model.pane, f"There is one image to step through: a {what} needs several."
+            return Missing(
+                title, f"{many} a spectrum, but not what changes with time.", "Show the spectrum",
+                lambda: self.turned_to.emit("Spectrum"),
+            )
+        pane, one = model.pane, f"There is one image here: a {what} needs several."
         if re.fullmatch(r"\*(\.[^.*?[]+(\.[gf]z)?)?", pane._file_filter_pattern):
-            return Missing(one, "Open image…", self._open_image)
+            return Missing(title, one, "Open an image…", self.open_image)
         # (the filter asks for more than the kind of file: others may be left out)
-        return Missing(one, "Which files…", pane.which_files)
+        return Missing(title, one, "Which files…", pane.which_files)
 
     def _one_frequency(self, what, channels):
         """Why there is no ``what`` ("spectrum") where the images chosen, and
@@ -452,19 +641,21 @@ class Page(QWidget):
         known = [track for track in model.tracks if track.frequency is not None]
         if model.series is None or len(known) < 2 and channels:
             return None
+        title = f"No {what} of one frequency"
         if len(known) < 2:
             where = f"these are all at {known[0].name}" if known else "these do not say theirs"
-            needs = f"A {what} needs images of several frequencies: {where}"
+            needs = f"It needs images of several frequencies: {where}"
             if model.beside is None or model.with_beside:
-                return Missing(f"{needs}.")
+                return Missing(title, f"{needs}.", "Show the light curves", lambda: self.turned_to.emit("Light curves"))
             count = len(model.beside.folders)
             return Missing(
-                f"{needs}, and the folders beside theirs hold {count - 1} more.", f"Measure all {count}", model.take_beside,
+                title, f"{needs}, and the folders beside theirs hold {count - 1} more.", f"Measure all {count}",
+                model.take_beside, model.said_beside(),
             )
         if model.frequency is not None:
             return Missing(
-                f"Only the images at {model.chosen[0].name} are chosen. A {what} needs those of all frequencies.",
-                "All frequencies", lambda: model.choose_frequency(None),
+                title, f"Only the images at {model.chosen[0].name} are chosen. It needs those of all frequencies.",
+                "Take all frequencies", lambda: model.choose_frequency(None),
             )
         return None
 
@@ -515,7 +706,7 @@ class Page(QWidget):
         if window.frameGeometry().intersects(there):
             window.hide()
 
-    def _draw_region(self):
+    def draw_region(self):
         """The user draws one on the image."""
         if self._asking is None:
             self.step_aside()
@@ -539,8 +730,27 @@ class Page(QWidget):
 
     @property
     def label(self):
-        """What the quantity shown is called."""
+        """What the quantity shown is called in files."""
         return self.quantities[self.quantity][0]
+
+    @property
+    def word_for_it(self):
+        """And on screen."""
+        return self.called.get(self.quantity, self.label)
+
+    def named(self, name):
+        """``name`` as that of the values shown: "Peak / median"."""
+        return f"{name} / median" if self.divided else name
+
+    @property
+    def divided(self):
+        """Whether the values are over their median."""
+        return self.model.divided
+
+    def _choose(self, name, value):
+        """The user has chosen another ``value`` of ``name`` ("logarithmic")."""
+        setattr(self.model if name == "divided" else self, name, value)
+        self.show_anew()
 
     def choose_quantity(self, quantity):
         self.quantity_box.setCurrentIndex(self.quantity_box.findData(quantity))
@@ -559,13 +769,15 @@ class Page(QWidget):
         """There may be something else to show."""
         self._put_layer()
         self._missing = self.missing()
-        self.controls.setEnabled(not self._missing)
+        self.side.setVisible(not self._missing)
         self.model.want(self.finds, self.channels(), self.of_one_time)
         self.grow()
 
     def grow(self):
         """More is known of what is shown."""
         self._show_follow()
+        if self.divide_switch is not None:
+            show_state(self.divide_switch, self.divided)
         whose = self.whose_kelvin(self.quantity)
         self._whose_kelvin.setText(whose)
         self._whose_kelvin.setVisible(bool(whose))
@@ -574,12 +786,10 @@ class Page(QWidget):
         self._instead = instead
         self._stack.setCurrentWidget(self._nothing if instead else self.plot)
         if pressed and not (instead and instead.button):
-            # (once it is hidden the keys were those of the next button, which is Close)
+            # (once it is hidden the keys were those of the next button)
             self._stack.currentWidget().setFocus()
         if instead:
-            self._note.setText(instead.note)
-            self._remedy.setText(instead.button)
-            self._remedy.setVisible(bool(instead.button))
+            self._nothing.say(instead)
 
     def found_as(self):
         """The name of the quantity chosen among those that are measured."""
@@ -589,20 +799,65 @@ class Page(QWidget):
         """What to say of images that are measured, but not shown; "" of none."""
         return ""
 
+    def _of_broken(self, regions, what):
+        """The remark (remarks) on images that stand out of all the others and count
+        for ``what``, "the fit"; None where there is none."""
+        model = self.model
+        found = model.broken_chosen(regions) if model.series is not None else ()
+        return self._of_apart(list(map(model.x_of, found)), what, model, "without_broken", "Count again")
+
+    def _of_apart(self, found, what, holder, name, back):
+        """The same of those that are at ``found`` on the axis, None without any.
+        They are left out of ``what`` while ``holder`` has True for that ``name``;
+        ``back``: what a link says that takes them in again."""
+        if not found:
+            return None
+        times = [self.time_text(x) if self.model.timed else f"{x:.0f}" for x in found]
+        named = " and ".join(times) if len(times) < 3 else f"{', '.join(times[:2])} and {len(times) - 2:,} more"
+        tip = (
+            f"More than 10 times the value of the images before and after: {', '.join(times[:12])}.\n"
+            "A broken image has that, or a burst that is in one image alone"
+        )
+
+        def choose(left_out):
+            setattr(holder, name, left_out)
+            self.show_anew()
+
+        if getattr(holder, name):
+            return f"{images(len(found))} left out of {what}: {named}", tip, (back, lambda: choose(False))
+        return f"{images(len(found))} {'stand' if len(found) > 1 else 'stands'} out of all others: {named}", tip, (
+            f"Leave {'them' if len(found) > 1 else 'it'} out of {what}", lambda: choose(True)
+        )
+
+    def _said_of_broken(self, regions, what):
+        """The same for the head of a file, [] while they count."""
+        model = self.model
+        found = model.broken_chosen(regions) if model.without_broken else ()
+        if not found:
+            return []
+        return [f"Left out of {what}, as they stand out of all others: {', '.join(map(model.name_of, found))}"]
+
+    def remarks(self):
+        """What to know of the plot, each (a sentence, its tooltip, a way out of
+        it: (a verb, what it does) or None)."""
+        out = self.left_out()
+        return [(out, "", None)] if out else []
+
     def _unknown(self):
         """What to say where no image has the quantity chosen, or None."""
         if self.model.series is None or self.quantity not in self.needs or not self.model.lacks(self.found_as()):
             return None
-        return Missing(f"These images have no {self.label.lower()}: it takes {self.needs[self.quantity]}.")
+        return Missing(f"No {self.word_for_it.lower()} of these images", f"It takes {self.needs[self.quantity]}.")
 
     def another_size(self, what, draw):
         """What to say where all images are of another size than the one that
         ``what`` ("region") was drawn on; ``draw`` has it drawn again."""
         others = max((table.job.others for _name, table in self.model.tables()), key=len)
-        note = f"These images are {others} than the one the {what} is drawn on: the same pixels are another place there."
+        title = f"The {what} is not on these images"
+        note = f"They are {others} than the one it is drawn on: the same pixels are another place there."
         if self.model.follow:  # (they cannot: _show_follow says why)
-            return Missing(note, f"Draw another {what}", draw)
-        return Missing(note, "Follow the Sun", lambda: self.model.choose_follow(True))
+            return Missing(title, note, f"Draw another {what}", draw)
+        return Missing(title, note, "Follow the Sun", lambda: self.model.choose_follow(True))
 
     def whose_kelvin(self, quantity):
         """That what ``quantity`` is in K of the channels of a cube goes by the
@@ -620,19 +875,26 @@ class Page(QWidget):
     def move(self):
         """Another image is on the viewer's screen."""
 
+    def show_time(self):
+        """The ways to the other windows are at the time of that image."""
+        model = self.model
+        there = model.series is not None and model.on_screen is not None
+        self.at_this_time.say(model.series.frames[model.on_screen].time if there else None)
+
     def show_values(self, where="", at=None):
         """Say what each curve has at a place on the axis, which is called
         ``where``: ``at(curve)`` is the number of its point there, or None."""
-        texts = [self.text_at(curve, at(curve) if at else None) for *_key, curve in self._entries]
+        texts = self.texts_of([(curve, at(curve) if at else None) for *_key, curve in self._entries])
         notes = list(self.notes()) or [("", "")] * len(self._entries)
         for number, (_key, region, *_rest) in enumerate(self._entries):
             if self.model.is_off(region):
                 notes[number] = "off these images", "It is drawn where none of these images reaches"
         self.list.show_values(where, texts, notes)
 
-    def text_at(self, curve, at):
-        """The value of point ``at`` of ``curve`` (None: "—")."""
-        return self.value_text(np.nan if at is None else curve.values[at])
+    def texts_of(self, points):
+        """The values of ``points``, (a curve, which of its points or None) each, as
+        they are written one under the other."""
+        return in_a_column([np.nan if at is None else float(curve.values[at]) for curve, at in points])
 
     def notes(self):
         """What else is known of each curve, to stand under its value: (the
@@ -644,17 +906,26 @@ class Page(QWidget):
         self.hidden ^= {key}
         self.show_anew()
 
+    def _toggle_all(self, hide):
+        """All of them are."""
+        self.hidden = {entry[0] for entry in self._entries} if hide else set()
+        self.show_anew()
+
     def _show_follow(self):
         """Whether the regions follow the Sun, and why they cannot."""
         why = self.model.why_not_follow()
-        switch = self.follow_switch
-        switch.blockSignals(True)
-        switch.setChecked(self.model.follow and not why)
-        switch.blockSignals(False)
+        switch, on = self.follow_switch, self.model.follow and not why
+        show_state(switch, on)
         switch.setEnabled(not why)
         switch.setToolTip(why or self.follow_tip)
+        self._follow_note.setText(why or self.followed)
+        self.follow_block.set_aside(self._said_of_follow(on))
 
-    def _open_image(self):
+    def _said_of_follow(self, on):
+        """What the block that has it says beside its title."""
+        return "they follow the Sun" if on else "at the same pixels"
+
+    def open_image(self):
         pane = self.model.pane
         if pane is not None:
             pane.select_file_or_directory()
@@ -676,8 +947,9 @@ class Page(QWidget):
         """Why there is no such file of what is shown, or ""."""
         return ""
 
-    def drawing(self):
-        """The curves shown (output.Drawing), for a figure."""
+    def drawing(self, dark=False):
+        """What is shown (an output.Drawing or MapDrawing), for a figure that is
+        ``dark`` or on white."""
 
     def stem(self):
         """What a file of it is called, without its extension."""
@@ -764,10 +1036,11 @@ class Page(QWidget):
             if table is None:
                 continue
             first = first or table
-            notes = Counter(note for place, notes in list(table.notes.items()) if place in among for note in notes)
+            # (in the order of the images, not in that in which the threads were done with them)
+            notes = Counter(note for place, notes in sorted(table.notes.items()) if place in among for note in notes)
             said += [f"{name}, in {images(count)}: {note[0].lower()}{note[1:]}" for note, count in notes.items()]
         if first is not None:
-            failed = Counter(why for place, why in list(first.errors.items()) if place in among)
+            failed = Counter(why for place, why in sorted(first.errors.items()) if place in among)
             said += [f"{images(count)} could not be measured: {why}" for why, count in failed.items()]
             missing = len(places) - int(np.count_nonzero(first.done[places]))
             if missing:
@@ -775,10 +1048,14 @@ class Page(QWidget):
         return said
 
     # ------------------------------------------------------- how it is said
+    def shown_images(self):
+        """(how many images are shown, what they are: Model.facts)."""
+        return self.model.count, self.model.facts
+
     def sentence(self):
         """What is shown: "59 images · 2023-03-10 13:25:00–13:29:58 UTC ·
         110.74 MHz · Stokes I"."""
-        return self.say_images(self.model.count, self.model.facts)
+        return self.say_images(*self.shown_images())
 
     def say_images(self, count, facts):
         """The same for ``count`` images that are what the ``facts`` say."""
@@ -789,7 +1066,7 @@ class Page(QWidget):
         return " · ".join([*said, *filter(None, facts)])
 
     def value_text(self, value):
-        return readable_number(value, 5) if np.isfinite(value) else "—"
+        return true_minus(readable_number(value, DIGITS)) if np.isfinite(value) else "—"
 
     def time_text(self, seconds, dated=False):
         """MJD ``seconds`` as the time of day, with as many digits as tell

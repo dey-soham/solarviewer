@@ -15,6 +15,7 @@ from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAction, QApplication, QMessageBox
 
+from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
@@ -444,7 +445,8 @@ class MenusMixin:
         self._add(data, "helioviewer", self.open_helioviewer_browser,
                   "Images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
         self.connect_remote_act = add(
-            "connect", self.connect_to_server, "Open the images on another computer, over SSH")
+            "connect", partial(self.show_remote_connection_dialog, then_open=True),
+            "Open the images on another computer, over SSH")
         self.server_menu = self._submenu(menu, "server")
         self.reconnect_remote_act = self._add(
             self.server_menu, "reconnect", self.reconnect_remote, "Make the lost connection to the server again")
@@ -455,7 +457,7 @@ class MenusMixin:
             self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
             "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
         self.other_server_act = self._add(
-            self.server_menu, "other server", self.show_remote_connection_dialog,
+            self.server_menu, "other server", partial(self.show_remote_connection_dialog, then_open=True),
             "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(
             self.server_menu, "disconnect", self.disconnect_remote, "End the connection to the server")
@@ -500,11 +502,6 @@ class MenusMixin:
         add("new tab", self.handle_add_tab, "An empty tab, for another image")
         add("close tab", self.close_current_tab, "Close this tab and what it shows")
         add("exit", self.leave, "Quit SolarViewer, and close its windows")
-
-    def connect_to_server(self):
-        """File > Connect to a server…, and its key, also while there is one: its
-        card there says so, and the others are a click away."""
-        self.show_remote_connection_dialog()
 
     # ---------------------------------------------------------------- Edit
     def _fill_edit_menu(self, menu):
@@ -851,21 +848,24 @@ class MenusMixin:
                 "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
                 tick=lambda pane, size=size: pane.page.layout_size == size,
                 why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
+        add("other images beside", self._with_pane(lambda pane: pane.choose_beside()),
+            "Choose them from any folder: each has a picture of its own, beside this one", IMAGE_NEEDED,
+            why=lambda pane: NO_ROOM if len(pane.page.panes) >= MOST_BESIDE else "")
         self._heading(menu, "Difference")
         self.difference_actions = {}
         for kind, name in DIFFERENCES.items():
             self.difference_actions[kind] = add(
                 name, partial(self._choose_difference, kind), {
                     "": "The image, and not its difference from another",
-                    "running": "The image less the one before it in time, at the same frequency (running difference)",
-                    OVER: "The image less the one so many images, or seconds, before it (running difference)",
-                    "base": lambda pane: f"The image less the base (base difference). The base: {pane.base_in_words()}",
+                    "running": "The image minus the one before it in time, at the same frequency (running difference)",
+                    OVER: "The image minus the one so many images, or seconds, before it (running difference)",
+                    "base": lambda pane: f"The image minus the base (base difference). The base: {pane.base_in_words()}",
                     "ratio": lambda pane: "The image divided by the base (base ratio), blank where that is only noise. "
                     f"The base: {pane.base_in_words()}",
                 }[kind], IMAGE_NEEDED, settles=False, tick=lambda pane, kind=kind: difference_kind(pane) == kind)
         for name, choose, tip in (
-            ("less this image", "use_as_base", "Show the other images of the folder less the one shown now"),
-            ("less another image", "choose_base", "Show the images of the folder less one that you choose, such as a mean of quiet times"),
+            ("minus this image", "use_as_base", "Show the other images of the folder minus the one shown now"),
+            ("minus another image", "choose_base", "Show the images of the folder minus one that you choose, such as a mean of quiet times"),
         ):
             add(name, lambda choose=choose: getattr(self._pane_to_compare(), choose)(), tip, IMAGE_NEEDED, settles=False)
 

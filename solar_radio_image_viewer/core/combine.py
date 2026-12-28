@@ -14,7 +14,7 @@ import threading
 from typing import NamedTuple, Optional
 
 from PyQt5 import sip
-from PyQt5.QtCore import QObject, Qt, pyqtSignal
+from PyQt5.QtCore import QObject, QSettings, Qt, pyqtSignal
 from PyQt5.QtWidgets import QFileDialog
 
 from ..processing.combine_choices import (
@@ -40,12 +40,15 @@ from ..processing.planes import plane_to_show
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import say_image_needed
 from ..ui.open_image import choose_image, choose_images
+from ..utils.saved_settings import saved
 from .compare import MAX_PANES
+from .header import without_spacecraft
 from .session import Files
 
 logger = logging.getLogger(__name__)
 
 SOON = 0.15  # seconds the card waits at most for what is around the image: mostly that is known by then
+PART = "main/combine_part", COMPOSITE  # the setting: from which part of the card something was made last
 
 
 class Placed(NamedTuple):
@@ -154,8 +157,8 @@ class CombineMixin:
     def open_combine_card(self, part="", kind="", folder=None, at=None):
         """The card with what the image on screen can be combined with, at the widget
         ``at``, the header's button if it is not said; ``part`` is one of
-        combine_choices.PARTS, "" for the way it is combined now, or the first in
-        which there is something. ``kind`` and ``folder`` as offer_composites has them."""
+        combine_choices.PARTS, "" for the way it is combined now, or that used last if there
+        is something in it. ``kind`` and ``folder`` as offer_composites has them."""
         if self.current_image_data is None:
             say_image_needed(self)
             return
@@ -178,10 +181,12 @@ class CombineMixin:
             known = self._around_known()
         offers = self._fill_card(known, look.why)
         if not part:
-            part = {"Side by side": BESIDE, "Difference": LESS}.get(self.page.combined(), COMPOSITE)
-            if not offers[part].rows:
-                part = next((other for other, offer in offers.items() if offer.rows), part)
+            part = {"Side by side": BESIDE, "Difference": LESS, "Composite": COMPOSITE}.get(self.page.combined(), saved(*PART))
+            if part not in offers or not offers[part].rows:
+                part = next((other for other, offer in offers.items() if offer.rows), COMPOSITE)
         card.show_part(part)
+        for used in (card.chosen, card.files_wanted):
+            used.connect(lambda _what: QSettings("SolarViewer", "SolarViewer").setValue(PART[0], card.part))
         card.open_at(at or self.page.header.combine_button, kind)
 
     def _card_closed(self):
@@ -294,13 +299,13 @@ class CombineMixin:
         it is looked for, or if it was not found and ``why``. Returns the Offer of each
         part."""
         shown = self._shown_image()
-        subject = " · ".join(filter(None, (shown.clock, self.own_name())))
+        subject = " · ".join(filter(None, (shown.clock, without_spacecraft(self.own_name()))))
         timeline, one_by_one = self.timeline, not (self._is_remote_mode or self.why_no_overview())
         peak = timeline.strip.track.highest if not timeline.along_planes else -1
         composite = self.composite
         apart = [name for name, _image in self.images_of_composite()] if composite is not None else ()
         offers = {
-            COMPOSITE: offered(choices(shown, around, self._picked, why)),
+            COMPOSITE: offered(choices(shown, around, self._picked, why))._replace(no_files=shown.no_place),
             BESIDE: beside(
                 shown, around, Page(len(self.page.panes), self.page.layout_size, tuple(apart)),
                 timeline.steps[peak] if 0 <= peak < len(timeline.steps) else "",
@@ -308,7 +313,7 @@ class CombineMixin:
             ),
             LESS: less(shown, self._stepped_through()),
         }
-        self._composite_card.show_offers(subject, offers, {*self._kinds_there(), *self._differences_there()}, shown.no_place)
+        self._composite_card.show_offers(subject, offers, {*self._kinds_there(), *self._differences_there()})
         return offers
 
     def _kinds_there(self):
@@ -463,7 +468,11 @@ class CombineMixin:
         """Images that the user chooses, with that of the pane."""
         if part == COMPOSITE:
             self._make_of_files()
-            return
+        else:
+            self.choose_beside()
+
+    def choose_beside(self):
+        """Show images that the user chooses side by side with that of the pane."""
         paths = choose_images(self, "Images side by side with this one", self.source_folder())
         if paths:
             self.window().open_beside(self, [Placed(path) for path in paths])
@@ -500,7 +509,7 @@ class CombineMixin:
 
     # --- a difference
     def _show_less(self, choice):
-        """The image less another one."""
+        """The image minus another one."""
         kind, option = choice.kind, choice.option
         self.page.player.hold()  # (a movie goes on once that is read)
         if kind == "running":
@@ -513,7 +522,7 @@ class CombineMixin:
         elif kind == "this" or option.path == self.source_path():
             self.use_as_base(ratio=kind == "ratio")
         else:
-            path = option.path or choose_image(self, "Less which image?" if kind == "other" else "Divided by which image?", self.source_folder())
+            path = option.path or choose_image(self, "Minus which image?" if kind == "other" else "Divided by which image?", self.source_folder())
             if path:
                 self.compare_with(path, ratio=kind == "ratio")
 

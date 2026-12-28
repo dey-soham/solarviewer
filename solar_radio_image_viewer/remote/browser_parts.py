@@ -1,34 +1,28 @@
 """
-The pieces of the remote file browser (remote_file_browser.py): its line
-icons, what an entry is called and how its size and date read, the path
-bar, the places column, the file list and the details column.
+The pieces of the windows that list files, here (ui/open_window.py) and on a server
+(remote_file_browser.py): what an entry is and how its size reads, the path bar, the
+rows of the places, the header of a file in rows and whole.
 
-They show what they are given and say what was clicked; the dialog does
-the listing, reading and fetching.
+They show what they are given and say what was clicked; the window does the listing,
+reading and fetching.
 """
 
-import fnmatch
 import os
 import posixpath
 import re
 import time
-from datetime import datetime
 
 from PyQt5.QtCore import (
-    QAbstractTableModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal,
+    QEvent, QPoint, QRect, QSize, Qt, pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon
 from PyQt5.QtWidgets import (
-    QAbstractItemView,
     QDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
-    QMenu,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -37,33 +31,17 @@ from PyQt5.QtWidgets import (
     QSplitterHandle,
     QStackedLayout,
     QStyle,
-    QStyledItemDelegate,
     QStyleOptionButton,
     QStylePainter,
-    QTreeView,
     QVBoxLayout,
     QWidget,
 )
 
 from ..processing.fits_io import named_as_casa_image, named_as_fits, named_as_spectrum
 from ..processing.image_meta import header_time
-from ..ui.activity import ActivityLabel, Spinner
-from ..ui.controls import Switch
-from ..ui.icons import IconLabel, draw_icon
-from ..ui.styles import CONTROL_HEIGHT, FONT_BODY, FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, text_font, theme_manager
-from ..ui.widgets import as_typed, kicker, kicker_row, rule
-
-_ROOT = QModelIndex()  # the one parent of a flat table model
-
-def qcolor(value):
-    """A palette value ("#rrggbb" or "rgba(r, g, b, a)") as a QColor."""
-    match = re.match(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)", value)
-    if not match:
-        return QColor(value)
-    red, green, blue, alpha = match.groups()
-    colour = QColor(int(red), int(green), int(blue))
-    colour.setAlphaF(float(alpha))
-    return colour
+from ..ui.icons import draw_icon
+from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_S, SPACE_XS, theme_manager
+from ..ui.widgets import as_typed
 
 
 def breakable(text, at="/_.-", longest=0):
@@ -75,15 +53,6 @@ def breakable(text, at="/_.-", longest=0):
         pieces = text.split("\u200b")
         text = "\u200b".join("\u200b".join(piece) if len(piece) > longest else piece for piece in pieces)
     return text
-
-
-def breakable_path(folder, separator, longest):
-    """``folder``, a path, to break between its folders alone, but for the
-    name of one of more than ``longest`` letters, a line's room."""
-    names = folder.split(separator)
-    return f"{separator}\u200b".join(
-        name if len(name) < longest else breakable(name, longest=longest) for name in names
-    )
 
 
 def no_key(name):
@@ -110,10 +79,6 @@ def elide_name(text, metrics, room):
 
 FOLDER, CASA, TABLE, FITS, SPECTRUM, OTHER = "folder", "casa", "table", "fits", "spectrum", "other"
 IMAGES = (CASA, FITS, SPECTRUM)  # what the main window opens
-FOLDERS = (FOLDER, TABLE)  # what opening goes into
-KIND_ICONS = {FOLDER: "folder", TABLE: "table", CASA: "image", FITS: "image", SPECTRUM: "spectrum", OTHER: "file"}
-
-_TABLE_TYPES = {"Measurement Set": "MS", "Calibration": "Cal table"}
 
 
 def kind_of(entry):
@@ -125,28 +90,12 @@ def kind_of(entry):
         table = entry.table_type
         if table == "Image" or (table is None and named_as_casa_image(entry.name)):
             return CASA
-        return TABLE if table else FOLDER
+        if table or (table is None and entry.name.lower().endswith(".ms")):
+            return TABLE
+        return FOLDER
     if named_as_fits(entry.name):
         return SPECTRUM if named_as_spectrum(entry.name) else FITS
     return OTHER
-
-
-def type_text(entry, kind):
-    """The Type column's word for ``entry``."""
-    if kind == TABLE:
-        return _TABLE_TYPES.get(entry.table_type, "CASA table")
-    if kind == OTHER:
-        extension = os.path.splitext(entry.name)[1][1:]
-        if extension and len(extension) <= 5 and not entry.name.startswith("."):
-            return f"{extension.upper()} file"
-        return "File"
-    return {FOLDER: "Folder", CASA: "CASA image", FITS: "FITS image", SPECTRUM: "Spectrum"}[kind]
-
-
-def has_size(entry, kind):
-    """Whether ``entry``'s size is known: a file's, or a CASA image's whole
-    folder when the server added it up (a folder's own size says nothing)."""
-    return not entry.is_dir or (kind == CASA and entry.table_type == "Image")
 
 
 _UNITS = (("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024))
@@ -162,11 +111,11 @@ def size_text(size):
 
 
 def progress_text(done, total):
-    """``done`` of ``total`` bytes as "142 / 380 MB", or "1.2 / 11.7 GB"
+    """``done`` of ``total`` bytes as "142 of 380 MB", or "1.2 of 11.7 GB"
     (a whole GB can take minutes to come)."""
     unit, scale = next(((u, s) for u, s in _UNITS if total >= s), ("B", 1))
     digits = 1 if scale >= 1024**3 or (total / scale < 10 and scale > 1) else 0
-    return f"{done / scale:.{digits}f} / {total / scale:.{digits}f} {unit}"
+    return f"{done / scale:.{digits}f} of {total / scale:.{digits}f} {unit}"
 
 
 def waited(text, since, after=3):
@@ -174,17 +123,6 @@ def waited(text, since, after=3):
     time.monotonic()) once that is worth saying: "Connecting to x… 7 s"."""
     seconds = time.monotonic() - since
     return f"{text} {seconds:.0f} s" if seconds >= after else text
-
-
-def short_time(mtime):
-    """``mtime`` as "12-24 13:02", or with its year instead of the time
-    ("2014-11-03") when that day of the year has come round again since."""
-    lately = -86400 < time.time() - mtime < 330 * 86400
-    return datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M" if lately else "%Y-%m-%d")
-
-
-def full_time(mtime):
-    return datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
 
 
 def _names(path):
@@ -386,37 +324,6 @@ def header_lines(text):
 # ------------------------------------------------------------ small parts ----
 
 
-class ElidedLabel(QLabel):
-    """A one-line label that cuts its text short (with …) to fit its width,
-    instead of widening its column."""
-
-    def __init__(self, text="", mode=Qt.ElideRight, parent=None):
-        super().__init__(parent)
-        self._full = ""
-        self._mode = mode
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.setText(text)
-
-    def setText(self, text):
-        self._full = text
-        super().setText(text)
-
-    def text(self):
-        return self._full
-
-    def minimumSizeHint(self):
-        return QSize(self.fontMetrics().averageCharWidth() * 6, super().minimumSizeHint().height())
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        rect = self.contentsRect()
-        shown = self.fontMetrics().elidedText(self._full, self._mode, rect.width())
-        self.style().drawItemText(
-            painter, rect, Qt.AlignLeft | Qt.AlignVCenter, self.palette(),
-            self.isEnabled(), shown, self.foregroundRole(),
-        )
-
-
 class WrappedLabel(QLabel):
     """Plain text that wraps, inside its long words too: an address or a path
     has no space to end a line at, and was cut at the label's edge."""
@@ -440,21 +347,6 @@ class WrappedLabel(QLabel):
         return QSize(0, super().minimumSizeHint().height())  # (not as wide as its longest word)
 
 
-class CountLabel(ActivityLabel):
-    """The line under a list: what it holds, or what is waited for beside a
-    spinner. As wide as its text, which is cut short where there is less room."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent=parent)
-        whole = self.label
-        self.label = ElidedLabel()
-        self.label.setObjectName("Meta")
-        self.layout().replaceWidget(whole, self.label)
-        whole.deleteLater()
-        for widget in (self, self.label):
-            widget.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
-
-
 class ScrollColumn(QScrollArea):
     """Widgets under each other (add them to ``column``) that scroll where
     there is no room for all. The scroll bar, when there is one, stands in the
@@ -476,26 +368,6 @@ class ScrollColumn(QScrollArea):
     def _make_room_for_bar(self, low, high):
         bar = self.verticalScrollBar().sizeHint().width() if high > low else 0
         self.column.setContentsMargins(0, 0, max(0, self._gap - bar), 0)
-
-
-class StatusDot(QWidget):
-    """The connection's dot: the palette's status_on or status_off."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(STATUS_DOT + 1, STATUS_DOT + 1)
-        self._on = False
-
-    def set_on(self, on):
-        self._on = bool(on)
-        self.update()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme_manager.palette["success" if self._on else "error"]))
-        painter.drawEllipse(QRectF(0.5, 0.5, STATUS_DOT, STATUS_DOT))
 
 
 class SmallLink(QPushButton):
@@ -1038,229 +910,6 @@ class PlaceRow(QPushButton):
             )
 
 
-class PlacesPanel(QFrame):
-    """The places column (the Sidebar role): the connection, Home and the
-    pinned folders, the recent ones, and the cache at the foot. A folder's
-    row gives its name and, under it, where it is; the folders scroll when
-    they are more than the column has room for. The column's width is the
-    browser's to set (dragged there), within ``LIMITS``."""
-
-    GAP = 10  # beside the rows' grounds (a scroll bar of the folders takes the right one)
-    WIDTH = 200  # at first
-    LIMITS = (150, 480)
-
-    placeChosen = pyqtSignal(str)
-    unpinRequested = pyqtSignal(str)
-    forgetRequested = pyqtSignal(str)  # a recent folder to take out of the list
-    clearRecentRequested = pyqtSignal()
-    reconnectRequested = pyqtSignal()
-    switchRequested = pyqtSignal()
-    clearCacheRequested = pyqtSignal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("Sidebar")
-        self.setMinimumWidth(self.LIMITS[0])
-        self.setMaximumWidth(self.LIMITS[1])
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(self.GAP, SPACE_L, 0, SPACE_L)
-        layout.setSpacing(SPACE_L)
-
-        # The connection
-        connection = QWidget()
-        column = QVBoxLayout(connection)
-        column.setContentsMargins(PLACE_PAD, 0, PLACE_PAD + self.GAP, 0)
-        column.setSpacing(SPACE_S)
-        column.addWidget(kicker("Connection"))
-        names = QGridLayout()
-        names.setHorizontalSpacing(8)
-        names.setVerticalSpacing(0)
-        names.setColumnMinimumWidth(0, STATUS_DOT + 3)
-        names.setColumnStretch(1, 1)
-        self.dot = StatusDot()
-        names.addWidget(self.dot, 0, 0, Qt.AlignCenter)
-        self.spinner = Spinner(STATUS_DOT + 3)
-        names.addWidget(self.spinner, 0, 0, Qt.AlignCenter)
-        self.host_label = ElidedLabel()
-        self.host_label.setObjectName("Strong")
-        names.addWidget(self.host_label, 0, 1)
-        self.user_label = ElidedLabel()
-        self.user_label.setObjectName("Meta")
-        names.addWidget(self.user_label, 1, 1)
-        column.addLayout(names)
-        self.reason_label = WrappedLabel(role="Meta")
-        column.addWidget(self.reason_label)
-        links = QVBoxLayout()
-        links.setSpacing(4)
-        self.reconnect_link = SmallLink("Reconnect", self.reconnectRequested.emit)
-        links.addWidget(self.reconnect_link)
-        self.switch_link = SmallLink("Switch server…", self.switchRequested.emit)
-        self.switch_link.setToolTip("Connect to another server and open an image from there")
-        links.addWidget(self.switch_link)
-        column.addLayout(links)
-        layout.addWidget(connection)
-
-        # Home and the pinned folders; the recent ones
-        self.scroll = ScrollColumn(self.GAP)
-        folders = self.scroll.column
-        folders.setSpacing(SPACE_L)
-        self._places = self._group("Places")
-        folders.addWidget(self._places)
-        self._recent = self._group("Recent")
-        folders.addWidget(self._recent)
-        folders.addStretch()
-        layout.addWidget(self.scroll, 1)
-
-        # The cache
-        cache = QWidget()
-        column = QVBoxLayout(cache)
-        column.setContentsMargins(PLACE_PAD, 0, PLACE_PAD + self.GAP, 0)
-        column.setSpacing(SPACE_XS)
-        self.cache_label = ActivityLabel(diameter=10)
-        self.cache_label.label.setObjectName("Meta")
-        self.cache_label.label.setWordWrap(True)
-        column.addWidget(self.cache_label)
-        self.cache_label.setToolTip("Copies of the servers' images opened so far, kept on this computer to open them at once")
-        self.clear_link = SmallLink("Clear cache", self.clearCacheRequested.emit)
-        column.addWidget(self.clear_link)
-        layout.addWidget(cache)
-
-    def sizeHint(self):
-        return QSize(self.WIDTH, super().sizeHint().height())
-
-    def _group(self, title):
-        group = QWidget()
-        column = QVBoxLayout(group)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(2)
-        heading = kicker(title)
-        heading.setContentsMargins(PLACE_PAD, 0, PLACE_PAD, SPACE_XS)
-        column.addWidget(heading)
-        return group
-
-    def _fill(self, group, rows, empty_text=""):
-        column = group.layout()
-        while column.count() > 1:
-            widget = column.takeAt(1).widget()
-            if widget is not None:
-                widget.hide()  # (now: it is deleted later)
-                widget.deleteLater()
-        for row in rows:
-            column.addWidget(row)
-        if not rows and empty_text:
-            hint = QLabel(empty_text)
-            hint.setObjectName("Meta")
-            hint.setWordWrap(True)
-            hint.setContentsMargins(PLACE_PAD, 0, PLACE_PAD, 0)
-            column.addWidget(hint)
-
-    def _row(self, icon_name, text, path, current=False, where="", where_end=False):
-        row = PlaceRow(icon_name, text, path, current, where=where, where_end=where_end)
-        row.clicked.connect(lambda: self.placeChosen.emit(path))
-        return row
-
-    def _folder_rows(self, icon_name, paths, current):
-        """A row for each folder of ``paths``: its name, and where it is."""
-        return [
-            self._row(icon_name, folder_name(path), path, path == current, where, where_end)
-            for path, (where, where_end) in zip(paths, folder_places(paths))
-        ]
-
-    def set_places(self, home, pinned, current=None):
-        """Home (``home``, or no row if None) and the ``pinned`` folders."""
-        rows = [self._row("house", "Home", home, home == current)] if home else []
-        for path, row in zip(pinned, self._folder_rows("folder", pinned, current)):
-            self._give_menu(row, lambda p=path, r=row: self.pinned_menu(p, r))
-            rows.append(row)
-        self._fill(self._places, rows)
-
-    def _give_menu(self, row, make):
-        """``row`` clicked with the right button opens the menu ``make()`` gives."""
-        row.setContextMenuPolicy(Qt.CustomContextMenu)
-        row.customContextMenuRequested.connect(lambda _pos: make().exec_(QCursor.pos()))
-
-    def pinned_menu(self, path, row):
-        """The menu of a pinned folder's row."""
-        menu = QMenu(row)
-        menu.addAction("Unpin from Places", lambda: self.unpinRequested.emit(path))
-        return menu
-
-    def recent_menu(self, path, row):
-        """The menu of a recent folder's row: to take it, or all of them, out
-        of the list (the folders themselves are not touched)."""
-        menu = QMenu(row)
-        menu.addAction("Remove from Recent", lambda: self.forgetRequested.emit(path))
-        menu.addSeparator()
-        menu.addAction("Clear Recent", self.clearRecentRequested.emit)
-        return menu
-
-    def set_recent(self, paths, current=None):
-        """The folders images were last opened from, ``current`` marked."""
-        paths = list(paths)
-        rows = self._folder_rows("folder", paths, current)
-        for path, row in zip(paths, rows):
-            self._give_menu(row, lambda p=path, r=row: self.recent_menu(p, r))
-        self._fill(self._recent, rows, "Folders you open images from show here.")
-
-    def _show_names(self, first, second):
-        for label, text in ((self.host_label, first), (self.user_label, second)):
-            label.setText(text)
-            label.setToolTip(text)
-            label.setVisible(bool(text))
-
-    def show_connected(self, host, detail, can_switch):
-        self.dot.set_on(True)
-        self.dot.show()
-        self.spinner.hide()
-        self._show_names(host, detail)
-        self.reason_label.hide()
-        self.switch_link.setVisible(can_switch)
-        self.reconnect_link.hide()
-
-    def show_disconnected(self, reason, server="", can_switch=False, sign_in=False):
-        """No connection to ``server``, and why; ``sign_in``: it refused the
-        login, which is therefore made anew."""
-        self.dot.set_on(False)
-        self.dot.show()
-        self.spinner.hide()
-        self._show_names("Disconnected", server)
-        self.reason_label.setText(reason)
-        self.reason_label.setVisible(bool(reason))
-        self.switch_link.setVisible(can_switch)
-        self.reconnect_link.setText("Sign in again…" if sign_in else "Reconnect")
-        self.reconnect_link.setToolTip(
-            "Give the password or key again" if sign_in else "Connect again as before"
-        )
-        self.reconnect_link.show()
-
-    def show_reconnecting(self, text, server=""):
-        """Connecting again: the link then stops it."""
-        self.dot.hide()
-        self.spinner.show()
-        self._show_names(text, server)
-        self.reason_label.hide()
-        self.switch_link.hide()
-        self.reconnect_link.setText("Cancel")
-        self.reconnect_link.setToolTip("Stop connecting")
-        self.reconnect_link.show()
-
-    def show_cache_work(self, text):
-        self.cache_label.start(text)
-        self.clear_link.setEnabled(False)
-        self.clear_link.setToolTip("")
-
-    def set_cache(self, size, count):
-        if count:
-            files = "1 file" if count == 1 else f"{count:,} files"
-            self.cache_label.stop(f"Cache · {files}, {size_text(size)}")
-        else:
-            self.cache_label.stop("Cache · empty")
-        self.clear_link.setEnabled(bool(count))
-        self.clear_link.setToolTip(
-            "Delete these copies. The images stay on the servers." if count else "There is nothing in it"
-        )
-
-
 class ColumnHandle(QSplitterHandle):
     """The handle of a ColumnSplitter: a line, which can be gripped two pixels
     beside it, too. Dragged, it moves; double-clicked, it asks for the
@@ -1296,650 +945,7 @@ class ColumnSplitter(QSplitter):
         return handle
 
 
-# ------------------------------------------------------------- file list ----
-
-ENTRY_ROLE = Qt.UserRole + 1
-KIND_ROLE = Qt.UserRole + 2
-CACHED_ROLE = Qt.UserRole + 3
-
-NAME, TYPE, SIZE, MODIFIED = range(4)
-
-
-class FileListModel(QAbstractTableModel):
-    """A folder's entries as rows of Name, Type, Size and Modified: folders
-    first, then the rest, each in the order chosen; filtered by a text,
-    "Images only" and "Hidden files"."""
-
-    HEADERS = ("Name", "Type", "Size", "Modified")
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._all = []  # [(entry, kind)] of the whole folder
-        self._rows = []  # those shown, in order
-        self._cached = set()  # paths with an up-to-date copy in the cache
-        self.text = ""
-        self.images_only = True
-        self.show_hidden = False
-        self.order = (MODIFIED, Qt.DescendingOrder)
-
-    # (QAbstractTableModel)
-    def rowCount(self, parent=_ROOT):
-        return 0 if parent.isValid() else len(self._rows)
-
-    def columnCount(self, parent=_ROOT):
-        return 0 if parent.isValid() else 4
-
-    def headerData(self, section, orientation, role=Qt.DisplayRole):
-        if orientation == Qt.Horizontal and role == Qt.DisplayRole:
-            return self.HEADERS[section]
-        return None
-
-    def data(self, index, role=Qt.DisplayRole):
-        if not index.isValid():
-            return None
-        entry, kind = self._rows[index.row()]
-        column = index.column()
-        if role == ENTRY_ROLE:
-            return entry
-        if role == KIND_ROLE:
-            return kind
-        if role == CACHED_ROLE:
-            return entry.path in self._cached
-        if role == Qt.DisplayRole:
-            if column == NAME:
-                return entry.name
-            if column == TYPE:
-                return type_text(entry, kind)
-            if column == SIZE:
-                return size_text(entry.size) if has_size(entry, kind) else "—"
-            return short_time(entry.mtime)
-        if role == Qt.ToolTipRole:
-            if column == NAME:
-                return entry.name
-            if column == SIZE and entry.path in self._cached:
-                return "In the cache: it opens at once"
-            if column == MODIFIED:
-                return full_time(entry.mtime)
-        return None
-
-    def sort(self, column, order=Qt.AscendingOrder):
-        self.order = (column, order)
-        self.layoutAboutToBeChanged.emit()
-        old = self.persistentIndexList()
-        kept = [(self._rows[i.row()][0].path, i.column()) for i in old]
-        self._sort()
-        rows = {entry.path: n for n, (entry, _kind) in enumerate(self._rows)}
-        self.changePersistentIndexList(old, [self.index(rows[p], c) for p, c in kept])
-        self.layoutChanged.emit()
-
-    # (its own)
-    def set_entries(self, entries, cached=(), known=None):
-        """Show ``entries`` (RemoteFileInfo), those whose paths are in
-        ``cached`` with a copy in the cache; ``known``: {path: kind} for
-        those a header read told better than their names."""
-        known = known or {}
-        self.beginResetModel()
-        self._all = [(entry, known.get(entry.path) or kind_of(entry)) for entry in entries]
-        self._cached = set(cached)
-        self._apply()
-        self.endResetModel()
-
-    def refilter(self):
-        self.beginResetModel()
-        self._apply()
-        self.endResetModel()
-
-    def set_kind(self, path, kind):
-        """``path`` is ``kind`` after all (its header read)."""
-        self._all = [(e, kind if e.path == path else k) for e, k in self._all]
-        self.refilter()
-
-    def set_cached(self, cached):
-        self._cached = set(cached)
-        if self._rows:
-            self.dataChanged.emit(self.index(0, SIZE), self.index(len(self._rows) - 1, SIZE))
-
-    def is_cached(self, path):
-        return path in self._cached
-
-    def row_of(self, path):
-        return next((n for n, (entry, _kind) in enumerate(self._rows) if entry.path == path), None)
-
-    def entries(self):
-        return [entry for entry, _kind in self._all]
-
-    def _visible(self, entry, kind):
-        return (self.show_hidden or not entry.name.startswith(".")) and (
-            not self.images_only or kind != OTHER
-        )
-
-    def _matches(self):
-        """What says whether a name holds the filter's text ("*" and "?" in
-        it stand for any letters, and any one)."""
-        text = self.text.lower()
-        if "*" in text or "?" in text:
-            pattern = re.compile(fnmatch.translate(f"*{text}*"))
-            return lambda name: pattern.match(name.lower()) is not None
-        return lambda name: text in name.lower()
-
-    def _apply(self):
-        matches = self._matches()
-        self._rows = [
-            (entry, kind) for entry, kind in self._all
-            if self._visible(entry, kind) and matches(entry.name)
-        ]
-        self._sort()
-
-    def _sort(self):
-        column, order = self.order
-        if column == TYPE:
-            def key(row):
-                return (type_text(*row).lower(), row[0].name.lower())
-        elif column == SIZE:
-            def key(row):
-                return (row[0].size if has_size(*row) else -1, row[0].name.lower())
-        elif column == MODIFIED:
-            def key(row):
-                return (row[0].mtime, row[0].name.lower())
-        else:
-            def key(row):
-                return row[0].name.lower()
-        descending = order == Qt.DescendingOrder
-        folders = sorted((r for r in self._rows if r[1] in FOLDERS), key=key, reverse=descending)
-        files = sorted((r for r in self._rows if r[1] not in FOLDERS), key=key, reverse=descending)
-        self._rows = folders + files
-
-    def counts(self):
-        """What the folder holds and what is left out: {"folders", "images",
-        "others", "others_hidden", "hidden", "shown", "matching"}."""
-        counts = dict.fromkeys(("folders", "images", "others", "others_hidden", "hidden"), 0)
-        unfiltered = 0
-        for entry, kind in self._all:
-            if not self.show_hidden and entry.name.startswith("."):
-                counts["hidden"] += 1
-                continue
-            if kind in FOLDERS:
-                counts["folders"] += 1
-            elif kind in IMAGES:
-                counts["images"] += 1
-            elif self.images_only:
-                counts["others_hidden"] += 1
-                continue
-            else:
-                counts["others"] += 1
-            unfiltered += 1
-        counts["shown"] = unfiltered
-        counts["matching"] = len(self._rows)
-        return counts
-
-
-def _count(n, one, many=None):
-    return f"{n:,} {one if n == 1 else (many or one + 's')}"
-
-
-def count_text(counts, filtering):
-    """The line under the list: "2 folders · 7 images · 31 not shown"."""
-    if filtering:
-        return f"{counts['matching']:,} of {counts['shown']:,} match"
-    parts = []
-    if counts["folders"]:
-        parts.append(_count(counts["folders"], "folder"))
-    if counts["images"] or not counts["folders"]:
-        parts.append(_count(counts["images"], "image"))
-    if counts["others"]:
-        parts.append(_count(counts["others"], "other file"))
-    left_out = counts["others_hidden"] + counts["hidden"]
-    if left_out:
-        parts.append(f"{left_out:,} not shown")
-    return " · ".join(parts)
-
-
-def left_out_text(counts):
-    """How to see the files the list leaves out ("" if there are none)."""
-    parts = []
-    if counts["others_hidden"]:
-        parts.append(f"Turn off Images only to see {_count(counts['others_hidden'], 'other file')}.")
-    if counts["hidden"]:
-        parts.append(f"Turn on Hidden files to see {_count(counts['hidden'], 'hidden file')}.")
-    return " ".join(parts)
-
-
-# Each column's room past its content's: the 16px edges, the 12px gaps
-_PADDING = {NAME: (16, 0), TYPE: (12, 0), SIZE: (12, 0), MODIFIED: (12, 16)}
-COLUMN_WIDTHS = {TYPE: 12 + 80, SIZE: 12 + 64, MODIFIED: 12 + 84 + 16}
-TYPE_COLUMN_ROOM = 560  # a narrower list leaves Type out (Selected says it): the names need the room
-
-
-def _content(rect, column):
-    left, right = _PADDING[column]
-    return rect.adjusted(left, 0, -right, 0)
-
-
-class FileListHeader(QHeaderView):
-    """The list's column names in the meta type, muted, with a caret after
-    the one sorted by and a line under them."""
-
-    def __init__(self, parent=None):
-        super().__init__(Qt.Horizontal, parent)
-        self.setSectionsClickable(True)
-        self.setHighlightSections(False)
-        self.setSortIndicatorShown(True)
-        self.setStretchLastSection(False)
-        self.setMinimumSectionSize(40)
-
-    def _font(self):
-        font = QFont(self.font())
-        font.setPointSizeF(FONT_CAPTION)
-        font.setWeight(QFont.Normal)
-        return font
-
-    def sizeHint(self):
-        hint = super().sizeHint()
-        hint.setHeight(QFontMetrics(self._font()).height() + 18)
-        return hint
-
-    def paintSection(self, painter, rect, logical):
-        palette = theme_manager.palette
-        painter.save()
-        font = self._font()
-        painter.setFont(font)
-        colour = palette["text_3" if self.isEnabled() else "text_off"]
-        painter.setPen(QColor(colour))
-        content = _content(rect, logical)
-        text = self.model().headerData(logical, Qt.Horizontal) if self.model() else ""
-        right_aligned = logical == SIZE
-        width = QFontMetrics(font).horizontalAdvance(text)
-        painter.drawText(content, (Qt.AlignRight if right_aligned else Qt.AlignLeft) | Qt.AlignVCenter, text)
-        if self.isSortIndicatorShown() and self.sortIndicatorSection() == logical:
-            name = "chevron-down" if self.sortIndicatorOrder() == Qt.DescendingOrder else "chevron-up"
-            caret = 14
-            x = content.right() - width - 2 - caret if right_aligned else content.left() + width + 2
-            draw_icon(painter, name, QRect(x, content.center().y() - caret // 2 + 1, caret, caret), colour)
-        painter.restore()
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        painter = QPainter(self.viewport())
-        painter.setPen(QPen(qcolor(theme_manager.palette["line"]), 1))
-        y = self.height() - 1
-        painter.drawLine(0, y, self.width(), y)
-
-
-class FileListDelegate(QStyledItemDelegate):
-    """Paints a cell of the file list: the name with its icon; small and
-    muted, the type and the date; the size, with a check when the file is in
-    the cache."""
-
-    def sizeHint(self, option, index):
-        return QSize(80, CONTROL_HEIGHT)
-
-    def paint(self, painter, option, index):
-        palette = theme_manager.palette
-        if not option.state & QStyle.State_Enabled:
-            # (held still, while a file is fetched)
-            palette = dict.fromkeys(palette, palette["text_off"])
-        small = text_font(FONT_CAPTION)
-        selected = bool(option.state & QStyle.State_Selected)
-        kind = index.data(KIND_ROLE)
-        column = index.column()
-        rect = _content(option.rect, column)
-        text = index.data(Qt.DisplayRole) or ""
-        painter.save()
-        if column == NAME:
-            size = 16
-            draw_icon(
-                painter, KIND_ICONS[kind], QRect(rect.left(), rect.center().y() - size // 2 + 1, size, size),
-                palette["accent_text" if selected else "text_2"],
-            )
-            rect = rect.adjusted(size + 8, 0, 0, 0)
-            painter.setFont(text_font(FONT_BODY))
-            painter.setPen(QColor(palette["text"]))
-            shown = elide_name(text, painter.fontMetrics(), rect.width())
-            painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, shown)
-        elif column == TYPE:
-            painter.setFont(small)
-            painter.setPen(QColor(palette["text_2"] if selected else palette["text_3"]))
-            painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(small).elidedText(text, Qt.ElideRight, rect.width()))
-        elif column == SIZE:
-            painter.setFont(small)
-            painter.setPen(QColor(palette["text_3" if text == "—" else "text"]))
-            painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
-            if text != "—" and index.data(CACHED_ROLE):
-                check = 14
-                x = rect.right() - QFontMetrics(small).horizontalAdvance(text) - 2 - check
-                draw_icon(
-                    painter, "check", QRect(x, rect.center().y() - check // 2 + 1, check, check), palette["success"]
-                )
-        else:
-            painter.setFont(small)
-            painter.setPen(QColor(palette["text_2"] if selected else palette["text_3"]))
-            painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
-        painter.restore()
-
-
-class FileListView(QTreeView):
-    """The folder's files (the FileList role): rows with rounded corners, the
-    selected one on the surface with an accent outline. Double-click or
-    Enter opens a row; Backspace goes up; an empty list says why."""
-
-    openRequested = pyqtSignal(QModelIndex)
-    upRequested = pyqtSignal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("FileList")
-        self.setHeader(FileListHeader(self))
-        self.setItemDelegate(FileListDelegate(self))
-        self.setRootIsDecorated(False)
-        self.setItemsExpandable(False)
-        self.setIndentation(0)
-        self.setUniformRowHeights(True)
-        self.setAllColumnsShowFocus(False)
-        self.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFrameShape(QFrame.NoFrame)
-        self.setMouseTracking(True)
-        self.viewport().setAttribute(Qt.WA_Hover)
-        self.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.doubleClicked.connect(self.openRequested.emit)
-        self.empty_text = ""
-        self._hover_row = -1
-        self.busy_label = ActivityLabel(parent=self.viewport())
-        self.busy_label.label.setObjectName("Meta")
-        self.busy_label.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.busy_label.hide()
-
-    def setModel(self, model):
-        super().setModel(model)
-        header = self.header()
-        header.setSectionResizeMode(NAME, QHeaderView.Stretch)
-        for column, width in COLUMN_WIDTHS.items():
-            header.setSectionResizeMode(column, QHeaderView.Fixed)
-            header.resizeSection(column, width)
-
-    def set_empty_text(self, text):
-        self.empty_text = text
-        self.viewport().update()
-
-    def show_busy(self, text):
-        """``text`` with a spinner, where the empty list says why it is."""
-        self.set_empty_text("")
-        self.busy_label.start(text)
-        self.busy_label.adjustSize()
-        self._place_busy()
-        self.busy_label.show()
-
-    def hide_busy(self):
-        self.busy_label.stop()
-        self.busy_label.hide()
-
-    def _place_busy(self):
-        area = self.viewport().rect()
-        self.busy_label.move(area.center() - self.busy_label.rect().center())
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.setColumnHidden(TYPE, self.viewport().width() < TYPE_COLUMN_ROOM)
-        self._place_busy()
-
-    def drawRow(self, painter, option, index):
-        palette = theme_manager.palette
-        row = QRectF(6, option.rect.top(), self.viewport().width() - 12, option.rect.height())
-        path = QPainterPath()
-        path.addRoundedRect(row.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
-        painter.save()
-        painter.setRenderHint(QPainter.Antialiasing)
-        if self.selectionModel() is not None and self.selectionModel().isRowSelected(index.row(), index.parent()):
-            painter.fillPath(path, QColor(palette["accent_soft" if self.isEnabled() else "fill"]))
-        elif index.row() == self._hover_row:
-            painter.fillPath(path, qcolor(palette["fill"]))
-        painter.restore()
-        super().drawRow(painter, option, index)
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if self.empty_text and (self.model() is None or self.model().rowCount() == 0):
-            painter = QPainter(self.viewport())
-            font = QFont(self.font())
-            font.setPointSizeF(FONT_CAPTION)
-            painter.setFont(font)
-            painter.setPen(QColor(theme_manager.palette["text_3"]))
-            painter.drawText(
-                self.viewport().rect().adjusted(40, 0, -40, 0),
-                Qt.AlignCenter | Qt.TextWordWrap, self.empty_text,
-            )
-
-    def mouseMoveEvent(self, event):
-        row = self.indexAt(event.pos()).row()
-        if row != self._hover_row:
-            self._hover_row = row
-            self.viewport().update()
-        super().mouseMoveEvent(event)
-
-    def viewportEvent(self, event):
-        if event.type() == QEvent.Leave and self._hover_row != -1:
-            self._hover_row = -1
-            self.viewport().update()
-        return super().viewportEvent(event)
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
-            if self.currentIndex().isValid():
-                self.openRequested.emit(self.currentIndex())
-            event.accept()  # (not the dialog's default button as well)
-            return
-        if event.key() == Qt.Key_Backspace and not event.modifiers():
-            self.upRequested.emit()
-            event.accept()
-            return
-        super().keyPressEvent(event)
-
-
-# --------------------------------------------------------------- details ----
-
-
-class DetailsPanel(QFrame):
-    """The details column (the Inspector role): the selected entry, from its
-    listing alone, and its FITS header, read only when asked (or with
-    "Read headers automatically" on)."""
-
-    readRequested = pyqtSignal()
-    fullHeaderRequested = pyqtSignal()
-
-    WIDTH = 236
-    GAP = 16  # left and right of all it says
-    LABEL_WIDTH = 64
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("Inspector")
-        self.setFixedWidth(self.WIDTH)
-        panel = QVBoxLayout(self)
-        panel.setContentsMargins(self.GAP, SPACE_L, 0, SPACE_L)
-        panel.setSpacing(SPACE_M)
-
-        panel.addWidget(kicker("Selected"))
-        self.scroll = ScrollColumn(self.GAP)
-        panel.addWidget(self.scroll, 1)
-        layout = self.scroll.column
-        layout.setSpacing(SPACE_M)
-        self.empty_label = QLabel("Select a file to see its size, date and header.")
-        self.empty_label.setObjectName("Label")
-        self.empty_label.setWordWrap(True)
-        layout.addWidget(self.empty_label)
-
-        self.entry_block = QWidget()
-        block = QVBoxLayout(self.entry_block)
-        block.setContentsMargins(0, 0, 0, 0)
-        block.setSpacing(SPACE_M)
-        names = QVBoxLayout()
-        names.setSpacing(2)
-        self.name_label = QLabel()
-        self.name_label.setTextFormat(Qt.PlainText)
-        self.name_label.setObjectName("DetailName")
-        self.name_label.setWordWrap(True)
-        names.addWidget(self.name_label)
-        self.type_label = QLabel()
-        self.type_label.setObjectName("Meta")
-        names.addWidget(self.type_label)
-        block.addLayout(names)
-
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(SPACE_S)
-        grid.setVerticalSpacing(SPACE_S)
-        grid.setColumnMinimumWidth(0, self.LABEL_WIDTH)
-        grid.setColumnStretch(1, 1)
-        self._rows = {}
-        self.size_value = self._add_row(grid, "Size", QLabel())
-        self.modified_value = self._add_row(grid, "Modified", QLabel())
-        cache = QWidget()
-        line = QHBoxLayout(cache)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(SPACE_XS)
-        self.cache_check = IconLabel("check", 14, "success")
-        line.addWidget(self.cache_check)
-        self.cache_text = QLabel()
-        line.addWidget(self.cache_text, 1)
-        self._add_row(grid, "Cache", cache)
-        self.path_value = self._add_row(grid, "Path", QLabel(), "DetailMono")
-        self.path_value.setTextFormat(Qt.PlainText)
-        self.path_value.setProperty("muted", "true")
-        self.path_value.setWordWrap(True)
-        block.addLayout(grid)
-        layout.addWidget(self.entry_block)
-
-        # The header, read when asked
-        self.header_block = QWidget()
-        block = QVBoxLayout(self.header_block)
-        block.setContentsMargins(0, 0, 0, 0)
-        block.setSpacing(8)
-        block.addWidget(rule())
-        heading, self.header_state = kicker_row("Header")
-        self.header_spinner = Spinner(10)
-        heading.layout().insertWidget(heading.layout().count() - 1, self.header_spinner)
-        self.full_link = SmallLink("Full header…", self.fullHeaderRequested.emit)
-        self.full_link.setToolTip("All its keywords, in a window")
-        heading.layout().addWidget(self.full_link)
-        block.addWidget(heading)
-        self.read_button = QPushButton("Read header")
-        self.read_button.setAutoDefault(False)
-        self.read_button.setToolTip("Telescope, time, frequency, unit and beam, without opening the image")
-        self.read_button.clicked.connect(self.readRequested.emit)
-        button_row = QHBoxLayout()
-        button_row.addWidget(self.read_button)
-        button_row.addStretch()
-        block.addLayout(button_row)
-        self.note = QLabel("Reads only the first few KB of the file. Kept for this session.")
-        self.note.setObjectName("Hint")
-        self.note.setWordWrap(True)
-        block.addWidget(self.note)
-        self.header_error = WrappedLabel(role="Hint")
-        block.addWidget(self.header_error)
-        self.header_grid = QGridLayout()
-        self.header_grid.setHorizontalSpacing(SPACE_S)
-        self.header_grid.setVerticalSpacing(SPACE_S)
-        self.header_grid.setColumnMinimumWidth(0, self.LABEL_WIDTH)
-        self.header_grid.setColumnStretch(1, 1)
-        block.addLayout(self.header_grid)
-        layout.addWidget(self.header_block)
-        layout.addStretch()
-
-        self.auto_switch = Switch("Read headers automatically")
-        self.auto_switch.setToolTip("Read the header of each FITS file as it is selected")
-        panel.addWidget(self.auto_switch)
-        self.show_nothing()
-
-    def _add_row(self, grid, name, value, role=None):
-        row = grid.rowCount()
-        label = QLabel(name)
-        label.setObjectName("Label")
-        grid.addWidget(label, row, 0, Qt.AlignLeft | Qt.AlignTop)
-        if role:
-            value.setObjectName(role)
-        grid.addWidget(value, row, 1, Qt.AlignTop)
-        self._rows[name] = (label, value)
-        return value
-
-    def _show_row(self, name, shown):
-        for widget in self._rows[name]:
-            widget.setVisible(shown)
-
-    def show_nothing(self, text="Select a file to see its size, date and header."):
-        self.empty_label.setText(text)
-        self.empty_label.show()
-        self.entry_block.hide()
-        self.header_block.hide()
-
-    def show_entry(self, entry, kind, cached, folder):
-        """``entry`` (of ``kind``) from its listing; ``cached``: whether a
-        copy is in the cache (None: not a thing that is fetched)."""
-        self.empty_label.hide()
-        self.entry_block.show()
-        self.scroll.verticalScrollBar().setValue(0)
-        line = self.WIDTH - 2 * self.GAP
-        self.name_label.setText(breakable(entry.name, longest=self._letters(self.name_label, line)))
-        self.name_label.setToolTip(as_typed(entry.name))
-        self.type_label.setText(type_text(entry, kind))
-        known = has_size(entry, kind)
-        self._show_row("Size", known)
-        self.size_value.setText(size_text(entry.size) if known else "")
-        self.modified_value.setText(full_time(entry.mtime))
-        self._show_row("Cache", cached is not None)
-        if cached is not None:
-            self.cache_check.setVisible(bool(cached))
-            self.cache_text.setText("Cached" if cached else "Not cached")
-            tip = "Its copy on this computer is up to date: it opens at once" if cached else "Opening it fetches it from the server"
-            for widget in (self.cache_check, self.cache_text):
-                widget.setToolTip(tip)
-        separator = "\\" if "\\" in folder and "/" not in folder else "/"
-        shown = folder if folder.endswith(separator) else folder + separator
-        room = self._letters(self.path_value, line - self.LABEL_WIDTH - 10)
-        self.path_value.setText(breakable_path(shown, separator, room))
-        self.path_value.setToolTip(as_typed(shown))
-
-    @staticmethod
-    def _letters(label, width):
-        """How many letters go in a line of ``label`` (in monospace), ``width``
-        pixels wide."""
-        label.ensurePolished()
-        return width // label.fontMetrics().horizontalAdvance("0")
-
-    def show_header(self, state, rows=(), error=""):
-        """The Header block: ``state`` "hidden" (not a FITS file), "unread",
-        "reading", "read" (with ``rows`` from header_rows) or "failed"
-        (with ``error``)."""
-        self.header_block.setVisible(state != "hidden")
-        read = state == "read"
-        self.header_state.setText({"unread": "not read", "reading": "reading…", "failed": "not read"}.get(state, ""))
-        self.header_spinner.setVisible(state == "reading")
-        self.full_link.setVisible(read)
-        self.read_button.setVisible(not read)
-        self.read_button.setEnabled(state != "reading")
-        self.read_button.setText("Try again" if state == "failed" else "Read header")
-        self.note.setVisible(state in ("unread", "reading"))
-        self.header_error.setVisible(state == "failed")
-        self.header_error.setText(f"Could not read the header: {error}" if error else "")
-        while self.header_grid.count():
-            widget = self.header_grid.takeAt(0).widget()
-            if widget is not None:
-                widget.hide()  # (now: it is deleted later)
-                widget.deleteLater()
-        for n, (name, value, mono) in enumerate(rows if read else ()):
-            label = QLabel(name)
-            label.setObjectName("Label")
-            self.header_grid.addWidget(label, n, 0, Qt.AlignLeft | Qt.AlignTop)
-            shown = QLabel(breakable(value) if mono else value)
-            shown.setObjectName("DetailMono" if mono else "")
-            shown.setWordWrap(True)
-            shown.setToolTip(value)
-            self.header_grid.addWidget(shown, n, 1, Qt.AlignTop)
-        if read and not rows:
-            empty = QLabel("No telescope, date, frequency, unit or beam in it.")
-            empty.setObjectName("Hint")
-            empty.setWordWrap(True)
-            self.header_grid.addWidget(empty, 0, 0, 1, 2)
+# ---------------------------------------------------------------- header ----
 
 
 class HeaderDialog(QDialog):

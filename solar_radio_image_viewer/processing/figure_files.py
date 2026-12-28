@@ -23,6 +23,7 @@ from matplotlib.backends.backend_pdf import Op, PdfFile, RendererPdf
 from matplotlib.backends.backend_ps import FigureCanvasPS
 from matplotlib.backends.backend_svg import FigureCanvasSVG
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 from .figure_colours import look
 from .plot_style import clear_figure
@@ -99,9 +100,10 @@ def pixels_in_steps(figure, scale, dpi, transparent=False):
         return np.array(canvas.buffer_rgba())
 
 
-def write_figure(figure, path, kind, scale, dpi, transparent=False):
+def write_figure(figure, path, kind, scale, dpi, transparent=False, title=""):
     """``figure`` as the file ``path`` of ``kind``. In one that is not of
-    pixels ``dpi`` is of what cannot be kept as it is."""
+    pixels ``dpi`` is of what cannot be kept as it is. A PNG, a PDF and an SVG
+    have the ``title`` among their own properties, if there is one."""
     if kind in OF_PIXELS:
         columns, rows = size_in_pixels(*(figure.get_size_inches() * scale), dpi)
         if columns * rows > MOST_PIXELS:  # (of a name typed: the window had another kind chosen)
@@ -112,13 +114,18 @@ def write_figure(figure, path, kind, scale, dpi, transparent=False):
         transparent = transparent and kind != "JPEG"  # (which has no such thing)
         image = Image.fromarray(pixels(figure, scale, dpi, transparent))
         image = image if transparent else image.convert("RGB")
-        image.save(path, format=kind, dpi=(dpi, dpi), **OF_PIXELS[kind])
+        said = {}
+        if title and kind == "PNG":
+            said["pnginfo"] = PngInfo()
+            said["pnginfo"].add_text("Title", title)
+        image.save(path, format=kind, dpi=(dpi, dpi), **OF_PIXELS[kind], **said)
         return
     write = {"PDF": _write_pdf, "SVG": _write_svg, "EPS": _write_eps}[kind]
+    says = {"Title": title} if title else None
     # Text as text: the letters embedded, or in an SVG named by their font
     with matplotlib.rc_context({"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none"}):
         with _drawn_with(figure, dpi * scale, transparent):
-            write(figure, path, scale)
+            write(figure, path, scale, says)
 
 
 class NoRoom(Exception):
@@ -127,11 +134,12 @@ class NoRoom(Exception):
 
 class Page:
     """A figure that is drawn, as large as it is written: ``width`` x ``height``
-    in inches. ``dark``: the look it was drawn in."""
+    in inches. ``dark``: the look it was drawn in; ``title``: what its files say
+    that they show."""
 
-    def __init__(self, figure, scale, dark):
+    def __init__(self, figure, scale, dark, title=""):
         self.figure = figure
-        self._scale, self._dark = scale, dark
+        self._scale, self._dark, self._title = scale, dark, title
         self.width, self.height = figure.get_size_inches() * scale
 
     def size_in_pixels(self, dpi):
@@ -158,14 +166,14 @@ class Page:
 
     def write(self, path, kind, dpi, transparent=False):
         with look(self._dark):
-            write_figure(self.figure, path, kind, self._scale, dpi, transparent)
+            write_figure(self.figure, path, kind, self._scale, dpi, transparent, self._title)
 
 
-def _write_pdf(figure, path, scale):
+def _write_pdf(figure, path, scale, says):
     """As FigureCanvasPdf.print_pdf, but on a page ``scale`` times as large."""
     dpi, figure.dpi = figure.dpi, 72  # (the points of a PDF)
     width, height = figure.get_size_inches()
-    file = PdfFile(path)
+    file = PdfFile(path, metadata=says)
     try:
         file.newPage(width * scale, height * scale)
         file.output(scale, 0, 0, scale, 0, 0, Op.concat_matrix)
@@ -179,10 +187,10 @@ def _write_pdf(figure, path, scale):
         file.close()
 
 
-def _write_svg(figure, path, scale):
+def _write_svg(figure, path, scale, says):
     text = io.StringIO()
     sides = zip(("width", "height"), figure.get_size_inches() * 72 * scale)
-    FigureCanvasSVG(figure).print_svg(text)
+    FigureCanvasSVG(figure).print_svg(text, metadata=says)
     text = text.getvalue()
     # How large the picture is, and not the units it is drawn in (its viewBox)
     for name, side in sides:
@@ -191,7 +199,7 @@ def _write_svg(figure, path, scale):
         file.write(text)
 
 
-def _write_eps(figure, path, scale):
+def _write_eps(figure, path, scale, _says):
     file = io.BytesIO()
     width, height = figure.get_size_inches() * 72 * scale
     FigureCanvasPS(figure).print_eps(file)

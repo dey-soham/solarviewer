@@ -127,6 +127,10 @@ class ColoursMixin:
 
     # ---------- Size ----------
 
+    # Whether a side that is not set is as long as the image needs with its axes and its colorbar.
+    # (With settings of 1.4 it follows the shape of the image alone, as there, until a size is chosen.)
+    _fitted = True
+
     def _make_size_row(self):
         self.size_preset_combo = QComboBox()
         offer(self.size_preset_combo, SIZE_PRESETS)
@@ -144,9 +148,8 @@ class ColoursMixin:
             box.setKeyboardTracking(False)
             box.setAccessibleName(name)
             box.setToolTip(
-                f"The {name.lower()} in pixels, made even. Auto: it follows from the other and the shape\n"
-                "of the image; with both on Auto the longer side has 1,000. (The key of a\n"
-                "composite comes to that beside it.)"
+                f"The {name.lower()} in pixels, made even. Auto: as long as the image needs with what\n"
+                "is written round it; with both on Auto the longer side has 1,000"
             )
             box.valueChanged.connect(self._follow_size)
             return box
@@ -162,9 +165,11 @@ class ColoursMixin:
             self.blocks["file"].set_open(True)  # (where it is typed)
             self.height_spinbox.setFocus()
         self._follow_size()
+        self.schedule_preview()  # (the same height can be of another width: see _fitted)
 
     def _follow_size(self, *_):
-        """Name the size that Width and Height are."""
+        """A size was chosen, or typed as Width and Height: it is named in the list."""
+        self._fitted = True
         index = -1
         if self.width_spinbox.value() == 0:
             index = self.size_preset_combo.findData(self.height_spinbox.value())
@@ -359,7 +364,7 @@ class ColoursMixin:
         offer(self.difference_combo, DIFFERENCES)
         self.difference_combo.setAccessibleName("Difference")
         self.difference_combo.setToolTip(
-            "Show what changes, as under Combine in the main window: each image less another\n"
+            "Show what changes, as under Combine in the main window: each image minus another\n"
             "of its frequency, laid on it by the Sun. The base is no frame, nor is an image\n"
             "with none before it. Contours and the light curve stay those of the images."
         )
@@ -387,7 +392,7 @@ class ColoursMixin:
             )
         for box in (self.difference_steps_spinbox, self.difference_seconds_spinbox):
             box.setKeyboardTracking(False)
-        self._over_words = block.add_row("Less the one", beside(
+        self._over_words = block.add_row("Minus the one", beside(
             (self.difference_steps_spinbox, 1), (self.difference_seconds_spinbox, 1), self.difference_over_combo, "before"
         ))
 

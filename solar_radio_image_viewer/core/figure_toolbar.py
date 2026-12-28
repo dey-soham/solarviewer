@@ -3,7 +3,7 @@ A bar that gives way in steps where it is too narrow for all it holds.
 """
 
 from PyQt5.QtCore import QEvent
-from PyQt5.QtWidgets import QAbstractButton, QApplication, QFrame, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QApplication, QFrame, QSizePolicy, QWidget
 
 
 def _least_width(layout):
@@ -21,8 +21,9 @@ def _least_width(layout):
             if widget.layout() is not None:
                 own = widget.contentsMargins()  # (its border)
                 width = _least_width(widget.layout())[0] + own.left() + own.right()
-            else:
-                width = widget.minimumSizeHint().width()
+            else:  # (as the layout has it: one that may not shrink needs all that it asks for)
+                shrinks = widget.sizePolicy().horizontalPolicy() & QSizePolicy.ShrinkFlag
+                width = (widget.minimumSizeHint() if shrinks else widget.sizeHint()).width()
             width = min(max(width, widget.minimumWidth()), widget.maximumWidth())
         elif inner is not None:
             width, any_shown = _least_width(inner)

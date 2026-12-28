@@ -86,9 +86,10 @@ AT_ONCE_S = 0.03  # it is drawn for so long, and the window answers in between
 TYPING_MS = 500  # and what is typed
 CHEQUERS = 8  # px, of what shows through a transparent ground
 
-# Of a plot, in inches with its text as on the screen: so tall it is at least where
-# nobody chose a height, a map so tall, and with less there is nothing to see in it
-CURVES_TALL, MAP_TALL, TOO_SMALL = 0.55, 1.2, 0.15
+# In inches, with the text as on the screen. Where nobody chose a height, a plot is so
+# tall at least, those over each other together so tall, and a map
+CURVES_TALL, COLUMN_TALL, MAP_TALL = 0.55, 1.6, 1.2
+TOO_SMALL = 0.15  # with less there is nothing to see in a plot
 
 
 @dataclass
@@ -249,10 +250,10 @@ class OfPlot(Subject):
         colour_figure(figure, dark)
         if not self.choices.shown["title"] and figure._suptitle is not None:
             figure._suptitle.set_text(" " if figure.legends else "")  # (what stands at its right keeps the line)
-        enough = MAP_TALL if self._picture else CURVES_TALL
+        enough = MAP_TALL if self._picture else max(CURVES_TALL, COLUMN_TALL / self._rows)
         for _ in range(4):  # (of a page with no room at all it is not known how much is missing)
             yield
-            narrowest, lowest = _lay_out(figure)
+            narrowest, lowest = lay_out(figure)
             if height or not width or lowest >= enough:
                 break
             tall += (enough + 0.01 - lowest) * self._rows
@@ -263,7 +264,7 @@ class OfPlot(Subject):
         return Page(figure, scale, dark)
 
 
-def _lay_out(figure):
+def lay_out(figure):
     """Place the plots of ``figure``. Returns how wide the narrowest and how tall the
     lowest of them is, in inches, both 0 if there is no room for them."""
     layout = figure.get_layout_engine()
