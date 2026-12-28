@@ -43,12 +43,13 @@ class Group(NamedTuple):
 HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, SERVER_FILES, CALIBRATION, LOG_FILES, VIDEO = (
     "helioviewer", "solar activity", "spectrum", "light curves", "server files", "calibration", "log files", "video")
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
+GET_DATA = "get data"
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
     "HelioviewerBrowser": HELIOVIEWER, "NOAAEventsViewer": SOLAR_ACTIVITY, "MainWindow": SPECTRUM,
     "TimeSeriesWindow": LIGHT_CURVES, "RemoteFileBrowser": SERVER_FILES, "VisualizationApp": CALIBRATION,
-    "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO,
+    "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
@@ -118,25 +119,32 @@ GROUPS = (
         Row(("Ctrl+Z",), "Undo the last change to a region or to the line; with Shift, make it again"),
     ), LIGHT_CURVES),
     Group("Dynamic spectrum viewer", (
-        Row(("M",), "Tool Mask: drag a box over what to blank"),
-        Row(("K",), "Tool Keep: drag a box over what the flagging must leave alone"),
+        Row(("H",), "Tool Move: drag the spectrum"),
+        Row(("M",), "Tool Mask: drag a box over what to hide"),
+        Row(("K",), "Tool Keep: drag a box over what is no interference, such as a burst"),
         Row(("P",), "Tool Profile: click a point for its light curve and its spectrum"),
-        Row(("D",), "Tool Drift: click a burst's start, then its end"),
-        Row(("Esc",), "Tool Pan again"),
+        Row(("D",), "Tool Drift: click where a burst begins, then where it ends"),
+        Row(("Esc",), "Step back: from half a drift, the box selected, the time held, and last from the tool"),
+        Row(("Click",), "Hold that time, for the image and the windows \"At this time\""),
         Row(("Delete", "Backspace"), "Remove the box that is selected"),
-        Row(("[", "]"), "Previous or next page of a long spectrum"),
         Row(("+", "Ctrl++"), "Zoom in", "="),
         Row(("-", "Ctrl+-"), "Zoom out"),
-        Row(("R",), "The whole spectrum"),
+        Row(("Scroll",), "Zoom about the pointer; over an axis, along that axis alone"),
+        Row(("Middle-drag",), "Move the spectrum; with the tool Move, the left button does it too"),
+        Row(("R", "Ctrl+0"), "The whole spectrum"),
         Row(("Arrow keys",), "Move the view"),
+        Row(("[", "]"), "Previous or next page of a long spectrum"),
         Row(("Ctrl+G",), "Go to a time"),
-        Row(("Ctrl+T",), "Show the data between two times"),
-        Row(("Ctrl+Shift+C",), "Before and after the cleaning, side by side"),
+        Row(("Ctrl+T",), "Show what is between two times"),
+        Row(("Ctrl+Shift+C",), "Compare with the original, side by side", "before after cleaned"),
         Row(("Ctrl+O",), "Open a spectrum; with Shift, from a server"),
         Row(("Ctrl+S",), "Save the cleaned spectrum"),
-        Row(("Ctrl+E",), "Save the figure"),
-        Row(("Ctrl+M",), "The headers of the file"),
+        Row(("Ctrl+E",), "Save the figure", "export"),
+        Row(("Ctrl+M",), "The headers of the file", "metadata"),
         Row(("Ctrl+Z",), "Undo the last mask, Keep box or Revert; with Shift, make it again"),
+        Row(("Ctrl+K",), "Find a command"),
+        Row(("Ctrl+W", "Ctrl+Q"), "Close the window"),
+        Row(("F1", "?"), "These keys"),
     ), SPECTRUM),
     Group("Images of the Sun (Helioviewer)", (
         Row(("[", "]"), "The image before or after; Left and Right do it too while the whole picture is shown", "previous next step"),
@@ -183,6 +191,16 @@ GROUPS = (
         Row(("Esc", "Ctrl+W"), "Close the window"),
         Row(("F1", "?"), "These keys"),
     ), LARGE_PICTURE),
+    Group("Get data", (
+        Row(("Ctrl+Tab",), "The other side: images of the Sun, or radio spectra"),
+        Row(("Enter",), "Download; once that is done, open what has come"),
+        Row(("Alt+Down",), "In the field of a time: its calendar"),
+        Row(("Left", "Right", "Home", "End"), "On the line of time: take the image before or after, the first or the last"),
+        Row(("Enter", "Space"), "On a radio burst in the list: ask for its time"),
+        Row(("Esc",), "Close the window; a download goes on in the background"),
+        Row(("Ctrl+W",), "Close the window; while something is downloaded it asks"),
+        Row(("F1",), "These keys"),
+    ), GET_DATA),
     Group("Images on a server", (
         Row(("Alt+Left",), "Back to the folder before"),
         Row(("Alt+Up",), "The folder above"),

@@ -22,6 +22,19 @@ def time_text(when, tenths=False):
     return f"{text}.{when.microsecond // 100000}" if tenths else text
 
 
+def span_text(times):
+    """From when to when ``times`` (datetimes, dates or None) go: "2023-03-10
+    13:25:00 to 13:29:54 UTC", with the date again where it is another one; "" if
+    none is known."""
+    known = [when for when in times if isinstance(when, datetime)]
+    if not known:
+        return ""
+    first, last = (time_text(when) for when in (min(known), max(known)))
+    if first == last:
+        return f"{first} UTC"
+    return f"{first} to {last[11:] if first[:10] == last[:10] else last} UTC"
+
+
 def has_tenths(times):
     """Whether any of ``times`` (datetimes, dates or None) has a fraction of
     a second: all of them are then written with tenths, so that the text does

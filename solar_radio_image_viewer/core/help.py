@@ -10,8 +10,8 @@ from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
 from ..ui.messages import notice_of, toast
 from .keys_card import KeysCard
-from .moved import THERE_FOR, Now
-from .places import BETWEEN, COMMANDS
+from .moved import Now
+from .places import COMMANDS
 from .pointing import Pointer, part_of
 
 KEYS_ON_PICTURE = "keys/on_the_picture"  # the setting
@@ -117,13 +117,13 @@ class HelpMixin:
         pane = self.tab_widget.currentWidget()
         self.look_up_commands()
         for what in one.shown_by:
+            words = one.new_name, one.new_place, one.keys, "" if what in one.itself else _there_for(one)
             if what in COMMANDS:
                 action = self.commands.get(what)
-                shown = action is not None and self.pointer.point_at_command(
-                    action, one.new_name, one.new_place, one.keys, back)
+                shown = action is not None and self.pointer.point_at_command(action, *words, back)
             else:
                 part = part_of(pane, what)
-                shown = part is not None and self.pointer.point_at_part(part, one.new_name, one.new_place, one.keys, back)
+                shown = part is not None and self.pointer.point_at_part(part, *words, back)
             if shown:
                 return True
         return False
@@ -131,12 +131,12 @@ class HelpMixin:
     def why_no_place(self, one):
         """Why the place of ``one`` cannot be shown now."""
         action = None if isinstance(one.now, Now) else self.commands.get(one.now)
+        if action is not None and action.isVisible() and self.menuBar().isNativeMenuBar():
+            return "It is in the menu bar, at the top of the screen"  # (as on a Mac: nothing can be drawn over that)
         if action is not None and not action.isEnabled() and action.statusTip():
             why = action.statusTip()
             return f"Not in the menu now: {why[:1].lower()}{why[1:]}"
-        ways = [way for what in one.shown_by for way in (what, what.split(BETWEEN)[0])]
-        there_for = next((THERE_FOR[way] for way in ways if way in THERE_FOR), "")
-        return f"It is there for {there_for}" if there_for else "It is not to be seen just now"
+        return _there_for(one) or "It is not to be seen just now"
 
     def say_place(self, one):
         """Point at where ``one`` is, or say in words where, and why it is not
@@ -177,3 +177,8 @@ class HelpMixin:
         if section:
             dialog.show_section(section)
         return dialog
+
+
+def _there_for(one):
+    """What brings ``one``, a record of core.moved, "" if that is always there."""
+    return f"It is there for {one.there_for}" if one.there_for else ""

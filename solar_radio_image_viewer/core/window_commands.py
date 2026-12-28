@@ -35,6 +35,7 @@ from ..utils.saved_settings import saved
 from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
+from .menus import shown_key
 from .moved import MOVED, PREFERENCES, Now
 from .places import BETWEEN, CHOICES, COMMANDS, menu_path
 from .pointing import bring_up
@@ -53,7 +54,9 @@ ALSO = {
     "Rename tab…": "title caption",
     "Display": "colours brightness histogram contrast range overlays",
     "Measure": "statistics numbers values mean average rms sum std minimum maximum peak position brightest pixel",
-    "Info": "header metadata file path observation date time",
+    "Info": "header metadata file path observation date time telescope beam",
+    "Image": "telescope time exposure frequency bandwidth wavelength unit pixels field pixel size beam",
+    "The Sun at this time": "position centre distance radius size north pole angle p b0 l0 carrington longitude latitude",
     "Range": "brightness scale histogram contrast levels limits intensity vmin vmax min max gamma",
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
@@ -90,6 +93,11 @@ OFTEN = frozenset((
     "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
     "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
 ))
+# and what one begins with, while there is no image
+AT_START = frozenset((
+    "open", "reopen session", "connect", "download images", "download spectra", "solar activity", "helioviewer",
+    "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
+))
 # What a word means before anything else, though something else is called so: 1.4
 # had a tab Statistics, the strip's curve can be the mean, a stretch is Histogram
 FIRST = {
@@ -102,7 +110,8 @@ FIRST = {
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
 ELSEWHERE = ("Copy", "Hide timeline", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
-             "Images of the Sun…", "Light curve", "Delete all", "Save regions…", "Move the box…")
+             "Images of the Sun (Helioviewer)…", "Download images of this time…", "Light curve", "Delete all", "Save regions…",
+             "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
@@ -149,8 +158,7 @@ class CommandPaletteMixin:
 
     def make_find_field(self):
         """The field at the end of the menu bar that opens it."""
-        command = COMMANDS["find a command"]
-        self.find_field = FindField(command.name.rstrip("…"), QKeySequence(command.keys[0]).toString(QKeySequence.NativeText))
+        self.find_field = FindField(COMMANDS["find a command"].name.rstrip("…"), shown_key("find a command"))
         self.find_field.clicked.connect(self.show_command_palette)
         return self.find_field
 
@@ -249,6 +257,7 @@ def _of_commands(window):
     """The commands of the menus, in their order, those that a menu does not
     show now too."""
     entries, served = [], window.remote_connection is not None
+    often = AT_START if window.tab_widget.currentWidget().current_image_data is None else OFTEN
     for name, action in window.commands.items():
         command = COMMANDS[name]
         if action.menu() is not None:
@@ -266,13 +275,13 @@ def _of_commands(window):
         if action.isCheckable():  # (a way to look at the images is no switch either: it is on, or it is not)
             chosen = "in use" if name in CHOICES else "on"
             state = chosen if action.isChecked() else "" if name in CHOICES or name in ("all images", "full screen") else "off"
-        keys = QKeySequence(command.keys[0]).toString(QKeySequence.NativeText) if command.keys else ""
+        keys = shown_key(name) if command.keys else ""
         text, first = _plain(action.text()), command.first
         if command.full and text == command.name:
             text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
             text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
-            also=command.also, first=first, name=command.name, often=name in OFTEN)
+            also=command.also, first=first, name=command.name, often=name in often)
         _give_words(entry, name)
         entries.append(entry)
     return entries

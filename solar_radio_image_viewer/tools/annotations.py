@@ -29,6 +29,7 @@ from typing import NamedTuple
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.font_manager import FontProperties
 from PyQt5.QtCore import QSettings, Qt
 
 from ..ui.errors import say_image_needed
@@ -66,6 +67,7 @@ from .geometry import (
     turned,
     turned_angle,
 )
+from .place_names import boxes_for_names
 from .roi_stats import CLICK_PX, GRAB_PX, HANDLE_GRAB_PX, shift_held, turn_cursor
 
 logger = logging.getLogger(__name__)
@@ -76,6 +78,9 @@ _numbers = itertools.count()
 # A press this soon after typed text was kept by clicking away from it only
 # ends the typing (seconds)
 TYPING_ENDED_S = 0.3
+# The radius of the ring round a named place: on the sky, and in points at least
+RING_ARCSEC, LEAST_RING = 100, 5
+AROUND_NAME = 2.5  # the points that are left free round its name
 
 # What the next annotation is drawn with and looks like: the same in every
 # pane and tab, and kept between sessions
@@ -139,7 +144,8 @@ class AnnotationsMixin:
     ``_region_press_at``, ``region_tool_changed``, ``restore_cut``,
     ``restore_line``, ``restore_regions``, ``restore_ruler``, ``selected_region``,
     ``select_region``, ``shape_annotations``, ``share_tool``,
-    ``show_status_message``, ``text_annotations``, ``tool_in_hand``
+    ``show_status_message``, ``show_the_sun``, ``text_annotations``,
+    ``tool_in_hand``, ``_view_target``
     """
 
     annotating = False  # whether the Annotate tool is the one in use
@@ -225,6 +231,52 @@ class AnnotationsMixin:
         self._add_annotation(SHAPE, shape, select=True)
         self.show_status_message(f"Circle at {multiplier:g} R☉ added")
         return shape
+
+    def name_places(self, places):
+        """A ring round each of ``places``, (x, y, its name) in pixels of the
+        image, with the name beside it, in the place of those it had: one change
+        to undo. If none of them is in view, that goes to the Sun."""
+        ax = self._nav_axes()
+        if not any(ax.viewLim.contains(x, y) for x, y, _name in places):
+            self.show_the_sun()
+        # (on the screen as it will be once the view is where it goes)
+        corner, far = np.transpose(self._view_target(ax))
+        scale, points = ax.bbox.size / (far - corner), self.figure.dpi / 72
+        room = AROUND_NAME * points
+        on_screen = lambda *at: (np.array(at) - corner) * scale
+
+        def size(text):
+            """How large a text is on the screen, with the room round it."""
+            font = FontProperties(size=text["fontsize"], weight=text["fontweight"], style=text["fontstyle"])
+            width = self.canvas.get_renderer().get_text_width_height_descent(text["text"], font, False)[0]
+            return width + 2 * room, 0.75 * text["fontsize"] * points + 2 * room
+
+        self.annotation_checkpoint()
+        self.chosen_annotations = []
+        names = [name for _x, _y, name in places]
+        for items in (self.shape_annotations, self.text_annotations):
+            items[:] = [one for one in items if one.get("of") not in names]
+        taken = []
+        for shape in self.shape_annotations:
+            if not shape.get("away"):
+                x0, y0, x1, y1 = shape_box(shape, self.pixels_per_arcsec())
+                ends = on_screen(x0, y0), on_screen(x1, y1)
+                taken.append((*np.minimum(*ends), *np.maximum(*ends)))
+        for text in self.text_annotations:
+            if not text.get("away"):
+                at = on_screen(text["x"], text["y"]) - room
+                taken.append((*at, *(at + size(text))))
+
+        ring = max(RING_ARCSEC * self.pixels_per_arcsec(), LEAST_RING * points / abs(scale[0]))
+        texts = [new_text(x, y, name, {**next_style(TEXT), "of": name}) for x, y, name in places]
+        rings = [(*on_screen(x, y), ring * abs(scale[0])) for x, y, _name in places]
+        boxes = boxes_for_names(rings, [size(text) for text in texts], (0, 0, *ax.bbox.size), taken, room)
+        for (x, y, name), text, box in zip(places, texts, boxes):
+            text["x"], text["y"] = ((np.array(box[:2]) + room) / scale + corner).tolist()
+            look = {**next_style(SHAPE), "fill": False, "of": name}
+            self.shape_annotations.append(new_shape("circle", (x - ring, y - ring, x + ring, y + ring), look))
+            self.text_annotations.append(text)
+        self._annot_changed()
 
     # ------------------------------------------------------------------
     # Drawing them

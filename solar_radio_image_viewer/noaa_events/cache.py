@@ -1,5 +1,5 @@
 """
-The solar events viewer's disk cache: fetched events, active regions,
+The disk cache of the Solar activity window: fetched events, active regions,
 conditions, CMEs, images and e-CALLISTO bursts, kept per day.
 """
 

@@ -133,8 +133,9 @@ def _offered(control):
 
 
 def shown_key(name):
-    """The key of the command ``name`` as a menu shows it ("Del")."""
-    return QKeySequence(COMMANDS[name].keys[0]).toString(QKeySequence.NativeText)
+    """The key of the command ``name`` as a menu shows it ("Del"; a minus is as
+    wide as the plus over it)."""
+    return QKeySequence(COMMANDS[name].keys[0]).toString(QKeySequence.NativeText).replace("-", "−")
 
 
 def _with_key(name):
