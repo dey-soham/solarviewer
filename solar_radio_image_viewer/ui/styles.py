@@ -189,7 +189,7 @@ ROLES = {
     "PanelSplitter": "a QSplitter between a window's columns, one of them dragged wider or narrower: its "
     "handle shows only under the pointer",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
-    "tone=\"info\", \"success\", \"warning\" or \"error\")",
+    "tone=\"info\", \"success\", \"warning\" or \"error\"; under=\"line\": it keeps away from the one over it)",
     # What lies over the page
     "CanvasTools": "a QFrame of icon buttons over the image (the Annotate tool's strip)",
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
@@ -589,6 +589,9 @@ def _grounds(p):
         background-color: {p['info_soft']};
         border: none;
         border-radius: {RADIUS}px;
+    }}
+    QFrame#MessageBanner[under="line"] {{
+        margin-top: {SPACE_M}px;
     }}
     QFrame#MessageBanner[tone="success"] {{
         background-color: {p['success_soft']};
