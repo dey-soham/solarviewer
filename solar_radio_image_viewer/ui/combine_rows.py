@@ -37,7 +37,7 @@ from ..processing.composite_choices import TITLES, Option, counted
 from .icons import IconLabel
 from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
 
-OPTIONS_WIDTH = 120
+OPTIONS_WIDTH = 132
 PICTURE = 40, 32
 LEAST = 2  # images that are combined
 
@@ -88,6 +88,7 @@ class ChoiceRow(QFrame):
         if choice.options and self.box is None:
             box = self.box = (AgoBox if choice.typed else TickBox if choice.most else OptionBox)()
             box.setFixedWidth(OPTIONS_WIDTH)
+            box.setProperty("tight", True)
             box.changed.connect(self._say)
             if choice.typed:
                 box.entered.connect(self._ask)

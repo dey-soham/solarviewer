@@ -125,7 +125,7 @@ PAGES = (
 INSPECTOR_WIDTH = "main/inspector_width"
 INSPECTOR_PAGE = "main/inspector_page"
 INSPECTOR_SHOWN = "main/inspector_shown"
-WIDTH, NARROWEST, WIDEST = 336, 300, 440
+WIDTH, NARROWEST, WIDEST = 336, 316, 440  # (all of its tabs stand beside each other in the narrowest)
 PICTURE_LEAST = 400  # pixels that the image always has
 
 
@@ -682,7 +682,7 @@ class EmptySlot(QFrame):
         self.badge.setProperty("letter", letter)
         self._form = SmallForm(self)
         self._form.pathRequested.connect(lambda path: self.pathRequested.emit(self.index, path))
-        self._offer()
+        self.offer()
 
     @property
     def add_button(self):
@@ -693,7 +693,8 @@ class EmptySlot(QFrame):
         """The buttons of the images that are open in other tabs."""
         return self._form.others
 
-    def _offer(self):
+    def offer(self):
+        """What can come here, as it is now."""
         others = tuple(self._elsewhere())
         if others != self._offered:
             self._offered = others
@@ -704,8 +705,8 @@ class EmptySlot(QFrame):
 
     def _fit(self):
         self.badge.adjustSize()
-        self.badge.move(8, 8)
-        self._form.fit(self.size())
+        self.badge.move(9, 7)  # (where the header of a pane has it, which would have as much room)
+        self._form.fit(self.size() - QSize(0, 1), 2 * self.badge.y() + self.badge.height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -713,7 +714,7 @@ class EmptySlot(QFrame):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._offer()  # (others are open, or there is a pane less)
+        self.offer()  # (others are open, or there is a pane less)
 
 
 class ImagePage(QWidget):
@@ -932,6 +933,7 @@ class ImagePage(QWidget):
             self.offer_page(name, False)  # (until there are several to go through, or in sight)
         self.show_page(saved(INSPECTOR_PAGE, "Display"))
         self.inspector_tabs.tabBarClicked.connect(self._keep_page)
+        self.inspector_tabs.currentChanged.connect(self._page_shown)
         layout.addWidget(self.inspector_tabs, 1)
         self.cursor_values = PaneValues(self)
         return inspector
@@ -940,6 +942,11 @@ class ImagePage(QWidget):
         """The page the user went to is the one a new tab begins with."""
         if index >= 0:
             QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_PAGE, self.inspector_tabs.tabText(index))
+
+    def _page_shown(self, _index):
+        """What the pages share is on the one that is open now."""
+        if self._active is not None:
+            self._active.place_settings()
 
     def _page_index(self, name):
         """The tab of the inspector's page ``name``, or None."""
@@ -970,6 +977,7 @@ class ImagePage(QWidget):
             self.offer_page("Time", pane.timeline.wanted)
             self.offer_page(IMAGES, self.layout_size > 1 or pane.composite is not None)
             self.images_page.refresh()
+            pane.place_settings()
 
     def _layout_choices(self):
         """The commands that give the page so many slots as LAYOUTS has them."""
@@ -997,6 +1005,7 @@ class ImagePage(QWidget):
         self._editing_badge.setObjectName("PaneBadge")
         layout.addWidget(self._editing_badge)
         self._editing_name = _Words()
+        self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
         layout.addWidget(self._editing_name)
         layout.addStretch()
         self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
@@ -1339,10 +1348,11 @@ class ImagePage(QWidget):
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
+            said = said if count else ""  # (there is nothing to say of panes without an image)
             status = self.window().statusBar()
             # (each drawing of a pane comes here, too: what a new one says of
             # its view stays until it, or the panes in sync, change)
-            if said != self._sync_said or status.currentMessage() != (self.sync.note or None):
+            if said != self._sync_said or said and status.currentMessage() != (self.sync.note or None):
                 status.showMessage(said)
             self._sync_said = said
 
@@ -1539,6 +1549,17 @@ class ImagePage(QWidget):
         """The images of the other tabs, for a slot without one."""
         return images_elsewhere(self.window(), self.panes)
 
+    def _open_beside_others(self, slot, path):
+        """The image ``path``, open in another tab, comes into ``slot``: of a folder of
+        which no pane here has an image, the one nearest in time to that of the active
+        pane, as its button says."""
+        active = self._active
+        folders = {os.path.dirname(pane.source_path()) for pane in self.panes if pane.imagename}
+        if active is not None and active.imagename and os.path.dirname(path) not in folders:
+            path = active.nearest_in_its_folder(path)
+        if path:
+            self.open_in_new_pane(path, slot)
+
     @staticmethod
     def _fitting_layout(count):
         """The smallest layout with room for ``count`` panes."""
@@ -1651,7 +1672,7 @@ class ImagePage(QWidget):
             else:
                 slot = EmptySlot(LETTERS[index], index, self._images_elsewhere)
                 slot.addRequested.connect(self.add_image)
-                slot.pathRequested.connect(lambda index, path: self.open_in_new_pane(path, index))
+                slot.pathRequested.connect(self._open_beside_others)
                 self._grid.addWidget(slot, row, column)
                 slot.show()
                 self._slots.append(slot)
@@ -1790,6 +1811,8 @@ class ImagePage(QWidget):
         """``pane`` now shows the image called ``name``: the tab follows."""
         self._pane_names[pane] = name
         self.update_title()
+        for slot in self._slots:
+            slot.offer()  # (of the folder of this one another image is no longer its nearest)
 
     def pane_passes(self, pane):
         """Another image is on the screen of ``pane``, before its own: its
