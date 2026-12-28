@@ -35,6 +35,7 @@ from ..ui.histogram import LevelsHistogram
 from ..ui.icons import set_icon
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, RADIO_COLORMAPS
 from ..ui.overlay_row import OverlayRow
+from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
@@ -164,11 +165,11 @@ class DisplayPageMixin:
 
     def _follow_threshold_use(self, stokes):
         """The threshold and the limit round the Sun are there for the products
-        they act on (Lfrac, Vfrac, Q/I, U/I, U/V, PANG)."""
+        they act on: the ratios and the polarization angle."""
         loaded = self.current_image_data is not None
         used = loaded and uses_rms(stokes)
         self.polarization_block.setVisible(used)
-        note = f"Not used for {stokes}: it is shown as it is." if loaded else NO_IMAGE
+        note = f"Not used for {product_words(stokes)}: it is shown as it is." if loaded else NO_IMAGE
         for widget, tip in self._threshold_controls.items():
             widget.setEnabled(used)
             widget.setToolTip(tip if used else f"{note}\n\n{tip}")

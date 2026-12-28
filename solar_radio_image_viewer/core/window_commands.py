@@ -23,7 +23,8 @@ from ..ui.controls import Section
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.stokes_picker import MEANINGS, product_name
+from ..ui.product_names import product_name
+from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
