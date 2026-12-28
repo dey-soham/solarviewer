@@ -1127,6 +1127,7 @@ class ImagePage(QWidget):
             stack.addWidget(widget)
         pane.timeline.join(self.player)
         self.frames[pane] = PaneFrame(pane, self)
+        pane.take_range_switch()
         set_hand_cursor(self.frames[pane])
         if slot is None:
             self._resize_slots(self._fitting_layout(len(self.panes) + 1))
@@ -1332,6 +1333,11 @@ class ImagePage(QWidget):
         have what the active pane has, or off."""
         self.sync.on[key] = bool(on)
         self.player.followers_changed()
+        if key == "range":  # (the switch on the page Display, of the panes linked)
+            linked = [pane for pane in self.panes if pane.linked]
+            (self._active if self._active in linked else linked[0]).set_same_range(on)
+        elif key == "frames" and self._active is not None:
+            self._active.one_range.follow()  # (it holds all they step through from now on)
         if on and self._active is not None:
             if key == "view":
                 self.sync.share_view(self._active)
@@ -1345,12 +1351,14 @@ class ImagePage(QWidget):
         pane.linked = bool(on)
         self.player.followers_changed()
         if on:
+            pane.take_range_switch()
             self.sync.linked(pane)
         self.refresh_sync()
 
     def sync_all(self):
         for pane in self.panes:
             pane.linked = True
+            pane.take_range_switch()
         self.player.followers_changed()
         for pane in self.panes:
             if pane is not self._active:

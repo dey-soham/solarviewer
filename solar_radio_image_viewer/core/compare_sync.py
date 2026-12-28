@@ -609,7 +609,7 @@ class PaneSync:
         if shown is not None:
             # (the panes that had no file to step to, or took no range)
             others = [pane for pane in self.page.panes if pane is not leader and pane.linked]
-            self._give_range(shown[1], shown[2], shown[0], others)
+            self._give_range(shown[1], shown[2], shown[0], others, leader)
         self._say_again(tells)
 
     # ---------------------------------------------------------- range
@@ -621,7 +621,7 @@ class PaneSync:
         if leader.painted_composite() is not None:
             return  # (its image, whose range that is, is not on screen)
         panes = [pane for pane in self.page.panes if pane is not leader and pane.linked]
-        self._give_range(vmin, vmax, leader.range_key(), panes)
+        self._give_range(vmin, vmax, leader.range_key(), panes, leader)
 
     def share_range(self, leader):
         """The linked panes that the range of ``leader`` is for have it."""
@@ -631,17 +631,21 @@ class PaneSync:
 
     def _take_range(self, pane):
         """``pane`` has the range of the linked panes, the active one's first,
-        that is for what it shows."""
+        that is for what it shows. Where a rule gave it, it is found again, to
+        hold this image too."""
         key = pane.range_key()
         for other in self._others(pane):
             shown = getattr(other, "_last_norm_params", None)
             if other.linked and shown is not None and self._takes_range(other, key):
-                self._give_range(*shown[:2], key, [pane])
+                if self.on["range"] and other.range_rule is not None and not self._busy:
+                    pane.draw_by_rule(other.range_rule)  # (which the others then take)
+                else:
+                    self._give_range(*shown[:2], key, [pane], other)
                 return
 
-    def _give_range(self, vmin, vmax, key, panes):
+    def _give_range(self, vmin, vmax, key, panes, leader):
         """``panes`` whose images the range is of (``key``, a pane's
-        range_key) are shown from vmin to vmax."""
+        range_key) are shown from vmin to vmax, found as that of ``leader`` was."""
         if not self.on["range"] or self._busy:
             return
         panes = [pane for pane in panes if self._needs_range(pane, vmin, vmax, key)]
@@ -654,7 +658,7 @@ class PaneSync:
                     if len(panes) > 1:
                         task.update(done=index, total=len(panes))
                     pane.show_range(vmin, vmax)
-                    pane.show_range_preset(None)
+                    pane.show_range_preset(leader.range_rule, by_hand=leader.range_by_hand)
                     pane.update_display()
         finally:
             self._busy = False

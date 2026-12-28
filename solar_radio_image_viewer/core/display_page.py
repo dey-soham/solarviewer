@@ -30,6 +30,7 @@ from ..ui.histogram import LevelsHistogram
 from ..ui.icons import launcher_icon
 from ..ui.styles import set_tone
 from ..ui.widgets import kicker_row, link_button, segmented, take_comma, toggle_row
+from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import STATS_TO_COME, titled_block
 from .presets import AUTO_RANGES
@@ -289,14 +290,9 @@ class DisplayPageMixin:
 
         # The display kept for the images that follow, and back to how
         # this one opened
-        self.keep_range_switch = QCheckBox("Keep for next images")
+        self.keep_range_switch = QCheckBox(SAME_RANGE_WORDS)
         self.keep_range_switch.setObjectName("Switch")
-        self.keep_range_switch.setToolTip(
-            "<qt>Show the next images in this pane as this one is shown: the same range, "
-            "stretch, gamma and colormap, instead of each image scaled to its own values. "
-            "For stepping through a time series ([ and ]). An image in another unit or "
-            "Stokes product is scaled afresh.</qt>"
-        )
+        self.keep_range_switch.setToolTip(SAME_RANGE_TIP)
         self.reset_display_btn = link_button("Reset", self.reset_display)
         self.reset_display_btn.setToolTip(
             "Back to how this image opened: its range, stretch, gamma and colormap"
@@ -309,6 +305,7 @@ class DisplayPageMixin:
         keep_row.addStretch()
         keep_row.addWidget(self.reset_display_btn)
         layout.addLayout(keep_row)
+        layout.addWidget(self.one_range_row())
         return block
 
     def _on_range_typed(self):

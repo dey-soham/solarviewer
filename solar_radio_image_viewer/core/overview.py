@@ -70,6 +70,7 @@ from ..ui.widgets import as_typed, empty_note, empty_page, link_button, segmente
 from ..utils.saved_settings import saved
 from .figure_toolbar import _CanvasBar
 from .folder_watch import POLL_MS
+from .image_range import RULES, SAME_RANGE_WORDS, ends_of, is_known, learn, one_for_all
 from .light_curve import spread
 from .playback import APART, AT_ONCE, pictures
 from .timeline import frequency_names
@@ -78,8 +79,8 @@ from .unopened import MOST_IMAGES, Unopened, read_images
 logger = logging.getLogger(__name__)
 
 # The settings, and their first values: the longer side of a picture in
-# pixels, whether all are in one range, and whether the frequencies are apart
-SIZE, ONE_RANGE, BY_FREQUENCY = ("overview/size", 128), ("overview/one_range", True), ("overview/by_frequency", True)
+# pixels, and whether the frequencies are apart
+SIZE, BY_FREQUENCY = ("overview/size", 128), ("overview/by_frequency", True)
 SMALLEST, LARGEST, STEP = 96, 320, 16
 LEAST = 24  # px, the shorter side of a picture
 
@@ -88,8 +89,7 @@ LOOK_MS = 300  # the images of other frequencies are waited for this long, at fi
 LONG_S = 1.5  # and once that takes longer than this it waits, in its turn, for the pictures in sight
 RANGE_MS = 300  # how often the range of all is found again while images are read
 TOLD = 0.02  # it changes by this part of itself at least, till all are read
-EVERY = 1000  # images whose values the range of all is found from, spread over the folder
-KNOWN = 4000  # and at most so many whose peaks and ranges are kept, some 6 kB each
+KNOWN = 4000  # images whose values are kept in short, some 6 kB each
 # Bytes: of the pictures kept, but for those in sight, and of those in their colours
 PICTURES, PAINTED = 48 << 20, 24 << 20
 NAMED = 12  # lines of a tip: the files that are not shown and why, the ranges of a table
@@ -198,8 +198,8 @@ class Overview(QWidget):
         self._jobs = {}  # number -> what makes its picture that way (for PictureStore)
         self._there = OrderedDict()  # the jobs whose pictures there are, the one used last at the end
         self._known = {}  # number -> its SmallPicture without the pixels
-        self._of_all = frozenset()  # those the range of all is found from
-        self._to_know = deque()  # and which of them are still to be read
+        self._ends = {}  # number -> its image_range.Ends, which the range of all is found from
+        self._to_know = deque()  # and those still to be read for that
         self._look = self._rule = self._held = None  # the colours (see _take_colours)
         self._norms = {}  # what is drawn in one range -> its norm
         self._painted = OrderedDict()  # number -> its _Painted, the one used last at the end
@@ -210,7 +210,7 @@ class Overview(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self._build_bar(settings))
+        layout.addWidget(self._build_bar())
         self.grid = PictureGrid(self)
         self._pages = QStackedWidget()
         self._pages.addWidget(self.grid)
@@ -246,12 +246,12 @@ class Overview(QWidget):
         pane.timeline.changed.connect(self._follow_timeline)
         pane.timeline.measured.connect(self._measured)
         self._drawn = pane.canvas.mpl_connect("draw_event", lambda _event: self._settle.start(0))
-        pane.keep_range_switch.toggled.connect(lambda _kept: self.follow())  # (for which nothing is drawn)
+        pane.one_range.changed.connect(self._follow_range)  # (for which nothing may be drawn)
         set_hand_cursor(self)
         self._show_foot()
 
     # --------------------------------------------------------------- the bars
-    def _build_bar(self, settings):
+    def _build_bar(self):
         """How they are arranged, in which order, in which range, and how
         large they are."""
         bar = _CanvasBar()
@@ -289,10 +289,10 @@ class Overview(QWidget):
         self._order_button.setMenu(menu)
         layout.addWidget(self._order_button)
 
-        self._one_range = Switch("One range")
+        self._one_range = Switch(SAME_RANGE_WORDS)
         self._one_range.setFocusPolicy(Qt.TabFocus)
-        self._one_range.setChecked(settings.value(*ONE_RANGE, type=bool))
-        self._one_range.toggled.connect(self._choose_range)
+        self._one_range.setChecked(self._pane.range_locked)
+        self._one_range.toggled.connect(self._pane.set_same_range)
         layout.addWidget(self._one_range)
         layout.addStretch()
 
@@ -307,7 +307,7 @@ class Overview(QWidget):
         self._size.setRange(SMALLEST // STEP, LARGEST // STEP)
         self._size.setPageStep(2)
         self._size.setValue(round(saved(*SIZE) / STEP))
-        self._size_chosen = settings.contains(SIZE[0])  # by the user, now or another time
+        self._size_chosen = QSettings("SolarViewer", "SolarViewer").contains(SIZE[0])  # by the user, now or another time
         self._size.valueChanged.connect(self._resize_pictures)
         layout.addWidget(self._size)
         # What goes first in a narrow pane
@@ -511,8 +511,8 @@ class Overview(QWidget):
         """The tip of the switch says which range it is: of the table, that of
         each frequency."""
         table = self._both.isChecked()
-        of_all = "All the images of a frequency" if table else "All the images"
-        lines = [f"{of_all} in one range, so that their brightness can be compared. Off: each in a range of its own"]
+        of_all = "all images of a frequency" if table else "all images"
+        lines = [f"One range for {of_all}, so that their brightness can be compared. Off: each has its own"]
         if self._one_range.isChecked():
             rows = frequency_names(self._table.frequencies) if table else [""]
             for (kind, row), norm in sorted(self._norms.items(), key=lambda item: item[0][1]):
@@ -659,7 +659,7 @@ class Overview(QWidget):
     def _forget_values(self):
         """The values are others now: the images are read another way, or are
         others under the same names."""
-        for of_images in (self._jobs, self._known, self._norms, self._painted):
+        for of_images in (self._jobs, self._known, self._ends, self._norms, self._painted):
             of_images.clear()
         self._find_all_ranges()
         self._want()
@@ -862,7 +862,9 @@ class Overview(QWidget):
             return
         self._known[number] = picture._replace(pixels=None)
         if len(self._known) > KNOWN:
-            del self._known[next(old for old in self._known if old not in self._of_all)]
+            del self._known[next(iter(self._known))]
+        learn(self._jobs[number], picture)
+        self._ends[number] = ends_of(self._jobs[number])
         if self.grid.sees(number) and picture.sample is not None and self._group(number, picture) not in self._norms:
             self._find_ranges()  # (the first of its kind is there: it is not to wait)
         elif not self._range_soon.isActive():
@@ -877,9 +879,22 @@ class Overview(QWidget):
         """Those to be made that are not in sight."""
         yield from self.grid.in_sight(around=1)[:room].tolist()
         if self._one_range.isChecked() and self._held is None:
-            while self._to_know and self._to_know[0] in self._known:
+            while self._to_know and self._to_know[0] in self._ends:
                 self._to_know.popleft()
-            yield from (number for number in self._to_know if number not in self._known)
+            for number in self._to_know:
+                if number not in self._ends and not self._takes_ends(number):
+                    yield number
+
+    def _takes_ends(self, number):
+        """Whether what the range of all is found from is known of an image, from
+        when it was read before, or for the pane."""
+        job = self._job(number)
+        if job is None or not is_known(job):
+            return False
+        self._ends[number] = ends_of(job)
+        if not self._range_soon.isActive():
+            self._range_soon.start()
+        return True
 
     def _made(self, job):
         """A picture is there: one of ours, perhaps."""
@@ -915,22 +930,19 @@ class Overview(QWidget):
 
     # ------------------------------------------------------------- their colours
     def _take_colours(self, look):
-        """The colours are those of the ``look`` of the pane. The range is its
-        own where the user set that, or keeps it for the next images; else it
-        is found as its own was, but from the 0.1 to the 99.9% where that is
-        from the lowest to the highest value and is to hold for all."""
+        """The colours are those of the ``look`` of the pane. The range is found
+        as its own was, for each or for all of them; or it is its own, if it was
+        set by hand, which is to be seen in what is on screen."""
         pane, one, rule = self._pane, self._one_range.isChecked(), self._pane.range_rule
-        given = pane.range_locked or pane.range_by_hand
+        given = pane.range_by_hand or one and rule is None
         # (the image shown can be one there is no difference of, in a look of its own)
-        held = pane._shown_display() if one and given and pane.look_to_come() is None else None
+        held = pane._shown_display() if given and pane.look_to_come() is None else None
         if rule is None and (look.radial != "off" or look.subtract):
             rule = range_through(look.radial)
             if isinstance(rule, tuple):
                 rule = pane.about_the_middle(*rule)
-        elif rule is None and not one:
+        elif rule is None:
             rule = pane.look(None).range
-        if one and rule in (None, "minmax"):
-            rule = "p01_999"
         colours = Look(look.cmap, look.stretch, look.gamma, paper=look.paper)
         if (colours, rule, held) != (self._look, self._rule, self._held):
             self._look, self._rule, self._held = colours, rule, held
@@ -938,9 +950,14 @@ class Overview(QWidget):
             self._find_ranges()
             self.grid.refresh()
 
-    def _choose_range(self, one):
-        QSettings("SolarViewer", "SolarViewer").setValue(ONE_RANGE[0], one)
-        self._rule = None  # (it is another one)
+    def _follow_range(self):
+        """The images are in one range now, or in one each; or what that is found by may be another."""
+        on = self._pane.range_locked
+        if on != self._one_range.isChecked():
+            self._one_range.blockSignals(True)
+            self._one_range.setChecked(on)
+            self._one_range.blockSignals(False)
+            self._rule = None  # (it is another one)
         self.follow()
 
     def _group(self, number, picture):
@@ -949,15 +966,13 @@ class Overview(QWidget):
         return picture.kind, self.grid.cells.where(number)[0] if self._both.isChecked() else 0
 
     def _find_all_ranges(self):
-        """Have the ranges found anew, from images all over the list."""
+        """Have the ranges found anew: images all over the list are read first."""
         numbers = self.grid.cells.numbers
-        self._to_know = deque(numbers[spread(len(numbers))][:EVERY].tolist() if len(numbers) else ())
-        self._of_all = frozenset(self._to_know)
+        self._to_know = deque(numbers[spread(len(numbers))].tolist() if len(numbers) else ())
         self._find_ranges()
 
     def _find_ranges(self):
-        """The range of each group, from the values of those that stand for
-        all of it, as far as they are known, or if none is of those that are.
+        """The range of each group, from all its images whose values are known.
         While images are read it moves only if it is another one."""
         self._range_soon.stop()
         if self._look is None or not self._one_range.isChecked():
@@ -965,11 +980,10 @@ class Overview(QWidget):
         groups = {}
         for number, picture in self._known.items():
             if picture.sample is not None and self.grid.cells.holds(number):
-                groups.setdefault(self._group(number, picture), []).append((number in self._of_all, picture))
-        done, renewed = all(number in self._known for number in self._to_know), False
-        for group, known in groups.items():
-            found = [picture for of_all, picture in known if of_all] or [picture for _, picture in known]
-            norm, before = self._norm(found), self._norms.get(group)
+                groups.setdefault(self._group(number, picture), []).append(picture)
+        done, renewed = all(number in self._ends for number in self._to_know), False
+        for group, found in groups.items():
+            norm, before = self._norm(found, self._range_of_all(group)), self._norms.get(group)
             if before is None or _moved(before, norm) > (0 if done else TOLD):
                 self._norms[group] = norm
                 renewed = True
@@ -977,9 +991,19 @@ class Overview(QWidget):
             self._tell_ranges()
             self.grid.refresh()
 
-    def _norm(self, found):
-        """The norm of the images ``found`` in one range."""
-        first, rule = found[0], self._rule
+    def _range_of_all(self, group):
+        """The (low, high) that is for all of a ``group``, or what gives it."""
+        kind, row = group
+        if self._rule not in RULES:
+            return self._rule
+        steps = self._table.paths[row] if self._both.isChecked() else self._steps  # (in the order of time)
+        ends = [self._ends.get(self._numbers.get(step)) for step in steps]
+        found = one_for_all([one if one is not None and one.kind == kind[:2] else None for one in ends], self._rule)
+        return self._rule if found is None else self._pane.about_the_middle(*found[:2])
+
+    def _norm(self, found, rule=None):
+        """The norm of the images ``found`` in one range, by the ``rule``, or that of each."""
+        first, rule = found[0], rule or self._rule
         if self._held is not None and self._held[0] == (first.stokes, self._pane.range_unit(first.unit)):
             rule = self._held[1:]
         return norm_of(found, self._look, rule)
