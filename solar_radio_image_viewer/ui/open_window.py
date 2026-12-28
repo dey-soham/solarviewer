@@ -9,8 +9,8 @@ frequencies"). A double-click goes into it.
 
 The disk is asked on threads: for the names first, which come at once, then for the
 headers of the files in sight whose names do not say when and at which frequency
-they were taken. Of a disk on the network only the header of the file that is
-chosen is read.
+they were taken: of all of these, where the list is sorted by that. Of a disk on the
+network only the header of the file that is chosen is read.
 
 All that the window asks of the disk goes through a ``Disk``. A server's files are asked
 for by the same names (remote/server_files.py) and shown in the same window
@@ -23,7 +23,7 @@ import os
 import re
 from datetime import datetime
 from functools import partial
-from itertools import groupby, pairwise
+from itertools import groupby, islice, pairwise
 from typing import NamedTuple
 
 from PyQt5.QtCore import (
@@ -580,6 +580,7 @@ class FileList(QAbstractTableModel):
         self.hidden = False  # also those whose names begin with a dot
         self.days = False  # the images are of several days: the times say which
         self.taken = True  # they were taken at a time and a frequency, for which there are columns
+        self.in_order = True  # nothing was learned since they were sorted that they are sorted by
         self._widest = None  # what the columns have room for, once that was asked
 
     # (QAbstractTableModel)
@@ -636,11 +637,21 @@ class FileList(QAbstractTableModel):
         """Show ``files``, or those there are as the filter and the menu say now."""
         self.beginResetModel()
         if files is not None:
+            self._know_again(files)
             self.files = files
         self.rows = [file for file in self.files if self._shown(file)]
         self._sort()
         self._widest = None
         self.endResetModel()
+
+    def _know_again(self, files):
+        """What was read of a file holds for that one of ``files`` which is the same still. (Of a
+        CASA image its folder does not say that.)"""
+        read = {(file.path, file.size, file.changed): file for file in self.files if file.read and file.kind != CASA}
+        for file in files:
+            before = read.get((file.path, file.size, file.changed))
+            if before is not None:
+                file.facts, file.kind, file.read = before.facts, before.kind, True
 
     def _shown(self, file):
         if not (self.hidden or not file.name.startswith(".")) or not (self.every or file.kind != OTHER):
@@ -667,6 +678,7 @@ class FileList(QAbstractTableModel):
             self.rows.sort(key=lambda file: known(file)[1], reverse=backwards)
             self.rows.sort(key=lambda file: known(file)[0])
         self.rows.sort(key=lambda file: file.kind != FOLDER)
+        self.in_order = True
 
     @staticmethod
     def _time(file):
@@ -684,6 +696,7 @@ class FileList(QAbstractTableModel):
             if facts.kind or facts.begins or facts.source:
                 file.facts = facts
                 file.kind = facts.kind if facts.kind and file.kind != CASA else file.kind
+        self.in_order = self.in_order and self.order[0] not in (TIME, FREQUENCY)
         self.look_at_days()
         self._widest = None
         self.tell(TIME, FREQUENCY)
@@ -734,6 +747,15 @@ class FileList(QAbstractTableModel):
     def tell(self, first, last):
         if self.rows:
             self.dataChanged.emit(self.index(0, first), self.index(len(self.rows) - 1, last))
+
+
+def _unread(files, at_most):
+    """The first of ``files``, ``at_most`` so many, whose names do not say when and at which
+    frequency they were taken, and whose headers were not read."""
+    return list(islice((
+        file for file in files
+        if file.kind in (IMAGE, SPECTRUM, CASA) and not file.read
+        and not (file.kind == IMAGE and file.said().begins and file.said().source)), at_most))
 
 
 def _place_of(source):
@@ -1152,6 +1174,7 @@ class OpenWindow(QDialog):
         self._listing = True  # what is in the folder is not known yet
         self._back = []  # the folders come from
         self._asked = {}  # what a thread was last asked for each purpose
+        self._being_read = []  # the files whose headers a thread reads just now
         self._left = False  # it was closed: nothing is asked any more
         self._inside = {}  # a folder -> what it opens as, of those that were looked into
         self._build(several)
@@ -1350,6 +1373,8 @@ class OpenWindow(QDialog):
     def _list(self, stand_on="", chosen=()):
         self._say_in_list(None)
         self._listing = True
+        self._forget("headers")  # (there can be thousands left to read, for a list that goes)
+        self._being_read = []
         self._ask("list", chosen, partial(self.disk.look_at, self.folder, stand_on, self.opens), self._listed)
         self._settle()
 
@@ -1406,6 +1431,17 @@ class OpenWindow(QDialog):
     def _in_sight(self, place):
         # (its middle: as far as Qt itself goes to a row, a pixel of it can be cut)
         return self.view.viewport().rect().contains(self.view.visualRect(place).center())
+
+    def _put_in_order(self):
+        """Sort the list anew if more is known by now of what it is sorted by. What is chosen stays in
+        sight; with nothing chosen the arrows stay at the row they were at."""
+        if self.model.in_order:
+            return
+        place, (column, backwards) = self.view.currentIndex(), self.model.order
+        row, seen = place.row(), self._in_sight(place)
+        chosen = self.view.selectionModel().isRowSelected(row, _ROOT)
+        self.model.sort(column, Qt.DescendingOrder if backwards else Qt.AscendingOrder)
+        self._stand_on(self.view.currentIndex().row() if chosen else row, chosen and seen)
 
     def _say_it_goes_on(self):
         """The disk takes its time: say what is waited for, in the list while that is empty."""
@@ -1812,24 +1848,28 @@ class OpenWindow(QDialog):
 
     # ----------------------------------------------------------- headers, read behind
     def _read_headers(self):
-        """Read the headers of the files in sight whose names do not say enough."""
+        """Read the headers of files whose names do not say enough: of those in sight, and then,
+        where the list is sorted by what they say, of all others. Whether there are any."""
         if self.far or not self.model.rows:
-            return
+            return False
         first = self.view.indexAt(self.view.viewport().rect().topLeft()).row()
         last = first + self.view.viewport().height() // ROW + 2
-        wanted = [
-            file for file in self.model.rows[max(first, 0) : last]
-            if file.kind in (IMAGE, SPECTRUM, CASA) and not file.read
-            and not (file.kind == IMAGE and file.said().begins and file.said().source)
-        ][: self.disk.read_at_once]
-        if wanted:
+        wanted = _unread(self.model.rows[max(first, 0) : last], self.disk.read_at_once)
+        if not wanted and self.model.order[0] in (TIME, FREQUENCY):
+            wanted = _unread(self.model.rows, 10 * self.disk.read_at_once)  # (nobody sees them come)
+        if wanted and wanted != self._being_read:
+            self._being_read = wanted
             self._ask("headers", self.folder, partial(self.disk.facts_of, wanted), partial(self._know, wanted))
+        return bool(wanted)
 
     def _know(self, files, _folder, facts):
+        self._being_read = []
         if not isinstance(facts, Exception):
             self.model.know(zip(files, facts))
             self.view.fit_columns()
-            self._read_headers()
+            if self._read_headers():
+                return
+        self._put_in_order()
 
     # ------------------------------------------------------------------- threads
     def _ask(self, purpose, key, question, slot):
