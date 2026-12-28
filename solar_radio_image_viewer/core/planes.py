@@ -80,11 +80,11 @@ class PlanesMixin:
     ``channels``, ``compared``, ``contour_layers``, ``_conversion_failed``,
     ``converted_to``, ``_copy_in``, ``current_image_data``,
     ``difference_suffix``, ``difference_words``, ``display_to_hold``, ``_drop_copies``,
-    ``end_passing``, ``imagename``,
+    ``end_passing``, ``imagename``, ``_marks_carried``,
     ``on_visualization_changed``, ``page``, ``passing``, ``_prefetch_neighbour_files``,
     ``range_by_hand``, ``range_chosen``, ``range_locked``, ``range_rule``, ``show_own``, ``show_range``,
     ``show_range_preset``, ``show_status_message``, ``_shown_display``, ``shown_name``,
-    ``source_path``, ``step_by_key``, ``_taken_range``, ``timeline``, ``usual_range``,
+    ``source_path``, ``step_by_key``, ``_step_view``, ``_taken_range``, ``timeline``, ``usual_range``,
     ``_view_kind``, ``_view_shown``, ``writer_of_difference``
     """
 
