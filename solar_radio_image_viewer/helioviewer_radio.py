@@ -45,6 +45,7 @@ class OpenImage:
     view: Optional[Tuple[float, float, float, float]] = None  # what holds the part of it in view: x1, y1, x2, y2
     region: Optional[Tuple[float, float, float, float]] = None  # what holds the region drawn on it: x1, y1, x2, y2
     contours: List[Outline] = dataclasses.field(default_factory=list)
+    placed: bool = True  # False while nobody has worked out where it lies: the last four are to come
 
 
 def on_the_sun(place, x, y):
@@ -144,11 +145,22 @@ def state_of(pane):
     return id(data), pane.imagename, repr(look), region and (tuple(region.corners), region.away), view
 
 
-def look_at(pane) -> OpenImage:
-    """The :class:`OpenImage` of the image that is open in ``pane``."""
-    found = OpenImage(when=time_of(pane))
+def name_of(pane) -> OpenImage:
+    """What can be said at once of the image that is open in ``pane``."""
+    found = OpenImage(when=time_of(pane), placed=False)
     try:
         found.name, found.kind = pane.own_name(), pane.image_kind()
+    except Exception as e:
+        logger.info("What the open image is called is not known: %s", e)
+    return found
+
+
+def look_at(pane) -> OpenImage:
+    """All of the :class:`OpenImage` of the image that is open in ``pane``:
+    the first time where it lies takes a third of a second."""
+    found = name_of(pane)
+    found.placed = True
+    try:
         place = pane.shown_place()
         if place.shows_the_sun:
             found.field, found.view, found.region = _field_of(place), _view_of(pane, place), _region_of(pane, place)
