@@ -1,10 +1,12 @@
 """
-SSH Connection Dialog for SolarViewer.
+Connecting to a server.
 
-Saved servers in a sidebar, one form (server, how to sign in, the profile's
-name), and a footer that shows every action and its result: Test, Cancel and
-Connect. Connecting and testing run in a thread (they can take the whole
-timeout), the footer showing it with Cancel to abort.
+At the left are the saved servers, as cards: a click connects. Without any there
+is what a connection is good for. At the right is the server in question: its
+address, the name there and the password, or a key; and in a closed block its port,
+the way to it through another server and what it is called here. The foot says
+where all that leads, and shows connecting and testing, which run in a thread
+(they can take the whole timeout) and can be stopped.
 
 Passwords and passphrases are kept in the system keyring only, and only when
 the user has them remembered there: the file of saved servers never has them.
@@ -25,48 +27,46 @@ import weakref
 from pathlib import Path
 from typing import List, Optional
 
-from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QApplication,
-    QButtonGroup,
+    QCheckBox,
     QDialog,
     QFileDialog,
-    QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
-    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from ..ui.activity import ActivityLabel, Spinner
+from ..ui.activity import ActivityLabel
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
-from ..ui.geometry import fit_to_screen
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import PathEdit, discard, empty_note, foot_buttons, kicker, rule, segmented
-from .browser_parts import PLACE_PAD, ElidedLabel, PlaceRow, SmallLink, WrappedLabel, waited
+from ..ui.icons import add_icon, set_icon
+from ..ui.messages import toast
+from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
+from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, discard, link_button, quiet_button
+from ..ui.work_window import WorkWindow, YouWillGet
+from .browser_parts import SmallLink, WrappedLabel, waited
 from .connection_parts import (
     AskDialog,
     ImportDialog,
-    Mark,
+    ServerCard,
     ServerList,
-    ServerRow,
-    SnugDialog,
     TrustDialog,
     account,
+    ask_for_more,
+    in_short,
     try_key,
+    what_to_do,
 )
 from .ssh_config import hops, host_names, look_up, read_config
 from .ssh_manager import (
     ConnectionProfile,
     HostKeyChanged,
-    LoginRefused,
     SSHConnection,
     SSHConnectionError,
     UnknownHostKey,
@@ -84,8 +84,8 @@ except ImportError:  # (passwords and passphrases are then not remembered)
     keyring = None
 
 KEYRING_SERVICE = "solarviewer-ssh"
-NO_KEYRING = "Install the keyring package to have it remembered"
-FORM_LABEL_WIDTH = 76
+NO_KEYRING = "Install the Python package keyring to have it remembered"
+NO_PARAMIKO = "Connecting needs the Python package paramiko. Install it with: pip install paramiko"
 
 logger = logging.getLogger(__name__)
 
@@ -161,42 +161,8 @@ def _default_key_path():
 
 
 def _short_reason(error, params, timeout):
-    """Why a connection failed, in a few words for the footer (an error of a
-    gateway names it, and is said as it is, as is what only the user can put
-    right)."""
-    text = str(error).strip() or type(error).__name__
-    lowered = text.lower()
-    user = params.get("username") or getpass.getuser()
-    if isinstance(error, HostKeyChanged):
-        return "Server key has changed"
-    if lowered.startswith("the gateway") or getattr(error, "gateway", "") or (
-        isinstance(error, LoginRefused) and not lowered.startswith("authentication failed")
-    ):
-        return text if ". " in text else text.rstrip(".")
-    if "timed out" in lowered or "timeout" in lowered:
-        return f"Timed out after {timeout:.0f} s"
-    if any(w in lowered for w in ("name or service", "nodename", "getaddrinfo", "resolve", "not known")):
-        return "Host not found"
-    if "refused" in lowered or "unable to connect" in lowered:
-        return "Connection refused"
-    if "protocol banner" in lowered:
-        return "What answers there is not an SSH server"
-    ways = re.search(r"allowed types: (.*)", lowered)
-    if ways:  # (some of the ways to sign in are not open there at all)
-        by_password = "password" in ways[1] or "keyboard-interactive" in ways[1]
-        if params.get("password") and not by_password:
-            return "The server takes no password: sign in with a key"
-        if not params.get("password") and "publickey" not in ways[1]:
-            return "The server takes no key: sign in with a password"
-    if "auth" in lowered:
-        if params.get("password"):
-            return f"Password rejected for {user}"
-        if params.get("key_path"):
-            return f"Key rejected for {user}"
-        return f"No key accepted for {user}"
-    first = text.splitlines()[0]
-    first = re.sub(r"^(SSH error|Connection failed):\s*(\[Errno [^\]]*\]\s*)?", "", first)
-    return first if len(first) <= 160 else first[:157] + "…"
+    """Why a connection failed, in a few words for one line (the browser's too)."""
+    return in_short(error, params, timeout)
 
 
 class _Question:
@@ -274,9 +240,9 @@ class _ConnectThread(QThread):
         self.connection.disconnect()  # (made, and sent, just before cancel)
 
 
-class ConnectionDialog(SnugDialog):
+class ConnectionDialog(WorkWindow):
     """
-    Dialog for configuring SSH connections.
+    The window that connects to a server.
 
     Signals:
         connectionEstablished(SSHConnection): Emitted when connection succeeds
@@ -285,256 +251,208 @@ class ConnectionDialog(SnugDialog):
     connectionEstablished = pyqtSignal(object)  # SSHConnection
     _agent_answered = pyqtSignal(object)  # what it holds (None: no agent)
     _keyring_answered = pyqtSignal(str, object)  # account, password or None
-    _key_answered = pyqtSignal(str, str, str, bool)  # key file, try_key's answer, remembered
+    _key_answered = pyqtSignal(str, str, str, bool)  # key file, what it is, why, remembered
     _config_answered = pyqtSignal(object, object)  # what was asked, a Target
 
     PROFILES_FILE = Path.home() / ".config" / "solarviewer" / "ssh_profiles.json"
     STATE_FILE = Path.home() / ".config" / "solarviewer" / "ssh_dialog.json"
 
-    AUTH_METHODS = (
-        ("agent", "SSH agent", "With the keys the SSH agent holds, or the ones in ~/.ssh"),
-        ("key", "Key file", "With one private key file"),
-        ("password", "Password", "With the password of your account on the server"),
-    )
+    least = QSize(680, 440)
 
     # Connections being made, kept until their threads end (closing the
-    # dialog does not wait for them)
+    # window does not wait for them)
     _running: set = set()
-    # The connections made in this session: the dot of a server that one of
-    # them is still on is green
+    # The connections made in this session: the card of a server that one of
+    # them is still on says so, and a click on it signs in again as that one did
     _made = weakref.WeakSet()
 
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Connect to remote server")
-        self.setModal(True)
-
+        super().__init__(parent, "Connect to a server", "Connect", "connect", (860, 540))
         self._ssh_connection: Optional[SSHConnection] = None
         self._attempt: Optional[_ConnectThread] = None  # connecting now
         self._asking: Optional[AskDialog] = None  # with what the server asks
         self._profiles: List[ConnectionProfile] = []
-        self._selected = -1  # the profile's index in _profiles, -1: a new connection
+        self._selected = -1  # the profile's index in _profiles, -1: a new server
         self._loading = False  # the form being filled: its changes are not edits
-        self._host_typed = False  # Host was typed in since the form was filled
+        self._host_typed = False  # Address was typed in since the form was filled
+        self._last_host_text = ""
         # The passphrase of a key file, asked for on connect (this session),
         # and whether to remember it (None: the keyring has it)
         self._passphrase, self._passphrase_of, self._keep_passphrase = "", "", None
+        self._by_key = False  # signing in with a key, not the password
         self._agent_lines = None  # what the agent holds (None: no agent)
         self._agent_known = False  # whether the agent was asked yet
-        self._auth_chosen = False  # how to sign in decided (not just the default)
         self._password_wanted = ""  # the keyring account being looked up
         # The account whose password came from the keyring, and whether it is
         # still the one in the field
         self._password_kept, self._password_filled = "", False
         self._after_keyring = None  # test or not, of the start that waits for it
         self._config_wanted = None  # what ~/.ssh/config is being asked about
+        self._target_text = ""  # where it leads, as ~/.ssh/config has it
         self._config_keys = []  # the key files it names for the form's server
-        self._rows = []
-        self._focus_before = None  # what had the keyboard before connecting
+        self._gate = ""  # the servers it goes through, and
+        self._usual_port = 22  # the port it has there
+        self._key_state = ""  # of the key file typed: "missing", or what try_key says
+        self._cards = []
+        self._list_used = False  # the arrows went through the list since it opened
         self._load_profiles()
 
-        self._build()
-        self._rebuild_sidebar()
+        self.set_subject("Open images that are on another computer")
+        self._build_servers()
+        self._build_form()
+        self.test_btn = self.add_action("Test connection", self._test_connection)
+        self.test_btn.setToolTip("Sign in and out again, to see whether the server lets you in")
+        self.main_button.setToolTip("Sign in, and look through the files of the server (Enter)")
+        self._busy_timer = QTimer(self, interval=1000, timeout=self._say_how_long)
+        self._busy_text, self._busy_since = "", 0.0
+
         self._agent_answered.connect(self._on_agent_answered)
         self._keyring_answered.connect(self._on_keyring_answered)
         self._key_answered.connect(self._on_key_answered)
         self._config_answered.connect(self._on_config_answered)
+        self._show_servers()
         self._select_initial()
-        # The sidebar keeps its width: the form keeps room for a host name
-        self.setMinimumWidth(self.sidebar.minimumWidth() + 440)
-        fit_to_screen(self, 760, self.sizeHint().height())
         _in_background(self._ask_agent)
 
     # ------------------------------------------------------------------ UI
 
-    def _build(self):
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
+    def _build_servers(self):
+        """The left side: the saved servers, or what a connection is for."""
+        self.teach = YouWillGet("Once you are connected")
+        self.teach.layout().setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_L)
+        self.teach.say(
+            ("You choose images in a window like Open…", "With their times and frequencies, read from the server"),
+            ("Only what you open is copied", "The copy is kept on this computer, so that it opens at once the next time"),
+            (
+                "Nothing has to be installed on the server",
+                "You sign in as with ssh: with its address, your user name there and your password",
+            ),
+        )
 
-        body = QHBoxLayout()
-        body.setSpacing(0)
-        body.addWidget(self._build_sidebar())
-        self.form = self._build_form()
-        body.addWidget(self.form, 1)
-        root.addLayout(body, 1)
-        root.addWidget(self._build_footer())
-
-    def _build_sidebar(self):
-        self.sidebar = QFrame()
-        self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(216)
-        layout = QVBoxLayout(self.sidebar)
-        beside = SPACE_L - PLACE_PAD  # (so the words of the rows, which have a ground, are in line with the others)
-        layout.setContentsMargins(beside, SPACE_L, beside, SPACE_M)
-        layout.setSpacing(SPACE_S)
-
-        heading = kicker("Saved servers")
-        heading.setContentsMargins(PLACE_PAD, 0, 0, 0)
-        layout.addWidget(heading)
+        self.servers_page = QWidget()
+        page = QVBoxLayout(self.servers_page)
+        page.setContentsMargins(SPACE_L, SPACE_M, 0, SPACE_L)
+        page.setSpacing(SPACE_S)
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 0, SPACE_L, 0)
+        heading = QLabel("Saved servers")
+        heading.setObjectName("Heading")
+        line.addWidget(heading)
+        line.addStretch()
+        self.new_btn = quiet_button("New server", lambda: self._new_server())
+        self.new_btn.setToolTip("Connect to a server that is not in the list")
+        set_icon(self.new_btn, "plus")
+        line.addWidget(self.new_btn)
+        page.addLayout(line)
 
         self.rows_host = ServerList()
         self.rows_host.keyPressed.connect(self._on_list_key)
         self.rows_host.menuRequested.connect(self._open_menu)
         self.rows_host.focusChanged.connect(self._show_selected)
         self.rows_layout = QVBoxLayout(self.rows_host)
-        self.rows_layout.setContentsMargins(0, 0, 0, 0)
-        self.rows_layout.setSpacing(1)
-        self.rows_scroll = QScrollArea()
-        self.rows_scroll.setWidgetResizable(True)
-        self.rows_scroll.setFrameShape(QFrame.NoFrame)
-        self.rows_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.rows_scroll.setFocusPolicy(Qt.NoFocus)
-        self.rows_scroll.setWidget(self.rows_host)
-        layout.addWidget(self.rows_scroll, 1)
+        self.rows_layout.setContentsMargins(0, 0, SPACE_L, 0)
+        self.rows_layout.setSpacing(SPACE_XS)
+        self.rows_scroll = ScrollPage(self.rows_host, fades=True)
+        page.addWidget(self.rows_scroll, 1)
 
-        layout.addWidget(rule())
-        self.new_btn = PlaceRow("plus", "New connection", "Connect to a server that is not in the list")
-        self.new_btn.setFocusPolicy(Qt.TabFocus)
-        self.new_btn.clicked.connect(lambda: self._select(-1))
-        layout.addWidget(self.new_btn)
-
-        line = QHBoxLayout()
-        line.setContentsMargins(PLACE_PAD, 0, PLACE_PAD, 0)
-        note = QLabel("Hosts in ~/.ssh/config")
-        note.setObjectName("Meta")
-        line.addWidget(note)
-        line.addStretch()
-        self.import_link = SmallLink("Import…", self._import_ssh_config)
-        self.import_link.setToolTip("Choose hosts of ~/.ssh/config to add to the saved servers")
-        line.addWidget(self.import_link)
-        layout.addLayout(line)
-        return self.sidebar
-
-    def _field(self, placeholder="", kind=QLineEdit, tip=""):
-        edit = kind()
-        edit.setPlaceholderText(placeholder)
-        edit.setToolTip(tip)
-        return edit
-
-    def _label(self, text, width=FORM_LABEL_WIDTH, buddy=None):
-        label = QLabel(text)
-        label.setObjectName("Label")
-        if width:
-            label.setFixedWidth(width)
-        label.setBuddy(buddy)
-        return label
-
-    def _error_label(self):
-        label = WrappedLabel()
-        set_tone(label, "error")  # (a role's colour would win over the tone)
-        label.hide()
-        return label
-
-    def _hint(self, text=""):
-        return WrappedLabel(text, "Meta")
+        self.left = QStackedWidget()
+        for each in (self.teach, self.servers_page):
+            self.left.addWidget(each)
+        self.set_result(self.left)
 
     def _build_form(self):
-        form = QFrame()
-        layout = QVBoxLayout(form)
-        layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
-        layout.setSpacing(SPACE_M)
+        self.form_heading = ElidedLabel(role="Heading")
+        self._blocks.insertWidget(0, self.form_heading)
+        left, _top, right, bottom = self._blocks.getContentsMargins()
+        self._blocks.setContentsMargins(left, SPACE_M, right, bottom)
+        for heading in (self.teach.heading, self.form_heading):  # (in line, as beside the button "New server")
+            heading.setFixedHeight(CONTROL_HEIGHT)
 
-        # --- Server
-        server = QVBoxLayout()
-        server.setSpacing(8)
-        server.addWidget(kicker("Server"))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(8)
-        self.host_edit = self._field(
-            "hostname or user@hostname",
-            tip="The server's name or address, or the name it has in ~/.ssh/config",
+        self.host_edit = QLineEdit()
+        self.host_edit.setPlaceholderText("server.institute.org")
+        self.host_edit.setToolTip(
+            "The name of the server, its number, or the name it has in ~/.ssh/config.\n"
+            "Pasted as name@server:port, it fills in the name and the port as well"
         )
-        self.port_edit = self._field("22", tip="Empty: the port in ~/.ssh/config, or 22")
-        self.port_edit.setFixedWidth(72)
-        self.username_edit = self._field(
-            getpass.getuser(),
-            tip=f"Your name on the server. Empty: the user in ~/.ssh/config, or {getpass.getuser()}",
+        self.add_row("Address", self.host_edit)
+        self.username_edit = QLineEdit()
+        self.username_edit.setPlaceholderText(getpass.getuser())
+        self.username_edit.setToolTip(
+            f"Your name on the server. Empty: the one that ~/.ssh/config has for it, or {getpass.getuser()}"
         )
-        grid.addWidget(self._label("Host", buddy=self.host_edit), 0, 0)
-        grid.addWidget(self.host_edit, 0, 1)
-        grid.addWidget(self._label("Port", None, self.port_edit), 0, 2)
-        grid.addWidget(self.port_edit, 0, 3)
-        grid.addWidget(self._label("Username", buddy=self.username_edit), 1, 0)
-        grid.addWidget(self.username_edit, 1, 1, 1, 3)
-        grid.setColumnStretch(1, 1)
-        server.addLayout(grid)
-        self.host_error = self._error_label()
-        server.addWidget(self.host_error)
-        # Where the three lead, with what ~/.ssh/config adds
-        self.target_note = self._hint()
-        server.addWidget(self.target_note)
-        self._config_timer = QTimer(self)
-        self._config_timer.setSingleShot(True)
-        self._config_timer.setInterval(250)
-        self._config_timer.timeout.connect(self._look_in_config)
-        layout.addLayout(server)
+        self.add_row("User name", self.username_edit)
 
-        # --- Sign in with
-        auth = QVBoxLayout()
-        auth.setSpacing(8)
-        auth.addWidget(kicker("Sign in with"))
-        self.auth_group = QButtonGroup(self)
-        self.auth_group.setExclusive(True)
-        self.auth_buttons = {}
-        buttons = []
-        for key, text, tip in self.AUTH_METHODS:
-            button = QPushButton(text)
-            button.setCheckable(True)
-            button.setAutoDefault(False)
-            button.setToolTip(tip)
-            self.auth_group.addButton(button)
-            self.auth_buttons[key] = button
-            buttons.append(button)
-        track = segmented(buttons)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(track)
-        row.addStretch()
-        auth.addLayout(row)
-        self.auth_group.buttonClicked.connect(lambda _b: self._on_auth_changed())
-
-        self.auth_stack = QStackedWidget()
-        for page in (self._agent_page(), self._key_page(), self._password_page()):
-            self.auth_stack.addWidget(page)
-        auth.addWidget(self.auth_stack)
-        layout.addLayout(auth, 1)
-
-        # --- Profile
-        layout.addWidget(rule())
-        profile = QVBoxLayout()
-        profile.setSpacing(8)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.name_edit = self._field(
-            "Name of the saved server", tip="What the server is called under Saved servers"
+        self.password_edit = QLineEdit()
+        self.password_edit.setEchoMode(QLineEdit.Password)
+        self.password_edit.setToolTip("Sent to the server only, once it has shown that it is the right one")
+        self.keyring_status = ActivityLabel()
+        self.keyring_status.label.setObjectName("Caption")
+        self.keyring_status.hide()
+        self.remember_box = QCheckBox("Remember it on this computer")
+        self.remember_box.setEnabled(keyring is not None)
+        self.remember_box.setToolTip(
+            "Kept in the keyring of this computer once it has connected. Unticked, it is forgotten at once"
+            if keyring is not None
+            else NO_KEYRING
         )
-        row.addWidget(self._label("Name", buddy=self.name_edit))
-        row.addWidget(self.name_edit, 1)
-        self.save_switch = Switch("Save to list")
-        self.save_switch.setChecked(True)
-        self.save_switch.setToolTip("Keep the server under Saved servers once it is connected")
-        row.addWidget(self.save_switch)
-        profile.addLayout(row)
-        self.name_error = self._error_label()
-        profile.addWidget(self.name_error)
-        self.change_note = QWidget()
-        row = QHBoxLayout(self.change_note)
-        row.setContentsMargins(0, 0, 0, 0)
-        self.change_label = self._hint()
-        row.addWidget(self.change_label, 1)
+        self.key_link = link_button("Use a key instead", lambda: self._use_key(), flush=True)
+        self.password_label = self.add_row(
+            "Password", self.password_edit, note=_column(self.keyring_status, self.remember_box, self.key_link)
+        )
+
+        self.key_path_edit = PathEdit()
+        self.key_path_edit.setPlaceholderText("Any key of this computer")
+        self.key_path_edit.setToolTip(
+            "The private key, the file without .pub. It stays on this computer.\n"
+            "Empty: the keys of the SSH agent are tried, and those in ~/.ssh"
+        )
+        browse = add_icon(self.key_path_edit, "folder-open", "Choose a key file")
+        browse.triggered.connect(self._browse_key_file)
+        self.key_status = ActivityLabel(label=WrappedLabel("", "Caption"))
+        self.forget_link = SmallLink("Forget it", self._forget_passphrase)
+        self.forget_link.setToolTip("Remove the passphrase from the keyring of this computer")
+        self.forget_link.hide()
+        self.password_link = link_button("Use the password instead", lambda: self._use_password(), flush=True)
+        self.key_label = self.add_row(
+            "Key", self.key_path_edit, note=_column(_beside(self.key_status, self.forget_link), self.password_link)
+        )
+        self._key_timer = QTimer(self, singleShot=True, interval=250)  # (a path being typed is looked at when it rests)
+        self._key_timer.timeout.connect(self._look_at_key)
+
+        self.change_label = WrappedLabel("", "Caption")
         self.keep_link = SmallLink("Keep both", self._keep_both)
         self.keep_link.setToolTip("Save this server as another one, and leave that one as it is")
-        row.addWidget(self.keep_link)
+        self.change_note = _beside(self.change_label, self.keep_link)
         self.change_note.hide()
-        profile.addWidget(self.change_note)
-        layout.addLayout(profile)
+        self._blocks.insertWidget(2, self.change_note)
 
-        # Edits: parse a pasted target, follow the host, clear a test result
+        self.more = self.add_block("Port, gateway and name", "more")
+        self.port_edit = QLineEdit()
+        self.port_edit.setToolTip("Empty: the port that ~/.ssh/config has for the server, or 22, the usual one")
+        self.port_edit.setFixedWidth(72)
+        self.more.add_row("Port", _beside(self.port_edit, stretch=1))
+        self.gateway_label = ElidedLabel(role="Label")
+        self.more.add_row("Gateway", self.gateway_label, note=WrappedLabel(
+            "Another server that this one is reached through. Name it for this server in ~/.ssh/config, as ProxyJump",
+            "Hint",
+        ))
+        self.name_edit = QLineEdit()
+        self.name_edit.setToolTip("What the server is called among the saved ones")
+        self.save_box = QCheckBox("Save this server")
+        self.save_box.setChecked(True)
+        self.save_box.setToolTip("Kept among the saved servers once it has connected: then a click connects again")
+        self.more.add_row("Name", self.name_edit, note=self.save_box)
+        self.import_link = link_button("Add servers of ~/.ssh/config…", lambda: self._import_ssh_config(), flush=True)
+        self.import_link.setToolTip("Choose servers of ~/.ssh/config to add to the saved ones")
+        self.import_link.setVisible((Path.home() / ".ssh" / "config").exists())
+        self.more.body.addWidget(self.import_link, 0, Qt.AlignLeft)
+
+        self._config_timer = QTimer(self, singleShot=True, interval=250)
+        self._config_timer.timeout.connect(self._look_in_config)
+        # Edits: parse a pasted target, follow the address, clear what was said
         self.host_edit.textEdited.connect(self._on_host_edited)
         self.host_edit.editingFinished.connect(self._parse_target)
-        self.key_path_edit.textChanged.connect(lambda _t: self._key_timer.start())
+        self.key_path_edit.textChanged.connect(self._on_key_path_changed)
         self.password_edit.textEdited.connect(self._on_password_typed)
         for edit in (
             self.host_edit, self.port_edit, self.username_edit,
@@ -543,132 +461,8 @@ class ConnectionDialog(SnugDialog):
             edit.textChanged.connect(self._on_edited)
         for edit in (self.host_edit, self.port_edit, self.username_edit):
             edit.textChanged.connect(self._on_server_changed)
-        self.remember_switch.toggled.connect(self._on_remember_toggled)
-        self.save_switch.toggled.connect(self._on_edited)
-        self.port_edit.editingFinished.connect(self._validate_port)
-        return form
-
-    def _page(self):
-        page = QWidget()
-        box = QVBoxLayout(page)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(8)
-        return page, box
-
-    def _agent_page(self):
-        page, box = self._page()
-        self.agent_status = ActivityLabel()
-        self.agent_status.label.setObjectName("Meta")
-        self.agent_status.label.setWordWrap(True)
-        box.addWidget(self.agent_status)
-        self.agent_box = QFrame()
-        self.agent_box.setObjectName("Field")
-        self.agent_layout = QVBoxLayout(self.agent_box)
-        self.agent_layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
-        self.agent_layout.setSpacing(2)
-        box.addWidget(self.agent_box)
-        self.agent_note = self._hint()
-        box.addWidget(self.agent_note)
-        box.addStretch()
-        return page
-
-    def _key_page(self):
-        page, box = self._page()
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.key_path_edit = self._field(
-            "Private key file", kind=PathEdit,
-            tip="The private key: the file without “.pub”. It stays on this computer",
-        )
-        self.browse_key_btn = QPushButton("Browse…")
-        self.browse_key_btn.setAutoDefault(False)
-        self.browse_key_btn.setToolTip("Choose the key file")
-        self.browse_key_btn.clicked.connect(self._browse_key_file)
-        row.addWidget(self.key_path_edit, 1)
-        row.addWidget(self.browse_key_btn)
-        box.addLayout(row)
-        self.key_error = self._error_label()
-        box.addWidget(self.key_error)
-        row = QHBoxLayout()
-        self.key_note = self._hint()
-        row.addWidget(self.key_note, 1)
-        self.forget_link = SmallLink("Forget", self._forget_passphrase)
-        self.forget_link.setToolTip("Remove the passphrase from the system keyring")
-        self.forget_link.hide()
-        row.addWidget(self.forget_link)
-        box.addLayout(row)
-        box.addStretch()
-        self._key_timer = QTimer(self)  # (a path being typed is looked at when it rests)
-        self._key_timer.setSingleShot(True)
-        self._key_timer.setInterval(250)
-        self._key_timer.timeout.connect(self._look_at_key)
-        return page
-
-    def _password_page(self):
-        page, box = self._page()
-        self.password_edit = self._field(
-            "Password", tip="Sent to the server only, once its key is known to be the right one"
-        )
-        self.password_edit.setEchoMode(QLineEdit.Password)
-        self.password_edit.setAccessibleName("Password")
-        box.addWidget(self.password_edit)
-        self.password_error = self._error_label()
-        box.addWidget(self.password_error)
-        self.keyring_status = ActivityLabel()
-        self.keyring_status.label.setObjectName("Meta")
-        self.keyring_status.hide()
-        box.addWidget(self.keyring_status)
-        self.remember_switch = Switch("Remember in system keyring")
-        self.remember_switch.setEnabled(keyring is not None)
-        self.remember_switch.setToolTip(
-            "Keep the password in this computer's keyring once it has connected. Off: it is removed there"
-            if keyring is not None
-            else NO_KEYRING
-        )
-        box.addWidget(self.remember_switch)
-        box.addStretch()
-        return page
-
-    def _build_footer(self):
-        footer = QFrame()
-        footer.setObjectName("CanvasBar")
-        layout = QHBoxLayout(footer)
-        layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
-        layout.setSpacing(SPACE_S)
-
-        self.test_btn = QPushButton("Test connection")
-        self.test_btn.setAutoDefault(False)
-        self.test_btn.setToolTip("Sign in and out again, to see whether the server lets you in")
-        self.test_btn.clicked.connect(self._test_connection)
-        layout.addWidget(self.test_btn)
-
-        self.result_mark = Mark()
-        self.result_mark.hide()
-        layout.addWidget(self.result_mark)
-        self.result_spinner = Spinner(12)
-        layout.addWidget(self.result_spinner)
-        self._busy_text = ""
-        self._busy_since = 0.0
-        self._busy_timer = QTimer(self)  # how long connecting has taken
-        self._busy_timer.setInterval(1000)
-        self._busy_timer.timeout.connect(self._update_busy_text)
-        self.result_label = WrappedLabel()
-        layout.addWidget(self.result_label, 1)
-
-        self.cancel_btn = QPushButton("Cancel")
-        self.cancel_btn.setAutoDefault(False)
-        self.cancel_btn.clicked.connect(self._cancel)
-        layout.addWidget(self.cancel_btn)
-        self.connect_btn = QPushButton("Connect")
-        self.connect_btn.setObjectName("PrimaryButton")
-        self.connect_btn.setDefault(True)
-        self.connect_btn.setToolTip("Sign in and keep the connection, to open files on the server (Enter)")
-        self.connect_btn.clicked.connect(self._connect)
-        layout.addWidget(self.connect_btn)
-        for button in (self.test_btn, self.cancel_btn):
-            button.setObjectName("GhostButton")
-        foot_buttons(self.cancel_btn, self.connect_btn)
-        return footer
+        self.remember_box.toggled.connect(self._on_remember_toggled)
+        self.save_box.toggled.connect(self._on_edited)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -677,22 +471,28 @@ class ConnectionDialog(SnugDialog):
             self._put_focus()
 
     def _put_focus(self):
-        """The keyboard where something is still to be typed, else on Connect."""
-        if not self.host_edit.text():
-            self.host_edit.setFocus()
-        elif self._auth() == "password" and not self.password_edit.text():
-            self.password_edit.setFocus()
+        """The keyboard where something is still to be typed, else on the
+        servers, whose arrows choose and Enter connects, or on Connect."""
+        why, field, _wrong = self._what_is_missing()
+        if why:
+            field.setFocus()
+        elif self._profiles:
+            self.rows_host.setFocus()
         else:
-            self.connect_btn.setFocus()
+            self.main_button.setFocus()
 
-    # ------------------------------------------------------------ sidebar
+    # ---------------------------------------------------- the saved servers
+
+    def _live(self, profile):
+        """A connection of this session to ``profile``'s server, signed in as
+        its user, that is still there, or None."""
+        return next((c for c in ConnectionDialog._made if c.is_connected() and self._is_server(c.connect_params, profile)), None)
 
     def _profile_state(self, profile):
         """"connected" while a connection of this session to that server and
         user is open, "failed" if the last attempt was, else "idle"."""
-        for connection in ConnectionDialog._made:
-            if connection.is_connected() and self._is_server(connection.connect_params, profile):
-                return "connected"
+        if self._live(profile) is not None:
+            return "connected"
         return "failed" if profile.last_failed else "idle"
 
     @staticmethod
@@ -706,47 +506,62 @@ class ConnectionDialog(SnugDialog):
             profile.host, profile.port, profile.username
         )
 
-    def _rebuild_sidebar(self):
+    def _show_servers(self):
+        """The cards of the saved servers, made anew."""
         while self.rows_layout.count():
             item = self.rows_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
                 discard(widget)
-        self._rows = []
+        self._cards = []
         for i, profile in enumerate(self._profiles):
-            row = ServerRow(i, profile, self._profile_state(profile))
-            row.clicked.connect(self._on_row_clicked)
-            row.doubleClicked.connect(self._double_clicked)
-            row.renameRequested.connect(self._rename_profile)
-            row.duplicateRequested.connect(self._duplicate_profile)
-            row.deleteRequested.connect(self._delete_profile)
-            row.copyRequested.connect(self._copy_ssh_command)
-            self.rows_layout.addWidget(row)
-            self._rows.append(row)
-        if not self._profiles:  # (in the middle of the column, not a line at its top)
-            self.rows_layout.addStretch()
-            self.rows_layout.addWidget(empty_note("Servers you save show here."))
+            card = ServerCard(i, profile, self._profile_state(profile))
+            card.chosen.connect(self._on_card)
+            card.editRequested.connect(self._edit_profile)
+            card.renameRequested.connect(self._rename_profile)
+            card.duplicateRequested.connect(self._duplicate_profile)
+            card.deleteRequested.connect(self._delete_profile)
+            card.copyRequested.connect(self._copy_ssh_command)
+            self.rows_layout.addWidget(card)
+            self._cards.append(card)
         self.rows_layout.addStretch()
         self.rows_host.setFocusPolicy(Qt.StrongFocus if self._profiles else Qt.NoFocus)
+        self.left.setCurrentWidget(self.servers_page if self._profiles else self.teach)
         self._show_selected()
 
     def _show_selected(self):
         """Mark the server in the form, and have it in view."""
-        for row in self._rows:
-            row.set_selected(row.index == self._selected, self.rows_host.hasFocus())
-        self.new_btn.setProperty("current", "true" if self._selected < 0 else "false")
-        self.new_btn.style().unpolish(self.new_btn)
-        self.new_btn.style().polish(self.new_btn)
-        if 0 <= self._selected < len(self._rows):
+        for card in self._cards:
+            card.set_selected(card.index == self._selected, self.rows_host.hasFocus())
+        if 0 <= self._selected < len(self._cards):
             self.rows_layout.activate()
-            self.rows_scroll.ensureWidgetVisible(self._rows[self._selected], 0, 0)
+            self.rows_scroll.ensureWidgetVisible(self._cards[self._selected], 0, 0)
 
-    def _on_row_clicked(self, index):
+    def _on_card(self, index):
+        """A click on a card: connect to it, signing in as a connection of this
+        session did that is still there, or as it was saved."""
+        if self._attempt is not None:
+            return
         self.rows_host.setFocus()
         self._select(index)
+        live = self._live(self._profiles[index])
+        if live is not None:  # (its password is in that connection: nobody has to type it again)
+            self._start(test=False, params={k: v for k, v in live.connect_params.items() if v and k != "timeout"})
+        else:
+            self._connect()
+
+    def _edit_profile(self, index):
+        self._select(index)
+        self.host_edit.setFocus()
+        self.host_edit.selectAll()
+
+    def _new_server(self):
+        self._select(-1)
+        self.host_edit.setFocus()
 
     def _on_list_key(self, key):
         last = len(self._profiles) - 1
+        self._list_used = True
         if key == Qt.Key_F2 and self._selected >= 0:
             self._rename_profile(self._selected)
         elif key == Qt.Key_Delete and self._selected >= 0:
@@ -762,7 +577,7 @@ class ConnectionDialog(SnugDialog):
 
     def _open_menu(self):
         if self._selected >= 0:
-            self._rows[self._selected].open_menu()
+            self._cards[self._selected].open_menu()
 
     def _select_initial(self):
         last = self._load_state().get("last_profile")
@@ -770,50 +585,53 @@ class ConnectionDialog(SnugDialog):
         self._select(index)
 
     def _select(self, index):
-        """Load profile ``index`` (-1: a new connection) into the form."""
+        """Load profile ``index`` (-1: a new server) into the form."""
         if self._attempt is not None:
             return
         self._selected = index
-        self._auth_chosen = False
         self._end_keyring_wait()
         self._loading = True
-        self._clear_errors()
         try:
             self._fill(self._profiles[index] if index >= 0 else None)
         finally:
             self._loading = False
-        self._set_result("idle")
+        self.banner.hide()
         self._show_selected()
         self._update_change_note()
         self._on_server_changed()
         self._look_in_config()  # (at once: nothing is being typed)
-        self._update_auth_page()
+        self._show_keys()
+        self._refresh()
 
-    def _double_clicked(self, index):
-        self._select(index)
-        self._connect()
+    def _new_way(self):
+        """How a new server is signed in to: with the password, which a student has,
+        or as the saved server used last, by somebody who signs in with keys."""
+        last = max(self._profiles, key=lambda profile: profile.last_used, default=None)
+        if last is None or last.auth_type == "password":
+            return "password", ""
+        return last.auth_type, last.key_path
 
     def _fill(self, profile):
         """The form of ``profile``, or an empty one without."""
-        new = profile is None
-        if new:
-            profile = ConnectionProfile(name="", host="", auth_type=self._default_auth())
+        if profile is None:
+            way, key_path = self._new_way()
+            profile = ConnectionProfile(name="", host="", auth_type=way, key_path=key_path)
+        self.form_heading.setFullText(profile.name or "New server")
         self.host_edit.setText(profile.host)
         self.port_edit.setText(str(profile.port) if profile.port else "")
         self.username_edit.setText(profile.username)
-        self.key_path_edit.setText(profile.key_path or _default_key_path())
+        self.key_path_edit.setText(profile.key_path if profile.auth_type == "key" else "")
         self._host_typed = False
         self.password_edit.clear()
         self._password_kept, self._password_filled = "", False
-        self.remember_switch.setChecked(False)
+        self.remember_box.setChecked(False)
         self.name_edit.setText(profile.name)
         self.name_edit.setEnabled(True)
         for edit in (self.host_edit, self.username_edit, self.name_edit):
             edit.setCursorPosition(0)  # (a long one from its start)
-        self.save_switch.setChecked(True)
-        auth = profile.auth_type if profile.auth_type in self.auth_buttons else "key"
-        self._set_auth(auth)
-        if not new and auth == "password" and keyring is not None:
+        self.save_box.setChecked(True)
+        self._set_way(profile.auth_type != "password")
+        if profile.name and profile.auth_type == "password" and keyring is not None:
             self._password_wanted = self._password_account(profile.username, profile.host, profile.port)
             self._show_keyring_wait()
             _in_background(self._ask_keyring, self._password_wanted)
@@ -825,7 +643,7 @@ class ConnectionDialog(SnugDialog):
 
     def _tell(self, signal, *args):
         """Emit the ``signal`` of that name, from a thread that may have
-        outlived the dialog."""
+        outlived the window."""
         try:
             getattr(self, signal).emit(*args)
         except RuntimeError:
@@ -851,18 +669,20 @@ class ConnectionDialog(SnugDialog):
             try:
                 self.password_edit.setText(saved)
                 self._password_kept, self._password_filled = account, True
-                self.remember_switch.setChecked(True)
+                self.remember_box.setChecked(True)
             finally:
                 self._loading = False
         if test is not None:
-            self._set_result("idle")
+            self._job_over()
             self._start(test)
-        elif not saved and self.connect_btn.hasFocus():
+            return
+        self._refresh()
+        if not saved and not self._list_used and self.focusWidget() in (self.main_button, self.rows_host):
             self._put_focus()
-        elif self.password_edit.hasFocus():
+        elif saved and self.password_edit.hasFocus():
             self.password_edit.selectAll()  # (to be typed over)
 
-    # -------------------------------------------------------------- auth
+    # ------------------------------------------------------ how to sign in
 
     def _ask_agent(self):
         """(In a thread.)"""
@@ -871,101 +691,111 @@ class ConnectionDialog(SnugDialog):
     def _on_agent_answered(self, lines):
         self._agent_lines = lines
         self._agent_known = True
-        if self._selected < 0 and not self._auth_chosen and self._attempt is None:
-            self._set_auth(self._default_auth())
-        else:
-            self._update_auth_page()
-
-    def _default_auth(self):
-        """How a new connection signs in: the agent if it has keys."""
-        return "agent" if self._agent_lines or not self._agent_known else "key"
+        self._show_keys()
 
     def _auth(self):
-        for key, button in self.auth_buttons.items():
-            if button.isChecked():
-                return key
-        return "agent"
+        """How the form signs in, as it is saved: "password", "key" (with the
+        file named) or "agent" (with any key of this computer)."""
+        if not self._by_key:
+            return "password"
+        return "key" if self.key_path_edit.text().strip() else "agent"
 
-    def _set_auth(self, key):
-        self.auth_buttons[key].setChecked(True)
-        self._update_auth_page()
+    def _set_way(self, by_key):
+        """Sign in with a key, or with the password."""
+        self._by_key = by_key
+        self.show_row(self.password_label, not by_key)
+        self.show_row(self.key_label, by_key)
 
-    def _on_auth_changed(self):
-        self._auth_chosen = True
-        self._update_auth_page()
-        self._on_edited()
-        if self._auth() == "password" and not self.password_edit.text():
-            self.password_edit.setFocus()  # (to be typed at once)
-
-    def _update_auth_page(self):
-        auth = self._auth()
-        self.auth_stack.setCurrentIndex(list(self.auth_buttons).index(auth))
+    def _set_auth(self, auth):
+        """As ``_auth`` gives it. (A key file not named is the usual one, if there is one.)"""
+        self._set_way(auth != "password")
         if auth == "agent":
-            self._show_agent()
-        elif auth == "key":
-            self._look_at_key()
+            self.key_path_edit.setText("")
+        elif auth == "key" and not self.key_path_edit.text():
+            self.key_path_edit.setText(_default_key_path())
+        self._on_edited()
+        self._show_keys()
 
-    def _show_agent(self):
-        lines = self._agent_lines
-        self.agent_box.setVisible(bool(lines))
-        if not self._agent_known:
-            self.agent_status.start("Checking the SSH agent…")
-        elif lines is None:
-            self.agent_status.stop("No agent found")
-        else:
-            n = len(lines)
-            self.agent_status.stop(f"Agent running · {n} key{'s' if n != 1 else ''} loaded")
-            while self.agent_layout.count():
-                self.agent_layout.takeAt(0).widget().deleteLater()
-            for line in lines[:4] + ([f"+ {n - 4} more"] if n > 4 else []):
-                label = ElidedLabel(line)
-                label.setToolTip(line if line in lines else "\n".join(lines[4:]))
-                self.agent_layout.addWidget(label)
-        named = ", ".join(os.path.basename(key) for key in self._config_keys)
-        if named:
-            note = f"The key ~/.ssh/config names for this host is tried too: {named}."
-        elif lines or not self._agent_known:
-            note = ""
-        else:
-            note = (
-                "Keys in ~/.ssh that have no passphrase are tried. For another one, choose Key file, "
-                "or add it to the agent with ssh-add."
-            )
-        self.agent_note.setText(note)
-        self.agent_note.setVisible(bool(note))
+    def _use_key(self):
+        """"Use a key instead": the keys of this computer, or its key file if
+        there is no agent that holds them."""
+        self._set_auth("agent" if self._agent_lines or not self._agent_known else "key")
+        self.key_path_edit.setFocus()
+
+    def _use_password(self):
+        self._set_auth("password")
+        self.password_edit.setFocus()
+
+    def _on_key_path_changed(self, _text):
+        self._key_state = ""
+        self._key_timer.start()
 
     def _key_path(self):
         return os.path.expanduser(self.key_path_edit.text().strip())
+
+    def _show_keys(self):
+        """What signing in with a key takes, under its field."""
+        if not self._by_key:
+            return
+        if self._key_path():
+            self._look_at_key()
+            return
+        self.forget_link.hide()
+        label = self.key_status.label
+        if not self._agent_known:
+            self.key_status.start("Looking for keys…")
+            set_tone(label, None)
+            return
+        lines = self._agent_lines or []
+        named = [os.path.basename(key) for key in self._config_keys]
+        usual = _default_key_path()
+        tried = [f"{len(lines)} key{'s' if len(lines) != 1 else ''} of the SSH agent"] if lines else []
+        tried += [f"{key}, of ~/.ssh/config" for key in named]
+        tried += [f"~/.ssh/{os.path.basename(usual)}"] if usual else []
+        self.key_status.stop("Tried: " + ", ".join(tried) if tried else "No key was found on this computer.")
+        label.setToolTip("\n".join([
+            *lines,
+            "A key that is locked with a passphrase is only tried when the SSH agent holds it,\n"
+            "or when it is chosen here",
+        ]))
+        set_tone(label, None if tried else "warning")
 
     def _look_at_key(self):
         """Find out, in a thread, whether the key file is locked and its
         passphrase remembered, to say under it what connecting will take."""
         self._key_timer.stop()
-        self.key_note.setText("")
-        self.forget_link.hide()
         path = self._key_path()
-        if path and self._auth() == "key" and paramiko is not None:
+        if not path:
+            self._show_keys()
+            return
+        self.key_status.stop("")
+        self.key_status.label.setToolTip("")
+        set_tone(self.key_status.label, None)
+        self.forget_link.hide()
+        if self._by_key and paramiko is not None:
             _in_background(self._ask_key, path)
 
     def _ask_key(self, path):
         """(In a thread.)"""
-        if os.path.isfile(path):
-            state, why = try_key(path)
-            kept = state == "locked" and bool(_keyring_get(f"key:{path}"))
-            self._tell("_key_answered", path, state, why, kept)
+        if not os.path.isfile(path):
+            self._tell("_key_answered", path, "missing", "There is no file at this path.", False)
+            return
+        state, why = try_key(path)
+        kept = state == "locked" and bool(_keyring_get(f"key:{path}"))
+        self._tell("_key_answered", path, state, why, kept)
 
     def _on_key_answered(self, path, state, why, kept):
         if path != self._key_path():
             return
-        if state == "unusable":
-            self._show_error(self.key_error, why)
-        elif state == "locked":
-            self.key_note.setText(
-                "Its passphrase is remembered in the system keyring."
-                if kept
-                else "Its passphrase is asked for when you connect."
-            )
-            self.forget_link.setVisible(kept)
+        self._key_state = state
+        text = {
+            "locked": "Its passphrase is remembered on this computer." if kept
+            else "Its passphrase is asked for when you connect.",
+        }.get(state, why if state in ("missing", "unusable") else "")
+        self.key_status.stop(text)
+        set_tone(self.key_status.label, "error" if state in ("missing", "unusable") else None)
+        self.forget_link.setVisible(state == "locked" and kept)
+        self._refresh()
 
     def _forget_passphrase(self):
         path = self._key_path()
@@ -976,9 +806,7 @@ class ConnectionDialog(SnugDialog):
     def _browse_key_file(self):
         path = self._key_path()
         start = path if os.path.exists(path) else str(Path.home() / ".ssh")
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Choose the private key", start, "All files (*)"
-        )
+        path, _ = QFileDialog.getOpenFileName(self, "Choose the private key", start, "All files (*)")
         if path:
             self.key_path_edit.setText(path)
 
@@ -987,14 +815,13 @@ class ConnectionDialog(SnugDialog):
     def _on_host_edited(self, text):
         """A paste (many characters at once) of user@host:port is split."""
         self._host_typed = True
-        previous = getattr(self, "_last_host_text", "")
-        self._last_host_text = text
+        previous, self._last_host_text = self._last_host_text, text
         if abs(len(text) - len(previous)) > 1 and ("@" in text or ":" in text):
             self._parse_target()
 
     def _parse_target(self):
-        """Split user@host:port in Host into the three fields. (Of a saved
-        server that has a user in its host as well, the Username counts.)"""
+        """Split user@host:port in Address into the three fields. (Of a saved
+        server that has a user in its address as well, the User name counts.)"""
         text = self.host_edit.text().strip()
         match = _TARGET.match(text)
         if not match or (
@@ -1014,31 +841,30 @@ class ConnectionDialog(SnugDialog):
         self._on_edited()
 
     def _on_edited(self, *_):
-        """Any change after a test clears its result."""
+        """Any change after a test, or a failure, clears what was said of it."""
         if self._loading:
             return
         if self._attempt is None:
-            self._set_result("idle")
-        self._clear_errors()
-        self.name_edit.setEnabled(self.save_switch.isChecked())
+            self.banner.hide()
+        self.name_edit.setEnabled(self.save_box.isChecked())
         self._update_change_note()
+        self._refresh()
 
     def _on_server_changed(self, *_):
         """Another host, port or user: the password the keyring gave for the
         last one is not for it, and ~/.ssh/config may know it."""
         if self._loading:
             return
+        self._target_text = ""
         if self._password_filled:
             self._loading = True
             try:
                 self.password_edit.clear()
-                self.remember_switch.setChecked(False)
+                self.remember_box.setChecked(False)
             finally:
                 self._loading = False
             self._password_filled, self._password_kept = False, ""
-        self.name_edit.setPlaceholderText(
-            self._saved_as()[0] if self.host_edit.text().strip() else "Name of the saved server"
-        )
+        self.name_edit.setPlaceholderText(self._saved_as()[0] if self.host_edit.text().strip() else "Its address")
         if self.host_edit.text().strip():
             self._config_timer.start()
         else:
@@ -1048,7 +874,7 @@ class ConnectionDialog(SnugDialog):
         self._password_filled = False  # (the keyring's until now)
 
     def _on_remember_toggled(self, on):
-        """Turned off, it is forgotten at once, whatever is connected to next."""
+        """Unticked, it is forgotten at once, whatever is connected to next."""
         if self._loading:
             return
         if not on and self._password_kept:
@@ -1063,11 +889,9 @@ class ConnectionDialog(SnugDialog):
         host = self.host_edit.text().strip()
         if not host or not _TARGET.match(host):
             self._config_wanted = None
-            self._show_target("Paste user@host:port into Host to fill in all three.")
+            self._show_target("")
             return
-        self._config_wanted = (
-            host.rsplit("@", 1)[-1], self._port_value(), self.username_edit.text().strip()
-        )
+        self._config_wanted = (host.rsplit("@", 1)[-1], self._port_value(), self.username_edit.text().strip())
         _in_background(self._ask_config, self._config_wanted)
 
     def _ask_config(self, asked):
@@ -1084,67 +908,78 @@ class ConnectionDialog(SnugDialog):
         target, from_config = answer
         if asked != self._config_wanted or target is None:
             return
-        text = "Connects to " + account(target.hostname, target.port, target.user or getpass.getuser())
+        gate = ""
         if target.jump:
-            try:
-                text += " through " + ", ".join(name for name, _port, _user in hops(target.jump))
-            except ValueError:
-                pass
+            with contextlib.suppress(ValueError):
+                gate = ", ".join(name for name, _port, _user in hops(target.jump))
         elif target.command:
-            text += " by its ProxyCommand"
-        self._show_target(text + (" (from ~/.ssh/config)" if from_config else ""), target)
+            gate = "its ProxyCommand"
+        text = "Connects to " + account(target.hostname, target.port, target.user or getpass.getuser())
+        if gate:
+            text += f" through {gate}"
+        self._show_target(text + (", as ~/.ssh/config says" if from_config else ""), target, gate)
 
-    def _show_target(self, text, target=None):
-        self.target_note.setText(text)
-        self.port_edit.setPlaceholderText(str(target.port) if target else "22")
+    def _show_target(self, text, target=None, gate=""):
+        """Where the address leads, with what ~/.ssh/config adds."""
+        self._target_text = text
+        self._usual_port = target.port if target else 22
+        self.port_edit.setPlaceholderText(str(self._usual_port))
         self.username_edit.setPlaceholderText((target and target.user) or getpass.getuser())
         self._config_keys = target.keys if target else []
-        if self._auth() == "agent":
-            self._show_agent()
+        self._gate = gate
+        self.gateway_label.setFullText(gate or "None")
+        if self._by_key and not self._key_path():
+            self._show_keys()
+        self._refresh()
 
-    def _show_error(self, label, text):
-        label.setText(text)
-        label.show()
+    # ---------------------------------------------- what the foot says of it
 
-    def _clear_errors(self):
-        for label in (self.host_error, self.key_error, self.password_error, self.name_error):
-            label.hide()
-
-    def _validate_port(self):
+    def _what_is_missing(self, test=False):
+        """(why connecting cannot be begun, the field it is about, whether what
+        is in it is wrong), of the form as it is; "" for the first if it can."""
+        host = self.host_edit.text().strip()
+        if not host:
+            return "Type the address of the server first", self.host_edit, False
+        if not _TARGET.match(host):
+            return "This is no address: it has a space, or a sign too many", self.host_edit, True
         if self.port_edit.text().strip() and self._port_value() is None:
-            self._show_error(self.host_error, "Port must be a number from 1 to 65535.")
-            return False
-        return True
-
-    def _validate(self, test=False):
-        """Show what is wrong under its field; whether the form is fine."""
-        self._clear_errors()
-        wrong = []
-        if not self.host_edit.text().strip():
-            self._show_error(self.host_error, "Enter a host.")
-            wrong.append(self.host_edit)
-        elif not self._validate_port():
-            wrong.append(self.port_edit)
-        auth = self._auth()
-        if auth == "key":
-            path = self._key_path()
-            if not path:
-                self._show_error(self.key_error, "Choose a key file.")
-                wrong.append(self.key_path_edit)
-            elif not os.path.isfile(path):
-                self._show_error(self.key_error, "No such key file.")
-                wrong.append(self.key_path_edit)
-        elif auth == "password" and not self.password_edit.text():
-            self._show_error(self.password_error, "Enter the password.")
-            wrong.append(self.password_edit)
-        if not test and self.save_switch.isChecked() and self.host_edit.text().strip():
+            return "The port is a number from 1 to 65535", self.port_edit, True
+        if self._by_key and self._key_path() and self._key_state in ("missing", "unusable"):
+            return "This key cannot be used", self.key_path_edit, True
+        if not self._by_key and not self.password_edit.text() and not self._password_wanted:
+            return "Type the password", self.password_edit, False
+        if not test and self.save_box.isChecked() and self.name_edit.text().strip():
             name, index = self._saved_as()
             if any(p.name == name for i, p in enumerate(self._profiles) if i != index):
-                self._show_error(self.name_error, "Another saved server has this name.")
-                wrong.append(self.name_edit)
-        if wrong:
-            wrong[0].setFocus()
-        return not wrong
+                return "Another saved server has this name", self.name_edit, True
+        return "", None, False
+
+    def _refresh(self):
+        """Say in the foot where connecting leads, or what is missing for it."""
+        why, field, wrong = self._what_is_missing()
+        for edit in (self.host_edit, self.port_edit, self.key_path_edit, self.name_edit):
+            tone = "error" if wrong and edit is field else None
+            if edit.property("tone") != tone:
+                set_tone(edit, tone)
+        port = self._port_value() or self._usual_port
+        self.more.set_aside(f"port {port}" + (f", through {self._gate}" if self._gate else ""))
+        self.test_btn.setEnabled(not self._what_is_missing(test=True)[0])
+        if why:
+            self.cannot(why)
+        else:
+            self.will(self._target_text or "Connects to " + account(
+                self.host_edit.text().strip(), port, self.username_edit.text().strip()
+            ))
+
+    def _validate(self, test=False):
+        """Whether connecting can begin; if not, the keys go to what is missing."""
+        why, field, _wrong = self._what_is_missing(test)
+        self._refresh()
+        if why:
+            if field in (self.port_edit, self.name_edit):
+                self.more.put_open(True)
+            field.setFocus()
+        return not why
 
     # ----------------------------------------------------------- profiles
 
@@ -1256,14 +1091,13 @@ class ConnectionDialog(SnugDialog):
         changed = (
             self._selected >= 0
             and bool(self.host_edit.text().strip())
-            and self.save_switch.isChecked()
+            and self.save_box.isChecked()
             and not self._is_server(self._form_server(), self._profiles[self._selected])
         )
         if changed:
             old = self._profiles[self._selected]
             self.change_label.setText(
-                f"Connecting replaces {account(old.host, old.port, old.username)} in the saved "
-                f"server “{old.name}”."
+                f"Connecting replaces {account(old.host, old.port, old.username)} in “{old.name}”."
             )
         self.change_note.setVisible(changed)
 
@@ -1306,10 +1140,10 @@ class ConnectionDialog(SnugDialog):
         def check(texts):
             name = texts[0].strip()
             if not name:
-                return "Enter a name."
+                return "Type a name."
             return "Another saved server has this name." if name in others else ""
 
-        dialog = AskDialog("Rename saved server", "", "Rename", [("Name", profile.name, False)], check, parent=self)
+        dialog = AskDialog("Rename", f"Rename “{profile.name}”", "", "Rename", [("", profile.name, False)], check, parent=self)
         if dialog.exec_() != QDialog.Accepted:
             return
         name = dialog.texts()[0].strip()
@@ -1319,17 +1153,18 @@ class ConnectionDialog(SnugDialog):
             self._loading = True
             self.name_edit.setText(name)
             self._loading = False
+            self.form_heading.setFullText(name)
         profile.name = name
         self._save_profiles()
-        self._rebuild_sidebar()
+        self._show_servers()
 
     def _duplicate_profile(self, index):
         copy = dataclasses.replace(self._profiles[index], last_used=0.0, last_failed=False)
         copy.name = self._free_name(f"{copy.name} copy")
         self._profiles.insert(index + 1, copy)
         self._save_profiles()
-        self._selected = -1  # (the rows are made anew)
-        self._rebuild_sidebar()
+        self._selected = -1  # (the cards are made anew)
+        self._show_servers()
         self._select(index + 1)
 
     def _delete_profile(self, index):
@@ -1342,8 +1177,8 @@ class ConnectionDialog(SnugDialog):
         if not ask(
             self,
             f"Delete “{profile.name}”?",
-            "It is removed from the saved servers"
-            + (f", and its {what} from the system keyring if it is remembered there." if secret else "."),
+            "It goes from the saved servers."
+            + (f" Its {what}, if it is remembered on this computer, is forgotten too." if secret else ""),
             "Delete",
         ):
             return
@@ -1353,7 +1188,7 @@ class ConnectionDialog(SnugDialog):
         self._save_profiles()
         chosen = self._selected
         self._selected = -1 if index == chosen else chosen - (index < chosen)
-        self._rebuild_sidebar()
+        self._show_servers()
         if index == chosen:
             self._select(min(index, len(self._profiles) - 1))
 
@@ -1377,7 +1212,7 @@ class ConnectionDialog(SnugDialog):
         parts.append(f"{p.username + '@' if p.username else ''}{p.host.rsplit('@', 1)[-1]}")
         command = shlex.join(parts)
         QApplication.clipboard().setText(command)
-        self._set_result("idle", f"Copied: {command}")
+        toast(self, "Copied", command)
 
     def _import_ssh_config(self):
         """Add hosts of ~/.ssh/config, by their names there: what the file
@@ -1387,12 +1222,15 @@ class ConnectionDialog(SnugDialog):
         except Cancelled:
             return
         except Exception as e:
-            self._set_result("failed", "~/.ssh/config could not be read", str(e))
+            self.banner.say(f"~/.ssh/config could not be read: {e}", "error")
             return
         known = {p.name for p in self._profiles} | {p.host for p in self._profiles}
         new = [target for target in hosts if target.name not in known]
         if not new:
-            self._set_result("idle", "No new hosts in ~/.ssh/config" if hosts else "No hosts in ~/.ssh/config")
+            self.banner.say(
+                "All the servers of ~/.ssh/config are saved already." if hosts else "~/.ssh/config names no server.",
+                "info",
+            )
             return
         dialog = ImportDialog(
             [(t.name, account(t.hostname, t.port, t.user) + (f" through {t.jump}" if t.jump else "")) for t in new],
@@ -1408,49 +1246,39 @@ class ConnectionDialog(SnugDialog):
                     name=target.name, host=target.name, auth_type="key" if key else "agent", key_path=key,
                 ))
         self._save_profiles()
-        self._rebuild_sidebar()
+        self._show_servers()
 
     @staticmethod
     def _config_hosts():
-        """(In a thread.) The hosts ~/.ssh/config names, as Targets."""
+        """(In a thread.) The servers that ~/.ssh/config names, as Targets."""
         text = read_config()
         return [look_up(text, name) for name in host_names(text)] if text else []
 
-    # ----------------------------------------------------------- results
+    # ------------------------------------------------------------- the job
 
-    def _set_result(self, state, message="", detail=""):
-        """The footer's line: idle, testing, connecting, ok or failed."""
-        busy = state in ("testing", "connecting")
-        if busy and self.form.isEnabled():
-            self._focus_before = self.focusWidget()
-        self.test_btn.setVisible(not busy)
-        self.connect_btn.setEnabled(not busy)
-        self.cancel_btn.setToolTip("Stop, and stay in this window" if busy else "Close this window (Esc)")
-        self.sidebar.setEnabled(not busy)
-        self.form.setEnabled(not busy)
-        self.result_spinner.setVisible(busy)
-        if busy:
-            self._busy_text, self._busy_since = message, time.monotonic()
-            self._busy_timer.start()
-        else:
-            self._busy_timer.stop()
-            if self._focus_before is not None:  # (disabled, it lost the keyboard)
-                self._focus_before.setFocus()
-                self._focus_before = None
-        if state == "idle" or busy:
-            self.result_mark.hide()
-        elif state == "ok":
-            self.result_mark.set_state("success", check=True)
-            self.result_mark.show()
-        else:
-            self.result_mark.set_state("error")
-            self.result_mark.show()
-        self.result_label.setText(message)
-        self.result_label.setToolTip(detail if detail != message else "")
-        set_tone(self.result_label, "error" if state == "failed" else None)
+    def _begin(self, text):
+        """The foot says ``text``, and how long it takes, until ``_job_over``."""
+        self._busy_text, self._busy_since = text, time.monotonic()
+        self.start_job(text, self._stop_attempt)
+        self._busy_timer.start()
 
-    def _update_busy_text(self):
-        self.result_label.setText(waited(self._busy_text, self._busy_since))
+    def _say_how_long(self):
+        self.job_says(waited(self._busy_text, self._busy_since))
+
+    def _job_over(self):
+        self._busy_timer.stop()
+        super()._job_over()
+
+    def _lock(self, locked):
+        super()._lock(locked)
+        self.left.setEnabled(not locked)
+
+    def work_to_stop(self):
+        return ""  # (connecting loses nothing when it is stopped)
+
+    def go(self):
+        """The main button, and Enter."""
+        self._connect()
 
     # ------------------------------------------------------------ connect
 
@@ -1480,20 +1308,22 @@ class ConnectionDialog(SnugDialog):
             return
         self._loading = True
         try:
+            self.form_heading.setFullText(params.get("host") or "New server")
             self.host_edit.setText(params.get("host") or "")
             self.port_edit.setText(str(int(params["port"])) if params.get("port") else "")
             self.username_edit.setText(params.get("username") or "")
-            self.key_path_edit.setText(params.get("key_path") or _default_key_path())
             # (a password is typed again: this one may be what was refused)
-            self._set_auth(
-                "password" if params.get("password") else "key" if params.get("key_path") else "agent"
-            )
-            self.save_switch.setChecked(False)
+            way = "password" if params.get("password") else "key" if params.get("key_path") else "agent"
+            self.key_path_edit.setText(params.get("key_path") or "")
+            self._set_way(way != "password")
+            self.save_box.setChecked(False)
         finally:
             self._loading = False
         self.name_edit.setEnabled(False)
-        self._auth_chosen = True
         self._on_server_changed()
+        self._look_in_config()
+        self._show_keys()
+        self._refresh()
 
     def connect_to(self, params):
         """Fill in ``params`` (host, port, username, key_path) and connect
@@ -1510,11 +1340,11 @@ class ConnectionDialog(SnugDialog):
             self._show_failure(connection.login_refused, connection.connect_params, connection.timeout)
 
     def _test_connection(self):
-        """Test the connection without closing the dialog."""
+        """Test the connection without closing the window."""
         self._start(test=True)
 
     def _connect(self):
-        """Establish connection and close dialog."""
+        """Establish connection and close window."""
         if self._attempt is None:
             self._start(test=False)
 
@@ -1528,7 +1358,7 @@ class ConnectionDialog(SnugDialog):
             self._passphrase, self._passphrase_of, self._keep_passphrase = "", path, None
         state, why = run_in_thread(self, f"Reading {name}…", try_key, path, self._passphrase)
         if state == "unusable":
-            self._show_error(self.key_error, why)
+            self._on_key_answered(path, state, why, False)
         if state in ("open", "unusable"):
             return state == "open"
         kept = run_in_thread(self, "Looking in the keyring…", _keyring_get, f"key:{path}")
@@ -1544,30 +1374,31 @@ class ConnectionDialog(SnugDialog):
 
         def check(texts):
             if not texts[0]:
-                return "Enter the passphrase."
+                return "Type the passphrase."
             try:
                 state, _why = run_in_thread(dialog, f"Reading {name}…", try_key, path, texts[0])
             except Cancelled:
-                return "Not tried: reading the key was cancelled."
+                return "It was not tried: reading the key was stopped."
             return "" if state == "open" else "This is not the passphrase of the key."
 
         dialog = AskDialog(
-            "Passphrase", f"The key {name} is locked with a passphrase.", "Unlock",
-            [("", "", True)], check, "Remember in system keyring", switch_on=True, parent=self,
+            "Passphrase", f"The key {name} is locked",
+            "It opens with the passphrase that was given to it when it was made.",
+            "Unlock", [("", "", True)], check, "Remember it on this computer", parent=self,
         )
         dialog.edits[0].setPlaceholderText("Passphrase")
         dialog.edits[0].setAccessibleName(f"Passphrase of {name}")
         if keyring is None:
-            dialog.switch.setChecked(False)
-            dialog.switch.setEnabled(False)
-            dialog.switch.setToolTip(NO_KEYRING)
+            dialog.remember_box.setChecked(False)
+            dialog.remember_box.setEnabled(False)
+            dialog.remember_box.setToolTip(NO_KEYRING)
         if outdated:
             dialog.say("The passphrase remembered for it no longer opens it.")
         if dialog.exec_() != QDialog.Accepted:
             raise Cancelled()
         self._passphrase = dialog.texts()[0]
         # (not remembered: neither is the one before)
-        self._keep_passphrase = dialog.switch.isChecked() if keyring is not None else None
+        self._keep_passphrase = dialog.remember_box.isChecked() if keyring is not None else None
         return True
 
     def _start(self, test, params=None):
@@ -1575,31 +1406,35 @@ class ConnectionDialog(SnugDialog):
         ``test``, only say whether it works."""
         if params is None:
             self._parse_target()
-            if self._password_wanted and self._auth() == "password" and not self.password_edit.text():
+            if self._password_wanted and not self._by_key and not self.password_edit.text():
                 # (the saved password is on its way: this goes on when it comes)
                 self._after_keyring = test
                 self.keyring_status.stop()
                 self.keyring_status.hide()
-                self._set_result("testing" if test else "connecting", "Looking in the keyring…")
+                self._begin("Looking in the keyring…")
                 return
             if not self._validate(test):
                 return
-            self._auth_chosen = True  # (the agent may answer during the waits here)
             if paramiko is None:
-                self._set_result("failed", "paramiko is not installed", "pip install paramiko")
+                self.fail(NO_PARAMIKO)
                 return
             if self._auth() == "key":
+                path = self._key_path()
+                if not os.path.isfile(path):
+                    self._on_key_answered(path, "missing", "There is no file at this path.", False)
+                    self.key_path_edit.setFocus()
+                    return
                 try:
-                    if not self._unlock_key(self._key_path()):
+                    if not self._unlock_key(path):
                         return
                 except Cancelled:
-                    self._set_result("idle", "Cancelled")
+                    self.stopped()
                     return
             params = self._get_connection_params()
         try:
             thread = _ConnectThread(params, timeout=10.0 if test else 30.0, test=test)
         except SSHConnectionError as e:
-            self._set_result("failed", _short_reason(e, params, 10.0), str(e))
+            self.fail(str(e))
             return
         thread.succeeded.connect(self._on_succeeded)
         thread.failed.connect(self._on_failed)
@@ -1607,11 +1442,7 @@ class ConnectionDialog(SnugDialog):
         ConnectionDialog._running.add(thread)
         thread.finished.connect(lambda t=thread: ConnectionDialog._running.discard(t))
         self._attempt = thread
-        if test:
-            self._set_result("testing", f"Testing {params['host']}…")
-        else:
-            self._set_result("connecting", f"Connecting to {params['host']}…")
-        self.cancel_btn.setEnabled(True)
+        self._begin(f"Testing {params['host']}…" if test else f"Connecting to {params['host']}…")
         thread.start()
 
     def _remember_secrets(self, thread):
@@ -1621,7 +1452,7 @@ class ConnectionDialog(SnugDialog):
         params = thread.params
         if (
             params.get("password")
-            and self.remember_switch.isChecked()
+            and self.remember_box.isChecked()
             and not thread.connection.signed_in_by_key
         ):
             _in_background(
@@ -1648,7 +1479,7 @@ class ConnectionDialog(SnugDialog):
         if not failed and not thread.test:
             profile.last_used = time.time()
         self._save_profiles()
-        self._rebuild_sidebar()
+        self._show_servers()
 
     def _on_succeeded(self, result):
         thread = self.sender()
@@ -1657,21 +1488,23 @@ class ConnectionDialog(SnugDialog):
         self._attempt = None
         if thread.test:
             self._mark_profile(thread, failed=False)
-            took = (
-                "password" if thread.params.get("password") and not thread.connection.signed_in_by_key
-                else "key"
+            self._not_done()
+            how = "password" if thread.params.get("password") and not thread.connection.signed_in_by_key else "key"
+            self.banner.say(
+                f"It works: {thread.params['host']} let you in with your {how}, and answers in {max(1, thread.rtt_ms)} ms.",
+                "success",
             )
-            self._set_result("ok", f"Reachable · {thread.rtt_ms} ms · {took} accepted")
             return
         self._remember_secrets(thread)
         ConnectionDialog._made.add(result)
-        if self.save_switch.isChecked():
+        if self.save_box.isChecked():
             self._save_form_profile()
         self._mark_profile(thread, failed=False)
         saved = 0 <= self._selected < len(self._profiles)
         self._save_state(last_profile=self._profiles[self._selected].name if saved else None)
         self._ssh_connection = result
-        self._set_result("idle")
+        self._job_over()
+        self.foot.over()
         self.connectionEstablished.emit(result)
         self.accept()
 
@@ -1680,16 +1513,11 @@ class ConnectionDialog(SnugDialog):
         thread = self.sender()
         if thread is not self._attempt:
             return
-        self._asking = AskDialog(
-            f"Sign in to {question.server}",
-            question.text or f"{question.server} asks for more to sign in.", "Sign in",
-            [(text.strip().rstrip(":"), "", not shown) for text, shown in question.questions],
-            parent=self,
-        )
+        self._asking = ask_for_more(question, self)
         if self._asking.exec_() == QDialog.Accepted:
             question.answers = self._asking.texts()
         elif thread is self._attempt:  # (and the time for it was not up)
-            self._cancel()
+            self._stop_attempt()
         self._asking = None
         question.answered.set()
 
@@ -1701,27 +1529,46 @@ class ConnectionDialog(SnugDialog):
         if self._asking is not None:
             self._asking.reject()
         if isinstance(error, UnknownHostKey):
-            self._set_result("idle", "Check the server's key to go on")  # (the wait is now on the user)
+            self._not_done()  # (the wait is now on the user)
+            self.foot.will.setFullText("Compare the key of the server to go on")
             if self._trust(error):
                 try:
                     trust_host_key(error.hostname, error.key)
                 except OSError as e:
-                    self._set_result("failed", "Could not save the server's key", str(e))
+                    self.fail(f"The key of the server could not be saved: {e.strerror or e}.")
                     return
                 self._start(thread.test, thread.params)
                 return
-            self._set_result("failed", "Server key not trusted", str(error))
+            self.stopped("Not connected: the key of the server was not accepted")
             return
         self._mark_profile(thread, failed=True)
         self._show_failure(error, thread.params, thread.timeout)
 
     def _show_failure(self, error, params, timeout):
-        self._set_result("failed", _short_reason(error, params, timeout), str(error))
-        if isinstance(error, HostKeyChanged):
-            show_warning(self, "The server's key has changed", str(error))
-        elif "Password rejected" in self.result_label.text():
+        """What went wrong, in the banner, with what to do about it."""
+        text, way = what_to_do(error, params, timeout)
+        link = {
+            "again": ("Try again", self.go),
+            "key": ("Use a key instead", self._use_key),
+            "password": ("Use the password", self._use_password),
+            "port": ("Change the port", self._change_port),
+            "changed": ("What to do…", lambda: self._show_changed_key(error)),
+        }.get(way)
+        self.fail(text, link)
+        self._refresh()
+        if way == "retype":
             self.password_edit.selectAll()
             self.password_edit.setFocus()
+        elif isinstance(error, HostKeyChanged):
+            self._show_changed_key(error)
+
+    def _show_changed_key(self, error):
+        show_warning(self, "The key of the server has changed", str(error))
+
+    def _change_port(self):
+        self.more.put_open(True)
+        self.port_edit.setFocus()
+        self.port_edit.selectAll()
 
     def _trust(self, error):
         """Whether the user trusts the key of a server not known yet, shown
@@ -1729,17 +1576,15 @@ class ConnectionDialog(SnugDialog):
         asked_for = self.host_edit.text().strip() if error.gateway else ""
         return TrustDialog(error, asked_for, self).exec_() == QDialog.Accepted
 
-    def _cancel(self):
-        """Stop connecting or testing, or (when not) close the dialog."""
+    def _stop_attempt(self):
+        """Stop, in the foot while it connects or tests."""
         if self._attempt is not None:
             self._abandon()
-            self._set_result("idle", "Cancelled")
+            self.stopped()
         elif self._after_keyring is not None:
             self._after_keyring = None  # (the password is still filled in)
-            self._set_result("idle", "Cancelled")
+            self.stopped()
             self._show_keyring_wait()
-        else:
-            self.reject()
 
     def _abandon(self):
         """Drop the connection being made; its thread ends by itself."""
@@ -1754,13 +1599,39 @@ class ConnectionDialog(SnugDialog):
         thread.cancel()
 
     def reject(self):
-        """Close (Cancel when not connecting, Escape, the title bar's close),
-        dropping a connection being made."""
+        """Close (Cancel, Escape, the title bar's close), dropping a
+        connection being made."""
         self._abandon()
         self._after_keyring = None
         self._busy_timer.stop()
         super().reject()
 
     def get_connection(self) -> Optional[SSHConnection]:
-        """Get the established connection (after dialog accepted)."""
+        """Get the established connection (after the window was accepted)."""
         return self._ssh_connection
+
+
+def _column(*widgets):
+    """The ``widgets`` one under the other, as wide as they are."""
+    both = QWidget()
+    column = QVBoxLayout(both)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(SPACE_XS)
+    for widget in widgets:
+        button = isinstance(widget, QAbstractButton)  # (else a click beside it would press it)
+        column.addWidget(widget, 0, Qt.AlignLeft if button else Qt.Alignment())
+    return both
+
+
+def _beside(*widgets, stretch=0):
+    """The ``widgets`` in a line, the first taking the room that is left (or
+    ``stretch`` after them all)."""
+    line = QWidget()
+    row = QHBoxLayout(line)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(SPACE_S)
+    for i, widget in enumerate(widgets):
+        row.addWidget(widget, 1 if i == 0 and not stretch else 0)
+    if stretch:
+        row.addStretch(stretch)
+    return line
