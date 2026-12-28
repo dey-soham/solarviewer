@@ -330,8 +330,8 @@ class SessionsMixin:
     def open_side_by_side(self, pane, images, rule=None):
         """Open ``images``, [(path, the range it is to be in, or None)], in the
         panes of a new tab, each shown as ``pane`` shows its own, but by itself
-        where that is in a composite. ``rule``: how each range was found in its
-        image (a pane's range_rule), None if it was not from that alone."""
+        where that is in a composite. ``rule``: how the ranges were found (a
+        pane's range_rule), None if they were set by hand."""
         files = Files()
         state, states = self._pane_state(pane, files), []
         state.pop("composite", None)
@@ -544,6 +544,10 @@ class SessionsMixin:
         page.sync.on.update({way: bool(ways[way]) for way in page.sync.on if way in ways})
         for slot, pane in there.items():
             pane.linked = tab["panes"][slot].get("linked", True) is not False
+        page.sync.on["range"] |= active.linked and active.range_locked  # (one switch: a page of 1.4 had two)
+        for pane in there.values():
+            if pane.linked:
+                pane.take_range_switch()
         try:
             page.player.restore(tab.get("playing") or {}, files)
         except Exception:  # (written by hand, perhaps)
