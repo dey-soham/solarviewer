@@ -168,6 +168,7 @@ class RemoteFileBrowser(OpenWindow):
         disk = self.computer if begin == "computer" and pick is None else self.server
         super().__init__(parent, "", start, EVERYTHING if folders else IMAGES, folders, disk)
         self.setMinimumSize(self.LEAST)
+        self.setAcceptDrops(pick is None)  # (what is dropped is this computer's)
         self._watch = QTimer(self, interval=LOOKED_AFTER_MS, timeout=self._look_around)
         self._watch.start()
 
@@ -279,10 +280,8 @@ class RemoteFileBrowser(OpenWindow):
             self._last_paths[self.server.host] = folder
 
     def dropEvent(self, event):
-        """What is dropped is this computer's."""
-        if self.pick is None:
-            self.switch.choose(0)
-            super().dropEvent(event)
+        self.switch.choose(0)
+        super().dropEvent(event)
 
     def _offer_forget(self, menu, path):
         """(A right click on a recent folder of the server.)"""
