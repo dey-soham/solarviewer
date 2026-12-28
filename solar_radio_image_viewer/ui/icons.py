@@ -71,6 +71,7 @@ DRAWINGS = {
     # where to
     "chevron-left": "one back: images, days, pages",
     "chevron-right": "one on: images, days, pages; closed, a click opens it",
+    "chevron-left-right": "one back and one on go through these: the images of a composite",
     "chevron-up": "one up: numbers, frequencies; sorted upwards",
     "chevron-down": "one down: numbers, frequencies; sorted downwards; opens a list; open",
     "chevron-first": "the first: images, pages",
