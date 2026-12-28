@@ -9,7 +9,7 @@ against the window: every one of them has its place, and its keys.
 
 from typing import NamedTuple
 
-from .places import BETWEEN, COMMANDS
+from .places import BETWEEN, COMMANDS, CONVERSIONS
 
 PAGE = "Page "  # what the place of something in the panel at the right begins with
 
@@ -104,6 +104,7 @@ PANES, FOLLOW, ON_EVERY = (f"Page Images > {section}" for section in (
     "Images side by side", "Follow each other on", "On every picture"))
 IN_PICTURE, DRAWN = "Page Images > Images in this picture", "Page Images > How they are drawn"
 COMPOSITES = COMMANDS["composite"].place
+CONVERT = COMMANDS["convert files"].place
 PREFERENCES = COMMANDS["preferences"].place
 PANEL = "The panel at the right"
 MORE_STOKES = "an image with more than Stokes I"
@@ -113,8 +114,8 @@ RIGHT_TAB = "Right click on a tab"
 # What to point at for places that begin so, a command or a part of the pane: the
 # way to what is not there now, as a page that comes with several images
 SHOWN_BY = {
-    OVERVIEW: "all images", COMPOSITES: "composite", CARD: "annotate", START: "new tab", PREFERENCES: "preferences",
-    STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "tabs", PANEL: "inspector",
+    OVERVIEW: "all images", COMPOSITES: "composite", CONVERT: "convert files", CARD: "annotate", START: "new tab",
+    PREFERENCES: "preferences", STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "tabs", PANEL: "inspector",
     IMAGES: "composite", **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "two images"),
     RIGHT_TAB: "tabs", REGION: "draw_block",
     **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
@@ -377,9 +378,9 @@ MOVED = tuple(Moved(*one) for one in (
     ("save-session", "Save session…", "File", "save session"),
     # ----------------------------------------------- tools and the window
     ("phase-shift", "Solar phase centre shift…", "Tools", "move the sun"),
-    ("transform", "Transform coordinates…", "Tools", "convert coordinates"),
-    ("convert-units", "Convert units…", "Tools", "convert units"),
-    ("convert-format", "Convert image format…", "Tools", "convert format"),
+    ("transform", "Transform coordinates…", "Tools", Now(CONVERSIONS["frame"], CONVERT)),
+    ("convert-units", "Convert units…", "Tools", Now(CONVERSIONS["unit"], CONVERT)),
+    ("convert-format", "Convert image format…", "Tools", Now(CONVERSIONS["format"], CONVERT)),
     ("calculator", "Solar radio calculator…", "Tools", "calculator"),
     ("spectrum-viewer", "Dynamic spectrum viewer", "Apps", "spectrum viewer"),
     ("create-spectra", "Create dynamic spectra…", "Apps", "create spectra"),

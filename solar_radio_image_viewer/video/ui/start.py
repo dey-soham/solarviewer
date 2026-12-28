@@ -40,7 +40,7 @@ class StartMixin:
         instead."""
         empty = plan.problem is not None and plan.problem[0] == "No folder" and self.remote is None
         self._pages.setCurrentIndex(0 if empty else 1)
-        self.settings.setVisible(not empty)
+        self.show_settings(not empty)
         if empty:
             self._offer_recent()
 
