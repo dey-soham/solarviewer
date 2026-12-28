@@ -594,6 +594,8 @@ class ComparePanel(QWidget):
     def refresh_stats(self):
         """The tables again, a column per pane, from each pane's own tables."""
         page = self._page
+        if page.layout_size == 1:
+            return  # (this page is not there then, and tables take a while)
         letters = [page.letter(pane) for pane in page.panes]
         for old in (self._region_table, self._image_table):
             if old is not None:
@@ -623,6 +625,8 @@ class ComparePanel(QWidget):
 
     def refresh(self):
         """The rows follow the page's panes: letter, name, what it shows."""
+        if self._page.layout_size == 1:
+            return
         while self._rows.count():
             widget = self._rows.takeAt(0).widget()
             if widget is not None:

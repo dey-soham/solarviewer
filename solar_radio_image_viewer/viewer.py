@@ -1327,7 +1327,7 @@ class SolarRadioImageViewerApp(
         """A new tab, with one pane: returns the pane (the page holding it
         goes in ``tabs``). It comes last and is shown, or, given its
         ``place`` among the tabs, goes there behind the one shown."""
-        page = ImagePage(name)
+        page = ImagePage(name, self.tab_widget)  # (to come into the window later has all of it styled twice)
         pane = SolarRadioImageTab(page, name, on_stage)
         page.add_pane(pane)
         if place is None:
