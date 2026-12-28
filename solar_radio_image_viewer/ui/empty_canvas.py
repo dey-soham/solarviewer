@@ -828,6 +828,7 @@ class SmallForm(QWidget):
             (True, self._icon.setVisible),
             (small.more, lambda more: line.setText(f"{small.line} {small.more}" if more else small.line)),
             (self.links, self._links.setVisible),
+            (small.line and small.start, line.setVisible),
             (small.start, self._head.setVisible),
             (small.drop, self._note.setVisible),
         ) if there]

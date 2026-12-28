@@ -23,6 +23,7 @@ import shutil
 import stat
 import tempfile
 import time
+import zlib
 from contextlib import contextmanager, suppress
 
 from .solar_axes import standard_axes, use_standard_axes
@@ -60,6 +61,7 @@ _unpacked = 0  # the bytes put into it since it was last kept to its size
 # (abspath, mtime_ns, size, gunzip) -> path returned for it, so an unchanged
 # file is not reopened on every call
 _resolved = {}
+_told = set()  # (path, mtime_ns) of the files that were said not to be readable
 
 
 def _in_cache(key, name):
@@ -252,7 +254,9 @@ def _resolve(path, stat, gunzip=True):
             _keep_to_size(cached)
             return cached
     except Exception as e:
-        logger.warning(f"Could not prepare {path} for reading: {e}")
+        if (path, stat.st_mtime_ns) not in _told:  # (each of its readers asks for it)
+            _told.add((path, stat.st_mtime_ns))
+            logger.warning(f"Could not prepare {path} for reading: {what_is_wrong(path)[0] or e}")
         if tmp is not None and os.path.exists(tmp):
             os.remove(tmp)  # (a file cut short: what was unpacked of it)
         return None
@@ -536,6 +540,13 @@ def still_being_written(path, now=None):
 def _as_long_as_its_headers_say(path):
     """Whether the FITS file ``path`` holds all the data its headers name
     (and names some: an empty primary HDU is written before the image)."""
+    needs = _bytes_it_needs(path)
+    return bool(needs) and needs <= os.path.getsize(path)
+
+
+def _bytes_it_needs(path):
+    """How long the FITS file ``path`` has to be to hold all the data that its
+    headers name, 0 if they name none; None if one of them cannot be read."""
     from astropy.io import fits
 
     size = os.path.getsize(path)
@@ -552,8 +563,57 @@ def _as_long_as_its_headers_say(path):
                 end = f.tell() + data
                 after = f.tell() + -(-data // 2880) * 2880  # (it ends on a block)
     except (OSError, ValueError, KeyError, TypeError):
-        return False  # a header cut short
-    return named > 0 and end <= size
+        return None  # a header cut short
+    return end if named else 0
+
+
+def what_is_wrong(path):
+    """(why there is no image to read in the file ``path``, what to do about it),
+    sentences for the user, as far as its bytes tell; "" where they do not."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            begins = f.read(512)
+        if not size:
+            return "The file is empty.", ""
+        if begins.startswith(b"\x1f\x8b"):
+            return _why_not_unpacked(path)
+        if not begins.startswith(b"SIMPLE  ="):
+            page = begins.lstrip().lower().startswith((b"<!doctype html", b"<html"))
+            return "The file is a web page, whatever its name says." if page else "It is not a FITS file.", ""
+        lacks = (_bytes_it_needs(path) or 0) - size
+        if lacks <= 0:
+            return "", ""
+        missing = f"{_of_bytes(lacks)} of {_of_bytes(size + lacks)}"
+        if still_being_written(path):
+            return f"The file is still being written: {missing} are to come.", ""
+        return f"The file is cut short: the last {missing} are missing.", GET_IT_AGAIN
+    except OSError:
+        return "", ""
+
+
+GET_IT_AGAIN = "Copy or download it again."
+
+
+def _why_not_unpacked(path):
+    """As what_is_wrong, of a gzipped file."""
+    try:
+        with gzip.open(path, "rb") as packed:
+            while packed.read(1 << 20):
+                pass
+    except EOFError:
+        return "The file is cut short.", GET_IT_AGAIN
+    except (gzip.BadGzipFile, zlib.error):
+        return "The file is damaged: it cannot be unpacked.", GET_IT_AGAIN
+    return "", ""
+
+
+def _of_bytes(count):
+    """So many bytes, to be read: "12.3 MB"."""
+    for size, unit in ((1e9, "GB"), (1e6, "MB"), (1e3, "kB")):
+        if count >= size:
+            return f"{count / size:.1f} {unit}"
+    return f"{count} bytes"
 
 
 def _axis_kind(ctype):

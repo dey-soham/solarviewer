@@ -67,7 +67,7 @@ def why_not_shown(name, error):
     """(what to say of ``name``, an image or a Stokes of one, that ``error``
     kept from the screen, what to do about it), sentences for a box."""
     if isinstance(error, ImageNotShown):
-        return f"{name} cannot be shown. {error}", ""
+        return f"{name} cannot be shown. {error}", error.advice
     if isinstance(error, ImageUnreadable):
         return f"{name} could not be read.", (
             "Check that it is a FITS file or a CASA image, and that it is "
