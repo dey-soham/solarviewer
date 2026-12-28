@@ -341,7 +341,6 @@ def header_text(path, connection):
 # ----------------------------------------------------- what the window asks for
 
 _AS_LISTED = {FITS: IMAGE, TABLE: FOLDER}  # what browser_parts.kind_of says, as the window's list has it
-_TABLES = {"Measurement Set": "Measurement Set", "Calibration": "calibration table"}
 
 
 class ServerDisk(Disk):
@@ -464,7 +463,7 @@ class ServerDisk(Disk):
         kind = kind_of(entry)
         file = File(entry.name, entry.path, _AS_LISTED.get(kind, kind), entry.size, entry.mtime)
         if kind == TABLE:
-            file.holds = _TABLES.get(entry.table_type, "CASA table")
+            file.has_table(entry.table_type or "Measurement Set")  # (not looked at: by its name)
         elif kind in IMAGES:
             file.here = self.copy_of(file)
         return file
