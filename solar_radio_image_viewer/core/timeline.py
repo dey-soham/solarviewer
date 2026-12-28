@@ -41,7 +41,7 @@ from ..processing.series_pool import WORKERS
 from ..processing.sky_view import suns_middle
 from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.busy import is_busy
+from ..ui.busy import is_busy, is_free
 from ..ui.document_tabs import own_parts
 from ..ui.errors import SELECTION_NEEDED
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
@@ -55,7 +55,7 @@ from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of, standing_out
 from .marks import before_it_left
 from .places import COMMANDS, menu_path
-from .playback import APART, SPEEDS, hands_off, pictures
+from .playback import APART, SPEEDS, pictures
 
 logger = logging.getLogger(__name__)
 
@@ -961,7 +961,7 @@ class PaneTimeline(QObject):
         again = not newer and self._is_whole_again()
         if not (newer or again) or self._player.playing:
             return
-        if is_busy() or not hands_off():
+        if not is_free():
             self._newest_soon.start()
         elif again:
             self._tried = self._signed[self._opened[0]]

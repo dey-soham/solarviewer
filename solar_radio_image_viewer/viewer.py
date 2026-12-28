@@ -103,7 +103,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, delete_after_work, is_busy, is_showing, show_now, waiting
+from .ui.busy import busy, delete_after_work, is_asking, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
 from .processing.prefetch import image_prefetcher
@@ -1304,7 +1304,7 @@ class SolarRadioImageViewerApp(
     def _process_dropped_urls(self, urls):
         """Open the files and folders dropped on the window: one after the
         other, for a drop comes through while another file is being opened."""
-        if is_busy():
+        if is_busy() or is_asking():
             QTimer.singleShot(100, lambda: self._process_dropped_urls(urls))
             return
         paths = [url.toLocalFile() for url in urls if url.isLocalFile()]

@@ -26,7 +26,7 @@ _depth = 0
 _activities = []  # one for each begin_busy() still open
 _waits = 0  # how many parts of some work are waited for, with the events handled
 _shows = 0  # how many have the events handled once, for what they changed to be seen
-AGAIN_MS = 50  # so often what waits for the end of some work looks whether it goes on
+AGAIN_MS = 50  # so often what waits for the end of some work, or for the user, looks whether that goes on
 
 
 class _DialogCursor(QObject):
@@ -127,6 +127,36 @@ def is_busy():
     """Whether work goes on: what is called now, by a timer or a signal, comes
     in the middle of it."""
     return _depth > 0 or _waits > 0
+
+
+def is_asking():
+    """Whether a window is open that the user has to answer, or to close, first."""
+    return QApplication.activeModalWidget() is not None
+
+
+def hands_off():
+    """Whether the user is in the middle of nothing: no button held down, no
+    menu open, no question to answer."""
+    return not (QApplication.mouseButtons() or QApplication.activePopupWidget() or is_asking())
+
+
+def is_free():
+    """Whether what comes from outside, or by itself after a while (from a tool, a server,
+    an archive, a folder that is written into), may change what is on show: no work goes on,
+    and the user is in the middle of nothing. A window that asks where to save an image, or
+    how it is to look, is about the one that was there as it opened, and so is its file."""
+    return not is_busy() and hands_off()
+
+
+def when_free(do, owner):
+    """Call ``do()`` once :func:`is_free`, which may be now, unless ``owner``, an object of
+    Qt's, is gone by then."""
+    if sip.isdeleted(owner):
+        return
+    if is_free():
+        do()
+    else:
+        QTimer.singleShot(AGAIN_MS, lambda: when_free(do, owner))
 
 
 def delete_after_work(widget):

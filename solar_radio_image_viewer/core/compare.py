@@ -59,7 +59,7 @@ from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
 from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy, delete_after_work, is_busy
+from ..ui.busy import busy, delete_after_work, is_asking, is_busy
 from ..ui.controls import show_state
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
@@ -1841,7 +1841,7 @@ class ImagePage(QWidget):
     def _open_when_free(self, paths, target, window):
         """A drop comes through while another image loads: ``paths`` wait for
         that. In tabs of the ``window`` if a session took this page's place."""
-        if is_busy():
+        if is_busy() or is_asking():
             QTimer.singleShot(100, lambda: self._open_when_free(paths, target, window))
         elif _qt_deleted(self) or self.closed:
             window.open_paths(paths)
