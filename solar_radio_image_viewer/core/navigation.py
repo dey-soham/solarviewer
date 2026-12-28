@@ -3,11 +3,15 @@ From image to image of the folder: the buttons in the strip under the image
 (ui/timeline.py), and those of the page Time (core/time_page.py).
 """
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QLabel
 
 from ..ui.widgets import link_button
 from .planes import PlaneStepper
 from .playback import APART
+
+STEP_KEYS = {Qt.Key_Left: "prev", Qt.Key_Right: "next"}
+ALMOST = 0.005  # so much of the image may be out of sight, and all of it is still shown
 
 
 class NavigationMixin:
@@ -17,7 +21,8 @@ class NavigationMixin:
 
     Host attributes/methods used:
 
-    ``_on_first_file``, ``_on_last_file``, ``page``, ``step_by_button``, ``timeline``, ``toggle_overview``
+    ``composite_field``, ``_nav_axes``, ``_on_first_file``, ``_on_last_file``, ``page``, ``step_by_button``,
+    ``step_by_key``, ``timeline``, ``toggle_overview``, ``_view_target``, ``_whole_image``
     """
 
     def setup_navigation(self):
@@ -50,6 +55,27 @@ class NavigationMixin:
         """The image before ("prev") or after ("next") on the strip, or the
         plane of the cube, where those are on it."""
         self.step_by_button(kind, "plane" if self.timeline.along_planes else "file")
+
+    def step_by_arrow(self, event):
+        """Left and Right go to the image before and after on the strip, while
+        all of the one on screen is in sight. Whether ``event`` is such a key: it
+        moves the view when that is a part of the image, with Shift, or alone."""
+        kind = STEP_KEYS.get(event.key())
+        if kind is None or event.modifiers() & Qt.ShiftModifier or not self.timeline.wanted or not self._all_in_sight():
+            return False
+        self.step_by_key(kind, "plane" if self.timeline.along_planes else "file")
+        return True
+
+    def _all_in_sight(self):
+        """Whether the view is of the whole image, or will be when it rests."""
+        ax = self._nav_axes()
+        if ax is None:
+            return False
+        for (low, high), (first, last) in zip(self._view_target(ax), self.composite_field() or self._whole_image()):
+            near = ALMOST * (last - first)
+            if min(low, high) > first + near or max(low, high) < last - near:
+                return False
+        return True
 
     def _go_to_end(self, kind):
         """The first image on the strip, or the last (``kind``)."""
