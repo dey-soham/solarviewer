@@ -230,7 +230,7 @@ class SpectraMeasuredMixin:
             if curves is None:
                 self.statusBar().showMessage("The point is not in the part of the file that is shown", 5000)
             else:
-                curves.save_csv()
+                curves.save_numbers()
             return
         path = self._ask_save_path(
             self, "Save the drift", "_drift.csv", "CSV (*.csv)", stem=file_stem(self.current_filename)

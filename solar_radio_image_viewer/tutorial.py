@@ -540,7 +540,7 @@ SECTIONS = (
         Bullets((
             "**Value** is what the curves show: **Peak**, **Mean**, **Flux density**, **Peak brightness temperature** "
             "and more. A new region has its curve at once.",
-            "Drag over the plot to see a part of the time, and double-click for all of it. **Change…**, beside what is "
+            "Drag over the plot to see a part of the time, and press `R` for all of it. **Change…**, beside what is "
             "measured, chooses the times and the frequencies.",
             "**Divided by the median** compares how much the curves change. **Logarithmic** shows what is faint beside "
             "a burst.",

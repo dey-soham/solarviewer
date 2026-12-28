@@ -111,7 +111,7 @@ class MeasuredCard(Card):
         self.unit_label = QLabel("UTC")
         self.whole_button = way(
             "All times", lambda: model.choose_part(None),
-            "Measure and show the images of all times again (a double-click on the plot does it, too)",
+            "Measure and show the images of all times again (R does it, too)",
         )
         ends = self._ends = QWidget()
         row = QHBoxLayout(ends)

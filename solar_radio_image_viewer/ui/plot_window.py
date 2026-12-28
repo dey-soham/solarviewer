@@ -17,21 +17,27 @@ foot of the window what is under the pointer or, while that is elsewhere, how to
         def save_figure(self):
             save_plot(self, OfPlot(...), "flux")
 
+One whose numbers can be saved says so in ``numbers_tip``, and has ``save_numbers`` and
+``copy_numbers``.
+
 A window with more round its plots than that takes the parts one by one. What moves a
-plot is called its moves: see plot_moves.PlotMoves for what they can do.
+plot is called its moves: see plot_moves.PlotMoves for what they can do. ``MovesOnTop`` are
+those of the one plot of several that is on top.
 """
 
+from PyQt5.QtCore import QObject, QPoint, pyqtSignal
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QApplication, QMenu, QShortcut, QToolButton
+from PyQt5.QtWidgets import QApplication, QMenu, QShortcut, QToolButton, QWidget
 
 from .icons import set_icon
 from .messages import say
-from .plot_moves import place_of
+from .plot_moves import KEY_PAN_FRACTION, place_of
 from .status_line import StatusLine, UnderPointer
 from .widgets import segmented
 from .work_window import ViewWindow
 
 HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
+HOW_TO_TAKE = "Drag over a part to see only that, scroll to zoom, double-click to go closer"
 # The buttons: a name, the keys (the tooltip has the first), an icon, and what of the moves it is
 ZOOMS = (
     ("The view before", ("Backspace",), "undo-2", "go_back"),
@@ -39,6 +45,31 @@ ZOOMS = (
     ("Zoom in", ("+", "="), "zoom-in", "zoom_in"),
     ("Whole plot", ("R", "Home"), "maximize", "show_whole"),
 )
+
+
+class MovesOnTop(QObject):
+    """For the buttons, the keys and the menu of a window with several plots: ``on_top()`` is
+    what moves the one that is on top now, one of ``every``. A turn to another plot is told
+    by ``changed.emit()``."""
+
+    changed = pyqtSignal()
+    rested = pyqtSignal()
+    menuRequested = pyqtSignal(QPoint, object)
+
+    def __init__(self, every, on_top, parent):
+        super().__init__(parent)
+        self._on_top = on_top
+        for moves in every:
+            for signal in ("changed", "rested", "menuRequested"):
+                getattr(moves, signal).connect(getattr(self, signal))
+
+    def __getattr__(self, name):
+        return getattr(self._on_top(), name)
+
+
+def how_to_go_about(moves):
+    """What can be done with the mouse, of a plot that ``moves`` (AxisMoves) move."""
+    return HOW_TO_TAKE if moves.is_whole() else HOW_TO_MOVE
 
 
 def zoom_buttons(moves):
@@ -61,28 +92,43 @@ def zoom_buttons(moves):
     return segmented(list(buttons.values()))
 
 
-def zoom_keys(window, moves):
-    """Their keys, all over the ``window``."""
+def zoom_keys(window, moves, but=()):
+    """Their keys, all over the ``window``, ``but`` those that do something else there."""
     for _name, keys, _icon, does in ZOOMS:
         for key in keys:
-            QShortcut(QKeySequence(key), window, getattr(moves, does))
+            if key not in but:
+                QShortcut(QKeySequence(key), window, lambda does=does: getattr(moves, does)())
 
 
-def add_moves(menu, moves, ax=None):
+def add_moves(menu, moves, ax=None, keys=True):
     """What there is to do with the view, in the ``menu`` of a place on a plot: on
-    ``ax`` of Matplotlib its limits, names and curves can be set, too."""
-    before = menu.addAction("The view before\tBackspace", moves.go_back)
+    ``ax`` of Matplotlib its limits, names and curves can be set, too. ``keys``: whether
+    the plot has a window of its own, whose keys they are."""
+    before = menu.addAction("The view before" + "\tBackspace" * keys, moves.go_back)
     before.setEnabled(moves.has_before())
-    whole = menu.addAction("Whole plot\tR", moves.show_whole)
+    whole = menu.addAction("Whole plot" + "\tR" * keys, moves.show_whole)
     whole.setEnabled(not moves.is_whole())
     if ax is not None:
         menu.addAction("Axes and curves…", lambda: moves.edit(ax))
+
+
+def add_files(menu, copy_picture, save_figure, copy_numbers=None, save_numbers=None, keys=True):
+    """What can be taken along of a plot, in its ``menu``."""
+    menu.addSeparator()
+    if copy_numbers is not None:
+        menu.addAction("Copy numbers" + "\tCtrl+C" * keys, copy_numbers)
+    menu.addAction("Copy picture" + "\tCtrl+C" * (keys and copy_numbers is None), copy_picture)
+    if save_numbers is not None:
+        menu.addAction("Save numbers…", save_numbers)
+    menu.addAction("Save figure…" + "\tCtrl+S" * keys, save_figure)
 
 
 class PlotWindow(ViewWindow):
     """See the module."""
 
     figure_tip = "as it is in view, for a paper, a slide or the web"
+    numbers_tip = ""  # which numbers can be saved, if any can
+    edits = False  # whether its axes and curves can be set in Matplotlib's form
 
     def __init__(self, title, remembers, parent=None, size=(1200, 640)):
         super().__init__(title, remembers, parent, size)
@@ -91,18 +137,34 @@ class PlotWindow(ViewWindow):
         self.pointed = UnderPointer(self.status_line, HOW_TO_MOVE)
         self.canvas = self.moves = None
 
-    def set_plot(self, canvas, moves):
-        """``canvas`` fills the window, and ``moves`` moves what it shows."""
+    def set_plot(self, canvas, moves, view=None):
+        """``canvas`` fills the window, or stands in the ``view`` that does, and ``moves`` moves
+        what it shows."""
         self.canvas, self.moves = canvas, moves
         self.add_step(zoom_buttons(moves))
+        if self.numbers_tip:
+            self.add_step("Save numbers…", self.save_numbers).setToolTip(self.numbers_tip)
         save = self.add_step("Save figure…", self.save_figure, main=True)
         save.setToolTip(f"Save figure (Ctrl+S): {self.figure_tip}")
-        self.set_view(canvas)
+        self.set_view(canvas if view is None else view)
         canvas.setFocus()  # (it takes the arrow keys)
         zoom_keys(self, moves)
-        for keys, slot in (("Ctrl+S", self.save_figure), ("Ctrl+C", self.copy_picture)):
+        copy = self.copy_numbers if self.numbers_tip else self.copy_picture
+        for keys, slot in (("Ctrl+S", self.save_figure), ("Ctrl+C", copy)):
             QShortcut(QKeySequence(keys), self, slot)
         moves.menuRequested.connect(self._show_menu)
+
+    def go_along(self, *plots):
+        """These are gone along on one axis (plot_moves.AxisMoves), with the keys Left and Right
+        too, and say with ``pointed`` themselves what is under the pointer. Esc leaves."""
+        for plot in plots:
+            plot.pointed.connect(self.pointed.follow)
+        self.moves.changed.connect(lambda: self.pointed.explain(how_to_go_about(self.moves)))
+        for key, slot in (
+            ("Left", lambda: self.moves.move(-KEY_PAN_FRACTION)), ("Right", lambda: self.moves.move(KEY_PAN_FRACTION)),
+            ("Esc", self.close),
+        ):
+            QShortcut(QKeySequence(key), self, slot)
 
     def read_figure(self):
         """Have ``words_at`` say what is under the pointer, on a canvas of Matplotlib."""
@@ -110,26 +172,17 @@ class PlotWindow(ViewWindow):
         self.canvas.mpl_connect("figure_leave_event", lambda _event: self.pointed.leave())
 
     def _read(self, event):
-        words = self.words_at(event.inaxes, *place_of(event)) if event.inaxes is not None else ()
-        if words:
-            self.pointed.say(words)
-        else:
-            self.pointed.leave()
+        self.pointed.follow(self.words_at(event.inaxes, *place_of(event)) if event.inaxes is not None else ())
 
-    def _show_menu(self, at, ax):
+    def _show_menu(self, at, of):
+        """``of``: the axes under the pointer, on a canvas of Matplotlib; or the widget that
+        ``at`` is on."""
         menu = QMenu(self)
-        self.fill_menu(menu, ax)
-        menu.exec_(self.canvas.mapToGlobal(at))
+        add_moves(menu, self.moves, of if self.edits else None)
+        numbers = (self.copy_numbers, self.save_numbers) if self.numbers_tip else ()
+        add_files(menu, self.copy_picture, self.save_figure, *numbers)
+        menu.exec_((of if isinstance(of, QWidget) else self.canvas).mapToGlobal(at))
         menu.deleteLater()
-
-    def fill_menu(self, menu, _ax):
-        add_moves(menu, self.moves)
-        self.add_files(menu)
-
-    def add_files(self, menu):
-        menu.addSeparator()
-        menu.addAction("Copy picture\tCtrl+C", self.copy_picture)
-        menu.addAction("Save figure…\tCtrl+S", self.save_figure)
 
     def copy_picture(self):
         """The plot as it is seen, on the clipboard."""
@@ -142,4 +195,10 @@ class PlotWindow(ViewWindow):
         raise NotImplementedError
 
     def save_figure(self):
+        raise NotImplementedError
+
+    def save_numbers(self):
+        raise NotImplementedError
+
+    def copy_numbers(self):
         raise NotImplementedError

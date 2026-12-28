@@ -11,22 +11,21 @@ from dataclasses import dataclass
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import QRect, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QKeySequence
-from PyQt5.QtWidgets import QApplication, QButtonGroup, QPushButton, QShortcut, QStackedWidget, QToolButton
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import QApplication, QButtonGroup, QPushButton, QStackedWidget
 
 from ..processing.figure_colours import figure_palette
 from ..ui.controls import Switch
 from ..ui.errors import show_error
-from ..ui.icons import set_icon
 from ..ui.messages import toast
+from ..ui.moved_plot import MovedPlot
 from ..ui.plot_theme import style_plot
-from ..ui.status_line import StatusLine, Word
+from ..ui.plot_window import MovesOnTop, PlotWindow
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import segmented
-from ..ui.work_window import ViewWindow
-from .spectra_common import clock, digits_apart, time_axis_name, utc, value_text, value_texts, write_replacing
-from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem
+from .spectra_common import clock, digits_apart, time_axis_name, unit_in, utc, value_texts, value_words, write_replacing
+from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem, crosses_days
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +66,28 @@ class Profile:
         plot's x and y."""
         cut = np.flatnonzero(self.gaps) + 1
         return np.insert(self.positions, cut, np.nan), np.insert(self.values, cut, np.nan)
+
+    @property
+    def alone(self):
+        """The same of the samples that no line leads to: the only one there is, or one
+        between two gaps."""
+        x, y = self.broken
+        known = np.r_[False, np.isfinite(x) & np.isfinite(y), False]
+        there = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
+        return x[there], y[there]
+
+    def words_at(self, i):
+        """What a status line says of sample ``i`` (ui/status_line.Word): where it is, and
+        its value."""
+        x = self.x[i]
+        if not self.has_axis:
+            place = f"{'sample' if self.along_time else 'channel'} {i}", ""
+        elif self.along_time:
+            place = clock(x, digits_apart(self.x), crosses_days(self.x)), "UTC"
+        else:
+            place = (f"{x * 1000:.6g}", "kHz") if self.kilohertz else (f"{x:.3f}", "MHz")
+        unit = unit_in(self.values_name)
+        return [("", *place), value_words(self.values_name.removesuffix(f" ({unit})"), self.values[i], unit)]
 
 
 def line_in_view(profile, view, columns):
@@ -121,23 +142,28 @@ def profiles_at(canvas, ti, fi):
     return (curve, spectrum), spot, canvas.plot_item.vb.viewRange()
 
 
-def write_csv(path, profile):
-    """All of ``profile`` as a CSV file; off the GUI thread."""
+def table(profile):
+    """All of ``profile`` as the lines of a table: the names of its columns, and a sample
+    in each."""
     p = profile
+    if p.along_time and p.has_axis:
+        yield "time_utc,time_mjd,intensity\n"
+        # (digits enough to tell the samples apart)
+        fine = len(p.x) > 1 and np.median(np.diff(p.x)) < 2e-3
+        unit, second, day = ("microseconds", 6, 12) if fine else ("milliseconds", 3, 9)
+        for t, v in zip(p.x, p.values):
+            yield f"{utc(t, second).isoformat(timespec=unit)},{t / 86400:.{day}f},{v:.6g}\n"
+        return
+    yield f"{'frequency_mhz' if p.has_axis else 'sample' if p.along_time else 'channel'},intensity\n"
+    for x, v in zip(p.x, p.values):
+        yield f"{x:.6f},{v:.6g}\n" if p.has_axis else f"{int(x)},{v:.6g}\n"
+
+
+def write_csv(path, profile):
+    """That as a CSV file; off the GUI thread."""
     with open(path, "w") as out:
-        out.write(f"# {p.title}: {p.values_name}\n# Source: {p.source}\n")
-        if p.along_time and p.has_axis:
-            out.write("time_utc,time_mjd,intensity\n")
-            # (digits enough to tell the samples apart)
-            fine = len(p.x) > 1 and np.median(np.diff(p.x)) < 2e-3
-            unit, second, day = ("microseconds", 6, 12) if fine else ("milliseconds", 3, 9)
-            for t, v in zip(p.x, p.values):
-                out.write(f"{utc(t, second).isoformat(timespec=unit)},{t / 86400:.{day}f},{v:.6g}\n")
-            return
-        name = "frequency_mhz" if p.has_axis else "sample" if p.along_time else "channel"
-        out.write(f"{name},intensity\n")
-        for x, v in zip(p.x, p.values):
-            out.write(f"{x:.6f},{v:.6g}\n" if p.has_axis else f"{int(x)},{v:.6g}\n")
+        out.write(f"# {profile.title}: {profile.values_name}\n# Source: {profile.source}\n")
+        out.writelines(table(profile))
 
 
 def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
@@ -152,7 +178,11 @@ def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
     def place(values):
         return DAY0 + np.asarray(values) / 86400.0 if timed else np.asarray(values)
 
-    ax.plot(place(x), y, color=figure_palette(dark)["curve"] if dark else "#4f46e5", linewidth=1.2)
+    colour = figure_palette(dark)["curve"] if dark else "#4f46e5"
+    ax.plot(place(x), y, color=colour, linewidth=1.2)
+    x, y = p.alone
+    if len(x):
+        ax.plot(place(x), y, ".", color=colour, markersize=5)
     ax.set_xlim(*place(view))
     ax.set_ylim(*fitted(profile, view))
     if timed:
@@ -182,17 +212,6 @@ def fitted(profile, view):
     return low - room, high + room
 
 
-class _View(pg.ViewBox):
-    """Scrolling and dragging over the curve act along its axis, the values
-    always fitted to what is in view; over the value axis, on the values."""
-
-    def wheelEvent(self, ev, axis=None):
-        super().wheelEvent(ev, 0 if axis is None else axis)
-
-    def mouseDragEvent(self, ev, axis=None):
-        super().mouseDragEvent(ev, 0 if axis is None else axis)
-
-
 class _Values(ValueAxis):
     """The values, written as the spectrum's colorbar writes them."""
 
@@ -204,29 +223,34 @@ class _Values(ValueAxis):
         return value_texts(values, spacing, max(map(abs, self.range)))  # (it asks for the larger steps first)
 
 
-class ProfilePlot(pg.PlotWidget):
-    """One profile as a curve. ``readoutChanged`` says the sample under the
-    pointer: where it is and its value ("13:00:50.00", "142,000"), or twice ""."""
+class ProfilePlot(MovedPlot):
+    """One profile as a curve, the values fitted to what is in view; over their axis the
+    wheel or a drag scales them. ``pointed`` says the sample under the pointer: where it is
+    and its value, as status_line.Word has them, or nothing."""
 
-    readoutChanged = pyqtSignal(str, str)
+    pointed = pyqtSignal(object)
 
     def __init__(self, along_time):
         x_axis = TimeAxisItem("bottom") if along_time else FrequencyAxisItem("bottom")
         x_axis.enableAutoSIPrefix(False)
-        super().__init__(viewBox=_View(), axisItems={"bottom": x_axis, "left": _Values()})
+        super().__init__({"bottom": x_axis, "left": _Values()})
         self.profile = None
+        self.whole, self.least = (0.0, 1.0), None  # of its axis (see ui/plot_moves.py)
         self.plotItem.setContentsMargins(0, SPACE_S, 0, 0)  # (the topmost number, with its power, is as high again)
-        self.hideButtons()
-        self.setMenuEnabled(False)
         self.curve = self.plot(connect="finite")
+        self.alone = pg.ScatterPlotItem(size=6, pen=None)  # samples that have no line to show them
         self.line = pg.InfiniteLine(angle=90, movable=False)
         self.dot = pg.ScatterPlotItem(size=11)
-        for item in (self.line, self.dot):
+        self.taken = pg.LinearRegionItem(movable=False)  # the part that a drag is taking
+        self.addItem(self.alone)
+        for item in (self.line, self.dot, self.taken):
             self.addItem(item, ignoreBounds=True)
             item.hide()
         self.scene().sigMouseMoved.connect(self._on_mouse)
         box = self.getViewBox()
         box.sigXRangeChanged.connect(self._draw_line)
+        box.sigXRangeChanged.connect(lambda *_: self.moves.follow())
+        box.sigYRangeChanged.connect(lambda *_: self.moves.changed.emit())
         box.sigResized.connect(self._draw_line)
 
     def _draw_line(self, *_):
@@ -252,29 +276,48 @@ class ProfilePlot(pg.PlotWidget):
             bottom.setLabel(f"Frequency ({'kHz' if p.kilohertz else 'MHz'})" if p.has_axis else "Channel")
         self.getAxis("left").setLabel(p.values_name)
         self.leave()
-        box = self.getViewBox()
-        box.setLimits(xMin=low, xMax=high, minXRange=min(high - low, 4 * (high - low) / max(1, len(x) - 1)))
-        self.whole = (low, high)
-        self.set_view(max(low, view[0]), min(high, view[1]))
+        another = self.whole != (low, high)
+        self.whole, self.least = (low, high), min(high - low, 4 * (high - low) / max(1, len(x) - 1))
+        self.getViewBox().setLimits(xMin=low, xMax=high, minXRange=self.least)
+        self.look_at(max(low, view[0]), min(high, view[1]))
+        self.fit()
         self._draw_line()
+        self.alone.setData(*p.alone)
+        if another:
+            self.moves.begin()  # (the views on the way to this one were none that somebody chose)
 
-    def part_in_view(self):
-        """(from, to) of the axis in view; without bounds when it is all."""
-        low, high = self.getViewBox().viewRange()[0]
-        near = 1e-3 * (self.whole[1] - self.whole[0])
-        whole = low - self.whole[0] < near and self.whole[1] - high < near
-        return (-np.inf, np.inf) if whole else (low, high)
+    # ------------------------------------------- what moves it (ui/plot_moves.py)
+    @property
+    def view(self):
+        return tuple(self.getViewBox().viewRange()[0])
 
-    def set_view(self, low, high):
-        """Show ``low`` to ``high`` of the axis (all of it if that is
-        nothing), the values fitted to what is in view."""
-        if not high > low:
-            low, high = self.whole
-        self.setXRange(low, high, padding=0)
+    def look_at(self, low, high):
+        """Show ``low`` to ``high`` of the axis (all of it if that is nothing)."""
+        self.setXRange(*((low, high) if high > low else self.whole), padding=0)
+
+    @property
+    def fitted(self):
+        return bool(self.getViewBox().autoRangeEnabled()[1])
+
+    def fit(self):
+        """The values as many as are in view."""
         box = self.getViewBox()
         box.setAutoVisible(y=True)
         box.enableAutoRange(axis=pg.ViewBox.YAxis)
 
+    def show_part(self, part):
+        if part is not None:
+            self.taken.setRegion(part)
+        self.taken.setVisible(part is not None)
+
+    def part_in_view(self):
+        """(from, to) of the axis in view; without bounds when it is all."""
+        low, high = self.view
+        near = 1e-3 * (self.whole[1] - self.whole[0])
+        whole = low - self.whole[0] < near and self.whole[1] - high < near
+        return (-np.inf, np.inf) if whole else (low, high)
+
+    # -------------------------------------------------- the sample under the pointer
     def _on_mouse(self, pos):
         box = self.getViewBox()
         if self.profile is None or not box.sceneBoundingRect().contains(pos):
@@ -288,21 +331,13 @@ class ProfilePlot(pg.PlotWidget):
         self.line.show()
         self.dot.setData([x[i]] if known else [], [value] if known else [])
         self.dot.show()
-        self.readoutChanged.emit(self._place(i), value_text(value) if known else "no value")
-
-    def _place(self, i):
-        p, x = self.profile, self.profile.x[i]
-        if not p.has_axis:
-            return f"{'sample' if p.along_time else 'channel'} {i}"
-        if p.along_time:
-            return clock(x, digits_apart(p.x))
-        return f"{x * 1000:.6g} kHz" if p.kilohertz else f"{x:.3f} MHz"
+        self.pointed.emit(self.profile.words_at(i))
 
     def leave(self):
         """The pointer is on no sample of it any more."""
         self.line.hide()
         self.dot.hide()
-        self.readoutChanged.emit("", "")
+        self.pointed.emit(())
 
     def leaveEvent(self, event):
         self.leave()
@@ -312,14 +347,20 @@ class ProfilePlot(pg.PlotWidget):
         """In the theme, as the spectrum's own axes."""
         style_plot(self, p)
         self.curve.setPen(pg.mkPen(p["curve"], width=1.6))
+        self.alone.setBrush(pg.mkBrush(p["curve"]))
         self.dot.setBrush(pg.mkBrush(p["curve"]))
         self.dot.setPen(pg.mkPen(p["surface"], width=2))  # (a ring that parts it from the curve)
         line = QColor(p["text"])
         line.setAlphaF(0.45)
         self.line.setPen(pg.mkPen(line, width=1))
+        part = QColor(p["accent_text"])
+        for edge in self.taken.lines:
+            edge.setPen(pg.mkPen(part, width=1))
+        part.setAlphaF(0.16)
+        self.taken.setBrush(pg.mkBrush(part))
 
 
-class ProfileWindow(ViewWindow):
+class ProfileWindow(PlotWindow):
     """The light curve and the spectrum through the sample last clicked with
     the Profile tool (or, once it no longer follows the clicks, through the
     one it has)."""
@@ -327,6 +368,8 @@ class ProfileWindow(ViewWindow):
     followed = pyqtSignal(bool)  # it follows the clicks from now on, or no longer
 
     least = QSize(640, 320)
+    figure_tip = "the part of the curve in view, for a paper, a slide or the web"
+    numbers_tip = "All of the curve's values, with their times or frequencies, as a table (CSV)"
     _last_place = None  # where the last one closed was: there the next opens
     _last_kind = 0  # and what it showed: the light curve (0) or the spectrum
 
@@ -348,25 +391,15 @@ class ProfileWindow(ViewWindow):
             group.addButton(button, i)
             self.kindButtons.append(button)
         self.head.add_lead(segmented(self.kindButtons))
-        self.wholeBtn = QToolButton()
-        self.wholeBtn.setObjectName("IconOnlyNBGButton")
-        set_icon(self.wholeBtn, "maximize")
-        self.wholeBtn.setToolTip("Show the whole curve again (R). Scroll to zoom, drag to move")
-        self.wholeBtn.setAccessibleName("Show the whole curve")
-        self.add_step(self.wholeBtn)
-        self.add_step("Save CSV…", self.save_csv).setToolTip("All of the curve's values, with their times or frequencies")
-        self.add_step("Save figure…", self.save_plot, main=True).setToolTip(
-            "The part of the curve in view, for a paper, a slide or the web")
 
         self.plots = [ProfilePlot(along_time=True), ProfilePlot(along_time=False)]
         self.stack = QStackedWidget()
         self.stack.setContentsMargins(SPACE_S, SPACE_XS, SPACE_L, SPACE_S)
         for plot in self.plots:
-            plot.readoutChanged.connect(self._show_readout)
             self.stack.addWidget(plot)
-        self.set_view(self.stack)
-        # At its foot the sample under the pointer, and whether it goes on with the clicks
-        self.status_line = StatusLine()
+        self.set_plot(self.stack, MovesOnTop([plot.moves for plot in self.plots], lambda: self._plot().moves, self))
+        self.go_along(*self.plots)
+        # At its foot, beside the sample under the pointer, whether it goes on with the clicks
         self.followSwitch = Switch("Follow the clicks")
         self.followSwitch.setChecked(True)
         self.followSwitch.setToolTip(
@@ -374,14 +407,10 @@ class ProfileWindow(ViewWindow):
             "Off, this window keeps what it has, and the next click opens another beside it"
         )
         self.status_line.add(self.followSwitch)
-        self.setStatusBar(self.status_line)
 
         group.buttonClicked[int].connect(self._show_kind)
         self.kindButtons[self._last_kind].setChecked(True)
         self.stack.setCurrentIndex(self._last_kind)
-        self.wholeBtn.clicked.connect(self._show_whole)
-        for key, slot in (("R", self._show_whole), ("Esc", self.close)):
-            QShortcut(QKeySequence(key), self, slot)
         self.followSwitch.toggled.connect(self.followed)
         themed(self, self._restyle)
         self._stand_beside()
@@ -432,21 +461,15 @@ class ProfileWindow(ViewWindow):
     def _plot(self):
         return self.stack.currentWidget()
 
-    def _show_whole(self):
-        self._plot().set_view(*self._plot().whole)
-
     def _show_kind(self, i):
         ProfileWindow._last_kind = i
         self._plot().leave()
         self.stack.setCurrentIndex(i)
         self._name_place()
+        self.moves.changed.emit()
 
     def _name_place(self):
         self.set_subject(f"at {self._plot().profile.place}")
-
-    def _show_readout(self, place, value):
-        """The sample of the curve under the pointer, in the status line."""
-        self.status_line.pointed.show_words([Word("", place), Word("", value)] if place else [])
 
     # --------------------------------- Files ------------------------------------
     def _name_of_file(self):
@@ -456,7 +479,7 @@ class ProfileWindow(ViewWindow):
         place = "".join(c for c in profile.place if c.isalnum() or c in ".-")
         return f"_{profile.kind.lower().replace(' ', '')}_{place}"
 
-    def save_plot(self):
+    def save_figure(self):
         """The curve shown as a figure: a window asks how it is to look."""
         from ..dialogs.figure_window import save_plot
         from .spectra_save_figure import OfProfile
@@ -466,8 +489,14 @@ class ProfileWindow(ViewWindow):
             self, OfProfile(plot, plot.profile, plot.viewRange()[0]), self._viewer.path_to_save(self._name_of_file())
         )
 
-    def save_csv(self):
-        """The values of the curve shown, off the GUI thread."""
+    def copy_numbers(self):
+        """The values of the curve shown, as the cells of a spreadsheet."""
+        rows = [line.rstrip("\n").replace(",", "\t") for line in table(self._plot().profile)]
+        QApplication.clipboard().setText("\n".join(rows) + "\n")
+        toast(self, f"Copied {len(rows) - 1:,} rows")
+
+    def save_numbers(self):
+        """The values of the curve shown as a file, off the GUI thread."""
         profile = self._plot().profile
         kind = profile.kind.lower()
         path = self._viewer._ask_save_path(
