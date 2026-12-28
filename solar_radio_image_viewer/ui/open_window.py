@@ -136,6 +136,7 @@ COUNTED = 400  # folders, and CASA images: of so many of a list it is counted wh
 REST_MS = 60  # a file chosen for so long is looked into: going along the list asks nothing
 SLOW_MS = 300  # what takes longer is said to be going on
 BESIDE = "The other"  # how the line about an image's neighbours begins
+WHAT_OPENS = "SolarViewer opens FITS files, CASA images, dynamic spectra and its own sessions"
 LONGEST_NAME = 60  # characters: a longer name is cut in its middle, and takes no column's place
 PICTURE_AT_MOST = 30e6  # bytes of a file on the network, to be read for its picture
 # The kinds of disk whose files come over the network, by the beginnings of their names
@@ -206,6 +207,7 @@ class Said(NamedTuple):
     icon: str = "image"
     picture: tuple = ()  # the file to have the picture of: its path, and when it was changed
     header: str = ""  # the whole of it, to be read in a window of its own
+    facts: Facts | None = None  # of a file that is FITS by its contents and not by its name: it opens, too
 
 
 class Disk:
@@ -464,12 +466,9 @@ def say_of_file(file):
         return _say_of_session(file)
     if file.kind == REGIONS:
         return Said(file.name, f"Regions, as {_program_of(file.name)} writes them", "", about(file), "", "region")
-    if file.kind == OTHER:
-        note = "SolarViewer does not open files of this kind."
-        if _begins_as_fits(file.path):
-            note = "This is a FITS file by its contents. SolarViewer opens it once its name ends in .fits."
-        return Said(file.name, "", "", about(file), note, "file")
     facts, header, note = facts_of(file.path), None, ""
+    if file.kind == OTHER and not facts.kind:
+        return Said(file.name, "", "", about(file), "SolarViewer does not open files of this kind.", "file")
     try:
         header = _header_of(file)
     except Exception as e:  # (a header can hold anything, and a file what is none)
@@ -477,7 +476,8 @@ def say_of_file(file):
         note = "Its header could not be read."
     if header is not None and file.kind == CASA:
         facts = of_image(file.path, header)
-    return say_by_header(file, facts, header, note, as_changed(file.path))
+    said = say_by_header(file, facts, header, note, as_changed(file.path))
+    return said._replace(facts=facts) if file.kind == OTHER else said
 
 
 def say_by_header(file, facts, header, note="", picture=()):
@@ -491,14 +491,6 @@ def say_by_header(file, facts, header, note="", picture=()):
         (*(rows_of_header(header, facts) if header is not None else ()), *about(file)), note,
         ICONS[facts.kind or file.kind], () if note else picture,
         header.tostring() if header is not None else "")
-
-
-def _begins_as_fits(path):
-    try:
-        with open(path, "rb") as contents:
-            return contents.read(9) == b"SIMPLE  ="
-    except OSError:
-        return False
 
 
 def say_of_row(file):
@@ -1772,9 +1764,11 @@ class OpenWindow(QDialog):
         elif len(files) > 1:
             able = all(file.kind in OPENS for file in files)
             verb = f"Open {count_text(len(files), one_of(files))}" if able else "Open"
-            says = "Each in a tab of its own" if self.whole and able else "" if able else "A folder is opened by itself"
+            says = "Each in a tab of its own" if self.whole and able else ""
+            if not able:
+                says = "A folder is opened by itself" if any(file.kind == FOLDER for file in files) else WHAT_OPENS
         elif files[0].kind == OTHER:
-            able, says = False, "SolarViewer opens FITS files, CASA images, dynamic spectra and its own sessions"
+            able, says = False, WHAT_OPENS
         elif self.whole or self.opens == SESSIONS:
             says = {
                 SPECTRUM: "Opens in the dynamic spectrum viewer", SESSION: "Opens the tabs as they were left",
@@ -1833,6 +1827,10 @@ class OpenWindow(QDialog):
         if isinstance(said, Exception):
             logger.info(f"Nothing can be said of {asked.path}: {said}")
             said = say_of_row(asked)
+        if said is not None and said.facts is not None:
+            self._know([asked], self.folder, [said.facts])
+            self._settle()
+            self._resting.stop()  # (what it is follows here)
         self.details.say(said, self._hint())
         self._forget("picture")
         if said is None:
