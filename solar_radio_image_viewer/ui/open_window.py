@@ -1416,9 +1416,9 @@ class OpenWindow(QDialog):
         self._list(chosen=[file.path for file in self.files_chosen()])
 
     def _show_places(self):
-        home = self.disk.home()
-        recent = [folder for folder in self.disk.recent() if folder != home][:RECENT_FOLDERS]
-        self.places.show_folders(home, self._pinned(), recent, self.folder)
+        home, pinned = self.disk.home(), self._pinned()
+        recent = [folder for folder in self.disk.recent() if folder not in (home, *pinned)][:RECENT_FOLDERS]
+        self.places.show_folders(home, pinned, recent, self.folder)
         for before, after in pairwise(self._in_order()):
             self.setTabOrder(before, after)
 
@@ -1620,6 +1620,13 @@ class OpenWindow(QDialog):
     def _images_here(self):
         return sum(file.kind in (CASA, IMAGE) for file in self.model.files)
 
+    def _beside(self, image):
+        """How many others of the folder are stepped through with ``image``: those named like it."""
+        from ..core.file_navigation import _own_pattern
+
+        like_it = re.compile(fnmatch.translate(_own_pattern(image.path))).match
+        return sum(file.kind in (CASA, IMAGE) and like_it(file.name) is not None for file in self.model.files) - 1
+
     def _settle(self):
         """The main button and the line beside it say what opening does now, and the
         column at the right what is chosen."""
@@ -1670,8 +1677,8 @@ class OpenWindow(QDialog):
                 SPECTRUM: "Opens in the dynamic spectrum viewer", SESSION: "Opens the tabs as they were left",
                 REGIONS: "Its regions are drawn on the image that is open",
             }.get(files[0].kind, "")
-            beside = self._images_here() - 1
-            if files[0].kind in (CASA, IMAGE) and beside > 0:
+            beside = self._beside(files[0]) if files[0].kind in (CASA, IMAGE) else 0
+            if beside:
                 says = f"{BESIDE} {'image' if beside == 1 else count_text(beside, 'image')} of this folder can then be stepped through"
         return verb, able, says
 
