@@ -81,8 +81,10 @@ def images_as_named(path, entries):
 
 def images_beside(path, pattern=""):
     """The images in the folder of ``path`` that the glob ``pattern`` lets
-    through; without one, those that are named like it."""
-    return _images_in_folder(os.path.dirname(path) or ".", pattern or _own_pattern(path))
+    through; without one, those that are named like it. It is one itself, whatever
+    it is called."""
+    folder, name = os.path.split(path)
+    return _images_in_folder(folder or ".", pattern or _own_pattern(path), {os.path.join(folder or ".", name)})
 
 
 def _images_in_folder(folder, pattern, known=()):
@@ -1123,7 +1125,7 @@ class FileNavigationMixin:
             folder = os.path.dirname(path)
             try:
                 files = run_in_thread(
-                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along
+                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along, {path}
                 )
             except (Cancelled, OSError) as e:
                 why = "cancelled" if isinstance(e, Cancelled) else f"could not be listed: {e.strerror or e}"
