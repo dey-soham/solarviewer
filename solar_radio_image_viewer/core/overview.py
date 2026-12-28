@@ -993,6 +993,9 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._go_on()
             image = self.picture(number)  # (or why there is none)
             return empty if image is None else None if isinstance(image, str) else image
+        if made.elsewhere:
+            self._lies_elsewhere(made.path)
+            return empty
         if made.left_out:
             return None
         its = self._ranges.get(self._group(number, made)) if self._one_range.isChecked() else self._range([made])
