@@ -588,7 +588,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.time_edit = QLineEdit()
         self.time_edit.setAccessibleName("Time of the image, UTC")
         attach_date_picker(self.time_edit, lambda _text: self._time_entered(), now=("Now", "The latest image", lambda: datetime.utcnow()))
-        self.time_edit.returnPressed.connect(self._time_entered)
+        # (once the key is done with: it goes on to the window, which looks for the images again if
+        # the picture has the keys by then)
+        self.time_edit.returnPressed.connect(self._time_entered, Qt.QueuedConnection)
         self.time_edit.textChanged.connect(lambda _text: set_tone(self.time_edit, None))
         self.time_edit.ensurePolished()
         metrics = self.time_edit.fontMetrics()

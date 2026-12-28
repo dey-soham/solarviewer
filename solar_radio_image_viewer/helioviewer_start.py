@@ -6,7 +6,7 @@ one's time, and nobody comes here.)
 
 from datetime import datetime
 
-from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout
 
 from . import helioviewer_catalog as catalog
@@ -56,7 +56,8 @@ class StartPage(QFrame):
         self.time_edit.setToolTip("Year-month-day and, if you like, hours and minutes, UTC (or the calendar at the right)")
         attach_date_picker(self.time_edit, lambda _text: self.refuse(""))
         self.time_edit.textEdited.connect(lambda _text: self.refuse(""))
-        self.time_edit.returnPressed.connect(self._show)
+        # (once the key is done with: it goes on to the window, which would look for the images twice)
+        self.time_edit.returnPressed.connect(self._show, Qt.QueuedConnection)
         self.box = QComboBox()
         self.box.setAccessibleName("Instrument")
         self.box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
