@@ -61,14 +61,6 @@ def _gone(path):
     return f"{os.path.basename(path.rstrip('/'))} is not there any more"
 
 
-def _keep_facts(path):
-    """What a CASA image says of itself: its time and its unit stand in the key."""
-    try:
-        keep_facts(path)
-    except Exception as e:  # (they are not known then)
-        logger.warning(f"No facts of {path}: {e}")
-
-
 def image_words(path, plane=0):
     """What an image is, of a cube that ``plane`` of it, in a few words, and when
     it begins: ("110.74 MHz · 13:25:00 UTC", that time, or None)."""
@@ -353,7 +345,7 @@ class ContoursMixin:
             )
             layer.update(contour_data=data, contour_wcs=csys, loaded_path=path)
             if layer["source"] != "same" and not is_fits(path):
-                _keep_facts(path)
+                keep_facts(path)  # (its time and its unit stand in the key)
         except Cancelled:
             raise
         except Exception as e:
