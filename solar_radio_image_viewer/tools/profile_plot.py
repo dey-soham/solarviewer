@@ -25,6 +25,11 @@ def superscript(power):
     return str(power).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
 
 
+def number_shown(value, digits=4):
+    """A number beside the plot, with the minus of its axes."""
+    return readable_number(value, digits).replace("-", "−")
+
+
 def scaled(values, unit):
     """What the numbers of an axis with ``values`` are divided by, and their
     unit then: "10⁶ K", as processing.plot_style.scaled_unit_of has it."""
@@ -294,16 +299,15 @@ class ProfileCurve(QWidget):
             painter.setBrush(QColor(palette["curve"]))
             painter.drawEllipse(QPointF(x, y), DOT + 1.5, DOT + 1.5)
         rows = [
-            f"{readable_number(value)} {profile.value_unit}".rstrip() if math.isfinite(value) else "No value",
-            f"{readable_number(distance)} {profile.unit}",
+            f"{number_shown(value)} {profile.value_unit}".rstrip() if math.isfinite(value) else "No value",
+            f"{number_shown(distance)} {profile.unit}",
             f"Pixel {profile.x[which]:.0f}, {profile.y[which]:.0f}",
         ]
         if self.kept is not None:
             of = self.kept.profile
             there = float(np.interp(distance, of.distances, of.values, left=np.nan, right=np.nan))
             if math.isfinite(there):
-                rows.insert(1, f"Kept: {readable_number(there)} {of.value_unit}".rstrip())
-        rows = [text.replace("-", "−") for text in rows]
+                rows.insert(1, f"Kept: {number_shown(there)} {of.value_unit}".rstrip())
         letters = QFontMetricsF(painter.font(), self)
         width = max(map(letters.horizontalAdvance, rows)) + 2 * SPACE_S
         height = len(rows) * ROW + 2 * SPACE_XS

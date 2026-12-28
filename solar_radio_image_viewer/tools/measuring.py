@@ -116,11 +116,8 @@ class MeasureLayer(CanvasOverlay):
         if name == PROFILE:
             self._point_read(painter, begin, end)
         else:
-            away = None  # (the side of the line that its legs leave free)
-            if legs:
-                (corner,) = self.to_widget([(line[2], line[1])])
-                away = QPointF(middle.x() - corner.x(), middle.y() - corner.y())
-            self._words_beside(painter, begin, end, pane.ruler_texts(line), away)
+            right, up = pane.side_for_words(*line)
+            self._words_beside(painter, begin, end, pane.ruler_texts(line), QPointF(right, -up))
 
     def _legs(self, painter, line, colour):
         """How far the line goes along the rows and the columns."""
@@ -145,10 +142,10 @@ class MeasureLayer(CanvasOverlay):
                 painter, QPointF(begin.x() + part * (end.x() - begin.x()), begin.y() + part * (end.y() - begin.y()))
             )
 
-    def _words_beside(self, painter, begin, end, texts, away=None):
+    def _words_beside(self, painter, begin, end, texts, away):
         """``texts`` (lines, the first one the largest) beside the middle of what
-        is to be seen of the line: above it, or on the side ``away`` points to,
-        and on the other one where that has no room."""
+        is to be seen of the line, on the side ``away`` points to, and on the
+        other one where that has no room."""
         view = self.axes_rect().adjusted(4, 4, -4, -4)
         middle = visible_middle(begin, end, view)
         if middle is None:
@@ -160,8 +157,7 @@ class MeasureLayer(CanvasOverlay):
         dx, dy = end.x() - begin.x(), end.y() - begin.y()
         length = math.hypot(dx, dy) or 1.0
         nx, ny = -dy / length, dx / length
-        wanted = away if away is not None else QPointF(0.2, -1.0)
-        if nx * wanted.x() + ny * wanted.y() < 0:
+        if nx * away.x() + ny * away.y() < 0:
             nx, ny = -nx, -ny
         far = abs(nx) * width / 2 + abs(ny) * height / 2 + 10
         boxes = [
