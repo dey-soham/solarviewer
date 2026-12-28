@@ -301,7 +301,7 @@ class NOAAEventsViewer(
         """The day has been on show for a moment: what is not here of it is
         asked for, once for as long as the window is open."""
         self._asked.add(self.shown_date)
-        self.fetch_data(with_spectra=False)
+        self.fetch_data(with_spectra=False, day=self.shown_date)  # (the field may have another half typed)
 
     def _show_nothing(self, day, text):
         """The date has no data yet: nothing of another date stays under it, and
@@ -991,16 +991,17 @@ class NOAAEventsViewer(
 
     # -------------------------------------------------------------- the fetch
 
-    def fetch_data(self, with_spectra=None):
-        """Ask for the day in the field: its lists and images, then its curves
-        and, one job at a time, its spectra. Without ``with_spectra``, those are
-        asked for if somebody has looked at their page, or looks at it now."""
+    def fetch_data(self, with_spectra=None, day=None):
+        """Ask for ``day``, or the one in the field: its lists and images, then
+        its curves and, one job at a time, its spectra. Without ``with_spectra``,
+        those are asked for if somebody has looked at their page, or looks at it
+        now."""
         if "fetch" in self._jobs:
             if not self.worker.only_cached:
                 return
             self._cancel_fetch()
 
-        day = self.selected_date()
+        day = day or self.selected_date()
         if day is None:
             return
         self._ask_timer.stop()
