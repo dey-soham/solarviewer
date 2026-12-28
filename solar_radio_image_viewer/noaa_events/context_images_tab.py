@@ -605,7 +605,7 @@ class TileGrid(Tiles):
 
 
 class ContextImagesTabMixin:
-    """Builds the Context Images tab and downloads its images.
+    """Builds the page Images and downloads what it shows.
 
     Mixed into :class:`NOAAEventsViewer`; relies on its attributes via ``self``.
 
