@@ -477,8 +477,8 @@ class ToolCardMixin:
         return MOVE if self.region_mode == RegionMode.PAN else REGION
 
     def tool_line(self):
-        """What to do now with the tool in the hand, or for the Time series
-        window, in one line."""
+        """What to do now with the tool in the hand, or for the window Light
+        curves, in one line."""
         tool = self.tool_in_hand()
         asked = next((layer.hint for layer in self.series_layers if layer.hint), "")
         if asked:
