@@ -67,7 +67,7 @@ class _RowButton(QToolButton):
         self.setFixedSize(BUTTON, BUTTON)
         self.setFocusPolicy(Qt.NoFocus)
         self.setAccessibleName(name)
-        set_icon(self, icon, 14)
+        set_icon(self, icon)
         self.clicked.connect(slot)
 
     def paintEvent(self, event):
@@ -266,7 +266,7 @@ class LayerRow(_Row):
         if self.line is None:
             return
         shown = self.line.shown
-        set_icon(self.eye, "eye" if shown else "eye-off", 14)
+        set_icon(self.eye, "eye" if shown else "eye-off")
         self.eye.setToolTip(f"{'Hide' if shown else 'Show'} it (Space). With Alt: it alone, or all again")
         self.swatch.setIcon(_swatch(self.line, self.devicePixelRatioF()))
         self.swatch.setEnabled(bool(self.line.colour))
