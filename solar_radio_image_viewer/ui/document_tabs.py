@@ -22,7 +22,6 @@ from PyQt5.QtWidgets import (
     QActionGroup,
     QApplication,
     QHBoxLayout,
-    QInputDialog,
     QMenu,
     QMenuBar,
     QStackedWidget,
@@ -31,6 +30,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .errors import ask_text
 from .icons import set_icon
 from .styles import SPACE_M, SPACE_XS, themed
 from .widgets import with_widest_digits
@@ -169,11 +169,13 @@ class DocumentTabBar(QTabBar):
     def ask_name(self, index):
         """Ask what to call the tab."""
         # A modal dialog rather than in-place editing (which crashed)
-        new_text, ok = QInputDialog.getText(
-            self, "Rename tab", "Name of the tab (empty: the image's own)", text=self.name(index)
+        own = self._known(index)["name"]
+        given = ask_text(
+            self, "Rename tab", "It keeps the name, whatever image it shows. Empty, it is called after its image.",
+            "Name of the tab", self.name(index), "Rename", empty=own,
         )
-        if ok:
-            self.rename(index, new_text.strip())
+        if given is not None:
+            self.rename(index, "" if given == own else given)
             self.renamed.emit(index)
 
     def _take_drag(self, *_):
