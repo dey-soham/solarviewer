@@ -64,6 +64,7 @@ def _follow_main_window(tool, window):
     front, give it its theme, and close it when it closes itself (which the
     tool may ask about: a job running). A window that has made a link of its
     own (the dynamic spectrum viewer) sees to all that itself."""
+    from ..ui.geometry import bring_forward
     from ..ui.styles import theme_manager
     from .viewer_link import ViewerLink
 
@@ -73,10 +74,7 @@ def _follow_main_window(tool, window):
 
     def obey(message):
         if message.get("raise"):
-            if window.isMinimized():
-                window.showNormal()
-            window.raise_()
-            window.activateWindow()
+            bring_forward(window)
         if message.get("theme") in (theme_manager.DARK, theme_manager.LIGHT):
             theme_manager.set_theme(message["theme"])
         if message.get("close"):

@@ -67,6 +67,7 @@ class FileInfoWindow(ViewWindow):
         "Copy all" takes; and ``note`` a line above the words."""
         name = os.path.basename(path.rstrip("/"))
         self._text = text
+        self.shown = path, text, note  # (by which one is known from another)
         self.setWindowTitle(f"{name} — {self.title}")
         self.set_subject(name)
         self.head.subject.setToolTip(as_typed(path))

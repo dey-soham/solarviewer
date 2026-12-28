@@ -755,6 +755,8 @@ class SolarRadioImageTab(
                     on_read=go_over if path else None,
                 )
                 self._range_stokes = stokes
+                if self._step_given is not None:
+                    self.give_again(*self._step_given)
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:
                     stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()
@@ -1032,9 +1034,7 @@ class SolarRadioImageTab(
             window = self.settings_windows[name] = make()
             window.setAttribute(Qt.WA_DeleteOnClose)
             window.finished.connect(lambda: self.settings_windows.pop(name, None))
-        window.show()
-        window.raise_()
-        window.activateWindow()
+        geometry.bring_forward(window)
 
     def showEvent(self, event):
         super().showEvent(event)

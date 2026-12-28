@@ -243,7 +243,7 @@ def into_viewer(action, opener, path, frame, name, **more):
     """Do ``action``, one of the above, with the FITS file: the main window
     comes forward then, and says it. If it was not done, what is to be said in
     the window it was asked for in: a list of what its ``say`` takes."""
-    from .noaa_events.widgets import bring_up
+    from .ui.geometry import bring_forward
     from .ui.messages import toast
 
     in_the_way, said = why_not(action, opener), []  # (things have changed while the file came, perhaps)
@@ -253,7 +253,7 @@ def into_viewer(action, opener, path, frame, name, **more):
     viewer = main_window(opener) if done else None
     if viewer is None:
         return said
-    bring_up(viewer)
+    bring_forward(viewer, stays=True)
     toast(viewer, *(words[0] for words in said[-1:]))
     return []
 

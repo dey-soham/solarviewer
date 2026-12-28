@@ -623,8 +623,8 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         row = self._add(
             group, "Window system",
             "What draws SolarViewer's windows on the screen. Wayland gives sharper text on scaled screens, but windows "
-            "get a plain title bar and cannot bring themselves to the front. Automatic uses Wayland on GNOME when a "
-            "screen is scaled." + (f" In use now: {now}." if now else ""),
+            "get a plain title bar, and one that comes to the front may get another place. Automatic uses Wayland on "
+            "GNOME when a screen is scaled." + (f" In use now: {now}." if now else ""),
             self.window_system,
         )
         if os.environ.get("QT_QPA_PLATFORM"):

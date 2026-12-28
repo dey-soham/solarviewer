@@ -11,6 +11,7 @@ fetched whole instead.
 
 import contextlib
 import hashlib
+import io
 import json
 import logging
 import os
@@ -122,6 +123,22 @@ sys.stdout.buffer.flush()
 """
 
 
+def _keep(path, write):
+    """Keep what ``write(file)`` writes as the file ``path`` of the cache. Returns whether
+    it could be: without room for it, it is read from the server again next time."""
+    partial = f"{path}.{os.getpid()}.{threading.get_ident()}.part"
+    try:
+        with open(partial, "wb") as f:
+            write(f)
+        os.replace(partial, path)
+    except OSError as e:
+        logger.debug(f"Not kept: {e}")
+        with contextlib.suppress(OSError):
+            os.remove(partial)
+        return False
+    return True
+
+
 def _padded(size):
     return -(-size // BLOCK) * BLOCK
 
@@ -168,7 +185,8 @@ class RemoteFits:
             raise NotSliceable("it is a folder")
         key = hashlib.sha1(f"{files.host}\0{path}\0{mtime}\0{self.size}".encode()).hexdigest()
         self._dir = os.path.join(str(files.cache.cache_dir), getattr(files.cache, "PIECES_DIR", "pieces"), key)
-        os.makedirs(self._dir, exist_ok=True)
+        with contextlib.suppress(OSError):  # (then nothing is kept)
+            os.makedirs(self._dir, exist_ok=True)
         self._index = None  # {(offset, axis): {(start, stop)}} of the pieces, when listed
         self._index_lock = threading.Lock()
         self._open_channels()
@@ -246,7 +264,7 @@ class RemoteFits:
                 offset += length + _padded(size)
         if not hdus:
             raise NotSliceable("no FITS header found")
-        self._save(saved, json.dumps([[h.tostring(), *rest] for h, *rest in hdus]).encode())
+        _keep(saved, lambda f: f.write(json.dumps([[h.tostring(), *rest] for h, *rest in hdus]).encode()))
         return hdus
 
     def _header_at(self, f, offset):
@@ -285,8 +303,9 @@ class RemoteFits:
 
         local = os.path.join(self._dir, "extensions.fits")
         if not os.path.exists(local):
-            body = self.read_ranges(ranges)
-            self._save(local, fits.PrimaryHDU().header.tostring().encode() + bytes(body))
+            whole = fits.PrimaryHDU().header.tostring().encode() + bytes(self.read_ranges(ranges))
+            if not _keep(local, lambda f: f.write(whole)):
+                return fits.open(io.BytesIO(whole), memmap=False)
         return fits.open(local, memmap=False)
 
     # ---------- Reading ----------
@@ -372,16 +391,9 @@ class RemoteFits:
         except (OSError, ValueError):
             pass
         value = make()
-        partial = f"{path}.{os.getpid()}.{threading.get_ident()}.part"
-        try:
-            with open(partial, "wb") as f:
-                np.save(f, value)
-            os.replace(partial, path)
-            _prune(os.path.dirname(self._dir))
-        except OSError as e:
-            logger.debug(f"Slice not cached: {e}")
-            with contextlib.suppress(OSError):
-                os.remove(partial)
+        if _keep(path, lambda f: np.save(f, value)):
+            with contextlib.suppress(OSError):  # (another process pruning too)
+                _prune(os.path.dirname(self._dir))
         return value
 
     # ---------- Intervals: full-resolution slices kept as pieces ----------
@@ -424,28 +436,13 @@ class RemoteFits:
             return None
 
     def store_interval(self, offset, axis, start, stop, value):
-        path = self._interval_path(offset, axis, start, stop)
-        partial = f"{path}.{os.getpid()}.{threading.get_ident()}.part"
-        try:
-            with open(partial, "wb") as f:
-                np.save(f, value)
-            os.replace(partial, path)
-        except OSError as e:
-            logger.debug(f"Slice not cached: {e}")
-            with contextlib.suppress(OSError):
-                os.remove(partial)
+        if not _keep(self._interval_path(offset, axis, start, stop), lambda f: np.save(f, value)):
             return
         with self._index_lock:
             if self._index is not None:
                 self._index.setdefault((offset, axis), set()).add((start, stop))
         with contextlib.suppress(OSError):  # (another process pruning too)
             _prune(os.path.dirname(self._dir))
-
-    def _save(self, path, data):
-        partial = f"{path}.{os.getpid()}.part"
-        with open(partial, "wb") as f:
-            f.write(data)
-        os.replace(partial, path)
 
 
 def _prune(root, limit=PIECES_LIMIT):
