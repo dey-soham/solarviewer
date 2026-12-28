@@ -197,7 +197,7 @@ class SpectraSavingMixin:
         if type(error).__name__ == "Cancelled":
             self.statusBar().showMessage("Stopped: nothing was saved", 5000)
         else:
-            self.logger.error(f"{title}: {error}")
+            logger.error(f"{title}: {error}")
             show_error(self, title, message, error)
 
     def saveCleanedToServer(self):

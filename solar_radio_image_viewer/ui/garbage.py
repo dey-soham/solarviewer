@@ -30,6 +30,14 @@ FIRST_MS = 5000  # (the start makes a quarter of a million objects, which stay)
 FEW = 60_000  # objects: for fewer new ones all there is is not gone through (a step to the next image leaves 8,500)
 
 
+def _how_many(*generations):
+    """The number of objects in these ``generations`` of Python's. Counted within one
+    call, during which no other thread runs: with a list of them at hand, the tuple
+    that a thread was just making had an owner too many, and its work ended with a
+    SystemError."""
+    return sum(map(len, map(gc.get_objects, generations)))
+
+
 class GarbageCollector(QObject):
     """Collects while the event loop of ``app`` runs."""
 
@@ -55,15 +63,15 @@ class GarbageCollector(QObject):
             gc.collect(0)
             return
         self._young = 0
-        reached = len(gc.get_objects(0)) + len(gc.get_objects(1))
+        reached = _how_many(0, 1)
         enough = max(self._old // 4, FEW)  # (a quarter: Python's own measure for going through all there is)
         if self._come + reached > enough:
             # Many of those that came have gone by themselves since: in a movie nearly all
-            self._come = len(gc.get_objects(2)) - self._old
+            self._come = _how_many(2) - self._old
         if self._come + reached > enough:
             gc.collect()
             give_memory_back()
-            self._old, self._come = len(gc.get_objects(2)), 0
+            self._old, self._come = _how_many(2), 0
         else:
             self._come += reached - gc.collect(1)
 

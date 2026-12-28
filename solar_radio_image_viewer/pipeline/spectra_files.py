@@ -608,7 +608,7 @@ class SpectraFilesMixin:
         def failed(message):
             if current():
                 self._overview_job = None
-                self.logger.info(f"Overview from every k-th sample only: {message}")
+                logger.info(f"Overview from every k-th sample only: {message}")
                 self.statusBar().showMessage(
                     f"The strip shows one sample in {skip} only, so short bursts may be missing: {message}", 8000
                 )
@@ -640,14 +640,14 @@ class SpectraFilesMixin:
                 # Cut to whole seconds (not rounded): 0.5 s early on average
                 seconds += 0.5
         except Exception as e:
-            self.logger.warning(f"UTC column not read ({e}); times are single precision")
+            logger.warning(f"UTC column not read ({e}); times are single precision")
             return mjd.astype(np.float64) * 86400.0
         if len(seconds) > 2:
             index = np.arange(len(seconds))
             fit = np.polyval(np.polyfit(index, seconds - seconds[0], 1), index) + seconds[0]
             if np.max(np.abs(fit - seconds)) < 1.0:  # even spacing
                 seconds = fit
-        self.logger.info("Times read from the UTC column (TIME_MJD is single precision)")
+        logger.info("Times read from the UTC column (TIME_MJD is single precision)")
         return seconds
 
     def _interpret_time_column(self, t_raw, header, unit=None):
@@ -702,18 +702,18 @@ class SpectraFilesMixin:
                         continue
 
                 if best is not None and best_diff < 1.5:
-                    self.logger.info(
+                    logger.info(
                         f"TIME column interpreted as '{best[0]}' "
                         f"(delta={best_diff:.4f}d from DATE-OBS)"
                     )
                     return best[1](t_raw)
 
-                self.logger.warning(
+                logger.warning(
                     f"No TIME interpretation matched DATE-OBS "
                     f"(best delta={best_diff:.1f}d); using range fallback"
                 )
             except Exception as e:
-                self.logger.warning(f"DATE-OBS validation failed ({e}); using range fallback")
+                logger.warning(f"DATE-OBS validation failed ({e}); using range fallback")
 
         # Not a date, with a date to go by: seconds of that day, or from that
         # start (e-CALLISTO's TIME column)
@@ -792,7 +792,7 @@ class SpectraFilesMixin:
         if type(error).__name__ == "Cancelled":
             self.statusBar().showMessage("Stopped", 5000)
             return
-        self.logger.error(f"Could not {what}: {error}")
+        logger.error(f"Could not {what}: {error}")
         why = str(error).strip().rstrip(".")
         self.banner.say(f"Could not {what}{f': {why}' if why else ''}.", "error", ("Try again", again) if again else None)
 
@@ -841,7 +841,7 @@ class SpectraFilesMixin:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage(f"{shown} was not opened", 5000)
                 return
-            self.logger.error(f"Could not open {fileName}: {e}")
+            logger.error(f"Could not open {fileName}: {e}")
             if not opened and remote is None:
                 forget_spectrum(fileName)
                 self.emptyCanvas.refresh()
@@ -852,7 +852,7 @@ class SpectraFilesMixin:
             with busy(f"Showing {shown}…", self):
                 self._show_file(fileName, remote, hdul, file)
         except Exception as e:
-            self.logger.exception(f"Could not show {fileName}")
+            logger.exception(f"Could not show {fileName}")
             # (part shown: nothing of it, or of the file before, is kept)
             self._close_file()
             self.banner.say(f"{shown} was read, but it could not be shown: {e}", "error", ("Open another…", self.openFile))
@@ -969,7 +969,7 @@ class SpectraFilesMixin:
                 if freq_axis is None:
                     freq_axis, assumed = header_freq, unit
             except Exception as wcs_err:
-                self.logger.warning(f"Axis extraction error: {wcs_err}")
+                logger.warning(f"Axis extraction error: {wcs_err}")
         return time_axis, freq_axis, assumed
 
     def _show_file(self, fileName, remote, hdul, file):
@@ -977,7 +977,7 @@ class SpectraFilesMixin:
         self._stop_remote_reads()
         self._stop_overview()
         before, self.hdul = self.hdul, hdul
-        self.logger.info(f"Opening FITS file: {fileName}")
+        logger.info(f"Opening FITS file: {fileName}")
         self.banner.hide()
         self.current_filename = fileName
         self._remote = remote
@@ -1097,7 +1097,7 @@ class SpectraFilesMixin:
             try:
                 dialog.connect_to(json.loads(saved))
             except (ValueError, TypeError, AttributeError) as e:
-                self.logger.info(f"Could not reuse SolarViewer's server: {e}")
+                logger.info(f"Could not reuse SolarViewer's server: {e}")
         if dialog.exec_() != QDialog.Accepted:
             return None
         connection = dialog.get_connection()
@@ -1222,7 +1222,7 @@ class SpectraFilesMixin:
         def failed(message):
             if read.stopped or hdul is not self.hdul:
                 return
-            self.logger.error(f"{self._reading(page_idx)} failed: {message}")
+            logger.error(f"{self._reading(page_idx)} failed: {message}")
             if page_idx == self._current_page:
                 self._pending_page = -1  # (nothing more comes)
                 self._update_status_summary()
