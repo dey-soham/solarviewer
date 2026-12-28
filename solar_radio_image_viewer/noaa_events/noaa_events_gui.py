@@ -51,7 +51,7 @@ from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.indicator import STOP
 from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, set_tone
-from ..ui.widgets import link_button, segmented
+from ..ui.widgets import ScrollPage, link_button, segmented
 from ..ui.work_window import ViewWindow
 from . import day_events
 from . import noaa_events as ne
@@ -230,6 +230,7 @@ class NOAAEventsViewer(
         self.dh_worker = None
         self.events = []
         self.events_rows = []  # what the Events page and the band show
+        self.regions = []  # the active regions, as rows of the same kind (day_events.region_row)
         self.chosen = None  # the one of them that the block over the band is about
         self.download_queue = []
         self.image_savers = {}  # file path -> its ImageSaver
@@ -313,7 +314,7 @@ class NOAAEventsViewer(
         self._tell_missing()
         self.chosen = None
         self._day_text = text
-        self.day_band.set_chosen(None)
+        self.day_band.set_chosen([])
         self.day_axis.set_chosen(None)
         self._set_shown(day)
         self.events = []
@@ -478,15 +479,17 @@ class NOAAEventsViewer(
     def init_ui(self):
         """Initialize the user interface."""
         self._fill_head()
+        # (what is put into something that has its place already is styled once)
         view = QWidget()
-        view.installEventFilter(self)
+        self.set_view(view)
         layout = QVBoxLayout(view)
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
 
         # Always there, whatever the page: a time of the day, and all of the day
-        top = QFrame()
+        top = QFrame(view)
         top.setObjectName("TopBar")
+        layout.addWidget(top)
         top_layout = QVBoxLayout(top)
         top_layout.setContentsMargins(0, 0, 0, 0)
         top_layout.setSpacing(0)
@@ -502,23 +505,21 @@ class NOAAEventsViewer(
         self.day_band.image_pressed.connect(self.go_to_image)
         self.day_band.menu_asked.connect(self._event_menu)
         top_layout.addWidget(self.day_band)
-        layout.addWidget(top)
-
-        self.pages = Pages(PAGES)
-        self._create_events_page()
-        self.pages.add(LISTS, self._create_lists_view(), self.list_filter)
-        self._create_radio_spectra_tab()
-        self._create_context_images_tab()
-        self._create_cme_page()
-        self.pages.add(REGIONS, self._create_regions_view())
-        self.pages.add(INDICES, self._create_indices_view())
-        self.pages.changed.connect(self._page_changed)
+        view.installEventFilter(self)
 
         around = QVBoxLayout()
         around.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)
-        around.addWidget(self.pages)
         layout.addLayout(around, 1)
-        self.set_view(view)
+        self.pages = Pages(PAGES)
+        around.addWidget(self.pages)
+        self._create_events_page(self.pages.add(EVENTS, QWidget()))
+        self._create_lists_view(self.pages.add(LISTS, QWidget()))
+        self._create_radio_spectra_tab(self.pages.add(SPECTRA, QWidget()))
+        self._create_context_images_tab(self.pages.add(IMAGES, QWidget()))
+        self._create_cme_page(self.pages.add(CMES, QWidget()))
+        self._create_regions_view(self.pages.add(REGIONS, ScrollPage(QWidget())))
+        self._create_indices_view(self.pages.add(INDICES, QWidget()))
+        self.pages.changed.connect(self._page_changed)
 
         # A scroll area with the focus would keep Left and Right for itself
         for area in self.findChildren(QScrollArea):
@@ -608,9 +609,8 @@ class NOAAEventsViewer(
             self._process_download_queue()
         self._say_moment()  # (a way to the page that is on show is none)
 
-    def _create_events_page(self):
+    def _create_events_page(self, page):
         """All that happened, in one table in time order."""
-        page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -626,8 +626,9 @@ class NOAAEventsViewer(
             self.filter_group.addButton(button)
             buttons.append(button)
         self.filter_group.buttonClicked.connect(lambda button: self._apply_filter())
+        self.pages.give(EVENTS, segmented(buttons))
 
-        self.events_table = EventTable(EVENT_COLUMNS, tips=EVENT_TIPS)
+        self.events_table = EventTable(EVENT_COLUMNS, page, tips=EVENT_TIPS)
         self.events_table.give_way = (EVENT_COLUMNS.index("Detail"), EVENT_COLUMNS.index("Observatory"))
         self.events_table.event_chosen.connect(self.choose)
         self.events_table.opened.connect(lambda row: self._go_to_event(self.events_table.event_of(row)))
@@ -642,15 +643,13 @@ class NOAAEventsViewer(
         self._events_credits = _event_credits(None)
         self.events_credits_label = source_note(self._events_credits)
         layout.addWidget(self.events_credits_label)
-        self.pages.add(EVENTS, page, segmented(buttons))
 
-    def _create_cme_page(self):
-        page = QWidget()
+    def _create_cme_page(self, page):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
 
-        self.cme_table = EventTable(CME_COLUMNS, tips=CME_TIPS, open_column=PAGE_COLUMN)
+        self.cme_table = EventTable(CME_COLUMNS, page, tips=CME_TIPS, open_column=PAGE_COLUMN)
         self.cme_table.give_way = (NOTE_COLUMN,)
         self.cme_table.event_chosen.connect(self.choose)
         self.cme_table.opened.connect(self._open_cme_page)
@@ -665,7 +664,6 @@ class NOAAEventsViewer(
 
         self.cme_credits_label = source_note(f"Data source: {DONKI_CREDIT}")
         layout.addWidget(self.cme_credits_label)
-        self.pages.add(CMES, page)
 
     # ------------------------------------------------------------ the events
 
@@ -690,15 +688,16 @@ class NOAAEventsViewer(
         kind = self.filter_group.checkedButton().text()
         if here and kind not in (ALL, event["kind"]) and any(row is event for row in self.events_rows):
             self.filter_group.buttons()[0].click()  # (its row would stay hidden)
-        self.day_band.set_chosen(event)
+        self.day_band.set_chosen([] if event is None else event.get("rows", [event]))
         self.day_axis.set_chosen(day_events.lasts(event) if here else None)
-        for table in (self.events_table, self.lists_table, self.cme_table):
+        for table in (self.events_table, self.lists_table, self.cme_table, self.ar_table):
             table.mark_event(event)
         self._say_moment()
 
     @staticmethod
     def _middle_of(event):
-        """The time that an event is called by, in hours: its peak, or its begin."""
+        """The time that an event is called by, in hours: its peak, or its begin;
+        None for a region, which was there all day."""
         return event["begin"] if event["peak"] is None else event["peak"]
 
     def _go_to_event(self, event):
@@ -733,7 +732,9 @@ class NOAAEventsViewer(
         menu.setAttribute(Qt.WA_DeleteOnClose)
         fill_menu(menu, self._ways_from(event))
         menu.addSeparator()
-        if event["day"] == self.shown_date:
+        if self._middle_of(event) is None:
+            pass
+        elif event["day"] == self.shown_date:
             fill_menu(menu, [
                 Way("Mark its time", "The time marked goes to its peak, or its begin", lambda: self._go_to_event(event)),
                 Way("Zoom to it", "The band, the spectra and the indices show the time about it", lambda: self._zoom_to(event)),
@@ -818,11 +819,13 @@ class NOAAEventsViewer(
         at the time marked, or when the open image was taken."""
         image = self.image.when()
         self.day_band.set_images(*self._images_of_day(image))
+        self.pages.offer(REGIONS, any(self._way_to_place(region) for region in self.regions))
         if self.chosen is not None:
             event = self.chosen
             day = "" if event["day"] == self.shown_date else f"{event['day']}: "
             facts = [self._way_to(fact) for fact in day_events.facts_of(event)]
-            self.moment.say(f"{day}{day_events.said(event)}", facts, self._ways_from(event), event["meaning"], leaves=True)
+            kind = "region" if event["kind"] == "Region" else "event"
+            self.moment.say(f"{day}{day_events.said(event)}", facts, self._ways_from(event), event["meaning"], leaves=kind)
             return
         hours = self.day_axis.cursor
         if hours is None and image is not None and image.date() == self.day_axis.day:
@@ -881,9 +884,16 @@ class NOAAEventsViewer(
         go = None
         if fact.row is not None:
             go = lambda: self._show_event(fact.row)
+        elif fact.page == REGIONS:
+            go = lambda: self._show_region(fact.text)
         elif fact.page:
             go = lambda: self.pages.open(fact.page)
         return Way(fact.text, fact.tip, go)
+
+    def _show_region(self, name):
+        """To the active region ``name``, if the list has it, among the others."""
+        self.pages.open(REGIONS)
+        self.choose(next((region for region in self.regions if region["label"] == name), self.chosen))
 
     def _ways_to_image(self, hours=None):
         """Back to when the open image was taken, from ``hours`` or another day."""
@@ -897,12 +907,55 @@ class NOAAEventsViewer(
         return [Way(f"Your image: {when:%Y-%m-%d %H:%M:%S}", "Its day, and what was on when it was taken", self.go_to_image)]
 
     def _ways_from(self, event):
-        """The ways that lead on from ``event``."""
+        """The ways that lead on from ``event``, or from a region: to about the
+        time marked then, or its largest flare, or noon."""
         hours = self._middle_of(event)
-        if hours is None:
+        if hours is not None:
+            when = self._time_of(hours, event["day"])
+            return self._ways_at(when, [*self._way_to_nearest(when), *self._way_to_place(event)], event)
+        if "rows" not in event:
             return []
-        when = self._time_of(hours, event["day"])
-        return self._ways_at(when, self._way_to_nearest(when), event)
+        times = [self.day_axis.cursor, *map(self._middle_of, event["rows"]), 12.0]
+        when = self._time_of(next(hours for hours in times if hours is not None), event["day"])
+        return self._ways_at(when, self._way_to_place(event))
+
+    def _place_of(self, event):
+        """Where on the Sun ``event`` was: (what to call it, its latitude and
+        longitude, the time they are of): by its own place, else by that of its
+        region at the begin of the day; None where the lists tell neither."""
+        if event["kind"] == "Region":
+            place = day_events.place_of(event["title"].rpartition(" at ")[2])
+            return place and (event["label"], *place, self._time_of(0, event["day"]))
+        if "values" not in event:
+            return None
+        name = f"{event['title']} {event['words'][1] or event['words'][0]}"
+        place, hours = day_events.place_of(event["values"][5]), self._middle_of(event)
+        if place is not None and hours is not None:
+            return name, *place, self._time_of(hours, event["day"])
+        region = next((one for one in self.regions if one["label"] == f"AR{event['values'][6]}"), None)
+        found = self._place_of(region) if region is not None else None
+        return found and (name, *found[1:])
+
+    def _way_to_place(self, event):
+        """Where ``event`` was, on the image on screen, if that is of the same day."""
+        when = self.image.when()
+        if when is None or when.date() != event["day"] or not self.image.shows_the_sun():
+            return []
+        place = self._place_of(event)
+        tip = f"A ring on the image in the main window, where the Sun's turning had taken it by {when:%H:%M:%S}"
+        return [Way("Its place on your image", tip, lambda: self._mark_on_image([place]))] if place else []
+
+    def _mark_on_image(self, places):
+        """The ``places`` (_place_of) on the image on screen, or why not."""
+        behind, outside = self.image.mark_places(places)
+        if len(behind) + len(outside) < len(places):
+            return
+        which = "They were" if len(places) > 1 else "It was"
+        why = f"{which} behind the limb at {self.image.when():%H:%M:%S}, when it was taken" if behind else "The image does not reach that far"
+        toast(self, "Not on your image", why, tone="warning")
+
+    def _mark_regions(self):
+        self._mark_on_image([place for place in map(self._place_of, self.regions) if place])
 
     def _way_to_nearest(self, when):
         """The image of the open one's folder nearest to ``when``, if that is of
@@ -1306,10 +1359,12 @@ class NOAAEventsViewer(
         self._apply_filter()
         # The same event again, from a list that was fetched anew
         same = next((row for row in rows if was and (row["title"], row["begin"]) == (was["title"], was["begin"])), None)
-        self.day_band.set_chosen(None)
+        self.day_band.set_chosen([])
         self.day_axis.set_chosen(None)
         if same is not None:
             self.choose(same)
+        elif was is not None and was["kind"] == "Region":
+            self.chosen = was  # (until the regions are in, which come after the events)
 
     def _open_cme_page(self, row):
         page = self.cme_table.item(row, PAGE_COLUMN).data(Qt.UserRole)

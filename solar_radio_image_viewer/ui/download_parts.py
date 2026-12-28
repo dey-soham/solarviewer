@@ -259,7 +259,7 @@ class FolderField(QFrame):
         self.button.setToolTip("Choose another folder")
         self.button.setAccessibleName("Choose another folder")
         self.button.clicked.connect(lambda: self._choose())
-        set_icon(self.button, "folder", 16)
+        set_icon(self.button, "folder-open")
         layout.addWidget(self.button)
         self.setCursor(Qt.PointingHandCursor)
 
@@ -304,9 +304,9 @@ class Timeline(QWidget):
 
     ``set_range(start, end)`` is the stretch and ``set_times(times)`` the images
     in it, in order; till these are known ``expect(step)`` draws a faint one
-    every ``step`` seconds. ``set_mark(when, name)`` names a moment ("your
-    image"). With ``set_taken(number)`` only that one will be got, and another
-    is picked with a click or the arrow keys, which ``picked`` sends."""
+    every ``step`` seconds. Where only the one of number ``taken`` will be got,
+    another is picked with a click or the arrow keys, which ``picked`` sends.
+    ``set_mark(when, name)`` names a moment ("your image")."""
 
     picked = pyqtSignal(int)
     WORDS, TICKS, HOURS = 18, 16, 24  # px: what is said over the ticks, these, and what is under them
@@ -329,28 +329,21 @@ class Timeline(QWidget):
         self.start, self.end = start, end
         self.update()
 
-    def set_times(self, times):
-        self.times, self.step, self._under = list(times), None, None
-        self._changed()
+    def set_times(self, times, taken=None):
+        self._show(list(times), taken, None)
 
     def expect(self, step):
-        self.times, self.step, self._under = None, step, None
-        self._changed()
+        self._show(None, None, step)
+
+    def _show(self, times, taken, step):
+        self.times, self.taken, self.step, self._under = times, taken, step, None
+        self.setFocusPolicy(Qt.StrongFocus if taken is not None else Qt.NoFocus)
+        said = f"{len(times)}, from {self._text(times[0])} to {self._text(times[-1])}" if times else ""
+        self.setAccessibleDescription(said if taken is None else f"{self._text(times[taken])} is taken, of {said}")
+        self.update()
 
     def set_mark(self, when, name=""):
         self.mark = (when, name) if when is not None else None
-        self.update()
-
-    def set_taken(self, number):
-        self.taken = number
-        self._changed()
-
-    def _changed(self):
-        self.setFocusPolicy(Qt.StrongFocus if self.taken is not None else Qt.NoFocus)
-        said = f"{len(self.times)}, from {self._text(self.times[0])} to {self._text(self.times[-1])}" if self.times else ""
-        if said and self.taken is not None:
-            said = f"{self._text(self.times[self.taken])} is taken, of {said}"
-        self.setAccessibleDescription(said)
         self.update()
 
     # ------------------------------------------------------- where things are

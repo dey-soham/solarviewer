@@ -45,6 +45,7 @@ from ..processing.sky_view import moved_boxes
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
+from .header import without_spacecraft
 
 logger = logging.getLogger(__name__)
 
@@ -259,6 +260,11 @@ def region_in(leader, region, pane):
     return corners, _snap(angle)
 
 
+def _turn(pane, frame):
+    """Show the image of ``pane`` in the sky ``frame``. Returns whether it could be."""
+    return pane.hpc_btn.isEnabled() and bool(pane.show_view(frame=frame, quiet=True))
+
+
 # ---------------------------------------------------------------- the sync
 class PaneSync:
     """What keeps a page's panes together; the page calls it as things
@@ -398,20 +404,22 @@ class PaneSync:
                 pane.show_status_message(self.note)
 
     def joined(self, pane):
-        """``pane`` has a new image: it is reprojected to the sky frame of
-        the panes it follows if it is in the other one, then shows what
-        they show (the active one first). Returns what there is to say of it."""
+        """``pane`` has a new image: it comes into one sky frame with the panes it is to
+        follow, then shows what they show (the active one first). Returns what there is
+        to say of it."""
         others = self._others(pane)
-        self._take_frame(pane, others)
+        note = self._into_one_frame(pane, others)
         viewer = next((p for p in others if self.can_follow(pane, p)), None)
-        note = ""
         if viewer is not None:
-            across = self._pixels_in_view(viewer, pane)
+            whole, across = viewer._all_in_sight(), self._pixels_in_view(viewer, pane)
             if across >= FEWEST_PIXELS:
                 self._give_view(viewer, [pane])
             elif self.on["view"]:
                 shown = f"{across:.0f} pixels" if across >= 1.5 else "one pixel"
                 note = f"{self.page.letter(pane)} is shown whole: what {self.page.letter(viewer)} shows is {shown} of it"
+            radio = [p for p in (viewer, pane) if p.image_kind() == "radio"]
+            if self.on["view"] and whole and len(radio) == 1 and "euv" in (viewer.image_kind(), pane.image_kind()):
+                radio[0].show_sun_and_sources()  # (as one in the other begins; it glides there, and they follow)
             self.give_regions(viewer, pane)
         self._take_range(pane)
         return note
@@ -430,32 +438,36 @@ class PaneSync:
             return math.inf  # (it cannot be told)
         return max(np.ptp(limits) * scale / size for limits, scale, size in zip((ax.get_xlim(), ax.get_ylim()), scales, own))
 
-    def _take_frame(self, pane, others):
-        """``pane`` goes into the sky frame of the first linked pane of
-        ``others`` with one, reprojected as the RA/Dec | Solar XY control
-        would (meanwhile it still leads nobody)."""
+    def _into_one_frame(self, pane, others):
+        """``pane`` goes into the sky frame of the linked panes of ``others`` (that of the
+        first), reprojected as the RA/Dec | Solar XY control would. But an image that is in
+        Solar XY as its file is (a picture in EUV) stays upright: the others go to that,
+        as an image does with such a picture under it. Returns what there is to say of it."""
+        there = [p for p in others if p.linked and p.current_image_data is not None and frame_kind(p) is not None]
         kind = frame_kind(pane)
-        wanted = next(
-            (frame_kind(p) for p in others
-             if p.linked and p.current_image_data is not None and frame_kind(p) is not None),
-            None,
-        )
-        if kind is None or wanted is None or kind == wanted or not pane.hpc_btn.isEnabled():
-            return
-        outer, self._joining = self._joining, pane
+        if kind is None or not there or frame_kind(there[0]) == kind:
+            return ""
+        outer, self._joining = self._joining, pane  # (meanwhile it still leads nobody)
         try:
             # The conversion, then a second load and a draw, as one wait
             with begin_activity("Matching the other panes' sky frame…", self.page, blocking=False):
-                pane.show_view(frame=wanted, quiet=True)
+                if kind == "solar" and pane.native_view[0] == "solar" and there[0].native_view[0] == "radec":
+                    turned = [p for p in there if frame_kind(p) == "radec" and _turn(p, "solar")]
+                    if turned:
+                        return f"In {FRAME_NAMES['solar']}, as {without_spacecraft(pane.own_name())} is"
+                _turn(pane, frame_kind(there[0]))
         finally:
             self._joining = outer
+        return ""
 
     # --------------------------------------------------------- cursor
-    def cursor_moved(self, leader, x, y):
+    def cursor_moved(self, leader, x, y, gone=False):
         """The mouse is at pixel (x, y) of ``leader``: a crosshair there in
-        the panes following it, and the value under it in each pane."""
+        the panes following it, and the value under it in each pane. Once it
+        is ``gone`` from there, the values alone."""
         page = self.page
         world = to_world(leader, x, y)
+        crosshair = self.on["cursor"] and leader.linked and not gone
         values = {}
         for pane in page.panes:
             if pane is leader:
@@ -470,7 +482,7 @@ class PaneSync:
                 continue
             # No crosshair under the pointer itself: it is in the way of
             # what the mouse draws there (a region, say) and says nothing
-            if pane is not leader and self.on["cursor"] and leader.linked and pane.linked:
+            if pane is not leader and crosshair and pane.linked:
                 self._show_crosshair(pane, *position)
             else:
                 self._hide_crosshair(pane)
@@ -478,19 +490,24 @@ class PaneSync:
         page.cursor_values.show_values(values)
 
     def cursor_left(self):
+        """(The values can be read a while longer, as that of one image can.)"""
         for pane in self.page.panes:
             self._hide_crosshair(pane)
-        self.page.cursor_values.clear()
 
     def canvas_drawn(self, pane):
         """A pane drawn afresh: its crosshair (a picture over it) is stale,
-        and so are the values under the mouse, over whichever pane it is."""
+        and so are the values under the mouse, over whichever pane it is, or
+        where it was last."""
         self._hide_crosshair(pane)
         for leader in self.page.panes:
             at = leader.mouse_position()
             if at is not None:
                 self.cursor_moved(leader, *at)
-                break
+                return
+        for leader in self.page.panes:
+            if leader._cursor_at is not None:
+                self.cursor_moved(leader, *leader._cursor_at, gone=True)
+                return
 
     # --------------------------------------------------------- frames
     def stepping_with(self, leader, can=lambda pane: pane._file_list):

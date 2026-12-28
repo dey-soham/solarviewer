@@ -14,6 +14,7 @@ from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import OPEN_FAILED, say_image_needed, show_error
 from ..ui.recent_files import in_own_cache
+from .info_page import VIEWS
 
 logger = logging.getLogger(__name__)
 
@@ -91,11 +92,7 @@ class WindowDialogsMixin:
             from ..dialogs import ImageInfoDialog
 
             # (what is shown may be the file converted, one plane of it, a difference)
-            views = [
-                {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}[view]
-                for view in current_tab.converted_to()
-                if view
-            ]
+            views = [VIEWS[view] for view in current_tab.converted_to() if view]
             what = [current_tab.plane_shown().label, current_tab.difference_title()]
             shown = [f"is {', '.join(filter(None, what))}"] if any(what) else []
             if views:

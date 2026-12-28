@@ -1,12 +1,12 @@
 """
-The solar events viewer's Regions and indices tab: active regions, the
-geomagnetic, solar wind and solar indices, and the GOES X-ray plot.
+The pages Regions and Indices of the Solar activity window: the active regions,
+the geomagnetic, solar wind and solar indices, and the X-ray curve.
 """
 
 import logging
 from datetime import datetime, time, timedelta
 
-from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -25,9 +25,9 @@ from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.plot_theme import figure_toolbar, follow_theme
 from ..ui.styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_M, SPACE_S, SPACE_XS, themed
-from ..ui.widgets import ScrollPage, section
+from ..ui.widgets import ScrollPage, quiet_button, section
 
-from .day_events import flare_class
+from .day_events import flare_class, region_row
 from .indices_view import IndicesPanel, kp_text, storm_tone
 from .large_view import OwnWindow
 from .widgets import EventTable, follow_cell_tones, set_cell_tone, set_source_note, source_note
@@ -44,6 +44,7 @@ REGION_COLUMNS = [
 ]
 CHANCE_TIP = "The chance of a flare of this class from the region, in SolarMonitor's forecast for the day"
 REGION_TIPS = {
+    "Location": "Where it was at 00:00: degrees north or south, and east or west of the middle of the disk",
     "Area (MSH)": "The area of its spots, in millionths of the solar hemisphere",
     "McIntosh": "The class of its group of spots. Hold the pointer over one for what the letters say",
     "Magnetic class": "How the two polarities lie in its group of spots. Beta-Gamma-Delta is the most tangled",
@@ -88,10 +89,19 @@ def region_flares(events):
     return regions
 
 
-def _values_card(title, keys):
-    """A card of ``keys`` with their values in the KeyValue role; the card
-    and the cells of the values."""
-    table = QTableWidget(len(keys), 2)
+def _values_card(title, keys, cards):
+    """A card of ``keys`` with their values in the KeyValue role, the next in the
+    row ``cards``; the card and the cells of the values."""
+    card = QFrame()
+    card.setObjectName("Card")
+    cards.addWidget(card, 1)
+    layout = QVBoxLayout(card)
+    layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_XS)
+    block, rows = section(title, card)
+    layout.addWidget(block)
+    layout.addStretch()
+    block.findChild(QLabel).setIndent(CELL_INSET)
+    table = QTableWidget(len(keys), 2, block)
     table.setObjectName("KeyValue")
     table.horizontalHeader().hide()
     table.verticalHeader().hide()
@@ -114,43 +124,33 @@ def _values_card(title, keys):
         cells.append(value)
     table.setFixedHeight(row_height * len(keys) + 2)
     follow_cell_tones(table)
-    card = QFrame()
-    card.setObjectName("Card")
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_XS)
-    block, rows = section(title)
-    block.findChild(QLabel).setIndent(CELL_INSET)
     rows.addWidget(table)
-    layout.addWidget(block)
-    layout.addStretch()
     return card, cells
 
 
-class _StripsOverCards(QWidget):
-    """The ``strips`` of the indices over the cards ``below`` them. In a low
-    window the strips get lower first; then the cards scroll."""
+class _StripsOverCards(QObject):
+    """The ``strips`` of the indices over the cards ``below`` them, on ``page``.
+    In a low window the strips get lower first; then the cards scroll."""
 
-    def __init__(self, strips, below):
-        super().__init__()
-        self._strips, self._below = strips, below
-        layout = QVBoxLayout(self)
+    def __init__(self, page, strips, below):
+        super().__init__(page)
+        self._page, self._strips, self._below = page, strips, below
+        layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
         layout.addWidget(strips)
         layout.addWidget(ScrollPage(below), 1)  # (the strips keep the time column whole)
+        page.installEventFilter(self)
         below.installEventFilter(self)
 
     def _fit(self):
         inside = self._below.layout()
-        cards = max(inside.sizeHint().height(), inside.heightForWidth(self.width()))
-        self._strips.set_compact(self._strips.full_height() + SPACE_S + cards > self.height())
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit()
+        cards = max(inside.sizeHint().height(), inside.heightForWidth(self._page.width()))
+        self._strips.set_compact(self._strips.full_height() + SPACE_S + cards > self._page.height())
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.LayoutRequest:  # (a card came, or a longer text)
+        """The page got another size; or a card came, or a longer text."""
+        if event.type() == (QEvent.Resize if watched is self._page else QEvent.LayoutRequest):
             self._fit()
         return super().eventFilter(watched, event)
 
@@ -162,19 +162,24 @@ class ConditionsTabMixin:
 
     Host attributes/methods used:
 
-    ``_cleanup_viewer``, ``begin_job``, ``day_axis``, ``end_job``, ``events``,
-    ``goes_worker``, ``image_viewers``, ``plot_goes_btn``, ``selected_date``,
-    ``shown_date``, ``update_job``
+    ``_cleanup_viewer``, ``_mark_regions``, ``_offer_menu``, ``begin_job``,
+    ``choose``, ``chosen``, ``day_axis``, ``end_job``, ``events``,
+    ``events_rows``, ``goes_worker``, ``image_viewers``, ``pages``,
+    ``plot_goes_btn``, ``regions``, ``selected_date``, ``shown_date``,
+    ``update_job``
     """
 
-    def _create_regions_view(self):
-        """The day's regions, a page that scrolls in a low window."""
-        view = QWidget()
-        layout = QVBoxLayout(view)
+    def _create_regions_view(self, page):
+        """The day's regions, on a ``page`` that scrolls in a low window."""
+        layout = QVBoxLayout(page.widget())
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        self.ar_table = EventTable(REGION_COLUMNS, tips=REGION_TIPS)
+        self.ar_table = EventTable(REGION_COLUMNS, page.widget(), tips=REGION_TIPS)
         self.ar_table.setMinimumHeight(LEAST_ROWS * CONTROL_HEIGHT)
+        self.ar_table.event_chosen.connect(self.choose)
+        self._offer_menu(self.ar_table)
+        self.pages.give("Regions", quiet_button("Show all on your image", self._mark_regions))
+        self.pages.offer("Regions", False)
         layout.addWidget(self.ar_table, 1)
 
         self.ar_info_label = QLabel()
@@ -184,21 +189,23 @@ class ConditionsTabMixin:
 
         layout.addWidget(source_note(
             'Data sources: <a href="https://solarmonitor.org/">SolarMonitor.org</a> '
-            "(NOAA/SWPC Solar Region Summary &amp; ARM Flare Forecasts)"
+            "(NOAA/SWPC Solar Region Summary and ARM Flare Forecasts)"
         ))
-        return ScrollPage(view)
 
-    def _create_indices_view(self):
+    def _create_indices_view(self, page):
         """The day's indices on the time column, over the cards that sum them up."""
         self.indices = IndicesPanel(self.day_axis)
         below = QWidget()
         below_layout = QVBoxLayout(below)
         below_layout.setContentsMargins(0, 0, 0, 0)
         below_layout.setSpacing(SPACE_S)
+        _StripsOverCards(page, self.indices, below)
         cards = QHBoxLayout()
         cards.setSpacing(SPACE_M)
+        below_layout.addLayout(cards)
+        below_layout.addStretch()
 
-        geo_card, (
+        _geo_card, (
             self.geo_ap_label,
             self.geo_kp_avg_label,
             self.geo_storm_label,
@@ -206,8 +213,8 @@ class ConditionsTabMixin:
         ) = _values_card(
             "Geomagnetic activity (daily)",
             ("Ap index", "Kp average", "Storm level", "3-hour Kp values"),
+            cards,
         )
-        cards.addWidget(geo_card, 1)
 
         self.wind_card, (
             self.sw_speed_label,
@@ -215,11 +222,10 @@ class ConditionsTabMixin:
             self.sw_bz_label,
             self.sw_temp_label,
             self.sw_status_label,
-        ) = _values_card("Solar wind (daily)", ("Speed", "Density", "Bz (GSM)", "Temperature", "Status"))
-        cards.addWidget(self.wind_card, 1)
+        ) = _values_card("Solar wind (daily)", ("Speed", "Density", "Bz (GSM)", "Temperature", "Status"), cards)
         self.wind_card.hide()  # Only show when available
 
-        f107_card, (
+        _f107_card, (
             self.f107_value_label,
             self.sunspot_number_label,
             self.sunspot_area_label,
@@ -227,8 +233,8 @@ class ConditionsTabMixin:
         ) = _values_card(
             "Solar indices (daily)",
             ("10.7 cm flux", "Sunspot number", "Sunspot area", "Activity level"),
+            cards,
         )
-        cards.addWidget(f107_card, 1)
 
         self.forecast_card, (
             self.fc_issued_label,
@@ -240,11 +246,9 @@ class ConditionsTabMixin:
         ) = _values_card(
             "SWPC forecast, today only",
             ("Issued", "For", "Largest Kp", "S1 or greater", "R1–R2", "R3 or greater"),
+            cards,
         )
-        cards.addWidget(self.forecast_card, 1)
         self.forecast_card.hide()
-        below_layout.addLayout(cards)
-        below_layout.addStretch()
 
         self.records_status = QLabel()  # which of an archive's versions the strips are drawn from
         self.records_status.setObjectName("Hint")
@@ -253,13 +257,13 @@ class ConditionsTabMixin:
         self.index_credits_label = source_note(INDEX_CREDITS)
         self.index_credits_label.setWordWrap(True)
         below_layout.addWidget(self.index_credits_label)
-        return _StripsOverCards(self.indices, below)
 
     def display_active_regions(self, regions, fetched=True):
         """Display active regions in the AR table, with the day's flares of
         each and a row for a region only the events name. ``fetched`` False:
         a list of ``None`` was not asked for."""
-        self.ar_table.setRowCount(0)
+        was, self.regions = self.chosen, []
+        self.ar_table.clear_rows()
 
         if not regions:
             if regions is None:
@@ -271,6 +275,7 @@ class ConditionsTabMixin:
             self.ar_table.set_empty_text(text)
             self.ar_info_label.setText(text)
             self.ar_info_label.hide()
+            self._choose_again(was)
             return
 
         failed = getattr(regions, "forecast_failed", False)
@@ -296,10 +301,15 @@ class ConditionsTabMixin:
 
             count, tip = self._flares_cell(flares.pop(region_key(region.noaa_number), None))
             spots = region.mcintosh_description
+            name = f"AR{region_number(region.noaa_number, self.shown_date)}"
+            meaning = f"{region.mag_type}, {region.area} millionths of the hemisphere"
+            if spots != "Unknown":
+                meaning += f". {region.mcintosh_class}: {spots[:1].lower()}{spots[1:]}"
+            self.regions.append(region_row(name, region.location, meaning, self.shown_date, self.events_rows))
             rows.append((
                 (-int(count), -region.area),
                 [
-                    f"AR{region_number(region.noaa_number, self.shown_date)}",
+                    name,
                     region.location,
                     str(region.area),
                     region.mcintosh_class,
@@ -313,19 +323,20 @@ class ConditionsTabMixin:
                 tones,
                 {3: "" if spots == "Unknown" else spots, 5: tip},
                 {9: RISK_LEVELS.index(risk) or None},
+                self.regions[-1],
             ))
 
         for key, flare in sorted(flares.items()):
             count, tip = self._flares_cell(flare)
+            name, place = f"AR{region_number(key, self.shown_date)}", flare[2][0] or "—"
+            self.regions.append(region_row(name, place, f"It is {NOT_IN_LIST}", self.shown_date, self.events_rows))
             rows.append((
                 (-int(count), 0),
-                [
-                    f"AR{region_number(key, self.shown_date)}", flare[2][0] or "—", "—", "—", "—", count,
-                    "—", "—", "—", NOT_IN_LIST,
-                ],
+                [name, place, "—", "—", "—", count, "—", "—", "—", NOT_IN_LIST],
                 {9: "text_3"},
                 {5: tip},
                 {9: -1},
+                self.regions[-1],
             ))
 
         # What flared first: it is what the day's events are asking about
@@ -334,6 +345,12 @@ class ConditionsTabMixin:
                 self.ar_table.add_event_row(*cells)
 
         self.ar_table.scrollToTop()
+        self._choose_again(was)
+
+    def _choose_again(self, was):
+        """The region that ``was`` chosen before the list came in anew, if it has it."""
+        if was is not None and was["kind"] == "Region":
+            self.choose(next((region for region in self.regions if region["label"] == was["label"]), None))
 
     @staticmethod
     def _flares_cell(flare):
@@ -391,7 +408,8 @@ class ConditionsTabMixin:
 
     def clear_regions_and_indices(self, text):
         """Nothing to show yet for this date: ``text`` says how to change that."""
-        self.ar_table.setRowCount(0)
+        self.regions = []
+        self.ar_table.clear_rows()
         self.ar_table.set_empty_text(text)
         self.ar_info_label.hide()
         self.display_solar_conditions(None, fetched=False)

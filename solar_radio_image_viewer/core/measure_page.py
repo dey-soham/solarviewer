@@ -40,7 +40,7 @@ class MeasurePageMixin:
         self.numbers_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
         self.numbers_of_label.setObjectName("Hint")
         self.numbers_of_label.setWordWrap(True)
-        self.numbers_of_label.setToolTip("Click another image of the composite, on the page Display, to have its numbers here")
+        self.numbers_of_label.setToolTip("Double-click another image of the composite, on the page Images, to have its numbers here")
         self.numbers_of_label.hide()
         layout.addWidget(self.numbers_of_label)
         # The values and the fields of the whole page begin at one place

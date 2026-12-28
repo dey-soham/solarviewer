@@ -15,6 +15,7 @@ from .plot_style import font_params
 # ``plot_…`` are of figures alone.
 LIGHT = {
     "window": "#f6f7fb",
+    "surface": "#ffffff",
     "line": "#d7d8de",
     "text": "#1d1f2b",
     "text_2": "#4a4e5e",
@@ -31,6 +32,7 @@ LIGHT = {
 }
 DARK = {
     "window": "#161826",
+    "surface": "#161826",
     "line": "#3f424d",
     "text": "#cfd3e5",
     "text_2": "#b2b6ca",

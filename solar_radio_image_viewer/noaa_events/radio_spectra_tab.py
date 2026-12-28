@@ -1197,7 +1197,7 @@ class RadioSpectraTabMixin:
     ``image``, ``pages``, ``say``, ``selected_date``, ``shown_date``, ``update_job``.
     """
 
-    def _create_radio_spectra_tab(self):
+    def _create_radio_spectra_tab(self, tab):
         self._spectra_paths = {}
         self._spectra_wanted = set()  # the days whose spectra were asked for by themselves
         self._spectrum_file = None  # what is being written for the window Dynamic spectrum
@@ -1207,7 +1207,6 @@ class RadioSpectraTabMixin:
         self._lanes_hidden = load_hidden_lanes()
         self._fits_saver = None
         self._callisto_view = None
-        tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -1237,12 +1236,15 @@ class RadioSpectraTabMixin:
         self.save_all_btn = QPushButton("Save all…")
         self.save_all_btn.clicked.connect(self.save_all_spectra)
         top.addWidget(self.save_all_btn)
+        self.pages.give("Radio spectra", offers)
 
         self.spectra_pages = QStackedWidget()
+        layout.addWidget(self.spectra_pages, 1)
         self.spectra_empty = empty_note(SPECTRA_EMPTY)
         self.spectra_pages.addWidget(self.spectra_empty)
 
         self.spectra_stack = QWidget()
+        self.spectra_pages.addWidget(self.spectra_stack)
         self.spectra_stack_layout = QVBoxLayout(self.spectra_stack)
         self.spectra_stack_layout.setContentsMargins(0, 0, 0, 0)
         self.spectra_stack_layout.setSpacing(0)
@@ -1258,12 +1260,10 @@ class RadioSpectraTabMixin:
         self.callisto_lane.hide()
         self.spectra_stack_layout.addWidget(self.callisto_lane)
         self.spectra_stack_layout.addStretch(0)
-        self.spectra_pages.addWidget(self.spectra_stack)
 
         self.spectrum_tiles = {source.key: SpectrumTile(source, self) for source in SOURCES}
         self.contact_sheet = ContactSheet(self.spectrum_tiles)
         self.spectra_pages.addWidget(self.contact_sheet)
-        layout.addWidget(self.spectra_pages, 1)
 
         self.spectra_note = source_note("")
         self.spectra_note.setOpenExternalLinks(False)
@@ -1291,7 +1291,6 @@ class RadioSpectraTabMixin:
         self.day_axis.window_changed.connect(self._on_spectra_window)
         self.day_axis.cursor_changed.connect(self._update_rows)
         self.day_axis.column_changed.connect(self._on_spectra_column)
-        self.pages.add("Radio spectra", tab, offers)
         self._arrange_spectra()
 
     # ------------------------------------------------------------------ states

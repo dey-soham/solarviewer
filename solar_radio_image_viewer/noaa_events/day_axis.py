@@ -7,7 +7,7 @@ import math
 from datetime import datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
@@ -192,7 +192,7 @@ class DayBand(QWidget):
         self.axis = axis
         self.lanes = {}  # lane -> [(begin, end, peak or None, label, tooltip, its row)]
         self.unknown = ()  # the lanes whose lists are not here
-        self.chosen = None  # the row of the event that is chosen
+        self.chosen = ()  # the rows of the event that is chosen
         self._image = None  # when the open image was taken, in hours
         self._images = None  # and the first and the last of its folder
         self.flux = None  # one value per minute, None in a gap
@@ -243,9 +243,10 @@ class DayBand(QWidget):
         self.unknown = lanes
         self.update()
 
-    def set_chosen(self, event):
-        """The row of the event that is chosen, None for none."""
-        self.chosen = event
+    def set_chosen(self, rows):
+        """The ``rows`` that are of what is chosen: the event's own, or those of
+        an active region."""
+        self.chosen = tuple(rows)
         self.update()
 
     def set_images(self, image, images):
@@ -492,19 +493,20 @@ class DayBand(QWidget):
         for begin, end, peak, label, _tip, row in self.lanes.get(name, ()):
             if end < self.axis.start or begin > self.axis.end:
                 continue
+            chosen = any(row is one for one in self.chosen)
             x0 = self.axis.x_of(begin, self)
             x1 = max(self.axis.x_of(end, self), x0 + 3)
             if name == "CME":
                 size = height - 6
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor(palette["accent_text" if row is self.chosen else fill]))
+                painter.setBrush(QColor(palette["accent_text" if chosen else fill]))
                 painter.drawPolygon(
                     QPolygonF([QPointF(x0, y + 3), QPointF(x0 + size * 0.85, y + 3 + size / 2), QPointF(x0, y + 3 + size)])
                 )
                 x1 = x0 + size
             else:
                 painter.fillRect(QRectF(x0, y + 2, x1 - x0, height - 4), QColor(palette[fill]))
-                if row is self.chosen:
+                if chosen:
                     painter.setPen(QPen(QColor(palette["accent_text"]), 1))
                     painter.setBrush(Qt.NoBrush)
                     painter.drawRect(QRectF(x0 - 0.5, y + 1.5, x1 - x0 + 1, height - 3))
@@ -582,16 +584,17 @@ class DayBand(QWidget):
         step = self.protons["step"] / 60
         origin, per_hour = self.axis.x_of(0, self), (right - left) / (self.axis.end - self.axis.start)
         run, peak = [], None
-        painter.setPen(Qt.NoPen)
-        over = QColor(palette["warning"])
-        over.setAlpha(110)
-        painter.setBrush(over)
+        over = QPainterPath()  # (in one piece: a piece for each value shows as stripes)
+        over.setFillRule(Qt.WindingFill)
         for index, flux in enumerate(self.protons["values"]):
             if flux is not None and (peak is None or flux > peak[1]):
                 peak = (index, flux)
             if flux is not None and flux >= S1_PFU:
                 x = origin + index * step * per_hour
-                painter.drawRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
+                over.addRect(QRectF(x, y_of(flux), max(step * per_hour, 1.0), y + height - 1 - y_of(flux)))
+        shade = QColor(palette["warning"])
+        shade.setAlpha(110)
+        painter.fillPath(over, shade)
         painter.setPen(QPen(QColor(palette["text_3"]), 1))
         painter.setBrush(Qt.NoBrush)
         for index, flux in enumerate(self.protons["values"]):

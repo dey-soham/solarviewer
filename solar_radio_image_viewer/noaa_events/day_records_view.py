@@ -1,14 +1,14 @@
 """
-What the solar events viewer does with the day's records: asks for them behind
-everything else, and shows each where it belongs: the protons on the day band,
-the indices on the Indices page and the flare lists on theirs.
+What the Solar activity window does with the day's records: asks for them
+behind everything else, and shows each where it belongs: the protons on the day
+band, the indices on the page Indices and the flare lists on theirs.
 """
 
 import re
 from datetime import datetime, timezone
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QButtonGroup, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QButtonGroup, QLabel, QPushButton, QVBoxLayout
 
 from ..solar_context.realtime_data import SolarWindData, storm_words
 from ..ui.download_parts import abandon
@@ -88,8 +88,7 @@ class DayRecordsMixin:
 
     # The page Flare lists
 
-    def _create_lists_view(self):
-        page = QWidget()
+    def _create_lists_view(self, page):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -105,8 +104,9 @@ class DayRecordsMixin:
             buttons.append(button)
         self.list_group.buttonClicked.connect(lambda button: self._filter_lists())
         self.list_filter = segmented(buttons)
+        self.pages.give("Flare lists", self.list_filter)
 
-        self.lists_table = EventTable(LIST_COLUMNS, open_column=SPECTRUM_COLUMN)
+        self.lists_table = EventTable(LIST_COLUMNS, page, open_column=SPECTRUM_COLUMN)
         self.lists_table.give_way = (LIST_COLUMNS.index("Detail"),)
         self.lists_table.event_chosen.connect(self.choose)
         self.lists_table.opened.connect(self._open_flare_spectrum)
@@ -118,7 +118,6 @@ class DayRecordsMixin:
         self.lists_note.setWordWrap(True)
         layout.addWidget(self.lists_note)
         layout.addWidget(source_note(LIST_CREDITS))
-        return page
 
     def _filter_lists(self):
         chosen = self.list_group.checkedButton().text()
