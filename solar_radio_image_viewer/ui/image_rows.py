@@ -98,29 +98,34 @@ class _RowButton(QToolButton):
 class _Offset(QLabel):
     """How far an image is in time, as fully as the name and the value beside it leave
     room for: "10 min 05 s earlier", "−10 min 05 s", "−10 min", or nothing. Its tooltip
-    has the words then."""
+    has the words then. ``fit_all``: one of the list says it otherwise, or has another
+    width (ImageRows.fit_offsets)."""
 
-    def __init__(self):
+    def __init__(self, fit_all):
         super().__init__()
         self.setObjectName("Meta")
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._words = self._short = ""
+        self._words, self._short, self._fit_all = "", "", fit_all
 
     def say(self, words, short=""):
         if (words, short) != (self._words, self._short):
             self._words, self._short = words, short
-            self._fit()
+            self._fit_all()
 
     def words(self):
         return self._words
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._fit()
+        self._fit_all()
 
-    def _fit(self):
-        forms = self._words, self._short, " ".join(self._short.split()[:2])
-        said = next((form for form in forms if self.fontMetrics().horizontalAdvance(form) <= self.width()), "")
+    def has_room(self, form=None):
+        """... for this ``form`` of it, or for the words."""
+        return self.fontMetrics().horizontalAdvance(self._words if form is None else form) <= self.width()
+
+    def fit(self, in_words):
+        forms = self._words if in_words else self._short, self._short, " ".join(self._short.split()[:2])
+        said = next(filter(self.has_room, forms), "")
         self.setText(said)
         self.setToolTip(self._words if said != self._words else "")
 
@@ -129,6 +134,7 @@ class _Row(QFrame):
     """A row of the list ``rows``, an ImageRows."""
 
     marks_focus = True  # (ui.focus_ring lays no ring round it)
+    offset = None  # an _Offset, where it says how far its image is in time
 
     def __init__(self, rows):
         super().__init__(rows)
@@ -230,7 +236,7 @@ class LayerRow(_Row):
         self.swatch.setFocusPolicy(Qt.NoFocus)  # (under the rows are the same colours)
         self.swatch.setAccessibleName("Its colour")
         self.swatch.clicked.connect(self._ask_colour)
-        self.name, self.offset, self.value = ElidedLabel(), _Offset(), QLabel()
+        self.name, self.offset, self.value = ElidedLabel(), _Offset(rows.fit_offsets), QLabel()
         self.name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self.own = IconLabel("chevron-left-right", ink="text_3")
         self.own.setToolTip("‹ and › go through the images of this one, and what you measure is of it")
@@ -371,6 +377,7 @@ class ImageRows(QWidget):
     def show_lines(self, lines, chosen=None):
         """A row for each of the ``lines``, from the top down; ``chosen`` is the number
         of the one that is chosen."""
+        fewer = len(self.rows) > len(lines)
         while len(self.rows) > len(lines):
             row = self.rows.pop()
             row.hide()
@@ -382,7 +389,17 @@ class ImageRows(QWidget):
             self._column.addWidget(row)
         for row, line in zip(self.rows, lines):
             row.show_line(line)
+        if fewer:
+            self.fit_offsets()
         self.mark(chosen)
+
+    def fit_offsets(self):
+        """How far each image is in time is said in words where all of them have room
+        for that: not "5.0 s later" over "−10 min"."""
+        offsets = [row.offset for row in self.rows if row.offset is not None]
+        in_words = all(offset.has_room() for offset in offsets)
+        for offset in offsets:
+            offset.fit(in_words)
 
     def mark(self, chosen):
         """The row of the image of this number is the one that is chosen. Tab comes
