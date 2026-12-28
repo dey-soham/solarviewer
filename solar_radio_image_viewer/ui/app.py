@@ -367,6 +367,12 @@ def apply_theme(app=None):
     app = app or QApplication.instance()
     if app is None:
         return
+    matplotlib = sys.modules.get("matplotlib")
+    if matplotlib is not None:  # (first: a plot may be drawn as the sheet changes)
+        from ..processing.plot_style import leave_users_settings
+
+        leave_users_settings()
+        matplotlib.rcParams.update(theme_manager.matplotlib_params)
     palette = theme_manager.palette
     qt_palette = QPalette()
     colors = {
@@ -393,10 +399,3 @@ def apply_theme(app=None):
     if app.styleSheet() != sheet or app.palette() != qt_palette:
         app.setPalette(qt_palette)
         _change_sheet(app, sheet)
-
-    matplotlib = sys.modules.get("matplotlib")
-    if matplotlib is not None:
-        from ..processing.plot_style import leave_users_settings
-
-        leave_users_settings()
-        matplotlib.rcParams.update(theme_manager.matplotlib_params)

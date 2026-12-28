@@ -98,10 +98,10 @@ def process_context(preload=()):
     return multiprocessing.get_context()
 
 
-def process_pool(processes, preload=(), started=None):
+def process_pool(processes, started=None):
     """A ``multiprocessing.Pool`` using :func:`process_context`. ``started``
     (of :func:`jobs_started`) is there for its jobs to say that they began."""
-    return process_context(preload).Pool(
+    return process_context().Pool(
         processes=processes, initializer=start_worker, initargs=(started,)
     )
 

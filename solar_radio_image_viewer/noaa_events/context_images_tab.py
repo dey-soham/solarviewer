@@ -38,7 +38,6 @@ from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
 from ..utils.sizes import progress_text
-
 from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .large_view import FullImageViewer

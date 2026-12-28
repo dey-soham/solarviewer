@@ -110,10 +110,8 @@ class _Said(NamedTuple):
 
 def _small_link(text, slot):
     """A link in a line under a field."""
-    link = link_button(text, lambda: slot())
-    link.setObjectName("SmallLink")
+    link = link_button(text, lambda: slot(), small=True)
     link.setProperty("inline", "true")
-    link.setAutoDefault(False)
     return link
 
 

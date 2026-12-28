@@ -223,8 +223,7 @@ class RemoteSourceMixin:
         def work(progress, cancelled):
             def report(done, total, files, count):
                 progress(
-                    f"Fetching {what}: {files:,} of {count:,} "
-                    f"({progress_text(done, total)})",
+                    f"Fetching {what}: {files:,} of {count:,} ({progress_text(done, total)})",
                     int(done / 1e6),
                     int(total / 1e6),
                 )
