@@ -167,7 +167,7 @@ class ValueRows(QTableWidget):
     def _place_links(self):
         for row, button in self._links.items():
             size, right = button.sizeHint(), self.viewport().width()
-            top = self.rowViewportPosition(row) + (ROW - size.height()) // 2
+            top = self.rowViewportPosition(row) + (ROW + OVER - UNDER + 1 - size.height()) // 2  # (on the line of the text)
             button.setGeometry(right - size.width(), top, size.width(), size.height())
             button.setVisible(not self.isRowHidden(row) and self.item(row, 1).text() != NONE)
 
@@ -259,15 +259,16 @@ class _Row(QStyledItemDelegate):
         box.setWidth(room)
         whole = with_unit(text, unit)
         number = whole.removesuffix(f" {unit}")  # (with a sign, which is as strong as it)
-        if letters.horizontalAdvance(whole) > room and " " in text:
+        too_long = letters.horizontalAdvance(whole) > room
+        if too_long and " " in number:
             painter.drawText(box, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, whole)
         else:
             shown = letters.elidedText(number, Qt.ElideRight, room)
             painter.drawText(box, Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, shown)
-            if number != whole:
+            if number != whole:  # (its unit follows it, or stands under it where there is no room)
                 painter.setPen(QColor(palette["text_off" if off else "text_3"]))
-                behind = letters.horizontalAdvance(f"{shown} ")
-                painter.drawText(box.adjusted(behind, 0, 0, 0), Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, unit)
+                along, under = (0, letters.lineSpacing()) if too_long else (letters.horizontalAdvance(f"{shown} "), 0)
+                painter.drawText(box.adjusted(along, under, 0, 0), Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, unit)
         if table.is_over(index) and (table.columnCount() == 2 or letters.horizontalAdvance(text) + MARK + SPACE_XS <= room):
             sign = QRectF(box.left() + room - MARK - SPACE_XS, option.rect.top() + (ROW - MARK) / 2, MARK, MARK)
             painter.fillRect(sign.adjusted(-SPACE_XS, 0, 0, 0), QColor(palette["fill"]))  # (a long text ends before it)
