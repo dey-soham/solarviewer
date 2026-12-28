@@ -18,7 +18,7 @@ from functools import partial
 from typing import Callable, NamedTuple, Optional
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QImage, QPainter, QPainterPath
+from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QIcon, QImage, QPainter, QPainterPath
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..core.places import menu_path
@@ -101,6 +101,7 @@ class Recent(NamedTuple):
     picture: Optional[QImage] = None
     icon: str = "image"  # where there is no picture
     makes: str = ""  # the file to make the missing picture of
+    kept: bool = False  # a session to reopen: in place of its folder stands when it was kept
 
 
 def when(stamp):
@@ -186,7 +187,7 @@ class Picture(QWidget):
         if self.image is None:
             place = QRect(0, 0, self.ICON, self.ICON)
             place.moveCenter(self.rect().center())
-            self._icon.paint(painter, place)
+            self._icon.paint(painter, place, mode=QIcon.Normal if self.isEnabled() else QIcon.Disabled)
         else:
             painter.setClipPath(shape)
             painter.drawImage(self.rect(), self.image)
@@ -535,7 +536,7 @@ class EmptyCanvas(QWidget):
         for path, one in zip(paths, shown):
             tile, before = had.get(path, (None, None))
             if isinstance(one, LastSession):
-                about = Recent(one.text, one.line, one.when, pictures.get(one.image), "history", one.image)
+                about = Recent(one.text, one.line, one.when, pictures.get(one.image), "history", one.image, kept=True)
                 run, tip, name = partial(self.sessionRequested.emit, path), one.tip, one.text
             else:
                 # (as long as the disk is asked: what is known without it)
@@ -574,8 +575,12 @@ class EmptyCanvas(QWidget):
         folder."""
         said = [about[:3] for _, about in self._tiles.values()]
         for path, (tile, about) in self._tiles.items():
-            alike = said.count(about[:3]) > 1
-            tile.say_place(*((os.path.basename(path), Qt.ElideMiddle) if alike else (about.folder,)))
+            if about.kept:
+                tile.say_place(about.folder, Qt.ElideRight)
+            elif said.count(about[:3]) > 1:
+                tile.say_place(os.path.basename(path), Qt.ElideMiddle)
+            else:
+                tile.say_place(about.folder)
 
     def _make_pictures(self):
         """Make the pictures that are missing (of files opened by another version, or

@@ -2205,10 +2205,6 @@ class ThemeManager:
         if all(registered != callback for registered, _ in self._callbacks):
             self._callbacks.append((callback, owner))
 
-    def unregister_callback(self, callback):
-        """Unregister a theme change callback."""
-        self._callbacks = [(c, o) for c, o in self._callbacks if c != callback]
-
     def unregister_owner(self, owner):
         """Unregister every callback registered for ``owner``."""
         self._callbacks = [(c, o) for c, o in self._callbacks if o is not owner]

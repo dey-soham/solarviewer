@@ -22,6 +22,7 @@ def style_plot(plot, palette, sides=("left", "bottom")):
     frame = plot.getViewBox()
     frame.setBackgroundColor(palette["surface"])
     frame.setBorder(palette["line"], width=1)
+    frame.border = None  # (with it the frame is drawn twice, and two of its sides are twice as wide on a scaled screen)
     for side in sides:
         axis = plot.getAxis(side)
         style_axis(axis, palette)
