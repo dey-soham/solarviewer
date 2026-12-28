@@ -745,15 +745,16 @@ class RoiStatsMixin:
             self.show_status_message(self.region_in_short(found))
 
     def region_in_short(self, found):
-        """"Region: 841 pixels · mean 1,752 · sum 1,473,000 · RMS 1,844"."""
+        """"Region: 841 pixels · mean 1,752 · sum 1,473,220 · RMS 1,844"."""
         name = self.selected_region.name if go_by_name(self.regions) else "Region"
         own = self.own_label()  # (beside a composite)
         count = pixel_count(found.pixels, found.values) + pixels_left_out(self)
         says = f"{name} of {own}: {count}" if own else f"{name}: {count}"
         if found.values:
             says += "".join(
-                f" · {name} {readable_number(found.statistics[key])}"
-                for name, key in (("mean", "Mean"), ("sum", "Sum"), ("RMS", "RMS"))
+                f" · {name} {readable_number(found.statistics[key], digits)}"
+                # (the sum as on the page Measure: rounded to a thousand it looked like another number)
+                for name, key, digits in (("mean", "Mean", 4), ("sum", "Sum", 6), ("RMS", "RMS", 4))
             )
         return says
 
