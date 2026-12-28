@@ -35,7 +35,7 @@ ARROW = QSize(10, 18)  # of the mouse, which the card keeps clear of there
 
 _ONE = (
     r"(?:(?:Ctrl|Shift|Alt|Meta|Cmd)\+)*"
-    r"(?:F\d{1,2}|Space|Enter|Return|Esc|Tab|Delete|Backspace|Home|End|Up|Down|Left|Right|PgUp|PgDown|[A-JL-Z0-9\[\]{}<>+\-=/,.])"
+    r"(?:F\d{1,2}|Space|Enter|Esc|Tab|Delete|Backspace|Home|End|Up|Down|Left|Right|PgUp|PgDown|[A-JL-Z0-9\[\]{}<>+\-=/,.])"
 )  # (K is the unit of a temperature)
 _KEYS = re.compile(rf"\s*\((?P<keys>{_ONE}(?:(?:, | or ){_ONE})?)(?: key)?\)(?=:|$)")
 _FACT = re.compile(r"^[^:(]{1,40}: \S")

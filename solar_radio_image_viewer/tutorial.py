@@ -300,10 +300,9 @@ SECTIONS = (
              "timeline under the image, the inspector's switches and numbers, the Stokes products, "
              "stretches and colormaps, the layouts, the open tabs, the recent files, and the images of "
              "the open folder by a part of their names. What cannot be used now is greyed, and says why."),
-        Button("Command palette… (Ctrl+K)", "Help > Find a command…"),
+        Button("Find a command… (Ctrl+K)", "Help > Find a command…"),
         Tip("{View > Dark theme|Ctrl+D} switches SolarViewer, and the windows opened from it, "
-            "between the dark and the light theme (in the light theme it reads **Switch to dark "
-            "mode**). {Edit > Preferences…|Ctrl+,} has the theme too, the size of text and controls "
+            "between the dark and the light theme. {Edit > Preferences…|Ctrl+,} has the theme too, the size of text and controls "
             "(**UI scale**), how images open, and what SolarViewer looks for as it starts."),
     )),
     # ------------------------------------------------------------ Images

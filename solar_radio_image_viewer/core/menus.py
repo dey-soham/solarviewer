@@ -299,6 +299,7 @@ class MenusMixin:
             None, "Give images of known instruments their usual look", AUTO_PRESETS,
             "Open images of AIA, HMI, LASCO and the like with the colormap and the range usual for them")
         self._create_tab_keys()
+        self.pane_changed.connect(self.place_keys_card)
         theme_manager.register_callback(self._on_theme_changed)
 
     def _create_tab_keys(self):
@@ -923,6 +924,8 @@ class MenusMixin:
         add("keyboard shortcuts", self.show_keyboard_shortcuts, "Every key and mouse gesture, with a field to find one")
         menu.addSeparator()
         add("what's new", self.show_whats_new, "The main things new in this version, with a link to try each")
+        add("where is it now", self.show_where_is_it,
+            "Every command of SolarViewer 1.4 beside what it is called now, and where it is")
         menu.addSeparator()
         self.log_console_action = add(
             "messages", self.show_log_console, "What SolarViewer prints and logs, as it comes, and where its log file is")

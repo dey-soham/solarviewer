@@ -100,6 +100,7 @@ class CommandPaletteMixin:
             return
         used = saved(LAST_USED, [])
         palette = CommandPalette(self, window_entries(self), self._run_entry, used, folder_files(self), links=(
+            (COMMANDS["where is it now"].name, self.show_where_is_it),
             (COMMANDS["keyboard shortcuts"].name, self.show_keyboard_shortcuts),
         ))
         palette.closed.connect(self._palette_closed)

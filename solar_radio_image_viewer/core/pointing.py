@@ -1,0 +1,276 @@
+"""
+Points at where something is in the main window, for "Where is it now?"
+(dialogs/where_is_it.py): the menu it is in, as it looks when it is open, with a
+ring round its entry, or a ring round the control itself, on its page of the
+inspector; beside that a small card says it in words.
+
+All of it lies in the window, as child widgets: a popup needs a click in the
+window itself, or Wayland does not show it. It goes with the next click or key;
+a click on the picture of a menu opens that menu.
+"""
+
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter, QPen
+from PyQt5.QtWidgets import (
+    QAbstractButton,
+    QAction,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QMenuBar,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..ui.focus_ring import FocusRing
+from ..ui.popups import Shade
+from ..ui.styles import RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from ..ui.widgets import key_caps, link_button
+
+# What takes it away
+ENDS = (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.Wheel, QEvent.Resize)
+
+
+class _Picture(QWidget):
+    """An open menu, drawn, with ``row`` marked: with a ring round it, or, where
+    it only leads to the next menu, on the ground of an entry pointed at."""
+
+    pressed = pyqtSignal()
+
+    def __init__(self, window, menu, row, leads):
+        super().__init__(window)
+        menu.ensurePolished()
+        menu.resize(menu.sizeHint())  # (adjustSize keeps to two thirds of the screen)
+        self._picture, self._row, self._leads = menu.grab(), QRectF(row), leads
+        self.setFixedSize(menu.size())
+        self.setCursor(Qt.PointingHandCursor)
+
+    def paintEvent(self, _event):
+        painter, palette = QPainter(self), theme_manager.palette
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.drawPixmap(0, 0, self._picture)
+        if self._leads:
+            ground = QColor(palette["accent_text"])
+            ground.setAlpha(36)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(ground)
+            painter.drawRoundedRect(self._row, RADIUS_S, RADIUS_S)
+        else:
+            painter.setPen(QPen(QColor(palette["accent_text"]), 2))
+            painter.drawRoundedRect(self._row.adjusted(1, 1, -1, -1), RADIUS_S, RADIUS_S)
+
+    def mousePressEvent(self, _event):
+        self.pressed.emit()
+
+
+class _Card(QFrame):
+    """What it is called, where, its keys, why it cannot act now; and the way
+    ``back`` to the list."""
+
+    def __init__(self, window, name, place, keys, why_not, back):
+        super().__init__(window)
+        self.setObjectName("OverlayCard")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
+        layout.setSpacing(SPACE_XS)
+        head = QHBoxLayout()
+        head.setSpacing(SPACE_M)
+        title = QLabel(name)
+        title.setObjectName("Heading")
+        head.addWidget(title)
+        if keys:
+            head.addWidget(key_caps(keys[:1]))
+        head.addStretch()
+        layout.addLayout(head)
+        for words in filter(None, (place, why_not)):
+            line = QLabel(words)
+            line.setObjectName("Hint")
+            line.setWordWrap(True)
+            line.setMinimumWidth(min(line.fontMetrics().horizontalAdvance(words) + 2, 320))
+            layout.addWidget(line)
+        if back is not None:
+            layout.addSpacing(SPACE_XS)
+            layout.addWidget(link_button("Back to the list", back, flush=True), 0, Qt.AlignLeft)
+        set_hand_cursor(self)
+
+
+class Pointer(QObject):
+    """Points at one thing of ``window`` at a time."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self._window, self._shown, self._shades = window, [], []
+        self._card = self._ring = self._watched = None
+
+    def point_at_command(self, action, name, place, keys, back=None):
+        """Show the entry ``action`` in its menu. False if it is not in one now."""
+        self.leave()
+        path = _menus_of(action)
+        if not path or not action.isVisible():
+            return False
+        bar, title = path[0]
+        if bar.isNativeMenuBar() or not bar.isVisible():
+            return False
+        self._ring = QFrame(self._window)
+        self._ring.setObjectName("FocusRing")
+        self._ring.setAttribute(Qt.WA_TransparentForMouseEvents)
+        word = QRect(bar.mapTo(self._window, bar.actionGeometry(title).topLeft()), bar.actionGeometry(title).size())
+        self._ring.setGeometry(word.adjusted(-2, -2, 2, 2))
+        self._shown = [self._ring]
+        place_of, room = word.bottomLeft() + QPoint(0, SPACE_XS + 1), self._window.rect()
+        why_not, before = "", None
+        for menu, entry in path[1:]:
+            menu.aboutToShow.emit()  # (which fills it, and greys what cannot act)
+            if entry is action and not entry.isEnabled():
+                why_not = entry.statusTip()
+            picture = _Picture(self._window, menu, menu.actionGeometry(entry), entry is not action)
+            menu.aboutToHide.emit()
+            left = place_of.x()
+            if left + picture.width() > room.right():  # (then to the left of the one before)
+                left = max(SPACE_S, (room.right() if before is None else before.x()) - picture.width())
+            top = min(place_of.y(), max(word.bottom(), room.bottom() - picture.height() - SPACE_S))
+            picture.move(left, top)
+            picture.pressed.connect(lambda: QTimer.singleShot(0, lambda: bar.setActiveAction(title)))
+            self._shown.append(picture)
+            before = picture
+            row = menu.actionGeometry(entry)
+            place_of = picture.pos() + QPoint(picture.width() - SPACE_XS, row.top() - SPACE_XS)
+        self._say(name, place, keys, why_not, back)
+        around = self._shown[1].geometry()
+        for picture in self._shown[2:]:
+            around |= picture.geometry()
+        below = QPoint(around.left(), around.bottom() + SPACE_M)
+        if below.y() + self._card.height() > room.bottom() - SPACE_S:
+            below = QPoint(around.right() + SPACE_M, around.top())
+        self._show_at(below)
+        return True
+
+    def point_at_part(self, widget, name, place, back=None):
+        """Put a ring round ``widget``, on whatever page it is. False if it is
+        not to be seen now."""
+        self.leave()
+        page = self._window.tab_widget.currentPage()
+        _bring_up(page, widget)
+        if not widget.isVisible():
+            return False
+        self._ring = FocusRing(self._window)
+        self._ring.go_round(widget)
+        self._shown = [self._ring]
+        self._say(name, place, (), "" if widget.isEnabled() else widget.toolTip(), back)
+        self._ring.installEventFilter(self)  # (it follows the control as the page takes its place)
+        self._beside_ring()
+        return True
+
+    def leave(self):
+        """Point at nothing."""
+        if self._watched is not None:
+            self._watched.removeEventFilter(self)
+            self._watched = None
+        if isinstance(self._ring, FocusRing):
+            self._ring.removeEventFilter(self)
+            self._ring.leave()
+        for thing in self._shown + self._shades:
+            thing.hide()
+            thing.deleteLater()
+        self._shown, self._shades = [], []
+        self._card = self._ring = None
+
+    # ------------------------------------------------------------------ inside
+    def _say(self, name, place, keys, why_not, back):
+        def return_to_list():
+            self.leave()
+            back()
+
+        self._card = _Card(self._window, name, place, keys, why_not, None if back is None else return_to_list)
+        self._card.adjustSize()
+        self._shown.append(self._card)
+
+    def _show_at(self, place):
+        """All of it, the card at ``place``, until the next click or key."""
+        room = self._window.rect()
+        self._card.move(
+            max(SPACE_S, min(place.x(), room.right() - self._card.width() - SPACE_S)),
+            max(SPACE_S, min(place.y(), room.bottom() - self._card.height() - SPACE_S)))
+        for thing in self._shown:
+            if thing is not self._ring:
+                shade = Shade(self._window)
+                shade.lie_under(QRect(self._window.mapToGlobal(thing.pos()), thing.size()))
+                self._shades.append(shade)
+        for thing in self._shown:
+            thing.show()
+            thing.raise_()
+        self._watched = self._window.windowHandle()
+        if self._watched is not None:
+            self._watched.installEventFilter(self)
+
+    def _beside_ring(self):
+        """The card beside the control: to its left where there is room, as over
+        the picture for what is in the inspector."""
+        ring, card = self._ring.geometry(), self._card
+        left = ring.left() - card.width() - SPACE_M
+        place = QPoint(left, ring.top()) if left >= SPACE_S else QPoint(ring.left(), ring.bottom() + SPACE_M)
+        if place.y() + card.height() > self._window.height() - SPACE_S and left < SPACE_S:
+            place.setY(ring.top() - card.height() - SPACE_M)
+        for shade in self._shades:
+            shade.hide()
+            shade.deleteLater()
+        self._shades = []
+        self._show_at(place)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if watched is self._ring:
+            if kind in (QEvent.Move, QEvent.Resize):
+                self._beside_ring()
+        elif kind in ENDS and not (
+            kind == QEvent.MouseButtonPress and self._card is not None and self._card.geometry().contains(event.pos())
+        ):
+            QTimer.singleShot(0, self.leave)  # (once what was pressed has had the click)
+        return False
+
+
+def _menus_of(action):
+    """The way to ``action``: [(the menu bar, the menu's title), (the menu, its
+    entry), ...], the last entry being ``action``; [] if it is in no menu."""
+    path = []
+    while True:
+        source = next((w for w in action.associatedWidgets() if isinstance(w, (QMenu, QMenuBar))), None)
+        if source is None:
+            return []
+        path.insert(0, (source, action))
+        if isinstance(source, QMenuBar):
+            return path
+        action = source.menuAction()
+
+
+def part_of(pane, path):
+    """The widget that ``path`` names, from the ``pane`` on ("vmin_entry",
+    "timeline.strip") or from its window ("window.tab_widget.strip"); of an
+    action the button that has it. None if there is none."""
+    found = pane
+    for name in path.split("."):
+        found = pane.window() if name == "window" else getattr(found, name, None)
+    if isinstance(found, QAction):
+        found = next((w for w in found.associatedWidgets() if isinstance(w, QAbstractButton)), None)
+    return found if isinstance(found, QWidget) else None
+
+
+def _bring_up(page, widget):
+    """Have the ``page`` show ``widget``: its tab of the inspector, unfolded,
+    scrolled to where it is."""
+    tabs = page.inspector_tabs
+    for index in range(tabs.count()):
+        if tabs.widget(index).isAncestorOf(widget) and tabs.isTabVisible(index):
+            if hasattr(page, "unfold_inspector"):
+                page.unfold_inspector(True)
+            tabs.setCurrentIndex(index)
+    above = widget.parentWidget()
+    while above is not None and above is not page:
+        if hasattr(above, "set_open"):  # (a section that is folded away)
+            above.set_open(True)
+        if isinstance(above, QScrollArea):
+            above.widget().layout().activate()
+            above.ensureWidgetVisible(widget, SPACE_L, SPACE_L)
+        above = above.parentWidget()
