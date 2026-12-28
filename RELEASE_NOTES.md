@@ -85,7 +85,7 @@
 *   **The Front of a Burst Stays In**: The search for interference took it out, 28% of the burst in the example, as it rises as steeply as interference comes on. Now sharp edges are left in where a burst rises; the panel says so, and a link takes them out all the same.
 *   **Spectra of One Channel** were an empty plot. Now they are drawn, and **Show the light curve** is one click away.
 *   **Drift** gives heights in solar radii beside the rate and the speeds, and can be saved as a table.
-*   **At This Time** leads from the pointer to the image of that time, to Solar activity and to Helioviewer. An image of another day is no longer shown for it; the window says of when the images are.
+*   **At This Time** leads from the pointer to the image of that time, to Solar activity and to Images of the Sun. An image of another day is no longer shown for it; the window says of when the images are.
 *   **Save Figure…** offers sizes for a paper or a slide, with a preview. The names of the times no longer run into each other in a figure one column wide.
 
 ### Dynamic Spectra From Measurement Sets
@@ -100,10 +100,10 @@
 *   **What a Broken Image Does**: One that stands out ten times over those beside it no longer flattens every curve. It is marked at the edge and named under the plot, and can be shown, or left out of means and fits.
 *   **Names Stand at the Curves**, the value under the pointer can be read, and a click goes to that image. A fit says how sure it is in words: "no clear change" where the slope is less than twice its error.
 *   **Save Figure…** is the window you know from the image; **Save numbers…** writes the tables of 1.4. Where a broken image is left out of the mean of one region and not of another, the table of the mean spectrum has a column of image counts for each.
-*   **At This Time** leads from the image you are at to Solar activity, to Helioviewer and to the radio spectra.
+*   **At This Time** leads from the image you are at to Solar activity, to Images of the Sun and to the archives' dynamic spectra.
 
 ### Data From the Archives
-*   **Get Data** is one window with a side for solar images and one for radio spectra. Opened from an image it begins with the one image nearest to it in time, and a line of ticks shows every other there is. It says beforehand how many files come, how large they are and where they go.
+*   **Get Data** is one window with a side for solar images and one for dynamic spectra. Opened from an image it begins with the one image nearest to it in time, and a line of ticks shows every other there is. It says beforehand how many files come, how large they are and where they go.
 *   **While It Downloads** the main window says how far it is. Then the image nearest to yours opens, and can be put on top of yours at once.
 *   **A Time Without Data** is no dead end: links lead to a day, a station or an archive that has some.
 *   **Solar Activity** fetches a day as soon as it is chosen. Two lines say what was on at the time of your image, and every event leads to its spectrum, to your nearest image, to its place on your image and to the pictures of that time. Active regions can be marked on your image, and a picture of the Sun of that day goes under it with one click.
