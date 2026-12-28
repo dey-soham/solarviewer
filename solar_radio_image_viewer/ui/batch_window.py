@@ -729,15 +729,16 @@ class BatchWindow(WorkWindow):
         n = len(there)
         one, some = n == 1, n < total
         path = next(iter(there))
+        folder = told_path(os.path.dirname(path))
         if total == 1:
-            text = f"{base(path)} is there already"
+            text = f"It is in {folder} already."
         elif some:
-            text = f"{n:,} of the {total:,} files {'is' if one else 'are'} there already"
+            text = f"{n:,} of the {total:,} files {'is' if one else 'are'} there already, in {folder}."
         else:
-            text = f"{'Both' if n == 2 else f'All {n:,}'} files are there already"
+            text = f"{'Both' if n == 2 else f'All {n:,}'} files are there already, in {folder}."
         them = "it" if one else "them"
         box = message_box(
-            self, QMessageBox.Question, f"Replace {them}?", as_typed(f"{text}, in {told_path(os.path.dirname(path))}."),
+            self, QMessageBox.Question, f"Replace {base(path) if one else f'{n:,} files'}?", as_typed(text),
             buttons=QMessageBox.NoButton)
         replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
         replace.setObjectName("DangerButton")

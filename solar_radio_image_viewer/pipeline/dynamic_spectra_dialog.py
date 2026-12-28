@@ -57,7 +57,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..utils.reasons import NO_ANSWER, because, capital, ended, why_failed
+from ..utils.reasons import NO_ANSWER, because, capital, clause, ended, sentence, why_failed
 from . import install_hint
 from .make_dynamic_spectra import (
     BYTES_PER_CELL,
@@ -3496,7 +3496,7 @@ class DynamicSpectraDialog(WorkWindow):
             where = f"on {server_name(self._conn)}" if p["remote"] else "on this computer"
             replace = ask(
                 self, f"Replace {names}?",
-                f"{'They are' if several else 'It is'} already in {path.dirname(p['output'])} {where}. "
+                f"{'They are' if several else 'It is'} in {path.dirname(p['output'])} {where} already. "
                 f"What is there now would be lost.",
                 "Replace them" if several else "Replace it", "Keep them" if several else "Keep it")
             if token != self._run_token or self._state != STARTING:
@@ -4249,18 +4249,18 @@ class DynamicSpectraDialog(WorkWindow):
                 # the job runs on the other login node: it is not affected by what
                 # this connection cannot see
                 job, here = self._unknown_node
-                lines.append(f"Cannot read the job's state: the job runs on login node {job}, this one "
-                             f"is {here}; the job itself is not affected; still checking.")
+                lines.append(f"The job's state cannot be read: the job runs on login node {job}, this one "
+                             f"is {here}. The job itself is not affected. Still checking.")
                 idle = time.monotonic() - self._last_progress
                 if idle >= self.STALE_HINT_S:
                     lines.append(f"No progress for {int(idle // 60)} min: the log has not changed. "
                                  f"Connect to {job} to see or stop the job.")
             elif self._gave_up:
-                lines.append(f"Cannot find the job: {self._unknown_reason}. Checking has stopped; the job "
-                             "may be gone. It is also offered here the next time.")
+                lines.append(f"{sentence(self._unknown_reason)} Checking has stopped: the job may be gone. "
+                             "It is also offered here the next time.")
             else:
-                lines.append(f"Cannot read the job's state: {self._unknown_reason}. Still checking; the "
-                             "job may have ended or been removed.")
+                lines.append(ended(because("The job's state cannot be read", clause(self._unknown_reason)))
+                             + " Still checking: the job may have ended or been removed.")
             tone = "warning"
         if self._note:
             lines.append(self._note[0])

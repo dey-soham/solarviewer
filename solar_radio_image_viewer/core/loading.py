@@ -490,7 +490,7 @@ class LoadingMixin:
                 self.show_status_message(f"Stopped: {what} was not read")
             if isinstance(e, StokesUnavailable):
                 # e.g. "The image has no Stokes Q plane (only I, V)."
-                toast(self, f"Cannot show {what}", str(e), tone="warning")
+                toast(self, f"{product_words(stokes, first=True)} cannot be shown", str(e), tone="warning")
             elif not cancelled:
                 why, advice = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)
                 more = "" if isinstance(e, ImageNotShown) else traceback.format_exc()

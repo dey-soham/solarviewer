@@ -374,7 +374,7 @@ class TimeSeriesWindow(ViewWindow):
         if self.page.has_numbers():
             sheet = self.page.sheet()
             QApplication.clipboard().setText(as_text(sheet))
-            toast(self, f"{len(sheet.columns[0].values):,} rows copied")
+            toast(self, "Numbers copied", f"{len(sheet.columns[0].values):,} rows")
 
     def save_data(self):
         """The numbers as a file."""

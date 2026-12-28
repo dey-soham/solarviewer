@@ -574,7 +574,7 @@ class ExportsMixin:
         elif is_casa_image(tab.imagename):
             _casa_export(
                 self,
-                f"Writing {name} as FITS…",
+                f"Saving {name} as FITS…",
                 "export_casa_image",
                 "fits_path",
                 path,
@@ -610,7 +610,7 @@ class ExportsMixin:
             note = "It is in RA/Dec: a CASA image cannot be in Solar XY."
         saving = self._saving(tab, path, self.export_as_casa_image)
         with saving, session_folder("export") as folder, tab.image_file() as shown:
-            source, label = shown, f"Writing {tab.shown_name()} as a CASA image"
+            source, label = shown, f"Saving {tab.shown_name()} as a CASA image"
             converted = os.path.join(folder, "converted.fits")
             if from_solar and in_solar:
                 _reproject(
@@ -661,7 +661,7 @@ class ExportsMixin:
         path, how = self.ask_where_and_how(tab, "Save this channel of the cube", f"{name}.fits", FITS, CASA_IMAGE)
         if path is None:
             return
-        shown, label = tab.plane_shown(), f"Writing {_name(path)}"
+        shown, label = tab.plane_shown(), f"Saving {_name(path)}"
 
         def write(to, label):
             run_in_background(self, label, write_plane, tab.imagename, to, tab.plane, tab.shown_name())
@@ -747,7 +747,7 @@ class ExportsMixin:
                 if tab._view_kind()[0] == "solar":
                     run_in_background(
                         self,
-                        f"Writing {_name(path)}…",
+                        f"Saving {_name(path)}…",
                         write_shown,
                         tab.imagename,
                         partial,
@@ -790,7 +790,7 @@ class ExportsMixin:
         """The ``product`` of the file ``tab`` shows a view of, in the unit it
         is shown in, as the FITS file ``path``: its pixels are the file's."""
         source, unit = tab.source_path(), tab.converted_to()[1]
-        label = f"Writing {tab.shown_name()}"
+        label = f"Saving {tab.shown_name()}"
         job = write_shown, source, path, product, 0, (0, 1, 0, 1), 0, tab.plane
         if unit is None:
             run_in_background(self, f"{label}…", *job)
@@ -841,7 +841,7 @@ class ExportsMixin:
                     )
                 else:
                     job = (write_sub_image, shown, partial, _casa_region(tab))
-                run_in_background(self, f"Writing {_name(path)}…", *job)
+                run_in_background(self, f"Saving {_name(path)}…", *job)
             self._saved(
                 "Part in the region",
                 path,

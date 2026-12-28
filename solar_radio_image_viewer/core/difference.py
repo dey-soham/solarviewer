@@ -393,7 +393,7 @@ class DifferenceMixin:
     def write_difference(self, outfile):
         """Write the difference shown, all its pixels, to the FITS file
         ``outfile``; a worker process does. Raises Cancelled."""
-        run_in_background(self, f"Writing {os.path.basename(outfile)}…", *self.writer_of_difference(outfile))
+        run_in_background(self, f"Saving {os.path.basename(outfile)}…", *self.writer_of_difference(outfile))
 
     def writer_of_difference(self, outfile):
         """The function that writes it, and its arguments."""

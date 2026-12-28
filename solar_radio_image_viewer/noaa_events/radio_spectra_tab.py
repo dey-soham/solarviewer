@@ -1980,7 +1980,8 @@ class RadioSpectraTabMixin:
         some = len(taken) > 1
         if taken and not ask(
             self, f"Replace {len(taken)} files?" if some else f"Replace {os.path.basename(taken[0])}?",
-            f"{'They are' if some else 'It is'} in {told_path(folder)} already.", "Replace them" if some else "Replace it",
+            f"{'They are' if some else 'It is'} in {told_path(folder)} already. What is there now would be lost.",
+            "Replace them" if some else "Replace it", "Keep them" if some else "Keep it",
         ):
             return
         try:

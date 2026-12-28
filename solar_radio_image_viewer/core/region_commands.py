@@ -243,7 +243,7 @@ class RegionCommandsMixin:
         specs = [spec_of(region) for region in these]
         with self._saving(pane, path, again):
             text = run_in_thread(
-                self, f"Writing {os.path.basename(path)}…", region_text, program, frame, specs, image
+                self, f"Saving {os.path.basename(path)}…", region_text, program, frame, specs, image
             )
             with whole_file(path) as partial, open(partial, "w", encoding="utf-8") as file:
                 file.write(text)
