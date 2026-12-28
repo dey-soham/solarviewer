@@ -7,7 +7,7 @@ planes the image holds (RR, LL, XX...), in a list that says what each is.
 That list is the one QComboBox the rest of the program reads and sets
 (``stokes_combo``): it holds every product, under the names the program has for
 them ("Vfrac"), and the letters follow it. The user reads "V/I"
-(:func:`product_name`). While a letter is chosen the box just says "More", and
+(``product_names``). While a letter is chosen the box just says "More", and
 its list leaves out the four that are on the track.
 """
 
@@ -28,13 +28,13 @@ from PyQt5.QtWidgets import (
 from ..processing.stokes import CORRELATIONS, missing_planes
 from .icons import draw_icon
 from .item_delegates import NOTE_ROLE, SHOWN_ROLE
+from .product_names import product_name
 from .styles import FONT_BODY, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_manager
 from .widgets import segmented
 
 BASE = ("I", "Q", "U", "V")
 DERIVED = ("L", "Lfrac", "Vfrac", "Q/I", "U/I", "U/V", "PANG")
 PRODUCTS = BASE + DERIVED
-_NAMES = {"Lfrac": "L/I", "Vfrac": "V/I", "PANG": "Angle"}
 # What each is, as its tooltip says; and, but for how it is worked out, the list
 MEANINGS = {
     "I": "Stokes I: the total intensity",
@@ -49,12 +49,6 @@ MEANINGS = {
     "U/V": "Stokes U over V",
     "PANG": "Which way the light is polarized, in degrees: ½ arctan(U / Q)",
 }
-
-
-def product_name(product):
-    """How the user reads the ``product`` of the Stokes parameters: "V/I" for
-    Vfrac, "Angle" for PANG."""
-    return _NAMES.get(product, product)
 
 
 def _in_small(product):

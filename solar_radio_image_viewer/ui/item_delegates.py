@@ -5,8 +5,10 @@ it is for. What cannot be chosen is greyed. ``ui.popups`` gives them to every
 QComboBox; a list of one's own takes :class:`ListRows` as its delegate.
 """
 
+from math import ceil
+
 from PyQt5.QtCore import QRectF, QSize, Qt
-from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
+from PyQt5.QtGui import QColor, QFontMetrics, QFontMetricsF, QIcon, QPainter, QPen
 from PyQt5.QtWidgets import QComboBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from .icons import draw_icon
@@ -17,6 +19,12 @@ MARK = 16  # of a tick or an icon, SPACE_S from the row's edge and from the word
 NOTE_ROLE = Qt.UserRole + 71  # a few words on what an entry is for
 SHOWN_ROLE = Qt.UserRole + 72  # what is read for an entry, where its text is a name that the program has for it
 KIND_ROLE = Qt.AccessibleDescriptionRole  # Qt's for "separator" (QComboBox.insertSeparator), ours for "heading"
+
+
+def width_of(text, font):
+    """The pixels that ``text`` needs. (Qt's own number is rounded: with half a
+    pixel less than that, the words would be cut.)"""
+    return ceil(QFontMetricsF(font).horizontalAdvance(text))
 
 
 def draw_mark(painter, name, where, token, size=MARK):
@@ -48,7 +56,7 @@ class ListRows(QStyledItemDelegate):
 
     def _name_width(self, index):
         told = self._told(QStyleOptionViewItem(), index)
-        return QFontMetrics(told.font).horizontalAdvance(told.text)
+        return width_of(told.text, told.font)
 
     def _told(self, option, index):
         told = QStyleOptionViewItem(option)
@@ -69,13 +77,13 @@ class ListRows(QStyledItemDelegate):
             return QSize(1, HEADING if kind == "heading" else ROW)
         told = self._told(option, index)
         if kind == "heading":
-            return QSize(QFontMetrics(text_font(FONT_CAPTION, "medium")).horizontalAdvance(told.text) + 2 * SPACE_S, HEADING)
+            return QSize(width_of(told.text, text_font(FONT_CAPTION, "medium")) + 2 * SPACE_S, HEADING)
         width = SPACE_S + MARK + SPACE_S + self._picture_width(told) + SPACE_S
         note = index.data(NOTE_ROLE)
         if note:
-            width += self._names + SPACE_M + QFontMetrics(text_font(FONT_CAPTION)).horizontalAdvance(note)
+            width += self._names + SPACE_M + width_of(note, text_font(FONT_CAPTION))
         else:
-            width += QFontMetrics(told.font).horizontalAdvance(told.text)
+            width += width_of(told.text, told.font)
         return QSize(width, ROW)
 
     def paint(self, painter, option, index):
@@ -117,7 +125,7 @@ class ListRows(QStyledItemDelegate):
         painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignLeft, name)
         note = index.data(NOTE_ROLE)
         if note:
-            left += (QFontMetrics(told.font).horizontalAdvance(name) if self._notes_right else self._names) + SPACE_M
+            left += (width_of(name, told.font) if self._notes_right else self._names) + SPACE_M
             font = text_font(FONT_CAPTION)
             painter.setFont(font)
             painter.setPen(QColor(palette["text_3" if offered else "text_off"]))

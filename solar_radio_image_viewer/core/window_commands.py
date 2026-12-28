@@ -23,7 +23,8 @@ from ..ui.controls import Section
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.stokes_picker import MEANINGS, product_name
+from ..ui.product_names import product_name
+from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
@@ -80,10 +81,9 @@ ALSO = {
     "Previous plane": "cube channel frequency back",
     "Go to plane…": "cube channel frequency",
     "Show new images as they are written": "live watch follow the folder",
-    "One range": "play each image own brightness scale movie",
     "Find an image…": "file list playlist search",
     "Which files…": "file filter pattern",
-    "Same range for all images": "keep lock the range for the next images brightness",
+    "Same range for all images": "one range keep lock the range for the next images each own brightness scale movie",
     "Read again": "refresh reload",
     "Read large images at a lower resolution": "fast load preview downsample",
     "Reset the display": "usual look range",
