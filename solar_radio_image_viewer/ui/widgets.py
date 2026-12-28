@@ -40,6 +40,7 @@ import re
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import (
+    QClipboard,
     QColor,
     QDesktopServices,
     QFontMetricsF,
@@ -442,6 +443,21 @@ def breakable(text, at="/_.-", longest=0):
         pieces = text.split("\u200b")
         text = "\u200b".join("\u200b".join(piece) if len(piece) > longest else piece for piece in pieces)
     return text
+
+
+def start_clean_copies(app):
+    """What is copied in ``app`` has no places to break at (``breakable``) in it: a
+    path or a command with one, which nobody sees, does not work where it is pasted."""
+    board = app.clipboard()
+
+    def clean(mode, is_ours):
+        text = board.text(mode) if is_ours() else ""
+        if "\u200b" in text:
+            board.setText(text.replace("\u200b", ""), mode)
+
+    # (a moment later: Qt is still busy with what was copied)
+    board.dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard, board.ownsClipboard)))
+    board.selectionChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Selection, board.ownsSelection)))
 
 
 class WrappedLabel(QLabel):
