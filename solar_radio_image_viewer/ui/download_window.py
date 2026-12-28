@@ -1308,11 +1308,11 @@ def show_get_data(number, opener=None, moment=None, until=None, source=None):
     app = QApplication.instance() or QApplication(sys.argv)
     viewer = main_window_of(opener)
     keeper = viewer or opener
-    window = getattr(keeper, "_get_data", None)
+    window = getattr(keeper, "get_data_window", None)
     if window is None:
         window = GetData(viewer, opener)
         if keeper is not None:
-            keeper._get_data = window
+            keeper.get_data_window = window
             if viewer is None:
                 CloseWithOpener(window, opener)
     window.look_at_image(anew=not window.isVisible())
