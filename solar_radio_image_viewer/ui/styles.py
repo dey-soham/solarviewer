@@ -162,6 +162,7 @@ ROLES = {
     "SmallCheck": "a QCheckBox in small type",
     "Chip": "a QCheckBox on a ground of its own: one of a row where any number can be on (ui.widgets.chips)",
     "Segmented": "a QWidget holding a row of checkable buttons, one of them on (ui.widgets.segmented)",
+    "SizeCard": "a QToolButton: a size of a figure to choose, drawn over its name (dialogs/export_figure.py)",
     # Grounds and lines
     "Card": "a QFrame on the surface colour, its corners round",
     "Surface": "a QFrame on it with the corners of a control: a row",
@@ -1064,6 +1065,16 @@ def _buttons(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
+    /* (that it is open its arrow says, and what is under it) */
+    QToolButton#FoldHeading:checked {{
+        background-color: transparent;
+    }}
+    QToolButton#FoldHeading:hover {{
+        background-color: {p['fill']};
+    }}
+    QToolButton#FoldHeading:pressed {{
+        background-color: {p['fill_hover']};
+    }}
     QToolButton#FoldHeading:disabled {{
         color: {p['text_off']};
     }}
@@ -1130,6 +1141,25 @@ def _choices(p):
     QWidget#Segmented QLabel {{
         color: {p['text_3']};
         padding: 0px {SPACE_XS}px;
+    }}
+    QToolButton#SizeCard {{
+        background-color: {p['surface']};
+        color: {p['text_2']};
+        border: none;
+        border-radius: {RADIUS}px;
+        padding: {SPACE_S}px 0px {SPACE_XS}px 0px;
+        font-size: {FONT_CAPTION}pt;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
+    QToolButton#SizeCard:hover {{
+        background-color: {p['fill']};
+    }}
+    QToolButton#SizeCard:checked {{
+        background-color: {p['accent_soft_over']};
+        color: {p['text']};
+    }}
+    QToolButton#SizeCard:disabled {{
+        color: {p['text_off']};
     }}
 """
 
