@@ -49,7 +49,7 @@ LINES = {
         "ellipse": "Drag to draw an oval. Shift keeps it round.",
         "typing": "Enter keeps the text, Esc drops it",
         "chosen": "Drag to move it, double-click to change it",
-        "several": "Drag to move them. Shift-click adds one, or takes one out.",
+        "several": "Drag to move them. Shift+Click adds one, or takes one out.",
     },
 }
 
