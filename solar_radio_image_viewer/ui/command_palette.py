@@ -53,8 +53,7 @@ NEAR_SHOWN = 6
 HERE = "In this folder"
 # The states of what is chosen already, of several
 CHOSEN = ("in use", "shown")
-# What merely shows where it is comes so many points after what does something,
-# and what is in another window as many after that
+# What merely shows where it is comes so many points after what does something
 AFTER = 25
 # Typed with the words that tell ("how do I show the grid"), but no part of most names
 LITTLE_WORDS = frozenset(
@@ -96,7 +95,8 @@ class Entry:
     path: str = ""  # of the file it shows: that is listed once, as what fits best
     lasting: bool = True  # whether it comes first once used: not a file or a tab
     name: str = ""  # what it is always called, if its text changes ("Undo", of "Undo delete region")
-    shows: int = 0  # 1: where it is, and does nothing; 2: where it is in another window
+    shows: bool = False  # where it is, and does nothing: after what does something
+    elsewhere: bool = False  # in another window: after all that is in this one
     often: bool = False  # among the first before anything is typed
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
@@ -248,11 +248,11 @@ def _points(words, entry):
     typed = " ".join(words)
     told = " ".join(telling) or typed
     if typed in entry.first or told in entry.first:
-        return 130 + AFTER * bool(entry.shows), AS_TYPED
+        return 130 + AFTER * entry.shows, AS_TYPED
     if entry.name_alone in (typed, told):
         return 125, AS_TYPED
     if typed in entry.once:
-        return 115 + AFTER * bool(entry.shows), AS_TYPED
+        return 115 + AFTER * entry.shows, AS_TYPED
     place, menu = entry.places
     in_that_menu = menu in (typed, told)
     total, counted, little, how, of_its_place = 0, 0, 0, AS_TYPED, True
@@ -293,12 +293,22 @@ def found(query, entries, used=(), files=None):
     given, is a ``FolderFiles`` to look in too. Where nothing is called that,
     those that say it of what they do ("theme"), and those of which it is a slip
     ("contuors") or a form ("subtraction"), come before those that merely have its
-    letters, which are left out where something is, and for several words."""
+    letters, which are left out where something is, and for several words. What is in
+    another window comes after all that, unless it alone was called what is typed."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
         return _once_each(sorted(entries, key=lambda entry: (
             lately.get(entry.key, len(lately)), bool(entry.why_not), not entry.often)))
+    here, called_so = _ranked(words, [entry for entry in entries if not entry.elsewhere], lately, files)
+    elsewhere, _called_so = _ranked(words, [
+        entry for entry in entries if entry.elsewhere and (not here or _points(words, entry)[1] == AS_TYPED)], lately)
+    first = not called_so and any(" ".join(words) in entry.once for entry in elsewhere)
+    return elsewhere + here if first else here + elsewhere
+
+
+def _ranked(words, entries, lately, files=None):
+    """(those of the ``entries`` that the ``words`` find, the best first; whether any is called so)."""
     fits = [_points(words, entry) for entry in entries]
     in_folder = list(files.found(words)) if files is not None else []
     is_called_so = bool(in_folder) or any(how == AS_TYPED for _points, how in fits)
@@ -328,7 +338,7 @@ def found(query, entries, used=(), files=None):
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
-    return _once_each(entry for _points, _index, entry in ranked)
+    return _once_each(entry for _points, _index, entry in ranked), is_called_so
 
 
 def nearest(query, entries):
@@ -343,7 +353,7 @@ def nearest(query, entries):
         for index, points in has_it or ((index, 40) for index, entry in enumerate(entries) if _mistyped(word, entry)):
             entry = entries[index]
             points_of.setdefault(index, {})[word] = (
-                points * (0.6 if entry.colormap else 1) - 10 * bool(entry.why_not) - AFTER * entry.shows)
+                points * (0.6 if entry.colormap else 1) - 10 * bool(entry.why_not) - AFTER * (entry.shows + entry.elsewhere))
     most = max(map(len, points_of.values()), default=0)
     lists = {}
     for index, points in points_of.items():

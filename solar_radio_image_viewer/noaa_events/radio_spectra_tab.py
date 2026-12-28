@@ -1845,7 +1845,7 @@ class RadioSpectraTabMixin:
             menu.addAction(OPEN_AS_DATA, lambda: self.open_as_data(source))
         menu.addAction("Open large", lambda: self.open_spectrum(source))
         menu.addAction("Save…", lambda: self.save_spectra_image(source))
-        menu.addAction("Copy image", lambda: QApplication.clipboard().setImage(lane.image))
+        menu.addAction("Copy picture", lambda: QApplication.clipboard().setImage(lane.image))
         menu.addAction("Open source page", lambda: QDesktopServices.openUrl(QUrl(info.page)))
         if source in ("eovsa", "context"):
             menu.addAction("Open EOVSA browser (FITS after registering)", lambda: QDesktopServices.openUrl(QUrl(EOVSA_PAGE)))

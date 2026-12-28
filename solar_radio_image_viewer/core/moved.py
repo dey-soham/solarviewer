@@ -210,7 +210,7 @@ MOVED = tuple(Moved(*one) for one in (
      Now("Display | Measure | Time | Images | Info", PANEL)),
     ("fast-load", "Fast load", "Inspector > Display > Image", Now("Read large images at a lower resolution", READING, "downsample_toggle")),
     ("reload", "Reload", "Inspector > Display > Image", "read again"),
-    ("redraw", "Enter: redraw the image", "Image", Now("Enter: draw the picture again", PICTURE)),
+    ("redraw", "Enter: redraw the image", "Image", Now("Enter: draw the picture again", f"{PICTURE} (Space plays the images)")),
     ("fullscreen", "Toggle fullscreen", "View", "full screen"),
     # ------------------------------------------------------- how it is shown
     ("colormap", "Colormap", "Bar over the image", "colormap"),
@@ -441,6 +441,7 @@ MOVED = tuple(Moved(*one) for one in (
 PRESETS, OVERLAYS = "Image > Display presets", "Inspector > Display > Overlays"
 IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key]) for name, place, key in (
     ("Open file…", "Start page", "open-image"),
+    ("Space: redraw the image", "Image", "redraw"),
     ("Solar activity viewer", "Apps", "solar-activity"),
     ("1° × 1° Zoom", "Bar under the image", "zoom-1deg"),
     ("Interactive scroll zoom", "View", "scroll-zoom-switch"),
@@ -481,7 +482,7 @@ KNOWN_BY = {
     "stokes-more": "derived L Lfrac Vfrac Q/I U/I U/V PANG",
     "zoom-1deg": "1°×1°",
     "stretch": "linear sqrt log arcsinh power zscale histeq histogram equalization",
-    "connect": "not connected ssh", "updates": "update available",
+    "connect": "not connected ssh", "updates": "update available", "annotate-edit": "edit text properties",
     **dict.fromkeys(("previous-file", "next-file"), "directory"),
 }
 
@@ -587,6 +588,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
 
     ("Search in logs", LOG_VIEWER, "Search the lines", f"{LOGS}, over the lines", "Ctrl+F"),
     ("Minimum level (DEBUG, INFO, WARNING, ERROR, CRITICAL)", LOG_VIEWER, "All, Info, Warnings, Errors, Critical", f"{LOGS}, over the lines"),
+    ("Copy selected", f"{LOG_VIEWER}, right click on a line", "Copy lines", f"{LOGS}, right click on a line", "Ctrl+C"),
     ("Regular expression, Only the last", LOG_VIEWER, "Regular expressions, Only the last", f"{LOGS} > More"),
     ("Auto-scroll, Auto-refresh", LOG_VIEWER, "Go to new lines, Follow", f"{LOGS} > More"),
     ("Clear filters", LOG_VIEWER, "Show all", f"{LOGS}, there while lines are hidden", "Esc"),
@@ -612,6 +614,16 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Lanes, Sources…", f"{ACTIVITY} > Radio spectra", "Observatories…", f"{ACTIVITY} > Dynamic spectra"),
     ("Save stack…, Save all…", f"{ACTIVITY} > Radio spectra", "Save picture…, Save all…", f"{ACTIVITY} > Dynamic spectra"),
     ("Get e-CALLISTO FITS…", f"{ACTIVITY} > Radio spectra", "Get e-CALLISTO spectra…", f"{ACTIVITY} > Dynamic spectra"),
+    ("Open large, Save…, Copy image, Open source page", f"{ACTIVITY} > Radio spectra, right click on a spectrum",
+     "Open large, Save…, Copy picture, Open source page", f"{ACTIVITY} > Dynamic spectra, right click on a spectrum"),
+    ("Open the day's imaging movie, Save the day's FITS…, Open EOVSA browser", f"{ACTIVITY} > Radio spectra, right click on a spectrum",
+     "Open the day's imaging movie, Save the day's FITS, Open EOVSA browser",
+     f"{ACTIVITY} > Dynamic spectra, right click on the spectrum of OVRO-LWA or EOVSA"),
+    ("Show spectrum of the burst at 13:25", f"{ACTIVITY} > Radio spectra, right click on a burst", "Show spectrum of the burst at 13:25",
+     f"{ACTIVITY} > Dynamic spectra, right click on a burst"),
+    ("Play in the Helioviewer browser, Open in web browser, View high resolution, Save high-res…",
+     f"{ACTIVITY} > Context images, right click on an image", "Play in Images of the Sun, Open in the web browser, Open large, Save image…",
+     f"{ACTIVITY} > Images, right click on an image"),
     ("EUV and X-ray, Chromosphere and magnetic, Coronagraphs, Other viewpoints", f"{ACTIVITY} > Context images",
      "EUV and X-ray, Chromosphere and magnetic, Coronagraphs, Other viewpoints", f"{ACTIVITY} > Images"),
     ("Show images at 12:00", f"{ACTIVITY} > Context images", "Show images at 12:00", f"{ACTIVITY} > Images"),
@@ -658,6 +670,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Open beside the radio image", f"{BROWSER} > Use in viewer", "Beside it", f"{SUN_IMAGES}, its first line"),
     ("Open as new tab, Add as contour layer", f"{BROWSER} > Use in viewer", "In a tab of its own, As contours on my image",
      f"{SUN_IMAGES}, the arrow at Put under my image"),
+
+    ("Full size (4096 px)", f"{BROWSER} > Use in viewer", "Full size", f"{SUN_IMAGES}, the arrow at Put under my image"),
 
     ("Use current view", CREATE_VIDEO, "Take it over", f"{VIDEO}: it begins so; there once the main window shows something else"),
     ("Image series, Single image", f"{CREATE_VIDEO} > Input", "Video of", f"{VIDEO}, its first line: Change…"),
@@ -713,8 +727,13 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Saved servers, Test connection", OLD_SERVER, "Saved servers, Test connection", SERVER),
     ("Read header, Full header…", OLD_FILES, "Whole header…", f"{SERVER_FILES}, at the right"),
     ("Pin to Places, Recent", OLD_FILES, "Pin to Places, Recent", f"{SERVER_FILES}, at the left"),
+    ("Copy path, Unpin from Places, Remove from Recent, Clear Recent", f"{OLD_FILES}, right click",
+     "Copy path, Unpin from Places, Remove from Recent, Clear Recent", f"{SERVER_FILES}, right click"),
+    ("Connect, Rename, Duplicate, Copy ssh command, Delete…", f"{OLD_SERVER}, right click on a server",
+     "Connect, Rename…, Duplicate, Copy ssh command, Delete…", f"{SERVER}, right click on a saved server"),
 
-    ("Observation, Spectral, Beam, Image, Processing, All", "Image metadata, its tabs", "All on one page", INFORMATION),
+    ("Observation, Spectral, Beam, Image, Processing, All", "Image metadata, its tabs",
+     "Observation, Spectral, Beam, Image, Processing, Header", f"{INFORMATION}, side by side"),
     ("Filter headers…, Copy to clipboard", "Image metadata", "Find a name or a value, Copy all", INFORMATION),
 
     ("Title, X axis, Y axis, Colorbar", f"{STYLE} > Text", "Title, X axis, Y axis, Colorbar", TITLES),
@@ -751,8 +770,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("X1, X2, Y1, Y2", "RMS box settings", "Move the box…", f"{WHOLE} > Noise"),
     ("Bins, Log scale, Fit", "Region histogram", "Bars, Logarithmic counts, Compare with", f"{REGION} > Histogram > Large…"),
     ("Line, Radial", "Profile cut method", "Along a line, Through a centre", PROFILE_CARD),
-    ("Start X, Start Y, End X, End Y, Extract profile", "Profile cut coordinates", "Position…", PROFILE_CARD),
-    ("Centre, Angle, Length, Extract profile", "Radial profile settings", "Position…", PROFILE_CARD),
+    ("Start X, Start Y, End X, End Y, Centre, Angle, Length, Extract profile", "Profile cut coordinates, Radial profile settings",
+     "Position…", PROFILE_CARD),
     ("UI scale", "Preferences", "Size of text and controls", f"{PREFERENCES} > Look"),
     ("Window system (Automatic, X11, Wayland)", "Preferences", "Window system", f"{PREFERENCES} > Advanced, on Linux"),
     ("Check for updates when SolarViewer starts", "Preferences", "Look for a new version of SolarViewer", f"{PREFERENCES} > Starting"),
@@ -768,9 +787,9 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Several images at once", CONVERTERS, "Images worked on at once", f"{PREFERENCES} > Work"),
     ("Show folder", CONVERTERS, "Show in folder", f"{FILES}, once it is done"),
     ("Stokes: All four", "Transform coordinates", "Stokes", FILES),
-    ("One image, A folder", "Solar phase centre shift", "This image, This folder", f"{SUN_PLACE}, its first line: Change…"),
-    ("Folder, Matching, Names, Save to, Stokes, Show folder", "Solar phase centre shift",
-     "Folder, Files named, Names, Save in, Stokes, Show in folder", SUN_PLACE),
+    ("One image, A folder, Matching", "Solar phase centre shift", "This image, This folder, Files named",
+     f"{SUN_PLACE}, its first line: Change…"),
+    ("Names, Save to, Stokes, Show folder", "Solar phase centre shift", "Names, Save in, Stokes, Show in folder", SUN_PLACE),
     ("Gaussian fit, Centre of mass, Threshold", "Solar phase centre shift > Method", "Gaussian fit, Centre of mass, Threshold",
      f"{SUN_PLACE} > Find the Sun by"),
     ("Reference", "Solar phase centre shift", "This image", f"{SUN_PLACE} > Find it in"),

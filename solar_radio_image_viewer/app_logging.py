@@ -142,7 +142,7 @@ def setup(path=None):
         _log_file.parent.mkdir(parents=True, exist_ok=True)
         line_file = _LineFile(_log_file)
     except OSError as e:
-        package.warning(f"No log file ({e}); the log window still works")
+        package.warning(f"No log file ({e}): the window Messages of SolarViewer has everything all the same")
         return
     sys.stdout = _Tee(sys.stdout, line_file)
     sys.stderr = _Tee(sys.stderr, line_file)

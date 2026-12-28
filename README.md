@@ -71,8 +71,8 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 - **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept in a local cache; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
 - **Images of the Sun (Helioviewer)** — SDO, SOHO, STEREO, Solar Orbiter and more, and OVRO-LWA's daily movie, around the time of your image: played, as differences, one over another, saved as MP4, GIF and PNG, and the image's FITS in the viewer, in a new tab, beside your image or as contours
 - **Solar images from the archives** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
-- **Radio spectra from the archives** — Dynamic spectra as FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
-- **Solar activity** — The flares, radio bursts, CMEs and active regions of a day along one time band, with images, radio spectra and the GOES X-ray light curve
+- **Dynamic spectra from the archives** — As FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
+- **Solar activity** — The flares, radio bursts, CMEs and active regions of a day along one time band, with images, dynamic spectra and the GOES X-ray light curve
 
 ### 🔧 Radio Tools
 
@@ -413,7 +413,7 @@ solarviewer/
 │   ├── noaa_events/            # Solar activity
 │   ├── solar_context/          # Flares, CMEs, active regions and spectra of a day
 │   ├── solar_data_downloader/  # SDO, IRIS, SOHO, GOES SUVI, STEREO, and their calibration
-│   ├── radio_data_downloader/  # Radio spectra from the archives
+│   ├── radio_data_downloader/  # Dynamic spectra from the archives
 │   ├── remote/                 # Files on a server (SSH/SFTP)
 │   ├── pipeline/               # Dynamic spectrum viewer, spectra from Measurement Sets, calibration
 │   │                           #   tables and log files; each split into reading, drawing, saving

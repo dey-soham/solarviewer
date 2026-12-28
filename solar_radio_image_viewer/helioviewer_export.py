@@ -1237,7 +1237,7 @@ class HelioviewerExportMixin:
         into, save = self._use_menu, self._save_menu = QMenu("Use in viewer", self), QMenu("Save", self)
         actions = self._use_actions = {
             "contour": into.addAction("As contours on my image", lambda: self._use(use.add_contour_layer)),
-            "beside": into.addAction("Beside my image", lambda: self._use(use.open_beside)),
+            "beside": into.addAction("Beside it", lambda: self._use(use.open_beside)),
             "tab": into.addAction("In a tab of its own", lambda: self._use(use.open_as_new_tab)),
         }
         into.addSeparator()

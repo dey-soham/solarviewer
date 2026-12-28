@@ -1574,7 +1574,7 @@ class SolarRadioImageViewerApp(
         self._drop_connection()  # (what still fetches from a server ends, not the process after it)
         super().closeEvent(event)
 
-        # Ensure the entire application (including the log console) quits
+        # Ensure the entire application (including Messages of SolarViewer) quits
         if self._restarting:
             start_again_at_exit()
         QApplication.instance().quit()

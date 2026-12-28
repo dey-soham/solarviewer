@@ -306,7 +306,7 @@ def _of_what_is_shown(window, entries):
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
               also=" ".join((*names, KNOWN_BY.get(one.key, "").lower())), first=FIRST.get(one.new_name, ()), once=names,
-              was=one.place.lower(), shows=2 if one.window else 1)
+              was=one.place.lower(), shows=True, elsewhere=bool(one.window))
         for one in (*MOVED, *IN_WINDOWS) if one.window or isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
         for names in (_once(name for then in ([then for then in BEFORE if then.key == one.key] if one.key else [one])
                             for name in then.names),)

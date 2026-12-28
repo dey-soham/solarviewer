@@ -1080,7 +1080,7 @@ class ImagePage(QWidget):
         self._editing_apply.setVisible(len(self.panes) > 1)
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
-            "Give every picture the colormap, stretch, gamma and overlays of this one, "
+            "Give every picture the colormap, stretch and gamma of this one and what is on it, "
             "and its range where the Stokes product and unit match.\n" + (OWN_COLOURS if name else "Open an image first")
         )
 
@@ -1539,7 +1539,7 @@ class ImagePage(QWidget):
         self._compare_panel.refresh_overlays()
         letter, kept = self.letter(source), " ".join(self.letter(pane) for pane in apart)
         if composite:
-            said = f"The overlays of picture {letter} applied to all pictures: its colours are those of a composite"
+            said = f"What is on picture {letter} is on all pictures now: its colours are those of a composite"
         elif apart:
             keep = "keeps its colours" if len(apart) == 1 else "keep their colours"
             said = f"The display of picture {letter} applied to all pictures; {kept} {keep}: a difference has its own"
