@@ -30,6 +30,7 @@ import paramiko
 
 from ..processing.fits_io import FITS_SUFFIXES, named_as_fits
 from ..processing.image_meta import casa_header
+from ..utils.whole_files import beside
 from . import at_once
 from .file_cache import RemoteFileCache, discard, partial_path, put_in_place, server_name
 from .ssh_manager import ConnectionLost, SSHConnectionError, image_date, plain_name
@@ -533,7 +534,7 @@ class RemoteFiles:
         a partial file renamed at the end. ``progress(done_bytes,
         total_bytes)``; ``cancelled()`` returning True stops it (raises
         Cancelled; nothing is left on the server)."""
-        partial = f"{path}.{os.getpid()}.part"
+        partial = beside(path, f".{os.getpid()}.part")
 
         def callback(transferred, total):
             data()

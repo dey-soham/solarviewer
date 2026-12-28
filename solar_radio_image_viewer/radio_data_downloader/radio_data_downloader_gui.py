@@ -43,7 +43,8 @@ except ImportError:
     print("  pip install PyQt5")
     sys.exit(1)
 
-from ..utils.words import counted
+from ..utils.sizes import size_text
+from ..utils.words import counted, roughly
 from . import radio_data_downloader as rdd
 from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
@@ -60,7 +61,6 @@ from ..ui.download_window import (
     aside,
     facts,
     first_up,
-    how_long,
     link,
     shortened,
     show_get_data,
@@ -79,7 +79,6 @@ from ..ui.styles import (
 )
 from ..ui.widgets import ElidedLabel, kicker, segmented
 from ..utils.network import plain_reason
-from ..utils.sizes import size_text
 from ..utils.typed_times import TYPE_A_DAY
 
 logger = logging.getLogger(__name__)
@@ -935,7 +934,7 @@ class RadioSide(DownloadSide):
             said, night = f"{said}{self._ways_out(start, end, night)}", ""  # (that it is night is the reason)
         else:
             count = counted(spectra, *self.RESULTS)
-            said = escaped(f"About {size_text(1e6 * est['size_mb'])} · {how_long(est['seconds'])}")
+            said = escaped(f"About {size_text(1e6 * est['size_mb'])} · {roughly(est['seconds'])}")
         self._say_count(count, said, tone, asking=checking)
         # (while the archive is asked all keeps its place: one presses one burst after another)
         self._show_details(est, bool(bad) or spectra == 0)

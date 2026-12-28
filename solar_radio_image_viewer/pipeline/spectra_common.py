@@ -102,6 +102,11 @@ def time_step(first, last, size, room, room_of_minutes, wide):
         if len(names) < 2 or needed <= size * step / (last - first):
             break
         step = _step_apart(first, last, size / needed, size / room_of_minutes)
+    if len(round_times(first, last, step)) < 2:  # (one time alone does not say how long the axis is)
+        closer = next((one for one in reversed(TIME_STEPS) if one < step), step)
+        names = time_texts(round_times(first, last, closer), closer)
+        if max(map(wide, names), default=0) <= size * closer / (last - first):
+            return closer
     return step
 
 

@@ -246,7 +246,6 @@ def one_of(names, tip=""):
 def way(words, does, tip=""):
     """A link in a column, as wide as its ``words``, that ``does`` something."""
     link = link_button(words, lambda: does(), flush=True)
-    link.setAutoDefault(False)
     link.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
     link.setToolTip(tip)
     return link
@@ -404,7 +403,6 @@ class Nothing(QWidget):
         self.remedy.setAutoDefault(False)
         self.remedy.clicked.connect(lambda: self._instead.does())
         self.other = link_button("", lambda: self._instead.other[1]())
-        self.other.setAutoDefault(False)
         layout = QVBoxLayout(self)
         layout.setSpacing(SPACE_S)
         layout.addStretch(2)
@@ -680,7 +678,9 @@ class Page(QWidget):
         if len(known) < 2:
             where = f"these are all at {known[0].name}" if known else "these do not say theirs"
             needs = f"It needs images of several frequencies: {where}"
-            if model.beside is None or model.with_beside:
+            if model.with_beside and model.measurer.reading:
+                return Missing(f"Reading the headers of {images(model.measurer.total)}", f"The {what} follows.")
+            if model.beside is None or model.with_beside and not model.stopped:
                 return Missing(title, f"{needs}.", "Show the light curves", lambda: self.turned_to.emit("Light curves"))
             count = len(model.beside.folders)
             return Missing(

@@ -125,7 +125,6 @@ class _Copies(QFrame):
         row.setSpacing(SPACE_S)
         self.text = WrappedLabel(role="Label")
         self.clear_link = link_button("Clear…", flush=True)
-        self.clear_link.setAutoDefault(False)
         row.addWidget(self.text, 1)
         row.addWidget(self.clear_link, 0, Qt.AlignTop)
         column.addLayout(row)

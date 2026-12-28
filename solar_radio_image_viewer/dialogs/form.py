@@ -1,28 +1,17 @@
 """
-The pieces of a small window's flat form: the name of a row, and the fields that
-several of them have (a colour, a line, a box of pixels); and how a number is
-written.
+The fields that several small windows have (a colour, a line, a box of pixels),
+and how a number is written.
 """
 
 import math
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFontMetrics
-from PyQt5.QtWidgets import QComboBox, QLabel, QSpinBox
+from PyQt5.QtWidgets import QComboBox, QSpinBox
 
 from ..ui.icons import tile_icon
-from ..ui.styles import SPACE_S, themed
+from ..ui.styles import themed
 from ..ui.widgets import DecimalSpinBox
-
-
-def field_label(text):
-    """A row's name at its left."""
-    label = QLabel(text)
-    label.setObjectName("Label")
-    metrics = label.fontMetrics()
-    width = max(metrics.horizontalAdvance(text), metrics.horizontalAdvance("Reference"))
-    label.setMinimumWidth(width + SPACE_S)
-    return label
 
 
 def follow_swatches(combo):

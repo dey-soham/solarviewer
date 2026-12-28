@@ -125,7 +125,6 @@ class TryIt:
 
     def _try_button(self, target, text="Try it"):
         button = link_button(text, lambda: self.run(target))
-        button.setAutoDefault(False)  # (Enter in a search field is not a click)
         button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self._try_links.append((button, target))
         return button

@@ -64,7 +64,7 @@ FRAMES = {"solar": "Solar XY", "radec": "RA/Dec"}
 
 
 # What a NotAlike says of the base itself
-IS_BASE = "the others are compared with this image"
+IS_BASE = "the others are compared with this one"
 
 
 class NotAlike(Exception):

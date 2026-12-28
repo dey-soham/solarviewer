@@ -877,7 +877,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             (_stokes, unit), *span = self._held
             return [f"Range: set by hand, {_span(span, unit)}", "Range: set by hand"], "It is that of the image on screen"
         if not self._one_range.isChecked():
-            return ["Range: each image its own"], "“Same range for all images” has them all in one"
+            return ["Range: each its own"], "“Same range for all images” has them all in one"
         known, count = np.count_nonzero(self._ends.of(self._to_know)["kind"]), len(self._to_know)
         whole = "Range: one for each frequency" if self._as_table() else "Range: one for all"
         if known < count:

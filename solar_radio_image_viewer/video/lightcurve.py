@@ -129,23 +129,20 @@ def curve_value(values, quantity):
     raise ValueError(f"unknown quantity {quantity}")
 
 
-def sum_scale(header, wcs=None):
-    """(factor, unit) of a sum of pixel values of an image with ``header``
-    (and ``wcs``, else its own): for an image in Jy/beam (or mJy/beam) the
-    integrated flux in Jy (the sum divided by the beam area in pixels), else
-    the plain sum."""
+def sum_scale(header):
+    """(factor, unit) of a sum of pixel values of an image with ``header``: for
+    an image in Jy/beam (or mJy/beam) the integrated flux in Jy (the sum
+    divided by the beam area in pixels), else the plain sum."""
     header = header or {}
     unit = str(header.get("BUNIT", "") or "").strip()
     flux = jansky_per_beam(unit)
     if flux is not None:
         try:
-            if wcs is None:
-                from ..coordinates.sky_grid import sky_wcs
-
-                wcs = sky_wcs(header)
             from astropy.wcs.utils import proj_plane_pixel_scales
 
-            sx, sy = (abs(float(v)) for v in proj_plane_pixel_scales(wcs.celestial))
+            from ..coordinates.sky_grid import sky_wcs
+
+            sx, sy = (abs(float(v)) for v in proj_plane_pixel_scales(sky_wcs(header).celestial))
             bmaj, bmin = float(header["BMAJ"]), float(header["BMIN"])
             beam_pixels = math.pi * bmaj * bmin / (4 * math.log(2)) / (sx * sy)
             if beam_pixels > 0:
@@ -155,10 +152,10 @@ def sum_scale(header, wcs=None):
     return 1.0, f"{unit_name(unit)} × pixels" if unit else ""
 
 
-def curve_unit(quantity, header, wcs=None):
+def curve_unit(quantity, header):
     """Unit of ``quantity`` of an image with ``header``."""
     if quantity == "sum":
-        return sum_scale(header, wcs)[1]
+        return sum_scale(header)[1]
     return unit_name((header or {}).get("BUNIT", ""))
 
 

@@ -89,6 +89,7 @@ from .ui.work_window import ViewWindow
 from .utils.saved_settings import saved
 from .utils.sizes import size_text
 from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
+from .utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ SAME_TIME_S = 1  # an image this near is at the time
 SAME_SPAN_S = 60  # an image this near the middle of a range leaves it where it is
 SAME_SUN = timedelta(hours=12)  # the radio image is not drawn on a picture further from it: the Sun has turned
 DEFAULT_INSTRUMENT = "AIA 171"
-NARROW = 1080  # px wide: a window under that has a short line under the picture
+WORDS_FROM, SCALE_FROM = 1135, 1200  # px wide: with less the row under the picture is without its button's words, or the scale
 MAKE_A_MOVIE = "Make a movie"
 PICTURE_LEAST = 380, 240  # px, the least width and height of the picture: its labels still have room
 MESSAGE_WIDTH = 420  # px, the widest line of a message in the picture's place
@@ -122,6 +123,7 @@ NO_DIFFERENCE = (
     "Not for OVRO-LWA: its frames switch between original and refraction corrected images, "
     "so a difference would show the switch, not the Sun"
 )
+NO_FLARES = "Not for OVRO-LWA: the flares are only marked for the images from Helioviewer"
 NO_REGION = "Not for OVRO-LWA: its frames come whole, with no coordinates to pick a region by"
 
 # Threads that outlive the window (a request cannot be interrupted), kept until they end
@@ -180,13 +182,13 @@ def plan_summary(name: str, plan: Plan, budget: Optional[int] = None) -> str:
     if not count:
         parts.append("no images")
         return " · ".join(parts)
-    images = f"{count:,} image" + ("s" if count != 1 else "")
+    images = counted(count, "image")
     gap = typical_gap([frame.observed for frame in downloads])
     if gap:
         images += f" at {cadence_text(gap)}"
     repeats = len(plan.frames) - count
     if repeats:
-        images += f", and {repeats:,} repeat{'s' if repeats > 1 else ''}"
+        images += f", and {counted(repeats, 'repeat')}"
     parts.append(images)
     parts.append(megabytes(count, plan.view.width, plan.view.height))
     if plan.message:
@@ -587,7 +589,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.time_edit = QLineEdit()
         self.time_edit.setAccessibleName("Time of the image, UTC")
         attach_date_picker(self.time_edit, lambda _text: self._time_entered(), now=("Now", "The latest image", lambda: datetime.utcnow()))
-        self.time_edit.returnPressed.connect(self._time_entered)
+        # (once the key is done with: it goes on to the window, which looks for the images again if
+        # the picture has the keys by then)
+        self.time_edit.returnPressed.connect(self._time_entered, Qt.QueuedConnection)
         self.time_edit.textChanged.connect(lambda _text: set_tone(self.time_edit, None))
         self.time_edit.ensurePolished()
         metrics = self.time_edit.fontMetrics()
@@ -648,6 +652,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.movie_btn = QPushButton(MAKE_A_MOVIE)
         self.movie_btn.setObjectName("GhostButton")
         self.movie_btn.setAccessibleName(MAKE_A_MOVIE)
+        self.movie_btn.setMinimumWidth(CONTROL_HEIGHT)  # (its words are there where they have room: resizeEvent)
         set_icon(self.movie_btn, "film")
         self.movie_btn.clicked.connect(lambda: self.make_movie())
         self.readout = hvw.Readout(view)
@@ -661,10 +666,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        # In a narrow window the button's words and the scale give way to what the pointer reads
-        narrow = self.width() < NARROW
-        self.movie_btn.setText("" if narrow else MAKE_A_MOVIE)
-        self.readout.show_scale(not narrow)
+        # In a narrow window the scale and the button's words give way to what the pointer reads
+        self.movie_btn.setText(MAKE_A_MOVIE if self.width() >= WORDS_FROM else "")
+        self.readout.show_scale(self.width() >= SCALE_FROM)
 
     def _build_message(self, page):
         """On ``page``, what stands in the picture's place when there is none."""
@@ -2733,6 +2737,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def step_flare(self, way):
         """To the image nearest the peak of the next flare, or of the one before."""
         if not self.band.flare_peaks():
+            if self.lwa_mode:
+                self.say(NO_FLARES)
+                return
             self._fetch_missing_flares()
             self.say("Finding the flares…" if self.events_thread is not None else "No flare is known in this range")
             return

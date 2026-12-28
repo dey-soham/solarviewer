@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Optional, Dict, Tuple
 from dataclasses import dataclass
 
+from ..utils.whole_files import beside
+
 logger = logging.getLogger(__name__)
 
 _PARTIAL = re.compile(r"\.(\d+)\.\d+\.part$")  # (see partial_path)
@@ -33,7 +35,7 @@ def server_name(connection):
 def partial_path(target):
     """Where a copy is written while it is fetched, beside ``target``, which
     it becomes once it is whole (``put_in_place``)."""
-    return f"{target}.{os.getpid()}.{threading.get_ident()}.part"
+    return beside(target, f".{os.getpid()}.{threading.get_ident()}.part")
 
 
 def put_in_place(partial, target):

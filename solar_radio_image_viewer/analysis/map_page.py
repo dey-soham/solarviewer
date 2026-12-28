@@ -36,7 +36,7 @@ def colours_of(name):
 class MapPage(Page):
     """Its plot is a map_plot.MapPlot. ``levels`` are the values the colours
     go from and to: those that were typed for a map like the one shown
-    (``map_key``), or what ``_usual_levels`` finds."""
+    (``map_key``), or the usual ones of its values."""
 
     # The colormap of each ``kind`` of map: (the setting, its value until one is chosen)
     COLORMAPS = {}

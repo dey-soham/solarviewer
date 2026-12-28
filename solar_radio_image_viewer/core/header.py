@@ -60,8 +60,8 @@ MONTHS = (
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
 )  # fmt: skip
-# What a difference is called under its times: the others are all compared with one image
-DIFFERENCES = {"running": "Running difference", "base": "Difference from {}", "ratio": "Ratio to {}"}
+# What a difference is called under its times
+DIFFERENCES = {"running": "Running difference", "base": "Difference from", "ratio": "Ratio to"}
 
 
 # ------------------------------------------------------------ what is shown
@@ -103,13 +103,6 @@ def _clock_in_strip(time, strip, place):
         return clock_text(time)
     clock, whole = clock_text(time, 1), time_text(track.times[place], track.decimals)
     return whole if clock and whole.startswith(clock) else clock
-
-
-def difference_called(pane, kind):
-    """What the difference of a ``kind`` that the ``pane`` shows is called. (A file can
-    be one itself: which image was taken away there is not known.)"""
-    from_the_first = pane.difference is not None and not pane.difference.base
-    return DIFFERENCES[kind].format("the first image" if from_the_first else "another image")
 
 
 def shorter_forms(first):
@@ -179,7 +172,11 @@ def what_is_shown(pane):
         clock = clock if clock.startswith(own) else f"{own} UTC"
         first = [*of_what, clock]
     elif compared is not None:
-        kind, words = difference_called(pane, compared.kind), in_words(compared)
+        kind, words = DIFFERENCES[compared.kind], in_words(compared)
+        if compared.kind != "running":
+            from_first = pane.difference is not None and not pane.difference.base
+            which = f"{compared.other.time:%H:%M:%S}" if words.clocks else "another image"
+            kind = f"{kind} {'the first image' if from_first else which}"
         sign = f" {SIGNS[compared.kind]} "
         of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
         first = [words.clocks or clock, *of_what]

@@ -178,7 +178,8 @@ class DifferenceMixin:
             return False
         shown = self.compare_with(self.source_path(), self.plane, ratio)
         if shown:
-            self.show_status_message(f"The others are shown {WORDS[self.difference.kind]} {self.shown_name()}")
+            how = WORDS[self.difference.kind]
+            self.show_status_message(f"The others are shown {how} {self.shown_name()}")
         return shown
 
     def choose_base(self):
@@ -568,9 +569,12 @@ class DifferenceMenuMixin:
         return pane
 
     def _show_difference(self, kind):
+        """As the menu says it: the first image is the first, whichever was chosen before."""
         pane = self._pane_to_compare()
         if kind == OVER:
             pane.ask_running_over()
+        elif kind in ("base", "ratio"):
+            pane.compare_with("", ratio=kind == "ratio")
         else:
             pane.show_difference(kind)
 

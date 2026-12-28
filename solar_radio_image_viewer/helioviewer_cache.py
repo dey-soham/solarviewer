@@ -29,7 +29,7 @@ from .version import __version__
 
 logger = logging.getLogger(__name__)
 
-CACHE_BYTES = 2 * 1024 ** 3  # the frames and FITS files kept, at most
+CACHE_BYTES = 2 * 10 ** 9  # the frames and FITS files kept, at most
 STAMP = "%Y%m%dT%H%M%S"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 STALE_PART_S = 24 * 3600  # a partial file this old was left by a run that ended badly

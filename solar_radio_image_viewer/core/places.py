@@ -205,7 +205,7 @@ COMMANDS = {
     "new images": Command("Time > Show new images as they are written", (), "follow the folder live watch"),
     "light curves": Command("Time > Light curves and spectra…", ("Ctrl+Shift+T",),
                             "lightcurve time series flux dynamic spectrum plot slit velocity speed source position centroid "
-                            "evolution find the burst", ("light curve", "lightcurve")),
+                            "evolution power law index straight line find the burst", ("light curve", "lightcurve")),
     # --------------------------------------------------------------- Combine
     "composite": Command("Combine > Composite…", ("C",),
                          "combine stack overlay layers superimpose superpose blend rgb multi frequency frequencies on top of put over "
@@ -232,7 +232,7 @@ COMMANDS = {
     # ----------------------------------------------------------------- Tools
     "spectrum viewer": Command("Tools > Dynamic spectrum viewer", (), "dynspec type iii burst clean mask rfi flag spectrogram waterfall viewds"),
     "create spectra": Command("Tools > Dynamic spectra from Measurement Sets…", (), "create make ms dynspec spectrogram waterfall createds"),
-    "calibration tables": Command("Tools > Calibration tables", (), "visualizer caltable gaintable gain bandpass selfcal viewcaltable"),
+    "calibration tables": Command("Tools > Calibration tables", (), "visualizer caltable gaintable gain bandpass selfcal spectral window viewcaltable"),
     "convert files": Command("Tools > Convert files…", (), "conversion transform batch folder many images"),
     "move the sun": Command("Tools > Move the Sun to its place…", ("Ctrl+P",),
                             "solar phase centre center shift align offset wrong position gaussian fit of mass"),

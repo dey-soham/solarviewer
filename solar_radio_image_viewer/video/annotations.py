@@ -20,6 +20,7 @@ import numpy as np
 
 from ..processing.planes import plane_path
 from ..processing.sky_view import moved_boxes, place_of_shape, put_shape
+from ..utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ def annotation_counts(annotations):
     for key, one in (("shapes", "shape"), ("texts", "text"), ("arrows", "arrow")):
         n = len((annotations or {}).get(key, []))
         if n:
-            parts.append(f"{n} {one}{'s' if n > 1 else ''}")
+            parts.append(counted(n, one))
     return ", ".join(parts) or "none"
 
 

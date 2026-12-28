@@ -49,7 +49,7 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 
 - **Regions** — Statistics, histogram and flux density of rectangles and ellipses, turned ones too, each with its name and all of them in a table; region files of CASA and DS9 in and out
 - **Light curves and spectra** — Through all images of a folder: light curves, spectra, the dynamic spectrum of a region, time–distance maps with speeds, and the position of a source
-- **Fit a source** — A 2D Gaussian, with the size deconvolved from the beam
+- **Fit a source** — A 2D Gaussian, with its size without the blur of the beam (deconvolved) too
 - **Ruler and profile** — Distances, and cuts saved as CSV with pixel and sky positions
 - **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
 
@@ -68,7 +68,7 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 
 ### 🌐 Data
 
-- **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept in a local cache; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
+- **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept on this computer; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
 - **Images of the Sun (Helioviewer)** — SDO, SOHO, STEREO, Solar Orbiter and more, and OVRO-LWA's daily movie, around the time of your image: played, as differences, one over another, saved as MP4, GIF and PNG, and the image's FITS in the viewer, in a new tab, beside your image or as contours
 - **Solar images from the archives** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
 - **Dynamic spectra from the archives** — As FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)

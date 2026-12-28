@@ -261,6 +261,8 @@ class TimeSeriesWindow(ViewWindow):
         self._say_progress()
 
     def _page_changed(self):
+        if self._closed:  # (a field says what was typed as the window goes, whose picture is let go by then)
+            return
         self._show_head()
         self._say_progress()
 

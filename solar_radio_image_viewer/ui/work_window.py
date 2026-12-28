@@ -122,9 +122,11 @@ class Rows(QGridLayout):
         ``wide`` as all the rows, under it. ``note`` is a line of small text under
         the field, about it. Returns the name's label."""
         label, row = NameLabel(name), self.rowCount()
-        label.rows = self  # (whose it is: to look for it among all that is in a window takes milliseconds)
+        label.rows, label.over = self, None  # (whose it is: to look for it among all that is in a window takes milliseconds)
         only_words = isinstance(field, QLabel) and not wide
-        if only_words:  # (which may be several lines: the name stands beside the first)
+        about = only_words and not name  # (words about the rows over them, as near to those as they are to each other)
+        label.least = 0 if about else CONTROL_HEIGHT
+        if only_words and not about:  # (which may be several lines: the name stands beside the first)
             _as_in_a_field(label)
             _as_in_a_field(field)
         if note is not None:
@@ -139,21 +141,26 @@ class Rows(QGridLayout):
             self.addLayout(both, row, 0, 1, 2)
             both.addWidget(label)
             (both.addLayout if isinstance(field, QLayout) else both.addWidget)(field)
+            label.over = field
         else:
             self.addWidget(label, row, 0, Qt.AlignTop if only_words else Qt.Alignment())
-            self.setRowMinimumHeight(row, CONTROL_HEIGHT)
+            self.setRowMinimumHeight(row, label.least)
             (self.addLayout if isinstance(field, QLayout) else self.addWidget)(field, row, 1)
         if not isinstance(field, QLayout):
             label.setBuddy(field)
         return label
 
     def show_row(self, label, shown):
-        """The row that ``label`` names, a widget in one line, is there only while
-        ``shown``: what it sets has a meaning."""
+        """The row that ``label`` names, a widget in one line or under its name,
+        is there only while ``shown``: what it sets has a meaning."""
+        if label.over is not None:
+            for widget in (label, label.over):
+                widget.setVisible(shown)
+            return
         row = self.getItemPosition(self.indexOf(label))[0]
         for widget in (label, self.itemAtPosition(row, 1).widget()):
             widget.setVisible(shown)
-        self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
+        self.setRowMinimumHeight(row, label.least if shown else 0)
 
 
 def _as_in_a_field(words):
@@ -211,7 +218,6 @@ class WindowHead(QFrame):
         self.subject = ElidedLabel(role="Strong")
         self.subject.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.change_button = link_button("Change…", self._change)
-        self.change_button.setAutoDefault(False)
         self.change_button.hide()
         self._changes = None
         self._icons = []  # of the steps: (the button, set_icon's name, its ink)
@@ -336,7 +342,6 @@ class _Done(QWidget):
         for label in (self.said, self.where):
             label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.folder_link = link_button("Show in folder", lambda: show_in_folder(self.path))
-        self.folder_link.setAutoDefault(False)
         self.close_line = QToolButton()
         self.close_line.setObjectName("RowButton")
         self.close_line.setFixedSize(24, 24)

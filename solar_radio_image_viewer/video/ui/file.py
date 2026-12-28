@@ -27,16 +27,14 @@ from ...ui.styles import SPACE_XS
 from ...ui.widgets import ElidedLabel, as_typed, link_button
 from ...utils.saved_settings import saved
 from ...utils.sizes import size_text
-from ...utils.words import counted
+from ...utils.words import counted, duration
 from ..creator import QUALITY_CRF
 from ..output import EXTENSIONS, H264_EXTENSIONS, with_extension, with_format
-from .helpers import OUTPUT_FORMATS, _format_duration, beside, enable_with_reason, offer
+from .helpers import OUTPUT_FORMATS, beside, enable_with_reason, offer
 from .progress import Job
 
 VIDEO_FOLDER = "video/folder"  # (setting) of the last video
 NAME_OF_1_4 = "output_video"  # as it proposed
-# What a difference adds to the name of its video
-MINUS = {"running": "minus the image before", "base": "minus the base", "ratio": "divided by the base"}
 
 
 def encoded_size(frame, ext, options):
@@ -298,7 +296,7 @@ class FileMixin:
             says_it = unit == "MHz" and number in of  # (the folder has the frequency in its name)
             stokes = self.stokes_combo.currentText()
             parts = [of, "" if says_it else plan.source, "" if stokes == "I" else f"Stokes {stokes}"]
-        parts += [of_times(plan.updates.get("frame_times") or plan.span), MINUS.get(self._difference(), "")]
+        parts += [of_times(plan.updates.get("frame_times") or plan.span), self._difference_said()]
         name = " ".join(filter(None, parts))
         for long, short in (*SHORTER, (" · ", " ")):
             name = re.sub(long, short, name)
@@ -359,7 +357,7 @@ class FileMixin:
         said = [counted(images, "image")]
         if ext != ".png":
             fps = min(fps, 50) if ext == ".gif" else fps  # (see creator's GIF writer)
-            said.append(_format_duration(images / fps))
+            said.append(duration(images / fps))
         said.append(f"{width} × {height} px")
         if self._estimate is not None and self._estimate[0] == self._estimate_settings() and self._estimate[2]:
             said.append(f"about {size_text(self._estimate_size(self._estimate[2], images))}")

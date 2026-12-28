@@ -648,12 +648,11 @@ def unfollowed(pane, page):
     letter = page.letter(active)
     kind, active_kind = frame_kind(pane), frame_kind(active)
     if kind != active_kind:
-        own = FRAME_NAMES.get(kind, "no sky frame")
-        theirs = FRAME_NAMES.get(active_kind, "no sky frame")
+        own, theirs = (
+            f"an image in {FRAME_NAMES[one]}" if one in FRAME_NAMES else "an image without coordinates" for one in (kind, active_kind))
         return (
-            f"Linked, but its own view: a {own} image cannot follow the "
-            f"{theirs} image of picture {letter}",
-            "Other frame",
+            f"Linked, but its own view: {own} cannot follow {theirs}, as picture {letter} is",
+            "Other coordinates",
         )
     distance = apart(pane, active)
     if distance is not None:
