@@ -21,6 +21,7 @@ from ..ui.widgets import DecimalSpinBox
 logger = logging.getLogger(__name__)
 
 NAMES = 104  # pixels for the names in the viewer's panel, of which "Frequency axis" is the longest: all fields are in line
+QUANTITIES = ("amplitude", "intensity", "power", "flux", "flux density")  # what files have as BUNIT that is no unit
 
 
 def utc(seconds, digits=6):
@@ -38,6 +39,14 @@ def clock(seconds, digits=2, dated=False):
     when = utc(seconds, digits or 3)
     text = f"{when:%H:%M:%S.%f}"[: 8 + (digits + 1 if digits else 0)]
     return f"{when:%m-%d} {text}" if dated else text
+
+
+def length_text(seconds):
+    """How long something is: "12.5 h", "15 min"."""
+    for unit, length in (("days", 86400), ("h", 3600), ("min", 60)):
+        if seconds >= 0.995 * (2 if unit == "days" else 1) * length:
+            return f"{round(seconds / length, 1):g} {unit}"
+    return f"{round(seconds, 1):g} s"
 
 
 def times_text(first, last):

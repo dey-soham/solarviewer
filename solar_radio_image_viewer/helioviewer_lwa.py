@@ -95,10 +95,6 @@ def band_name(band):
     return f"LWA {band} MHz"
 
 
-def is_lwa(entry):
-    return bool(entry) and isinstance(entry[1], str) and entry[1].startswith(LAYER)
-
-
 def view_of(entry):
     """``MONTAGE`` or a band's MHz."""
     return entry[1][len(LAYER):]

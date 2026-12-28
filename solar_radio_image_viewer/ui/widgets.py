@@ -30,7 +30,6 @@ Pieces every window is built from, so they all read the same way.
 - ``StatusDotButton``: a status bar button led by a green or red dot
 - ``ScrollPage``: a page of controls that scrolls where there is no room for
   all of it
-- ``StatusBar``: a window's line of messages, in line with its contents
 - ``key_caps``: a keyboard shortcut drawn as keys
 """
 
@@ -54,9 +53,7 @@ from PyQt5.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSlider,
-    QStatusBar,
     QStyle,
-    QStyleOption,
     QStyleOptionFrame,
     QToolButton,
     QToolTip,
@@ -281,27 +278,6 @@ def vrule(height=20, parent=None):
     line.setFrameShape(QFrame.NoFrame)
     line.setFixedHeight(height)
     return line
-
-
-class StatusBar(QStatusBar):
-    """The line of messages at the foot of a window. Qt begins one 6 px from
-    the edge, whatever margin the window has, and lets a long one run on under
-    what stands at the right."""
-
-    def paintEvent(self, event):
-        text = self.currentMessage()
-        if not text:
-            super().paintEvent(event)
-            return
-        painter = QPainter(self)
-        option = QStyleOption()
-        option.initFrom(self)
-        self.style().drawPrimitive(QStyle.PE_PanelStatusBar, option, painter, self)
-        beside = [w.x() for w in self.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if w.isVisible()]
-        room = self.rect().adjusted(SPACE_L, 0, 0, 0)
-        room.setRight(min(beside, default=self.width()) - SPACE_S)
-        painter.setPen(self.palette().color(QPalette.WindowText))
-        painter.drawText(room, Qt.AlignLeft | Qt.AlignVCenter, self.fontMetrics().elidedText(text, Qt.ElideRight, room.width()))
 
 
 def empty_note(text, parent=None):
@@ -663,13 +639,6 @@ class PercentEdit(QLineEdit):
         self._unit = inline_unit(self, unit)
         self._write()
         self.editingFinished.connect(self._typed)
-
-    def set_steps(self, low, high, step, unit):
-        """What can be typed from now on, and in which ``unit``."""
-        self._low, self._high, self._step = low, high, step
-        if unit != self._unit.text():
-            self._unit.setText(unit)
-            self._write()
 
     def values(self):
         return self._values

@@ -4,7 +4,7 @@ them is in the hand. Under them the ways to look: the whole image, the Sun,
 closer and farther.
 """
 
-from PyQt5.QtCore import QPoint, QRectF, QSize, Qt
+from PyQt5.QtCore import QPoint, QRectF, Qt
 from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import (
     QAction,
@@ -99,15 +99,6 @@ class RailMixin(ToolCardMixin):
         if slot is not None:
             action.triggered.connect(lambda _checked=False: slot())
         return action
-
-    @staticmethod
-    def _tool_button(action):
-        button = QToolButton()
-        button.setDefaultAction(action)
-        button.setAccessibleName(action.toolTip().partition(" (")[0])  # ("Composite")
-        button.setIconSize(QSize(16, 16))
-        button.setAutoRaise(True)
-        return button
 
     def setup_tools(self):
         """The actions of the tools and of the ways to look. Their tooltips say

@@ -135,12 +135,17 @@ def _lines(path, within=0):
 
 
 def host_names(text):
-    """The servers named in a config's ``text``, in alphabetical order (its
-    patterns are for others)."""
+    """The servers named in a config's ``text``, in alphabetical order, node2 before
+    node10 (its patterns are for others)."""
     # (paramiko's get_hostnames fails on a Match, which names none)
     hosts = "\n".join(line for line in text.splitlines() if re.match(r"\s*host\b", line, re.IGNORECASE))
     names = SSHConfig.from_text(hosts).get_hostnames()
-    return sorted((n for n in names if not re.search(r"[*?!]", n)), key=str.lower)
+    return sorted((n for n in names if not re.search(r"[*?!]", n)), key=_as_counted)
+
+
+def _as_counted(name):
+    """What a ``name`` is sorted by: the numbers in it (every other piece) as numbers."""
+    return [int(part) if at % 2 else part for at, part in enumerate(re.split(r"(\d+)", name.lower()))]
 
 
 def look_up(text, name, port=None, user=None, hostname=None):

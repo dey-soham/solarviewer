@@ -27,6 +27,7 @@ from .page import (
     frame_time,
     frequency_colours,
     hint,
+    in_short,
     iso_time,
     key_of,
     length_choice,
@@ -180,7 +181,7 @@ class SourcePositionPage(CurvesPage):
             return f"The sources in {len(self.regions)} regions"
         else:
             region = self.regions[0]
-        return f"The source in {region.name}" if region is not None else "The brightest source"
+        return f"The source in {in_short(region.name)}" if region is not None else "The brightest source"
 
     def how_to(self):
         return super().how_to() if self.against_time else "Click to go to the image of a frequency"
