@@ -53,6 +53,7 @@ STEP_BEHIND_S = 0.015
 SUN_AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun for whatever asks where it is
 # What a step gets from _load_file_index for a file that holds no image to show
 PASSED_OVER = "passed over"
+NEIGHBOURS_UNKNOWN = "Stopped: the images beside this one are not known"
 KIND_ALONE = re.compile(r"\*(\.[^.*?[]+(\.[gf]z)?)?")  # *.fits, *.fits.fz or *: a filter by the kind of file
 
 
@@ -583,7 +584,7 @@ class FileNavigationMixin:
             )
         except Exception as e:
             if isinstance(e, Cancelled):
-                self.show_status_message("Stopped: the images beside this one are not known")
+                self.show_status_message(NEIGHBOURS_UNKNOWN)
             else:
                 logger.error(f"Could not list {self._file_base_dir}: {e}")
                 self.show_status_message(f"{self._folder_name()} could not be read: {why_failed(e)}")
@@ -907,18 +908,26 @@ class FileNavigationMixin:
             if current():
                 self._take_server_listing(entries)
 
+        def without(said):
+            self._folder_unlisted = True
+            self._take_server_listing([])
+            self.show_status_message(said)
+
         def on_error(reason):
             if current():
                 logger.warning(f"Failed to list {folder} on the server: {reason}")
-                self._folder_unlisted = True
-                self._take_server_listing([])
-                self.show_status_message(f"{folder} could not be read: {clause(str(reason))}")
+                without(f"{folder} could not be read: {clause(str(reason))}")
+
+        def stop():
+            thread.cancel()
+            if current():
+                without(NEIGHBOURS_UNKNOWN)
 
         thread.finished.connect(on_listed)
         thread.error.connect(on_error)
         FileNavigationMixin._remote_listings.add(thread)
         ended = base_finished(thread)
-        ended.connect(begin_activity(f"Listing {folder}…", self, blocking=False).finish)
+        ended.connect(begin_activity(f"Listing {folder}…", self, blocking=False, stop=stop).finish)
         ended.connect(lambda: FileNavigationMixin._remote_listings.discard(thread))
         if on_done is not None:
             ended.connect(on_done)

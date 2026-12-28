@@ -365,12 +365,19 @@ class ToolLink(QObject):
                 remote, files, reference, target, freq_mhz, passing, progress, lambda: request != self._request
             )
         )
-        task = track_thread(job, "Finding the image…", self.main_window)
+        task = track_thread(job, "Finding the image…", self.main_window, stop=lambda: self._stop_looking(request))
         job.progress.connect(
             lambda done, total: task.update(label="Reading the images' times…", done=done, total=total)
         )
         job.done.connect(lambda result: self._found(request, tab, files, target, freq_mhz, passing, result))
         job.start()
+
+    def _stop_looking(self, request):
+        """The Stop of its pill was pressed: no image is shown for that time."""
+        if request == self._request:
+            self._request += 1  # (it is given up, as for a later time)
+            self._looking = self._waits = None
+            self._refuse("Stopped: the image of that time was not looked for")
 
     @staticmethod
     def _plane_about(tab, target, freq_mhz):

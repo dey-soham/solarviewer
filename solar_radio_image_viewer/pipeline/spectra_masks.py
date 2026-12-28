@@ -467,7 +467,7 @@ class SpectraMasksMixin:
         method, reach = o["fill"], o["reach"]
         job = _RemoteRead(lambda: fill_flagged(data, fill, method, reach, alone=settings.alone), self)
         job.key = key
-        job.task = track_thread(job, "Filling the gaps…", self)
+        job.task = track_thread(job, "Filling the gaps…", self, stop=lambda: self._leave_blank(job, key, raw, data))
         self._fill_job = job
 
         def done(filled):
@@ -488,6 +488,23 @@ class SpectraMasksMixin:
         job.finished.connect(job.deleteLater)
         job.start()
         return data
+
+    def _leave_blank(self, job, key, raw, data):
+        """The Stop of the filling was pressed: the gaps stay, till others are flagged or
+        another page is shown."""
+        job.stop()
+        if self._fill_job is job:
+            self._fill_job = None
+            self._fill_cache = (key, raw, data)
+        self.statusBar().showMessage("Stopped: what was flagged stays blank", 5000)
+
+    def _stop_looking(self):
+        """The Stop of the search was pressed: interference is left in."""
+        if self._rfi_job is not None:
+            self._rfi_job.stop()
+            self._rfi_job = None
+        self.onRfiToggled(False)
+        self.statusBar().showMessage("Stopped: interference is left in the spectrum", 5000)
 
     def _show_rfi_extras(self, time_axis, freq_axis):
         """With automatic flags: their tint (if chosen), each channel's
@@ -562,7 +579,7 @@ class SpectraMasksMixin:
 
         job = _RemoteRead(work, self)
         job.key = key
-        job.task = track_thread(job, "Looking for interference…", self)
+        job.task = track_thread(job, "Looking for interference…", self, stop=self._stop_looking)
         self._rfi_job = job
 
         def done(found):

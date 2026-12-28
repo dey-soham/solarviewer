@@ -591,7 +591,7 @@ def make_folder(conn, path):
     """Make the folder ``path`` on the server, and those above it."""
     rc, out = _run(conn, "mkdir -p -- %s" % _q(path), timeout=30)
     if rc != 0:
-        raise RemoteError(_text(out).strip().rsplit(": ", 1)[-1] or "mkdir failed")
+        raise RemoteError(_text(out).strip().rsplit(": ", 1)[-1] or "the folder could not be made")
 
 
 def _path_args(paths_or_dir):
@@ -622,7 +622,7 @@ def inspect_remote(conn, runtime, engine_source, paths_or_dir):
         try:
             return json.loads(summaries[-1])
         except ValueError as e:
-            raise RemoteError("unreadable summary from the server: %s" % e)
+            raise RemoteError("the answer of the server could not be read: %s" % e)
     if errors:
         raise RemoteError(errors[-1])
     low = text.lower()
@@ -1042,8 +1042,7 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
                            info.get("NODE", "").strip() or info.get("CUR", "").strip())
         except (TimeoutError, RemoteError) as e:
             adopted = _find_started(lambda: _adopt_direct(conn, jobdir), e, jobdir)
-            failure = RemoteError("could not start the job: %s; no job with id %s was found "
-                                  "on the server" % (e, job_id))
+            failure = RemoteError(_NOT_STARTED % (e, job_id))
         if adopted:
             handle_id, submitted, node = "%s:%s" % (adopted[0], adopted[1]), adopted[2], adopted[3]
     else:
@@ -1063,15 +1062,14 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
             # sbatch or a site wrapper may come before or after it)
             sid = next((m.group(1) for m in map(_SBATCH_ID_RE.match, (l.strip() for l in lines[1:])) if m), "")
             if rc != 0 or not sid:
-                failure = RemoteError("sbatch failed: %s" % " ".join(lines[1:])[:400])
+                failure = RemoteError("Slurm did not take it: %s" % " ".join(lines[1:])[:400])
                 if rc == 0 or sid:  # the output is unclear: the job may be queued
                     adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), failure, jobdir)
             else:
                 adopted = (sid, float(lines[0]) if lines[0].isdigit() else 0.0)
         except (TimeoutError, RemoteError) as e:
             adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), e, jobdir)
-            failure = RemoteError("could not submit the job: %s; no job with id %s was found "
-                                  "on the server" % (e, job_id))
+            failure = RemoteError(_NOT_STARTED % (e, job_id))
         if adopted:
             handle_id, submitted = adopted[0], adopted[1]
             log_path = posixpath.join(jobdir, "slurm-%s.log" % handle_id)
@@ -1086,6 +1084,9 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
     return handle
 
 
+_NOT_STARTED = "the job could not be started: %s. No job with the id %s was found on the server"
+
+
 def _find_started(lookup, failure, jobdir):
     """What ``lookup`` finds of a job whose launch ``failure`` left uncertain.
     None when the server confirms there is none; a RemoteError (not a blind
@@ -1094,8 +1095,8 @@ def _find_started(lookup, failure, jobdir):
         return lookup()
     except (TimeoutError, RemoteError) as e:
         why = str(e) if str(e) == str(failure) else "%s; then %s" % (failure, e)
-        raise RemoteError("could not tell whether the job started: %s. Look on the server whether it runs "
-                          "before you start it again; its folder is %s" % (why, jobdir)) from e
+        raise RemoteError("whether the job started is not known: %s. Look on the server whether it runs "
+                          "before you start it again: its folder is %s" % (why, jobdir)) from e
 
 
 # ---------------------------------------------------------------- status
@@ -1497,7 +1498,7 @@ def connect_job_node(conn, handle, node=None):
             return hook(node)
         params = getattr(conn, "connect_params", None)
         if not params:
-            raise RemoteError("no connection parameters to connect to %s with" % node)
+            raise RemoteError("how to connect to %s is not known" % node)
         new = type(conn)()
         new.connect(**dict(params, host=node, username=params.get("username") or conn.username))
         return new
@@ -1565,10 +1566,10 @@ def _cancel(conn, handle):
         if word in ("SENT", "GONE"):
             return True
         if word == "UNKNOWN":
-            raise RemoteError("squeue could not say whether job %s is still running: %s" % (sid, detail[:300]))
+            raise RemoteError("Slurm could not say whether the job %s still runs: %s" % (sid, detail[:300]))
         if word == "MISMATCH":
-            raise RemoteError("Slurm job %s is not this job (it is %s): not cancelled" % (sid, detail[:200]))
-        raise RemoteError("scancel of job %s failed: %s" % (sid, (detail or _text(out))[:300]))
+            raise RemoteError("the Slurm job %s is another one (%s): it was not stopped" % (sid, detail[:200]))
+        raise RemoteError("Slurm did not stop the job %s: %s" % (sid, (detail or _text(out))[:300]))
 
     pid, start = _split_direct(handle)
     if not pid.isdigit() or not start.isdigit():
@@ -1706,7 +1707,7 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
             try:
                 sftp.get(r, partial, callback=cb)
                 if os.path.getsize(partial) != sizes[r]:
-                    raise RemoteError("size mismatch after transfer of %s" % r)
+                    raise RemoteError("%s did not come whole" % r)
                 target = _free_name(target)  # (another file may have appeared)
                 os.rename(partial, target)
             except BaseException:

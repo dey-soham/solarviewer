@@ -3659,7 +3659,7 @@ class DynamicSpectraDialog(WorkWindow):
     @staticmethod
     def _submit_error(e):
         text = plain_error(e)
-        told = isinstance(e, FileExistsError) or text.startswith("could not ")  # (what went wrong, on its own)
+        told = isinstance(e, FileExistsError) or text.startswith(("the job could not", "whether the job"))  # (it says what went wrong)
         return capital(text) if told else ended(because("The job could not be started", why_failed(e)))
 
     def _clear_outcome(self):
@@ -4619,9 +4619,10 @@ class DynamicSpectraDialog(WorkWindow):
             return
         path = os.path.abspath(path)
         # SolarViewer shows it in its one viewer window; without SolarViewer, a viewer of its own
+        process = None
         if not self._link.send({"open_spectrum": path}):
             try:
-                subprocess.Popen(
+                process = subprocess.Popen(
                     viewer_command(self.theme, path), start_new_session=True, env=own_environment(), cwd=working_folder(),
                 )
             except Exception:
@@ -4630,7 +4631,12 @@ class DynamicSpectraDialog(WorkWindow):
         # A second press would start a second viewer before the first is up
         for button in (self.open_btn, self.last_btn):
             button.setEnabled(False)
-        self._viewer_opening = begin_activity("Opening the viewer…", self, blocking=False)
+
+        def stop():
+            process.terminate()
+            self._viewer_started()
+
+        self._viewer_opening = begin_activity("Opening the viewer…", self, blocking=False, stop=stop if process else None)
         self._viewer_timer.start(VIEWER_START_MS)
 
     def _viewer_started(self):

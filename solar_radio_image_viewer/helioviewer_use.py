@@ -218,7 +218,7 @@ def add_contour_layer(opener, path, frame, name, say):
     if layer.get("contour_data") is None:
         pane.contour_layers.remove(layer)
         why = layer.get("why_not")
-        say(because(f"The contours of {path.name} could not be read", clause(why)) if why else "Stopped: no contours were drawn")
+        say(because(f"The contours of {path.name} could not be read", clause(why)) if why else f"Stopped: {path.name} was not read")
         return None
     layer["pos_levels"] = _outlines(np.asarray(layer["contour_data"])) or layer["pos_levels"]
     if switch is not None and not switch.isChecked():

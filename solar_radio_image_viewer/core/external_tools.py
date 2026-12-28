@@ -188,7 +188,7 @@ class ExternalToolsMixin:
         process ends: its window comes seconds after the process does. From
         then on, watch for it to crash. A spectrum at ``path`` is remembered
         once it is up; ``already`` is how long the tool's log was before."""
-        task = begin_activity(f"Starting {name}…", self, blocking=False)
+        task = begin_activity(f"Starting {name}…", self, blocking=False, stop=process.terminate)
         link = getattr(self, "_tool_link", None)
         until = time.monotonic() + (TOOL_HELLO_S if link is not None else TOOL_START_S)
         starting = tool, process
@@ -207,7 +207,10 @@ class ExternalToolsMixin:
                 timer.deleteLater()
                 if link is not None:
                     link.launch_failed(tool)
-                self._say_tool_stopped(tool, name, process.returncode, already, "as it started")
+                if task.stopping:
+                    self.statusBar().showMessage(f"Stopped: {name} was not opened", 8000)
+                else:
+                    self._say_tool_stopped(tool, name, process.returncode, already, "as it started")
                 return
             if path and tool == SPECTRUM_VIEWER:
                 remember_image(path)

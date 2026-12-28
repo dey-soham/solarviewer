@@ -29,7 +29,7 @@ from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
 from ..ui.errors import ask
 from ..ui.geometry import bring_forward
-from ..ui.messages import fault
+from ..ui.messages import THE_PAGE, fault
 from ..ui.open_image import choose_image
 from ..ui.recent_files import (
     forget_spectrum,
@@ -40,7 +40,7 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
-from ..utils.reasons import clause, why_failed
+from ..utils.reasons import capital, clause, why_failed
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)
@@ -315,7 +315,7 @@ class SpectraFilesMixin:
     ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
     ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
     ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
-    ``_time_dim``, ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
+    ``_time_dim``, ``_total_pages``, ``_updateNavigationStats``,
     ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
     ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
     ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
@@ -578,7 +578,7 @@ class SpectraFilesMixin:
             return _local_block_stats(image, time_dim, skip)
 
         job = _RemoteRead(work, self)
-        job.task = track_thread(job, "Reading every sample for the strip…", self)
+        job.task = track_thread(job, "Reading every sample for the strip…", self, stop=self._stop_strip)
         self._overview_job = job
         hdul, index = self.hdul, self._image_index
 
@@ -1218,13 +1218,8 @@ class SpectraFilesMixin:
         def failed(message):
             if read.stopped or hdul is not self.hdul:
                 return
-            logger.error(f"{self._reading(page_idx)} failed: {message}")
             if page_idx == self._current_page:
-                self._pending_page = -1  # (nothing more comes)
-                self._update_status_summary()
-                preview = ". This is only its preview" if self._previewing() else ""
-                self._unread = f"{self._reading(page_idx)} failed: {message}{preview}"
-                self.statusBar().showMessage(self._unread)
+                self._go_without(page_idx, "could not be read", message)
 
         def progress(done_bytes, total):
             if read is self._page_read and total:
@@ -1236,10 +1231,28 @@ class SpectraFilesMixin:
         read.finished.connect(finished)
         read.start()
 
-    def _reading(self, page_idx):
-        """"Reading page 3 from the server"."""
-        part = "the time range" if self._nav_mode == "Range" else f"page {page_idx + 1}"
-        return f"Reading {part}{' from the server' if self._remote else ''}"
+    def _page_name(self, page_idx):
+        return {"Range": "the time range", "Full": "the whole file"}.get(self._nav_mode, f"page {page_idx + 1:,}")
+
+    def _go_without(self, page_idx, what, why=""):
+        """The page shown does not come ("could not be read", and ``why``; or "was not
+        read", as its Stop was pressed): its preview stays, and the banner says so."""
+        self._pending_page = -1  # (nothing more comes)
+        self._update_status_summary()
+        what = f"{capital(self._page_name(page_idx))} {what}"
+        advice = "This is only its preview." if self._previewing() else ""
+        if why:
+            fault(self, what, why, ("Try again", self.loadSlice), advice, about=THE_PAGE)
+        else:
+            self.faults.say(" ".join(filter(None, (f"{what}.", advice))), "info", ("Read it", self.loadSlice), about=THE_PAGE)
+
+    def _stop_page(self, page_idx):
+        """The Stop of the page that is waited for was pressed."""
+        read = self._remote_reads.pop(page_idx, None)
+        if read is not None:
+            read.stop()
+        self._end_page_wait()
+        self._go_without(page_idx, "was not read")
 
     def _wait_for_page(self, page_idx):
         """The pill says the view is waiting for page ``page_idx``, being
@@ -1248,14 +1261,19 @@ class SpectraFilesMixin:
         read = self._remote_reads.get(page_idx)
         if read is None:
             return
-        read.waited = f"{self._reading(page_idx)}…"
-        read.task = begin_activity(read.waited, self, blocking=False)
+        read.waited = f"Reading {self._page_name(page_idx)}{' from the server' if self._remote else ''}…"
+        read.task = begin_activity(read.waited, self, blocking=False, stop=lambda: self._stop_page(page_idx))
         self._page_read = read
 
     def _end_page_wait(self):
         read, self._page_read = self._page_read, None
         if read is not None:
             read.task.finish()
+
+    def _stop_strip(self):
+        """The Stop of its pill was pressed: the strip stays as its preview."""
+        self._stop_overview()
+        self.statusBar().showMessage(f"Stopped: the strip has one sample in {self._lowres_skip:,}", 5000)
 
     def _stop_overview(self):
         if self._overview_job is not None:

@@ -670,7 +670,7 @@ class Player(QObject):
         self._late = late
 
     def _say_waiting(self):
-        self._waiting = begin_activity("Reading the images…", self._page, blocking=False)
+        self._waiting = begin_activity("Reading the images…", self._page, blocking=False, stop=self.stop)
 
     def _still(self):
         """Whether nothing moves the view of the panes that play, nor (while

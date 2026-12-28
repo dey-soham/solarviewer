@@ -796,8 +796,7 @@ def _reason(error, is_table):
     if isinstance(error, OSError) and error.errno and not isinstance(error, IsADirectoryError):
         return sentence(why_failed(error))
     if is_table:
-        said = str(error)
-        return f"{said}{'' if said.endswith('.') else '.'} {caltables.SHOWN}"
+        return f"{sentence(why_failed(error))} {caltables.SHOWN}"
     reason = "It could not be read as a NumPy file."
     if isinstance(error, caltables.NotShown):
         reason = str(error)
