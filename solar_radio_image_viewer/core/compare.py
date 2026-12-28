@@ -1243,6 +1243,8 @@ class ImagePage(QWidget):
         if pane is None:
             return False
         self.set_active_pane(pane)
+        pane.goes_again = True
+        pane.await_image(path, at_once=True)
         loaded = self._open_at(pane, path, position)
         if not loaded or pane.current_image_data is None:
             self.remove_pane(pane)
@@ -1284,6 +1286,8 @@ class ImagePage(QWidget):
             if pane is None:
                 return
             self.set_active_pane(pane)
+            pane.goes_again = True
+            pane.await_image(local_path, at_once=True)
             loaded = pane.show_remote_image(window, local_path, is_remote, folder)
             if not loaded or pane.current_image_data is None:
                 self.remove_pane(pane)

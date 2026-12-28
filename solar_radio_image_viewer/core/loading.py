@@ -9,7 +9,11 @@ drawing; the tab's state changes only once the read is complete.
 
 import logging
 import os
+from typing import NamedTuple
 
+from PyQt5.QtCore import QTimer
+
+from ..ui.activity import SHOW_AFTER_MS
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
 from ..processing.casa_tasks import CasaMissing
@@ -46,6 +50,16 @@ NO_BEAM = (
     "This image has no beam information" if CASA_AVAILABLE else f"The beam is read with CASA, which {NO_CASA}"
 
 )
+KNOWN = ImageNotShown, ImageUnreadable, CasaMissing  # errors that say themselves what is wrong
+
+
+class NoImage(NamedTuple):
+    """The image that a pane without one was to show: it is being read, or did
+    not open."""
+
+    path: str  # as the path field has it
+    why: str = ""  # it did not, in a sentence
+    advice: str = ""  # and in another what one can do
 
 
 def why_not_shown(name, error):
@@ -68,8 +82,7 @@ def why_not_shown(name, error):
 
 def why_in_short(name, error):
     """The same in a line, to go behind what did not work of ``name``."""
-    known = isinstance(error, (ImageNotShown, ImageUnreadable, CasaMissing))
-    return why_not_shown(name, error)[0] if known else str(error)
+    return why_not_shown(name, error)[0] if isinstance(error, KNOWN) else str(error)
 
 
 def _casa_header(info, beam):
@@ -93,10 +106,10 @@ class LoadingMixin:
 
     ``_against``, ``_cached_imagename``,
     ``go_over_to_look``, ``_is_already_hpc``, ``contour_layers``,
-    ``current_roi``, ``downsample_toggle``, ``give_up_measuring``,
+    ``current_roi``, ``downsample_toggle``, ``empty_canvas``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
-    ``noaa_events_btn``, ``_plane_to_read``,
-    ``schedule_plot``,
+    ``noaa_events_btn``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
+    ``schedule_plot``, ``session_waiting``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
     ``_take_comparison``, ``_take_plane``, ``take_range``, ``tb_btn``, ``threshold``,
@@ -106,6 +119,45 @@ class LoadingMixin:
     batch_position = None  # (n, of) while this tab opens one of several images
     batch_refused = None  # then: takes (why it does not open, details), said with the others'
     stokes_note = ""  # why the image just opened is not in the product shown before it
+    no_image = None  # a NoImage, which the pane says in the place of the start page
+    goes_again = False  # made for an image, and closed if that does not open: who made it says so
+
+    def await_image(self, path, at_once=False):
+        """The pane is to show the image at ``path``. Without another it says so,
+        once that has taken a moment (or ``at_once``, where the start page was not
+        on the screen before). None: it is not going to, after all."""
+        self.no_image = NoImage(path) if path else None
+        if at_once or not path:
+            self.empty_canvas.refresh()
+        else:
+            QTimer.singleShot(SHOW_AFTER_MS, self._say_it_waits)
+
+    def _say_it_waits(self):
+        if self.no_image is not None and not self.no_image.why:
+            self.empty_canvas.refresh()
+
+    def say_why_no_image(self, path, error):
+        """``error`` kept the image at ``path`` from the pane, which says why if it
+        has no other. Returns whether that is all there is to say. It is not for an
+        error that nobody foresaw, whose details matter; nor does the pane say it of
+        one of several images, or if it goes again."""
+        has_another = self.current_image_data is not None or not path
+        said_elsewhere = self.batch_refused is not None or self.goes_again or self.session_waiting is not None
+        says, known = not (has_another or said_elsewhere or isinstance(error, Cancelled)), isinstance(error, KNOWN)
+        why = why_not_shown("It", error) if known else ("It could not be shown.", "")
+        self.no_image = NoImage(path, *why) if says else None
+        self.empty_canvas.refresh()
+        return says and known
+
+    def try_again(self):
+        """Open the image that did not once more: it may be there now, or whole."""
+        path = self.no_image.path
+        if self.open_server_place(path):
+            return
+        if os.path.exists(path):
+            self.open_path(path)
+        else:
+            self.open_image_path(path)  # (which says here that it is gone)
 
     def shown_name(self, imagename=None):
         """The name to give ``imagename`` (the tab's image): a view of it in
@@ -267,6 +319,8 @@ class LoadingMixin:
         Raises Cancelled if the user cancels the read, StokesUnavailable or
         ImageUnreadable if it fails; the tab is unchanged then.
         """
+        if self.current_image_data is None:
+            self.await_image(imagename, at_once=self.no_image is not None)
         target_size = self._load_target_size()
         rms_box = tuple(self.current_rms_box)
         against = self._against(imagename, self._plane_to_read()[0])

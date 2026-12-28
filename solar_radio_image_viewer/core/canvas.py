@@ -307,6 +307,8 @@ class CanvasMixin(PictureNotesMixin):
     def _show_canvas_page(self, shown=True):
         """The canvas in place of the empty state (or back). An overview of the
         folder stays while images come and go behind it."""
+        if shown:
+            self.no_image = None
         stack = getattr(self, "_canvas_stack", None)
         if stack is not None and not (shown and self.overview_open()):
             stack.setCurrentIndex(1 if shown else 0)
