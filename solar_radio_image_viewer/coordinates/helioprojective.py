@@ -39,7 +39,7 @@ try:
 except ImportError:
     sunpy_imported = False
 
-from ..processing.fits_io import is_fits, readable_image_path
+from ..processing.fits_io import history_line, is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
 from ..processing.layer_geometry import to_j2000
@@ -247,6 +247,13 @@ def _beam(header, psf=None):
     return None
 
 
+def _go_on(new, header):
+    """The HISTORY of ``header`` goes on in the ``new`` one. (That of a LASCO
+    image has tabs, which can be read but not written.)"""
+    for line in header.get("HISTORY", []):
+        new.add_history(history_line(str(line).replace("\t", " ")))
+
+
 def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_angle):
     """The FITS header of an image with the ``header`` of an RA/Dec one, on
     the pixels ``grid`` (a WCS, with the image's ``shape``) in Solar X/Y."""
@@ -284,8 +291,7 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
     if beam is not None:
         solar_header["BMAJ"], solar_header["BMIN"], angle = beam
         solar_header["BPA"] = angle - north_angle  # (from the north of the image's frame)
-    for line in header.get("HISTORY", []):
-        solar_header.add_history(line)
+    _go_on(solar_header, header)
     solar_header.add_history(f"Converted to helioprojective coordinates on {Time.now().isot}")
     return solar_header
 
@@ -513,8 +519,7 @@ def convert_hpc_to_radec(
             radec_header[f"{key}{axis}"] = str(value) if key in ("CTYPE", "CUNIT") else float(value)
     radec_header["RADESYS"] = "ICRS"
     radec_header["EQUINOX"] = 2000.0
-    for line in header.get("HISTORY", []):
-        radec_header.add_history(line)
+    _go_on(radec_header, header)
     radec_header.add_history(f"{RADEC_HISTORY} (rotated {-north_angle:.2f} deg)")
     fits.writeto(
         output_fits_file,

@@ -13,6 +13,7 @@ import numpy as np
 
 from .dependencies import IA
 from .fits_io import (
+    AS_IT_IS,
     as_fits,
     export_casa_image,
     fits_image_path,
@@ -126,7 +127,7 @@ def write_plane(imagename, outfile, plane, name=None):
         header.remove(key, ignore_missing=True)
     if planes[plane].name:
         header.add_history(history_line(f"{planes[plane].label}, of {name}, written with SolarViewer"))
-    fits.writeto(outfile, data, header, overwrite=True)
+    fits.writeto(outfile, data, header, overwrite=True, output_verify=AS_IT_IS)
 
 
 def _give_beam(header, imagename, channel):
@@ -211,7 +212,7 @@ def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plan
         if read.compared.kind == "ratio":
             header.remove("BUNIT", ignore_missing=True)
     header, data = with_stokes_axis(header, read.pix.T, stokes)
-    fits.writeto(outfile, data, header, overwrite=True)
+    fits.writeto(outfile, data, header, overwrite=True, output_verify=AS_IT_IS)
 
 
 def cut_region(imagename, outfile, box, region=None):
