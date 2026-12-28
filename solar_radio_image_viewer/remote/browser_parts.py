@@ -45,6 +45,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.fits_io import named_as_casa_image, named_as_fits, named_as_spectrum
 from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.controls import Switch
@@ -112,26 +113,7 @@ IMAGES = (CASA, FITS, SPECTRUM)  # what the main window opens
 FOLDERS = (FOLDER, TABLE)  # what opening goes into
 KIND_ICONS = {FOLDER: "folder", TABLE: "table", CASA: "image", FITS: "image", SPECTRUM: "spectrum", OTHER: "file"}
 
-_FITS_ENDINGS = (".fits", ".fts", ".fit")
-_SPECTRUM_NAME = re.compile(r"dyn_?spec|dspec|spectr", re.IGNORECASE)
 _TABLE_TYPES = {"Measurement Set": "MS", "Calibration": "Cal table"}
-
-
-def fits_named(name):
-    """Whether ``name`` is a FITS file's: .fits, .fts or .fit, also
-    compressed (.gz, .fz), as the main window opens them."""
-    lower = name.lower()
-    for suffix in (".gz", ".fz"):
-        if lower.endswith(suffix):
-            lower = lower[: -len(suffix)]
-    return lower.endswith(_FITS_ENDINGS)
-
-
-def casa_named(name):
-    """Whether a folder's ``name`` is a CASA image's (x.image, x.im,
-    x.image.pbcor...)."""
-    lower = name.lower()
-    return lower.endswith((".image", ".im")) or ".image." in lower
 
 
 def kind_of(entry):
@@ -141,11 +123,11 @@ def kind_of(entry):
     named as a dynamic spectrum; a header read can tell better) or OTHER."""
     if entry.is_dir:
         table = entry.table_type
-        if table == "Image" or (table is None and casa_named(entry.name)):
+        if table == "Image" or (table is None and named_as_casa_image(entry.name)):
             return CASA
         return TABLE if table else FOLDER
-    if fits_named(entry.name):
-        return SPECTRUM if _SPECTRUM_NAME.search(entry.name) else FITS
+    if named_as_fits(entry.name):
+        return SPECTRUM if named_as_spectrum(entry.name) else FITS
     return OTHER
 
 

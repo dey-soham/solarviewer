@@ -128,6 +128,7 @@ DRAWINGS = {
     "activity": "Solar activity…: page Info",
     "telescope": "Images of the Sun (Helioviewer)…: page Info",
     # Qt's file window
+    "monitor": "this computer",
     "list": "names only",
     "rows-3": "names, sizes and dates",
 }

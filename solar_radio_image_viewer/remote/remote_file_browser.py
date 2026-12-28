@@ -54,10 +54,8 @@ from .browser_parts import (
     HeaderDialog,
     PathBar,
     PlacesPanel,
-    casa_named,
     count_text,
     elide_name,
-    fits_named,
     header_kind,
     header_rows,
     left_out_text,
@@ -69,6 +67,7 @@ from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache, server_name
 from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError, close_later
 from .transfer import TransferLine
+from ..processing.fits_io import named_as_casa_image, named_as_fits
 from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
@@ -1110,7 +1109,7 @@ class RemoteFileBrowser(QDialog):
             text = paths.join(self._folder(), text)
         path = self._normalise(text)
         folder, name = paths.split(path)
-        if name and fits_named(name):
+        if name and named_as_fits(name):
             self._navigate(folder, select=path, typed=typed)
             return
         # Up to a folder above: the one come from, in it, selected
@@ -1322,7 +1321,7 @@ class RemoteFileBrowser(QDialog):
             RemoteFileBrowser._listing_cache[key] = (entries, time.time())
         # Inside a CASA image (its path typed): show it in its folder instead
         parent, name = paths.split(folder)
-        if casa_named(name) and parent != folder and any(
+        if named_as_casa_image(name) and parent != folder and any(
             e.name == "table.info" and not e.is_dir for e in entries
         ):
             stack = self._back[self.source]
@@ -1377,7 +1376,7 @@ class RemoteFileBrowser(QDialog):
         host = server_name(self.connection)
         return {
             e.path for e in entries
-            if (not e.is_dir or casa_named(e.name) or e.table_type == "Image")
+            if (not e.is_dir or named_as_casa_image(e.name) or e.table_type == "Image")
             and self.cache.get_cached_path(host, e.path, e.mtime, e.size)
         }
 
