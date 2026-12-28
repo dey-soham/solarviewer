@@ -143,7 +143,7 @@ def write_csv(path, profile):
 
 def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
     """The part of ``profile`` in ``view`` (from, to) on the empty ``figure``."""
-    from .spectra_figures import DAY0, name_frequencies, name_times, plain
+    from .spectra_figures import DAY0, Values, name_frequencies, name_times, plain
 
     p = profile
     ax = figure.add_subplot()
@@ -163,6 +163,7 @@ def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
     else:
         ax.set_xlabel("Sample" if p.along_time else "Channel")
     ax.set_ylabel(p.values_name)
+    ax.yaxis.set_major_formatter(Values())
     if title:
         ax.set_title(p.title)
     if grid:
