@@ -1185,6 +1185,7 @@ class RenderingMixin(ScreenPlotMixin):
         values), in plain figures."""
         from matplotlib.ticker import FuncFormatter
 
+        self._range_of_strip = vmin_val, vmax_val  # (for the next layout: what was drawn last may be another image)
         ax = self.image_plot.axes
         cb.set_label("")
         cb.ax.xaxis.set_ticks_position("top")
@@ -1581,9 +1582,9 @@ class RenderingMixin(ScreenPlotMixin):
         if self.shown_composite() is not None:
             margins = self.make_room_for_key(margins)
         self.figure.subplots_adjust(**margins)
-        if self.on_screen and self.compact_plot and self.colorbar is not None and self.image_plot is not None:
-            vmin, vmax, stretch, _gamma = self._last_norm_params  # (as many values as there is room for now)
-            self._style_compact_colorbar(self.colorbar, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
+        bar = getattr(self, "colorbar", None)
+        if self.on_screen and bar is not None and bar.orientation == "horizontal":  # (the strip over a compact plot)
+            self._style_compact_colorbar(bar, *self._range_of_strip)
         self.mark_composite()
 
     def _margins_for_fonts(self):
