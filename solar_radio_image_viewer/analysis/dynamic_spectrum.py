@@ -339,7 +339,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
 
     def why_not_written_as(self, kind):
         if kind is SPECTRUM_FITS and not self.model.timed:
-            return "The images have no times, and a dynamic spectrum in a FITS file needs them. Save it as CSV."
+            return "The images have no times, which a dynamic spectrum in a FITS file needs."
         return ""
 
     def stem(self):
