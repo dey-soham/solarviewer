@@ -46,6 +46,7 @@ from .ui.status_line import StatusLine
 from .ui.styles import SPACE_L, SPACE_M, set_hand_cursor, theme_manager
 from .ui.widgets import ElidedLabel, link_button, linked, segmented
 from .ui.work_window import ViewWindow
+from .utils.words import counted
 
 _CAME = QTextBlockFormat.UserProperty  # of a line: its time
 _PROBLEM = re.compile(
@@ -430,9 +431,9 @@ class LogConsole(ViewWindow):
         if not document.lastBlock().text():  # (what comes next begins there)
             lines -= 1
             shown -= document.lastBlock().isVisible()
-        counted = f"{lines:,} line{'' if lines == 1 else 's'}" if lines else ""
+        every = counted(lines, "line") if lines else ""
         sifted = bool(lines and (self._level or self._sought))
-        self.status_line.pointed.show_line(f"{shown:,} of {counted}" if sifted else counted)
+        self.status_line.pointed.show_line(f"{shown:,} of {every}" if sifted else every)
         self.btn_copy.setEnabled(bool(lines))
         self.btn_copy.setToolTip(
             "Every message, also those not shown now, with the version" if lines else "There is no message yet"
@@ -443,7 +444,7 @@ class LogConsole(ViewWindow):
         elif shown:
             self.stack.setCurrentWidget(self.text_edit)
         elif self._sought:
-            self._say_none("search", f"No {kind} with this text", f"All {counted} are still here.", "Show all")
+            self._say_none("search", f"No {kind} with this text", f"All {every} are still here.", "Show all")
         else:
             self._say_none("circle-check", f"No {kind}s", f"Nothing went wrong since {self._since}.", "Show all")
 

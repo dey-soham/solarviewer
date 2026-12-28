@@ -34,6 +34,7 @@ from ..ui.messages import toast
 from ..ui.saving import remember_folder, told_path
 from ..ui.styles import set_hand_cursor
 from ..ui.work_window import WorkWindow
+from ..utils.words import counted
 from .creator import NOT_SHOWN
 from .lightcurve import lightcurve_csv_path, line_plot_options
 from .output import (
@@ -55,7 +56,6 @@ from .ui.helpers import (
     OUTPUT_FORMATS,
     SIZE_PRESETS,
     _format_duration,
-    counted,
     is_image,
     reason_of,
     viewer_image,

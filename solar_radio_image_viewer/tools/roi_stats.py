@@ -23,6 +23,7 @@ from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
 from ..ui.styles import DARK_TOKENS
 from ..ui.value_rows import true_minus
+from ..utils.words import counted
 from .fitting import ellipse_outline
 from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
 from .geometry import turned as _turned
@@ -70,7 +71,7 @@ def blank_count(size, measured):
 
 def pixel_count(size, measured):
     """How many pixels, and how many of them are blank: "1,681 pixels, 37 blank"."""
-    return f"{size:,} pixel{'s' * (size != 1)}{blank_count(size, measured)}"
+    return counted(size, "pixel") + blank_count(size, measured)
 
 
 def pixels_left_out(tab):

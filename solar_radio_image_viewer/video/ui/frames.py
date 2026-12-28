@@ -28,8 +28,9 @@ from ...ui.background import wait_for
 from ...ui.busy import busy
 from ...ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
 from ...ui.widgets import as_typed, quiet_button
+from ...utils.words import counted
 from ..titles import file_name, has_tenths, of_one_day, time_text
-from .helpers import _format_duration, counted, hint
+from .helpers import _format_duration, hint
 from .planner import PlanSpec, is_time
 
 TABLE_ROWS = 8  # of its images to be seen at a time, at most
@@ -449,7 +450,7 @@ class FramesMixin:
         text = f"{len(self._rows_in):,} of {counted(len(ticks), 'image')} in the video"
         what = Counter(apart[row] for row in used if row in apart)
         if what:
-            text += f" ({', '.join(f'{count:,} {APART[words][count > 1]}' for words, count in what.items())})"
+            text += f" ({', '.join(counted(count, *APART[words]) for words, count in what.items())})"
         self.frames_summary_label.setText(f"{text}.\nUntick an image to leave it out")
         self._frames_block.set_aside(f"{out:,} left out" if out else "none")
         self._offer_include_all()

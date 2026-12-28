@@ -74,6 +74,7 @@ from ..ui.styles import (
 from ..ui.widgets import empty_note, link_button, segmented
 from ..utils.whole_files import whole_file
 
+from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .day_axis import SCALE_INSET
 from .day_events import station_burst
@@ -1999,7 +2000,7 @@ class RadioSpectraTabMixin:
         except OSError as e:
             show_error(self, "Could not save the images", f"The images could not be saved to:\n{folder}", str(e))
             return
-        toast(self, f"{len(names)} file{'' if len(names) == 1 else 's'} saved", path=folder)
+        toast(self, f"{counted(len(names), 'file')} saved", path=folder)
 
     def save_spectra_stack(self):
         day = self._spectra_date

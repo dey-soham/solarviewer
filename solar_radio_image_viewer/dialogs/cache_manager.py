@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidg
 from ..ui.activity import ActivityLabel
 from ..ui.styles import SPACE_M, set_hand_cursor, set_tone
 from ..ui.widgets import discard, link_button
+from ..utils.words import counted
 from .settings_page import SettingRow, SettingsPage
 
 
@@ -100,7 +101,7 @@ class StoragePage(SettingsPage):
         line.addWidget(size)
         line.addWidget(clear)
         row = SettingRow(one.name, one.holds, both)
-        row.setToolTip(f"{'1 file' if one.files == 1 else f'{one.files:,} files'} in {one.where}")
+        row.setToolTip(f"{counted(one.files, 'file')} in {one.where}")
         return row
 
     def _clear(self, key, *_checked):

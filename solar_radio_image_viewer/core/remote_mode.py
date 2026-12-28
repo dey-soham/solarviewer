@@ -20,6 +20,7 @@ from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
 from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.previews import previews_folder
+from ..utils.words import counted
 from .places import COMMANDS, menu_path
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ def _sunpy_folders_text(format_size):
             continue
         try:
             size, count = _folder_size(folder)
-            held = f"{format_size(size)}, {count:,} file{'s' * (count != 1)}"
+            held = f"{format_size(size)}, {counted(count, 'file')}"
         except OSError:
             held = "size unknown"
         lines.append(f"• {folder}  ({held})")

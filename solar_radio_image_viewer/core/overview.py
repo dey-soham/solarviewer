@@ -50,6 +50,7 @@ from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_hand_cur
 from ..ui.timeline import EPOCH, Bubble, moment, time_text
 from ..ui.widgets import as_typed, empty_note, empty_page, link_button, quiet_button, segmented
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from .figure_toolbar import _CanvasBar
 from .finding import OR, how_chosen
 from .folder_watch import POLL_MS
@@ -712,7 +713,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
     def _tell_title(self):
         """Which images these are: how many, of which frequency, and from when to when."""
         count, line, table = len(self.grid.cells.numbers), self._pane.timeline, self._table if self._as_table() else None
-        self._title.setText(f"{count:,} image{'' if count == 1 else 's'}")
+        self._title.setText(counted(count, "image"))
         chosen = "" if line.along_planes else self._pane.files_chosen()
         if table is not None:
             what, times = f"{len(table.frequencies)} frequencies", table.seconds
