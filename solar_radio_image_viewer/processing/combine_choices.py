@@ -256,10 +256,14 @@ def _of_times(shown, stepped):
     if stepped.cube:
         return [Choice("running", f"The time before it in the cube, {STEP}"), _some_before(shown, stepped)]
     there, why = _found(stepped, Difference("running"))
-    said = f"{shown.clock} minus {there.time:%H:%M:%S}, so {STEP}" if there and there.time and shown.time else (
-        f"The one before it in time, {STEP}" if there else THE_FIRST
-    )
+    said = THE_FIRST if there is None else _times_of(shown, there) or f"The one before it in time, {STEP}"
     return [Choice("running", said), _some_before(shown, stepped)]
+
+
+def _times_of(shown, there):
+    """What the difference is now, and how it goes on; "" if one has no time."""
+    known = shown.time and there.time
+    return f"{shown.clock} minus {there.time:%H:%M:%S}, and so {STEP}" if known else ""
 
 
 def _found(stepped, asked):
@@ -323,9 +327,7 @@ def _some_before(shown, stepped):
 def _said_of(shown, there, asked):
     if there is None:
         return f"From {ago_text(asked)} after the first{' image' if asked.seconds else ' one'} on"
-    if there.time is None or shown.time is None:
-        return f"And so {STEP}"
-    return f"{shown.clock} minus {there.time:%H:%M:%S}, so {STEP}"
+    return _times_of(shown, there) or f"So {'long' if asked.seconds else 'many'} before it, {STEP}"
 
 
 def ago_text(asked):
