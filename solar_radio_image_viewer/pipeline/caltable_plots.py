@@ -28,6 +28,7 @@ from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
+from matplotlib.transforms import nonsingular
 
 from .caltables import (
     SAME_TIME,
@@ -60,6 +61,13 @@ TIME_STEPS = (  # seconds between the ticks of a time axis: parts of a day, then
 )
 
 
+def _all_colours(values, _palette):
+    """From the lowest of the ``values`` to the highest: both polarizations go by the one
+    scale that is beside them (by itself Matplotlib has another for each)."""
+    low, high = nonsingular(np.nanmin(values), np.nanmax(values), expander=0.1)  # (all may be the same)
+    return {"cmap": "viridis", "vmin": low, "vmax": high}
+
+
 @dataclass(frozen=True)
 class Quantity:
     """Something there is to see of the solutions."""
@@ -72,7 +80,7 @@ class Quantity:
     title: str = ""  # what a title calls it, if not by its name
     unit: str = ""
     # (the values, the palette) -> how imshow is to colour a map of them
-    colours: Callable = lambda values, palette: {"cmap": "viridis"}
+    colours: Callable = _all_colours
     least: Callable = lambda middle, amplitude: 0.01 * abs(middle)  # what an axis spans at least
     lines: tuple = None  # what it has a line for; None: each polarization
 
