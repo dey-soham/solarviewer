@@ -86,6 +86,7 @@ from .icons import IconLabel, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
+from .tab_order import ReadingOrder
 from .widgets import ElidedLabel, NameLabel, ScrollPage, as_typed, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
@@ -482,39 +483,6 @@ class _KeepsItsSize:
             QSettings("SolarViewer", "SolarViewer").setValue(self._size_key, self.size())
 
 
-def _laid_out(layout):
-    """The widgets of ``layout`` in its order."""
-    for item in map(layout.itemAt, range(layout.count())):
-        if item.widget() is not None:
-            yield item.widget()
-        elif item.layout() is not None:
-            yield from _laid_out(item.layout())
-
-
-def _as_read(widget):
-    """``widget`` and all that is in it, in the order of its layouts; what
-    stands in none (the calendar in a field) comes last."""
-    inside = [] if widget.layout() is None else list(_laid_out(widget.layout()))
-    inside += [child for child in widget.children() if isinstance(child, QWidget) and child not in inside]
-    yield widget
-    for child in inside:
-        if not child.isWindow():
-            yield from _as_read(child)
-
-
-def _order_tabs(parts):
-    """Tab goes through the ``parts`` of a window as one reads them, whatever
-    was made first. Qt orders only what takes the focus now, and some do so only at
-    times (a line of text, while there is a link in it): so for a moment all do."""
-    read = [(widget, widget.focusPolicy()) for part in parts for widget in _as_read(part) if widget.focusProxy() is None]
-    for widget, _policy in read:
-        widget.setFocusPolicy(Qt.StrongFocus)
-    for (before, _policy), (after, _policy) in zip(read, read[1:]):
-        QWidget.setTabOrder(before, after)
-    for widget, policy in read:
-        widget.setFocusPolicy(policy)
-
-
 class _WorkParts:
     """All that is under the head: the banner, the result, the settings and the
     foot, and the job they are for."""
@@ -557,7 +525,6 @@ class _WorkParts:
         middle.addWidget(self.settings)
         whole.addLayout(_under(self.banner, middle), 1)
         whole.addWidget(self.foot)
-        self.parts = (self.banner, self.result_area, self.settings, self.foot)  # as one reads them
 
     # ------------------------------------------------------------ to fill it
     def set_result(self, widget):
@@ -681,7 +648,7 @@ class _WorkParts:
         return self.result_area
 
 
-class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
+class WorkWindow(_WorkParts, _KeepsItsSize, ReadingOrder, QDialog):
     """See the module. ``title`` is the window's, ``verb`` that of its main
     button, which ``go()`` answers, ``leave`` that of the button which closes it:
     "Close" where what is set is kept for the next time."""
@@ -735,7 +702,6 @@ class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         if not event.spontaneous():
-            _order_tabs((self.head, *self.parts))
             # (as long as the button waits, none of the others has the keyboard)
             (self.main_button if self.main_button.isEnabled() else self).setFocus()
 
@@ -756,7 +722,7 @@ class WorkSide(_WorkParts, QWidget):
         self.foot.take_enter()
 
 
-class WorkSides(_KeepsItsSize, QDialog):
+class WorkSides(_KeepsItsSize, ReadingOrder, QDialog):
     """A window with a side for each of the ``choices`` at the left of its head.
     ``make_side(number)`` gives the WorkSide of one, or None if there is none to
     be had, when it is wanted for the first time."""
@@ -800,7 +766,6 @@ class WorkSides(_KeepsItsSize, QDialog):
                 self.sides[number] = side
                 self._pages.addWidget(side)
                 side.foot.ready()
-                _order_tabs((self.head, *(part for each in self.sides.values() for part in each.parts)))
         if side is not None:
             self._pages.setCurrentWidget(side)
         for shown, each in self.sides.items():
