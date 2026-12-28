@@ -108,9 +108,9 @@ class MapPage(Page):
     def build_colours(self, column):
         """Add the choice of the colormap and the range to the ``column``."""
         self.colormap_box = ColormapSelector(self, RADIO_COLORMAPS, sorted(matplotlib.colormaps))
-        self.colormap_box.combo.setAccessibleName("Colormap")
-        self.colormap_box.combo.setToolTip("The colours of the map")
+        self.colormap_box.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.colormap_box.colormapSelected.connect(self._choose_colormap)
+        self.colormap_box.colormapSeen.connect(self._see_colormap)
         self.strip = ColourStrip()
         self.range_edits = low, high = NumberEdit(np.nan, figures=4), NumberEdit(np.nan, figures=4)
         self.auto_button = link_button("Auto", self._range_by_itself)
@@ -132,6 +132,11 @@ class MapPage(Page):
             colours.addWidget(item)
         colours.addLayout(ends)
         column.addLayout(colours)
+
+    def _see_colormap(self, name):
+        """The map in the colours of ``name`` while one goes through the list."""
+        self.colormaps[self.kind] = name
+        self.show_anew()
 
     def _choose_colormap(self, name):
         setting, _first = self.COLORMAPS[self.kind]

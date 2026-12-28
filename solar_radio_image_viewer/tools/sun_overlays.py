@@ -1,7 +1,7 @@
 """
 The Sun grid (lines of heliographic longitude and latitude on the disk) and
-the scale bar with its compass, of the image shown: their settings windows
-and their drawing (processing/sun_artists.py).
+the scale bar with its compass, of the image shown: their drawing
+(processing/sun_artists.py).
 
 The grid is of the globe the image's observer saw (coordinates/sun_globe.py)
 and lies on the solar disk: moved and sized with it, if the user placed that.
@@ -19,10 +19,11 @@ from ..processing.sun_artists import ScaleBar, SunGrid, remove_from
 
 SUN_GRID_TIP = "Lines of heliographic longitude and latitude on the Sun's disk"
 SCALE_BAR_TIP = "A bar of a round length, and which way north and east are"
+GRID_TIP = "Lines of equal coordinate over the picture"
 
 
 class SunOverlaysMixin:
-    """The Sun grid and the scale bar: their settings and drawing.
+    """The Sun grid and the scale bar: their drawing.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -30,23 +31,13 @@ class SunOverlaysMixin:
 
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``current_wcs``,
     ``disk_is_outside``, ``imagename``, ``_observed_at``, ``scale_bar_style``,
-    ``settings_window``, ``show_scale_bar_checkbox``,
+    ``show_grid_checkbox``, ``show_scale_bar_checkbox``,
     ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
     ``solar_disk_diameter_arcmin``, ``sun_grid_style``, ``sun_on_image``
     """
 
     _globe_found = None  # (the image's path, coordinate system and grid frame, its globe)
-
-    def show_sun_grid_settings(self):
-        from ..dialogs import SunGridSettingsDialog
-
-        self.settings_window("sun grid", lambda: SunGridSettingsDialog(self, self.sun_grid_style))
-
-    def show_scale_bar_settings(self):
-        from ..dialogs import ScaleBarSettingsDialog
-
-        self.settings_window("scale bar", lambda: ScaleBarSettingsDialog(self, self.scale_bar_style))
 
     def _no_sun(self):
         """Why the image shown does not say where the Sun is on its sky, and
@@ -92,7 +83,7 @@ class SunOverlaysMixin:
             place = lambda points: self.solar_disk_center + size * (true(points) - centre)  # noqa: E731
         # (the solar disk has the limb, where that is drawn)
         limb = self.sun_grid_style["limb"] and not self.show_solar_disk_checkbox.isChecked()
-        return SunGrid(globe, place, dict(self.sun_grid_style), zero, limb)
+        return SunGrid(globe, place, self.as_a_grid(self.sun_grid_style), zero, limb)
 
     def limb_is_drawn(self):
         """Whether the solar disk or the Sun grid draws the Sun's limb on the
@@ -110,6 +101,7 @@ class SunOverlaysMixin:
         for switch, tip, why_not in (
             (self.show_sun_grid_checkbox, SUN_GRID_TIP, no_grid),
             (self.show_scale_bar_checkbox, SCALE_BAR_TIP, no_scale),
+            (self.show_grid_checkbox, GRID_TIP, no_scale),
         ):
             switch.setEnabled(not why_not)
             switch.setToolTip(f"Not for this image: {why_not}" if why_not else tip)
