@@ -233,6 +233,7 @@ class NOAAEventsViewer(
         self.chosen = None  # the one of them that the block over the band is about
         self.download_queue = []
         self.image_savers = {}  # file path -> its ImageSaver
+        self.files_coming = {}  # for the main window: what it is -> (its ArchiveFile, what is done when that has ended)
         self.shown_date = None  # the date the tables and images are of
         self._spectra_date = None  # the date of the last spectra fetched
         self._jobs = {}  # what is running, oldest first: key -> [text, how to cancel it]

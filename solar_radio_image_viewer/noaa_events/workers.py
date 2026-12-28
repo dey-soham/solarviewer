@@ -14,6 +14,7 @@ import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, date, timedelta, timezone
+from types import SimpleNamespace
 from typing import Optional
 from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QImage, QImageReader
@@ -226,6 +227,30 @@ class StoppableThread(QThread):
     def check_stop(self):
         if self.cancelled:
             raise Stopped()
+
+
+class ArchiveFile(StoppableThread):
+    """Helioviewer's own file of the image that the instrument ``source``
+    (helioviewer_catalog) took at ``moment``, as a FITS file with its place on
+    the Sun: ``came(path, error)``, one of them None."""
+
+    came = pyqtSignal(object, object)
+
+    def __init__(self, source, moment):
+        super().__init__()
+        self.source = source
+        self.frame = SimpleNamespace(index=0, source_id=source.source_id, observed=moment, image_id=None)
+
+    def run(self):
+        from .. import helioviewer_api as hv
+
+        try:
+            self.came.emit(hv.fits_for(self.frame, self.source.name, check=self.check_stop), None)
+        except Stopped:
+            pass
+        except Exception as e:
+            logger.info("No file of %s: %r", self.source.name, e)
+            self.came.emit(None, e)
 
 
 class ImageUrlResolver(StoppableThread):

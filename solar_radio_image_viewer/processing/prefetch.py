@@ -51,9 +51,9 @@ class ImagePrefetcher:
         )
 
     def _submit(self, imagename, stokes, threshold, rms_box, target_size, sun_radius, plane, of_planes, against):
-        if self._executor is None:
-            self._executor = process_pool_executor(1)
         try:
+            if self._executor is None:
+                self._executor = process_pool_executor(1)
             return self._executor.submit(
                 _read_ahead,
                 imagename,
@@ -67,7 +67,9 @@ class ImagePrefetcher:
                 of_planes,
                 against,
             )
-        except (BrokenProcessPool, RuntimeError):
+        except (BrokenProcessPool, RuntimeError, OSError):
+            # (OSError: no process can be started, as where a user has as many as are
+            # allowed: the image itself is read without one, and this is not worth a word)
             self._executor = None
             return None
 

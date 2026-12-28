@@ -239,6 +239,25 @@ def why_not(action, opener) -> str:
     return _IN_THE_WAY[action](opener)
 
 
+def into_viewer(action, opener, path, frame, name, **more):
+    """Do ``action``, one of the above, with the FITS file: the main window
+    comes forward then, and says it. If it was not done, what is to be said in
+    the window it was asked for in: a list of what its ``say`` takes."""
+    from .noaa_events.widgets import bring_up
+    from .ui.messages import toast
+
+    in_the_way, said = why_not(action, opener), []  # (things have changed while the file came, perhaps)
+    if in_the_way:
+        return [(in_the_way,)]
+    done = action(opener, path, frame, name, lambda *words: said.append(words), **more)
+    viewer = main_window(opener) if done else None
+    if viewer is None:
+        return said
+    bring_up(viewer)
+    toast(viewer, *(words[0] for words in said[-1:]))
+    return []
+
+
 def ask_where(parent, frame, name):
     """Where the frame's FITS file is to be saved, "" for nowhere."""
     from .ui.saving import ask_save_path

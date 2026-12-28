@@ -36,6 +36,7 @@ from ..tools.roi_stats import LONGEST_NAME, NO_REGION_HINT, Region, blank_count,
 from ..ui.controls import Section
 from ..ui.errors import say_region_needed
 from ..ui.icons import draw_icon, set_icon
+from ..ui.product_names import product_words
 from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager
 from ..ui.value_rows import ValueRows, true_minus
 from ..ui.widgets import link_button, quiet_button
@@ -527,7 +528,7 @@ class RegionPanelMixin:
         from .compare import pane_words
 
         words = [self.selected_region.name, self.own_label() or pane_words(self)]
-        return " · ".join([*filter(None, words), f"Stokes {self.stokes_combo.currentText()}"])
+        return " · ".join([*filter(None, words), product_words(self.stokes_combo.currentText())])
 
     def refresh_region_list(self):
         """The regions, which is selected, or the image are others: the

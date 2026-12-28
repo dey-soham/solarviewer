@@ -25,6 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ..utils.own_process import working_folder
+
 # The path goes to this script as an argument and the arrays come back as
 # NumPy .npz bytes, so no file name can break it and nothing is unpickled
 _READ_CALTABLE_SCRIPT = """
@@ -224,7 +226,7 @@ def read_caltable(path, timeout=READ_TIMEOUT_S, on_start=None):
         [sys.executable, "-c", _READ_CALTABLE_SCRIPT, str(Path(path).absolute())],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        cwd=os.getcwd() if os.access(os.getcwd(), os.W_OK) else os.path.expanduser("~"),
+        cwd=working_folder(),
     )
     if on_start is not None:
         on_start(process)
