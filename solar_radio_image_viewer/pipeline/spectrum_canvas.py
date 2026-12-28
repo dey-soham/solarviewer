@@ -823,7 +823,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
     # Values sampled for the percentile limits (enough for stable limits), and with
     # AUTO, which looks at the channels, too
-    LIMIT_SAMPLES, AUTO_SAMPLES = 1_000_000, 300_000
+    LIMIT_SAMPLES, AUTO_SAMPLES = 1_000_000, 150_000
     # Values converted to LUT indices at a time (bounds temporary memory)
     CHUNK = 1_000_000
 
@@ -853,7 +853,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         flat, random = self._data.reshape(-1), np.random.default_rng(0)
         if self._smart_scale == AUTO:
             clear, (times, channels) = np.flatnonzero(self._look().clear), self._data.shape
-            if times * len(clear) > self.AUTO_SAMPLES:
+            if times * len(clear) > 2 * self.AUTO_SAMPLES:  # (all of fewer are read as fast)
                 time, channel = np.divmod(random.integers(0, times * len(clear), self.AUTO_SAMPLES), len(clear))
                 flat = flat[time * channels + clear[channel]]
             else:
@@ -1181,7 +1181,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         nearest = np.clip(np.searchsorted(layout.lo_sorted, at, "right") - 1, 0, None)
         picture = self._to_lut_indices(data[:, layout.order[nearest]])
         picture[:, at > layout.hi_sorted[nearest]] = 0  # (a gap between channels)
-        rgba = np.ascontiguousarray(self._transparent_lut[picture.T])
+        # (the four bytes of a colour as one number: ten times as fast)
+        rgba = np.take(np.ascontiguousarray(self._transparent_lut).view(np.uint32), picture.T)
         return QImage(rgba.data, rgba.shape[1], rgba.shape[0], 4 * rgba.shape[1], QImage.Format_RGBA8888).copy()
 
     def ground(self):

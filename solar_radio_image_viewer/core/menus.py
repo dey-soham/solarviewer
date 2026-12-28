@@ -925,7 +925,7 @@ class MenusMixin:
         menu.addSeparator()
         add("what's new", self.show_whats_new, "The main things new in this version, with a link to try each")
         add("where is it now", self.show_where_is_it,
-            "Every command of SolarViewer 1.4 beside what it is called now, and where it is")
+            "What you know from an earlier version: what it is called now, and where it is")
         menu.addSeparator()
         self.log_console_action = add(
             "messages", self.show_log_console, "What SolarViewer prints and logs, as it comes, and where its log file is")
