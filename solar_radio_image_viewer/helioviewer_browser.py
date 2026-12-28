@@ -2665,7 +2665,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         words, icon, tip = {
             "under": ("Put under my image", "combine", "The picture under the radio image, in one figure: the radio image shows as contours or colours over it"),
             "beside": ("Open beside my image", "columns-2", "The two images in one tab, side by side"),
-            "tab": ("Open in SolarViewer", "sun", "The archive's image of this time, with its coordinates, in a tab of its own"),
+            "tab": ("Open in SolarViewer", "image", "The archive's image of this time, with its coordinates, in a tab of its own"),
         }[way]
         nothing = (
             "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode
