@@ -258,7 +258,7 @@ class ImageStatsMixin:
             self._take_rms_box(previous)
             self.show_image_stats()
             if shown is None:
-                self.show_status_message("Cancelled: the noise box is as it was")
+                self.show_status_message("Stopped: the noise box is as before")
 
     def _take_rms_box(self, box):
         """``box`` is the image's noise box, and that of its contours: those

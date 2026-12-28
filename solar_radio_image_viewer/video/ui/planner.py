@@ -54,7 +54,7 @@ from ..frame_data import (
 )
 from ..frame_difference import NoDifference, apply_difference, frames_of, others_of
 from ..titles import file_name, span_text
-from .helpers import is_image, reason_of
+from .helpers import FOLDER_UNREAD, IMAGES_UNREAD, is_image, reason_of
 
 logger = logging.getLogger(__name__)
 
@@ -332,7 +332,7 @@ class FramePlanner(QObject):
                 if job.future is not None:
                     self._settle(job.future, exception=e)
                     continue
-                result = PlanResult(problem=("Could not read the images", f"Could not read the images\n{reason_of(e)}"))
+                result = PlanResult(problem=(IMAGES_UNREAD, f"{IMAGES_UNREAD}\n{reason_of(e)}"))
             if job.future is not None:
                 self._settle(job.future, result=result)
             elif not self._stopped:
@@ -429,7 +429,7 @@ class FramePlanner(QObject):
                 if spec.remote is not None:
                     found, error = self._server_list(job, folder, pattern)
                     if error:
-                        result.problem = ("Could not read the folder", error)
+                        result.problem = (FOLDER_UNREAD, error)
                         return result
                     layer["series_files"] = self._sorted_by_time(job, found)
                 else:
@@ -438,8 +438,8 @@ class FramePlanner(QObject):
                         found = of_the_kind(layer["series_like"], found)
                     layer["series_files"] = self._sorted_by_time(job, found)
                 if layer.get("enabled", True) and not layer["series_files"]:
-                    path = posixpath.join(folder, pattern)
-                    result.problem = ("No contour files", f"No files match {path}")
+                    where = folder if spec.remote is not None else told_path(folder)
+                    result.problem = ("No contour files", f"No files match {posixpath.join(where, pattern)}")
                     return result
             scanned.append(layer)
 
@@ -739,7 +739,7 @@ class FramePlanner(QObject):
             return [], 0, ("No files", "Say which files of the folder, for example *.fits or *.image")
         files, error = self._server_list(job, folder, pattern)
         if error:
-            return [], 0, ("Could not read the folder", error)
+            return [], 0, (FOLDER_UNREAD, error)
         images = self._without_spectra(job, files)
         if not images:
             return [], len(files), ("No files found", f"No images match {pattern} in {folder} on the server")
@@ -756,7 +756,7 @@ class FramePlanner(QObject):
                 paths = [p for p in remote.glob(folder, pattern) if remote.is_image(p)]
                 self._lists[key] = (paths, None)
             except Exception as e:
-                self._lists[key] = ([], f"Could not read {folder}\n{reason_of(e)}")
+                self._lists[key] = ([], f"{folder} could not be read\n{reason_of(e)}")
         self._check(job)
         return self._lists[key]
 

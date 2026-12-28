@@ -42,8 +42,11 @@ from ..processing.sky_view import suns_middle
 from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
+from ..ui.document_tabs import own_parts
 from ..ui.errors import SELECTION_NEEDED
-from ..ui.timeline import EPOCH, Bubble, TimelineStrip
+from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
+from ..utils.reasons import why_failed
+from ..utils.saved_settings import saved
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
@@ -85,7 +88,7 @@ SCALINGS = (
 
 def timeline_shown():
     """Whether View > Strip under the picture is on."""
-    return QSettings("SolarViewer", "SolarViewer").value(TIMELINE, True, type=bool)
+    return saved(TIMELINE, True)
 
 
 class Line:
@@ -99,6 +102,7 @@ class Line:
     def __init__(self, steps, times, gaps=()):
         self.steps, self.gaps = steps, gaps
         self.places = {step: place for place, step in enumerate(steps)}
+        self._own_parts = {}  # the first of several taken at one time -> what each has of its own in its name
         self.times, self.untimed = None, frozenset()  # in seconds
         if any(time is not None for time in times):
             seconds = np.array([np.nan if time is None else (time - EPOCH).total_seconds() for time in times])
@@ -145,6 +149,17 @@ class Line:
         place = self.places.get(step) if self.exact else None
         unknown = place is None or self.times is None or own and place in self.untimed
         return None if unknown else float(self.times[place])
+
+    def own_part(self, step):
+        """What tells the image by its name from the others that were taken when it was."""
+        when = self.time_of(step, own=True)
+        if when is None:
+            return ""
+        first, after = (int(np.searchsorted(self.times, when, side)) for side in ("left", "right"))
+        if first not in self._own_parts:
+            names = {os.path.basename(self.steps[place].rstrip("/")) for place in range(first, after) if place not in self.untimed}
+            self._own_parts[first] = own_parts(names) if len(names) > 1 else {}
+        return self._own_parts[first].get(os.path.basename(step.rstrip("/")), "")
 
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""
@@ -238,11 +253,10 @@ class PaneTimeline(QObject):
         self._few_times.connect(self._take_few_times, Qt.QueuedConnection)
         self._looked.connect(self._take_look, Qt.QueuedConnection)
         self._folders_found.connect(self._take_folders, Qt.QueuedConnection)
-        settings = QSettings("SolarViewer", "SolarViewer")
-        name = settings.value(*CURVE)
+        name = saved(*CURVE)
         self.quantity = name if name in CURVES else CURVE[1]  # what the curve is of the images (CURVES)
-        self._by_region = settings.value(*OF_REGION, type=bool)
-        scaling = settings.value(*SCALING)
+        self._by_region = saved(*OF_REGION)
+        scaling = saved(*SCALING)
         self._scaling = scaling if scaling in [name for name, *_said in SCALINGS] else SCALING[1]
         self._of = None  # what the curve is of
         self._region_was = None  # (its key, how often it was changed) of the region it is of
@@ -321,6 +335,16 @@ class PaneTimeline(QObject):
     def time_of(self, step, own=False):
         """When an image was taken, in seconds, or None (see Line.time_of)."""
         return None if self._line is None else self._line.time_of(step, own)
+
+    def clock_of(self, step):
+        """The time of the day of an image with the digits of the strip, "" if that is not known."""
+        when = self.time_of(step, own=True)
+        return "" if when is None else time_text(when, self.strip.track.decimals)
+
+    def own_part(self, step):
+        """What the name of an image has that tells it from the others of its time, at one
+        frequency (one observation, cleaned in several ways); "" of one that is alone at its time."""
+        return "" if self._line is None or self.along_planes else self._line.own_part(step)
 
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""
@@ -1543,7 +1567,7 @@ class PaneTimeline(QObject):
             except Cancelled:
                 return
             except (OSError, ValueError) as e:  # (the second: what a server says)
-                pane.show_status_message(f"The folder of {name} could not be read: {getattr(e, 'strerror', None) or e}")
+                pane.show_status_message(f"The folder of {name} could not be read: {why_failed(e)}")
                 return
             if pane.closed:
                 return

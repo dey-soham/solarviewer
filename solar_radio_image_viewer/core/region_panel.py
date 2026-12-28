@@ -561,11 +561,15 @@ class RegionPanelMixin:
         self.show_words()
 
     def region_drawn(self, done):
-        """One has just been drawn: its numbers are seen, unless more are to
-        come (not ``done``) and the page Display is wanted meanwhile, or another
-        window has asked for it."""
+        """One has just been drawn: its numbers are seen, unless the user went back
+        to the page Display from those of the ones before; or more are to come
+        (not ``done``) and that page is wanted meanwhile, or another window has
+        asked for it."""
         tabs = self.page.inspector_tabs
-        goes_on = keeps_drawing() and tabs.tabText(tabs.currentIndex()) != "Display"
+        on_display = tabs.tabText(tabs.currentIndex()) == "Display"
+        if on_display and self.page.back_to_display and len(self.regions) > 1:
+            return
+        goes_on = keeps_drawing() and not on_display
         if done or goes_on and not any(layer.hint for layer in self.series_layers):
             self.page.show_page("Measure")
             self.measure_page.verticalScrollBar().setValue(0)  # (it may be down at what was found in another)
@@ -656,7 +660,8 @@ class RegionPanelMixin:
 
     def show_flux(self, flux):
         """The first row of the selected region's numbers, if it is known (Jy)."""
-        known, (unit, jansky) = bool(np.isfinite(flux)), flux_unit(flux)
+        known = bool(np.isfinite(flux))
+        unit, jansky = flux_unit(flux, *(self.measured(region).flux for region in self.regions))  # (as in the table)
         self.stats_table.say(
             FLUX, readable_number(flux / jansky, 6), unit, f"{flux / jansky:.9g}",
             f"{readable_number(flux, 6)} Jy" if known and jansky != 1 else "",

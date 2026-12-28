@@ -670,7 +670,7 @@ class Player(QObject):
         self._late = late
 
     def _say_waiting(self):
-        self._waiting = begin_activity("Reading the images…", self._page.window(), blocking=False)
+        self._waiting = begin_activity("Reading the images…", self._page, blocking=False, stop=self.stop)
 
     def _still(self):
         """Whether nothing moves the view of the panes that play, nor (while
@@ -1308,7 +1308,7 @@ class Player(QObject):
             if on:
                 app.installEventFilter(self)
                 _watching.add(self)
-                # ("Loaded …" is said of the image before)
+                # (what is said is of the image before)
                 self._page.active_pane.show_status_message("", flush=False)
             else:
                 app.removeEventFilter(self)
@@ -1513,10 +1513,9 @@ class PlaybackMixin:
 
     def end_passing(self):
         """The pane shows its own image from its next drawing on: the one it
-        goes over to, whose numbers come with it."""
+        goes over to, whose numbers and bars come with it."""
         self.passing = None
         self.curtain.open()
-        self.levels.hold_bars(False)
         self.cursor_readout.refresh()
         if self._said_whose:
             self._said_whose = False
@@ -1530,6 +1529,7 @@ class PlaybackMixin:
         self._name_on_screen()
         self.show_range(*self._last_norm_params[:2])
         self.levels.set_range(*self._last_norm_params[:2])
+        self.levels.hold_bars(False)
 
     def image_on_screen(self):
         """(path, title, observation time) of the image that is on screen:

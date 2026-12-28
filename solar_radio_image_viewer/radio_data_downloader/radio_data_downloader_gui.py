@@ -712,10 +712,8 @@ class RadioSide(DownloadSide):
         self._count_worker = None
         source = sources.SOURCES[key[0]]
         if isinstance(answer, Exception):
-            said = f"{first_up(source.archive)} could not be reached"
-            logger.warning("%s: %s", said, answer)
-            why = without_server(answer)
-            self._not_answered(key, said + (f": {why}" if why else ""))
+            logger.warning("%s could not be reached: %s", source.archive, answer)
+            self._not_answered(key, source.archive, without_server(answer))
             combo = self.choice_combos[key[0]]
             if source.listed and not combo.currentData():
                 combo.setItemText(combo.currentIndex(), "Not known")

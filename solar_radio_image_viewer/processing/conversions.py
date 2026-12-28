@@ -25,10 +25,8 @@ from .workers import reason
 
 # What the system and the libraries say of what failed, and what is said for it
 IN_WORDS = (
-    ("No space left on device|Not enough space on disk|Disk quota exceeded", "The disk is full"),
     (r" in (wcs|lin)set\(\)", "The coordinates in the image's header are not valid"),
     ("^No data in ", "There is no image in it"),
-    ("encoded as UTF-8|surrogates not allowed", "Its name has letters that are not valid: give it another name"),
 )
 NO_UNIT = "The image does not say what unit it is in (it has no BUNIT)"
 COPIED, IN_RADEC = "copied", "in RA/Dec"  # what a worker says of a new file

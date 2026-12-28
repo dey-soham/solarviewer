@@ -23,6 +23,8 @@ import time
 from pathlib import Path, PurePath
 from typing import Callable, NamedTuple, Optional
 
+from ..ui.saving import no_writing_in, told_path
+from ..utils.reasons import NO_WRITING, capital, ended, why_failed
 from ..utils.words import counted
 
 logger = logging.getLogger(__name__)
@@ -203,9 +205,9 @@ def read_session(path):
     try:
         text = Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:
-        raise SessionError(f"There is no {path}.") from None
+        raise SessionError(f"There is no {told_path(path)}.") from None
     except (OSError, UnicodeDecodeError) as e:
-        raise SessionError(f"{name} could not be read: {getattr(e, 'strerror', None) or 'it is not text'}.") from None
+        raise SessionError(f"{name} could not be read: {why_failed(e)}.") from None
     try:
         # (NaN and Infinity are not JSON, but Python reads them: null, as plain() has them)
         session = json.loads(text, parse_constant=lambda _name: None)
@@ -369,7 +371,8 @@ class KeptSessions:
                     self._own = stem
                 write_session(self.folder / f"{self._own}{SUFFIX}", session)
             except OSError as e:
-                raise SessionError(f"{self.folder} cannot be written to: {e.strerror or e}.") from None
+                why = why_failed(e, writing=True)
+                raise SessionError(ended(no_writing_in(self.folder) if why == NO_WRITING else capital(why))) from None
 
     def close(self, session=None):
         """SolarViewer is closed, with ``session`` open: that is the last one

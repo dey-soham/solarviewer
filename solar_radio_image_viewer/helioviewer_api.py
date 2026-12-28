@@ -31,8 +31,12 @@ from pathlib import Path
 from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlencode
 
+from .utils.network import not_reached, refused
+from .utils.reasons import NO_ANSWER, NOT_SECURE
+
 logger = logging.getLogger(__name__)
 
+HELIOVIEWER = "Helioviewer"  # as messages name it
 BASE = "https://api.helioviewer.org/v2/"
 SITE = "https://helioviewer.org/"
 TIMEOUT = 30  # s, for one request
@@ -92,16 +96,15 @@ def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
 
     broken = requests.exceptions
     if _timed_out(e):
-        return "Helioviewer took too long to answer"
+        return f"{HELIOVIEWER} could not be reached: {NO_ANSWER}"
     if isinstance(e, broken.SSLError):
-        return "There is no secure connection to Helioviewer"
+        return f"{HELIOVIEWER} could not be reached: {NOT_SECURE}"
     if isinstance(e, requests.ConnectionError):
-        return "Helioviewer could not be reached"
+        return not_reached(HELIOVIEWER, e)
     if isinstance(e, (broken.ChunkedEncodingError, broken.ContentDecodingError)):
         return "Helioviewer's answer broke off"
     if isinstance(e, requests.HTTPError):
-        code = _status(e)
-        return f"Helioviewer answered with an error (HTTP {code})" if code else "Helioviewer refused the request"
+        return refused(HELIOVIEWER, _status(e))
     text = str(e).strip()
     if isinstance(e, (HelioviewerError, OSError, ValueError)) and text:
         return text
@@ -109,7 +112,8 @@ def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
 
 
 def advice(e: Exception) -> str:
-    """What the user can do about ``e``, a sentence."""
+    """What the user can do about ``e``, beside "Try again": a sentence, or "" where
+    that says it all."""
     import requests
 
     if _timed_out(e):
@@ -117,7 +121,7 @@ def advice(e: Exception) -> str:
     if may_want_login(e):
         return "This network may ask you to log in first: open any page in a web browser, then try again."
     if isinstance(e, requests.ConnectionError):
-        return "Check the internet connection, then try again."
+        return ""
     code = _status(e)
     if code == 429:
         return "It wants fewer requests: wait a minute, then try again."
@@ -129,8 +133,8 @@ def advice(e: Exception) -> str:
 
 
 def explained(e: Exception) -> str:
-    """What went wrong and what to do about it, for a message box."""
-    return f"{plain_error(e)}. {advice(e)}"
+    """What went wrong and what to do about it, in full."""
+    return f"{plain_error(e)}. {advice(e)}".strip()
 
 
 def may_want_login(e: Exception) -> bool:
@@ -205,7 +209,7 @@ def get(url: str, timeout: float = TIMEOUT, stream: bool = False):
         response = source.get(url, **kwargs)
     status = getattr(response, "status_code", 200)
     if status != 200:
-        raise HelioviewerError(f"Helioviewer answered with an error (HTTP {status})")
+        raise HelioviewerError(refused(HELIOVIEWER, status))
     if not stream and is_web_page(getattr(response, "content", b"")):
         raise WebPage("A web page came instead of Helioviewer's answer")
     return response

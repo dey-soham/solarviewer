@@ -5,7 +5,7 @@ windows that it was in, with a field to find something by its old name, its new
 one, or an everyday word. A click on one shows the place in the main window.
 """
 
-from PyQt5.QtCore import QAbstractListModel, QModelIndex, QRectF, QSize, Qt
+from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter
 from PyQt5.QtWidgets import (
     QDialog,
@@ -15,6 +15,8 @@ from PyQt5.QtWidgets import (
     QListView,
     QStyle,
     QStyledItemDelegate,
+    QToolTip,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -26,11 +28,11 @@ from ..ui.geometry import bring_forward, fit_to_screen, go_aside
 from ..ui.icons import as_search_field
 from ..ui.item_delegates import draw_mark
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, SPACE_XS, text_font, theme_manager
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, rule
+from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, link_button, rule
 
 ROW, HEADING = 44, 34  # pixels: two lines, and the words over some rows
 ARROW = 28  # the arrow between then and now, with the room round it
-WIDE = 780
+WIDE = 860
 _ROOT = QModelIndex()
 
 
@@ -84,17 +86,37 @@ class _Row(QStyledItemDelegate):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(palette["accent_soft"]))
             painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)
-        then, now = columns(row.adjusted(SPACE_M, 0, -SPACE_M, 0))
-        key = native(one.keys[0]).replace("-", "−") if one.keys else ""  # (as wide as the plus over it)
-        if key:
-            painter.setFont(text_font(FONT_CAPTION))
-            painter.setPen(QColor(palette["text_2"]))
-            painter.drawText(now, Qt.AlignRight | Qt.AlignVCenter, key)
-            now.setRight(now.right() - painter.fontMetrics().horizontalAdvance(key) - SPACE_M)
+        then, now, key = self._rooms(one, row)
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_2"]))
+        painter.drawText(row.adjusted(0, 0, -SPACE_M, 0), Qt.AlignRight | Qt.AlignVCenter, key)
         self._write(painter, then, one.name, one.place, palette["text_2"], palette["text_3"])
         self._write(painter, now, one.new_name, one.new_place, palette["text"], palette["text_2"])
         draw_mark(painter, "arrow-right", QRectF(now.left() - ARROW, row.top(), ARROW - SPACE_S, row.height()), "text_3")
         painter.restore()
+
+    def helpEvent(self, event, view, option, index):
+        """What a row has no room for, whole."""
+        one = index.data(Qt.UserRole)
+        if one is None or event.type() != QEvent.ToolTip:
+            return super().helpEvent(event, view, option, index)
+        then, now, _key = self._rooms(one, QRectF(option.rect))
+        cut = [
+            words for room, *both in ((then, one.name, one.place), (now, one.new_name, one.new_place))
+            for words, points in zip(both, (FONT_BODY, FONT_CAPTION))
+            if QFontMetrics(text_font(points)).horizontalAdvance(words) > room.width()
+        ]
+        QToolTip.showText(event.globalPos(), "\n".join(cut), view.viewport(), option.rect)
+        return True
+
+    @staticmethod
+    def _rooms(one, row):
+        """The room in ``row`` for what it was and for what it is now, and the key at the end."""
+        then, now = columns(row.adjusted(SPACE_M, 0, -SPACE_M, 0))
+        key = native(one.keys[0]).replace("-", "−") if one.keys else ""  # (as wide as the plus over it)
+        if key:
+            now.setRight(now.right() - QFontMetrics(text_font(FONT_CAPTION)).horizontalAdvance(key) - SPACE_M)
+        return then, now, key
 
     @staticmethod
     def _write(painter, room, name, place, ink, faint):
@@ -193,7 +215,12 @@ class WhereIsItDialog(QDialog):
         self.list.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.list.clicked.connect(self._show)
         layout.addWidget(self.list, 1)
-        self._none = empty_note("Nothing was called so before. The finder (Ctrl+K) looks through everything there is now.")
+        self._none = QWidget()
+        nothing = QVBoxLayout(self._none)
+        nothing.addStretch()
+        nothing.addWidget(empty_note("No old name has these letters."))
+        nothing.addWidget(link_button("Look for it in all there is now (Ctrl+K)", self._ask_the_finder), 0, Qt.AlignHCenter)
+        nothing.addStretch()
         self._none.hide()
         layout.addWidget(self._none, 1)
 
@@ -234,6 +261,14 @@ class WhereIsItDialog(QDialog):
             self._main.activateWindow()
         else:
             self.said.setFullText(f"{one.new_name}: {one.new_place}. {self._main.why_no_place(one)}.")
+
+    def _ask_the_finder(self):
+        """The finder of the main window, with the words typed here."""
+        typed = self.search.text()
+        self.accept()
+        if self._main.command_palette is None:
+            self._main.show_command_palette()
+        self._main.command_palette.field.setText(typed)
 
     def _back(self):
         bring_forward(self)

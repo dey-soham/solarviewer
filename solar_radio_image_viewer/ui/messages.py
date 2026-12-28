@@ -6,38 +6,56 @@ anybody):
   region deleted that Undo brings back). Over the foot of the picture.
 - ``say``: what one sees anyway ("Zoomed to the Sun"). In the status line, for
   a few seconds.
-- ``Banner``: something is wrong or missing in this window, with the way out.
-  It stays until that is dealt with, or closed.
+- ``fault``: something went wrong. In the banner at the top of its window (``Banner``,
+  which also says what is missing there), with the way out. It stays until that is
+  dealt with, or closed.
 - ``JobLine``: something takes a while: what, how far it is, how long it still
   takes, and Stop. In the foot of a window that works on one thing. Elsewhere
   the pill of ui.activity says the same over the picture.
 
-A question (ui.errors.ask) is only for what would be lost.
+A question (ui.errors.ask) is only for what would be lost, and a box that has to be
+read (ui.errors.show_error) for where there is no window to say it in.
 """
 
+import logging
+import sys
 import time
+import traceback
 
 from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
     QSizePolicy,
+    QStatusBar,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from ..utils.reasons import because, clause, ended, sentence, why_failed
 from .activity import Spinner
 from .icons import IconLabel, set_icon
 from .indicator import STOP, Pace, pill_text
 from .notice import TONE_ICONS, Notice
+from .saving import ELSEWHERE, could_not_save
 from .styles import SPACE_M, SPACE_S, SPACE_XS, set_tone
-from .widgets import ElidedLabel, link_button
+from .widgets import ElidedLabel, WrappedLabel, link_button
+
+logger = logging.getLogger(__name__)
 
 SAID_MS = 6000
+NOT_SAVED = "Stopped: nothing was saved"
+AS_BEFORE = "Stopped: the image is shown as before"
+# What a fault is about: a file saved after all, or another image shown, takes it away
+SAVING, THE_IMAGE = "saving", "the image"
+KEEPING = "keeping"  # ...but not this one: what is open is not kept for the next start
+THE_PAGE = "the page"  # (of a spectrum)
 
 
 def notice_of(widget):
@@ -59,7 +77,86 @@ def toast(widget, text, *notes, path="", link=None, tone="success"):
     until it is closed. Returns the notice."""
     notice = notice_of(widget)
     notice.say(text, *notes, path=path, link=link, tone=tone)
+    if path and tone == "success":
+        clear_fault(widget, SAVING)
     return notice
+
+
+def fault(widget, what, why="", link=None, advice="", detail=None, about="", stays=False):
+    """Say what went wrong where ``widget`` is, in the banner there, or over the foot
+    of the picture of a window that has none; it stays until it is closed.
+    ``what`` ("sun.png could not be saved") and ``why`` ("the disk is full", or the
+    error) make a sentence, and ``advice`` is what to do about it, unless that is
+    the ``link``, (a verb, what it does). Without one, ``detail``, the traceback
+    that a report of it needs, is behind "Show details…". ``about`` is what, done
+    after all, takes this away (``clear_fault``): SAVING, say, or THE_IMAGE that is
+    shown (FaultsOf: another one does, too). What is said ``stays`` beside what the link
+    shows, such as a log."""
+    why = why_failed(why) if isinstance(why, BaseException) else clause(why)
+    text = ended(because(what, why))
+    if detail and link is None:
+        link = "Show details…", lambda: _show_details(widget.window(), text, advice, detail)
+    status = widget.window().findChild(QStatusBar, options=Qt.FindDirectChildrenOnly)
+    if status is not None and status.currentMessage().endswith("…"):
+        status.clearMessage()  # (it still says that this is being done)
+    banner = _banner_of(widget)
+    if banner is not None:
+        banner.say(" ".join(filter(None, (text, advice))), "error", link, stays, about)
+    else:
+        toast(widget, what, sentence(why), advice, link=link, tone="error")
+
+
+def not_saved(widget, path, error, again):
+    """Say where ``widget`` is that ``path`` could not be written, and why: ``error``.
+    ``again()`` asks for another place."""
+    logger.error("%s could not be written: %r", path, error)
+    fault(widget, *could_not_save(path, error), (ELSEWHERE, again), about=SAVING)
+
+
+def not_opened(widget, window):
+    """Say where ``widget`` is that the ``window`` it was to open ("Save video") could
+    not be, for the exception that is being handled."""
+    logger.exception("%s could not be opened", window)
+    fault(widget, f"{window} could not be opened", sys.exc_info()[1], detail=traceback.format_exc())
+
+
+def clear_fault(widget, about):
+    """What the banner where ``widget`` is says went wrong ``about`` something is
+    put right, or no longer matters."""
+    banner = _banner_of(widget)
+    if banner is not None and banner.about == about:
+        banner.hide()
+
+
+def _banner_of(widget):
+    """The banner of the side of a window that ``widget`` is on, or of the window;
+    None in one without."""
+    while widget is not None:
+        banner = getattr(widget, "faults", None) or getattr(widget, "banner", None)
+        if isinstance(banner, Banner):
+            return banner
+        widget = None if widget.isWindow() else widget.parentWidget()
+    return None
+
+
+def _show_details(window, text, advice, detail):
+    from ..app_logging import current_log
+    from ..dialogs.went_wrong import WentWrong
+
+    said = str(detail).strip()
+    told = WentWrong(text.rstrip("."), advice, window, reason=said.splitlines()[-1], details=said, log=current_log())
+    told.setAttribute(Qt.WA_DeleteOnClose)
+    told.show()
+
+
+def copy_picture(widget, picture, what="Picture"):
+    """Put ``picture``, a QImage or a QPixmap, on the clipboard, and say so."""
+    clipboard = QApplication.clipboard()
+    if isinstance(picture, QPixmap):
+        clipboard.setPixmap(picture)
+    else:
+        clipboard.setImage(picture)
+    toast(widget, f"{what} copied, {picture.width():,} × {picture.height():,} pixels")
 
 
 def say(widget, text, ms=SAID_MS):
@@ -81,9 +178,7 @@ class Banner(QFrame):
         row.setContentsMargins(SPACE_M, SPACE_S, SPACE_S, SPACE_S)
         row.setSpacing(SPACE_S)
         self._icon = IconLabel()
-        self.text = QLabel()
-        self.text.setTextFormat(Qt.PlainText)  # (it names files)
-        self.text.setWordWrap(True)
+        self.text = WrappedLabel()  # (it names files)
         self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.link = link_button("", self._go)
@@ -97,25 +192,59 @@ class Banner(QFrame):
         self.close_button.clicked.connect(self.hide)
         for widget, stretch in ((self._icon, 0), (self.text, 1), (self.link, 0), (self.close_button, 0)):
             row.addWidget(widget, stretch)
-        self._deed = None
+        self._deed, self._stays = None, False
+        self._told = 0  # so many things
+        self.about = ""  # what it says something of (as ``fault`` has it)
         self.hide()
 
-    def say(self, text, tone="warning", link=None):
-        """Say ``text`` until it is closed, or hidden by who said it."""
+    def say(self, text, tone="warning", link=None, stays=False, about=""):
+        """Say ``text`` until it is closed, or hidden by who said it. Its ``link``
+        hides it, too ("Try again": what comes of that is what counts now), but
+        not one that asks first ("Save elsewhere…"), which can be cancelled:
+        only if what it does returns True has that put it right. With ``stays``
+        the link only shows something, such as the log: what is said about it
+        stays beside it."""
+        self._told += 1
+        text = ended(text)
         set_tone(self, tone)
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setText(text)
         name, self._deed = link or ("", None)
+        self._stays, self.about = stays, about
         self.link.setText(name)
         self.link.setVisible(link is not None)
         self.setAccessibleName(text)
         self.show()
 
     def _go(self):
-        deed = self._deed
-        self.hide()
-        if deed is not None:
+        deed, told = self._deed, self._told
+        if self._stays:
+            self.link.hide()
             deed()
+        elif self.link.text().endswith("…"):
+            if deed() is True and told == self._told:  # (else it says something else by now)
+                self.hide()
+        else:
+            self.hide()
+            deed()
+
+
+class FaultsOf(Banner):
+    """The banner of a window that shows one thing after another, ``shown()``: what it
+    says went wrong with one of them goes with that (``follow``)."""
+
+    def __init__(self, shown, parent=None):
+        super().__init__(parent)
+        self._shown, self._of = shown, None
+
+    def say(self, *args, **kwargs):
+        self._of = self._shown()
+        super().say(*args, **kwargs)
+
+    def follow(self):
+        """Something else may be shown now."""
+        if self.about in (SAVING, THE_IMAGE) and not self.isHidden() and self._shown() != self._of:
+            self.hide()
 
 
 def job_bar(parent=None):
@@ -140,6 +269,7 @@ class JobLine(QWidget):
         self.far = QLabel()
         self.far.setObjectName("Label")
         self.stop_button = QPushButton(STOP)
+        self.stop_button.setAutoDefault(False)  # (Esc stops it, not Enter)
         self.stop_button.clicked.connect(self._ask_to_stop)
         self._row = row = QHBoxLayout()
         row.setSpacing(SPACE_S)

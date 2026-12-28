@@ -28,6 +28,7 @@ from ..processing.layer_geometry import place_of, two_places
 from ..processing.planes import cube_of
 from ..processing.series_frames import header_frame, read_frames, same_places, turn_along
 from ..processing.sky_view import KeptView, limits_for, marks_map, moved_boxes, wcs_kind
+from ..utils.reasons import why_failed
 from .composite import paints
 from .coordinates import FrameError, coordinate_type, frame_file, why_unreadable
 from .lightcurve import curves_of, line_plot_options
@@ -312,7 +313,7 @@ def placed(options, name, header, report=None):
             raise
         except Exception as e:
             stays = "pixels" if still else "Solar X and Y"
-            say(f"stays at its {stays} and does not follow the Sun's rotation: {e}")
+            say(f"stays at its {stays} and does not follow the Sun's rotation: {why_failed(e)}")
     if still and not middle:
         if one.with_sun or coordinate_type(fits_header(one.file)) != "hpc":
             return box

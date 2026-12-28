@@ -162,7 +162,9 @@ class CompositePicturesMixin:
         now fetched for the composite, which has another one or none yet."""
         self.stop_fetching(source)
         fetch = _Fetch(source, self._time_of_image())
-        fetch.activity = begin_activity(f"Fetching {source_name(source)} from Helioviewer…", self, blocking=False)
+        fetch.activity = begin_activity(
+            f"Fetching {source_name(source)} from Helioviewer…", self, blocking=False, stop=lambda: self._give_up(source)
+        )
         fetch.ended.connect(self._fetched, Qt.QueuedConnection)
         self._fetching = {**self._fetching, source: fetch}
         fetch.start()
@@ -175,6 +177,16 @@ class CompositePicturesMixin:
             fetch.stop()
         self._fetching = {name: other for name, other in self._fetching.items() if name != source}
         self._not_fetched = {name: trouble for name, trouble in self._not_fetched.items() if name != source}
+
+    def _give_up(self, source):
+        """The Stop of its pill was pressed."""
+        images = (*self.composite.layers, *self.composite.pictures) if self.composite is not None else ()
+        row = next((number for number, image in enumerate(images) if image.source == source), None)
+        if row is None:
+            self.stop_fetching(source)
+        else:
+            self.leave_image(row)
+        self.show_status_message(f"Stopped: {source_name(source)} was not fetched")
 
     def leave_image(self, number):
         """The image of a row is not waited for any longer: one that has none

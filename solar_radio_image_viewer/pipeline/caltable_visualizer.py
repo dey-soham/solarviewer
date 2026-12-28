@@ -17,7 +17,6 @@ from matplotlib.figure import Figure
 from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
-    QApplication,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -38,6 +37,7 @@ from ..ui.controls import RestOfChoice
 from ..ui.empty_canvas import Small, Start
 from ..ui.file_viewer import FileViewer
 from ..ui.icons import as_search_field, set_icon
+from ..ui.messages import copy_picture
 from ..ui.plot_moves import PlotMoves, place_of
 from ..ui.plot_theme import letters_as_drawn_by_qt, style_figure
 from ..ui.plot_window import HOW_TO_MOVE, add_moves, zoom_buttons, zoom_keys
@@ -45,6 +45,9 @@ from ..ui.recent_files import TABLES
 from ..ui.status_line import UnderPointer
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
+from ..utils.reasons import clause, sentence, why_failed
+from ..utils.saved_settings import saved
+from ..utils.words import told_path
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
 
@@ -377,7 +380,7 @@ class VisualizationApp(FileViewer):
     # --------------------------------------------------------------- opening
     @staticmethod
     def last_folder():
-        folder = QSettings("SolarViewer", "SolarViewer").value(LAST_FOLDER, "", type=str)
+        folder = saved(LAST_FOLDER, "")
         return folder if os.path.isdir(folder) else ""
 
     def choose(self):
@@ -398,7 +401,7 @@ class VisualizationApp(FileViewer):
         path = os.path.abspath(os.path.expanduser(path))
         name = os.path.basename(path)
         if not os.path.exists(path):
-            self.could_not_open(path, f"There is no {path}", gone=True)
+            self.could_not_open(path, f"There is no {told_path(path)}", gone=True)
             return False
         is_table = os.path.isdir(path)
         missing = caltable_missing_text() if is_table else ""
@@ -415,11 +418,11 @@ class VisualizationApp(FileViewer):
             for process in started:
                 process.kill()
             self.nothing_opened()
-            self.say(f"Stopped reading {name}")
+            self.say(f"Stopped: {name} was not read")
             return False
         except Exception as e:
             logger.warning("Could not read %s: %r", path, e)
-            self.could_not_open(path, f"Could not open {name}. {_reason(e, is_table)}")
+            self.could_not_open(path, f"{name} could not be opened: {clause(_reason(e, is_table))}.")
             return False
         QSettings("SolarViewer", "SolarViewer").setValue(LAST_FOLDER, os.path.dirname(path))
         (self.show_table if is_table else self.show_crossphase)(path, read)
@@ -725,8 +728,7 @@ class VisualizationApp(FileViewer):
     def copy_picture(self):
         """The plots as they are seen, on the clipboard."""
         if self.plot.is_drawn():
-            QApplication.clipboard().setPixmap(self.canvas.grab())
-            self.say("Copied the picture")
+            copy_picture(self, self.canvas.grab())
 
     def picture_name(self):
         """What the picture is called: after the table and what is shown of it."""
@@ -792,16 +794,15 @@ def _fill(combo, together, each, chosen):
 
 def _reason(error, is_table):
     """Why a file could not be read, and what could."""
-    if isinstance(error, PermissionError):
-        return "You have no permission to read it."
+    if isinstance(error, OSError) and error.errno and not isinstance(error, IsADirectoryError):
+        return sentence(why_failed(error))
     if is_table:
-        said = str(error)
-        return f"{said}{'' if said.endswith('.') else '.'} {caltables.SHOWN}"
+        return f"{sentence(why_failed(error))} {caltables.SHOWN}"
     reason = "It could not be read as a NumPy file."
     if isinstance(error, caltables.NotShown):
         reason = str(error)
-    elif getattr(error, "strerror", None):  # (the disk's, not NumPy's)
-        reason = f"{error.strerror}."
+    elif isinstance(error, IsADirectoryError):
+        reason = "It is a folder."
     return f"{reason} {caltables.CROSSPHASE_SHOWN}"
 
 
