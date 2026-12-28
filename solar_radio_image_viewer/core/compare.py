@@ -596,6 +596,8 @@ class ComparePanel(QWidget):
     def refresh_stats(self):
         """The tables again, a column per pane, from each pane's own tables."""
         page = self._page
+        if page.layout_size == 1:
+            return  # (this page is not there then, and tables take a while)
         letters = [page.letter(pane) for pane in page.panes]
         if letters != self._letters:
             # (made anew at each image of a series they would take longer than it does)
@@ -621,6 +623,8 @@ class ComparePanel(QWidget):
 
     def refresh(self):
         """The rows follow the page's panes: letter, name, what it shows."""
+        if self._page.layout_size == 1:
+            return
         while self._rows.count():
             widget = self._rows.takeAt(0).widget()
             if widget is not None:
@@ -691,7 +695,7 @@ class PaneFrame(QFrame):
 
         self.header = QFrame()
         self.header.setObjectName("PaneHeader")
-        self.header.setToolTip("Double-click: this image in the room of all, and all of them again")
+        self.header.setToolTip("Double-click: this image alone, and all of them again")
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)
@@ -1255,6 +1259,7 @@ class ImagePage(QWidget):
         if self._enlarged is pane:
             self._enlarged = None
         frame = self.frames.pop(pane)
+        has_keys = frame.isAncestorOf(self.window().focusWidget() or self)
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
@@ -1271,6 +1276,8 @@ class ImagePage(QWidget):
         self._grid.removeWidget(frame)
         theme_manager.forget_with(frame)
         discard(frame)
+        if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
+            self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
 
