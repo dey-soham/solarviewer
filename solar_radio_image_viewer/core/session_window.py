@@ -209,8 +209,8 @@ class SessionsMixin:
         settings.setValue(SAID_IT_IS_KEPT, True)
         return ask(
             self, "Close SolarViewer?",
-            "Your tabs and images are kept. The start page offers them as “Last session” the next time, and so "
-            "does File > Reopen last session.",
+            "Your tabs and images are kept. The start page offers them the next time, and “Reopen last session” "
+            "in the File menu brings them back.",
             "Close", "Keep it open", harmless=True,
         )
 
