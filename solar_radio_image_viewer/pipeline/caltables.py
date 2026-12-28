@@ -1,5 +1,5 @@
 """
-What the calibration table visualizer shows, read and worked out (no Qt here).
+What the window Calibration tables shows, read and worked out (no Qt here).
 
 A CASA calibration table has a row per antenna, spectral window and solution
 time: ANTENNA1 is the antenna, ANTENNA2 the reference antenna,
@@ -61,9 +61,10 @@ sys.stdout.buffer.write(buffer.getvalue())
 
 READ_TIMEOUT_S = 300
 SHOWN = (
-    "The visualizer shows CASA tables of complex gains, as bandpass (B Jones) and "
+    "This window shows CASA tables of complex gains, as bandpass (B Jones) and "
     "gaincal (G or T Jones) write them."
 )
+KINDS = {"B": "Bandpass", "G": "Gains", "T": "Gains", "D": "Leakage", "Df": "Leakage", "X": "Crosshand phase", "Xf": "Crosshand phase"}
 CROSSPHASE_SHOWN = (
     "A crossphase file is a NumPy array of three rows: the frequency in Hz, the phase "
     "between X and Y in degrees, and flags (not 0: flagged)."
@@ -73,7 +74,7 @@ SAME_TIME = 1e-3  # seconds: CASA's times of one solution can be a few microseco
 
 
 class NotShown(ValueError):
-    """The table was read, but holds nothing the visualizer shows."""
+    """The table was read, but holds nothing that is shown."""
 
 
 @dataclass
@@ -137,12 +138,33 @@ class CalTable:
         first, end = np.searchsorted(starts, starts[solution] + np.array([-SAME_TIME, SAME_TIME]))
         return f" ({solution - first + 1} of {end - first})" if end - first > 1 else ""
 
+    def called(self):
+        """What kind of table it is, and in brackets CASA's name for that."""
+        meant = KINDS.get(self.kind.removesuffix(" Jones"))
+        return f"{meant} ({self.kind})" if meant else self.kind
+
+    def flagged(self):
+        """How much of it is flagged, and which antennas are altogether; "" if
+        nothing is."""
+        there, solved, seen = 0, 0, np.zeros(len(self.antennas), bool)
+        for window in self.windows:
+            finite = np.isfinite(window.gain)
+            there += np.count_nonzero(finite)
+            solved += np.count_nonzero(window.solved) * finite[0, 0].size
+            seen |= finite.any(axis=(0, 2, 3))
+        if there == solved:
+            return ""
+        share = round(100 * (1 - there / solved))
+        text = f"{'under 1' if not share else 'over 99' if share == 100 and there else share}% flagged"
+        lost = [self.antenna_name(antenna) for antenna in np.flatnonzero(~seen)]
+        if not self.names:
+            lost = [f"antenna {name}" for name in lost]
+        if lost and there:
+            text += f", all of {' and '.join(lost) if len(lost) < 3 else counted(len(lost), 'antenna')}"
+        return text
+
     def facts(self):
         """What the table holds, on one line."""
-        count = len(self.antennas)
-        lost = count - np.any(
-            [np.isfinite(w.gain).any(axis=(0, 2, 3)) for w in self.windows], axis=0
-        ).sum()
         channels = [len(w.freq) for w in self.windows]
         first, last = (str(utc(t))[:19].replace("T", " ") for t in (self.times[0, 0], self.times[-1, 1]))
         if first != last:
@@ -150,8 +172,9 @@ class CalTable:
         solutions = len(self.times)
         return " · ".join(
             part for part in (
-                self.kind,
-                counted(count, "antenna") + (f" ({lost} all flagged)" if lost else ""),
+                self.called(),
+                counted(len(self.antennas), "antenna"),
+                self.flagged(),
                 counted(len(self.windows), "spectral window") if len(self.windows) > 1 else "",
                 (f"{sum(channels):,} channels, " if max(channels) > 1 else "")
                 + frequency_range(np.concatenate([w.freq for w in self.windows])),
@@ -420,7 +443,7 @@ def load_array(path):
 
 
 def read_crossphase(path):
-    """What the Crossphase tab shows of the file ``path``, with its fit."""
+    """What the crossphase file ``path`` holds, with its fit."""
     loaded = load_array(path)
     if getattr(loaded, "ndim", 0) != 2 or len(loaded) < 3:
         raise NotShown("It holds something else than a crossphase.")
