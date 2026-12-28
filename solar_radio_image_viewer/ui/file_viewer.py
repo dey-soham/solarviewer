@@ -29,6 +29,9 @@ subclass fills it::
         def openFile(self, path):         # however it was chosen
             table = read(path)            # (and if that fails: self.could_not_open(path, why))
             self.show_opened(path)
+
+``openFile`` can also leave the reading to a thread, and say what became of it
+when that is known.
 """
 
 import os
@@ -37,6 +40,7 @@ from PyQt5.QtCore import QEvent, QPoint, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QLineEdit, QMenu, QShortcut, QStackedWidget, QWidget
 
+from .app_keys import show_keys_of
 from .empty_canvas import SmallForm
 from .icons import add_icon, icon
 from .messages import say
@@ -144,19 +148,23 @@ class OpenField(PathEdit):
 
 
 class EmptyPage(QWidget):
-    """The page while nothing is open: an ``empty_canvas.Small`` in its middle."""
+    """The page while there is nothing to show: an ``empty_canvas.Small`` in its
+    middle, which says why, and what to do."""
 
     def __init__(self):
         super().__init__()
         self.form = SmallForm(self)
+        self._offers = False
 
     def offer(self, small):
         self.form.offer(small)
+        self._offers = True
         self.form.fit(self.size())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.form.fit(event.size())
+        if self._offers:
+            self.form.fit(event.size())
 
 
 class FileViewer(ViewWindow):
@@ -186,7 +194,7 @@ class FileViewer(ViewWindow):
         self.stack.addWidget(self._blank)
         self.set_view(self.stack)
         self.setAcceptDrops(True)
-        for keys, slot in (("Ctrl+O", self.choose), ("Ctrl+Q", self.close), ("F1", self.show_keys)):
+        for keys, slot in (("Ctrl+O", self.choose), ("Ctrl+Q", self.close)):
             QShortcut(QKeySequence(keys), self, lambda slot=slot: slot())
 
     # ------------------------------------------------------------ to fill it
@@ -219,8 +227,8 @@ class FileViewer(ViewWindow):
         raise NotImplementedError
 
     def show_keys(self):
-        """The keys of this window, and what else there is to know (F1)."""
-        raise NotImplementedError
+        """The keys of this window, and the others after them (F1)."""
+        show_keys_of(self)
 
     def give_keys_back(self):
         """The keys go to what is shown."""
@@ -235,12 +243,7 @@ class FileViewer(ViewWindow):
         itself: until then it does not say that nothing is open."""
         self.open_field.setText(path)
         self.stack.setCurrentWidget(self._blank)
-        QTimer.singleShot(0, lambda: self._first(path))
-
-    def _first(self, path):
-        self.openFile(path)
-        if self.path is None:
-            self.stack.setCurrentWidget(self.empty_page)
+        QTimer.singleShot(0, lambda: self.openFile(path))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -253,23 +256,30 @@ class FileViewer(ViewWindow):
         self._recent.remember(path)
         self.banner.hide()
         self.setWindowTitle(f"{os.path.basename(path)} — {self._name}")
-        had_keys = self.open_field.hasFocus()
+        keys_elsewhere = self.open_field.hasFocus() or self.stack.currentWidget() is not self.body
         self.open_field.setText(path)
         for step in self._with_file:
             step.show()
         self.stack.setCurrentWidget(self.body)
-        if had_keys or self.focusWidget() is None or not self.focusWidget().isVisible():
+        if keys_elsewhere or self.focusWidget() is None:  # (else they stay, as in a search)
             self.give_keys_back()
 
-    def could_not_open(self, path, why, link=None):
-        """Say ``why`` the file ``path`` is not shown; what was, still is. ``link``
-        is (a verb, what it does), by default to choose another."""
-        if not os.path.exists(path):
+    def could_not_open(self, path, why, gone=False):
+        """Say ``why`` the file ``path`` is not shown; what was, still is. ``gone``:
+        there is no such file, or none any more."""
+        if gone:
             self._recent.forget(path)
             self.offer(self._small)
         if self.open_field.hasFocus():
             self.open_field.refuse()
-        self.banner.say(why, "error", link or ("Open another…", self.choose))
+        self.banner.say(why, "error", ("Open another…", self.choose))
+        self.nothing_opened()
+
+    def nothing_opened(self):
+        """The file that was asked for is not shown, whatever the reason: with none
+        before it, the page says again what can be opened."""
+        if self.path is None:
+            self.stack.setCurrentWidget(self.empty_page)
 
     def say(self, text):
         say(self, text)
