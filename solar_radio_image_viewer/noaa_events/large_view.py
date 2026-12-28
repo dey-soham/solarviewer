@@ -16,7 +16,7 @@ it (callisto_view) have theirs from ``LargeView`` too. ``OwnWindow`` is any of
 them, whatever it shows.
 """
 
-from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QImage, QKeySequence
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QShortcut, QStackedWidget, QVBoxLayout, QWidget
 
@@ -42,9 +42,11 @@ UNREADABLE = "The image could not be read"
 
 class OwnWindow(ReadingOrder, ViewWindow):
     """A window beside Solar activity, for ``thing`` of its day. ``closed`` is
-    sent when it is. Esc closes it: what it shows is one click away again."""
+    sent when it is, ``came_forward`` when it is the one in front again. Esc
+    closes it: what it shows is one click away again."""
 
     closed = pyqtSignal()
+    came_forward = pyqtSignal()
     least = QSize(560, 400)
 
     def __init__(self, parent, remembers, thing="", size=(1200, 760)):
@@ -55,6 +57,11 @@ class OwnWindow(ReadingOrder, ViewWindow):
 
     def show_name(self, thing):
         self.setWindowTitle(f"{thing} — Solar activity" if thing else "Solar activity")
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self.came_forward.emit()
 
     def closeEvent(self, event):
         super().closeEvent(event)

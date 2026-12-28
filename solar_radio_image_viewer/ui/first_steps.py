@@ -115,6 +115,9 @@ class Step:
         """What else the card is not to hide, a QRect, empty for nothing."""
         return QRect()
 
+    def titled(self, now):
+        return self.title
+
     def says(self, now):
         return ""
 
@@ -326,7 +329,7 @@ class RegionAndNumbers(Step):
 
     def asks(self, now):
         if self._drawn(now):
-            return "Drag the region to another place"
+            return "Drag the region by its edge to another place"
         if self._in_hand(now):
             burst = "the burst, at the upper right" if is_made_up(now.pane.current_header) else "something bright"
             return f"Drag from corner to corner, round {burst}"
@@ -350,10 +353,16 @@ class ThroughTime(Step):
     def place(self, now):
         return now.place(now.pane.timeline.strip)
 
+    def titled(self, now):
+        kind = now.pane.timeline.kind
+        return self.title if kind == "image" else f"Through the {kind}s"
+
     def says(self, now):
         line = now.pane.timeline
         what = f"The {line.kind}s of this cube" if line.along_planes else "The images of the folder"
-        return f"{what} in their order. The curve is the highest value of each: what flares up stands out in it."
+        shows = {"image": "what flares up stands out in it", "channel": "a spectrum"}
+        curve = shows.get(line.kind, "the brightest stands out in it")
+        return f"{what} in their order. The curve is the highest value of each: {curve}."
 
     def asks(self, now):
         return "Press Space again to stop" if now.player.playing else "Press Space, or click on the curve"
@@ -803,7 +812,7 @@ class FirstSteps(QObject):
         if not done:
             self._asked = step.asks(now)
         self.card.say(
-            step.title,
+            step.titled(now),
             f"{steps.index(step) + 1} of {len(steps)}" if numbered else "",
             step.says(now), self._asked, done, step.more(now), step.main,
         )

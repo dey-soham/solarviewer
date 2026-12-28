@@ -43,6 +43,7 @@ from ..processing.plot_style import (
     drop_outside_ticks,
     font_params,
     plain_numbers,
+    recolour,
     reset_settings,
     strip_beside,
     title_height,
@@ -597,8 +598,7 @@ def _draw_frame(
             draw_as(frame.img, lambda: frame.drawing)
     else:
         frame.img.set_data(data)
-        frame.img.set_cmap(cmap)
-        frame.img.set_norm(norm)
+        recolour(frame.img, norm, cmap)
         frame.img.set_extent((-0.5, data.shape[1] - 0.5, -0.5, data.shape[0] - 0.5))
     if drawing is not None:
         draw_composite(ax, drawing, options)

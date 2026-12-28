@@ -46,11 +46,11 @@ LOADING = {
     "k": "Loading the image in K…",
     "jy": "Loading the image in Jy/beam…",
 }
-SHOWING = {
-    "solar": "Showing helioprojective coordinates (Solar XY)",
-    "radec": "Showing equatorial coordinates (RA/Dec)",
-    "k": "Showing brightness temperature (K)",
-    "jy": "Showing flux density (Jy/beam)",
+SHOWN = {
+    "solar": "in Solar XY (helioprojective coordinates)",
+    "radec": "in RA/Dec (equatorial coordinates)",
+    "k": "in K (brightness temperature)",
+    "jy": "in Jy/beam (flux density)",
 }
 FAILED = {
     "solar": "The image cannot be shown in Solar XY",
@@ -135,7 +135,7 @@ class ConvertedViewMixin:
         be converted, or the user cancels (None), what was shown stays, and a
         dialog says why it could not (``quiet``: the status bar)."""
         if self.current_image_data is None:
-            self.show_status_message("No image loaded")
+            self.show_status_message("No image is open")
             return False
         shown = self._view_kind()
         view = (frame or shown[0], unit or shown[1])
@@ -152,7 +152,7 @@ class ConvertedViewMixin:
             try:
                 path = source if back else self._copy_in(view, source)
                 if not os.path.exists(path):
-                    raise FileNotFoundError(f"There is no {path} any more")
+                    raise FileNotFoundError(f"{path} is not there any more")
             except Exception as e:
                 error = e
             else:
@@ -163,7 +163,7 @@ class ConvertedViewMixin:
                 loaded = self._load_view(path, factor, keep)
                 if loaded:
                     self._drop_copies(view)
-                    self.show_status_message(SHOWING[to] + ("" if back else self._cube_note(to)))
+                    self.show_status_message(f"Shown {SHOWN[to]}" if back else self._said_of(to))
                     return True
                 # Cancelled, or failed and said so, which leaves the canvas blank
                 keep, self.current_rms_box = looks
@@ -171,7 +171,7 @@ class ConvertedViewMixin:
                     error = Cancelled()
             self._drop_copies(shown)
         if isinstance(error, Cancelled):
-            self.show_status_message("Conversion cancelled")
+            self.show_status_message("Stopped: the image is shown as before")
             return None
         if error is not None:
             self._conversion_failed(FAILED[to], error, quiet)
@@ -203,14 +203,15 @@ class ConvertedViewMixin:
             task.update(label=LOADING[to])
             return self.on_visualization_changed(dir_load=True)
 
-    def _cube_note(self, to):
-        """What the view of a cube converted ``to`` a frame or a unit is of."""
+    def _said_of(self, to):
+        """What the image converted ``to`` a frame or a unit is shown in, and
+        of a cube, what of it that is."""
         if self.plane_count < 2:
-            return ""
+            return f"Shown {SHOWN[to]}"
         if to not in ("k", "jy"):
-            return f" of {self.plane_shown().name}"
+            return f"{self.plane_shown().name} is shown {SHOWN[to]}"
         first = self.planes().frequency_text(0)
-        return f", all channels by the factor of the first ({first})" if first else ""
+        return f"Shown {SHOWN[to]}" + (f", all channels by the factor of the first ({first})" if first else "")
 
     def reload_image(self):
         """Read the file again, which may have changed on disk or on its
@@ -224,7 +225,7 @@ class ConvertedViewMixin:
             try:
                 self._copy_in(view, self.source_path(), again=True)
             except Cancelled:
-                self.show_status_message("Cancelled")
+                self.show_status_message("Stopped: the image is shown as before")
                 return
             except Exception as e:
                 self._conversion_failed(FAILED[to], e, quiet=False)
