@@ -77,6 +77,7 @@ class WindowDialogsMixin:
         from ..log_console import LogConsole
 
         console = LogConsole.get_instance()
+        console.open_log = self.show_log
         if console.isMinimized():
             console.showNormal()
         console.show()

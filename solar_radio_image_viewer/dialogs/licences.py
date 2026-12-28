@@ -9,11 +9,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QLabel, QPlainTextEdit, QStackedWidget
+from PyQt5.QtWidgets import QDialog, QPlainTextEdit, QStackedWidget
 
 from ..ui.icons import get_resource_path
-from ..ui.styles import themed
-from ..ui.widgets import button_bar, dialog_layout, segmented
+from ..ui.widgets import button_bar, dialog_layout, linked, segmented
 from ..ui.work_window import closes_with_its_key
 from ..utils.update_checker import PACKAGE, PROJECT_PAGE
 
@@ -61,19 +60,6 @@ def flowing(text):
         if lines:
             paragraphs.append(" ".join(line.strip() for line in lines))
     return "\n\n".join(paragraphs)
-
-
-def linked(text, links):
-    """A label of ``text`` with a link, (name, address), in the place of each {}."""
-    label = QLabel()
-    label.setWordWrap(True)
-    label.setOpenExternalLinks(True)
-    label.setTextInteractionFlags(Qt.TextBrowserInteraction)  # (to be copied, too)
-    # (a label keeps the link colour it first laid out with)
-    themed(label, lambda palette: label.setText(text.format(*(
-        f'<a href="{address}" style="color: {palette["accent_text"]}">{name}</a>' for name, address in links
-    ))))
-    return label
 
 
 class LicencesDialog(QDialog):
