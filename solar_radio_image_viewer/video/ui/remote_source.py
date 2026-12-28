@@ -86,7 +86,8 @@ class RemoteSourceMixin:
         self.images_on_combo.blockSignals(False)
 
     def _connect_server(self, *_):
-        """Connect as the main window does, and use the connection."""
+        """Connect as the main window does, and use the connection. Returns
+        whether there is one."""
         from ...remote import ConnectionDialog
 
         self.images_card.hide()
@@ -99,7 +100,7 @@ class RemoteSourceMixin:
             self.images_on_combo.setCurrentIndex(1)
 
         dialog.connectionEstablished.connect(connected)
-        dialog.exec_()
+        return dialog.exec_() == ConnectionDialog.Accepted
 
     def _on_images_on_changed(self, *_):
         server = self.images_on_combo.currentData() == "server"

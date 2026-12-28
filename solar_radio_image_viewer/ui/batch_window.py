@@ -308,6 +308,7 @@ class BatchWindow(WorkWindow):
         if folder:
             self.out_dir_edit.setText(folder)
             self.refresh()
+        return bool(folder)
 
     def _images_folder(self):
         files = self.images.files()

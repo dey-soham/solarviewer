@@ -98,24 +98,38 @@ class Banner(QFrame):
         self.close_button.clicked.connect(self.hide)
         for widget, stretch in ((self._icon, 0), (self.text, 1), (self.link, 0), (self.close_button, 0)):
             row.addWidget(widget, stretch)
-        self._deed = None
+        self._deed, self._stays = None, False
+        self._told = 0  # so many things
         self.hide()
 
-    def say(self, text, tone="warning", link=None):
-        """Say ``text`` until it is closed, or hidden by who said it."""
+    def say(self, text, tone="warning", link=None, stays=False):
+        """Say ``text`` until it is closed, or hidden by who said it. Its ``link``
+        hides it, too ("Try again": what comes of that is what counts now), but
+        not one that asks first ("Save elsewhere…"), which can be cancelled:
+        only if what it does returns True has that put it right. With ``stays``
+        the link only shows something, such as the log: what is said about it
+        stays beside it."""
+        self._told += 1
         set_tone(self, tone)
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setText(text)
         name, self._deed = link or ("", None)
+        self._stays = stays
         self.link.setText(name)
         self.link.setVisible(link is not None)
         self.setAccessibleName(text)
         self.show()
 
     def _go(self):
-        deed = self._deed
-        self.hide()
-        if deed is not None:
+        deed, told = self._deed, self._told
+        if self._stays:
+            self.link.hide()
+            deed()
+        elif self.link.text().endswith("…"):
+            if deed() is True and told == self._told:  # (else it says something else by now)
+                self.hide()
+        else:
+            self.hide()
             deed()
 
 

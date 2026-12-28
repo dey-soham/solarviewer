@@ -515,6 +515,7 @@ class DownloadSide(WorkSide):
         if path:
             self.base_dir = path
             self.update_summary()
+        return bool(path)
 
     # ------------------------------------------------------ what it would get
     def _build_will_get(self):

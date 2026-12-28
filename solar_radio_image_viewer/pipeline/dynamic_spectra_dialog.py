@@ -4439,12 +4439,8 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _failed(self, text):
         """``text`` says what happened and what to do; it stays in sight over the log."""
-        def show_log():
-            self._show_log()
-            self.banner.say(text, "error")
-
         self._leave()
-        self.fail(text, ("Show the log", show_log))
+        self.fail(text, ("Show the log", self._show_log), stays=True)
         self._run_ended("Failed")
 
     def _run_ended(self, how):

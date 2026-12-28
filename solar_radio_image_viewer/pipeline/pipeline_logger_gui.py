@@ -1654,7 +1654,7 @@ class PipelineLoggerGUI(FileViewer):
         self.say(f"Copied {counted(len(text))}")
 
     def _export_logs(self):
-        """Save the lines as a CSV file."""
+        """Save the lines as a CSV file. Returns True once they are."""
         suggested = f"{os.path.splitext(self.path)[0]}.csv"
         logs = self._logs_to_export()  # (while it asks, a log that is being read can take the place of this one)
         if logs is None:
@@ -1677,6 +1677,7 @@ class PipelineLoggerGUI(FileViewer):
             self.banner.say(f"Could not save {name}. {why}", "error", ("Save elsewhere…", self._export_logs))
         else:
             toast(self, f"{counted(len(logs))} saved", path=filename)
+            return True
 
     def _logs_to_export(self):
         """The whole log or, as the user chooses while the filters hide some

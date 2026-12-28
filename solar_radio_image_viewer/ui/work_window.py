@@ -650,11 +650,12 @@ class _WorkParts:
         self._job_over()
         self.foot.finished(text, path, next).setFocus()
 
-    def fail(self, text, link=None):
+    def fail(self, text, link=None, stays=False):
         """The job failed: ``text`` says what happened and what to do, ``link``
-        is (a verb, what it does). What was set is as it was."""
+        is (a verb, what it does), and with ``stays`` that only shows something
+        (as in Banner.say). What was set is as it was."""
         self._not_done()
-        self.banner.say(text, "error", link)
+        self.banner.say(text, "error", link, stays)
 
     def stopped(self, text="Stopped"):
         """The job has been stopped: ``text`` says what is left of it."""
