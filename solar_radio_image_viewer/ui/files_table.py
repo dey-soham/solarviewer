@@ -155,8 +155,9 @@ class FilesTable(QTreeView):
         self._lines = _Lines(self)
         self.setModel(self._lines)
         self.header().setMinimumSectionSize(60)
-        for column in (IMAGE, OUTPUT):
-            self.header().setSectionResizeMode(column, QHeaderView.Stretch)
+        self.header().setSectionResizeMode(IMAGE, QHeaderView.Fixed)
+        self.header().setSectionResizeMode(OUTPUT, QHeaderView.Stretch)
+        self._image_has = 1.0  # the part of the width that is the image's
         self.setRootIsDecorated(False)
         self.setItemsExpandable(False)
         self.setIndentation(0)
@@ -185,7 +186,18 @@ class FilesTable(QTreeView):
         self._lines.lines = list(lines)
         self._lines.endResetModel()
         self.setColumnHidden(OUTPUT, not any(line.output for line in self._lines.lines))
+        # (why there is no new file is a sentence)
+        failed = any(line.state == FAILED for line in self._lines.lines)
+        self._image_has = 1.0 if self.isColumnHidden(OUTPUT) else 0.4 if failed else 0.5
+        self._share_the_width()
         self.verticalScrollBar().setValue(0)
+
+    def _share_the_width(self):
+        self.header().resizeSection(IMAGE, round(self._image_has * self.viewport().width()))
+
+    def resizeEvent(self, event):
+        self._share_the_width()
+        super().resizeEvent(event)
 
     def lines(self):
         return self._lines.lines

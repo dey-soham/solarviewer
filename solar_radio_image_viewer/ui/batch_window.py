@@ -23,17 +23,17 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QMessageBox,
-    QPushButton,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ..processing.fits_io import image_stem
-from ..processing.outputs import output_name, with_plane
+from ..processing.fits_io import FITS_EXTENSIONS, image_stem
+from ..processing.outputs import CASA_EXTENSIONS, output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES
 from ..processing.workers import reason
+from ..remote.browser_parts import elide_name
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .batch import BatchRunner, _discard_output, _existing_outputs, processes_at_once, stokes_planes
@@ -44,17 +44,16 @@ from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .icons import icon
 from .images_choice import FOLDER, ONE, ImagesChoice, base, how_many
-from .recent_files import recent_folders
 from .saving import told_path
+from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PathEdit, as_typed, discard, empty_note, empty_page, kicker, link_button, segmented
+from .widgets import PathEdit, as_typed, kicker, segmented
 from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
-RECENT = 4  # folders, to begin with
 FILES = "file", "files"
 START, READY = range(2)  # the pages at the left
-TOGETHER, EACH = "All", "Split"  # what is written of an image with several Stokes planes, or the one plane
+TOGETHER, APART = "All", "Apart"  # how the Stokes planes of an image are written; or it is one plane alone
 
 
 class Place(NamedTuple):
@@ -91,12 +90,30 @@ class Waits(NamedTuple):
     busy: bool = False
 
 
+class NameEdit(PathEdit):
+    """The name of a new file: one too long is shown with both its ends."""
+
+    shorten = staticmethod(lambda metrics, name, width: elide_name(name, metrics, width))
+
+
 def hint():
     """A line of small text under a setting."""
     note = _label(role="Hint")
     note.setTextFormat(Qt.PlainText)  # (it may name a unit as a file writes it)
     note.setWordWrap(True)
     return note
+
+
+def with_asides(text, asides, palette):
+    """``text`` (as HTML) and ``asides``, (words, tone), after it: in one piece each, and
+    muted unless they have a tone. One that has no room begins the next line, and the dot
+    before it ends this one."""
+    words = [_escape(text)]
+    for said, tone in asides:
+        if said:
+            words[-1] += _muted("\u00a0·", palette["text_3"])
+            words.append(_muted(said.replace(" ", "\u00a0"), palette[tone or "text_3"]))
+    return " ".join(words)
 
 
 class FilesPage(QWidget):
@@ -150,7 +167,7 @@ class FilesPage(QWidget):
         table.setContentsMargins(SPACE_L, 0, SPACE_L, 0)  # (its own words are SPACE_S further in: under those above)
         table.addWidget(self.table)
         column.addLayout(table, 1)
-        self._put = {}  # name -> (what is said, what is said beside it)
+        self._put = {}  # name -> (what is said, what is said beside it, its tone)
         themed(self, self._write)
 
     def say(self, heading, count, said="", tone=None, busy=False):
@@ -176,18 +193,16 @@ class FilesPage(QWidget):
 
     def put(self, name, text="", aside="", tone=None):
         """``text`` after its ``name``, and ``aside`` in a muted colour; the row is
-        not there without."""
-        self._put[name] = text, aside
+        not there without. A ``tone`` is that of the aside, if there is one."""
+        self._put[name] = text, aside, tone
         for widget in self.values[name]:
             widget.setVisible(bool(text))
-        set_tone(self.values[name][1], tone)
+        set_tone(self.values[name][1], None if aside else tone)
         self._write()
 
     def _write(self, palette=None):
-        muted = (palette or theme_manager.palette)["text_3"]
-        for name, (text, aside) in self._put.items():
-            beside = f"· {aside}".replace(" ", "\u00a0") if aside else ""  # (in one piece)
-            self.values[name][1].setText(_escape(text) + (f" {_muted(beside, muted)}" if beside else ""))
+        for name, (text, aside, tone) in self._put.items():
+            self.values[name][1].setText(with_asides(text, [(aside, tone)], palette or theme_manager.palette))
 
 
 class BatchWindow(WorkWindow):
@@ -225,7 +240,9 @@ class BatchWindow(WorkWindow):
         self.table = self.files_page.table
         self.table.opened.connect(self.open_in_viewer)
         self.pages = QStackedWidget()
-        self.pages.addWidget(self._make_start_page())
+        self.start_page = StartPage(
+            self.WHAT_FOR, self.images.choose_folder, self.images.choose_files, self.images.take_folder)
+        self.pages.addWidget(self.start_page)
         self.ready_page = self.make_ready_page()
         for page in dict.fromkeys((self.ready_page, self.files_page)):
             self.pages.addWidget(page)
@@ -239,34 +256,6 @@ class BatchWindow(WorkWindow):
     def page_of_run(self, lines):
         """What is at the left while a run makes the ``lines``, and after it."""
         return self.files_page
-
-    # ------------------------------------------------------------ without images
-    def _make_start_page(self):
-        button = QPushButton("Choose a folder…")
-        button.setToolTip("Choose the folder of the images")
-        button.setAutoDefault(False)
-        button.clicked.connect(self.images.choose_folder)
-        self.start_text = empty_note(self.WHAT_FOR)
-        page = empty_page(self.start_text, button)
-        self._start_column = page.layout()
-        files = link_button("Choose files…", self.images.choose_files)
-        files.setAutoDefault(False)
-        self._start_column.insertWidget(self._start_column.count() - 1, files, 0, Qt.AlignHCenter)
-        self._recent = []
-        return page
-
-    def _show_start(self):
-        self.pages.setCurrentIndex(START)
-        self.start_text.setText("\n".join(filter(None, (self.WHAT_FOR, self.start_note))))
-        for link in self._recent:
-            discard(link)
-        self._recent = []
-        for folder in recent_folders()[:RECENT]:
-            link = link_button(told_path(folder), partial(self.images.take_folder, folder))
-            link.setAutoDefault(False)
-            link.setToolTip(folder)
-            self._recent.append(link)
-            self._start_column.insertWidget(self._start_column.count() - 1, link, 0, Qt.AlignHCenter)
 
     # -------------------------------------------------- the folder and the names
     def add_places(self, add_row=None):
@@ -284,18 +273,24 @@ class BatchWindow(WorkWindow):
         for button in self.out_dir_edit.findChildren(QToolButton):
             button.setToolTip("Choose another folder")
             button.setCursor(Qt.PointingHandCursor)
-        self.output_pattern_edit = QLineEdit()
-        self.output_pattern_edit.setToolTip("What the new files are called: * stands for the name of each image")
+        self.output_pattern_edit = NameEdit()
         add_row("Save in", self.out_dir_edit)
-        self.names_note = _label("* is the name of the image", "Hint")
+        self.names_note = hint()
         self._names_label = add_row("Names", self.output_pattern_edit, note=self.names_note)
         for edit, name in ((self.out_dir_edit, "Save in"), (self.output_pattern_edit, "Names of the new files")):
             edit.setAccessibleName(name)
             edit.textChanged.connect(self._settle_soon)
+            edit.editingFinished.connect(partial(self._typed, edit))
 
     def _settle_soon(self, _text):
         if self._runner is None:
             self._settle.start()
+
+    def _typed(self, edit):
+        """Enter was pressed in ``edit`` (which is the main button too, if this allows
+        it), or the keys are elsewhere: what is in it counts at once."""
+        if self._settle.isActive() or not edit.text().strip():
+            self.refresh()
 
     def choose_output_folder(self):
         start = os.path.expanduser(self.out_dir_edit.text().strip())
@@ -314,45 +309,61 @@ class BatchWindow(WorkWindow):
 
     def _suggest(self):
         """Propose the folder and the names that go with what is chosen. What the user
-        gave in place of an earlier proposal is left alone."""
+        gave in place of an earlier proposal is left alone, and so is a field that was
+        emptied to type into."""
         folder, names = self.suggested()
         one = self.images.which == ONE and bool(self.images.image)
         if one:  # (it has the name itself)
             names = names.replace("*", image_stem(self.images.image))
         self._names_label.setText("Name" if one else "Names")
-        self.names_note.setVisible(not one)
+        self.output_pattern_edit.setToolTip(
+            "What the new file is called" if one else "What the new files are called: * stands for the name of each image")
+        notes = [] if one else ["* is the name of the image"]
+        if self.stokes() == APART:
+            notes.append(f"{', '.join(f'_{plane}' for plane in self._planes)} follow it")
+        self.names_note.setText("; ".join(notes))
+        self.names_note.setVisible(bool(notes))
         folders = {os.path.dirname(path) for path in self.images.files()} or {self.images.folder}
         if len(folders) == 1:  # (else each new file goes into this folder beside its own image)
             folder = os.path.normpath(os.path.join(next(iter(folders)), folder))
         for edit, before, text in zip((self.out_dir_edit, self.output_pattern_edit), self._suggested, (folder, names)):
-            if edit.text().strip() in ("", before) and edit.text() != text:
+            now = edit.text().strip()
+            if edit.text() != text and (now == before or not now) and (now or not edit.hasFocus()):
                 was = edit.blockSignals(True)
                 edit.setText(text)
                 edit.setCursorPosition(0)  # (a long one is seen from its beginning)
                 edit.blockSignals(was)
         self._suggested = folder, names
 
-    def output_dir_for(self, path):
-        """The output folder for the image ``path``: the folder given, or a
-        relative name taken inside the folder of the image."""
-        folder = os.path.expanduser(self.out_dir_edit.text().strip())
-        if not os.path.isabs(folder):
-            folder = os.path.join(os.path.dirname(path), folder)
-        return folder
+    def output_dir_for(self, folder):
+        """Where the new files of the images in ``folder`` go: the folder given, or one of
+        that name inside theirs."""
+        return os.path.join(folder, os.path.expanduser(self.out_dir_edit.text().strip()))
 
-    def output_for(self, path):
-        """What a run makes of the image ``path``, by the folder and names given."""
-        folder, names, called = self.output_dir_for(path), self.output_pattern_edit.text().strip(), path
+    def outputs_for(self, paths):
+        """What a run makes of each of the images ``paths`` (which may be thousands), by
+        the folder and names given."""
+        names, inside, called = self.output_pattern_edit.text().strip(), "", None
         if self.images.which == ONE and "*" not in names:  # (this is the name of the one file, but for its ending)
             inside, called = os.path.split(names)
-            folder, names = os.path.join(folder, inside), f"*{called[len(image_stem(called)):]}"
-        return os.path.join(folder, output_name(names, called, self.makes_casa_images()))
+            names = f"*{called[len(image_stem(called)):]}"
+        casa, folders = self.makes_casa_images(), {}
+        # (most say how the file ends: then all that output_name does is this)
+        plain = "*" in names and names.lower().endswith(CASA_EXTENSIONS if casa else FITS_EXTENSIONS)
+        outputs = []
+        for path in paths:
+            folder, name = os.path.split(path)
+            if folder not in folders:
+                folders[folder] = os.path.join(self.output_dir_for(folder), inside)
+            name = names.replace("*", image_stem(called or name)) if plain else output_name(names, called or path, casa)
+            outputs.append(os.path.join(folders[folder], name))
+        return outputs
 
     # -------------------------------------------------------------- the Stokes planes
     def add_stokes(self):
         """The row that says which planes are written; it is there for images that have
         several (``follow_stokes``)."""
-        self.stokes_track = segmented(("All", "Apart"))
+        self.stokes_track = segmented((TOGETHER, APART))
         self.stokes_track.setAccessibleName("Stokes")
         self.stokes_alone = RestOfChoice("Only")
         self.stokes_track.take_rest(self.stokes_alone, self.stokes_alone.is_on)
@@ -372,7 +383,7 @@ class BatchWindow(WorkWindow):
         self.stokes_alone.offer([(f"Only {plane}", "") for plane in planes])
         if before in planes:
             self._choose_plane(planes.index(before))
-        elif before not in (TOGETHER, EACH) or not several:
+        elif before not in (TOGETHER, APART) or not several:
             self.stokes_track.choose(0)
         self._say_stokes()
 
@@ -396,13 +407,13 @@ class BatchWindow(WorkWindow):
         self._say_stokes()
 
     def _say_stokes(self):
-        self.stokes_note.setText({TOGETHER: "All planes in one file", EACH: "A file for each plane"}.get(self.stokes(), "That plane alone"))
+        self.stokes_note.setText({TOGETHER: "All planes in one file", APART: "A file for each plane"}.get(self.stokes(), "That plane alone"))
 
     def stokes(self):
-        """The planes to write: TOGETHER, one of STANDARD_STOKES, or EACH in a file of its own."""
+        """How the planes are written: TOGETHER or APART; or the one of STANDARD_STOKES that is."""
         if self.stokes_alone.is_on():
             return self.stokes_alone.text().split()[-1]
-        return EACH if self.stokes_track.index() == 1 else TOGETHER
+        return APART if self.stokes_track.index() == 1 else TOGETHER
 
     # ---------------------------------------------------------- what a subclass says
     def makes_casa_images(self):
@@ -438,15 +449,19 @@ class BatchWindow(WorkWindow):
         """(image, output, its Stokes plane or None for all) for each file that a run
         makes of ``files``, as far as the planes of each are known."""
         stokes = self.stokes()
-        if stokes != EACH:
+        if stokes != APART:
             plane = None if stokes == TOGETHER else stokes
-            return [(path, self.output_for(path), plane) for path in files]
+            return [(path, output, plane) for path, output in zip(files, self.outputs_for(files))]
         kinds = self.images.kinds()
         usual = next(iter(kinds.values())).stokes if kinds else ("I",)
+        return self._apart(files, {path: kinds[path].stokes if path in kinds else usual for path in files})
+
+    def _apart(self, files, planes):
+        """``outputs`` where each of the ``planes`` {image: those it has} is a file."""
         return [
-            (path, with_plane(self.output_for(path), plane), plane)
-            for path in files
-            for plane in (kinds[path].stokes if path in kinds else usual)
+            (path, with_plane(output, plane), plane)
+            for path, output in zip(files, self.outputs_for(files))
+            for plane in planes[path]
         ]
 
     def _without_made(self, files):
@@ -458,8 +473,12 @@ class BatchWindow(WorkWindow):
             return files
         there = {os.path.abspath(path) for path in files}
         names, made = {os.path.basename(path) for path in there}, set()
-        for path in there:
-            folder, name = os.path.split(os.path.abspath(self.output_for(path)))
+        begins = os.path.basename(self.output_pattern_edit.text().strip().partition("*")[0])
+        begins = begins and image_stem(begins)
+        if not any(name.startswith(begins) for name in names):
+            return files  # (nothing here is called as what a run makes)
+        for path, output in zip(there, self.outputs_for(there)):
+            folder, name = os.path.split(os.path.abspath(output))
             if name == os.path.basename(path):
                 continue  # (the image's own name: nothing to tell the two by)
             given = {name, *(with_plane(name, stokes) for stokes in STANDARD_STOKES)} & names
@@ -529,7 +548,8 @@ class BatchWindow(WorkWindow):
         self.setWindowTitle(f"{name} — {self.NAME}" if name else self.NAME)
         self.show_settings(not images.none_chosen())
         if images.none_chosen():
-            self._show_start()
+            self.pages.setCurrentIndex(START)
+            self.start_page.look(self.start_note)
             self.main_button.setText(self.VERB)
             self._say("", "Choose the images first")
             return
@@ -579,7 +599,8 @@ class BatchWindow(WorkWindow):
 
     def _say_folder(self, images, aside="", tone=None):
         """Where the new files of ``images`` go: one folder, or one of that name in each of theirs."""
-        folders, page = sorted({self.output_dir_for(image) for image in images}), self.pages.currentWidget()
+        folders = sorted({self.output_dir_for(folder) for folder in {os.path.dirname(image) for image in images}})
+        page = self.pages.currentWidget()
         if len(folders) > 1:
             page.put("Folder", self.out_dir_edit.text().strip(), aside or "in the folder of each image", tone)
         else:
@@ -665,13 +686,9 @@ class BatchWindow(WorkWindow):
         written and the user has said, if some are there already, whether to
         replace or skip those. None: the run is off."""
         try:
-            if self.stokes() == EACH:
+            if self.stokes() == APART:
                 planes = run_in_background(self, "Reading which Stokes planes the images have…", stokes_planes, images)
-                tasks = [
-                    (path, with_plane(self.output_for(path), plane), plane)
-                    for path in images
-                    for plane in planes[path]
-                ]
+                tasks = self._apart(images, planes)
             else:
                 tasks = self.outputs(images)
             there = run_in_thread(self, "Looking at the folder…", _existing_outputs, tasks)
@@ -709,7 +726,7 @@ class BatchWindow(WorkWindow):
             buttons=QMessageBox.NoButton)
         replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
         replace.setObjectName("DangerButton")
-        skip = box.addButton(f"Skip {them}", QMessageBox.AcceptRole) if some else None
+        skip = box.addButton(f"Skip {them}", QMessageBox.YesRole) if some else None  # (it stands after the others)
         leave = box.addButton("Cancel", QMessageBox.RejectRole)
         leave.setObjectName("GhostButton" if some else "PlainButton")
         box.setDefaultButton(skip or leave)
@@ -814,19 +831,19 @@ class BatchWindow(WorkWindow):
         self.finish(f"{made} saved", path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
         if failed:
             them = base(self._left[0][0][0]) if failed == 1 else f"{failed:,} of the {self._total:,} files"
-            self.banner.say(
-                f"{them} could not be {self.DONE}: the reason stands beside {'it' if failed == 1 else 'each'}.", "warning", self._again())
+            self.banner.say(self._could_not(them), "warning", self._again())
 
     def _not_one(self):
         self.files_page.say("Not done", f"None of {how_many(self._total, FILES)}" if self._total > 1 else "No file", self._facts)
+        them = base(self._left[0][0][0]) if self._total == 1 else f"The {self._total:,} files"
+        self.fail(self._could_not(them), self._again())
+
+    def _could_not(self, them):
+        """That the run made nothing of ``them``, and why."""
         why = set(self._failed.values())
-        if self._total == 1:
-            text = f"{base(self._left[0][0][0])} could not be {self.DONE}: {why.pop()}"
-        elif len(why) == 1:
-            text = f"None of the {self._total:,} files could be {self.DONE}: {why.pop()}"
-        else:
-            text = f"None of the {self._total:,} files could be {self.DONE}: the reason stands beside each."
-        self.fail(text, self._again())
+        if len(why) == 1:
+            return f"{them} could not be {self.DONE}. {why.pop().rstrip('.')}."
+        return f"{them} could not be {self.DONE}: the reason stands beside each."
 
     def _again(self):
         return "Try again", self._take_up
