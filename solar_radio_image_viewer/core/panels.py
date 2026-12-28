@@ -110,7 +110,6 @@ class PanelsMixin:
         self.show_header_context(time)
         self.show_info_context(time)
         self.range_unit_label.setText(self.display_unit() if loaded else "")
-        self.image_unit_label.setText(self.value_unit() if loaded else "")
         self.show_radial_row()
         self.cursor_readout.set_frame_name(self.hpc_btn.current_label() if loaded else "")
         for button, tip in self._image_button_tips.items():
