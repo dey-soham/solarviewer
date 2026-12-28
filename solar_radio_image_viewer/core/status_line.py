@@ -25,6 +25,7 @@ from .compare_sync import format_value
 PARTS = {"RA/Dec": ("RA", "Dec"), "Solar XY": ("X", "Y")}
 NOTHING = "—"
 ALL_IMAGES = "Double-click to show an image, drag to select several, type a time to find one, Esc to go back"
+NO_IMAGES = "Esc to go back to the image"
 
 
 def tool_line(pane):
@@ -35,7 +36,7 @@ def tool_line(pane):
     if pane is None or pane.current_image_data is None:
         return ""
     if pane.overview_open():
-        return ALL_IMAGES
+        return NO_IMAGES if pane.overview_empty() else ALL_IMAGES
     if pane.passing is not None:
         return pane.shown_name(pane.passing.path)
     card = pane.page.tool_card

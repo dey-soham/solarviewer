@@ -62,8 +62,8 @@ class DeedsMixin:
                  "several frequencies, or three times", self._why_no_composite),
             deed("Save figure…", self._make_figure, ANY, "Make a figure of them for a paper or a slide, in the order "
                  "they are shown", self.why_no_figure),
-            deed("Save video…", self._create_video, SEVERAL, "Make a video of them, in the order they were taken",
-                 self._why_no_video),
+            deed("Save video…", self._create_video, SEVERAL, "Make a video of them, in the order they were taken. In "
+                 "the format “PNG frames” it is a picture file of each", self._why_no_video),
             deed("Step only through these", self._step_through, SEVERAL, "The strip, its keys and Play go through "
                  "these images alone, till you choose “All files”", self._why_not_step_through),
             deed("Copy names", self._copy_names, ANY, "Copy the names of their files, a line for each (Ctrl+C)"),
@@ -105,8 +105,6 @@ class DeedsMixin:
 
         if self._pane.compared is not None:
             return ITSELF_NEEDED
-        if len(paths) < 2:
-            return "Select the images of other frequencies, or of two other times, to show them with it"
         of_each = Counter(self._frequencies(paths))
         if len(of_each) == 1:
             return "At most three times can be told apart by colour" if len(paths) > THREE else ""
@@ -141,8 +139,6 @@ class DeedsMixin:
     def _why_not_compare(paths):
         from .compare import MAX_PANES
 
-        if len(paths) < 2:
-            return "Select another image to compare it with"
         return f"A tab has room for {MAX_PANES} images" if len(paths) > MAX_PANES else ""
 
     def _compare(self):
@@ -205,8 +201,6 @@ class DeedsMixin:
 
     @staticmethod
     def _why_no_video(paths):
-        if len(paths) < 2:
-            return "Select more images: a video of one stands still"
         return "" if _in_one_folder(paths) else "The images of a video are in one folder: select those of one frequency"
 
     def _create_video(self):
