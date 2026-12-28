@@ -111,6 +111,7 @@ def dress(box):
         grid.addWidget(details, 3, 0, 1, 2)
     grid.setRowMinimumHeight(4, SPACE_XL)
     row = box.findChild(QDialogButtonBox)
+    row.layout().setSpacing(SPACE_S)
     grid.addWidget(row, 5, 0, 1, 2)
     for button in box.buttons():
         # (Qt gave it the look of a button without a role as the box got it: what deletes was not red)
@@ -190,10 +191,9 @@ def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, har
     box = message_box(parent, icon, title, as_typed(message), buttons=QMessageBox.NoButton)
     go_on = box.addButton(yes, QMessageBox.AcceptRole)
     stop = box.addButton(no, QMessageBox.RejectRole)
-    if not harmless:
-        stop.setObjectName("PlainButton")
-        if loses:
-            go_on.setObjectName("DangerButton")
+    stop.setObjectName("GhostButton" if harmless else "PlainButton")
+    if loses and not harmless:
+        go_on.setObjectName("DangerButton")
     box.setDefaultButton(go_on if harmless else stop)
     box.setEscapeButton(stop)
     box.exec_()
