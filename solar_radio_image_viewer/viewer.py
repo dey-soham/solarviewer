@@ -1286,6 +1286,7 @@ class SolarRadioImageViewerApp(
         if index >= 0 and index < len(self.tabs):
             if len(self.tabs) == 1:
                 self.add_new_tab(EMPTY_TAB)
+                self.statusBar().clearMessage()  # (it spoke of the tab that closes)
             page = self.tabs.pop(index)
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
@@ -1303,6 +1304,7 @@ class SolarRadioImageViewerApp(
     def handle_add_tab(self):
         """Handle the add tab button click"""
         self.add_new_tab(EMPTY_TAB)
+        self.statusBar().clearMessage()  # (it spoke of the tab before)
 
     def add_new_tab(self, name, on_stage=None, place=None):
         """A new tab, with one pane: returns the pane (the page holding it

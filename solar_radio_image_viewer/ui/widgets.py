@@ -11,7 +11,7 @@ Pieces every window is built from, so they all read the same way.
 - ``segmented``: a row of choices on one track, one chosen
 - ``chips``: a row of choices each on a ground of its own, any number on
 - ``link_button``: a text button in the accent, for what goes somewhere
-- ``toggle_row``: a switch with its name, and its settings button
+- ``toggle_row``: a switch in a row of its own
 - ``vrule``: a short vertical line between groups in a bar
 - ``empty_note``: what an area without content says, in the middle of it
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
@@ -32,10 +32,11 @@ import math
 import re
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPalette, QRegExpValidator, QValidator
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
+    QButtonGroup,
     QComboBox,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -150,18 +151,26 @@ def kicker_row(text, aside=None, parent=None):
     return row, label
 
 
-def segmented(buttons, parent=None, stretch=False):
-    """``buttons`` (QPushButtons or QToolButtons, checkable ones for a
-    choice) in one group: words on a track, a raised thumb under the one that
-    is checked, which glides to the next. ``stretch`` gives each the same share
-    of the width (the presets row). Returns the group widget."""
+def segmented(choices, parent=None, stretch=False):
+    """``choices`` in one group: words on a track, a raised thumb under the one
+    that is chosen, which glides to the next. They are words, of which the first
+    is chosen, or buttons made before (QPushButtons or QToolButtons, checkable
+    ones for a choice). ``stretch`` gives each the same share of the width (the
+    presets row). Returns the group, a ``controls.Segments``."""
     group = Segments(parent)
     group.setObjectName("Segmented")
     group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)  # (as high as a button, however high its bar)
     layout = QHBoxLayout(group)
     layout.setContentsMargins(2, 2, 2, 2)
     layout.setSpacing(0)
-    for button in buttons:
+    one_of_them = QButtonGroup(group)
+    for number, choice in enumerate(choices):
+        button = choice
+        if isinstance(choice, str):
+            button = QPushButton(choice)
+            button.setCheckable(True)
+            button.setChecked(not number)
+            one_of_them.addButton(button)
         if hasattr(button, "toggled"):
             group.take(button)
         if stretch:
@@ -197,29 +206,16 @@ def link_button(text, slot=None, parent=None, flush=False):
     return button
 
 
-def toggle_row(switch, settings_button=None, parent=None):
-    """A ``switch`` (its name is its own text, so that a click on the name
-    switches it too) and, at the right, its settings button, whose icon is
-    brighter while it is on."""
-    from .icons import set_icon
-
-    row = QWidget(parent)
+def toggle_row(switch):
+    """A ``switch`` in a row of its own. Its name is its own text, so that a
+    click on the name switches it too."""
+    row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(SPACE_XS)
     layout.addWidget(switch)
     layout.addStretch()
-    if settings_button is not None:
-        layout.addWidget(settings_button)
     row.setMinimumHeight(CONTROL_HEIGHT)
-
-    def follow(on):
-        if settings_button is not None:
-            set_icon(settings_button, "settings-2", ink="text" if on else "text_3")
-
-    switch.toggled.connect(follow)
-    row.refresh = lambda: follow(switch.isChecked())  # (after a theme change)
-    follow(switch.isChecked())
     return row
 
 
@@ -276,7 +272,8 @@ def with_widest_digits(metrics, text):
     """``text`` with the widest digit for each of its digits: what to measure
     for the room of a text with a time in it. With the width of its own digits
     its neighbours would move to and fro as images are played."""
-    return re.sub(r"[0-9]", max("0123456789", key=metrics.horizontalAdvance), text)
+    exact = QFontMetricsF(metrics)  # (in whole pixels most digits are as wide as the widest)
+    return re.sub(r"[0-9]", max("0123456789", key=exact.horizontalAdvance), text)
 
 
 def elided_path(metrics, path, width):

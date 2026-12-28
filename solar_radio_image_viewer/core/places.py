@@ -134,6 +134,7 @@ COMMANDS = {
     "range 5-95": Command("Image > Range > 5–95%", (), "percentile contrast colour range levels limits clip"),
     "range above 0": Command("Image > Range > 1–99.7% above 0", (), "percentile positive euv aia contrast colour range levels limits clip"),
     "range by noise": Command("Image > Range > Median ± 3 × noise", (), "sigma rms contrast colour range levels limits clip"),
+    "zscale": Command("Image > Range > ZScale", (), "iraf ds9 automatic stretch contrast background"),
     "same range": Command("Image > Range > Same range for all images", (),
                           "one keep lock next images each its own brightness scale movie contrast"),
     "usual look": Command("Image > Usual look", (), "reset display default colormap stretch range"),
@@ -218,6 +219,7 @@ COMMANDS = {
     "log files": Command("Tools > Log files", (), "log viewer pipeline casa simpl"),
     # ------------------------------------------------------------------ Help
     "first steps": Command("Help > First steps", (), "tutorial manual guide introduction learn how tour help"),
+    "example": Command("Help > Try an example", (), "sample demo test data practice learn play around"),
     "find a command": Command("Help > Find a command…", ("Ctrl+K",), "command palette search help"),
     "keyboard shortcuts": Command("Help > Keyboard shortcuts", ("F1", "?"), "keys hotkeys mouse gestures manual guide help"),
     "what's new": Command("Help > What's new", (), "whats changes release notes news version"),

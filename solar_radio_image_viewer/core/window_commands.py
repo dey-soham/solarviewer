@@ -25,8 +25,8 @@ from ..ui.controls import Section
 from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, SERVER_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.stokes_picker import MEANINGS
-from ..ui.stretch_combo import STRETCHES
+from ..ui.stokes_picker import MEANINGS, product_name
+from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
 from .light_curve import CURVES
@@ -57,8 +57,9 @@ ALSO = {
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
     "Gamma": "contrast faint brightness power",
-    "Lfrac · the part linearly polarized": "l/i fraction",
-    "Vfrac · the part circularly polarized": "v/i fraction",
+    "L/I · how much of the light is linearly polarized": "lfrac fraction",
+    "V/I · how much of the light is circularly polarized": "vfrac fraction",
+    "Angle · which way the light is polarized, in degrees": "pang polarization angle",
 }
 # The page that a word means before anything else: 1.4 had a tab Statistics
 FIRST = {"Measure": ("statistics", "stats", "numbers")}
@@ -335,15 +336,17 @@ def _of_choices(pane):
         meaning = MEANINGS.get(name, "")  # ("Stokes V: circular polarization")
         if meaning.startswith("Stokes") and len(name) == 1:
             text = meaning.replace(": ", " · ", 1)
-        else:  # ("Vfrac · the part circularly polarized", "Q/I · Stokes Q as a part of I")
+        else:  # ("V/I · how much of the light is circularly polarized", "Q/I · Stokes Q as a part of I")
             what = meaning.split(":")[0]
             what = what if what.startswith("Stokes") else what[:1].lower() + what[1:]
-            text = " · ".join(filter(None, (name, what)))
+            text = " · ".join(filter(None, (product_name(name), what)))
         entries.append(Entry(
             text, "Stokes", lambda name=name: combo.setCurrentText(name), item.toolTip(),
             why_not=needed or ("" if item.isEnabled() else item.toolTip()),
             state="in use" if name == combo.currentText() else ""))
     for key, (name, tip) in STRETCHES.items():
+        if key == ZSCALE:  # (a command, among those for the range)
+            continue
         entries.append(Entry(
             name, "Stretch", lambda key=key: pane.choose_stretch(key), tip, why_not=needed,
             state="in use" if key == pane.stretch_combo.currentText() else ""))

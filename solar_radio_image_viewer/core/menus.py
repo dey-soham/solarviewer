@@ -49,8 +49,8 @@ from ..ui.recent_files import (
     recent_images,
     told_apart,
 )
-from ..ui.stokes_picker import BASE, MEANINGS
-from ..ui.stretch_combo import STRETCHES
+from ..ui.stokes_picker import BASE, MEANINGS, product_name
+from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..ui.styles import theme_manager
 from ..ui.widgets import as_typed
 from .copying import AS_PYTHON
@@ -113,7 +113,7 @@ DIFFERENCES = {
 NONE_OPENED = "No image was opened yet"
 RANGES = {
     "minmax": "full range", "p1_99": "range 1-99", "p01_999": "range 0.1-99.9", "p5_95": "range 5-95",
-    "above_0": "range above 0", "median_rms": "range by noise",
+    "above_0": "range above 0", "median_rms": "range by noise", ZSCALE: "zscale",
 }
 # What lies on the picture: its command, and the switch of the pane that it is
 ON_PICTURE = {
@@ -677,6 +677,8 @@ class MenusMixin:
 
         self._stretch_menu = self._submenu(menu, "stretch", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
         for key, (name, tip) in STRETCHES.items():
+            if key == ZSCALE:  # (which finds its range itself, and stands among the ranges)
+                continue
             action = self._stretch_menu.addAction(name)
             action.setCheckable(True)
             action.setStatusTip(tip)
@@ -685,8 +687,9 @@ class MenusMixin:
 
         ranges = self._submenu(menu, "range", IMAGE_NEEDED)
         for mode, name in RANGES.items():
-            self._add(ranges, name, self._with_pane(lambda pane, mode=mode: pane.choose_range(mode)),
-                      AUTO_RANGES[mode].tip, (IMAGE_NEEDED, ONE_IMAGE_NEEDED), tick=lambda pane, mode=mode: pane.range_rule == mode)
+            tip = "A range found in the background of the image, with a linear stretch" if mode == ZSCALE else AUTO_RANGES[mode].tip
+            self._add(ranges, name, self._with_pane(lambda pane, mode=mode: pane.choose_range(mode)), tip,
+                      (IMAGE_NEEDED, ONE_IMAGE_NEEDED), tick=lambda pane, mode=mode: pane._rule_in_use() == mode)
         ranges.addSeparator()
         self._add(ranges, "same range", **self._pressing("keep_range_switch"),
                   tip="The next images in the range, the stretch and the colours of this one: they can be compared",
@@ -751,7 +754,7 @@ class MenusMixin:
             item, name = combo.model().item(index), combo.itemText(index)
             if index and _group_of_stokes(name) != _group_of_stokes(combo.itemText(index - 1)):
                 menu.addSeparator()
-            action = menu.addAction(name)
+            action = menu.addAction(product_name(name))
             action.setProperty("note", stokes_note(name))
             action.setCheckable(True)
             action.setChecked(name == combo.currentText())
@@ -936,6 +939,8 @@ class MenusMixin:
         add("find a command", self.show_command_palette,
             "Any command, setting, colormap, tab or image by a few letters of its name")
         add("keyboard shortcuts", self.show_keyboard_shortcuts, "Every key and mouse gesture, with a field to find one")
+        add("example", self._with_pane(lambda pane: pane.open_example()),
+            "Images of a made-up burst at several frequencies, and its spectrum, to try things on")
         menu.addSeparator()
         add("what's new", self.show_whats_new, "The main things new in this version, with a link to try each")
         add("where is it now", self.show_where_is_it,

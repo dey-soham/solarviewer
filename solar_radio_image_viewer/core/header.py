@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.dependencies import CASA_AVAILABLE, NO_CASA
 from ..processing.differences import SIGNS, WORDS, in_words
+from ..processing.example_data import MADE_UP, is_made_up
 from ..ui.controls import SplitButton
 from ..ui.conversion_control import ConversionControl
 from ..ui.icons import set_icon
@@ -148,6 +149,8 @@ def what_is_shown(pane):
     else:
         height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
         return Shown(name, " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at])), whole=str(path))
+    if is_made_up(pane.current_header):
+        kind = MADE_UP
     first = " · ".join(filter(None, first)) or name
     return Shown(first, " · ".join(filter(None, [kind, day, cube, at])), shorter_forms(first), str(path))
 

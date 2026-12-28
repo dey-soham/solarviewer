@@ -456,7 +456,8 @@ SECTIONS = (
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
              "frequency at the edge for all of it. In the bar that comes up:"),
         Bullets((
-            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]).",
+            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]). With "
+            "**One range** those of a frequency are in one that fits them.",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
             "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
@@ -1028,7 +1029,8 @@ SECTIONS = (
             "**Appearance**, **RMS box**) set the selected layer.",
             "**Source**: the **Current image** (of a difference, the image itself) or **Another "
             "image** (another frequency or instrument, say), its channel or time if it is a cube, and "
-            "its Stokes product.",
+            "its Stokes product. The contours stay those of that image as you step: the legend says "
+            "when it was taken, and how long before or after the one on screen.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
             "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
             "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
@@ -1325,7 +1327,8 @@ SECTIONS = (
             "current tab, the image that was being taken then, or the nearest to it, at the frequency "
             "nearest to that of the cursor: of that tab's folder, or of the FREQ_…MHz folders beside it, "
             "and of a cube the channel. It needs the viewer opened from SolarViewer and an image of "
-            "the series open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "the series open there; where none of that series is of about then, the status line says of when they "
+            "are. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
             "SolarViewer's images pass as you go. The viewer's {ds:View > Follow the image} moves the "
@@ -1519,9 +1522,10 @@ SECTIONS = (
         Heading("Calibration table visualizer"),
         Bullets((
             Item("{Tools > Calibration tables} opens a window with three tabs, each with its "
-                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder), "
-                 "**Crossphase** a SIMPL crossphase file (.kcross or .npy). A table or file can also be "
-                 "dropped on the window. It needs python-casacore.",
+                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder) "
+                 "and show it in the one it belongs in, **Crossphase** takes a SIMPL crossphase file "
+                 "(.kcross or .npy). A table or file can also be dropped on the window. It needs "
+                 "python-casacore.",
                  "Tools > Calibration tables"),
             "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
             "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
@@ -1535,8 +1539,8 @@ SECTIONS = (
             "solutions are left blank, or grey in a map with white in it.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` opens a table in the tab shown, and **Help** "
-            "(`F1`) lists the views and the keys.",
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` is **Open…**, and **Help** (`F1`) lists the "
+            "views and the keys.",
         )),
         Heading("Log viewer"),
         Bullets((
