@@ -50,12 +50,15 @@ def tab_labels(names, captions):
     labels = []
     for name, label in zip(names, short):
         alike = {other for other, its_label in zip(names, short) if its_label == label}
-        if label != name and len(alike) > 1:
-            shared = os.path.commonprefix(sorted(alike))
-            start = max(shared.rfind(mark) for mark in "_-. ") + 1
-            label = "…" + name[start:] if start > 1 else name
-        labels.append(label)
+        labels.append(own_parts(alike)[name] if label != name and len(alike) > 1 else label)
     return labels
+
+
+def own_parts(names):
+    """What each of the ``names`` of files has from where they part: {name: "…uniform.fits"}."""
+    shared = os.path.commonprefix(sorted(names))
+    start = max(shared.rfind(mark) for mark in "_-. ") + 1
+    return {name: "…" + name[start:] if start > 1 else name for name in names}
 
 
 def shorter_frequency(text):

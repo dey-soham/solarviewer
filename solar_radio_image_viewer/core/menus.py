@@ -13,7 +13,7 @@ from functools import partial
 
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QApplication, QLineEdit, QMessageBox
+from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
@@ -64,6 +64,7 @@ from .compare import INSPECTOR_SHOWN
 from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
+from .full_screen import HIDES
 from .image_range import SAME_RANGE_TIP
 from .last_change import deed
 from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
@@ -107,6 +108,7 @@ NEEDS = {
     IN_SOLAR_XY: lambda pane: pane.compared is None,
     IN_KELVIN: lambda pane: pane.compared is None,
     NOT_ON_SERVER: lambda pane: not pane._is_remote_mode,
+    HIDES: lambda pane: not pane.page.stands_alone(),
 }
 # What an image has or has not. Without it the commands that are about it are not
 # in the menus: of most images they would be greyed for ever. (The finder has
@@ -392,6 +394,7 @@ class MenusMixin:
             if missing[REGION_NEEDED] and pane.selected_region is not None:
                 missing[REGION_NEEDED] = pane.info_label.text()  # (there is one: off the image, or between its pixels)
             missing[SERIES_NEEDED] = pane.page.player.why_not(pane)  # (as its button under the image says)
+        missing[HIDES] = HIDES if self.full_screen.on else ""  # (this has nothing to do with an image)
         for action, (needs, tip) in self._commands.items():
             why = next(filter(None, (missing[what] for what in needs)), "")
             action.setEnabled(not why)
@@ -590,10 +593,11 @@ class MenusMixin:
         add("all images", self._with_pane(lambda pane: pane.toggle_overview()),
             "All the images of the folder at a glance, as small pictures in the place of the image",
             (IMAGE_NEEDED, NOT_ON_SERVER), settles=False, tick=lambda pane: pane.overview_open())  # (it ends no movie)
-        self._switch(
+        strip = self._switch(
             menu, "timeline", TIMELINE,
-            "The images of the folder in time under the picture, with their light curve: to play and to go through",
-        ).toggled.connect(self._show_timelines)
+            "The images of the folder in time under the picture, with their light curve: to play and to go through")
+        strip.toggled.connect(self._show_timelines)
+        self.needs(strip, HIDES)
 
         self._heading(menu, "Coordinates", of=PLACE_NEEDED)
         for name in ("ra dec", "solar xy"):
@@ -604,7 +608,7 @@ class MenusMixin:
             menu, "inspector", INSPECTOR_SHOWN,
             "How the image is shown, its numbers and what is known of it. Without the panel the picture has its room")
         panel.toggled.connect(self._show_panels)
-        self.needs(panel, IMAGE_NEEDED)
+        self.needs(panel, (IMAGE_NEEDED, HIDES))
         self.theme_action = self._add(
             menu, "dark theme", self.toggle_theme, "Light on dark, in this window and in those opened from it",
             tick=lambda pane: theme_manager.is_dark)
@@ -702,7 +706,7 @@ class MenusMixin:
 
         menu.addSeparator()
         even = self._submenu(menu, "even out", IMAGE_NEEDED)
-        self.radial_filter_actions = {}
+        self.radial_filter_actions, ways = {}, QActionGroup(self)  # (one of them is in use)
         tips = {
             "off": "The image as it is",
             "ratio": "Divided by the median brightness at each distance from the Sun",
@@ -710,7 +714,7 @@ class MenusMixin:
             "fnrgf": "Standard deviations from a background that varies round the Sun, too",
         }
         for mode, (name, _) in MODES.items():
-            action = self.radial_filter_actions[mode] = even.addAction(name)
+            action = self.radial_filter_actions[mode] = ways.addAction(even.addAction(name))
             action.setCheckable(True)
             action.setStatusTip(tips[mode])
             action.triggered.connect(lambda _on=False, mode=mode: self._apply_to_current_tab("set_radial_filter", mode))

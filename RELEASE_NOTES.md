@@ -7,21 +7,22 @@
 *   **Better throughout**: every window, message, icon and word was gone through again, in the dark theme and the light one.
 
 ### Coming From an Earlier Version
-*   **Where Is It Now?** in the menu Help lists what the commands were called, in 1.3 and in 1.4, and what they are called now. Type the old name; a click on the row points at the place in the window. **Find a command…** (Ctrl+K) takes the old names as well.
+*   **Where Is It Now?** in the menu Help lists what the commands were called, in 1.3 and in 1.4, and what they are called now. Type the old name; a click on the row points at the place in the window. **Find a command…** (Ctrl+K) takes the old names as well, and the programs of the terminal (`viewds`, `viewlogs`).
 *   **Menus**: There are nine, by what you want to do: File, Edit, View, Image, Measure, Time, Combine, Tools and Help. None has more than fifteen rows, each shows the keys, and what cannot act now says why.
-*   **Keys**: All are as they were but one: Space, which drew the picture again in 1.3, plays the images; Enter still draws it again. New are D for the difference, Ctrl+F to find an image, Ctrl+V for a path you copied, Ctrl+0, Ctrl++ and Ctrl+- to zoom, I to put the panel away and ? for the list of keys. While the whole image is shown, Left and Right go to the image before and after.
-*   **Files and Numbers**: Figures, exported images, region files and tables are what 1.4 wrote. The numbers of a region have plainer names on the screen (Peak, Noise, Dynamic range) and keep their old ones in files and scripts.
-*   **What Comes Out Differently**: A dynamic spectrum that is cleaned keeps the front of its bursts, and its figure shows the mean of the samples in each pixel instead of one of them. A new video has larger letters and one range for all of its images; with settings saved by 1.4 it is the same, byte for byte.
-*   **Sessions and Settings** of 1.3 and 1.4 are read, and an earlier version can be used beside this one with the same settings. A composite saved by 2.0 with an image that stays at every step, or with a colormap of its own, cannot be read by 1.4.
+*   **Keys**: All are as they were but two. Space, which drew the picture again in 1.3, plays the images; Enter still draws it again. And while the whole image is shown, the arrow keys go through the images, Left and Right in time, Up and Down in frequency; once you have zoomed in they move the image as before. New are D for the difference, Ctrl+F to find an image, Ctrl+V for a path you copied, Ctrl+0, Ctrl++ and Ctrl+- to zoom, I to put the panel away and ? for the list of keys.
+*   **Files and Numbers**: Figures, exported images, region files and tables are what 1.4 wrote. The numbers of a region have plainer names on the screen (Peak, Noise, Dynamic range) and in what you copy, and keep their old ones in files and scripts.
+*   **What Comes Out Differently**: A dynamic spectrum that is cleaned keeps the front of its bursts, and its figure shows the mean of the samples in each pixel instead of one of them. The key of an image's own contours names their levels. A new video has larger letters and one range for all of its images; with settings saved by 1.4 it is the same, byte for byte.
+*   **Settings** of 1.3 and 1.4 and the sessions of 1.4 are read, and an earlier version can be used beside this one with the same settings. A composite saved by 2.0 with an image that stays at every step, or with a colormap of its own, cannot be read by 1.4.
 
 ### The Window
 *   **More Room for the Image**: It takes 37% of a window of 1440 × 900 pixels, 28% before, and stands still while you step, zoom or play. Its time and frequency are in the line over it, not in a title on the picture; saved figures have their title as before.
-*   **Tools at the Left**, with their names: Move, Region, Ruler, Profile and Annotate, and under them the zoom. After a region is drawn the mouse moves the image again.
+*   **Tools at the Left**, with their names: Move, Region, Ruler, Profile and Annotate, and under them the zoom. After a region is drawn the mouse moves the image again, unless **Keep drawing** is on, on the card of the tool.
 *   **Pages at the Right**: Display, Measure, Time and Info, and Images while there are several in the picture. The panel can be made wider, or put away with I.
 *   **The Strip Under the Image** has every image of the folder in time, with the light curve and a mark on the brightest. A strong burst no longer flattens the rest of the curve.
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
 *   **Tabs** are there from the second image on, and say time and frequency. The window opens as large as it was closed.
+*   **Files of One Moment**, as one observation cleaned in several ways: what their names have of their own stands in the line over the picture, on the tabs and in **All images**, and in the name proposed for a figure.
 *   **On Wayland With Two Monitors** menus, lists and cards open at their button on either screen. A window that is open already comes to the front when it is asked for again, which it could not do there before.
 *   **What Went Wrong** stands where the image would be, with what to do about it, and not in a box to press away. What was done is said at the foot of the picture for some seconds, with **Undo** where there is something to undo.
 
@@ -34,7 +35,7 @@
 
 ### How an Image Looks
 *   **Colours**: The list of colormaps has a search and shows each on the image while you go through it. The looks of AIA, HMI, LASCO and others are in the same list.
-*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three.
+*   **Range**: The buttons are Full, 1–99% and 0.1–99.9%, and **More** has the others. The one you choose holds for the next image, too. **Same range for all images** is one switch in place of three, and finds a range that suits them all. To have the numbers of one image for all, press Enter in Min or Max, or **Keep** under the switch.
 *   **EUV Images** open brighter: between 1% and 99.7% of the values above 0, and not up to the brightest pixel.
 *   **K and Solar XY** are grey for an image that lacks what they need, a beam, a frequency, a time or a telescope, and say which. They could be pressed and ended in an error.
 *   **What Lies on the Picture** has a row each: beam, solar disk, solar grid, coordinate grid, contours and scale bar. The settings of each are a card beside its switch that acts at once; Esc takes back what was changed.
@@ -59,10 +60,10 @@
 *   **Side by Side**: this time at every frequency, or before, now and after, in one click; **With other images…** takes files. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
 *   **Differences**: D shows the last kind and goes back to the image. A label on the picture says what is taken away.
 *   **An Image of Another Kind** opened while one is there offers to go on top of it, beside it or in its place.
-*   **The Page Images** has all that is in the picture. A layer taken out comes back with **Undo**, and an EUV layer can have a colormap of its own.
+*   **The Page Images** has all that is in the picture. A layer taken out comes back with **Undo**, and an EUV image under contour lines can have a colormap of its own.
 
 ### Saving
-*   **Save Figure…** (Ctrl+S; Ctrl+E as well) has a large preview, sizes drawn as they are (a column, a page, a slide), and the rest in three blocks that say what is set in them. The images selected in **All images** and several panes are saved in the same window.
+*   **Save Figure…** (Ctrl+S; Ctrl+E as well) has a large preview, sizes drawn as they are (a column, a page, a slide), and the rest in blocks that say what is set in them. The images selected in **All images** and several panes are saved in the same window.
 *   **Names of Files** begin with time and frequency: `2023-03-10 13.25.00 UTC 110.74 MHz.png`.
 
 ### Saving a Video
@@ -112,7 +113,7 @@
 
 ### Calibration Tables and Log Files
 *   **Calibration Tables** finds out by itself what kind of table it opens. **Over frequency**, **Over time**, **By antenna** and **Waterfall** are the views (keys 1 to 4), each with amplitude, phase or both; Ctrl+F finds an antenna. The plots zoom and move as the image does, and **Save figure…** has the sizes for a paper or a slide.
-*   **Log Files** has the levels side by side, marks what you search for, folds long lines, and follows a log that is being written.
+*   **Log Files** has the levels side by side, marks what you search for, can fold long lines, and follows a log that is being written.
 
 ### Preferences, Messages and Help
 *   **Preferences** (Ctrl+,) has pages, and what you change acts at once. New in it are the range that images open with, how many images are worked on at once, and one folder to save in.
@@ -128,6 +129,7 @@
 *   **Fast Load** changed two things that it should leave alone: the noise box came back a pixel beside its place, and a fraction (Lfrac, Vfrac) was saved with some pixels more than without it.
 *   **Headers With an Odd Line** are read, as AIA images of level 1 have them: such an image had no time and no place on the Sun. A LASCO image whose history has tabs can be shown in RA/Dec.
 *   **A Number Still Being Typed** as Max, Min or Gamma counts for what Ctrl+S saves. The one before it was saved.
+*   **A Range Typed in the Dynamic Spectrum Viewer** was taken for the next file as well, which could be all black.
 *   **A File That Does Not Open**: It is said what is wrong with it: cut short, and by how much; still being written; empty; or a web page that was saved under the name of an image.
 *   **Folders**: One link that leads round in a circle, or into a folder that is closed to you, no longer keeps the images beside it from opening; hidden files that macOS leaves on a disc (`._name.fits`) are not taken for images; and a CASA image can be saved as FITS where the name of a folder has brackets.
 
