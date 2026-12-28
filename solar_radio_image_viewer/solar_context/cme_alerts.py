@@ -106,7 +106,8 @@ def fetch_cme_data(event_date: date, days_range: int = 3) -> Optional[List[Dict]
     url = f"{DONKI}WS/get/CME?startDate={start_date}&endDate={end_date}"
 
     text = fetch_list(url, event_date, _is_json_list)
-    return None if text is None else json.loads(text or "[]")
+    # (a week without CMEs is an empty list: no such file means that DONKI has moved)
+    return json.loads(text) if text else None
 
 
 def _is_json_list(text: str) -> bool:

@@ -47,8 +47,8 @@ class Thing(NamedTuple):
         return self.at.keys if isinstance(self.at, Now) else COMMANDS[self.at].keys if self.at else ()
 
 
-INTRO = ("Since version 1.3 the menus and many names have changed. Everything is still there, with the keys it had: {} "
-         "takes the old name and shows the new place.")
+INTRO = ("Since version 1.3 the menus and many names have changed. Everything is still there: {} takes the old name and "
+         "shows the new place. The keys are the same, but Space plays the images now.")
 NEW = (
     Thing("Everything has its place", "At the left what the mouse does, at the right how the image looks and what is "
           "measured on it, and under the image the folder it is of. The first steps show it on your own image.", "", "window"),

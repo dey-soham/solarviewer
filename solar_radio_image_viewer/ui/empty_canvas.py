@@ -26,7 +26,6 @@ from ..processing.fits_io import SPECTRUM
 from .file_facts import MONTHS, day_text, facts_of, folder_text, joined
 from .focus_ring import keys_in_use
 from .icons import icon
-from .open_image import copied_paths
 from .previews import HEIGHT, WIDTH, make_preview, preview_of
 from .recent_files import ask_disk, recent_images
 from .styles import (
@@ -356,17 +355,20 @@ class _Told(QObject):
 class EmptyCanvas(QWidget):
     """The page. ``pathRequested(path)`` asks to open that path,
     ``sessionRequested(path)`` to reopen the session kept there,
-    ``allRecentRequested`` for the whole list of recent files.
+    ``allRecentRequested`` for the whole list of recent files, and
+    ``pasteRequested`` to open what was copied.
 
     What it shows is asked for each time it appears: ``starts()`` gives the cards
     (Start), ``helps()`` the words under them, ``recent()`` the paths of the recent
     files, ``about(path)``, on a thread, what is said of one (Recent),
     ``sessions()`` the sessions to reopen (LastSession), and ``small()`` what it has
-    in place of all that, or None (Small). ``drop`` says what can be dropped."""
+    in place of all that, or None (Small). ``drop`` says what can be dropped, and
+    ``paste_keys`` are those that paste a path in the window."""
 
     pathRequested = pyqtSignal(str)
     sessionRequested = pyqtSignal(str)
     allRecentRequested = pyqtSignal()
+    pasteRequested = pyqtSignal()
 
     def __init__(
         self,
@@ -379,6 +381,7 @@ class EmptyCanvas(QWidget):
         sessions=lambda: (),
         helps=lambda: (),
         small=lambda: None,
+        paste_keys="",
         parent=None,
     ):
         super().__init__(parent)
@@ -437,8 +440,9 @@ class EmptyCanvas(QWidget):
         hint = QLabel(drop)
         hint.setObjectName("Caption")
         note.addWidget(hint)
-        self.paste_button = quiet_button("Paste a path", self.paste_path)
-        self.paste_button.setToolTip("Open the path on the clipboard, or the file copied in a file manager (Ctrl+V)")
+        self.paste_button = quiet_button("Paste a path", self.pasteRequested)
+        self.paste_button.setToolTip(
+            "Open the path on the clipboard, or the file copied in a file manager" + (paste_keys and f" ({paste_keys})"))
         note.addWidget(self.paste_button)
         note.addStretch()
         self._drop_note.layout().addLayout(note)
@@ -643,20 +647,6 @@ class EmptyCanvas(QWidget):
                 goes_to.setFocus(Qt.TabFocusReason)
             return True
         return super().eventFilter(way, event)
-
-    def paste_path(self):
-        """Open what is on the clipboard: files copied in a file manager, or
-        a path as text; the first of several. The status bar says if there
-        is nothing to open."""
-        paths = copied_paths()
-        if paths and os.path.exists(paths[0]):
-            self.pathRequested.emit(os.path.abspath(paths[0]))
-            return
-        window = self.window()
-        if hasattr(window, "statusBar"):
-            window.statusBar().showMessage(
-                f"No such file or folder: {paths[0][:200]}" if paths else "There is no path on the clipboard"
-            )
 
     # ------------------------------------------------------------ its layout
     def resizeEvent(self, event):

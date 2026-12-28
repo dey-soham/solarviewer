@@ -229,8 +229,9 @@ class Disk:
         return os.path.abspath(os.path.join(folder, path_from_text(text)))
 
     def copied(self):
-        """The path on the clipboard, "" if there is none."""
-        return next(iter(copied_paths()), "")
+        """What is on the clipboard, for a path or a name in the folder shown; "" if
+        there is nothing."""
+        return next(iter(copied_paths(any_text=True)), "")
 
     def home(self):
         return os.path.expanduser("~")

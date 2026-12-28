@@ -415,7 +415,7 @@ class DownloadSide(WorkSide):
 
     def middle(self):
         """(start, end) of what is asked for, which links to other windows
-        take along; (None, None) where that is no time."""
+        take along; None where a field is no time."""
         return self.times()
 
     # ------------------------------------------------- pieces of the form
@@ -1160,8 +1160,14 @@ class GetData(WorkSides):
             self.way_links.append(way)
         return ways
 
-    def open_solar_activity(self):
+    def _time_on_show(self):
+        """The (start, end) that the other windows open at; with one of them half
+        typed the other is both, with neither they are None."""
         start, end = self.side().middle() if self.side() is not None else (None, None)
+        return start or end, end or start
+
+    def open_solar_activity(self):
+        start, end = self._time_on_show()
         try:
             with busy("Opening Solar activity…", self):
                 from ..noaa_events import show_noaa_events_viewer
@@ -1173,7 +1179,7 @@ class GetData(WorkSides):
             show_error(self, "Could not open Solar activity", str(e))
 
     def open_helioviewer(self):
-        start, end = self.side().middle() if self.side() is not None else (None, None)
+        start, end = self._time_on_show()
         try:
             with busy("Opening Images of the Sun…", self):
                 from ..helioviewer_browser import open_helioviewer
@@ -1388,6 +1394,9 @@ def show_get_data(number, opener=None, moment=None, until=None, source=None):
         return None
     bring_up(window)
     if opener is None:
+        from ..crash_handler import look_after
+
+        look_after(window, "the Get data window")
         close_on_interrupt(window)
         sys.exit(app.exec_())
     return window
