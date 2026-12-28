@@ -141,10 +141,8 @@ class MeasureLayer(CanvasOverlay):
         """The point of a cut whose value is read off its plot."""
         part = self._tab.point_read
         if part is not None:
-            painter.setPen(QPen(CASING, 1.0))
-            painter.setBrush(CHOSEN)
-            painter.drawEllipse(
-                QPointF(begin.x() + part * (end.x() - begin.x()), begin.y() + part * (end.y() - begin.y())), 4.5, 4.5
+            self.draw_reading(
+                painter, QPointF(begin.x() + part * (end.x() - begin.x()), begin.y() + part * (end.y() - begin.y()))
             )
 
     def _words_beside(self, painter, begin, end, texts, away=None):
@@ -192,7 +190,7 @@ class MeasuringMixin:
 
     Host attributes/methods used:
 
-    ``canvas``, ``card_can_come_back``, ``content_changed``,
+    ``canvas``, ``card_can_come_back``, ``chosen_annotations``, ``content_changed``,
     ``current_image_data``, ``current_wcs``, ``cut_is_radial``, ``cut_through``,
     ``_data_in_axes``, ``_draw_profile_cut``, ``_draw_ruler``, ``end_tool``,
     ``imagename``, ``keep_card_clear``, ``_log_distance``, ``_nav_axes``, ``page``,
@@ -200,7 +198,7 @@ class MeasuringMixin:
     ``_profile_start``, ``put_cut``, ``put_ruler``, ``refresh_profile``,
     ``_refresh_overlays``, ``refresh_tool_card``, ``_region_press_at``,
     ``remember_change``, ``_ruler_ends``, ``_ruler_mode``, ``_ruler_start``,
-    ``say_undoable``, ``selected_region``, ``select_region``,
+    ``say_undoable``, ``select_annotation``, ``selected_region``, ``select_region``,
     ``show_status_message``, ``tool_in_hand``, ``window``
 
     ``_ruler_start`` and ``_profile_start`` are the first click of a line,
@@ -251,8 +249,11 @@ class MeasuringMixin:
         if name == self.line_in_hand():
             return
         self._line_chosen = name
-        if name is not None and self.selected_region is not None:
-            self.select_region(None)
+        if name is not None:
+            if self.selected_region is not None:
+                self.select_region(None)
+            if self.chosen_annotations:
+                self.select_annotation(None)
         self._measure_layer.refresh()
 
     def begun_line(self, name):

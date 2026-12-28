@@ -297,7 +297,7 @@ class DocumentTabs(QStackedWidget):
         layout.addStretch()
         self._bar = DocumentTabBar(self.strip)
         layout.addWidget(self._bar, 0, Qt.AlignBottom)
-        self.all_tabs_button = self._button("All open tabs", "All open tabs", "list")
+        self.all_tabs_button = self._button("All open tabs", "All open tabs", "chevron-down")
         self.all_tabs_button.clicked.connect(self._show_all_tabs)
         self.all_tabs_button.hide()  # (while they fit)
         self.add_tab_button = self._button("New tab", "New tab (Ctrl+N)", "plus")

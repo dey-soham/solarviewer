@@ -12,9 +12,9 @@ from PyQt5.QtGui import (
     QPainterPath,
 )
 from PyQt5.QtCore import Qt, QRectF, QTimer, QPointF
-import os
 import math
 import time
+from .ui.icons import logo_pixmap
 from .ui.styles import FONT_BODY, FONT_CAPTION, theme_manager
 
 
@@ -67,9 +67,7 @@ class ModernSplashScreen(QSplashScreen):
         self._pulse_timer.timeout.connect(self._animate)
         self._pulse_timer.start(int(FRAME_S * 1000))
 
-        # Load icon
-        self.icon_pixmap = None
-        self._load_icon()
+        self.logo = logo_pixmap(80, self.devicePixelRatioF())
 
     def _setup_colors(self):
         """Configure colors based on theme."""
@@ -81,18 +79,6 @@ class ModernSplashScreen(QSplashScreen):
         self.solar_gold = self.palette_keys["brand_gold"]
         self.solar_orange = self.palette_keys["brand_orange"]
         self.border_alpha = 96 if self.is_dark else 80
-
-    def _load_icon(self):
-        """Load the app icon."""
-        try:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            icon_path = os.path.join(base_dir, "assets", "icon.png")
-            if os.path.exists(icon_path):
-                self.icon_pixmap = QPixmap(icon_path).scaled(
-                    80, 80, Qt.KeepAspectRatio, Qt.SmoothTransformation
-                )
-        except Exception:
-            pass
 
     def _advance(self):
         """Move the glow and the bar on by the time gone since the last frame."""
@@ -216,7 +202,7 @@ class ModernSplashScreen(QSplashScreen):
         # === Icon (vertically centered in content area above progress) ===
         content_height = rect.height() - 70
         icon_center_y = rect.top() + (content_height / 2) - 20
-        self._draw_icon(painter, rect, icon_center_y)
+        painter.drawPixmap(rect.center().x() - 40, int(icon_center_y) - 40, self.logo)
 
         # === Text content ===
         self._draw_text(painter, rect, icon_center_y)
@@ -286,30 +272,13 @@ class ModernSplashScreen(QSplashScreen):
         pulse = 0.7 + 0.3 * math.sin(self._glow_phase)
         corona_size = 90 + 15 * math.sin(self._glow_phase * 0.7)
 
-        glow1, glow2, glow3 = (
-            self.palette_keys[key] for key in ("brand_glow", "brand_glow_mid", "brand_glow_edge")
-        )
-        if self.is_dark:
-            # Dark theme: vibrant orange/gold corona like the original
-            corona = QRadialGradient(center_x, center_y, corona_size)
-            corona.setColorAt(0, QColor(glow1 + hex(int(40 * pulse))[2:].zfill(2)))
-            corona.setColorAt(0.3, QColor(glow2 + hex(int(25 * pulse))[2:].zfill(2)))
-            corona.setColorAt(0.6, QColor(glow3 + hex(int(12 * pulse))[2:].zfill(2)))
-            corona.setColorAt(1, Qt.transparent)
-        else:
-            # Light theme: darker golden/bronze glow for contrast on white
-            corona = QRadialGradient(center_x, center_y, corona_size)
-            # Darker, more saturated colors for visibility
-            glow1 = QColor(glow1)  # Darker bronze center
-            glow1.setAlpha(int(100 * pulse))
-            glow2 = QColor(glow2)  # Dark goldenrod
-            glow2.setAlpha(int(65 * pulse))
-            glow3 = QColor(glow3)  # Deep gold
-            glow3.setAlpha(int(35 * pulse))
-            corona.setColorAt(0, glow1)
-            corona.setColorAt(0.35, glow2)
-            corona.setColorAt(0.65, glow3)
-            corona.setColorAt(1, Qt.transparent)
+        strengths = ((0, 100), (0.35, 65), (0.65, 35)) if not self.is_dark else ((0, 70), (0.3, 45), (0.6, 20))
+        corona = QRadialGradient(center_x, center_y, corona_size)
+        for (place, strength), name in zip(strengths, ("brand_glow", "brand_glow_mid", "brand_glow_edge")):
+            glow = QColor(self.palette_keys[name])
+            glow.setAlpha(int(strength * pulse))
+            corona.setColorAt(place, glow)
+        corona.setColorAt(1, Qt.transparent)
 
         painter.save()
         card = QPainterPath()
@@ -319,34 +288,6 @@ class ModernSplashScreen(QSplashScreen):
         painter.setBrush(QBrush(corona))
         painter.drawEllipse(QPointF(center_x, center_y), corona_size, corona_size)
         painter.restore()
-
-    def _draw_icon(self, painter, rect, center_y):
-        """Draw the app icon with circular clip to remove background."""
-        center_x = int(rect.center().x())
-
-        if self.icon_pixmap:
-            icon_x = center_x - self.icon_pixmap.width() // 2
-            icon_y = int(center_y - self.icon_pixmap.height() // 2)
-
-            # Save painter state
-            painter.save()
-
-            # Create circular clip path to hide white background
-            clip_path = QPainterPath()
-            icon_radius = self.icon_pixmap.width() // 2
-            clip_path.addEllipse(QPointF(center_x, center_y), icon_radius, icon_radius)
-            painter.setClipPath(clip_path)
-
-            # Draw the icon (clipped to circle)
-            painter.drawPixmap(icon_x, icon_y, self.icon_pixmap)
-
-            # Restore painter state
-            painter.restore()
-        else:
-            # Fallback: the sun's disc
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(self.solar_gold))
-            painter.drawEllipse(QPointF(center_x, center_y), 24, 24)
 
     def _draw_text(self, painter, rect, icon_y):
         """Draw title and version."""

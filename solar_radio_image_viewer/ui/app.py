@@ -28,6 +28,7 @@ from .activity import start_indicator
 from .focus_ring import start_focus_ring
 from .free_dialogs import watch_dialogs
 from .garbage import start_collecting
+from .icons import app_icon
 from .popups import start_popups
 from .qt_exit import end_on_interrupt
 from .styles import theme_manager
@@ -279,6 +280,7 @@ def create_app(theme=None, argv=None):
         if app.platformName() == "wayland":
             qInstallMessageHandler(_quiet_wayland)
         app.setDesktopFileName(DESKTOP_FILE_NAME)
+        app.setWindowIcon(app_icon())
         if not QSettings(*SETTINGS).value(LOOK_FOR_NEWER, True, type=bool):
             os.environ[NO_CASA_LOOK] = "1"  # (for the processes it starts too)
             configure_casa()

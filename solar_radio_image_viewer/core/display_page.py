@@ -640,7 +640,7 @@ class DisplayPageMixin:
         )
         self.show_contours_checkbox, self.contour_settings_button = row(
             "Contours", "contours", "Lines of equal brightness, of this image or of another",
-            "Contour settings", self.show_contour_settings, self.on_contours_switched,
+            "Contour settings", self.show_contour_card, self.on_contours_switched,
         )
         self.show_scale_bar_checkbox, self.scale_bar_settings_button = row(
             "Scale bar", "scale-bar", SCALE_BAR_TIP, "Scale bar settings", self.show_scale_bar_settings
@@ -679,6 +679,9 @@ class DisplayPageMixin:
     def show_scale_bar_settings(self):
         self._open_card("scale_bar")
 
+    def show_contour_card(self):
+        self._open_card("contours")
+
     def restyle_overlay(self, key):
         """Draw the overlay ``key`` ("beam") in the look it has now. All the
         rest of the picture stays as it was drawn, so that it follows a slider."""
@@ -694,12 +697,16 @@ class DisplayPageMixin:
             self._draw_sun_overlays(ax)  # (the solar grid lies on the disk)
         elif key in ("sun_grid", "scale_bar"):
             self._draw_sun_overlays(ax)
+        elif key == "contours":
+            self.draw_contours_anew(ax)
         if self.shown_composite() is not None or key == "solar_disk" and self.radial_filter != "off":
             self.schedule_plot()  # (a composite has beams of its own; the filter's rings are round the disk)
             return
         # (what is drawn is of this look: the next change of the colours need not draw it all)
-        state = f"{'sun_overlay' if key in ('sun_grid', 'scale_bar') else key}_settings"
-        self._last_rendered_state[state] = self._get_render_state()[state]
+        now = self._get_render_state()
+        for state in {"sun_grid": ("sun_overlay_settings",), "scale_bar": ("sun_overlay_settings",),
+                      "contours": ("contour_settings", "contour_data_id")}.get(key, (f"{key}_settings",)):
+            self._last_rendered_state[state] = now[state]
         self.canvas.draw_idle()
 
     # -------------------------------------------------------- how it is read

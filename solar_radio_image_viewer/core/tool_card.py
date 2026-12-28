@@ -47,7 +47,9 @@ LINES = {
         "arrow": "Drag from its tail to its head",
         "rectangle": "Drag to draw a box. Shift keeps it square.",
         "ellipse": "Drag to draw an oval. Shift keeps it round.",
+        "typing": "Enter keeps the text, Esc drops it",
         "chosen": "Drag to move it, double-click to change it",
+        "several": "Drag to move them. Shift+Click adds one, or takes one out.",
     },
 }
 
@@ -70,17 +72,24 @@ class ToolPart:
     alone = False  # whether the line stands without them just now
 
     def __init__(self):
-        self.options, self.deeds = _row(), _row()
+        self.options, self.deeds = row_of(), row_of()
 
     def refresh(self, pane):
         pass
 
+    def wrap(self, rows):
+        """The card has so many rows (ToolCard._arrange): in more than two of them
+        the options may take two, in four only what has to be there is."""
 
-def _row():
+
+def row_of(*widgets):
+    """``widgets`` side by side, as one."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(SPACE_S)
+    for widget in widgets:
+        layout.addWidget(widget)
     return row
 
 
@@ -164,7 +173,13 @@ class ProfilePart(ToolPart):
         self.buttons[pane._profile_method].setChecked(True)
 
 
-PARTS = {REGION: RegionPart, RULER: RulerPart, PROFILE: ProfilePart}
+def _annotate_part(card):
+    from ..tools.annotation_ui import AnnotatePart  # (which is made of the parts here)
+
+    return AnnotatePart(card)
+
+
+PARTS = {REGION: RegionPart, RULER: RulerPart, PROFILE: ProfilePart, ANNOTATE: _annotate_part}
 
 
 def quiet(word, tip, do):
@@ -194,7 +209,7 @@ class ToolCard(Floating):
         grid.setHorizontalSpacing(SPACE_L)
         grid.setVerticalSpacing(PAD)
         grid.setColumnStretch(1, 1)
-        self.line = QLabel()
+        self.line = QLabel(self)
         self.line.setObjectName("Label")
         self.line.setAlignment(Qt.AlignCenter)
         self.done_button = QPushButton("Done")
@@ -209,7 +224,7 @@ class ToolCard(Floating):
         card for Move, or where there is no picture."""
         tool = pane.tool_in_hand()
         self.follow(pane)
-        if tool in (MOVE, ANNOTATE) or not self.picture_seen():
+        if tool == MOVE or not self.picture_seen():
             if tool == MOVE:
                 self._tool = None
             self.hide()
@@ -243,20 +258,40 @@ class ToolCard(Floating):
             self.show_tool(self.pane)
 
     def _fit(self, tool):
-        """All in one row, or where the pane has no room for that the line under
-        the rest. The line has the width of the longest there is for the tool:
+        """All in one row, or where the pane has no room for that in as many as
+        it takes. The line has the width of the longest there is for the tool:
         the card stays as it is while one goes from step to step."""
         letters = self.line.fontMetrics()
         widest = max(letters.horizontalAdvance(line) for line in {*LINES[tool].values(), self.line.text()})
         self.line.setMinimumWidth(widest + 2)
         room = self.pane.canvas.width() - 2 * SPACE_S
-        for under in (False, True):
-            self._grid.removeWidget(self.line)
-            self._grid.addWidget(self.line, *((1, 0, 1, 4) if under else (0, 1)))
-            self._grid.activate()
+        for rows in (1, 2, 3, 4):
+            self._arrange(self._parts[tool], rows)
             if self.sizeHint().width() <= room:
                 break
         self.resize(self.sizeHint())
+
+    def _arrange(self, part, rows):
+        """In one row; in two, with the line under the rest; in three, with two
+        rows of options; or, over a pane so small, without the line, which the
+        window's foot has then, and with what is done with it in the last row."""
+        part.wrap(rows)
+        last = rows == 4
+        self.line.setVisible(not last)
+        for widget, place in (
+            (part.options, (0, 0, 1, 4) if last else (0, 0)),
+            (self.line, (0, 1) if rows == 1 else (1, 0, 1, 4)),
+            (part.deeds, (2, 0) if last else (0, 2)),
+            (self.done_button, (2, 3) if last else (0, 3)),
+        ):
+            self._grid.removeWidget(widget)
+            self._grid.addWidget(widget, *place)
+            self._grid.setAlignment(widget, Qt.AlignTop if rows == 3 and widget is not self.line else Qt.Alignment())
+        self._grid.activate()
+
+    def says_the_line(self):
+        """Whether what is to be done now can be read on it."""
+        return self.isVisible() and self.line.isVisible()
 
     # ------------------------------------------------------ where it stands
     def _place_at(self, low):
@@ -322,8 +357,9 @@ class ToolCardMixin:
 
     Host attributes/methods used:
 
-    ``annotating``, ``annotation_checkpoint``, ``annotation_step``,
-    ``_annot_changed``, ``_annot_undo``, ``canvas``, ``edit_region``,
+    ``annotating``, ``annotation_checkpoint``, ``annotation_hold``,
+    ``annotation_step``, ``_annot_changed``, ``_annot_undo``, ``canvas``,
+    ``chosen_annotations``, ``edit_region``,
     ``_grab_at``, ``_measured_line``, ``measure_grab``, ``_nav_axes``,
     ``nudge_line``, ``page``, ``_profile_cut``, ``_profile_mode``,
     ``profile_panel``, ``profile_step``, ``region_mode``, ``_region_layer``,
@@ -412,7 +448,8 @@ class ToolCardMixin:
     def takes_hold(self, event):
         """Whether a press there with the tool Move takes hold of something
         drawn, instead of the picture."""
-        return self._grab_at(event) is not None or self.measure_grab(event) is not None
+        holds = self._grab_at, self.measure_grab, self.annotation_hold
+        return any(hold(event) is not None for hold in holds)
 
     _nudged = None  # (what the arrow keys moved last, the change that was before the first of them)
 
@@ -459,9 +496,9 @@ class ToolCardMixin:
             x1, y1, x2, y2 = chosen.corners
             self.edit_region(chosen, (x1 + dx, y1 + dy, x2 + dx, y2 + dy))
             return
-        kind, annotation = self.selected_annotation
         self.annotation_checkpoint()
-        moved(kind, annotation, dx, dy)
+        for kind, annotation in self.chosen_annotations:
+            moved(kind, annotation, dx, dy)
         self._annot_changed()
 
     def put_region_tool_away(self):

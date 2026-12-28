@@ -35,7 +35,7 @@ from PyQt5.QtCore import (
     QVariantAnimation,
     pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QIcon, QKeySequence, QPainter, QPalette
+from PyQt5.QtGui import QColor, QKeySequence, QPainter, QPalette
 from PyQt5.QtWidgets import (
     QAction,
     QActionGroup,
@@ -64,7 +64,7 @@ from ..tools.image_stats import IMAGE_STATISTICS
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.controls import Switch
-from ..ui.icons import launcher_icon, themed_icon
+from ..ui.icons import icon, set_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
@@ -99,10 +99,10 @@ MAX_PANES = 6
 LETTERS = "ABCDEF"
 # The layouts: slots, icon, what the button says
 LAYOUTS = (
-    (1, "layout_single.svg", "One image"),
-    (2, "layout_two.svg", "Two images side by side"),
-    (4, "layout_grid.svg", "Up to four images in a grid"),
-    (6, "layout_six.svg", "Up to six images in two rows of three"),
+    (1, "square", "One image"),
+    (2, "columns-2", "Two images side by side"),
+    (4, "grid-2x2", "Up to four images in a grid"),
+    (6, "grid-3x2", "Up to six images in two rows of three"),
 )
 GRID_GAP = 6
 # A change of layout happens under a picture of the image area as it
@@ -694,14 +694,13 @@ class PaneFrame(QFrame):
         self.link_button.setCheckable(True)
         self.link_button.setChecked(True)
         self.link_button.setAccessibleName("Follow the other panes")
-        self.link_button.setIconSize(QSize(14, 14))
         self.link_button.setAutoRaise(True)
         self.link_button.toggled.connect(lambda on: self._page.set_linked(self.pane, on))
         row.addWidget(self.link_button)
         self.close_button = QToolButton()
         self.close_button.setToolTip("Close this pane")
         self.close_button.setAccessibleName("Close pane")
-        self.close_button.setIconSize(QSize(14, 14))
+        set_icon(self.close_button, "x", 14)
         self.close_button.setAutoRaise(True)
         self.close_button.clicked.connect(lambda: self._page.remove_pane(self.pane))
         row.addWidget(self.close_button)
@@ -712,7 +711,7 @@ class PaneFrame(QFrame):
         for widget in (self.header, pane, pane.canvas, getattr(pane, "empty_canvas", None)):
             if widget is not None:
                 widget.installEventFilter(self)
-        self.refresh_icons()
+        self.refresh_link()
         self.refresh()
         pane.content_changed.connect(self.refresh_link)  # (its files are read after the image)
 
@@ -750,10 +749,6 @@ class PaneFrame(QFrame):
         self.name.setFullText(pane_name(self.pane) or "No image")
         self.caption.setFullText(pane_caption(self.pane), _caption_tip(self.pane))
 
-    def refresh_icons(self):
-        self.close_button.setIcon(QIcon(themed_icon("pane_close.svg")))
-        self.refresh_link()
-
     def refresh_link(self):
         """The link toggle: on, off, or dimmed with the reason it cannot
         follow the active pane (another sky frame, or no sky in common),
@@ -764,7 +759,7 @@ class PaneFrame(QFrame):
         self.link_button.blockSignals(True)
         self.link_button.setChecked(on)
         self.link_button.blockSignals(False)
-        self.link_button.setIcon(QIcon(themed_icon("link.svg" if on else "link_off.svg")))
+        set_icon(self.link_button, "link-2" if on else "link-2-off", 14)
         reason, badge = unfollowed(pane, page)
         opacity = 0.45 if reason else 1.0
         if getattr(self, "_link_opacity", None) != opacity:
@@ -1078,8 +1073,8 @@ class ImagePage(QWidget):
         """The commands that give the page one, two, four or six slots."""
         group, actions = QActionGroup(self), {}
         group.setExclusive(True)
-        for size, icon, tip in LAYOUTS:
-            action = actions[size] = QAction(launcher_icon(icon), tip, self)
+        for size, name, tip in LAYOUTS:
+            action = actions[size] = QAction(icon(name), tip, self)
             action.setCheckable(True)
             action.setToolTip(tip)
             action.triggered.connect(lambda _checked, size=size: self.set_layout(size))
@@ -1327,8 +1322,6 @@ class ImagePage(QWidget):
         for stack, widget in self._chrome(pane):
             stack.setCurrentWidget(widget)
         pane.refresh_tool_card()  # (it stands over this one)
-        for other in self.panes:
-            other.refresh_annotation_bar()  # (so does the strip of the Annotate tool)
         self._show_editing()
         self.refresh_pages()
         for other, frame in self.frames.items():
@@ -1386,7 +1379,7 @@ class ImagePage(QWidget):
         the status bar say which panes are in sync."""
         shared = [(what, " ".join(map(self.letter, panes))) for what, panes in self.sync.shared()]
         self._sync_button.setText(shared[0][1] if shared else "")
-        self._sync_button.setIcon(QIcon(themed_icon("link.svg" if shared else "link_off.svg")))
+        set_icon(self._sync_button, "link-2" if shared else "link-2-off")
         said = [f"Panes {letters} follow each other on {what}" for what, letters in shared]
         self._sync_button.setToolTip(
             "\n".join([*(said or ["The panes go their own way"]), "Click for how the panes follow each other"])
@@ -1871,10 +1864,6 @@ class ImagePage(QWidget):
     def refresh_icons(self):
         for pane in self.panes:
             pane.refresh_icons()
-        for frame in self.frames.values():
-            frame.refresh_icons()
-        for (size, icon, _tip) in LAYOUTS:
-            self._layout_actions[size].setIcon(launcher_icon(icon))
         self.refresh_sync()
 
     def hideEvent(self, event):

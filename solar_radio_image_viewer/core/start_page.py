@@ -36,9 +36,9 @@ def _about(path):
         session = read_session(path)
     except SessionError as e:  # (opening it says so)
         logger.info(f"The session {path}: {e}")
-        return Recent(name, "Session", folder, icon="layers")
+        return Recent(name, "Session", folder, icon="app-window")
     first = next((str(image.get("path", "")) for image in images_in(session) if not image.get("server")), "")
-    return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "layers", first)
+    return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "app-window", first)
 
 
 class StartPageMixin:
