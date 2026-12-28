@@ -697,7 +697,7 @@ class PaneFrame(QFrame):
 
         self.header = QFrame()
         self.header.setObjectName("PaneHeader")
-        self.header.setToolTip("Double-click: this image in the room of all, and all of them again")
+        self.header.setToolTip("Double-click: this image alone, and all of them again")
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)

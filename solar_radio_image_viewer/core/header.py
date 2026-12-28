@@ -526,8 +526,8 @@ class HeaderMixin:
         self.tb_btn = ConversionControl(
             ("Jy/beam", "K"),
             {"TB": 0, "FLUX": 1},
-            "Convert the image between flux density (Jy/beam) and brightness "
-            "temperature (K). Needs beam information.",
+            ("The values as flux density for each beam (Jy/beam)",
+             "The values as brightness temperature (K), worked out with the size of the beam"),
             "This needs an image in Jy/beam or K, with beam information",
         )
         self.tb_btn.setEnabled(False)  # enabled when the units are Jy/beam or K
@@ -536,8 +536,8 @@ class HeaderMixin:
         self.hpc_btn = ConversionControl(
             ("RA/Dec", "Solar XY"),
             {"HPC": 0, "RA/DEC": 1},
-            "Reproject the image between equatorial (RA/Dec) and helioprojective "
-            "(Solar XY) coordinates.",
+            ("As on the sky, in right ascension and declination",
+             "As on the Sun, in arcseconds from the middle of its disk, solar north up (helioprojective)"),
             "This needs an image with sky coordinates" if CASA_AVAILABLE else f"This needs CASA, which {NO_CASA}",
         )
         self.hpc_btn.setEnabled(False)  # enabled with an image (loading)
