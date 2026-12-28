@@ -4,12 +4,14 @@ themselves or a difference), in which coordinates, and how large.
 """
 
 import posixpath
+from functools import partial
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QCheckBox, QComboBox, QLabel, QSpinBox, QVBoxLayout, QWidget
 
 from ...core.presets import AUTO_RANGES, get_preset, resolve_cmap
 from ...processing.instruments import of_coronagraph
+from ...processing.maps import in_other_unit
 from ...processing.planes import cube_of
 from ...processing.radial_filter import MODES
 from ...processing.stokes import uses_rms
@@ -21,7 +23,7 @@ from ...ui.stretch_combo import StretchCombo, stretch_name
 from ...ui.styles import CONTROL_HEIGHT, SPACE_XS
 from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, link_button, quiet_button, segmented
 from ..coordinates import ConversionError
-from ..frame_data import why_no_unit
+from ..frame_data import unit_apart, why_no_unit
 from ..remote_video import localize
 from ..titles import file_name
 from .composite_source import OWN_COLOURS
@@ -540,6 +542,7 @@ class ColoursMixin:
         self.unit_combo = QComboBox()
         offer(self.unit_combo, (("As in the images", "native"), ("K", "k"), ("Jy/beam", "jy")))
         self.unit_combo.setToolTip(UNIT_TIP)
+        self.unit_combo.activated.connect(self._change_unit)
         block.add_row("Unit", self.unit_combo)
         self.wcs_coords_check = QCheckBox("Coordinates on the axes")
         self.wcs_coords_check.setChecked(True)
@@ -559,6 +562,47 @@ class ColoursMixin:
         said = [combo.currentText() for combo in chosen]
         said += [] if self.wcs_coords_check.isChecked() else ["no axes"]
         self._coordinates_block.set_aside(", ".join(said) or "as in the images")
+
+    _unit = "native"  # what the numbers that were typed are in
+
+    def _change_unit(self, *_):
+        """The user has chosen another unit: the range and the levels of contours that
+        were typed go with the values of the image that is seen, as in the main window."""
+        before, self._unit = self._unit, self.unit_combo.currentData()
+        typed = self._typed_in_unit()
+        if before == self._unit or not typed:
+            return
+        self._preview_timer.stop()  # (not with the numbers of before)
+        try:
+            factor = self._reference_job(unit_apart, before, self._unit, quiet=True)
+        except Cancelled:
+            factor = None
+        if factor is None:
+            self.banner.say(
+                "The range and the contour levels that were typed are the same numbers still: "
+                f"{file_name(self.reference_image)} cannot be converted", "warning")
+        else:
+            for numbers, put in typed:
+                put([in_other_unit(number, factor) for number in numbers])
+        self.schedule_preview()
+
+    def _typed_in_unit(self):
+        """What was typed in the unit of the images: [(its numbers, what puts others in
+        their place)]."""
+        typed = []
+        if not self._paints_composite() and not uses_rms(self.stokes_combo.currentText()):
+            if self.range_mode == FIXED and self._look != "ratio":
+                typed.append(((self.vmin_spinbox.value(), self.vmax_spinbox.value()), self._set_fixed_range))
+            if self._held_range is not None and self._look != "ratio":
+                typed.append((self._held_range, partial(setattr, self, "_held_range")))
+            for look, had in self._looks.items():
+                if look not in ("ratio", self._look) and had["range_mode_combo"] == RANGE_MODES[FIXED]:
+                    names = "vmin_spinbox", "vmax_spinbox"
+                    typed.append(([had[name] for name in names], lambda numbers, had=had: had.update(zip(names, numbers))))
+        for layer in self.contour_layers:
+            if layer["source"] == "same" and layer["level_type"] == "absolute" and not uses_rms(layer["stokes"]):
+                typed += [(layer[levels], partial(layer.__setitem__, levels)) for levels in ("pos_levels", "neg_levels")]
+        return typed
 
     def _offer_conversions(self, facts):
         """Grey the coordinates and units that none of the images can be
