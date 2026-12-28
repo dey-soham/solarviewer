@@ -213,18 +213,9 @@ def _time_header(path):
     return image_header(path)
 
 
-def observation_sort_key(filepath):
-    """Sort key ordering files by observation time (then name); files
-    without one come last, by modification time."""
-    try:
-        when = observation_time(_time_header(filepath), filepath)
-    except Exception:
-        when = observation_time(None, filepath)
-    return time_sort_key(filepath, when)
-
-
 def time_sort_key(filepath, when):
-    """observation_sort_key of a file whose time ``when`` is known already."""
+    """Sort key ordering files by observation time (then name): that of a file with
+    the time ``when``, or without one (None), which comes last, by modification time."""
     if when is not None:
         return (0, when, filepath)
     return (1, os.path.getmtime(filepath), filepath)

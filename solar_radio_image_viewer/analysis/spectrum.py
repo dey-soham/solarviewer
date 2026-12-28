@@ -14,12 +14,12 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from ..ui.controls import Switch
 from ..ui.plot_window import how_to_go_about
 from ..ui.styles import SPACE_S
-from ..ui.widgets import NumberEdit
+from ..ui.widgets import NumberEdit, hint
 from ..utils.saved_settings import saved
 from .along import CHANNELS_HAVE, FrequencyAxis
 from .curves import whole_image_grey
 from .output import Column, Drawing, Sheet
-from .page import Missing, Page, choice, column_name, hint, key_of, scale_choice, way, within
+from .page import Missing, Page, choice, column_name, key_of, scale_choice, way, within
 from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 

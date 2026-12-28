@@ -686,7 +686,7 @@ class CommandPalette(QWidget):
         foot = QHBoxLayout()
         foot.setContentsMargins(SPACE_M, 0, SPACE_M, 2)
         foot.setSpacing(SPACE_M)
-        self.tip = ElidedLabel("", role="Meta", mode=Qt.ElideRight)
+        self.tip = ElidedLabel("", role="Caption", mode=Qt.ElideRight)
         foot.addWidget(self.tip, 1)
         self.links = []
         for words, open_it in links:

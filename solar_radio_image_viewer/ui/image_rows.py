@@ -102,7 +102,7 @@ class _Offset(QLabel):
 
     def __init__(self, fit_all):
         super().__init__()
-        self.setObjectName("Meta")
+        self.setObjectName("Caption")
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._words, self._short, self._fit_all = "", "", fit_all
 
@@ -293,7 +293,7 @@ class LayerRow(_Row):
         self.name.setToolTip(as_typed(line.tip))  # (which has the whole name of the file, however short it is here)
         self.own.setVisible(line.own)
         set_tone(self.offset, "warning" if line.far else None)
-        self.value.setObjectName("" if line.drawn else "Meta")
+        self.value.setObjectName("" if line.drawn else "Caption")
         set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
         self.close_button.setEnabled(line.busy or not line.why_kept)
         self.close_button.setAccessibleName("Stop fetching" if line.busy else "Take it out")

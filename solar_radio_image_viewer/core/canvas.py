@@ -420,7 +420,7 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
 
         # Re-init region editor if we have an axis
         if hasattr(self, "figure") and self.figure.axes:
-            self.init_region_editor(self.figure.axes[0])
+            self.init_region_editor()
         else:
             self.region_tool_changed()
 

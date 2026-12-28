@@ -15,7 +15,7 @@ from ..processing.image_meta import image_header, plane_frequency
 from ..processing.instruments import detect_instrument
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_hand_cursor
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS
 from .header import what_is_shown
 
 RADIO = "radio"  # all radio telescopes are of one kind: their images are compared
@@ -83,7 +83,6 @@ class PutIt(QFrame):
         row.addWidget(close)
         for button in (*self.buttons, close):
             button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
-        set_hand_cursor(self)
         self.setCursor(Qt.ArrowCursor)
         self.parentWidget().installEventFilter(self)
         self.refresh()

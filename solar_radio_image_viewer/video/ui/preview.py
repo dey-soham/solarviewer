@@ -44,7 +44,8 @@ from ...ui.styles import (
 )
 from ...ui.widgets import WrappedLabel, link_button, with_widest_digits
 from ...utils.sizes import progress_text
-from .helpers import counted, reason_of
+from ...utils.words import counted
+from .helpers import reason_of
 
 logger = logging.getLogger(__name__)
 

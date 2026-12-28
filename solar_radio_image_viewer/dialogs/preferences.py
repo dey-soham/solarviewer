@@ -76,16 +76,15 @@ from ..ui.styles import (
     SPACE_M,
     SPACE_S,
     SPACE_XS,
-    set_hand_cursor,
     text_font,
     theme_manager,
 )
-from ..ui.widgets import DecimalSpinBox, PathEdit, segmented
+from ..ui.widgets import DecimalSpinBox, PathEdit, hint, segmented
 from ..ui.work_window import Rows, _KeepsItsSize
 from ..utils.saved_settings import saved
 from ..utils.update_checker import CHECK_AT_STARTUP
 from .cache_manager import StoragePage
-from .settings_page import Beside, SettingRow, SettingsPage, hint
+from .settings_page import Beside, SettingRow, SettingsPage
 
 # The settings
 THEME, UI_SCALE, WINDOW_SYSTEM, LESS_MOVEMENT = "theme", "ui_scale_factor", "window_system", "ui/reduce_motion"
@@ -195,7 +194,6 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         self.pages.currentRowChanged.connect(self._show_page)
         self.pages.setCurrentRow(0)
         theme_manager.register_callback(self._follow_theme)
-        set_hand_cursor(self)
         self._open_as_left("preferences", (840, 560))
 
     def show_page(self, name, setting=""):
@@ -216,7 +214,6 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         if name not in self._pages:  # (all of them at once took as long as the rest of the window)
             page = self._pages[name] = self._makers[name]()
             self.stack.addWidget(page)
-            set_hand_cursor(page)
         self.stack.setCurrentWidget(self._pages[name])
         if name == "Storage":  # (not before: there may be many files)
             self.measure_space()

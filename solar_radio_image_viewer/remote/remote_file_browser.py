@@ -24,11 +24,12 @@ from ..ui.errors import ask
 from ..ui.messages import Banner, job_bar
 from ..ui.open_image import EVERYTHING, IMAGES
 from ..ui.open_window import (
-    CASA, FOLDER, IMAGE, OPENS, OTHER, REST_MS, Disk, OpenWindow, Place, count_text,
+    CASA, FOLDER, IMAGE, OPENS, OTHER, REST_MS, Disk, OpenWindow, Place,
 )
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import WrappedLabel, kicker, link_button, rule, segmented
 from ..utils.sizes import size_text
+from ..utils.words import counted
 from .browser_parts import waited
 from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache
@@ -130,7 +131,7 @@ class _Copies(QFrame):
         column.addLayout(row)
 
     def say(self, size, count):
-        self.text.setText(f"{count_text(count, 'file')}, {size_text(size)}" if count else "Nothing yet")
+        self.text.setText(f"{counted(count, 'file')}, {size_text(size)}" if count else "Nothing yet")
         self.clear_link.setVisible(bool(count))
 
 
@@ -588,7 +589,7 @@ class RemoteFileBrowser(OpenWindow):
     def _clear_copies(self):
         size, count = self._size
         keep = self.cache.in_use()  # (the images on screen are read again from their copies)
-        those = "The copy of 1 file" if count == 1 else f"The copies of {count:,} files"
+        those = f"The {'copy' if count == 1 else 'copies'} of {counted(count, 'file')}"
         text = (
             f"{those} from servers ({size_text(size)}) {'is' if count == 1 else 'are'} deleted from this computer. "
             "The files on the servers stay as they are, and are fetched again when they are next opened.")

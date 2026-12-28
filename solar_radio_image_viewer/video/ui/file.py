@@ -27,9 +27,10 @@ from ...ui.styles import SPACE_XS
 from ...ui.widgets import ElidedLabel, as_typed, link_button
 from ...utils.saved_settings import saved
 from ...utils.sizes import size_text
+from ...utils.words import counted
 from ..creator import QUALITY_CRF
 from ..output import EXTENSIONS, H264_EXTENSIONS, with_extension, with_format
-from .helpers import OUTPUT_FORMATS, _format_duration, beside, counted, enable_with_reason, offer
+from .helpers import OUTPUT_FORMATS, _format_duration, beside, enable_with_reason, offer
 from .progress import Job
 
 VIDEO_FOLDER = "video/folder"  # (setting) of the last video
@@ -191,7 +192,7 @@ class FileMixin:
         self.quality_combo = QComboBox()
         self.quality_combo.addItems(list(QUALITY_CRF))
         self.quality_combo.setCurrentText("High")
-        self._quality_words = block.add_row("Quality", self.quality_combo)
+        block.add_row("Quality", self.quality_combo)
         block.add_row("Width", self.width_spinbox)
         block.add_row("Height", self.height_spinbox)
 

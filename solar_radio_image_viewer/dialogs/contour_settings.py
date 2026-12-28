@@ -25,7 +25,6 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QFileDialog,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
@@ -66,12 +65,11 @@ from ..ui.styles import (
     RADIUS_S,
     SPACE_S,
     SPACE_XS,
-    set_hand_cursor,
     set_tone,
     text_font,
     theme_manager,
 )
-from ..ui.widgets import DecimalSpinBox, ElidedLabel, PathEdit, as_typed, link_button, segmented
+from ..ui.widgets import DecimalSpinBox, ElidedLabel, PathEdit, as_typed, hint, link_button, segmented
 from .form import (
     BOX_NOTE,
     box_problem,
@@ -264,13 +262,6 @@ class _SetRows(ListRows):
         return pressed
 
 
-def _hint(text=""):
-    label = QLabel(text)
-    label.setObjectName("Hint")
-    label.setWordWrap(True)
-    return label
-
-
 def _line(*widgets, alike=False):
     """``widgets`` in one row, the first as wide as there is room, or each like the
     others."""
@@ -315,7 +306,6 @@ class ContourSettingsDialog(LiveWindow):
             self.set_subject("On each frame of the video")
         self._load(self.layers[self._row])
         self.show_image()
-        set_hand_cursor(self)
 
     def _switched_on(self):
         return not self.for_video and self.parent().show_contours_checkbox.isChecked()
@@ -411,7 +401,7 @@ class ContourSettingsDialog(LiveWindow):
         self.series_radio.clicked.connect(self._of_a_folder)
         offered = (self.same_image_radio, self.external_image_radio, *([self.series_radio] if self.for_video else []))
         self.add_row("Of", segmented(offered, stretch=True))
-        self.difference_hint = _hint(OF_THE_IMAGE)
+        self.difference_hint = hint(OF_THE_IMAGE)
         self._difference_row = self.add_row("", self.difference_hint)
 
         # (another image: what it is, and which file)
@@ -470,7 +460,7 @@ class ContourSettingsDialog(LiveWindow):
         self.level_type_combo.setToolTip("What the numbers are")
         self.level_type_combo.currentIndexChanged.connect(self._type_chosen)
         self.add_row("", self.level_type_combo)
-        self.level_hint = _hint()
+        self.level_hint = hint()
         self._hint_row = self.add_row("", self.level_hint)
 
         self.pos_color_combo, self.pos_linewidth_spin, self.pos_linestyle_combo = self._line_fields()
@@ -534,7 +524,7 @@ class ContourSettingsDialog(LiveWindow):
             block.add_row(name, _line(*fields, alike=True))
             for name, fields in (("X, from and to", self.rms_fields[:2]), ("Y, from and to", self.rms_fields[2:]))
         ]
-        self.rms_hint = _hint()
+        self.rms_hint = hint()
         block.add_row("", self.rms_hint)
 
     def _key(self):

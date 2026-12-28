@@ -21,6 +21,7 @@ from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.previews import previews_folder
 from ..utils.sizes import size_text
+from ..utils.words import counted
 from .places import COMMANDS, menu_path
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,7 @@ def _sunpy_folders_text():
             continue
         try:
             size, count = _folder_size(folder)
-            held = f"{size_text(size)}, {count:,} file{'s' * (count != 1)}"
+            held = f"{size_text(size)}, {counted(count, 'file')}"
         except OSError:
             held = "size unknown"
         lines.append(f"• {folder}  ({held})")
@@ -286,7 +287,7 @@ class RemoteModeMixin:
 
     ``all_panes``, ``browse_remote_act``,
     ``banner``, ``connect_remote_act``, ``create_there_act``,
-    ``disconnect_remote_act``, ``_open_dialogs``, ``other_server_act``,
+    ``_open_dialogs``, ``other_server_act``,
     ``open_waiting_images``, ``reconnect_remote_act``, ``refresh_welcome``,
     ``remote_cache``, ``remote_connection``,
     ``remote_status_btn``, ``statusBar``, ``tab_widget``

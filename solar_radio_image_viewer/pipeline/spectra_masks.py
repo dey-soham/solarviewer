@@ -16,6 +16,7 @@ from ..ui.activity import track_thread
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.saving import save_folder
+from ..utils.words import counted
 from .rfi_flagging import FILL_METHODS, channels_alone, of_a_front, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
 from .spectra_interference import RFI_DEFAULTS, InterferenceCard
@@ -27,11 +28,6 @@ logger = logging.getLogger(__name__)
 
 def _first_upper(text):
     return text[:1].upper() + text[1:]
-
-
-def _counted(count, thing):
-    """"1 channel", "1,200 channels"."""
-    return f"{count:,} {thing}{'s' * (count != 1)}"
 
 
 class SpectraMasksMixin:
@@ -688,7 +684,7 @@ class SpectraMasksMixin:
         mask = self._file_ranges(ixmin, ixmax, iymin, iymax)
         self._do(("add", mask))
         self.statusBar().showMessage(
-            f"Hidden: {_counted(mask[1] - mask[0], 'time')} × {_counted(mask[3] - mask[2], 'channel')}", 5000
+            f"Hidden: {counted(mask[1] - mask[0], 'time')} × {counted(mask[3] - mask[2], 'channel')}", 5000
         )
 
     def _selected_mask(self):
@@ -726,7 +722,7 @@ class SpectraMasksMixin:
 
     def _say_extended(self, added):
         self.statusBar().showMessage(
-            f"{_counted(len(added), 'channel')} hidden at all times. Undo (Ctrl+Z) brings "
+            f"{counted(len(added), 'channel')} hidden at all times. Undo (Ctrl+Z) brings "
             f"{'them' if len(added) > 1 else 'it'} back", 6000
         )
 

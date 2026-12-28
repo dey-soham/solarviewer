@@ -15,7 +15,6 @@ noise box is (x1, x2, y1, y2) in the same pixels.
 import logging
 import numpy as np
 
-from .dependencies import ASTROPY_AVAILABLE, CASA_AVAILABLE
 from .fits_io import is_casa_image
 from .image_meta import casa_info, image_header
 
@@ -327,21 +326,17 @@ def get_available_stokes(imagename):
         ["I", "V", "RR", "LL"]
     """
     labels = None
-    if not is_casa_image(imagename) and ASTROPY_AVAILABLE:
-        try:
-            labels = fits_stokes_labels(image_header(imagename))
-        except Exception as e:
-            logger.warning(f"Could not detect Stokes from FITS: {e}")
-            return ["I"]
-    elif CASA_AVAILABLE:
-        try:
+    try:
+        if is_casa_image(imagename):
             info = casa_info(imagename)
             names = [str(name).lower() for name in info.summary.get("axisnames", [])]
             if "stokes" in names:
                 labels = casa_stokes_labels(info.coordsys())
-        except Exception as e:
-            logger.warning(f"Could not detect Stokes from CASA image: {e}")
-            return ["I"]
+        else:
+            labels = fits_stokes_labels(image_header(imagename))
+    except Exception as e:
+        logger.warning(f"Could not detect the Stokes parameters of {imagename}: {e}")
+        return ["I"]
 
     # An image of planes the viewer does not know (code 7...) offers I, which
     # fails to load with a message naming the planes it has

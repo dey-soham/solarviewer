@@ -39,6 +39,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.image_meta import header_time, offset_text, utc_time
 from ..utils.sizes import size_text
+from ..utils.words import counted
 from .activity import Spinner, activity
 from .busy import busy
 from .controls import Switch
@@ -50,7 +51,6 @@ from .download_parts import (
     QuietText,
     Timeline,
     _duration_text,
-    _short_home,
     abandon,
     add_log_line,
     ask_in_background,
@@ -63,8 +63,8 @@ from .errors import ask, message_box, show_error
 from .geometry import bring_forward
 from .messages import toast
 from .qt_exit import close_on_interrupt
-from .saving import show_in_folder
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
+from .saving import show_in_folder, told_path
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import ScrollPage, discard, kicker, link_button
 from .work_window import NAMES, WorkSide, WorkSides
 
@@ -136,11 +136,6 @@ def read_time(text, form):
 def first_up(text):
     """``text`` as the beginning of a sentence."""
     return text[:1].upper() + text[1:]
-
-
-def plural(n, noun):
-    """``n`` with its ``noun`` (one, several): "1 image", "13 images"."""
-    return f"{n:,} {noun[n != 1]}"
 
 
 def window_text(start, end):
@@ -354,7 +349,6 @@ class DownloadSide(WorkSide):
     def _ready(self):
         """The form is there: its texts, and the theme's part of them."""
         themed(self, self._restyle)
-        set_hand_cursor(self)
 
     def _restyle(self, _palette):
         """Rich text and the log hold the theme's colours: they are written again."""
@@ -588,7 +582,7 @@ class DownloadSide(WorkSide):
         self.download_button.setText(verb)
         self._say(why_not if beside else "", why_not)
         if not why_not:
-            self.download_button.setToolTip(f"Save in {_short_home(self.output_dir())}")
+            self.download_button.setToolTip(f"Save in {told_path(self.output_dir())}")
         self.changed.emit()
 
     def _summary_link(self, target):
@@ -683,7 +677,7 @@ class DownloadSide(WorkSide):
             ways = [link("folder", "Show in folder")]
             if self.viewer is not None:
                 ways.insert(0, link("open here", "Open" if len(files) == 1 else "Open one"))
-            text = "\u00a0· ".join([plural(len(files), self.RESULTS), *ways])
+            text = "\u00a0· ".join([counted(len(files), *self.RESULTS), *ways])
         self._put("Already here", text)
 
     def _folder_trouble(self, size_mb):
@@ -704,7 +698,7 @@ class DownloadSide(WorkSide):
             folder = os.path.dirname(folder)
         if folder and os.path.isdir(folder) and os.access(folder, os.W_OK):
             return ""
-        return f"Cannot write in {_short_home(self.base_dir)}"
+        return f"Cannot write in {told_path(self.base_dir)}"
 
     # ----------------------------------------------------------- download
     def _show_ended(self):
@@ -759,7 +753,7 @@ class DownloadSide(WorkSide):
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as e:
-            said = f"Could not make the folder {_short_home(folder)}: {e.strerror or e}"
+            said = f"Could not make the folder {told_path(folder)}: {e.strerror or e}"
             self.banner.say(said, "error", ("Another folder…", self.browse_output_dir))
             return
         self.files = []
@@ -779,7 +773,7 @@ class DownloadSide(WorkSide):
             logger.warning("No log file: %s", e)
             self._log_file = None
         self.log_link.setVisible(self._log_file is not None)
-        self.log_link.setToolTip(f"Open {_short_home(self._log_path)}")
+        self.log_link.setToolTip(f"Open {told_path(self._log_path)}")
         self._begin()
         self.progress_kicker.setText(f"Downloading {self.request_name()}")
         self.outcome_label.hide()
@@ -875,13 +869,13 @@ class DownloadSide(WorkSide):
         if self._phase == "ended":
             n = len(self.files)
             if n:
-                count = plural(n, self.RESULTS)
+                count = counted(n, *self.RESULTS)
             elif self._fetched:
-                count = f"{self._fetched:,} of {plural(total, self._unit)}"
+                count = f"{self._fetched:,} of {counted(total, *self._unit)}"
             else:
                 count = "Nothing has arrived"
         elif self._fetched or self._processed:
-            count = f"{self._fetched:,} of {plural(total, self._unit)}" if total else plural(self._fetched, self._unit)
+            count = f"{self._fetched:,} of {counted(total, *self._unit)}" if total else counted(self._fetched, *self._unit)
         else:
             count = self._waiting_for or "Starting…"
         self.progress_count.setText(count)
@@ -957,7 +951,7 @@ class DownloadSide(WorkSide):
         """``files`` have come, not without ``trouble``, in sentences."""
         self.files = list(files)
         self._ended("done", escaped(trouble), "warning" if trouble else None)
-        count = plural(len(files), self.RESULTS)
+        count = counted(len(files), *self.RESULTS)
         self.download_button.setText("Download again")
         where = files[0] if len(files) == 1 else os.path.dirname(files[0])
         opens = (self.OPEN_TEXT, self.open_in_viewer) if self.viewer is not None else None
@@ -1083,7 +1077,6 @@ class GetData(WorkSides):
         self._told = None  # (the notice of the main window, what it says of a download that has ended)
         self._closing = False
         self.head.add_step(self._ways())
-        set_hand_cursor(self.head)
 
     # --------------------------------------------------------- its sides
     def make_side(self, number):

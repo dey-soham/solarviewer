@@ -16,12 +16,13 @@ from ..ui.controls import Section
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.value_rows import true_minus
+from ..ui.widgets import hint
 from .along import TimeAxis
 from .map_page import MapPage, there_is
 from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
-from .page import Missing, choice, hint, iso_time, length_choice, show_length_unit, way
+from .page import Missing, choice, iso_time, length_choice, show_length_unit, way
 from .speeds import IN_THE_SKY, RSUN, Speed, in_unit, speed_text, told_otherwise
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
@@ -57,9 +58,9 @@ class SpeedList(QWidget):
     def _add_row(self):
         row, number = QWidget(), len(self._made)
         name, speed, radii, button = QLabel(), QLabel(), QLabel(), QToolButton()
-        name.setObjectName("Meta")
+        name.setObjectName("Caption")
         name.setFixedWidth(12)
-        radii.setObjectName("Meta")
+        radii.setObjectName("Caption")
         button.setObjectName("RowButton")
         button.setFixedSize(24, 24)
         set_icon(button, "x")

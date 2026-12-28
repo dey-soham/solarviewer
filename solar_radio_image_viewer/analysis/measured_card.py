@@ -14,10 +14,10 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLa
 from ..pipeline.spectra_common import utc
 from ..ui.card import Card
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import ElidedLabel
+from ..ui.widgets import ElidedLabel, hint
 from ..ui.work_window import Rows
 from .model import MJD_1970
-from .page import DRAW_REGION, hint, one_of, way
+from .page import DRAW_REGION, one_of, way
 
 BESIDE = "beside"  # among the frequencies: those of the folders beside, too
 WIDTH = 380

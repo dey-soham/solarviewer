@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from ..utils.own_process import working_folder
+from ..utils.words import counted
 
 # The path goes to this script as an argument and the arrays come back as
 # NumPy .npz bytes, so no file name can break it and nothing is unpickled
@@ -196,10 +197,6 @@ def explained(facts):
     """The ``facts`` of a line under each other, and what the words in them mean."""
     lines = [fact[:1].upper() + fact[1:] for fact in facts.split(" · ")]
     return "\n".join(lines + [meaning for words, meaning in MEANINGS.items() if words in facts])
-
-
-def counted(number, thing):
-    return f"{number} {thing}" if number == 1 else f"{number:,} {thing}s"
 
 
 def utc(mjd_seconds):

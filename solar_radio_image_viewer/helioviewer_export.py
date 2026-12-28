@@ -52,6 +52,7 @@ from .ui.widgets import ElidedLabel, button_bar, dialog_layout, segmented
 from .ui.work_window import Rows
 from .utils.saved_settings import saved
 from .utils.whole_files import whole_file
+from .utils.words import counted
 from .version import __version__
 from .video.ui.progress import Job
 
@@ -680,7 +681,7 @@ class ExportDialog(QDialog):
         self.about.setText(FORMATS[self.kind.index()][1])
         self.rows.show_row(self.speed_label, moves)
         times = [f"{frames[at].observed:%H:%M:%S}" for at in ((0, -1) if number > 1 else (0,) if frames else ())]
-        count = f"{number:,} image{'' if number == 1 else 's'}"
+        count = counted(number, "image")
         if self.which.currentData() == "All" and number < self.of:
             count = f"{number:,} of {self.of:,} images are in"
         self.count.setFullText(" · ".join(filter(None, [self.name, count, f"{'–'.join(times)} UTC" if times else ""])))
@@ -691,7 +692,7 @@ class ExportDialog(QDialog):
     def _what_comes(self, frames, moves):
         """What will be there afterwards, in a few words."""
         size = f"{frames[0].width} × {frames[0].height} pixels" if frames[0].width else ""
-        first = _lasts(len(frames) / self.fps.currentData()) if moves else f"{len(frames):,} file{'' if len(frames) == 1 else 's'}"
+        first = _lasts(len(frames) / self.fps.currentData()) if moves else counted(len(frames), "file")
         return ", ".join(filter(None, [first, size]))
 
     def settings(self):
@@ -1164,7 +1165,7 @@ class HelioviewerExportMixin:
             elif count < len(frames):
                 self.say(f"Stopped: {count:,} of {len(frames):,} pictures saved", path=folder)
             else:
-                self.say(f"{count:,} picture{'' if count == 1 else 's'} saved", path=folder)
+                self.say(f"{counted(count, 'picture')} saved", path=folder)
 
         self._at_work("movie", "Saving the pictures", work, over, writes="pictures")
 

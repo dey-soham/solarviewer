@@ -14,7 +14,8 @@ from ...processing.contour_layers import (
 from ...ui.busy import busy
 from ...ui.widgets import link_button, quiet_button
 from ...ui.work_window import set_role
-from .helpers import beside, counted, offer, viewer_tab
+from ...utils.words import counted
+from .helpers import beside, offer, viewer_tab
 
 OF = {"same": "", "external": "of a fixed image", "series": "of a folder, the nearest in time"}
 

@@ -28,6 +28,7 @@ except ImportError:
     print("  pip install PyQt5")
     sys.exit(1)
 
+from ..utils.words import counted
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
 from ..ui.controls import Switch
 from ..ui.download_parts import LinkText, SteadyCombo, abandon, escaped, in_colour, role_label
@@ -45,7 +46,6 @@ from ..ui.download_window import (
     first_up,
     how_long,
     link,
-    plural,
     read_time,
     shortened,
     show_get_data,
@@ -1309,7 +1309,7 @@ class SolarSide(DownloadSide):
         about = ["size varies"] if size is None else [f"about {size_text(1e6 * size)}", how_long(est["seconds"])]
         tone = None
         if bad:
-            head, said, tone = plural(1, unit) if self.nearest() else unit[1].capitalize(), escaped(bad), "warning"
+            head, said, tone = counted(1, *unit) if self.nearest() else unit[1].capitalize(), escaped(bad), "warning"
         elif why:
             head, said, tone = f"No {unit[1]}", escaped(why) + self._instead_link(), "warning"
         elif found is not None and not found:
@@ -1318,7 +1318,7 @@ class SolarSide(DownloadSide):
             head, said = unit[1].capitalize(), escaped(about[0].capitalize())
         else:
             guess = found is None and not self.nearest()
-            head = ("≈ " if guess else "") + plural(count, unit)
+            head = ("≈ " if guess else "") + counted(count, *unit)
             said = escaped(" · ".join(about) + (", by an estimate" if self._failed and guess else ""))
         self._say_count(head, first_up(said), tone, asking=self._asking())
         self._show_details(est, found, bad or why)
@@ -1328,7 +1328,7 @@ class SolarSide(DownloadSide):
         needed = "" if nothing else self._needed()
         self._show_note(est, nothing)
         some = found or self.nearest() and not nothing
-        self._offer(f"Download {plural(count, unit)}" if some and count else "Download",
+        self._offer(f"Download {counted(count, *unit)}" if some and count else "Download",
                     nothing or needed or self._folder_problem(), beside=bool(needed))
 
     def _unit_said(self):
@@ -1679,9 +1679,9 @@ class SolarSide(DownloadSide):
             if len(reasons) == 1:  # (it is that of all of them)
                 reasons = [re.sub(r" \(\d+ files\)$", "", reasons[0])]
             why = f" ({'; '.join(reasons)})" if reasons else ""
-            said.append(f"{plural(self._lost, ('file', 'files'))} did not arrive{why}")
+            said.append(f"{counted(self._lost, 'file')} did not arrive{why}")
         if self._unprepared:
-            said.append(f"{plural(self._unprepared, ('file', 'files'))} could not be prepared: kept as downloaded")
+            said.append(f"{counted(self._unprepared, 'file')} could not be prepared: kept as downloaded")
         for text, n in self._warnings.most_common(2):
             said.append(text + (f" ({n} times)" if n > 1 else ""))
         if len(self._warnings) > 2:

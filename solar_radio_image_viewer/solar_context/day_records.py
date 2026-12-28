@@ -60,7 +60,7 @@ GOES_10_NOTE = (
     "1.4 to 2.6 times below them on the dates in May and June 2003 they share"
 )
 LEAST_PROTONS = 144  # of 288: with fewer a satellite gives way to one with more
-S_LEVELS = (10.0, 100.0, 1e3, 1e4, 1e5)  # pfu of S1 to S5
+
 FILLS = {"BZ_GSM": 9999.99, "flow_speed": 99999.9, "proton_density": 999.99, "T": 9999999.0}
 OMNI_PARAMETERS = "BZ_GSM,flow_speed,proton_density,T"  # the server wants them in its order
 KP_STATUS = {"def": "definitive", "pre": "preliminary", "now": "nowcast"}
@@ -303,11 +303,6 @@ def fetch_protons(day) -> Dict:
     if record is None:
         raise NoRecord("No GOES proton data for this date")
     return record
-
-
-def s_level(flux):
-    """The NOAA S scale's number for a flux in pfu, 0 under S1."""
-    return sum(flux >= level for level in S_LEVELS)
 
 
 # Kp and Hp30

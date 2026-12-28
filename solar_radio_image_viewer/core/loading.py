@@ -464,12 +464,12 @@ class LoadingMixin:
         unit = None if uses_rms(stokes) else self.file_unit
         self.tb_btn.setEnabled(unit is not None)
         if unit is not None:
-            self.tb_btn.setText("FLUX" if unit == "k" else "TB")
+            self.tb_btn.show_state("K" if unit == "k" else "Jy/beam")
             self.tb_btn.offer(self.lacks[1])
         frame = frame if self.current_wcs is not None else None
         self.hpc_btn.setEnabled(frame is not None)
         if frame is not None:
-            self.hpc_btn.setText("RA/DEC" if frame == "solar" else "HPC")
+            self.hpc_btn.show_state("Solar XY" if frame == "solar" else "RA/Dec")
             self.hpc_btn.offer(self.lacks[0])
 
     def on_stokes_changed(self, stokes):

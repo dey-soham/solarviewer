@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..ui.controls import Section, SplitButton, Switch
+from ..ui.controls import Section, SplitButton, Switch, show_state
 from ..ui.folding_page import APART
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import ElidedLabel, ScrollPage, link_button, quiet_button
@@ -282,10 +282,7 @@ class SpectraSideMixin:
             (self.rfiBtn, self._rfi_enabled), (self.normBtn, self._is_bandpass_enabled),
             (self.cleanSwitch, self._rfi_enabled and self._is_bandpass_enabled),
         ):
-            switch.blockSignals(True)
-            switch.setChecked(on)
-            switch.blockSignals(False)
-            switch.update()
+            show_state(switch, on)
         self.rfiCard.set_on(self._rfi_enabled)
         self.bgCard.set_on(self._is_bandpass_enabled)
         set_usable(self.strengthRow, "" if self._rfi_enabled else "How much interference is taken once that is on")

@@ -225,7 +225,7 @@ def day_rows(events, bursts, cmes, day):
             "tones": {4: event.flare_class_tone} if event.flare_class_letter in ("M", "X") else {},
             "label": (detail if kind == "Radio" and class_text == "—" else class_text).strip("—"),
         }
-        row["title"], row["meaning"] = _event_words(event, kind, class_text, frequency, detail)
+        row["title"], row["meaning"] = _event_words(event, kind, class_text, frequency)
         rows.append(row)
     seen = [_burst_row(burst, day) for burst in bursts or ()]
     rows += [cme_row(cme) for cme in cmes or () if cme.start_time.date() == day]
@@ -237,7 +237,7 @@ def day_rows(events, bursts, cmes, day):
     return rows
 
 
-def _event_words(event, kind, class_text, frequency, detail):
+def _event_words(event, kind, class_text, frequency):
     """What an event of NOAA's is, and what its class means."""
     if kind == "X-ray":
         return f"{class_text} flare" if flare_size(class_text) else "X-ray flare", class_meaning(class_text)

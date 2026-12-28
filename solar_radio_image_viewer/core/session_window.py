@@ -29,6 +29,7 @@ from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path, why_not_written
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from ..version import __version__
 from .compare import IMAGES, MAX_PANES
 from .places import menu_path
@@ -441,9 +442,7 @@ class SessionsMixin:
                     if cancelled:
                         break
                     done += "server" not in states[slot]["file"]
-                    cancelled = not self._open_pane(
-                        page, panes[slot], states[slot], files, refused, work, (done, total)
-                    )
+                    cancelled = not self._open_pane(panes[slot], states[slot], files, refused, work, (done, total))
                 if cancelled and not pages:  # (nothing that was open is closed yet)
                     self.close_tab(self.tabs.index(page))
                     break
@@ -491,7 +490,7 @@ class SessionsMixin:
         page.lay_out()
         return page, panes
 
-    def _open_pane(self, page, pane, state, files, refused, work, position):
+    def _open_pane(self, pane, state, files, refused, work, position):
         """Open ``state``'s image in ``pane``. False if the user cancelled. One
         that does not open leaves its pane empty."""
         named = state["file"]
@@ -584,8 +583,7 @@ class SessionsMixin:
             said = f"There are no images in {name}"
         else:
             what = "Last session" if name == LAST_SESSION else name
-            some, of = (f"{shown} of {total}", total) if refused else (shown, shown)
-            said = f"{what}: {some} image{'' if of == 1 else 's'} opened"
+            said = f"{what}: {f'{shown:,} of ' if refused else ''}{counted(total if refused else shown, 'image')} opened"
         if waiting:
             of, connection = ", ".join(sorted(set(waiting))), self.remote_connection
             one = len(waiting) == 1

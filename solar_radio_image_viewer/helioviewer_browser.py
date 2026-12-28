@@ -84,7 +84,7 @@ from .ui.controls import SplitButton
 from .ui.date_picker import attach_date_picker
 from .ui.icons import set_icon
 from .ui.messages import notice_of, toast
-from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
+from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
 from .ui.widgets import link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
 from .utils.saved_settings import saved
@@ -510,7 +510,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
         self._build_ui()
         self._setup_shortcuts()
-        set_hand_cursor(self)
         self._restore_settings()
         self._take_sources(catalog.fallback_catalogue())
         self._look_at_image(at_once=True)
@@ -2166,7 +2165,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self._abandon_lwa(self.lwa_loader)
             self.lwa_loader = None
             if self._lwa_known:
-                self._lwa_over(cancelled=True)
+                self._lwa_over()
             else:
                 self.loading = False
                 self._load_given_up()
@@ -2414,7 +2413,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.lwa_loader = None
         _park(loader)
         if self._lwa_known:
-            self._lwa_over(cancelled=False, error=text)
+            self._lwa_over(error=text)
             return
         self.loading = False
         self.end_job("frames")
@@ -2437,9 +2436,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             return
         self.lwa_loader = None
         _park(loader)
-        self._lwa_over(cancelled=False)
+        self._lwa_over()
 
-    def _lwa_over(self, cancelled, error=""):
+    def _lwa_over(self, error=""):
         """No more of the movie's frames come: what is in stays."""
         self.loading = False
         for frame in self.frames:

@@ -75,6 +75,7 @@ from ..ui.widgets import empty_note, link_button, segmented
 from ..utils.sizes import progress_text, size_text
 from ..utils.whole_files import whole_file
 
+from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .day_axis import SCALE_INSET
 from .day_events import station_burst
@@ -1040,7 +1041,7 @@ class SpectrumTile(QWidget):
         name.setFixedHeight(CAPTION_HEIGHT)  # the sheet counts on this for the well's aspect
         caption.addWidget(name, 0)
         self.band = ElidedLabel()  # the name stays whole, the band gives way
-        self.band.setObjectName("Meta")
+        self.band.setObjectName("Caption")
         self.band.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         caption.addWidget(self.band, 1)
         layout.addLayout(caption)
@@ -1995,7 +1996,7 @@ class RadioSpectraTabMixin:
         except OSError as e:
             show_error(self, "Could not save the images", f"The images could not be saved to:\n{folder}", str(e))
             return
-        toast(self, f"{len(names)} file{'' if len(names) == 1 else 's'} saved", path=folder)
+        toast(self, f"{counted(len(names), 'file')} saved", path=folder)
 
     def save_spectra_stack(self):
         day = self._spectra_date
