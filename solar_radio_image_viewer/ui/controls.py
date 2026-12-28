@@ -545,6 +545,8 @@ class RestOfChoice(Choice):
         more = RestOfChoice("More")
         more.offer([("Signal to noise", "how far each is above the noise"), ...])
         track.take_rest(more, more.is_on)
+
+    (A third word is what the track says of it, where its name is too long for that.)
     """
 
     chosen = pyqtSignal(int)
@@ -558,9 +560,9 @@ class RestOfChoice(Choice):
         """``choices``: the name of each, and in a few words what it is."""
         from .popups import note  # (which is made of these controls)
 
-        menu, self._names, self._at = self.menu(), [name for name, _what in choices], -1
+        menu, self._names, self._at = self.menu(), [(*short, name)[0] for name, _what, *short in choices], -1
         menu.clear()
-        for number, (name, what) in enumerate(choices):
+        for number, (name, what, *_short) in enumerate(choices):
             action = menu.addAction(name, lambda number=number: self._choose(number))
             action.setCheckable(True)
             note(action, what)
@@ -572,11 +574,14 @@ class RestOfChoice(Choice):
 
     def choose(self, number):
         """This one is chosen, or, for -1, none of them."""
-        self._at = number
-        self.setText(self._text if number < 0 else self._names[number])
-        self.updateGeometry()
         for at, action in enumerate(self.menu().actions()):
             action.setChecked(at == number)
+        words = self._text if number < 0 else self._names[number]
+        if (self._at, self.text()) == (number, words):
+            return  # (it is so: nothing is laid out anew)
+        self._at = number
+        self.setText(words)
+        self.updateGeometry()
         if self.parent() is not None:
             self.parent().follow()
         self.update()
