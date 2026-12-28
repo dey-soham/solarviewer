@@ -969,7 +969,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         when, frequency = self._time_and_frequency(path)
         name = os.path.basename(path.rstrip("/"))
         said = [name if when is None else f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC"]
-        said += self._its_peak(number)
+        said += (text[:1].upper() + text[1:] for text in self._its_peak(number))  # (a reason can begin small)
         if frequency is not None:
             said += frequency_names([frequency])
         if number in marks.apart:
