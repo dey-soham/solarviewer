@@ -873,15 +873,12 @@ def _buttons(p):
     }}
     QPushButton#StatusButton[tone="success"] {{
         color: {p['success']};
-        background-color: transparent;
     }}
     QPushButton#StatusButton[tone="warning"] {{
         color: {p['warning']};
-        background-color: transparent;
     }}
     QPushButton#StatusButton[tone="error"] {{
         color: {p['error']};
-        background-color: transparent;
     }}
     /* (Qt makes a tool button 3 px larger than what is in it: 28 by 28 round an icon of 16) */
     QToolButton {{
