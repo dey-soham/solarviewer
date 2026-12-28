@@ -1346,7 +1346,7 @@ SECTIONS = (
             "`Delete` (the viewer's {ds:Edit > Remove the selected box}); `Esc` deselects it.",
             "**Profile** (`P`): click for the light curve at that frequency and the spectrum at that "
             "time. Their window follows the next clicks, and what cleaning changes, until **Follow "
-            "the clicks** is switched off; **Save CSV…** saves the values, **Save figure…** a picture.",
+            "the clicks** is switched off; **Save CSV…** saves the values, **Save figure…** the curve as a figure.",
             "**Drift** (`D`): click where a burst begins, then where it ends, for its drift rate, the "
             "heights it began and ended at and the speed of its source, in Newkirk's model of the "
             "corona. The panel's **Measured** keeps it: **Copy** takes it as text, **Save…** as a table.",
@@ -1377,9 +1377,9 @@ SECTIONS = (
             "({ds:Edit > Redo|Ctrl+Y} does it again). {ds:Clean > Revert to the original} takes all "
             "the cleaning off, until {ds:Edit > Undo}.",
             "The viewer's {ds:File > Save cleaned FITS…|Ctrl+S} saves the cleaned spectrum, and its "
-            "{ds:File > Save figure…|Ctrl+E} the part in view as a figure. The masks and Keep boxes "
-            "are kept for each file, and come back when it is opened again; {ds:Clean > Save masks…} "
-            "and {ds:Clean > Load masks…} carry them to another file.",
+            "{ds:File > Save figure…|Ctrl+E} the part in view, as a figure for a paper or a slide "
+            "([[exporting]]). The masks and Keep boxes are kept for each file, and come back when it is "
+            "opened again; {ds:Clean > Save masks…} and {ds:Clean > Load masks…} carry them to another file.",
         )),
     ), "other"),
     Section("create-spectra", "Other windows", "Create dynamic spectra", (

@@ -40,6 +40,17 @@ def clock(seconds, digits=2, dated=False):
     return f"{when:%m-%d} {text}" if dated else text
 
 
+def times_text(first, last):
+    """The stretch from ``first`` to ``last`` (MJD seconds) in words, "2023-03-11,
+    13:00 to 13:15 UTC": to the second where it is short."""
+    brief = last - first < 600  # (seconds: the minutes alone would say little)
+    first, last = (utc(t if brief else t + 30, 0) for t in (first, last))
+    shown = "%H:%M:%S" if brief else "%H:%M"
+    if first.date() == last.date():
+        return f"{first:%Y-%m-%d}, {first:{shown}} to {last:{shown}} UTC"
+    return f"{first:%Y-%m-%d {shown}} to {last:%Y-%m-%d {shown}} UTC"
+
+
 def time_axis_name(first, last):
     """What an axis of times from ``first`` to ``last`` (MJD seconds) is called,
     with the day, or both."""
