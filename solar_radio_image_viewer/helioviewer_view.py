@@ -802,6 +802,7 @@ class FrameView(ImageZoomView):
 
     def __init__(self, parent=None, settings: Optional[QSettings] = None):
         super().__init__(parent)
+        self.setAccessibleName("Picture of the Sun")
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self._frame = None

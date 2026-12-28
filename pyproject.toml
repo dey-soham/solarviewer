@@ -88,7 +88,7 @@ version = { attr = "solar_radio_image_viewer.version.__version__" }
 include = ["solar_radio_image_viewer*"]
 
 [tool.setuptools.package-data]
-"solar_radio_image_viewer.assets" = ["*.png", "*.svg", "*.fits", "*.ttf", "icons/*.svg", "icons/*.txt", "logo/*.png"]
+"solar_radio_image_viewer.assets" = ["*.png", "*.svg", "*.fits", "*.ttf", "*.txt", "icons/*.svg", "icons/*.txt", "logo/*.png"]
 "solar_radio_image_viewer.solar_data_downloader" = ["*.md"]
 
 # ---------------------------------------------------------------- dev tools
