@@ -20,9 +20,7 @@ current page's active pane.
 
 import logging
 import os
-import re
 from contextlib import contextmanager
-from datetime import datetime, timedelta
 
 from PyQt5.QtCore import (
     QAbstractAnimation,
@@ -59,6 +57,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
+from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import Small, SmallForm, Start
@@ -385,9 +384,9 @@ def pane_words(pane):
 
 
 def _taken(pane):
-    """When the image on the screen of ``pane`` was taken, None if it does not say."""
-    found = re.match(r"([\d-]{10})[T ](\d\d:\d\d:\d\d)(\.\d+)?", str(pane.image_on_screen()[2] or ""))
-    return found and datetime.fromisoformat(f"{found[1]}T{found[2]}") + timedelta(seconds=float(found[3] or 0))
+    """When the image on the screen of ``pane`` was taken, None if it does not say (or
+    says what is no time: 25:61)."""
+    return utc_time(pane.image_on_screen()[2])
 
 
 def words_of(panes):
@@ -1169,9 +1168,9 @@ class ImagePage(QWidget):
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
-            stack.removeWidget(widget)
-            theme_manager.forget_with(widget)  # (each may be the last to go)
-            discard(widget)
+            stack.removeWidget(widget)  # (it stays its child until it is deleted: without a parent Qt would
+            theme_manager.forget_with(widget)  # give all in it their look once more. Each may be the last to go)
+            widget.deleteLater()
         if self._active is pane:
             self._active = None
             # The nearest pane after it takes over, else the nearest before
@@ -1180,8 +1179,9 @@ class ImagePage(QWidget):
             self.set_active_pane(after[0] if after else before[-1])
         pane.cleanup()
         self._grid.removeWidget(frame)
+        frame.hide()
         theme_manager.forget_with(frame)
-        discard(frame)
+        frame.deleteLater()
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
         if len(self.panes) == 1 and not self._active.linked:

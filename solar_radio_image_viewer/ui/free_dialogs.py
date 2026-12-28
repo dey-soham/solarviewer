@@ -1,5 +1,7 @@
 """
-What every dialog of the application gets as it opens.
+What every window of the application gets as it opens.
+
+All that is in it has its place before it is painted (``geometry.lay_out_first``).
 
 A message box gets the look of the program's (``ui.errors.dress``), whoever
 made it: Qt makes some itself, such as the question of its file dialog whether
@@ -46,6 +48,8 @@ _ATTACHED = (QMessageBox, QInputDialog, QFileDialog)
 
 class _Watch(QObject):
     def eventFilter(self, obj, event):
+        if event.type() == QEvent.UpdateRequest:
+            geometry.lay_out_first()
         if event.type() != QEvent.Show:
             return False
         if isinstance(obj, QMessageBox):
@@ -129,15 +133,15 @@ def dress_files(dialog):
 _watch = None
 
 
-def watch_dialog(dialog):
-    """See to ``dialog`` as it opens. The style of the application asks this for
-    every one that gets its look (:mod:`popups`): a filter on the whole
+def watch_window(window):
+    """See to ``window``, a dialog or a main window. The style of the application asks
+    this for every one that gets its look (:mod:`popups`): a filter on the whole
     application would be asked 17,000 times for one new tab."""
     global _watch
     if _watch is None:
         _watch = _Watch()
         before_qt_exit(_stop_watching)
-    dialog.installEventFilter(_watch)
+    window.installEventFilter(_watch)
 
 
 def free_modal_dialogs(window):

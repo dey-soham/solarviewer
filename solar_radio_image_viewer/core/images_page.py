@@ -92,9 +92,11 @@ class OneOf(QWidget):
         return self._current
 
     def removeWidget(self, widget):
+        """``widget`` is not shown here any more; as with a QStackedWidget it stays a
+        child until it is deleted."""
         holder = widget.parentWidget()
-        widget.setParent(None)
-        discard(holder)
+        holder.hide()
+        widget.destroyed.connect(holder.deleteLater)
         if widget is self._current:
             self._current = None
 
@@ -222,6 +224,7 @@ class PanesBlock(QWidget):
     def __init__(self, page):
         super().__init__()
         self._page = page
+        self._numbers_due = False  # they are of what was there before: read as soon as they are seen
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_XL)
@@ -308,6 +311,11 @@ class PanesBlock(QWidget):
         return section
 
     # -------------------------------------------------------- what it says
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._numbers_due:
+            self.refresh_stats()
+
     def refresh(self):
         """All that it says, as the pictures are now."""
         self.refresh_rows()
@@ -351,10 +359,12 @@ class PanesBlock(QWidget):
 
     def refresh_stats(self):
         """The numbers again, a column for each picture, as the page Measure of its
-        pane has them."""
+        pane has them. (Tables take a while: those that nobody sees wait until they
+        are seen.)"""
         page = self._page
-        if page.layout_size == 1:
-            return  # (they are not to be seen then, and tables take a while)
+        self._numbers_due = not self.isVisible()
+        if self._numbers_due or page.layout_size == 1:
+            return
         letters = [page.letter(pane) for pane in page.panes]
         for section, table, hint, of in (
             (self._region, self._region_table, self._region_hint, _of_region),

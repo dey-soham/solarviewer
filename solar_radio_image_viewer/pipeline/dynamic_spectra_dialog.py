@@ -107,7 +107,7 @@ from ..ui.widgets import (
     toggle_row,
 )
 from ..ui.work_window import WorkWindow
-from ..utils.own_process import own_environment
+from ..utils.own_process import own_environment, working_folder
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -1315,7 +1315,7 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
     cmd = [python or sys.executable, script or ENGINE_PATH, "--list"] + args
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-        bufsize=1, cwd=_safe_cwd(), env=dict(os.environ, PYTHONUNBUFFERED="1"),
+        bufsize=1, cwd=working_folder(), env=dict(os.environ, PYTHONUNBUFFERED="1"),
     )
     if on_start is not None:
         on_start(proc)
@@ -1344,15 +1344,6 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
     if summary is None:
         raise RuntimeError(friendly_scan_error(" ".join(problems) or " ".join(other[-3:])))
     return summary
-
-
-def _safe_cwd():
-    """A folder to run in that can be written to: this one, which may be gone by now, or the home."""
-    try:
-        cwd = os.getcwd()
-    except OSError:
-        cwd = ""
-    return cwd if os.access(cwd, os.W_OK) else os.path.expanduser("~")
 
 
 def viewer_command(theme, path):
@@ -1471,7 +1462,7 @@ class LocalRunner(QThread):
         try:
             proc = subprocess.Popen(
                 self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                errors="replace", bufsize=1, cwd=_safe_cwd(), start_new_session=(os.name != "nt"),
+                errors="replace", bufsize=1, cwd=working_folder(), start_new_session=(os.name != "nt"),
                 env=dict(os.environ, PYTHONUNBUFFERED="1"),
             )
         except OSError as e:
@@ -4631,7 +4622,7 @@ class DynamicSpectraDialog(WorkWindow):
         if not self._link.send({"open_spectrum": path}):
             try:
                 subprocess.Popen(
-                    viewer_command(self.theme, path), start_new_session=True, env=own_environment(), cwd=_safe_cwd(),
+                    viewer_command(self.theme, path), start_new_session=True, env=own_environment(), cwd=working_folder(),
                 )
             except Exception:
                 not_opened(self, "The dynamic spectrum viewer")

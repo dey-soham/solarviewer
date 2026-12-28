@@ -660,7 +660,7 @@ def extract_telescope_position(metadata_dict):
             observatory = metadata_dict["observatory"]
 
         if telescope_position is None:
-            logger.error("Telescope position not found in metadata")
+            logger.info("Telescope position not found in metadata")
             return None, None, None, observatory
 
         # Extract the ITRF coordinates

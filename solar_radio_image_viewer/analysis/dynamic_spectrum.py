@@ -65,6 +65,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
     """The dynamic spectrum of one region, or of the whole image."""
 
     name = word = "Dynamic spectrum"
+    short = "Dynamic"
     tip = "What the whole image or a region measures, against time and frequency: the dynamic spectrum of a source"
     region_tip = "Drag a box over a source on the picture, for the dynamic spectrum of it alone"
     copies = "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)"
