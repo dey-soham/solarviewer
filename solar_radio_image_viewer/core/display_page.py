@@ -661,6 +661,7 @@ class DisplayPageMixin:
             its = OverlayRow(name, icon, tip, called, settings)
             its.switch.stateChanged.connect(changed)
             its.switch.toggled.connect(self._say_what_is_on)
+            its.cameOrWent.connect(self._say_what_is_on)
             rows.addWidget(its)
             self._overlay_rows.append(its)
             return its.switch, its.button

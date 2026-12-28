@@ -3,7 +3,7 @@ A row of what can lie on the picture: its icon, its name, the button of its
 settings and its switch.
 """
 
-from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from .controls import Switch
@@ -37,6 +37,8 @@ class OverlayRow(QWidget):
     The button is in sight while the thing is on the picture and while the
     pointer is on the row. An image that cannot have the thing, for which the
     switch is greyed, has no row of it."""
+
+    cameOrWent = pyqtSignal()  # with an image that can, or cannot, have the thing
 
     def __init__(self, name, icon, tip, called, settings, parent=None):
         super().__init__(parent)
@@ -81,7 +83,10 @@ class OverlayRow(QWidget):
     def _follow(self):
         possible = self.switch.isEnabledTo(self)
         self.button.setEnabled(possible)
-        self.setVisible(possible or not self._an_image)
+        there = possible or not self._an_image
+        if there == self.isHidden():
+            self.setVisible(there)
+            self.cameOrWent.emit()
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.EnabledChange:
