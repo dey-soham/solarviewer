@@ -584,6 +584,7 @@ class RenderingMixin(ScreenPlotMixin):
         label = getattr(self, "range_unit_label", None)
         if label is not None and self.current_image_data is not None:
             label.setText(self.display_unit())
+        self._show_colours_of_levels()
         page = getattr(self, "page", None)
         params = getattr(self, "_last_norm_params", None)
         if page is not None and params is not None and self.current_image_data is not None:
@@ -1469,6 +1470,7 @@ class RenderingMixin(ScreenPlotMixin):
         norm = self._norm_for(self.stretch_combo.currentText(), vmin, vmax, self._current_gamma(), full)
         self.image_plot.set_norm(norm)
         self._blit_preview()
+        self._show_colours_of_levels()
 
     def _blit_preview(self):
         """The saved picture, the image and the overlays above it, on screen."""
@@ -1524,6 +1526,12 @@ class RenderingMixin(ScreenPlotMixin):
             levels.set_data(data, vmin_val, vmax_val)
         else:
             levels.set_range(vmin_val, vmax_val)
+
+    def _show_colours_of_levels(self):
+        """The strip under the histogram has the colours of the picture."""
+        levels, picture = getattr(self, "levels", None), self.image_plot
+        if levels is not None and picture is not None:
+            levels.set_colours(picture.get_cmap(), picture.norm)
 
     def plot_margins(self):
         """The margins of the figure: the user's (the plot style's), or

@@ -19,8 +19,10 @@ from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton
 
 from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FolderFiles
+from ..ui.controls import Section
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
+from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
@@ -81,8 +83,12 @@ ALSO = {
     "One range": "play each image own brightness scale movie",
     "Find an image…": "file list playlist search",
     "Which files…": "file filter pattern",
-    "Keep for next images": "lock the range",
-    "Reload": "refresh",
+    "Same range for all images": "keep lock the range for the next images brightness",
+    "Read again": "refresh reload",
+    "Read large images at a lower resolution": "fast load preview downsample",
+    "Reset the display": "usual look colours range",
+    "Title and labels…": "plot style font text size axis background margins ticks",
+    "Solar grid": "sun heliographic stonyhurst carrington longitude latitude",
     "Image metadata…": "wcs info properties",
     "Solar phase centre shift…": "center",
     "Transform coordinates…": "convert",
@@ -337,7 +343,7 @@ def _of_choices(pane):
             state="in use" if name == combo.currentText() else ""))
     for key, (name, tip) in STRETCHES.items():
         entries.append(Entry(
-            name, "Stretch", lambda key=key: pane.stretch_combo.setCurrentText(key), tip, why_not=needed,
+            name, "Stretch", lambda key=key: pane.choose_stretch(key), tip, why_not=needed,
             state="in use" if key == pane.stretch_combo.currentText() else ""))
     return entries
 
@@ -347,20 +353,20 @@ def _of_fields(page, pane):
     selected."""
 
     def type_in(field):
-        if field in (pane.vmin_entry, pane.vmax_entry, pane.gamma_entry):
-            page.show_page("Display")
+        page.show_page("Display")
         field.setFocus()
         field.selectAll()
 
-    levels = "Display › Intensity range"
+    polarization, levels = "Display › Polarization", "Display › Range"
     return [
         # (a composite has its own ranges: those of the image are not even shown then)
         Entry(name, place, lambda field=field: type_in(field), " ".join(_said(field.toolTip())),
               why_not=_why_greyed(pane, field, 0) or pane.why_no_colours(), state=f"{field.text()}{unit}")
         for name, place, field, unit in (
-            ("Threshold", "Top bar", pane.threshold_entry, " σ"), ("Within", "Top bar", pane.sun_limit_entry, "′"),
+            ("Threshold", polarization, pane.threshold_entry, " σ"),
+            ("Within", polarization, pane.sun_limit_entry, "′"),
             ("Min", levels, pane.vmin_entry, ""), ("Max", levels, pane.vmax_entry, ""),
-            ("Gamma", levels, pane.gamma_entry, ""),
+            ("Gamma", "Display › Colours", pane.gamma_entry, ""),
         )
     ]
 
@@ -387,8 +393,8 @@ def _of_synced(page):
 
 
 def _of_colormaps(pane):
-    """Every colormap there is, those of the top bar's list first. (Sunpy's
-    are there a moment after the start.)"""
+    """Every colormap there is, the usual ones first. (Sunpy's are there a
+    moment after the start.)"""
     needed = IMAGE_NEEDED if pane.current_image_data is None else pane.why_no_colours()
     now, usual = pane.cmap_combo.currentText(), pane.cmap_combo.preferred_items
     return [
@@ -405,9 +411,9 @@ def _of_inspector(root, tab):
     entries = []
     for widget in root.findChildren(QAbstractButton):
         switch = isinstance(widget, QCheckBox)
-        if not widget.isVisibleTo(root) or not (switch or (
+        if not _is_there(widget, root) or not (switch or (
             isinstance(widget, QPushButton) and not widget.isCheckable() and widget.menu() is None
-        )):
+        )) or isinstance(widget.parentWidget(), ColormapSelector):  # (every colormap is an entry of its own)
             continue
         lines = _said(widget.toolTip()) or [""]
         # (a settings button is a mark alone: "Grid settings: its colour and lines")
@@ -421,11 +427,23 @@ def _of_inspector(root, tab):
     return entries
 
 
+def _is_there(widget, root):
+    """Whether ``root`` shows the ``widget``, or would with its section open."""
+    while widget is not root:
+        parent = widget.parentWidget()
+        if widget.isHidden() and not (isinstance(parent, Section) and widget is parent.content):
+            return False
+        widget = parent
+    return True
+
+
 def _heading(widget, root):
     """The heading of the block of ``root`` that ``widget`` is in."""
     block = widget.parentWidget()
-    while block is not root and not block.findChild(QLabel, "Heading"):
+    while block is not root and not isinstance(block, Section) and not block.findChild(QLabel, "Heading"):
         block = block.parentWidget()
+    if isinstance(block, Section):
+        return block.heading.text()
     heading = block.findChild(QLabel, "Heading")
     return heading.text() if heading is not None else ""
 

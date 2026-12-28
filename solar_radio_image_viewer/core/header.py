@@ -1,29 +1,22 @@
 """
-What stands over the image: the file, Stokes, the threshold, the colormap and
-the stretch, and what the image is in (its unit, its coordinates).
+What stands over the image: the file, Stokes, and what the image is in (its
+unit, its coordinates).
 """
 
 import os
 
-import matplotlib.pyplot as plt
 from PyQt5 import sip
 from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton
 
 from ..processing.dependencies import CASA_AVAILABLE, NO_CASA
-from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..ui.conversion_control import ConversionControl
-from ..ui.geometry import fit_width_to_text
 from ..ui.icons import launcher_icon, themed_icon
-from ..ui.looks import RADIO_COLORMAPS
 from ..ui.open_image import path_from_text
-from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stokes_picker import StokesPicker
-from ..ui.stretch_combo import StretchCombo
-from ..ui.widgets import PathEdit, inline_unit, take_comma, vrule
+from ..ui.widgets import PathEdit, vrule
 from .figure_toolbar import _CanvasBar
-from .panels import NO_IMAGE
 
 
 def _clock(time):
@@ -43,25 +36,14 @@ class HeaderMixin:
     """
 
     # ------------------------------------------------------------ top bar
-    def _follow_threshold_use(self, stokes):
-        """The threshold and the limit round the Sun, enabled only for a
-        product they act on (Lfrac, Vfrac, Q/I, U/I, U/V, PANG)."""
-        loaded = self.current_image_data is not None
-        used = loaded and uses_rms(stokes)
-        note = f"Not used for {stokes}: it is shown as it is." if loaded else NO_IMAGE
-        for widget, tip in getattr(self, "_threshold_controls", {}).items():
-            widget.setEnabled(used)
-            widget.setToolTip(tip if used else f"{note}\n\n{tip}")
-
     def create_top_bar(self):
-        """The bar above the image: the file, Stokes, the threshold, the
-        colormap and the stretch. Returns the widget."""
+        """The bar above the image: the file and Stokes. Returns the widget."""
         bar = _CanvasBar()
         bar.setObjectName("TopBar")
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(14, 7, 14, 7)
         layout.setSpacing(14)
-        rules = vrule(), vrule()
+        rule = vrule()
 
         # The file: typed or pasted and entered, or chosen with the icon
         self.dir_entry = PathEdit()
@@ -83,7 +65,7 @@ class HeaderMixin:
         self.browse_action.setToolTip("Open a FITS file or CASA image (Ctrl+O)")
         self.browse_action.triggered.connect(self.select_file_or_directory)
         layout.addWidget(self.dir_entry, 1)
-        layout.addWidget(rules[0])
+        layout.addWidget(rule)
 
         # Stokes
         self.stokes_label = QLabel("Stokes")
@@ -94,78 +76,9 @@ class HeaderMixin:
         layout.addWidget(self.stokes_label)
         layout.addWidget(self.stokes_picker)
 
-        # Threshold (sigma)
-        thresh_label = QLabel("Threshold")
-        thresh_label.setObjectName("Hint")
-        threshold_tip = (
-            "Threshold, in units of the RMS (σ) measured in the RMS box.\n"
-            "Lfrac, Vfrac, Q/I, U/I and U/V: pixels whose numerator is below "
-            "threshold × RMS are left blank.\n"
-            "PANG: pixels whose polarized intensity is below it are left blank.\n"
-            "All six are also blank further from the Sun than the limit "
-            "beside this (Within).\n"
-            "Blank pixels count for nothing in statistics, the display range "
-            "and contours.\n"
-            "I, Q, U, V and L are shown as they are."
-        )
-        thresh_label.setToolTip(threshold_tip)
-        self.threshold_entry = QLineEdit("10")
-        fit_width_to_text(self.threshold_entry, "000.0σ")
-        self.threshold_entry.setToolTip(threshold_tip)
-        self.threshold_entry.setAccessibleName("Threshold")
-        self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
-        inline_unit(self.threshold_entry, "σ")
-        layout.addWidget(thresh_label)
-        layout.addWidget(self.threshold_entry)
-
-        # How far from the Sun a ratio or the angle is shown
-        limit_label = QLabel("Within")
-        limit_label.setObjectName("Hint")
-        limit_tip = (
-            "How far from the Sun's centre Lfrac, Vfrac, Q/I, U/I, U/V and PANG "
-            "are shown, in arcminutes. Further out they are left blank.\n"
-            "0 shows them over the whole image: for emission far from the disk "
-            "(a CME, a moving source), or an image whose Sun is not where the "
-            "ephemeris puts it (no refraction correction).\n"
-            "The centre is the Sun's position at the time of the image, or the "
-            "middle of the image when the Sun is not in it.\n"
-            "I, Q, U, V and L are shown everywhere."
-        )
-        limit_label.setToolTip(limit_tip)
-        self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
-        fit_width_to_text(self.sun_limit_entry, "000.0′")
-        self.sun_limit_entry.setToolTip(limit_tip)
-        self.sun_limit_entry.setAccessibleName("Within")
-        self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
-        inline_unit(self.sun_limit_entry, "′")
-        layout.addWidget(limit_label)
-        layout.addWidget(self.sun_limit_entry)
-        take_comma(self.threshold_entry, self.sun_limit_entry)
-        layout.addWidget(rules[1])
         # Where the window has no room for all of it (a laptop at 200%) the
-        # words go, which the buttons, the units and the tooltips say as well
-        bar.optional = [[*rules, self.stokes_label], [thresh_label, limit_label]]
-        # Both apply to the ratios and the angle only: greyed for the rest. (Hidden,
-        # they would move the Stokes buttons under the pointer as one picks.)
-        self._threshold_controls = {
-            thresh_label: threshold_tip, self.threshold_entry: threshold_tip,
-            limit_label: limit_tip, self.sun_limit_entry: limit_tip,
-        }
-        self.stokes_picker.productShown.connect(self._follow_threshold_use)
-        self._follow_threshold_use(self.stokes_combo.currentText())
-
-        # Colormap and stretch (as take_usual_look sets them)
-        self.cmap_combo = ColormapSelector(
-            preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps())
-        )
-        self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
-        self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
-        self.cmap_combo.colormapSelected.connect(self.update_display)
-        layout.addWidget(self.cmap_combo)
-
-        self.stretch_combo = StretchCombo()
-        self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
-        layout.addWidget(self.stretch_combo)
+        # word goes, which the buttons and the tooltips say as well
+        bar.optional = [[rule, self.stokes_label]]
         return bar
 
     def _open_entered_path(self):
