@@ -3,12 +3,14 @@ The colours of a dynamic spectrum and the range of values they are spread over:
 two blocks of the panel at the right, and what their controls do.
 """
 
+import threading
 from contextlib import suppress
 
 import numpy as np
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QWidget
 
+from ..processing.colormaps import ensure_solar_colormaps
 from ..ui.controls import RestOfChoice, Section
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
@@ -17,7 +19,7 @@ from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import SPACE_S
 from ..ui.widgets import quiet_button, segmented, take_comma
 from ..ui.work_window import Rows
-from .spectra_common import AUTO, limit_texts
+from .spectra_common import AUTO, NAMES, limit_texts
 
 # The first ones offered (all others there are: under them, with a field to search in)
 COLORMAPS = (
@@ -70,12 +72,21 @@ class SpectraColoursMixin:
         reset.setToolTip("Back to how this file opened: its colormap, stretch and range")
         section = Section("Colours", action=reset)
         rows = Rows()
+        rows.setColumnMinimumWidth(0, NAMES)
         section.body.addLayout(rows)
 
         self.cmapCombo = ColormapSelector(preferred_items=COLORMAPS)
         self.cmapCombo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmapCombo.colormapSeen.connect(self.onCmapChanged)  # (also while one goes through the list)
         rows.add("Colormap", self.cmapCombo)
+        # (those of the missions take a second to fetch: while somebody looks at the
+        # spectrum, so that the list comes at once)
+        self._maps_timer = QTimer(self)
+        self._maps_timer.setSingleShot(True)
+        self._maps_timer.setInterval(2500)
+        self._maps_timer.timeout.connect(
+            lambda: threading.Thread(target=ensure_solar_colormaps, name="solar-colormaps", daemon=True).start()
+        )
 
         self.stretchCombo = _Stretches()
         self.stretchCombo.currentIndexChanged.connect(lambda _: self._on_stretch(self.stretchCombo.currentText()))

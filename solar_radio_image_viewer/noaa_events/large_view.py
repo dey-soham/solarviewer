@@ -28,6 +28,7 @@ from ..ui.messages import toast
 from ..ui.saving import ask_save_path
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.widgets import link_button, with_widest_digits
+from ..ui.tab_order import ReadingOrder
 from ..ui.work_window import ViewWindow
 from ..utils.whole_files import whole_file
 from .widgets import ImageZoomView, icon_button, image_problem, megabytes_text
@@ -39,7 +40,7 @@ NO_PICTURE = "Could not find the full image"
 UNREADABLE = "The image could not be read"
 
 
-class OwnWindow(ViewWindow):
+class OwnWindow(ReadingOrder, ViewWindow):
     """A window beside Solar activity, for ``thing`` of its day. ``closed`` is
     sent when it is. Esc closes it: what it shows is one click away again."""
 

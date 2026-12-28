@@ -1550,7 +1550,7 @@ class SolarSide(DownloadSide):
         further = times is not None and not times and self.nearest() and self._further + 1 < len(self._stretches())
         if times is None:
             why = getattr(self._count_worker, "failure", "")
-            said = f"{first_up(self.archive_name())} did not answer" + (f": {why}" if why else "")
+            said = f"{first_up(self.archive_name())} could not be reached" + (f": {why}" if why else "")
             self._not_answered(key, said, "error" if self.nearest() else "warning")
         elif further:
             self._further += 1
@@ -1701,7 +1701,7 @@ class SolarSide(DownloadSide):
         files = sorted(files)  # (as the viewer steps through the folder)
         trouble = self._trouble()
         if not files:
-            self._nothing_came(f"{first_up(self.archive_name())} has no images for this time")
+            self._nothing_came(self._none_text(self._estimate))
             return
         self._fetched = max(self._fetched, len(files))
         if self.calibrate_checkbox.isChecked():

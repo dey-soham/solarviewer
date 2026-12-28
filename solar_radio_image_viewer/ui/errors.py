@@ -12,7 +12,7 @@ everywhere. (The menus grey such commands, with the same words: core/menus.py.)
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt
-from PyQt5.QtWidgets import QDialogButtonBox, QFrame, QGridLayout, QLabel, QMessageBox, QTextEdit
+from PyQt5.QtWidgets import QDialogButtonBox, QFrame, QGridLayout, QLabel, QLineEdit, QMessageBox, QTextEdit, QVBoxLayout
 
 from ..core.places import menu_path, menu_path_and_key
 from .icons import icon_pixmap
@@ -209,6 +209,31 @@ def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, har
     box.setEscapeButton(stop)
     box.exec_()
     return box.clickedButton() is go_on
+
+
+def ask_text(parent, title, message, name, text, yes, select=None):
+    """One line that ``title`` needs, as a box: the field, its ``name`` for a
+    screen reader, begins with ``text``, the first ``select`` letters of it (all)
+    marked to be typed over. The button that takes it says ``yes``, and Enter
+    presses it. Returns the line, or None if there is to be none."""
+    box = message_box(parent, QMessageBox.Question, title, as_typed(message), buttons=QMessageBox.NoButton)
+    go_on = box.addButton(yes, QMessageBox.AcceptRole)
+    stop = box.addButton("Cancel", QMessageBox.RejectRole)
+    stop.setObjectName("GhostButton")
+    box.setDefaultButton(go_on)
+    box.setEscapeButton(stop)
+    dress(box)
+    field = QLineEdit(text)
+    field.setAccessibleName(name)
+    field.textChanged.connect(lambda typed: go_on.setEnabled(bool(typed.strip())))
+    under = QVBoxLayout()
+    under.setContentsMargins(0, SPACE_M, 0, 0)
+    under.addWidget(field)
+    box.layout().addLayout(under, 2, 1)
+    field.setFocus()
+    field.setSelection(0, len(text) if select is None else select)
+    box.exec_()
+    return field.text().strip() if box.clickedButton() is go_on else None
 
 
 def say_image_needed(widget):
