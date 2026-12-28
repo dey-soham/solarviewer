@@ -157,14 +157,14 @@ class CompositeMixin:
     ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
     ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``_copy_in``,
-    ``current_image_data``, ``difference_of``, ``_end_fetching``,
+    ``current_image_data``, ``_end_fetching``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
     ``_marks_carried``, ``_nav_axes``, ``offer_composites``,
     ``page``, ``passing``, ``plane``, ``planes``, ``plot_colorbar``,
     ``plot_from_controls``, ``plot_is_dark``, ``_plot_pending``, ``plot_settings``,
     ``_plots_put_off``, ``_range_preview``,
-    ``_refresh_metadata_cache``, ``_server_connection``,
+    ``_refresh_metadata_cache``, ``saved_as``, ``_server_connection``,
     ``_server_image``, ``show_beam_checkbox``,
     ``show_status_message``, ``show_view``, ``shown_name``, ``shown_place``,
     ``source_path``, ``_step_view``, ``timeline``,
@@ -570,7 +570,7 @@ class CompositeMixin:
                 return
             around = None  # (that other image is of another series)
         if self.compared is not None:
-            self._composite_note = "a difference has no composite: Image > Difference > Off brings it back"
+            self._composite_note = "a difference has no composite: D shows the image, and its composite with it"
         if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
         gone = any(not layer.path and not layer.source for layer in self.composite.layers)
@@ -658,12 +658,12 @@ class CompositeMixin:
         return record_time(self._cached_csys_record)
 
     def own_name(self):
-        """What the image shown is, whatever is on screen with it: "110.74
-        MHz", "SDO AIA 171 Å", else the name of its file."""
+        """What the image shown is, whatever is on screen with it, or taken away
+        from it: "110.74 MHz", "SDO AIA 171 Å", else the name of its file."""
         self._refresh_metadata_cache()
         title, time = self._title_and_time(
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys_record or {},
-            self.shown_name(), self.planes(), self.plane, self.difference_of(),
+            self.shown_name(), self.planes(), self.plane, self.saved_as,
         )
         return title.removeprefix(self._title_time(time)).removeprefix(" · ") if time else title
 

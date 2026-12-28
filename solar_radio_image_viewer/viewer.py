@@ -25,7 +25,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
 )
 from PyQt5.QtCore import QByteArray, QEventLoop, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QKeySequence
 
 from .ui.styles import (
     SPACE_S,
@@ -57,17 +56,13 @@ from .tools import (
 )
 from .core.presets import display_range
 from .processing.colormaps import ensure_solar_colormaps
-from .core import (
-    CanvasMixin,
-    ContoursMixin,
-    FileNavigationMixin,
-    PresetsMixin,
-    RenderingMixin,
-    ExportsMixin,
-    ExternalToolsMixin,
-    PresetMenuMixin,
-    RemoteModeMixin,
-)
+from .core.canvas import CanvasMixin
+from .core.contours import ContoursMixin
+from .core.exports import ExportsMixin
+from .core.external_tools import ExternalToolsMixin
+from .core.file_navigation import FileNavigationMixin
+from .core.presets import PresetMenuMixin, PresetsMixin
+from .core.rendering import RenderingMixin
 from .core.compare import PAGES, ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
@@ -99,6 +94,7 @@ from .core.timeline import PaneTimeline
 from .core.canvas_menu import CanvasMenuMixin
 from .core.region_commands import RegionCommandsMixin
 from .core.region_panel import RegionPanelMixin
+from .core.remote_mode import RemoteModeMixin
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
 from .core.window_commands import CommandPaletteMixin
@@ -822,6 +818,7 @@ class SolarRadioImageTab(
             if dir_load and gone_over:
                 # Show no image rather than the last one under this one's name
                 self._show_no_image(for_now=isinstance(e, Cancelled) or self._converting is not None)
+            said = self.say_why_no_image(path, e)
             if isinstance(e, Cancelled):
                 if main_window:
                     self.show_status_message(f"Loading {name} cancelled")
@@ -831,7 +828,7 @@ class SolarRadioImageTab(
             reason, advice = why_not_shown(name, e)
             if self.batch_refused is not None:
                 self.batch_refused.append((reason, traceback.format_exc()))
-            else:
+            elif not said:
                 message = "\n\n".join(filter(None, (reason, advice)))
                 show_error(self, "Could not show the image", message, traceback.format_exc())
             return False
@@ -1037,15 +1034,17 @@ class SolarRadioImageTab(
             window.setVisible(shown)
 
     def show_plot_customization_dialog(self):
-        """The plot's labels, fonts, colours and margins, beside the image."""
+        """The title, the names of the axes, the text and the ground of the
+        picture, in a window beside it."""
         from .dialogs import PlotCustomizationDialog
+        from .ui.geometry import stand_beside
 
-        self.settings_window(
-            "plot style",
-            lambda: PlotCustomizationDialog(
-                self, {**self.plot_style(), **self.plot_margins()}, apply=self.set_plot_style
-            ),
-        )
+        def made():
+            window = PlotCustomizationDialog(self, live=True)
+            stand_beside(window, self.window())
+            return window
+
+        self.settings_window("plot style", made)
 
     def call_later(self, msec, function):
         """Call ``function`` in ``msec`` ms, unless the tab is closed first."""
@@ -1064,6 +1063,8 @@ class SolarRadioImageTab(
             getattr(self, "_settle_timer", None),
             getattr(self, "_plot_timer", None),
             self._gamma_debounce_timer,
+            self._gamma_timer,
+            self._levels_timer,
             *self._later_timers,
         ):
             if timer is not None:
@@ -1174,7 +1175,7 @@ class SolarRadioImageViewerApp(
         self.status_line.add(self.remote_status_btn, self.update_btn)
 
         # Start update check in background (unless turned off: Preferences,
-        # or the switch in Help > Check for updates)
+        # or the switch in the window of Help > Check for updates…)
         self._update_thread = CheckUpdateThread()
         self._update_thread.update_available.connect(self._on_update_available)
         if self.settings.value(CHECK_AT_STARTUP, True, type=bool):
@@ -1197,13 +1198,16 @@ class SolarRadioImageViewerApp(
 
         on_stage("Building the menus…", 75)
         self.create_menus()
+        self.tab_widget.put_beside(self.make_find_field())
         self._place_tab_strip()
 
         # Set hand cursor for all interactive elements programmatically
         self._set_hand_cursor_recursive(self)
 
         on_stage("Building the first tab…", 81)
-        self.add_new_tab(EMPTY_TAB, on_stage)
+        first = self.add_new_tab(EMPTY_TAB, on_stage)
+        if self._start_paths:
+            first.await_image(self._start_paths[0], at_once=True)  # (not the start page, for a moment)
 
     def _open_as_left(self):
         """As large as it was closed, and there; the first time nearly all of
@@ -1225,7 +1229,10 @@ class SolarRadioImageViewerApp(
         paths, self._start_paths = self._start_paths, []
         self.start_keeping_session()
         if not self.reopen_at_start(paths) and paths:
+            first = self.tab_widget.currentWidget()
             self.open_paths(paths)
+            if first.no_image is not None and not first.no_image.why:
+                first.await_image(None)  # (it was no image that was named, or not one there is)
 
     def _place_tab_strip(self):
         """The tab strip at the right end of the menu bar; on macOS, where
@@ -1307,6 +1314,7 @@ class SolarRadioImageViewerApp(
                 self.add_new_tab(EMPTY_TAB)
                 self.statusBar().clearMessage()  # (it spoke of the tab that closes)
             page = self.tabs.pop(index)
+            has_keys = page.isAncestorOf(self.focusWidget() or self)
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
@@ -1314,6 +1322,8 @@ class SolarRadioImageViewerApp(
             page.deleteLater()
             # (closing the current tab moves on without always saying so)
             self.update_window_title()
+            if has_keys:  # (or what comes next in the window would have them)
+                self.keys_home.give_back()
 
     def close_current_tab(self):
         """Close the currently active tab"""
@@ -1329,14 +1339,13 @@ class SolarRadioImageViewerApp(
         """A new tab, with one pane: returns the pane (the page holding it
         goes in ``tabs``). It comes last and is shown, or, given its
         ``place`` among the tabs, goes there behind the one shown."""
-        page = ImagePage(name)
+        page = ImagePage(name, self.tab_widget)  # (to come into the window later has all of it styled twice)
         pane = SolarRadioImageTab(page, name, on_stage)
         page.add_pane(pane)
         if place is None:
             self.tabs.append(page)
             self.tab_widget.addTab(page, name)
             self.tab_widget.setCurrentWidget(page)
-            pane.dir_entry.setFocus()  # (a path can be typed at once)
         else:
             self.tabs.insert(place, page)
             self.tab_widget.insertTab(place, page, name)
@@ -1395,11 +1404,13 @@ class SolarRadioImageViewerApp(
             new_theme = theme_manager.toggle_theme()
         self.statusBar().showMessage(f"Switched to {new_theme} mode")
 
-    def _open_preferences_dialog(self):
-        """Open the application preferences dialog (non-modal)."""
+    def _open_preferences_dialog(self, tab=""):
+        """Open the application preferences dialog (non-modal), at its ``tab``."""
         from .dialogs import PreferencesDialog
 
-        self._show_one(PreferencesDialog)
+        dialog = self._show_one(PreferencesDialog)
+        if tab:
+            dialog.show_tab(tab)
 
     def _on_theme_changed(self, new_theme):
         """Handle theme change events."""
@@ -1413,9 +1424,6 @@ class SolarRadioImageViewerApp(
 
         # Update Qt application palette BEFORE refreshing icons
         self._update_application_palette()
-
-        # Update theme action text
-        self._update_theme_action_text()
 
         # Icons are pictures of the theme
         for page in self.tabs:
@@ -1431,13 +1439,6 @@ class SolarRadioImageViewerApp(
         """Show the pointing hand over the links under ``widget``."""
         set_hand_cursor(widget)
 
-
-    def _update_theme_action_text(self):
-        """Update theme toggle action text based on current theme."""
-        if theme_manager.is_dark:
-            self.theme_action.setText("Switch to light mode")
-        else:
-            self.theme_action.setText("Switch to dark mode")
 
     def activity_area(self):
         """Where the window says what is going on (ui.activity): over the
@@ -1478,8 +1479,6 @@ class SolarRadioImageViewerApp(
                 current_tab.canvas.setFocus()
         elif event.key() == Qt.Key_D and event.modifiers() == Qt.NoModifier:
             self.difference_or_image()
-        elif event.matches(QKeySequence.Paste):
-            self.tab_widget.currentWidget().empty_canvas.paste_path()
         elif (
             self.tab_widget.currentWidget() is not None
             and self.tab_widget.currentWidget().handle_view_key(event)

@@ -1,5 +1,5 @@
 """
-View > Log console: what SolarViewer, its libraries and the programs it runs
+Help > Messages of SolarViewer: what SolarViewer, its libraries and the programs it runs
 print and log, as it comes. The log file has all of it too (app_logging.py).
 """
 
@@ -103,7 +103,7 @@ class LogConsole(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Log console")
+        self.setWindowTitle("Messages of SolarViewer")
         fit_to_screen(self, 800, 600)
         # A window that can be maximised, on every desktop
         self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
@@ -129,7 +129,7 @@ class LogConsole(QDialog):
         self.path_label.setToolTip(str(log))
         kept.addWidget(self.path_label, 1)
         self.folder_button = link_button(
-            "Show folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(log.parent)))
+            "Show folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(log.parent))), flush=True
         )
         self.folder_button.setToolTip("The log files, to send with a report: those of earlier days and of the tools too")
         kept.addWidget(self.folder_button)
@@ -227,4 +227,7 @@ class LogConsole(QDialog):
     def copy_logs(self):
         QApplication.clipboard().setText(self.text_edit.toPlainText())
         self.btn_copy.setText("Copied")
-        QTimer.singleShot(1500, lambda: self.btn_copy.setText("Copy all"))
+        QTimer.singleShot(1500, self._copied)  # (a lambda would be called after the window is gone, too)
+
+    def _copied(self):
+        self.btn_copy.setText("Copy all")

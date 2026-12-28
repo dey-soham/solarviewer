@@ -657,7 +657,7 @@ class ExportsMixin:
                 with _written(self, path) as partial:
                     run_in_background(
                         self,
-                        f"Converting {tab.shown_name()} to brightness temperature…",
+                        f"Converting {tab.shown_name()} to K…",
                         convert_unit,
                         tab.imagename,
                         partial,

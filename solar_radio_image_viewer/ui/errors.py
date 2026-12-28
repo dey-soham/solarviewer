@@ -14,6 +14,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import QDialogButtonBox, QFrame, QGridLayout, QLabel, QMessageBox, QTextEdit
 
+from ..core.places import menu_path, menu_path_and_key
 from .icons import icon_pixmap
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, themed
 from .widgets import as_typed
@@ -26,22 +27,25 @@ _SIGNS = {
     QMessageBox.Information: ("info", "info"),
 }
 
-IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
+IMAGE_NEEDED = f"Open an image first: {menu_path_and_key('open')}, or drop one on the window"
 REGION_NEEDED = "Draw a region first, with the tool Region (B) beside the image"
-REGIONS_NEEDED = "There are no regions on this image: draw one, or import a region file"
+REGIONS_NEEDED = f"There are no regions on this image: draw one, or take those of a file ({menu_path('load regions')})"
 SELECTION_NEEDED = "Select a region first: draw one, or click one on the picture"
-COMPOSITE_NEEDED = "Make a composite first: press C over the image, or choose one in Image > Composite"
-ONE_IMAGE_NEEDED = "The composite has its own colours: choose One image (C) to change those of the image"
+SELECTED_NEEDED = "Select a region, a line or an annotation first: click it on the picture"
+COMPOSITE_NEEDED = f"Make a composite first: {menu_path_and_key('composite')}"
+ONE_IMAGE_NEEDED = "The composite has its own colours: show this image alone (C) to change those of the image"
 SERIES_NEEDED = "There is no other image to play"  # (the player says more: Player.why_not)
 FREQUENCIES_NEEDED = "This needs images at several frequencies, in one folder or in folders named FREQ_…MHz beside each other"
-ANNOTATION_NEEDED = "Select an annotation first: click one on the picture"
-ANNOTATIONS_NEEDED = "There are no annotations on this image"
-CUBE_NEEDED = "This image is no cube: it has one plane"
+CUBE_NEEDED = "This image is no cube: it has one channel"
+POLARIZATION_NEEDED = "This image has one Stokes parameter, or none"
+UNIT_NEEDED = "This needs an image in Jy/beam or K that says what its beam is"
+PLACE_NEEDED = "This needs an image with coordinates on the sky"
 NOT_ON_SERVER = "These images are on a server, and this reads all of the folder: copy it to this computer first"
 BACKGROUND_NEEDED = "This image has no background stored with it, as the prepared images of LASCO, COR1 and COR2 have"
-ITSELF_NEEDED = "Not of a difference: show the image itself first, with Image > Difference > Off"
-IN_SOLAR_XY = "Of a difference: show it in Solar XY, then export it as FITS"
-IN_KELVIN = "Of a difference: show it in K, then export it as FITS"
+ITSELF_NEEDED = f"Not of a difference: show the image itself first ({menu_path('image itself')})"
+SERVER_NEEDED = f"Connect to a server first: {menu_path_and_key('connect')}"
+IN_SOLAR_XY = f"Of a difference: show it in Solar XY, then save it ({menu_path('save fits')})"
+IN_KELVIN = f"Of a difference: show it in K, then save it ({menu_path('save fits')})"
 OPEN_FAILED = "The window could not be opened. Try again; the details say what went wrong."
 
 
@@ -106,6 +110,10 @@ def dress(box):
         grid.addWidget(details, 3, 0, 1, 2)
     grid.setRowMinimumHeight(4, SPACE_XL)
     grid.addWidget(box.findChild(QDialogButtonBox), 5, 0, 1, 2)
+    for button in box.buttons():
+        # (Qt gave it the look of a button without a role as the box got it: what deletes was not red)
+        button.style().unpolish(button)
+        button.style().polish(button)
 
 
 def word_details_button(box):

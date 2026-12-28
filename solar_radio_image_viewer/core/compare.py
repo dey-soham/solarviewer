@@ -101,6 +101,7 @@ LETTERS = "ABCDEF"
 LAYOUTS = (
     (1, "square", "One image"),
     (2, "columns-2", "Two images side by side"),
+    (3, "columns-3", "Up to three images side by side"),
     (4, "grid-2x2", "Up to four images in a grid"),
     (6, "grid-3x2", "Up to six images in two rows of three"),
 )
@@ -138,8 +139,8 @@ def _positions(size):
     """(row, column) of each slot of a layout of ``size``."""
     if size == 1:
         return [(0, 0)]
-    if size == 2:
-        return [(0, 0), (0, 1)]
+    if size in (2, 3):
+        return [(0, column) for column in range(size)]
     if size == 4:
         return [(0, 0), (0, 1), (1, 0), (1, 1)]
     return [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
@@ -574,6 +575,7 @@ class ComparePanel(QWidget):
         )
         layout.addWidget(self._image_block)
         self._region_table = self._image_table = None
+        self._letters = None  # of the panes the tables have a column for
         layout.addStretch()
 
     @staticmethod
@@ -594,35 +596,35 @@ class ComparePanel(QWidget):
     def refresh_stats(self):
         """The tables again, a column per pane, from each pane's own tables."""
         page = self._page
+        if page.layout_size == 1:
+            return  # (this page is not there then, and tables take a while)
         letters = [page.letter(pane) for pane in page.panes]
-        for old in (self._region_table, self._image_table):
-            if old is not None:
-                discard(old)
-        self._region_table = _stats_table(STATISTICS, letters)
-        self._image_table = _stats_table(IMAGE_STATISTICS, letters)
-        self._region_layout.addWidget(self._region_table)
-        self._image_layout.addWidget(self._image_table)
-        any_region = any_image = False
-        for column, pane in enumerate(page.panes, start=1):
-            if not pane.stats_table.isHidden():
-                any_region = True
-                for row in range(len(STATISTICS)):
-                    item = pane.stats_table.item(row, 1)
-                    self._region_table.item(row, column).setText(item.text() if item else "—")
-            if not pane.image_stats_table.isHidden():
-                any_image = True
-                for row in range(len(IMAGE_STATISTICS)):
-                    item = pane.image_stats_table.item(row, 1)
-                    self._image_table.item(row, column).setText(item.text() if item else "—")
-        for table, hint, there in (
-            (self._region_table, self._region_hint, any_region),
-            (self._image_table, self._image_hint, any_image),
+        if letters != self._letters:
+            # (made anew at each image of a series they would take longer than it does)
+            for old in (self._region_table, self._image_table):
+                if old is not None:
+                    discard(old)
+            self._region_table = _stats_table(STATISTICS, letters)
+            self._image_table = _stats_table(IMAGE_STATISTICS, letters)
+            self._region_layout.addWidget(self._region_table)
+            self._image_layout.addWidget(self._image_table)
+            self._letters = letters
+        for table, hint, names, own in (
+            (self._region_table, self._region_hint, STATISTICS, "stats_table"),
+            (self._image_table, self._image_hint, IMAGE_STATISTICS, "image_stats_table"),
         ):
-            table.setVisible(there)
-            hint.setVisible(not there)
+            shown = [not getattr(pane, own).isHidden() for pane in page.panes]
+            for column, (pane, there) in enumerate(zip(page.panes, shown), start=1):
+                for row in range(len(names)):
+                    item = getattr(pane, own).item(row, 1) if there else None
+                    table.item(row, column).setText(item.text() if item else "—")
+            table.setVisible(any(shown))
+            hint.setVisible(not any(shown))
 
     def refresh(self):
         """The rows follow the page's panes: letter, name, what it shows."""
+        if self._page.layout_size == 1:
+            return
         while self._rows.count():
             widget = self._rows.takeAt(0).widget()
             if widget is not None:
@@ -693,7 +695,9 @@ class PaneFrame(QFrame):
 
         self.header = QFrame()
         self.header.setObjectName("PaneHeader")
-        self.header.setToolTip("Double-click: this image in the room of all, and all of them again")
+        self.header.setToolTip("Double-click: this image alone, and all of them again")
+        self.header.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.header.customContextMenuRequested.connect(self._open_name_menu)
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)
@@ -743,6 +747,18 @@ class PaneFrame(QFrame):
         elif event.type() == QEvent.MouseButtonDblClick and watched is self.header:
             self._page.enlarge(self.pane)
         return False
+
+    def _open_name_menu(self, at):
+        """What one wants with the image of this pane, or with its place."""
+        self._page.player.stop()  # (it is of the image on screen)
+        menu = self.pane.name_menu(self.header)
+        menu.addSeparator()
+        follows = menu.entry("Follow the other panes", self.link_button.click)
+        follows.setCheckable(True)
+        follows.setChecked(self.link_button.isChecked())
+        menu.entry("All images again" if self._page.enlarged() else "This image alone", lambda: self._page.enlarge(self.pane))
+        menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
+        menu.popup(self.header.mapToGlobal(at))
 
     def set_letter(self, letter):
         self.badge.setText(letter)
@@ -1088,7 +1104,7 @@ class ImagePage(QWidget):
         for name, stack in self._page_stacks.items():
             self.inspector_tabs.addTab(stack, name)
         self._compare_panel = ComparePanel(self)
-        self.inspector_tabs.addTab(ScrollPage(self._compare_panel), PANES)
+        self.inspector_tabs.addTab(ScrollPage(self._compare_panel, fades=True), PANES)
         for name in ("Time", "Layers", PANES):
             self.offer_page(name, False)  # (until there are several images, a composite, several panes)
         self.show_page(saved(INSPECTOR_PAGE, "Display"))
@@ -1132,7 +1148,7 @@ class ImagePage(QWidget):
             self.offer_page("Layers", pane.composite is not None)
 
     def _layout_choices(self):
-        """The commands that give the page one, two, four or six slots."""
+        """The commands that give the page so many slots as LAYOUTS has them."""
         group, actions = QActionGroup(self), {}
         group.setExclusive(True)
         for size, name, tip in LAYOUTS:
@@ -1257,6 +1273,7 @@ class ImagePage(QWidget):
         if self._enlarged is pane:
             self._enlarged = None
         frame = self.frames.pop(pane)
+        has_keys = frame.isAncestorOf(self.window().focusWidget() or self)
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
@@ -1273,6 +1290,8 @@ class ImagePage(QWidget):
         self._grid.removeWidget(frame)
         theme_manager.forget_with(frame)
         discard(frame)
+        if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
+            self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
 
@@ -1311,6 +1330,8 @@ class ImagePage(QWidget):
         if pane is None:
             return False
         self.set_active_pane(pane)
+        pane.goes_again = True
+        pane.await_image(path, at_once=True)
         loaded = self._open_at(pane, path, position)
         if not loaded or pane.current_image_data is None:
             self.remove_pane(pane)
@@ -1352,6 +1373,8 @@ class ImagePage(QWidget):
             if pane is None:
                 return
             self.set_active_pane(pane)
+            pane.goes_again = True
+            pane.await_image(local_path, at_once=True)
             loaded = pane.show_remote_image(window, local_path, is_remote, folder)
             if not loaded or pane.current_image_data is None:
                 self.remove_pane(pane)
@@ -1663,6 +1686,10 @@ class ImagePage(QWidget):
         self.set_active_pane(pane)
         self._place_panes()
 
+    def enlarged(self):
+        """Whether one pane has the room of all."""
+        return self._enlarged is not None
+
     @staticmethod
     def _fitting_layout(count):
         """The smallest layout with room for ``count`` panes."""
@@ -1672,7 +1699,7 @@ class ImagePage(QWidget):
         return MAX_PANES
 
     def set_layout(self, size):
-        """Show ``size`` slots (1, 2, 4 or 6); not fewer than there are panes."""
+        """Show ``size`` slots (one of LAYOUTS); not fewer than there are panes."""
         if size not in self._layout_actions or size < len(self.panes):
             self._layout_actions[self.layout_size].setChecked(True)
             return

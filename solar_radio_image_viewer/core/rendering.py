@@ -179,6 +179,7 @@ class RenderingMixin(ScreenPlotMixin):
     # is saved may do without: core/pane_figure.py)
     plot_axes = True
     plot_colorbar = True
+    _names_of_axes = "", ""  # what the two are called, whatever was typed for them
 
     def _get_render_state(self):
         """
@@ -697,6 +698,9 @@ class RenderingMixin(ScreenPlotMixin):
         # What that range is of, as drawn (a view being converted names
         # its new unit before the new image is loaded)
         self._shown_key = self.range_key()
+        window = self.settings_windows.get("plot style")
+        if window is not None:
+            window.show_image()
 
     def draw_plot(self, norm, cmap, stretch, vmin, vmax, limits=None, interpolation="nearest"):
         """Draw what the pane shows on its figure, which is empty: the image,
@@ -729,6 +733,10 @@ class RenderingMixin(ScreenPlotMixin):
         bar_min, bar_max = _drawn_range(norm, stretch, vmin, vmax)
         cb = self._add_colorbar(ax, im, stretch, bar_min, bar_max)
 
+        if hasattr(ax, "coords"):
+            self._names_of_axes = ax.coords[0].get_axislabel(), ax.coords[1].get_axislabel()
+        else:
+            self._names_of_axes = ax.get_xlabel(), ax.get_ylabel()
         self._apply_plot_customization(ax, cb)
         if self.compact_plot:
             self._make_compact(ax, cb, bar_min, bar_max)
@@ -815,62 +823,27 @@ class RenderingMixin(ScreenPlotMixin):
             self._cached_transposed = data.transpose()
             self._cached_data_id = id(data)
 
-    def _try_fast_redraw(
-        self, norm, cmap, stretch, gamma, fp_vmin, fp_vmax, preserve_view
-    ):
-        """Update the existing image in place if the plot structure is unchanged.
-
-        Must run before figure.clear(). Returns True if the redraw was handled.
-        """
-        # FAST PATH OPTIMIZATION: Update existing plot if structure hasn't changed
-        # MUST BE DONE BEFORE figure.clear()
-        current_state = self._get_render_state()
-
-        can_fast_path = (
-            hasattr(self, "image_plot")
-            and self.image_plot is not None
-            and self.figure.axes
-            and preserve_view
-        )
-
-        if can_fast_path:
-            if self._last_rendered_state == current_state:
-                # Success! Update and Return.
-                try:
-                    self.image_plot.set_cmap(cmap)
-                    self.image_plot.set_norm(norm)
-                    norm_params = (fp_vmin, fp_vmax, stretch, gamma)
-
-                    if hasattr(self, "colorbar") and self.colorbar:
-                        self.scale_colorbar(self.colorbar, self.image_plot, stretch, fp_vmin, fp_vmax)
-
-                    """if last_norm_params != norm_params:
-                        if hasattr(self, "colorbar") and self.colorbar:
-                            self.colorbar.update_normal(self.image_plot)
-                            if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
-                                try:
-                                    ticks = self.colorbar.ax.get_yticks()
-                                    valid_ticks = [t for t in ticks if fp_vmin <= t <= fp_vmax]
-                                    if len(valid_ticks) >= 2:
-                                        self.colorbar.ax.set_yticks(valid_ticks)
-                                except Exception:
-                                    pass
-                    """
-
-                    self.redraw_measurements()
-
-                    # Cache new params
-                    self._last_norm_params = norm_params
-                    self._shown_key = self.range_key()
-
-                    self.canvas.draw()
-                    return True
-                except Exception as e:
-                    logger.debug(f"Fast path update failed: {e}")
-            else:
-                # Debugging Mismatch (Optional log, keeping it minimal)
-                pass
-        return False
+    def _try_fast_redraw(self, norm, cmap, stretch, gamma, fp_vmin, fp_vmax, preserve_view):
+        """Give the image that is drawn other colours, where all the rest of the
+        plot stays as it is (else it is all drawn anew). Returns whether it could.
+        To be tried before the figure is cleared."""
+        if self.image_plot is None or not self.figure.axes or not preserve_view:
+            return False
+        if self._last_rendered_state != self._get_render_state():
+            return False
+        try:
+            self.image_plot.set_cmap(cmap)
+            self.image_plot.set_norm(norm)
+            if self.colorbar:
+                self.scale_colorbar(self.colorbar, self.image_plot, stretch, fp_vmin, fp_vmax)
+            self.redraw_measurements()
+            self._last_norm_params = fp_vmin, fp_vmax, stretch, gamma
+            self._shown_key = self.range_key()
+            self.canvas.draw()
+        except Exception as e:
+            logger.debug(f"All is drawn anew, as the colours alone could not be: {e}")
+            return False
+        return True
 
     def scale_colorbar(self, bar, mappable, stretch, vmin, vmax):
         """Give the colorbar ``bar`` the scale of ``mappable``, drawn with
@@ -1301,7 +1274,51 @@ class RenderingMixin(ScreenPlotMixin):
                 self.plot_settings[label] = kept[label]
             else:
                 self._labels_were_of[label] = now
-        self.schedule_plot("Plot style applied")
+        self._restyle_plot(kept)
+
+    def plot_look(self):
+        """The plot style and what its labels were typed for, to come back to
+        with ``take_back_plot_look()``."""
+        return self.plot_settings, dict(self._labels_were_of)
+
+    def take_back_plot_look(self, look):
+        before = self.plot_settings
+        self.plot_settings, self._labels_were_of = look[0], dict(look[1])
+        self._restyle_plot(before)
+
+    def _restyle_plot(self, before):
+        """Draw the plot in its style, which was ``before``. The image and what
+        lies on it stay as they were drawn: it follows while somebody types."""
+        ax = None if self._plot_pending() else self._nav_axes()
+        if (
+            ax is None
+            or self.compact_plot  # (what stands over one, and round a composite, is made for its size)
+            or self.shown_composite() is not None
+            or before["tick_direction"] != self.plot_settings["tick_direction"]  # (each has them at other sides)
+        ):
+            self.schedule_plot()
+            return
+        ax.set_title("")
+        if hasattr(ax, "coords"):
+            for coord, name in zip(ax.coords, self._names_of_axes):
+                coord.set_axislabel(name)
+        else:
+            ax.set_xlabel(self._names_of_axes[0])
+            ax.set_ylabel(self._names_of_axes[1])
+        self._apply_plot_customization(ax, self.colorbar)
+        self._apply_layout_settings()
+        self._last_rendered_state["plot_settings"] = str(self.plot_style())  # (it is drawn so)
+        self.canvas.draw_idle()
+
+    def usual_labels(self):
+        """What is written round the image where nothing was typed for it, by
+        the names in the plot style. (The title is that of a figure: on the
+        screen the header says it.)"""
+        title = self.plot_title
+        if self.shown_composite() is None:
+            title = self._full_title(title, self.stokes_combo.currentText())
+        across, up = (name.replace("Right Ascension", "Right ascension") for name in self._names_of_axes)
+        return {"title": title, "xlabel": across, "ylabel": up, "colorbar_label": self.display_unit()}
 
     def _apply_plot_customization(self, ax, cb):
         """Apply the plot style: labels, fonts, colors, ticks, borders."""
@@ -1379,27 +1396,37 @@ class RenderingMixin(ScreenPlotMixin):
                 self.show_status_message(f"Beam not drawn: {e}")
 
     def _update_beam_position(self, ax):
-        # Don't draw beam if no PSF or beam properties
-        if (
-            not self.psf
-            or not hasattr(self, "beam_properties")
-            or not self.beam_properties
-            or self.shown_composite() is not None
-        ):
-            return
-
-        for patch in list(ax.patches):
-            if (
-                isinstance(patch, Ellipse)
-                and not getattr(patch, "_shape_annotation", False)
-                and not getattr(patch, "_solar_disk", False)
-            ):
+        """The beam again, as it looks now, in the corner of the view."""
+        beam = self._beam_in_view(ax)
+        if beam is not None:
+            for patch in self._beams_on(ax):
                 patch.remove()
+            ax.add_patch(beam)
 
-        major_pix = self.beam_properties["major_pix"]
-        minor_pix = self.beam_properties["minor_pix"]
-        pa_deg = self.beam_properties["pa_deg"]
-        ax.add_patch(self.beam_ellipse(ax, major_pix, minor_pix, pa_deg))
+    def move_beam(self, ax):
+        """The beam stays in the corner of the view, which goes somewhere else:
+        it is moved, as making it anew for each step of a drag takes longer."""
+        if not self.show_beam_checkbox.isChecked():
+            return
+        there = self._beams_on(ax)
+        beam = self._beam_in_view(ax) if there else None
+        for patch in there if beam is not None else ():
+            patch.set_center(beam.center)
+
+    def _beam_in_view(self, ax):
+        """The beam in the corner of the view, to be put there, or None."""
+        of = getattr(self, "beam_properties", None)
+        if not self.psf or not of or self.shown_composite() is not None:
+            return None
+        return self.beam_ellipse(ax, of["major_pix"], of["minor_pix"], of["pa_deg"])
+
+    @staticmethod
+    def _beams_on(ax):
+        return [
+            patch for patch in ax.patches
+            if isinstance(patch, Ellipse)
+            and not getattr(patch, "_shape_annotation", False) and not getattr(patch, "_solar_disk", False)
+        ]
 
     def beam_ellipse(self, ax, major_pix, minor_pix, pa_deg):
         """A beam of this size (pixels) and angle, in the lower left corner

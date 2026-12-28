@@ -135,16 +135,10 @@ class PutIt(QFrame):
 
     # -------------------------------------------------------- what it does
     def _on_top(self):
-        other, was = self._other, self._other.composite
-
-        def work():
-            other.composite_with([self._path])
-            return not sip.isdeleted(other) and other.composite is not was
-
-        self._put(work)
+        self._put(lambda: self._other.put_on_top(self._path))
 
     def _beside(self):
-        self._put(lambda: self._other.page.open_in_new_pane(self._path))
+        self._put(lambda: self._other.put_beside(self._path))
 
     def _instead(self):
         self._put(lambda: self._other.open_image_path(self._path))

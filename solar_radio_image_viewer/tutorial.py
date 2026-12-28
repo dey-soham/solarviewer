@@ -14,10 +14,10 @@ Inline markup in the text:
 - ``**Fast load**``: a name the window shows, in bold
 - ```Ctrl+O```: a key, drawn as a key cap
 - ``%%solarviewer image.fits%%``: something to type, in the fixed font
-- ``{File → Open image…}``: a path in the main window's menus, in bold;
-  ``{File → Open image…|Ctrl+O}`` with its shortcut (more keys after more
+- ``{File > Open…}``: a path in the main window's menus, in bold;
+  ``{File > Open…|Ctrl+O}`` with its shortcut (more keys after more
   bars). Both are checked against the menu bar by the tests.
-- ``{ds:View → Go to time…|Ctrl+G}``: a menu path of another window
+- ``{ds:View > Go to time…|Ctrl+G}``: a menu path of another window
   (``OTHER_WINDOWS`` says which), not one of the main window's
 - ``[[contours]]``, ``[[contours|the contour settings]]``: a link to
   another section, by its id, named by its title or by the words given
@@ -46,7 +46,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .dialogs.try_it import ARROW, TryIt
+from .core.places import BETWEEN
+from .dialogs.try_it import TryIt
 from .ui.geometry import fit_to_screen
 from .ui.icons import as_search_field, set_icon
 from .ui.styles import (
@@ -61,7 +62,7 @@ from .ui.styles import (
     text_font,
     theme_manager,
 )
-from .ui.widgets import empty_note, foot_buttons, key_caps, kicker, rule
+from .ui.widgets import empty_note, foot_buttons, key_caps, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -88,7 +89,7 @@ action has these shortcuts), or "other" (another window's)."""
 Figure = namedtuple("Figure", "name legend")  # legend: [(title, text)], numbered as the markers
 Button = namedtuple("Button", "text try_it")  # a button doing ``try_it``
 
-# The windows whose menu paths the text gives as {scope:Menu → Item}, and
+# The windows whose menu paths the text gives as {scope:Menu > Item}, and
 # the modules that build those menus (the tests look for the names there)
 OTHER_WINDOWS = {
     "ds": ("Dynamic spectrum viewer", ("pipeline/view_dynamic_spectra_GUI.py", "pipeline/image_position.py")),
@@ -175,44 +176,44 @@ _IMAGE_KEYS = (
 )
 
 _MENU_KEYS = (
-    (("Ctrl+O", "Ctrl+Shift+O"), "{File → Open image…}"),
-    ("Ctrl+N", "{File → New tab}"),
-    ("Ctrl+W", "{File → Close tab}"),
-    (("Ctrl+S", "Ctrl+E"), "{File → Export figure…}"),
-    ("Ctrl+Shift+F", "{File → Export image as → FITS…}"),
-    ("Ctrl+H", "{File → Export image as → Helioprojective FITS…}"),
-    ("Ctrl+Shift+S", "{File → Export region as → Sub-image…}"),
-    ("Ctrl+R", "{File → Export region as → CASA region file…}"),
-    ("Ctrl+Shift+R", "{File → Remote server → Connect…}"),
-    ("Ctrl+,", "{File → Preferences…}"),
-    ("Ctrl+Q", "{File → Exit}"),
-    ("Ctrl+D", "{View → Switch to light mode} (or to dark mode)"),
-    ("F11", "{View → Toggle fullscreen}"),
-    ("Ctrl+K", "{View → Command palette…}"),
-    ("Ctrl+L", "{View → Log console}"),
-    ("Ctrl+M", "{Image → Image metadata…}"),
-    ("Alt+Up", "{Image → Same time, higher frequency}"),
-    ("Alt+Down", "{Image → Same time, lower frequency}"),
-    ("F5", "{Image → Display presets → Full}"),
-    ("F6", "{Image → Display presets → 1–99%}"),
-    ("F7", "{Image → Display presets → 0.1–99.9%}"),
-    ("F8", "{Image → Display presets → AIA → 171 Å}"),
-    ("F9", "{Image → Display presets → HMI → Magnetogram}"),
-    ("Ctrl+T", "{Image → Annotate → Text}"),
-    ("Ctrl+Shift+A", "{Image → Annotate → Arrow}"),
-    ("Ctrl+Z", "{Image → Annotate → Undo}"),
-    (("Ctrl+Shift+Z", "Ctrl+Y"), "{Image → Annotate → Redo}"),
-    ("Ctrl+G", "{Image → Fit 2D Gaussian}"),
-    ("Ctrl+C", "{Image → Copy picture}"),
-    ("Ctrl+Shift+T", "{Tools → Time series…}"),
-    ("Ctrl+P", "{Tools → Solar phase centre shift…}"),
-    ("F1", "{Help → Keyboard shortcuts}"),
+    (("Ctrl+O", "Ctrl+Shift+O"), "{File > Open…}"),
+    ("Ctrl+N", "{File > New tab}"),
+    ("Ctrl+W", "{File > Close tab}"),
+    (("Ctrl+S", "Ctrl+E"), "{File > Save figure…}"),
+    ("Ctrl+Shift+F", "{File > Save image data > FITS…}"),
+    ("Ctrl+H", "{File > Save image data > FITS in Solar XY…}"),
+    ("Ctrl+Shift+S", "{File > Save image data > The part in the region…}"),
+    ("Ctrl+R", "{File > Save regions > The selected one, for CASA…}"),
+    ("Ctrl+Shift+R", "{File > Connect to a server…}"),
+    ("Ctrl+,", "{Edit > Preferences…}"),
+    ("Ctrl+Q", "{File > Exit}"),
+    ("Ctrl+D", "{View > Dark theme}, or the light one"),
+    ("F11", "{View > Full screen}"),
+    ("Ctrl+K", "{Help > Find a command…}"),
+    ("Ctrl+L", "{Help > Messages of SolarViewer}"),
+    ("Ctrl+M", "{Image > Image information…}"),
+    ("Alt+Up", "{Time > Next higher frequency}"),
+    ("Alt+Down", "{Time > Next lower frequency}"),
+    ("F5", "{Image > Range > Full}"),
+    ("F6", "{Image > Range > 1–99%}"),
+    ("F7", "{Image > Range > 0.1–99.9%}"),
+    ("F8", "{Image > Colormap > AIA 171 Å}"),
+    ("F9", "{Image > Colormap > HMI magnetogram}"),
+    ("Ctrl+T", "{Measure > Text}"),
+    ("Ctrl+Shift+A", "{Measure > Arrow}"),
+    ("Ctrl+Z", "{Edit > Undo}"),
+    (("Ctrl+Shift+Z", "Ctrl+Y"), "{Edit > Redo}"),
+    ("Ctrl+G", "{Measure > Fit a source…}"),
+    ("Ctrl+C", "{Edit > Copy picture}"),
+    ("Ctrl+Shift+T", "{Time > Light curves and spectra…}"),
+    ("Ctrl+P", "{Tools > Move the Sun to its place…}"),
+    ("F1", "{Help > Keyboard shortcuts}"),
 )
 
 # The gestures are written as the shortcuts window has them; a modifier
 # before a plus ("Shift+Drag") is drawn as a key
 _MOUSE = (
-    (("Scroll", "Pinch"), "Zoom about the pointer ({View → Scroll to zoom} turns this off)"),
+    (("Scroll", "Pinch"), "Zoom about the pointer (**Images** in {Edit > Preferences…} turns this off)"),
     ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
     ("Double-click", "Zoom in, with the **Move** tool (with `Shift`: out); on an annotation, change it"),
@@ -241,7 +242,7 @@ SECTIONS = (
             "**Previous** and **Next** at the bottom go through the topics in order. The tutorial "
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
-            "{Image → Fit 2D Gaussian} means the **Fit 2D Gaussian** item of the **Image** menu.",
+            "{Measure > Fit a source…} means the **Fit 2D Gaussian** item of the **Image** menu.",
             "Most controls say what they do when the pointer rests on them, and a greyed command says "
             "what it needs: an image, or a region.",
         )),
@@ -265,10 +266,10 @@ SECTIONS = (
              "and follow along. The keys work in the main window: click the image there first, then "
              "press the key."),
         Steps((
-            Item("Open an image: {File → Open image…|Ctrl+O}, or drop a FITS file or a CASA image on "
+            Item("Open an image: {File > Open…|Ctrl+O}, or drop a FITS file or a CASA image on "
                  "the window. A CASA image is a folder: select it and press **Open**. No image at "
-                 "hand? {Download → Solar data…} fetches solar images to practise on ([[downloads]]).",
-                 "File → Open image…"),
+                 "hand? {File > Get data > Download solar images…} fetches solar images to practise on ([[downloads]]).",
+                 "File > Open…"),
             "Find your way: the image is in the middle; how it is shown is set in the top bar above it "
             "and in the inspector at the right. [[main-window]] names every part.",
             "Set the levels: in the inspector's **Display** tab press **Full**, **1–99%** or **0.1–99.9%** "
@@ -282,9 +283,9 @@ SECTIONS = (
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
             "before, with the same view, and `Space` plays them all. More in [[opening]] and "
             "[[timeline]].",
-            Item("Save a figure: {File → Export figure…|Ctrl+S} shows it as it will be, for a paper or a "
-                 "slide, and saves it. {Image → Copy picture|Ctrl+C} copies the image as you see it. More "
-                 "in [[exporting]].", "File → Export figure…"),
+            Item("Save a figure: {File > Save figure…|Ctrl+S} shows it as it will be, for a paper or a "
+                 "slide, and saves it. {Edit > Copy picture|Ctrl+C} copies the image as you see it. More "
+                 "in [[exporting]].", "File > Save figure…"),
         )),
         Tip("While you type in a field, the keys go to the field: press `Esc` to give them back to "
             "the image."),
@@ -294,40 +295,39 @@ SECTIONS = (
              "The numbers on the drawing match the list under it."),
         Figure("main-window", _MAIN_WINDOW_LEGEND),
         Heading("Find a command by its name"),
-        Para("{View → Command palette…|Ctrl+K} opens a field over the window: type a few letters of what "
+        Para("{Help > Find a command…|Ctrl+K} opens a field over the window: type a few letters of what "
              "you look for and press `Enter`. It finds the commands of the menus, the tools and the "
              "timeline under the image, the inspector's switches and numbers, the Stokes products, "
              "stretches and colormaps, the layouts, the open tabs, the recent files, and the images of "
              "the open folder by a part of their names. What cannot be used now is greyed, and says why."),
-        Button("Command palette… (Ctrl+K)", "View → Command palette…"),
-        Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
-            "between the dark and the light theme (in the light theme it reads **Switch to dark "
-            "mode**). {File → Preferences…|Ctrl+,} has the theme too, the size of text and controls "
+        Button("Find a command… (Ctrl+K)", "Help > Find a command…"),
+        Tip("{View > Dark theme|Ctrl+D} switches SolarViewer, and the windows opened from it, "
+            "between the dark and the light theme. {Edit > Preferences…|Ctrl+,} has the theme too, the size of text and controls "
             "(**UI scale**), how images open, and what SolarViewer looks for as it starts."),
     )),
     # ------------------------------------------------------------ Images
     Section("opening", "Images", "Opening and browsing", (
         Heading("Open an image"),
         Bullets((
-            Item("{File → Open image…|Ctrl+O}, or the folder icon at the left of the path field, opens "
+            Item("{File > Open…|Ctrl+O}, or the folder icon at the left of the path field, opens "
                  "a FITS file (.fits, .fts, .fit, or compressed: .fits.gz, .fits.fz) or a CASA image. "
                  "A CASA image is a folder: double-click it, or select it and press **Open**.",
-                 "File → Open image…"),
+                 "File > Open…"),
             "Type or paste a path in the path field (**FITS file or CASA image**) and press `Enter`; "
             "a folder opens at its first image.",
             "A tab without an image shows what you can start with: an image, a dynamic spectrum, a "
             "session, a server, a download. **Paste a path** opens the path on the clipboard. Under "
             "**Recent** are the last files opened, each with a small picture of it.",
-            "{File → Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
+            "{File > Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
             "shows the full path of the one under the pointer. **Clear list** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
             "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "
             "reading; the tab then keeps the image it had.",
-            "Images on another computer: {File → Remote server → Connect…}. While connected, "
-            "{File → Open image…} shows the server's files ([[remote]]).",
+            "Images on another computer: {File > Connect to a server…}. While connected, "
+            "{File > Open…} shows the server's files ([[remote]]).",
             "A dynamic spectrum opened in any of these ways goes to the "
-            "[[spectrum-viewer|Dynamic spectrum viewer]]; {File → Open dynamic spectrum…} opens one "
+            "[[spectrum-viewer|Dynamic spectrum viewer]]; {File > Open…} opens one "
             "there directly.",
         )),
         Tip("Big images open faster with **Fast load** on (inspector, **Display** tab, **Image**): "
@@ -363,7 +363,7 @@ SECTIONS = (
             "Each tab holds an image, with its own folder, Stokes product, display settings, regions "
             "and annotations, or up to six images side by side ([[comparing]]). The tabs are at the "
             "right end of the menu bar.",
-            "{File → New tab|Ctrl+N}, or **+** after the tabs, opens a tab; {File → Close tab|Ctrl+W}, "
+            "{File > New tab|Ctrl+N}, or **+** after the tabs, opens a tab; {File > Close tab|Ctrl+W}, "
             "or the tab's **×**, closes it.",
             "`Ctrl+Tab` and `Ctrl+Shift+Tab` (or `Ctrl+PgDown` and `Ctrl+PgUp`) go to the next and "
             "the previous tab, round from the last to the first.",
@@ -371,10 +371,10 @@ SECTIONS = (
         )),
         Heading("Good to know"),
         Bullets((
-            Item("{Image → Image metadata…|Ctrl+M} tells what the file says of the image: observation, "
+            Item("{Image > Image information…|Ctrl+M} tells what the file says of the image: observation, "
                  "frequency, beam and coordinates, and every line of the header under **Header**, with "
                  "a filter. **Copy** copies it all.",
-                 "Image → Image metadata…"),
+                 "Image > Image information…"),
             "An image with several frequency or time planes (a cube) opens at its first; `,` and `.` "
             "step through them ([[planes]]).",
             "An image without sky coordinates is shown in pixels; the beam, the solar disk and "
@@ -399,10 +399,9 @@ SECTIONS = (
         Bullets((
             "The round button, or `Space`, plays the images and stops. The menu beside it sets how "
             "many are shown a second.",
-            "The intensity range of the image you start from is kept for all of them, so that "
-            "brightness can be compared; **Reset** gives the image you stop on its own. Where a burst "
-            "is many times brighter than the Sun before it, switch **One range** off in the **…** "
-            "menu: each image is then in its own range, the frequencies of a composite too.",
+            "Each image has a range of its own, by the rule chosen for it (**Full**, **1–99%** and so "
+            "on), the frequencies of a composite too. With {Image > Range > Same range for all images} "
+            "one range holds what that rule gives each of them, so that their brightness can be compared.",
             "Zoom, move the view, or change the colormap or the Stokes product while they play: they "
             "go on that way. A tool, `Esc`, or a menu command that works with the image stops them at "
             "the one on screen.",
@@ -427,8 +426,8 @@ SECTIONS = (
         )),
         Heading("Several frequencies"),
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
-             "on screen. The menu at its right end chooses another; {Image → Same time, higher "
-             "frequency|Alt+Up} and {Image → Same time, lower frequency|Alt+Down} go to the image of "
+             "on screen. The menu at its right end chooses another; {Time > Next higher "
+             "frequency|Alt+Up} and {Time > Next lower frequency|Alt+Down} go to the image of "
              "the same time there. Images that play go on at that frequency, and a part that is marked "
              "is the same time there."),
         Para("Where each frequency has a folder of its own, named for it (FREQ_110.74MHz), the menu and "
@@ -438,30 +437,29 @@ SECTIONS = (
              "written, and shows each new one while the last is on screen. One that is written again "
              "under its name is read again, and a composite ([[composites]]) takes in its images of "
              "other frequencies as they come."),
-        Tip("{View → Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
+        Tip("{View > Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
     Section("overview", "Images", "The overview", (
-        Para("{View → Overview} shows all images of the folder at a glance in the place of the image: "
+        Para("{View > All images} shows all images of the folder at a glance in the place of the image: "
              "small, each as the image itself would be shown, with its time. A double-click, or "
              "`Enter`, goes to an image; `Esc` goes back to the one there was."),
         Bullets((
             "With images at several frequencies there is a row for each and a column for each time, so "
             "that a burst that drifts down in frequency is a diagonal. **Times** has them one after "
             "another, by time, or the brightest first, or those that changed most.",
-            "With **One range** all images of a frequency are shown in one range of values, so that "
-            "their brightness can be compared. Without it each has its own.",
+            "With **Same range for all images** those of a frequency are shown in one range of values, "
+            "so that their brightness can be compared. Without it each has its own.",
         )),
         Heading("Go on with several"),
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
              "frequency at the edge for all of it. In the bar that comes up:"),
         Bullets((
-            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]). With "
-            "**One range** those of a frequency are in one that fits them.",
+            "**Side by side** shows up to six in the panes of a new tab ([[comparing]]).",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
             "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
-            "**Create video…** a video of them ([[videos]]).",
+            "**Save video…** a video of them ([[videos]]).",
         )),
     )),
     Section("sessions", "Images", "Sessions", (
@@ -471,11 +469,11 @@ SECTIONS = (
              "with its speeds ([[speeds]]) and its [[timeline|timeline]]. The images themselves stay "
              "where they are: a session only says which they are."),
         Steps((
-            Item("{File → Save session…} saves what is open to a small file (.svsession).",
-                 "File → Save session…"),
-            Item("{File → Open session…} opens it as it was. So do {File → Open recent}, the file dropped "
+            Item("{File > Save session…} saves what is open to a small file (.svsession).",
+                 "File > Save session…"),
+            Item("{File > Open session…} opens it as it was. So do {File > Open recent}, the file dropped "
                  "on the window, and %%solarviewer burst.svsession%%.",
-                 "File → Open session…"),
+                 "File > Open session…"),
             "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
             "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
             "keeps the tabs that have opened so far, or, before the first has, what was open.",
@@ -490,10 +488,10 @@ SECTIONS = (
         Heading("The last session"),
         Bullets((
             "SolarViewer keeps what is open by itself, once a minute and when it is closed: "
-            "{File → Reopen last session} brings it back.",
+            "{File > Reopen last session} brings it back.",
             "If SolarViewer did not close as it should, the next start offers **Restore what was open** "
             "under **Recent**.",
-            "{File → Preferences…|Ctrl+,}, **Startup**, **Start with**: **The last session** opens it at "
+            "{Edit > Preferences…|Ctrl+,}, **Startup**, **Start with**: **The last session** opens it at "
             "every start, unless SolarViewer is started with a file.",
         )),
     )),
@@ -528,7 +526,7 @@ SECTIONS = (
             "more of a bright source without letting one hot pixel set the range. The button "
             "outlined is the one that set the range, and it does so again when other pixels are "
             "shown, after a new **Threshold** say.",
-            "{Image → Display presets} has these too, and **5–95%** and **Median ± 3 × noise**: the "
+            "{Image > Range} has these too, and **5–95%** and **Median ± 3 × noise**: the "
             "median, three times the noise in the RMS box either side.",
             "**Same range for all images** shows the next images (`[`, `]`) with the same range, stretch, "
             "gamma, colormap and radial filter, for a time series; without it each new image starts "
@@ -538,22 +536,22 @@ SECTIONS = (
         )),
         Heading("Instrument presets"),
         Bullets((
-            "{Image → Display presets} has the colormap, stretch and range for images of AIA, HMI, "
+            "The list of the **Colormap** has the colormap, stretch and range for images of AIA, HMI, "
             "SOHO/EIT, SOHO/LASCO, IRIS SJI, GOES SUVI and STEREO, as "
-            "{Image → Display presets → AIA → 171 Å|F8} and "
-            "{Image → Display presets → HMI → Magnetogram|F9}.",
-            "With {Image → Display presets → Auto-apply instrument presets} on (as it is at first), "
-            "an image from a known instrument opens with its preset.",
-            "{File → Preferences…|Ctrl+,}, **Images**, has the colormap, stretch and gamma that images "
+            "{Image > Colormap > AIA 171 Å|F8} and "
+            "{Image > Colormap > HMI magnetogram|F9}.",
+            "An image from a known instrument opens with its preset, unless "
+            "**Images** in {Edit > Preferences…} says otherwise.",
+            "{Edit > Preferences…|Ctrl+,}, **Images**, has the colormap, stretch and gamma that images "
             "without a preset open with.",
         )),
         Heading("Radial filter"),
         Bullets((
-            "{Image → Radial filter} flattens the fall of brightness away from the Sun, for "
+            "{Image > Even out the fall-off with distance} flattens the fall of brightness away from the Sun, for "
             "coronagraph images: **Divide by radial median**, **Sigma from radial median** "
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
             "appears under **Gamma** too. It is centred on the Sun, where the **Solar disk** has it.",
-            "In the same submenu, **Subtract background** takes away the background a prepared image "
+            "In the same menu, **Subtract background** takes away the background a prepared image "
             "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the **Background** row "
             "(**Subtract the F corona and stray light**) does the same.",
         )),
@@ -630,7 +628,7 @@ SECTIONS = (
             "gives the day and the time of the observation (DATE-OBS) and the telescope (TELESCOP, "
             "or OBSGEO-X/Y/Z).",
             "Images already in helioprojective coordinates (AIA, HMI and the other images of "
-            "{Download → Solar data…}) open in **Solar XY**; the switch then shows them in RA/Dec.",
+            "{File > Get data > Download solar images…}) open in **Solar XY**; the switch then shows them in RA/Dec.",
             "**Jy/beam** | **K** shows a radio image as brightness temperature (K, the Tb) or in its "
             "flux density. It needs an image in Jy/beam (or K) with the beam and the frequency in "
             "its header; otherwise it is greyed.",
@@ -655,7 +653,7 @@ SECTIONS = (
             "step to the previous and the next plane, with the view, the regions and the display as "
             "they are.",
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz), its "
-            "wavelength (1400 Å) or its time (13:25:10). {Image → Plane of the cube → Go to plane…} does "
+            "wavelength (1400 Å) or its time (13:25:10). {Time > Go to a channel…} does "
             "the same.",
             "A cube of times has a [[timeline|timeline]] of them, at the channel shown: `Space` plays "
             "them, and the light curve is theirs. So has a cube of channels that is alone in its folder; its "
@@ -665,17 +663,17 @@ SECTIONS = (
             "flux density of a region is that of its own channel.",
         )),
         Heading("Difference images"),
-        Para("{Image → Difference} shows what changed: the image minus another one."),
+        Para("{Combine} shows what changed: the image minus another one."),
         Bullets((
-            "{Image → Difference → Running} takes away the image before it in time, at the same "
-            "frequency; {Image → Difference → Running over…} the one so many images or seconds "
+            "{Combine > Less the image before} takes away the image before it in time, at the same "
+            "frequency; {Combine > Less the image some time before…} the one so many images or seconds "
             "before. In a cube of times that is the time before.",
-            "{Image → Difference → Base} takes away one and the same image: the first in time, or the "
-            "one you choose with {Image → Difference → Use this image as the base} or "
-            "{Image → Difference → Choose the base…}. {Image → Difference → Ratio to base} divides "
+            "{Combine > Less the first image} takes away one and the same image: the first in time, or the "
+            "one you choose with {Combine > Less this image} or "
+            "{Combine > Less another image…}. {Combine > Divided by the first image} divides "
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UTC. `[` and `]` go on from difference "
-            "to difference, and {Image → Difference → Off} shows the image itself again.",
+            "to difference, and {Combine > The image itself} shows the image itself again.",
             "The range is as wide below zero as above it, and leaves the few pixels that changed most "
             "beyond its ends; with **Full** it has them all. The middle of the colormap, a dark grey, "
             "is no change; the colormap list offers others, and grey, while a difference is shown. A "
@@ -687,7 +685,7 @@ SECTIONS = (
             "first one, or one of another size, unit or pointing, or without the Stokes product. A base "
             "at another frequency is taken away all the same, and the title names both frequencies.",
         )),
-        Tip("{File → Export image as → FITS…} saves the difference shown. Its header names the two "
+        Tip("{File > Save image data > FITS…} saves the difference shown. Its header names the two "
             "images, and it opens as a difference again."),
     )),
     Section("composites", "Images", "Composite images", (
@@ -700,7 +698,7 @@ SECTIONS = (
             "Press `Enter` for the first of its rows, or choose another with the arrow keys or a click. "
             "Where there is more than one way, the list at the right of a row has them.",
             "`C` shows the tab's own image alone, and the composite again. "
-            "{Image → Composite → Close composite} ends it.",
+            "{Combine > Close the composite} ends it.",
         )),
         Heading("What can be made"),
         Bullets((
@@ -763,7 +761,7 @@ SECTIONS = (
         Bullets((
             "`[` and `]` take every image of a composite to its next time, with the view, the colours "
             "and what is hidden as they are. `Space` plays it ([[timeline]]), and "
-            "{Tools → Create video…} makes a video of it ([[videos]]).",
+            "{File > Save video…} makes a video of it ([[videos]]).",
             "While the folder is followed, a new time is shown once its images are there, and an image "
             "that is written late joins the composite on screen.",
             "A picture from Helioviewer stays until there is a nearer one on this computer. **Nearest in "
@@ -792,7 +790,7 @@ SECTIONS = (
         Bullets((
             "Scrolling, a middle-drag and a right-drag move the view whichever tool is chosen: also "
             "between the two clicks of the **Ruler** or the **Profile**.",
-            "{View → Toggle fullscreen|F11} gives the window the whole screen.",
+            "{View > Full screen|F11} gives the window the whole screen.",
             "The single-letter keys reach the image only when no text field has the keyboard: press "
             "`Esc` first.",
         )),
@@ -810,18 +808,18 @@ SECTIONS = (
             "With either tool, click a region to select it: drag it to move it, drag its handles to "
             "resize it and the round handle to turn it (`Shift`: in 15° steps).",
             "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
-            "{Image → Regions → Edit…}, or **Edit…** beside its name in the **Statistics** tab.",
+            "**Name, place, size and angle** on the page Measure of the inspector.",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
             "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
-            "{Image → Regions → Clear all} removes every region (Undo brings them back).",
+            "{Measure > Delete all regions} removes every region (Undo brings them back).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
         )),
         Para("With more than one region, a table at the top of the **Statistics** tab has them all, with "
              "their peak, mean and flux density: a click selects one, a double-click on its name changes "
              "that, and **Copy table** and **Save table…** take the numbers along, with the units (`Ctrl+C` in "
-             "the table: those of the selected region). The names stand on the image, too: {Image → "
-             "Regions → Names on the image} takes them off."),
+             "the table: those of the selected region). The names stand on the image, too: {Measure > "
+             "Names on the picture} takes them off."),
         Para("Under the region's numbers:"),
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
@@ -840,20 +838,20 @@ SECTIONS = (
              "dynamic range (**Pos. DR**, **Neg. DR**), which are over the **Box RMS**. **RMS box…**, "
              "in the **Display** tab, sets the box ([[display]])."),
         Tip("An exported figure is without the regions, unless you turn on **Regions** under **Shown** "
-            "in {File → Export figure…}. For a box of another colour or with a label, use the "
+            "in {File > Save figure…}. For a box of another colour or with a label, use the "
             "**Annotate** tool ([[annotations]])."),
     )),
     Section("measuring", "Measure and annotate", "Fitting, profiles and the ruler", (
         Heading("Fit a 2D Gaussian"),
         Steps((
             "Draw a region round the source, a little larger than it ([[regions]]).",
-            Item("{Image → Fit 2D Gaussian|Ctrl+G}, or **Fit Gaussian** in the **Statistics** tab.",
-                 "Image → Fit 2D Gaussian"),
+            Item("{Measure > Fit a source…|Ctrl+G}, or **Fit Gaussian** in the **Statistics** tab.",
+                 "Measure > Fit a source…"),
             "Choose **Fit offset** if the source sits on a background that is not zero, else "
             "**Zero background**.",
             "**Fit result** gives the fitted component (its position, **Size (FWHM)**, **Position "
             "angle**, **Flux** and **Peak**) and its size deconvolved from the beam, with their errors; "
-            "**Copy** copies them. The log, in {View → Log console|Ctrl+L}, has the pixel position and "
+            "**Copy** copies them. The log, in {Help > Messages of SolarViewer|Ctrl+L}, has the pixel position and "
             "the beam too.",
         )),
         Para("The fit is CASA's imfit, run on the file's own pixels in the plane shown; a derived "
@@ -899,10 +897,10 @@ SECTIONS = (
              "and **Source position**, are for what moves ([[speeds]])."),
         Steps((
             "Open an image of the folder, and draw a region round each source ([[regions]]).",
-            Item("{Tools → Time series…|Ctrl+Shift+T} opens the window. It measures while you go on "
+            Item("{Time > Light curves and spectra…|Ctrl+Shift+T} opens the window. It measures while you go on "
                  "working, and again by itself when you draw, move or delete a region, choose another "
                  "Stokes product, or go to another folder, pane or tab.",
-                 "Tools → Time series…"),
+                 "Time > Light curves and spectra…"),
             "Choose under **Quantity** what the curves show: **Peak**, **Mean**, **Flux density**, **Peak "
             "brightness temperature**, **RMS**, where the peak is, and more. The regions on the image "
             "have the colours and the names of their curves meanwhile.",
@@ -1005,7 +1003,7 @@ SECTIONS = (
             "the beam.",
             "Where nothing is 5 times as bright as the noise in the RMS box there is no point.",
             "The errors are those of the noise alone. The ionosphere, which can displace the Sun by far "
-            "more in a low-frequency image, is not in them: {Tools → Solar phase centre shift…|Ctrl+P} "
+            "more in a low-frequency image, is not in them: {Tools > Move the Sun to its place…|Ctrl+P} "
             "puts it back ([[tools-menu]]).",
             "**more than one source?** under a curve's name: the brightest one is now here, now there; "
             "draw a region round one of them. **cut by the region**: the source goes on beyond it; make "
@@ -1016,31 +1014,31 @@ SECTIONS = (
     ), "other"),
     Section("contours", "Measure and annotate", "Contours", (
         Steps((
-            "Turn on **Contours** in the **Overlays** block of the **Display** tab: the image gets "
-            "contours of its Stokes I (choose another product in the **Source** tab).",
-            Item("Its gear opens **Contour settings**.", ("button", "Contour settings")),
-            "Change what you need and press **Apply**. The window stays open, so you can try again; "
-            "**Close** closes it.",
+            "Turn on **Contours** under **On the picture**, on the page **Display**: the image gets "
+            "contours of its own brightness, drawn at once.",
+            Item("The sliders beside it open a card: what the contours are **Of**, at which **Levels**, and "
+                 "how the **Line** looks. Every change shows as you make it.", ("button", "Contour settings")),
+            "**All settings…**, under the card, opens the window **Contours**. It stands beside the picture; "
+            "**Done** closes it, **Cancel** gives back the contours of before.",
         )),
-        Heading("In Contour settings"),
+        Heading("In the window Contours"),
         Bullets((
-            "**Layers**: up to 10 sets of contours at once. **Add**, **Duplicate** and **Remove** "
-            "them, and untick one to hide it; the tabs at the right (**Source**, **Levels**, "
-            "**Appearance**, **RMS box**) set the selected layer.",
-            "**Source**: the **Current image** (of a difference, the image itself) or **Another "
-            "image** (another frequency or instrument, say), its channel or time if it is a cube, and "
-            "its Stokes product. The contours stay those of that image as you step: the legend says "
-            "when it was taken, and how long before or after the one on screen.",
-            "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
-            "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
-            "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
-            "without its minus: with **Fraction**, 0.3 draws a contour at −0.3 times the peak.",
-            "**Appearance**: the colour, line style and width of the positive and the negative "
-            "contours, and **Contour labels**.",
-            "**RMS box**: where the noise of **Sigma** levels is measured: in **The image's RMS "
-            "box**, or in one of the layer's own.",
-            "**All layers**: the **Legend** (where, its **Font size**, and whether to **Name negative "
-            "contours**), and how they are drawn: **Full extent** and **Downsample**.",
+            "The list has up to 10 sets of contours at once. **Add** one **Of this image** or **Of another "
+            "image…**, or **A copy of this set**, **Remove** one, or untick one to hide it. What is under the "
+            "list is of the set that is chosen in it.",
+            "**Of**: **This image** (of a difference, the image itself) or **Another image…** (another "
+            "frequency or instrument, say), its **Channel** or time if it is a cube, and its Stokes product. "
+            "With **The nearest in time follows**, its contours are of the one of its folder that is the "
+            "nearest to the image shown; the key says when that was taken.",
+            "**Levels**: numbers with commas between, in **% of peak** (of the largest value), in **× noise**, "
+            "or **Values** in the unit of the image.",
+            "**Below zero**: the levels there go with those above zero until you type others, with or without "
+            "their minus.",
+            "**Noise**: where it is measured, in **The image's noise box** or in a box of the set's own.",
+            "**Key**: what the picture says of the contours, in which **Corner**, **With the levels** or "
+            "without.",
+            "**Large images**: how much of another image is drawn, and whether fewer pixels are enough, "
+            "which is faster.",
         )),
     )),
     Section("annotations", "Measure and annotate", "Annotations", (
@@ -1067,9 +1065,9 @@ SECTIONS = (
             "**Solar radii** draws dashed circles from 1 to 10 R☉ round the Sun.",
             "**Dark edge**, in the menu of the colours, is the thin line round an annotation that has it "
             "seen on any picture (**Light edge**, round a dark colour).",
-            "{Image → Annotate} has the same commands: {Image → Annotate → Text|Ctrl+T}, "
-            "{Image → Annotate → Arrow|Ctrl+Shift+A}, {Image → Annotate → Undo|Ctrl+Z} and "
-            "{Image → Annotate → Redo|Ctrl+Shift+Z|Ctrl+Y}.",
+            "{Measure > Annotate} has the same commands: {Measure > Text|Ctrl+T}, "
+            "{Measure > Arrow|Ctrl+Shift+A}, {Edit > Undo|Ctrl+Z} and "
+            "{Edit > Redo|Ctrl+Shift+Z|Ctrl+Y}.",
         )),
         Tip("`Ctrl+Z` undoes up to 100 changes to the annotations, the regions, the ruler and the "
             "profile, deletions too. They stay when you step to the next file; their history starts "
@@ -1087,8 +1085,8 @@ SECTIONS = (
             "Click a pane to make it the active one: the top bar and the inspector then show and set "
             "its image, and `[` `]` step through its folder.",
         )),
-        Para("The menus work on the active pane too: {Image → Fit 2D Gaussian} fits in it, and "
-             "{Image → Copy picture} copies it. {File → Export figure…} saves that pane, or all of "
+        Para("The menus work on the active pane too: {Measure > Fit a source…} fits in it, and "
+             "{Edit > Copy picture} copies it. {File > Save figure…} saves that pane, or all of "
              "them as one figure ([[exporting]])."),
         Heading("What is kept in step"),
         Bullets((
@@ -1113,21 +1111,21 @@ SECTIONS = (
             "a composite have colours of their own, which stay.",
         )),
         Heading("The values side by side"),
-        Para("**Values at cursor**, under the cursor readout, gives the value under the pointer in "
+        Para("The line at the foot of the window gives the value under the pointer in "
              "each pane, and the **Compare** tab's **Region** and **Image** tables put the panes' "
              "statistics side by side."),
     )),
     # ------------------------------------------------------------ Save and convert
     Section("exporting", "Save and convert", "Exporting", (
         Heading("A figure"),
-        Para("{File → Export figure…|Ctrl+S|Ctrl+E} shows the figure as it will be in the file, and "
+        Para("{File > Save figure…|Ctrl+S|Ctrl+E} shows the figure as it will be in the file, and "
              "beside it what there is to choose. The image on the screen stays as it is, and the "
              "choices are there again the next time."),
         Bullets((
             Item("**Size**: **As on screen**, **Paper, one column** (88 mm), **Paper, two columns** "
                  "(180 mm), **Slide, 16:9**, or a **Width** and a **Height** of your own. The text has "
                  "the size that suits it, 8 pt in one column and 18 pt on a slide; change it in "
-                 "**Text**.", "File → Export figure…"),
+                 "**Text**.", "File > Save figure…"),
             "**Look**: **Paper** is black on white and **Screen** light on dark, whatever the theme "
             "of the window. **Transparent background** is for a slide of another colour.",
             "**Shown**: what is over and round the image can be left out, and the **Regions** put in, "
@@ -1138,18 +1136,18 @@ SECTIONS = (
             "**File**: PDF for a paper and SVG for a drawing program, where text stays text and the "
             "image keeps its own pixels; PNG or TIFF with a **Resolution**. A name ending in .eps, "
             ".jpg or .webp gives such a file.",
-            "**What**, with several images in the tab ([[comparing]]): **This pane**, or all of them as "
+            "**What**, with several images in the tab ([[comparing]]): **This image**, or all of them as "
             "one figure, with **Letters** in the corners if you like. What the images share is there "
             "once: the names of the axes, the numbers of the same field, and the colorbar where their "
             "ranges agree.",
         )),
         Heading("To the clipboard"),
         Bullets((
-            Item("{Image → Copy picture|Ctrl+C} copies the image of the active pane as you see it, with "
+            Item("{Edit > Copy picture|Ctrl+C} copies the image of the active pane as you see it, with "
                  "its regions and twice as sharp as on the screen, to paste into a mail or a slide. "
-                 "**Copy** in the window of {File → Export figure…} copies the figure as chosen there.",
-                 "Image → Copy picture"),
-            "{Image → Copy as Python} copies a short script that draws the same figure from the file, "
+                 "**Copy** in the window of {File > Save figure…} copies the figure as chosen there.",
+                 "Edit > Copy picture"),
+            "{Edit > Copy as Python} copies a short script that draws the same figure from the file, "
             "with astropy and Matplotlib: the Stokes product, the range, stretch and colormap, the "
             "part in view, the beam, the contours, the regions and the annotations. It is there to be "
             "changed. Of a CASA image it needs casatools too. Where a script cannot draw what is shown, "
@@ -1157,37 +1155,37 @@ SECTIONS = (
             "and says so.",
         )),
         Heading("The image's data"),
-        Para("{File → Export image as} writes the image as a new file, beside the one it was opened "
+        Para("{File > Save image data} writes the image as a new file, beside the one it was opened "
              "from unless you choose another folder (for a folder of images, see [[tools-menu]]):"),
         Bullets((
-            "{File → Export image as → FITS…|Ctrl+Shift+F}: the image as FITS, with every Stokes "
+            "{File > Save image data > FITS…|Ctrl+Shift+F}: the image as FITS, with every Stokes "
             "plane and channel (a FITS file is copied as it is). With the **K** or **Solar XY** view "
             "on, the converted image is saved; of a difference, the difference shown; of a composite, "
             "the tab's own image.",
-            "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
+            "{File > Save image data > CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar XY. This needs CASA.",
-            "{File → Export image as → Plane of the cube…}: the channel or the time shown, alone, with "
+            "{File > Save image data > This channel of the cube…}: the channel or the time shown, alone, with "
             "its own frequency and beam, as FITS or as a CASA image.",
-            "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
+            "{File > Save image data > FITS in Solar XY…|Ctrl+H}: a FITS file in Solar X and "
             "Solar Y, solar north up, of the Stokes product shown alone. The image must say on which "
             "day and at what time it was observed (DATE-OBS), and where the telescope was, or name "
             "one CASA knows.",
-            "{File → Export image as → Brightness temperature FITS…}: the image in kelvin (the Tb), "
+            "{File > Save image data > FITS in K…}: the image in kelvin (the Tb), "
             "from its beam and frequency, with every Stokes plane.",
         )),
         Heading("A region"),
         Bullets((
-            "{File → Export region as → Sub-image…|Ctrl+Shift+S}: the image's pixels in the selected "
+            "{File > Save image data > The part in the region…|Ctrl+Shift+S}: the image's pixels in the selected "
             "region, in every Stokes plane, as FITS or as a CASA image. Round an ellipse or a turned "
             "box the pixels are blank.",
-            "{File → Export region as → CASA region file…|Ctrl+R}: the region as a CASA region file "
+            "{File > Save regions > The selected one, for CASA…|Ctrl+R}: the region as a CASA region file "
             "(.crtf), for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is "
             "saved in RA/Dec, to use on the image itself.",
-            "{File → Export region as → DS9 region file…}: the same for SAOImage DS9 (.reg).",
+            "{File > Save regions > The selected one, for DS9…}: the same for SAOImage DS9 (.reg).",
             "These are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
-            "{Image → Regions → Export all…} saves all the regions in one file, for CASA or DS9, in "
-            "RA/Dec or pixels, for DS9 in Solar XY too, and {Image → Regions → Import…} puts the "
+            "{File > Save regions > All regions…} saves all the regions in one file, for CASA or DS9, in "
+            "RA/Dec or pixels, for DS9 in Solar XY too, and {Measure > Regions from a file…} puts the "
             "rectangles and ellipses of such a file on the image, whatever coordinates they are in: so "
             "does dropping the file on it. What it has besides is counted and said.",
         )),
@@ -1197,31 +1195,31 @@ SECTIONS = (
              "phase centre shift** "
              "works on one image or a folder of them; **Transform coordinates**, **Convert units** "
              "and **Convert image format** work on a folder of images (for one image, use "
-             "{File → Export image as}: see [[exporting]]). Each of these opens a window with the "
+             "{File > Save image data}: see [[exporting]]). Each of these opens a window with the "
              "settings at the left, the folder of the open image among them, and at the right "
              "**You'll get**: how many images, where they go and the first names. The main button "
              "says what will happen (**Shift 59 images**, say); while it is greyed, **You'll get** "
              "says what is missing."),
         Bullets((
-            Item("{Tools → Solar phase centre shift…|Ctrl+P} moves an image's coordinates so that the "
+            Item("{Tools > Move the Sun to its place…|Ctrl+P} moves an image's coordinates so that the "
                  "Sun is where it really was (the ionosphere displaces low-frequency images). "
                  "**Find the Sun by**: **Gaussian fit** or **Centre of mass**. **Move the Sun to the "
                  "image centre** is on at first, and moves the pixels too, which leaves an edge blank; "
-                 "turn it off to change only the coordinates.", "Tools → Solar phase centre shift…"),
+                 "turn it off to change only the coordinates.", "Tools > Move the Sun to its place…"),
             "Its **Shift** is **One image** (**Image** is the input and **File** the output, "
             "centered_<name>.fits beside the image if left empty) or **A folder**: the shift is then "
             "worked out from the **Reference** image and applied to every matching image, which must "
             "have its size and pixels.",
-            "{Tools → Transform coordinates…} converts the images of a folder to helioprojective "
+            "{Tools > Convert files > Coordinates…} converts the images of a folder to helioprojective "
             "coordinates or to RA/Dec.",
-            "{Tools → Convert units…} converts them to brightness temperature (K) or to flux density "
+            "{Tools > Convert files > Units…} converts them to brightness temperature (K) or to flux density "
             "(Jy/beam).",
-            "{Tools → Convert image format…} converts between FITS files and CASA images. The CASA "
+            "{Tools > Convert files > Format…} converts between FITS files and CASA images. The CASA "
             "image of a helioprojective (Solar XY) FITS file is in RA/Dec.",
-            "{Tools → Create video…} makes a video of a series of images: see [[videos]].",
+            "{File > Save video…} makes a video of a series of images: see [[videos]].",
         )),
         Heading("Solar radio calculator"),
-        Para("{Tools → Solar radio calculator…} stays open beside the image. **From the image** fills in "
+        Para("{Tools > Solar radio calculator…} stays open beside the image. **From the image** fills in "
              "the image's frequency, beam and date; a button beside each result copies it, and the "
              "tooltips name the source of every formula."),
         Bullets((
@@ -1250,18 +1248,18 @@ SECTIONS = (
         )),
     )),
     Section("videos", "Save and convert", "Videos", (
-        Para("{Tools → Create video…} makes a video (MP4, WebM, GIF, AVI or PNG frames) of a series "
+        Para("{File > Save video…} makes a video (MP4, WebM, GIF, AVI or PNG frames) of a series "
              "of images."),
         Steps((
             "Open the first image of the series and set it up in the main window: colormap, stretch, "
             "range, contours, overlays.",
-            Item("Open {Tools → Create video…}: the window starts with the images of that image's "
+            Item("Open {File > Save video…}: the window starts with the images of that image's "
                  "folder, shown as it is: Stokes, colormap, stretch, coordinates, unit, solar disk, "
                  "beam, grids, scale bar, annotations and plot style, and a range found in each "
                  "frame where a preset finds it in each image. Press **Use current view** (in **Input**) to take "
                  "its contours, its Min and Max (as a **Fixed range**) and its zoomed area as the "
                  "video's region too; **Copy from main window**, in the **Contours** tab, takes the "
-                 "contours only.", "Tools → Create video…"),
+                 "contours only.", "File > Save video…"),
             "**Input**: **Show** **Image series** (one frame for each image of the **Folder** whose "
             "name matches the **Pattern**, in the order of **Sort by**; **Scan** reads the folder "
             "again), **Single image** (the same image in every frame, the frames following the "
@@ -1296,12 +1294,12 @@ SECTIONS = (
              "Measurement Sets, see [[create-spectra]]). It has menus of its own: "
              "the menu paths on this page are the viewer's, not the main window's."),
         Bullets((
-            Item("{Apps → Dynamic spectrum viewer} opens it; a spectrum opened in the main window "
-                 "({File → Open dynamic spectrum…}, {File → Open image…}, {File → Open recent}, a "
-                 "drop) goes to it too.", "Apps → Dynamic spectrum viewer"),
-            "In the viewer, its {ds:File → Open FITS…|Ctrl+O} and {ds:File → Open from server…|Ctrl+Shift+O} "
+            Item("{Tools > Dynamic spectrum viewer} opens it; a spectrum opened in the main window "
+                 "({File > Open…}, {File > Open…}, {File > Open recent}, a "
+                 "drop) goes to it too.", "Tools > Dynamic spectrum viewer"),
+            "In the viewer, its {ds:File > Open FITS…|Ctrl+O} and {ds:File > Open from server…|Ctrl+Shift+O} "
             "open a spectrum, or drop a file on the window. If the file holds several (the planes of "
-            "a Stokes cube, the noise), {ds:View → Data shown} chooses among them.",
+            "a Stokes cube, the noise), {ds:View > Data shown} chooses among them.",
         )),
         Heading("Move through time"),
         Bullets((
@@ -1309,11 +1307,11 @@ SECTIONS = (
             "(`[` and `]` turn the pages), and **Range** the data between two times (`Ctrl+T`).",
             "The overview strip shows the whole file, the part in view outlined: click or drag on it "
             "to move, or drag an edge of the outline to show more or less.",
-            "The viewer's {ds:View → Go to time…|Ctrl+G} puts the cursor in the **Go to time** box at "
+            "The viewer's {ds:View > Go to time…|Ctrl+G} puts the cursor in the **Go to time** box at "
             "the right of the time bar: type a time (UTC) and press `Enter`.",
             "`+` and `-` zoom and `R` shows everything again. The wheel zooms at the cursor, over an "
             "axis along that one only, and the middle button moves the spectrum with any tool.",
-            "The viewer's {ds:View → Frequency axis} lays the frequencies on a **Linear** or a "
+            "The viewer's {ds:View > Frequency axis} lays the frequencies on a **Linear** or a "
             "**Logarithmic** axis (**Automatic** at first).",
         )),
         Heading("Tools"),
@@ -1321,7 +1319,7 @@ SECTIONS = (
             "**Pan** (`Esc`): drag to move, scroll to zoom. **Mask** (`M`): drag a box to blank it. "
             "**Keep** (`K`): drag a box the automatic flagging must leave alone.",
             "To remove a mask or a Keep box, click it with the **Mask** or **Keep** tool and press "
-            "`Delete` (the viewer's {ds:Edit → Delete region}); `Esc` deselects it.",
+            "`Delete` (the viewer's {ds:Edit > Delete region}); `Esc` deselects it.",
             "**Profile** (`P`): click for the light curve at that frequency and the spectrum at that "
             "time. Their window follows the next clicks, and what cleaning changes, until **Follow "
             "clicks** is switched off; **Save CSV…** saves the values, **Save plot…** a picture.",
@@ -1336,8 +1334,8 @@ SECTIONS = (
             "are. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
-            "SolarViewer's images pass as you go. The viewer's {ds:View → Follow the image} moves the "
-            "part of the spectrum shown along with it, {ds:View → Image position} takes the line away.",
+            "SolarViewer's images pass as you go. The viewer's {ds:View > Follow the image} moves the "
+            "part of the spectrum shown along with it, {ds:View > Image position} takes the line away.",
         )),
         Heading("Clean and save"),
         Bullets((
@@ -1345,18 +1343,18 @@ SECTIONS = (
             "steps: **Masks** (the boxes drawn, extended to all times if you wish), **RFI flagging** "
             "(its switch turns the automatic flags on, **Settings…** says what to look for) and "
             "**Background** (each channel's median divided out or subtracted).",
-            "The viewer's {ds:Edit → Compare original vs cleaned|Ctrl+Shift+C} shows both side by "
-            "side, and its {ds:Edit → Undo|Ctrl+Z} undoes the last change to the masks or Keep boxes "
-            "({ds:Edit → Redo|Ctrl+Y} does it again). {ds:Edit → Revert to original} takes all the "
+            "The viewer's {ds:Edit > Compare original vs cleaned|Ctrl+Shift+C} shows both side by "
+            "side, and its {ds:Edit > Undo|Ctrl+Z} undoes the last change to the masks or Keep boxes "
+            "({ds:Edit > Redo|Ctrl+Y} does it again). {ds:Edit > Revert to original} takes all the "
             "cleaning off.",
-            "The viewer's {ds:File → Save FITS…|Ctrl+S} saves the cleaned spectrum, and its "
-            "{ds:File → Export figure…|Ctrl+E} the part in view as a figure. The masks and Keep boxes "
-            "are kept for each file, and come back when it is opened again; {ds:File → Save masks…} "
-            "and {ds:File → Load masks…} carry them to another file.",
+            "The viewer's {ds:File > Save FITS…|Ctrl+S} saves the cleaned spectrum, and its "
+            "{ds:File > Export figure…|Ctrl+E} the part in view as a figure. The masks and Keep boxes "
+            "are kept for each file, and come back when it is opened again; {ds:File > Save masks…} "
+            "and {ds:File > Load masks…} carry them to another file.",
         )),
     ), "other"),
     Section("create-spectra", "Other windows", "Create dynamic spectra", (
-        Para("{Apps → Create dynamic spectra…} turns Measurement Sets into a dynamic spectrum FITS "
+        Para("{Tools > Dynamic spectra from Measurement Sets…} turns Measurement Sets into a dynamic spectrum FITS "
              "file, on this computer or on an SSH server. The computer that does the work needs "
              "python-casacore. Large data can take hours: the window says before the run what it "
              "will read and make, and about how long it takes."),
@@ -1365,7 +1363,7 @@ SECTIONS = (
                  "itself when it signs in with a key or the SSH agent. Otherwise choosing **Server** "
                  "opens **Connect to remote server**. Beside the buttons, **Change…** signs in to "
                  "another server, and **Sign in again…** is there when the connection was lost.",
-                 "Apps → Create dynamic spectra…"),
+                 "Tools > Dynamic spectra from Measurement Sets…"),
             "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, drop it on the "
             "window, or type or paste the path and press `Enter`. The window reads what the data holds, "
             "and shows the size of the spectrum your settings make of it and about how long the run takes.",
@@ -1397,8 +1395,8 @@ SECTIONS = (
         Para("SolarViewer can open images that are on another computer, over SSH, as if they were "
              "here: each image is downloaded when it is opened, and kept."),
         Steps((
-            Item("{File → Remote server → Connect…|Ctrl+Shift+R}, or click **Not connected** at the "
-                 "right of the status bar.", "File → Remote server → Connect…"),
+            Item("{File > Connect to a server…|Ctrl+Shift+R}, or click **Not connected** at the "
+                 "right of the status bar.", "File > Connect to a server…"),
             "In **Connect to remote server**, type the host and username, and choose how to **Sign in "
             "with**: **SSH agent**, **Key file** or **Password**. The host can be a name of your "
             "%%~/.ssh/config%%: its address, user, keys and gateways are then used as ssh uses them. "
@@ -1408,8 +1406,8 @@ SECTIONS = (
             "Press **Connect**. The first time, SolarViewer shows the server's key fingerprint and "
             "asks whether to trust it. A server that wants more than a key or a password, such as a "
             "code, asks for it in a small window.",
-            "{File → Open image…|Ctrl+O} now shows the server's files, as {File → Remote server → "
-            "Open remote image…} does. At the top left, **This computer** switches to the files here "
+            "{File > Open…|Ctrl+O} now shows the server's files, as {File > Server > Open from "
+            "the server…} does. At the top left, **This computer** switches to the files here "
             "and the server's name back to its own; **Read header** shows a file's header before it "
             "is downloaded.",
             "`[` and `]` step through the images of the server's folder. Each is downloaded once, and "
@@ -1421,13 +1419,13 @@ SECTIONS = (
             "the keyring package is installed; otherwise it is greyed. Turned off, it forgets the "
             "password at once.",
             "While connected, the status bar button names the server; a click on it disconnects at "
-            "once, as {File → Remote server → Disconnect} does.",
+            "once, as {File > Server > Disconnect} does.",
             "If the connection drops, that button says **Connection lost** and SolarViewer connects "
             "again by itself; a click tries at once. If it says **Login refused**, a click asks for "
             "the login again.",
             "The path field shows where a server's image is, as %%me@server:/folder/image.fits%%. "
             "While connected, a path typed or pasted like that opens too.",
-            "The downloaded copies stay until {File → Manage cache…} clears them.",
+            "The downloaded copies stay until they are cleared: {Edit > Preferences…}, **Storage**.",
             "**Create video** can take its images over the same connection (**Images on**). The "
             "dynamic spectrum viewer's **Open from server…** and **Create dynamic spectra** connect "
             "to the same server by themselves when you sign in with a key or the SSH agent; with a "
@@ -1439,10 +1437,10 @@ SECTIONS = (
              "context images and radio spectra, from NOAA's and other archives. It needs the "
              "network; a day fetched once opens again from the disk, offline too."),
         Bullets((
-            Item("{Apps → Solar activity}, or the activity button in the inspector header, "
+            Item("{File > Get data > Solar activity}, or the activity button in the inspector header, "
                  "opens it at the date and time of the image shown (without one, on yesterday). A day "
                  "not fetched before is fetched at once, but the **Radio spectra** tab waits for a "
-                 "press of **Fetch**.", "Apps → Solar activity"),
+                 "press of **Fetch**.", "File > Get data > Solar activity"),
             "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day, **Fetch** "
             "downloads it, and **From image** goes to the date and time of the image open in the "
             "main window.",
@@ -1457,18 +1455,18 @@ SECTIONS = (
             "A click on a row of **Events** or **CMEs** moves the cursor to it, and **Open**, at the end "
             "of a CME's row, or `Enter` shows its page in the browser. In **Radio spectra**, "
             "**Sources…** chooses the lanes, and a double-click opens one large.",
-            "{File → Manage cache…} in the main window clears what was fetched.",
+            "{Edit > Preferences…} in the main window, **Storage**, clears what was fetched.",
         )),
     ), "other"),
     Section("helioviewer", "Other windows", "Helioviewer browser", (
         Para("Solar images from Helioviewer (SDO, SOHO, STEREO and more) over a time range, to see "
              "a radio image in context. It needs the network."),
         Bullets((
-            Item("{Apps → Helioviewer browser} opens on the image in the current tab, as the sun button in "
+            Item("{File > Get data > Images of the Sun (Helioviewer)} opens on the image in the current tab, as the sun button in "
                  "its inspector header does: it loads the images of half an hour either side of its time "
                  "at once, and marks that time on the band (**Your image**). Without an image, it opens "
                  "on the last range used.",
-                 "Apps → Helioviewer browser"),
+                 "File > Get data > Images of the Sun (Helioviewer)"),
             "Double-click an instrument in the list at the left to load it (hold `Ctrl` and click a second "
             "one to lay it over the first). For other times, set **Start** and **End** (UTC), or a "
             "**Span** about the middle (48 hours at most), and press **Load**.",
@@ -1488,8 +1486,8 @@ SECTIONS = (
     Section("downloads", "Other windows", "Downloading data", (
         Heading("Solar images"),
         Steps((
-            Item("{Download → Solar data…} opens **Download solar data**. Opened with an image "
-                 "showing, its time range is the hour round that image's time.", "Download → Solar data…"),
+            Item("{File > Get data > Download solar images…} opens **Download solar data**. Opened with an image "
+                 "showing, its time range is the hour round that image's time.", "File > Get data > Download solar images…"),
             "Choose the instrument and its channel, the **Time range** (UTC) and the **Cadence**: "
             "every image, or one a minute, every 5 or 15 minutes, or every hour.",
             "**Archive**: **VSO** needs no account. **JSOC export** (the only source of some series, "
@@ -1508,7 +1506,7 @@ SECTIONS = (
         )),
         Heading("Radio spectra"),
         Steps((
-            Item("{Download → Radio spectra…} opens **Download radio spectra**.", "Download → Radio spectra…"),
+            Item("{File > Get data > Download dynamic spectra…} opens **Download radio spectra**.", "File > Get data > Download dynamic spectra…"),
             "Choose the source, on the ground (RSTN, e-CALLISTO, OVRO-LWA) or in space (Wind/WAVES, "
             "STEREO/WAVES, Parker Solar Probe/FIELDS, Solar Orbiter/RPW), and in the list beside it a "
             "station, product, receiver or spacecraft.",
@@ -1526,12 +1524,12 @@ SECTIONS = (
     Section("calibration-logs", "Other windows", "Calibration tables and logs", (
         Heading("Calibration table visualizer"),
         Bullets((
-            Item("{Apps → Calibration table visualizer} opens a window with three tabs, each with its "
+            Item("{Tools > Calibration tables} opens a window with three tabs, each with its "
                  "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder) "
                  "and show it in the one it belongs in, **Crossphase** takes a SIMPL crossphase file "
                  "(.kcross or .npy). A table or file can also be dropped on the window. It needs "
                  "python-casacore.",
-                 "Apps → Calibration table visualizer"),
+                 "Tools > Calibration tables"),
             "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
             "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
             "**Plots per page** sets 1 × 1 to 5 × 5. **View** has other ways of looking at them: all "
@@ -1549,8 +1547,8 @@ SECTIONS = (
         )),
         Heading("Log viewer"),
         Bullets((
-            Item("{Apps → Log viewer} shows a log as a table (time, level, source, message), and "
-                 "follows it while it is written.", "Apps → Log viewer"),
+            Item("{Tools > Log files} shows a log as a table (time, level, source, message), and "
+                 "follows it while it is written.", "Tools > Log files"),
             "It reads the logs of the SIMPL pipeline and of CASA, SolarViewer's own solarviewer.log, "
             "and any other text: a line without a time and a level, as those of a traceback, stands "
             "under the line it belongs to.",
@@ -1573,7 +1571,7 @@ SECTIONS = (
         Para("The keys used most. `F1` in the main window, or the button below, lists every one, and "
              "finds one by its key or by what it does. The keys work in the main window, once its "
              "image has been clicked."),
-        Button("All keyboard shortcuts (F1)", "Help → Keyboard shortcuts"),
+        Button("All keyboard shortcuts (F1)", "Help > Keyboard shortcuts"),
         Heading("On the image"),
         Keys(_IMAGE_KEYS, "image"),
         Heading("In the menus"),
@@ -1585,7 +1583,7 @@ SECTIONS = (
         Bullets((
             "**SolarViewer waits as it starts.** CASA looks for newer data once a day as it starts, "
             "and the start waits for it: the splash screen says so, and the status bar says afterwards "
-            "how long it took. {File → Preferences…|Ctrl+,}, **Startup**, turns the look off for "
+            "how long it took. {Edit > Preferences…|Ctrl+,}, **Startup**, turns the look off for "
             "SolarViewer; CASA's data then stay as they are until something else updates them, such as "
             "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
@@ -1602,32 +1600,32 @@ SECTIONS = (
             "**The keys do nothing.** A text field has the keyboard, or another window is in front: "
             "click the image in the main window, or press `Esc`. Where a key's command needs an image "
             "or a region first, the status bar says so.",
-            "**What happened?** {View → Log console|Ctrl+L} shows SolarViewer's messages (**Copy "
+            "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages (**Copy "
             "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%, "
             "which the [[calibration-logs|Log viewer]] can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
-            "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
-            "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
-            "console, but in log files beside SolarViewer's (**Show folder** in the Log console).",
-            Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
-                 "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
+            "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
+            "calibration tables and log files) are programs of their own: their messages are not in this "
+            "window, but in log files beside SolarViewer's (**Show folder** there).",
+            Item("**The disk fills up.** {Edit > Preferences…}, **Storage**, "
+                 "says how much SolarViewer keeps, and lists it: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
                  "Helioviewer frames, the pictures of the recent files, calibration tables and other "
                  "small downloads, and SunPy's data. "
-                 "It clears what you tick. What you download with the **Download** menu is not in it: "
+                 "It clears what you tick. What you download with {File > Get data} is not in it: "
                  "delete that from its folder (%%~/solar_data%% at first).",
-                 "File → Manage cache…"),
-            "**Is there a newer version?** {Help → Check for updates…} says so, and can update "
+                 "Edit > Preferences…"),
+            "**Is there a newer version?** {Help > Check for updates…} says so, and can update "
             "SolarViewer. When one is found at start-up, **Update available** appears in the status "
-            "bar; {File → Preferences…}, **Startup**, turns that look off.",
+            "bar; {Edit > Preferences…}, **Startup**, turns that look off.",
             Item("**The window is too large or too small, or its text is blurred.** "
-                 "{File → Preferences…|Ctrl+,}, **Appearance**, sets the **UI scale** and, on Linux, the "
+                 "{Edit > Preferences…|Ctrl+,}, **Appearance**, sets the **UI scale** and, on Linux, the "
                  "**Window system** (**Automatic**, **X11 (XWayland)** or **Wayland**: Wayland gives "
                  "sharper text on a scaled screen, but its windows cannot bring themselves to the "
                  "front). Both change when SolarViewer starts again.",
-                 "File → Preferences…"),
-            "**Reporting a problem.** {Help → About SolarViewer} has the link **Report a problem**, the "
+                 "Edit > Preferences…"),
+            "**Reporting a problem.** {Help > About SolarViewer} has the link **Report a problem**, the "
             "developer's e-mail address, and what SolarViewer runs on (**Runs on**), to copy into the "
             "report. Say what you did and what happened, and attach the log file and any crash report; "
             "look through them first, as they name your files.",
@@ -1653,7 +1651,7 @@ def section_by_id(section_id):
 
 
 def menu_refs(text):
-    """The menu paths in ``text``: [(scope or None, "File → Open image…", (keys, ...))]."""
+    """The menu paths in ``text``: [(scope or None, "File > Open…", (keys, ...))]."""
     refs = []
     for match in _MARKUP.finditer(text):
         if match.group("menu"):
@@ -1761,9 +1759,9 @@ def to_html(text, palette):
             names = [
                 # (a long one breaks at its spaces, for the smallest window to have room for it)
                 unbroken(html.escape(name, quote=False)).replace(" ", " " if len(name) > 18 else "&nbsp;")
-                for name in map(str.strip, match.group("menu").split(ARROW))
+                for name in map(str.strip, match.group("menu").split(BETWEEN.strip()))
             ]
-            parts.append(strong(f"&nbsp;{ARROW} ".join(names)))
+            parts.append(strong("&nbsp;&gt; ".join(names)))
             if match.group("keys"):
                 caps = keys_html(tuple(k.strip() for k in match.group("keys").split("|")), palette)
                 parts.append(f" ({caps})")
@@ -2361,7 +2359,9 @@ class TutorialDialog(TryIt, QDialog):
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_M)
-        layout.addWidget(kicker(section.group))
+        group = QLabel(section.group)  # (as small over the title as in the list)
+        group.setObjectName("Caption")
+        layout.addWidget(group)
         title = QLabel(section.title)
         title.setObjectName("DialogTitle")
         title.setWordWrap(True)

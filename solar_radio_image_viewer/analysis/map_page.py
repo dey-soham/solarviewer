@@ -13,7 +13,7 @@ from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
 from ..ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.styles import SPACE_S, SPACE_XS
-from ..ui.widgets import NumberEdit, link_button
+from ..ui.widgets import NumberEdit, quiet_button
 from ..utils.saved_settings import saved
 from .measuring import images
 from .page import Page
@@ -107,14 +107,13 @@ class MapPage(Page):
     # -------------------------------------------------------- the colours
     def build_colours(self, column):
         """Add the choice of the colormap and the range to the ``column``."""
-        self.colormap_box = ColormapSelector(self, RADIO_COLORMAPS, sorted(matplotlib.colormaps))
+        self.colormap_box = ColormapSelector(self, RADIO_COLORMAPS)
         self.colormap_box.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.colormap_box.colormapSelected.connect(self._choose_colormap)
         self.colormap_box.colormapSeen.connect(self._see_colormap)
         self.strip = ColourStrip()
         self.range_edits = low, high = NumberEdit(np.nan, figures=4), NumberEdit(np.nan, figures=4)
-        self.auto_button = link_button("Auto", self._range_by_itself)
-        self.auto_button.setAutoDefault(False)
+        self.auto_button = quiet_button("Auto", self._range_by_itself)
         self.auto_button.setToolTip(self.range_tip)
         ends = QHBoxLayout()
         ends.setSpacing(SPACE_XS)
@@ -134,7 +133,7 @@ class MapPage(Page):
         column.addLayout(colours)
 
     def _see_colormap(self, name):
-        """The map in the colours of ``name`` while one goes through the list."""
+        """The map in the colours of ``name``: chosen, or gone past in the list."""
         self.colormaps[self.kind] = name
         self.show_anew()
 
@@ -144,7 +143,6 @@ class MapPage(Page):
             if one == setting:
                 self.colormaps[kind] = name
         QSettings("SolarViewer", "SolarViewer").setValue(setting, name)
-        self.show_anew()
 
     def _range_typed(self):
         low, high = (edit.value() for edit in self.range_edits)

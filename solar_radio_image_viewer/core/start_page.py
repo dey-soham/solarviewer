@@ -90,6 +90,8 @@ class StartPageMixin:
             return []
         news = f"What's new in {whats_new.VERSION}" if whats_new.unread() else "What's new"
         return [
+            Start("", "First steps", "Cards on the window itself show the main things, one after the other",
+                  window.show_first_steps),
             Start("", "Keyboard shortcuts", "Every key and mouse gesture, with a field to find one (F1)",
                   window.show_keyboard_shortcuts),
             Start("", news, "The main things, each with a link to try it", window.show_whats_new),
@@ -104,6 +106,8 @@ class StartPageMixin:
         """What the pane shows in place of the page: how to get the image it waits
         for, or, as one of several, how to put an image here. None: the page."""
         window, waiting, page = self.window(), self.session_waiting, getattr(self, "page", None)
+        if self.no_image is not None:
+            return self._its_image(page is not None and page.layout_size > 1)
         if waiting is not None:  # (an image of a session, on a server)
             its, name = waiting["file"]["server"], os.path.basename(waiting["file"]["path"])
             if self._connected_to() == its:  # (it did not come: the user cancelled, or it could not be had)
@@ -115,6 +119,18 @@ class StartPageMixin:
             return None
         start = Start("", "Open…", "An image to show here", self.select_file_or_directory, "Ctrl+O")
         return Small("image", "No image here yet", "", start, "or drop an image here", tuple(self._images_elsewhere()))
+
+    def _its_image(self, among_others):
+        """What the pane says of the image it was to show (its ``no_image``)."""
+        path, why, advice = self.no_image
+        name = os.path.basename(path.rstrip("/"))
+        if not why:
+            return Small("image", name, "Loading…")
+        links = [Start("", "Another file…", "Open another one", self.select_file_or_directory, "Ctrl+O")]
+        if not among_others:
+            links.append(Start("", "Start page", "All ways to begin, and the recent files", lambda: self.await_image(None)))
+        again = Start("", "Try again", "It may be there now, or whole", self.try_again)
+        return Small("circle-alert", name, why, again, more=advice, links=tuple(links))
 
     def _images_elsewhere(self):
         """(path, what it is) of each image that is open in another pane, but not of
@@ -148,11 +164,17 @@ class StartPageMixin:
             show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
             return
         remember_image(example.spectrum)
-        if self.open_path(example.first):
+        window = self.window()
+        if self.open_path(example.first) and getattr(window, "first_steps", None) is None:
             toast(
                 self, f"A made-up burst: {example.images} images, {FREQUENCIES[0]:.0f} to {FREQUENCIES[-1]:.0f} MHz",
+                link=("First steps", window.show_first_steps) if hasattr(window, "show_first_steps") else None,
                 tone="info",
             )
+
+    def open_example_spectrum(self):
+        """The dynamic spectrum of the burst whose images are open, in its viewer."""
+        self.open_path(make_example().spectrum)
 
     def _show_recent_menu(self):
         """File > Open recent, at the page's button for it."""

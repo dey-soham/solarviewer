@@ -7,39 +7,33 @@ import re
 
 from PyQt5.QtWidgets import QAbstractButton, QAction, QSizePolicy
 
+from ..core.places import BETWEEN, COMMANDS
 from ..ui.widgets import link_button
 
-ARROW = "→"  # between a menu and what is in it: "Image → Fit 2D Gaussian"
-_CACHE_SIZE = re.compile(r" \([\d.,]+ ?[KMGT]?i?B\)(?=…$)")
-_ALIASES = {"Switch to dark mode": "Switch to light mode"}
+_NAMES = {command.place: name for name, command in COMMANDS.items()}
 
 
 def action_name(action):
-    """``action``'s text as it is written about: no mnemonic, no changing
-    parts (the cache's size; the theme's name; a connection)."""
-    text = _CACHE_SIZE.sub("", action.text().replace("&", ""))
-    if text.startswith("Connected: "):
-        return "Connect…"
-    return _ALIASES.get(text, text)
+    """``action``'s text as it is written about: without its mnemonic, and the
+    key or the note after it."""
+    return action.text().partition("\t")[0].replace("&", "")
 
 
-def find_action(window, path):
-    """The QAction at menu ``path`` ("Image → Fit 2D Gaussian") of
-    ``window``'s menu bar, hidden or not, or None."""
-    if window is None or not hasattr(window, "menuBar"):
-        return None
-    names = [name.strip() for name in path.split(ARROW)]
-    actions = window.menuBar().actions()
-    for depth, name in enumerate(names):
+def find_action(window, place):
+    """The QAction of ``window`` at ``place``, hidden or not, or None: a command
+    of core.places by its name there ("save figure") or by its place ("File >
+    Save figure…"), or what a menu has that is made as it opens."""
+    commands = getattr(window, "commands", {})
+    known = commands.get(place) or commands.get(_NAMES.get(place))
+    if known is not None or not hasattr(window, "menuBar"):
+        return known
+    names, actions, found = place.split(BETWEEN), window.menuBar().actions(), None
+    for name in names:
         found = next((a for a in actions if not a.isSeparator() and action_name(a) == name), None)
         if found is None:
             return None
-        if depth == len(names) - 1:
-            return found
-        if found.menu() is None:
-            return None
-        actions = found.menu().actions()
-    return None
+        actions = found.menu().actions() if found.menu() is not None else []
+    return found
 
 
 def find_button(window, name):
@@ -68,13 +62,13 @@ def _names(control):
 _PLACES = {
     "button": "the {} button of the inspector",
     "switch": "the {} switch of the inspector",
-    "tool": "the {} button under the image",
+    "tool": "the {} tool beside the image",
 }
 
 
 def find_target(window, target):
-    """The QAction or button ``target`` names, or None: a menu path, or one of
-    _PLACES with its name."""
+    """The QAction or button ``target`` names, or None: a command (see
+    find_action), or one of _PLACES with its name."""
     return find_button(window, target[1]) if isinstance(target, tuple) else find_action(window, target)
 
 
@@ -82,7 +76,7 @@ def _target_words(target):
     if isinstance(target, tuple):
         kind, name = target
         return _PLACES[kind].format(name.lower() if kind == "button" else name)
-    return target
+    return COMMANDS[target].place if target in COMMANDS else target
 
 
 class TryIt:
@@ -110,19 +104,19 @@ class TryIt:
         return True
 
     def refresh_try_links(self):
-        """Each Try it link shown only if the main window has its command
-        (and it is visible), greyed while that is disabled, with the reason."""
+        """Each Try it link is there if the main window has its command, and
+        greyed while that cannot act, with the reason: the menus leave out what
+        is about a cube while there is none, a text that speaks of it says so."""
         alive = []
         for button, target in self._try_links:
             try:
                 found = find_target(self._main, target)
-                hidden = found is None or (not isinstance(found, QAbstractButton) and not found.isVisible())
-                button.setVisible(not hidden)
-                button.setEnabled(not hidden and found.isEnabled())
+                button.setVisible(found is not None)
+                button.setEnabled(found is not None and found.isEnabled())
                 # (a greyed menu command says in its status tip what it lacks)
                 button.setToolTip(
                     f"Does it in the main window: {_target_words(target)}"
-                    if button.isEnabled() or hidden
+                    if button.isEnabled() or found is None
                     else found.statusTip() or found.toolTip()
                 )
                 alive.append((button, target))

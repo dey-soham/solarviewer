@@ -56,7 +56,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..processing.fits_io import IMAGE, SPECTRUM, is_casa_image, named_as_fits
+from ..processing.fits_io import IMAGE, SPECTRUM, is_casa_image, named_as_fits, named_as_spectrum
 from ..remote.browser_parts import (
     PathBar,
     PlaceRow,
@@ -120,7 +120,6 @@ PICTURE_AT_MOST = 30e6  # bytes of a file on the network, to be read for its pic
 # The kinds of disk whose files come over the network, by the beginnings of their names
 _FAR = ("nfs", "cifs", "smb", "afp", "webdav", "davfs", "ftp", "fuse.sshfs", "fuse.rclone", "fuse.gvfs")
 
-_SPECTRUM_NAME = re.compile(r"dyn_?spec|dspec|spectr", re.IGNORECASE)
 _ROOT = QModelIndex()  # the one parent of a flat table model
 
 
@@ -211,7 +210,7 @@ def _kind(entry, whole):
     if entry.is_dir():
         return CASA if is_casa_image(entry.path) else FOLDER
     if named_as_fits(entry.name):
-        return SPECTRUM if _SPECTRUM_NAME.search(entry.name) else IMAGE
+        return SPECTRUM if named_as_spectrum(entry.name) else IMAGE
     if whole and entry.name.endswith(".svsession"):
         return SESSION
     return REGIONS if whole and _program_of(entry.name) else OTHER
