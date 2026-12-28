@@ -732,13 +732,14 @@ class RoiStatsMixin:
 
     def show_roi_stats(self, found):
         """Show what is ``found`` in the selected region (region_panel.Measured),
-        and in short in the status line."""
+        and of the active pane in short in the status line."""
         self.show_region_numbers(found)
         self.stats_table.show()  # (hidden until there are statistics)
         for button, tip in self._region_uses.items():
             button.setEnabled(found.values > 0)
             button.setToolTip(tip if found.values else "Every pixel in the region is blank")
-        if self.window():
+        page = getattr(self, "page", None)
+        if page is None or page.active_pane is self:  # (not a pane whose region only follows)
             self.show_status_message(self.region_in_short(found))
 
     def region_in_short(self, found):
