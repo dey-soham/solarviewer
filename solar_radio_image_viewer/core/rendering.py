@@ -22,6 +22,7 @@ from ..processing.instruments import image_source
 from ..processing.planes import header_of, info_of
 from ..processing.stokes import product_title
 from ..processing.differences import Words, in_words
+from ..processing.example_data import MADE_UP, is_made_up
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import colour_legend, contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
@@ -1121,6 +1122,8 @@ class RenderingMixin(ScreenPlotMixin):
         full = self._full_title(title, self.stokes_combo.currentText())
         if self.shown_composite() is not None:
             title = full = self.composite_title(full, image_time)
+        if is_made_up(header):
+            full = f"{full} · {MADE_UP}"
         self.plot_title = title
         # (on the screen the header says it)
         ax.set_title("" if self.on_screen or self.compact_plot else full)
