@@ -9,6 +9,8 @@ Matplotlib's rcParams only reach figures made after they are set, so a figure
 that lives through a theme change calls ``follow_theme``.
 """
 
+from PyQt5.QtGui import QColor, QPalette
+
 from .icons import set_icon
 from .styles import FONT_BODY, FONT_CAPTION, text_font, theme_manager, themed
 
@@ -79,6 +81,9 @@ def follow_theme(widget, figure, canvas, font_size=FONT_CAPTION):
 
     def restyle(palette):
         style_figure(figure, palette, font_size)
+        # (on a screen of 125 % the figure may end a pixel before its widget, which
+        # Matplotlib has white)
+        canvas.setPalette(QPalette(QColor(palette["window"])))
         canvas.draw_idle()
 
     themed(widget, restyle)

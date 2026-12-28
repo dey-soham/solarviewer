@@ -586,6 +586,7 @@ class _WorkParts:
         with ``add_row()``, or its ``body``, a layout."""
         block = self.blocks[name] = Block(title, says, f"{self._remembers}/{name}")
         self._blocks.insertWidget(self._blocks.count() - 1, block)
+        self.settings.follow(block)
         return block
 
     def add_action(self, verb, slot):

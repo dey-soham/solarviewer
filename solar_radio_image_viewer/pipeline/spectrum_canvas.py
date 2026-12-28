@@ -37,7 +37,7 @@ from .spectra_common import (
     utc,
     value_texts,
 )
-from .spectra_range import look_at
+from .spectra_range import look_at, range_of
 
 logger = logging.getLogger(__name__)
 
@@ -842,8 +842,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._read_again()
         self.drawn.emit()
 
-    # Values sampled for the percentile limits (enough for stable limits)
-    LIMIT_SAMPLES = 1_000_000
+    # Values sampled for the percentile limits (enough for stable limits), and with
+    # AUTO, which looks at the channels, too
+    LIMIT_SAMPLES, AUTO_SAMPLES = 1_000_000, 300_000
     # Values converted to LUT indices at a time (bounds temporary memory)
     CHUNK = 1_000_000
 
@@ -870,14 +871,16 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def _sample(self):
         """The finite values that the range is taken from (with AUTO not those of
         the channels with interference), or of large data a random sample of them."""
-        flat, clear = self._data.reshape(-1), self.clear_channels()
-        if flat.size > self.LIMIT_SAMPLES:
-            places = np.random.default_rng(0).integers(0, flat.size, self.LIMIT_SAMPLES)
-            if not clear.all():
-                places = places[clear[places % len(clear)]]
-            flat = flat[places]
-        elif not clear.all():
-            flat = self._data[:, clear].reshape(-1)
+        flat, random = self._data.reshape(-1), np.random.default_rng(0)
+        if self._smart_scale == AUTO:
+            clear, (times, channels) = np.flatnonzero(self._look().clear), self._data.shape
+            if times * len(clear) > self.AUTO_SAMPLES:
+                time, channel = np.divmod(random.integers(0, times * len(clear), self.AUTO_SAMPLES), len(clear))
+                flat = flat[time * channels + clear[channel]]
+            else:
+                flat = self._data[:, clear].reshape(-1)
+        elif flat.size > self.LIMIT_SAMPLES:
+            flat = flat[random.integers(0, flat.size, self.LIMIT_SAMPLES)]
         return flat[np.isfinite(flat)]
 
     def clear_channels(self):
@@ -1186,7 +1189,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
         return plt.get_cmap(self._cmap), norm_of(self._scale_mode, self._gamma, self._vmin, self._vmax)
 
-    STRIP_ROWS = 256  # of a picture of a longer part, at most
+    STRIP_ROWS = 128  # of a picture of a longer part, at most
 
     def picture_of(self, data):
         """``data`` ((time, freq), its channels those of the data shown) as a small
@@ -1780,18 +1783,125 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.chip.setFont(tick_font())
 
 
+class StripTimes:
+    """Where the samples of a file are across the strip of it: at their times, as in
+    the spectrum over it, so that a night between two days' samples is as wide in
+    both. Places are fractions of the strip's width."""
+
+    COLUMNS = 2000  # as many the strip's picture has at most
+    UNEVEN = 1.5  # a spacing so many times the typical one makes a file unevenly spaced
+
+    def __init__(self, times):
+        self.count = len(times)
+        self._edges = None  # (where each sample begins, where it ends), of a file unevenly spaced
+        steps = np.diff(times)
+        half = (times[-1] - times[0]) / max(self.count - 1, 1) / 2 or 0.5
+        self.low, self.high = float(times[0] - half), float(times[-1] + half)
+        if len(steps) and steps.max() > self.UNEVEN * np.median(steps):
+            layout = _AxisLayout(times, self.count)
+            self.low, self.high = layout.extent()
+            self._edges = self.place(layout.lo), self.place(layout.hi)
+
+    def place(self, when):
+        """The place of a time, or of an array of times; outside the file not from 0 to 1."""
+        return (when - self.low) / (self.high - self.low)
+
+    def span(self, start, stop):
+        """(where the sample ``start`` begins, where the last before ``stop`` ends)."""
+        if self._edges is None:
+            return start / self.count, stop / self.count
+        return self._edges[0][min(start, self.count - 1)], self._edges[1][max(stop, 1) - 1]
+
+    def sample(self, place):
+        """The number of the sample at ``place``, or of the nearest in a gap."""
+        if self._edges is None:
+            return min(self.count - 1, max(0, int(place * self.count)))
+        begins, ends = self._edges
+        before = max(0, int(np.searchsorted(begins, place, "right")) - 1)
+        after = min(before + 1, self.count - 1)
+        return after if place > ends[before] and begins[after] - place < place - ends[before] else before
+
+    def edge(self, place):
+        """How many samples are before ``place``, to the nearest."""
+        if self._edges is None:
+            return round(place * self.count)
+        return int(np.searchsorted((self._edges[0] + self._edges[1]) / 2, place))
+
+    def columns(self, data, step=1):
+        """``data`` ((time, channel), a row for every ``step`` samples) in columns of
+        equal times, each with the brightest of its samples, so that short bursts
+        stay; without values where nothing was measured."""
+        if self._edges is None:
+            block = max(1, -(-len(data) // self.COLUMNS))
+            shown = data[::block].copy()
+            for i in range(1, block):  # (row by row: reduceat, column by column, takes far longer)
+                rows = data[i::block]
+                np.fmax(shown[: len(rows)], rows, out=shown[: len(rows)])
+            return shown
+        begins, ends = (edges[::step][: len(data)] for edges in self._edges)
+        ends = begins + step * (ends - begins)
+        edges = np.arange(self.COLUMNS + 1) / self.COLUMNS
+        row = np.maximum(np.searchsorted(begins, edges, "right") - 1, 0)
+        first = row + (edges >= ends[row])  # (the row at a column's left edge; after a gap begins, the next)
+        empty = (edges[:-1] >= ends[row[:-1]]) & (np.searchsorted(begins, edges[1:]) <= first[:-1])
+        with np.errstate(invalid="ignore"):
+            shown = np.fmax.reduceat(data, np.minimum(first[:-1], len(data) - 1), axis=0)
+        shown[empty] = np.nan
+        return shown
+
+
+def overview_image(data, freqs=None, percentiles=None):
+    """A QImage of the overview ``data``, (freq, time), of a file: its channels, at
+    ``freqs``, with the highest at the top whichever way the file lists them, each
+    against its median, in inferno. The range is that between two ``percentiles`` of
+    the values, or that which a spectrum opens with (spectra_range.py); linear, or
+    logarithmic where that would leave it black."""
+    if freqs is not None:
+        data = data[np.argsort(freqs, kind="stable")]
+    data = _over_medians(data)
+    finite = data[np.isfinite(data)]
+    if percentiles is None:
+        low, high = range_of(data.T)
+    else:
+        low, high = np.percentile(finite, percentiles) if finite.size else (0.0, 1.0)
+    if high <= low:
+        high = low + 1e-9
+    with np.errstate(invalid="ignore"):
+        norm = np.clip((data - low) / (high - low), 0, 1)
+    if dark_in_linear(finite, low, high):
+        norm = np.log1p(log_steepness(low, high) * norm) / np.log1p(log_steepness(low, high))
+    norm = np.nan_to_num(norm, nan=0.0)
+    lut = (plt.get_cmap("inferno")(np.linspace(0, 1, 256))[:, :3] * 255).astype(np.uint8)
+    rgb = np.ascontiguousarray(lut[(norm[::-1] * 255).astype(np.uint8)])
+    h, w = rgb.shape[:2]
+    return QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+
+
+def _over_medians(data):
+    """``data`` (freq, time) with each channel divided by its median; or
+    less its median, where some are below zero (decibels, a background
+    subtracted): a ratio would turn those upside down."""
+    median = _channel_medians(data.T)
+    if (median < 0).any():
+        return data - median[:, None]
+    zero = median == 0
+    if zero.any():  # (mostly gaps filled with zeros: that of the rest)
+        median[zero] = _channel_medians(np.where(data[zero] > 0, data[zero], np.nan).T)
+    return data / median[:, None]
+
+
 class OverviewStrip(QWidget):
     """The whole file in a strip under the spectrum, in its colours (``show_as``)
     or in some of its own: veiled, but for the part shown, outlined. A click or a
-    drag moves the outline; on release it asks for that time (seekRequested, the
-    fraction of the file). Dragging an edge of the outline changes how much it holds
-    (resizeRequested, on release).
+    drag moves the outline; on release it asks for that time (seekRequested, its
+    place). Dragging an edge of the outline changes how much it holds (resizeRequested,
+    on release). Places are fractions of its width (StripTimes).
 
     Painted with QPainter (never a Matplotlib blit, which misplaces
     sub-rectangles at fractional display scales)."""
 
-    seekRequested = pyqtSignal(float)  # fraction of the file, 0..1
-    resizeRequested = pyqtSignal(float, float)  # the outline's new start and end, fractions
+    seekRequested = pyqtSignal(float)  # a place, 0..1
+    resizeRequested = pyqtSignal(float, float)  # the outline's new start and end, places
 
     EDGE = 5  # px either side of an outline's edge that grab it
 
@@ -1799,14 +1909,14 @@ class OverviewStrip(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._image = None  # QImage of the file in colours of its own (columns: time, low frequency at the bottom)
+        self._overview = None  # (the file's overview, (freq, time), its frequencies), what own_image is made of
+        self._image = None  # that, once it was wanted
         self._as_plot = None  # (one in the colours of the spectrum over it, the ground of that), if it is to be so
-        self._data = None  # what it is drawn from: (freq, time), each channel over its median
-        self._percentiles = (1.0, 99.0)  # the limits of its colours
-        self._view = (0.0, 1.0)  # the part shown, as fractions of the file
+        self._percentiles = (1.0, 99.0)  # the limits of the colours of its own
+        self._view = (0.0, 1.0)  # the part shown: the places where it begins and ends
         self._drag = None  # while dragging: True (moving), "left" or "right" (an edge)
         self._span = ""  # "12.5 h", "3 days"
-        self._image_times = []  # (fraction of the file, whether it is the active one) of each
+        self._image_times = []  # (its place, whether it is the active one) of each
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Click or drag to go to a time. Drag an edge of the outline to show more or less")
@@ -1829,74 +1939,29 @@ class OverviewStrip(QWidget):
 
     def set_image_times(self, marks):
         """A thin line where each image on screen in SolarViewer is: ``marks``
-        of (its place, a fraction of the file, whether it is the active one)."""
+        of (its place, whether it is the active one)."""
         if marks != self._image_times:
             self._image_times = marks
             self.update()
 
-    def set_full_data(self, data_downsampled, freqs=None):
-        """The file's overview, (freq, time), its channels at ``freqs`` (the
-        highest at the top, whichever way the file lists them): each channel
-        relative to its median, percentile limits (1-99 unless
-        set_percentiles), linear (or logarithmic where that would leave it
-        black), in inferno; no more columns than 2000,
-        each the maximum of those it stands for (so short bursts stay)."""
+    def set_full_data(self, data, freqs=None):
+        """The file's overview, (freq, time), its channels at ``freqs``; None: no file."""
+        self._overview = None if data is None or not data.size else (data, freqs)
         self._image = None
-        if data_downsampled is not None and data_downsampled.size:
-            if freqs is not None:
-                data_downsampled = data_downsampled[np.argsort(freqs, kind="stable")]
-            data = self._flattened(data_downsampled)
-            n = data.shape[1]
-            if n > 2000:
-                starts = np.arange(0, n, -(-n // 2000))
-                with np.errstate(invalid="ignore"):
-                    data = np.fmax.reduceat(data, starts, axis=1)
-            self._data = data
-        else:
-            self._data = None
-        self._render()
-
-    @staticmethod
-    def _flattened(data):
-        """``data`` (freq, time) with each channel divided by its median; or
-        less its median, where some are below zero (decibels, a background
-        subtracted): a ratio would turn those upside down."""
-        median = _channel_medians(data.T)
-        if (median < 0).any():
-            return data - median[:, None]
-        zero = median == 0
-        if zero.any():  # (mostly gaps filled with zeros: that of the rest)
-            median[zero] = _channel_medians(np.where(data[zero] > 0, data[zero], np.nan).T)
-        return data / median[:, None]
+        self.update()
 
     def set_percentiles(self, low, high):
-        """The percentiles of the strip's values taken as black and white
-        (1 and 99 by default); the strip is drawn again at once."""
+        """The percentiles of the values that are the ends of the strip's own
+        colours (1 and 99 by default)."""
         self._percentiles = (float(low), float(high))
-        self._render()
-
-    def _render(self):
-        """The strip's image from its data and percentiles."""
         self._image = None
-        data = self._data
-        if data is not None:
-            finite = data[np.isfinite(data)]
-            low, high = self._percentiles
-            vmin, vmax = (np.percentile(finite, [low, high]) if finite.size else (0.0, 1.0))
-            if vmax <= vmin:
-                vmax = vmin + 1e-9
-            with np.errstate(invalid="ignore"):
-                norm = np.clip((data - vmin) / (vmax - vmin), 0, 1)
-            if dark_in_linear(finite, vmin, vmax):
-                norm = np.log1p(log_steepness(vmin, vmax) * norm) / np.log1p(log_steepness(vmin, vmax))
-            norm = np.nan_to_num(norm, nan=0.0)
-            lut = (plt.get_cmap("inferno")(np.linspace(0, 1, 256))[:, :3] * 255).astype(np.uint8)
-            rgb = np.ascontiguousarray(lut[(norm[::-1] * 255).astype(np.uint8)])
-            from PyQt5.QtGui import QImage
-
-            h, w = rgb.shape[:2]
-            self._image = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self.update()
+
+    def own_image(self):
+        """The file in colours of the strip's own (None: no file)."""
+        if self._image is None and self._overview is not None:
+            self._image = overview_image(*self._overview, self._percentiles)
+        return self._image
 
     def show_as(self, image=None, ground=None):
         """Show the QImage ``image`` of the whole file, on this ``ground``, in the
@@ -1905,17 +1970,18 @@ class OverviewStrip(QWidget):
         self.update()
 
     def drawer(self):
-        """What draws the small picture of the file for the recent list
-        (ui/previews.py), None with no file."""
+        """What draws the small picture of the file for the recent list, on a
+        thread (ui/previews.py); None with no file."""
         from ..ui.previews import HEIGHT, WIDTH
 
-        image = self._image  # (never drawn into again: a thread can read it)
-        if image is None:
+        overview = self._overview
+        if overview is None:
             return None
-        return lambda: image.scaled(WIDTH, HEIGHT, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        return lambda: overview_image(*overview).scaled(
+            WIDTH, HEIGHT, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
     def update_view_percent(self, start_pct, end_pct):
-        """Outline the part shown (fractions of the file)."""
+        """Outline the part shown, between two places."""
         self._view = (max(0.0, start_pct), min(1.0, end_pct))
         self.update()
 
@@ -1930,14 +1996,11 @@ class OverviewStrip(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(rect, 4, 4)
         painter.setClipPath(clip)
-        if self._as_plot is not None and self._image is not None:
-            image, ground = self._as_plot
-            painter.fillRect(rect, QColor(ground))
+        there = self._overview is not None
+        image, ground = self._as_plot if there and self._as_plot is not None else (self.own_image(), p["canvas"])
+        painter.fillRect(rect, QColor(ground))
+        if there:
             painter.drawImage(rect, image)
-        else:
-            painter.fillRect(rect, QColor(p["canvas"]))
-            if self._image is not None:
-                painter.drawImage(rect, self._image)
 
         # The veil, but over the part shown: black whatever the theme, as
         # the image's own ground is, so that it dims and never greys it
@@ -1966,7 +2029,7 @@ class OverviewStrip(QWidget):
             painter.fillRect(QRectF(round(rect.left() + place * rect.width()), rect.top(), 1, rect.height()), colour)
 
         # What it is
-        if self._image is not None:
+        if there:
             painter.setFont(text_font(FONT_CAPTION))
             text = "Whole file" + (f" · {self._span}" if self._span else "")
             box = painter.fontMetrics().boundingRect(text)
@@ -1992,7 +2055,7 @@ class OverviewStrip(QWidget):
 
     def _edge_at(self, x):
         """"left" or "right" when ``x`` is on an edge of the outline."""
-        if self._image is None or self._view[1] - self._view[0] >= 0.999:
+        if self._overview is None or self._view[1] - self._view[0] >= 0.999:
             return None
         left, right = (f * self.width() for f in self._view)
         near_left, near_right = abs(x - left), abs(x - right)
@@ -2017,7 +2080,7 @@ class OverviewStrip(QWidget):
         self.update()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and self._image is not None:
+        if event.button() == Qt.LeftButton and self._overview is not None:
             self._drag = self._edge_at(event.pos().x()) or True
             if self._drag is True:
                 self._centre_outline(event.pos().x())

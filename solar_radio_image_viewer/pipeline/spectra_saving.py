@@ -13,11 +13,11 @@ import re
 
 import numpy as np
 from astropy.io import fits
-from PyQt5.QtWidgets import QInputDialog, QMessageBox
+from PyQt5.QtWidgets import QMessageBox
 
 from ..processing.temp_files import session_folder
 from ..ui.busy import busy
-from ..ui.errors import ask, message_box, show_error, show_warning
+from ..ui.errors import ask, ask_text, message_box, show_error, show_warning
 from ..ui.messages import toast
 from ..ui.recent_files import recent_spectra
 from ..ui.saving import ask_save_path
@@ -214,11 +214,12 @@ class SpectraSavingMixin:
         browser.exec_()
         if not picked:
             return
-        name, ok = QInputDialog.getText(
-            self, "Save cleaned FITS to a server", f"Its name in {picked[0]}", text=f"{self._shown_stem()}_cleaned.fits"
+        stem = f"{self._shown_stem()}_cleaned"
+        name = ask_text(
+            self, f"Save cleaned FITS to {files.host}", f"In the folder {picked[0]}, as", "Name of the file",
+            f"{stem}.fits", "Save", select=len(stem),
         )
-        name = name.strip()
-        if not ok or not name:
+        if not name:
             return
         if not name.lower().endswith((".fits", ".fits.gz", ".fts", ".fit")):
             name += ".fits"

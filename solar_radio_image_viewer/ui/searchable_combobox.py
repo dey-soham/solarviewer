@@ -155,8 +155,8 @@ class Look(NamedTuple):
 
 
 class _Row(NamedTuple):
-    """A row of the list: a "heading", a "map", a "look", or "none" where
-    nothing is found."""
+    """A row of the list: a "map", a "look", or a "heading", which is also what
+    says that nothing is found."""
 
     kind: str
     name: str
@@ -290,7 +290,7 @@ class ColormapCard(Popover):
                 rows.append(_Row("heading", heading))
             rows += found
         if not rows:
-            rows = [_Row("none", f"No colormap is called “{self.search.text().strip()}”")]
+            rows = [_Row("heading", f"No colormap is called “{self.search.text().strip()}”")]
         self.model.ratio = self.devicePixelRatioF()
         self.model.show_rows(rows)
         self.all_button.setVisible(not wanted)
@@ -307,7 +307,7 @@ class ColormapCard(Popover):
     def _next_row(self, at, step):
         """The next row from ``at`` that can be chosen, ``step`` 1 or -1."""
         at += step
-        while 0 <= at < len(self.model.rows) and self.model.rows[at].kind in ("heading", "none"):
+        while 0 <= at < len(self.model.rows) and self.model.rows[at].kind == "heading":
             at += step
         return at if 0 <= at < len(self.model.rows) else -1
 
