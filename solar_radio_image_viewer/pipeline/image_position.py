@@ -410,8 +410,8 @@ class ImagePositionMixin:
 
     Host attributes/methods used:
 
-    ``_action``, ``_full_time_axis``, ``_go_to``, ``_update_status_summary``,
-    ``_working``, ``canvas``, ``link``, ``minimap``
+    ``_action``, ``_full_time_axis``, ``_go_to``, ``_strip_times``,
+    ``_update_status_summary``, ``_working``, ``canvas``, ``link``, ``minimap``
     """
 
     IMAGE_TIP = "A line at the time of the image on screen in SolarViewer, with a mark at its frequency"
@@ -466,14 +466,9 @@ class ImagePositionMixin:
             images = [image for image in self._shown_images if not why_unmarked([image], times)]
         span = (float(times[0]), float(times[-1])) if times is not None and len(times) else (0.0, 0.0)
         self.imageMarks.show_images(images, span)
-        # In the strip of the whole file, in the middle of the sample of its time; the
-        # first and the last sample last a while, too
-        count = 0 if times is None else len(times)
-        half = (span[1] - span[0]) / max(count - 1, 1) / 2
-        self.minimap.set_image_times([
-            ((float(np.interp(image.time, times, np.arange(count))) + 0.5) / count, image is images[0])
-            for image in images if not image.layer and span[0] - half <= image.time <= span[1] + half
-        ])
+        # In the strip of the whole file (the first and the last sample last a while, too)
+        marks = [(self._strip_times().place(image.time), image is images[0]) for image in images if not image.layer]
+        self.minimap.set_image_times([(place, active) for place, active in marks if 0 <= place <= 1])
         away = "" if self.link.connected else (
             f"It is of SolarViewer's image: open this window from there ({menu_path('spectrum viewer')})")
         set_usable(self.imagePositionAct, away)

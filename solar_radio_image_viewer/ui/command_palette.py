@@ -621,13 +621,15 @@ class _Field(QLineEdit):
 class CommandPalette(QWidget):
     """The finder, over ``window`` until something is done or the focus goes
     elsewhere. ``entries`` is what there is to find, ``used`` the keys of
-    those used lately, ``files`` a ``FolderFiles``. ``do(entry)`` is called
-    with the one chosen, once the finder is gone. ``links``: what to do where
-    nothing is found, as (words, a function)."""
+    those used lately, ``files`` a ``FolderFiles``, or another whose ``found(words)``
+    gives what there is besides. ``do(entry)`` is called with the one chosen, once
+    the finder is gone. ``links``: what to do where nothing is found, as (words, a
+    function). ``asks``: the words in the empty field."""
 
     closed = pyqtSignal()
 
-    def __init__(self, window, entries, do, used=(), files=None, links=()):
+    def __init__(self, window, entries, do, used=(), files=None, links=(),
+                 asks="What do you want to do? A command, a colormap, an image by its time…"):
         super().__init__(window)
         self._entries, self._do, self._used, self._files = entries, do, list(used), files
         self._before: Optional[QWidget] = window.focusWidget()  # has the keyboard again afterwards
@@ -639,7 +641,7 @@ class CommandPalette(QWidget):
         layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_S)
         layout.setSpacing(SPACE_S)
         self.field = _Field()
-        self.field.setPlaceholderText("What do you want to do? A command, a colormap, an image by its time…")
+        self.field.setPlaceholderText(asks)
         self.field.setAccessibleName("What to find")
         self.field.setTextMargins(2, 0, 0, 0)  # (its words begin where those of the rows do)
         self.field.textChanged.connect(self._find)
