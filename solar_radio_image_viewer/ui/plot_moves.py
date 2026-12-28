@@ -10,6 +10,8 @@ the numbers at the axes, come once it rests: to draw a page of many plots takes
 longer than one waits for between two turns of the wheel.
 """
 
+import time
+
 from PyQt5.QtCore import QEvent, QObject, QPoint, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QPalette
 
@@ -21,6 +23,7 @@ KEY_PAN_FRACTION = 0.1
 MIN_ZOOM_BOX = 5  # pixels: a right drag that is smaller is a click
 CLOSEST = 1e-5  # of the whole axis: numbers that differ by less all look alike
 SETTLE_MS = 150
+AT_ONCE_S = 0.04  # what is drawn in less follows the pointer without a delay that one sees
 VIEWS_KEPT = 50  # to go back to
 _ARROWS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}
 # What somebody can change of a plot, here and in Matplotlib's form: of its axes, of
@@ -46,14 +49,19 @@ class PlotMoves(QObject):
     changed = pyqtSignal()
     menuRequested = pyqtSignal(QPoint, object)
 
-    def __init__(self, canvas):
+    def __init__(self, canvas, together=False):
+        """``together``: all the plots follow the pointer, as far as they are drawn fast
+        enough. They are few, and somebody compares them."""
         super().__init__(canvas)
-        self.canvas = canvas
+        self.canvas, self._together = canvas, together
         self._whole = {}  # axes -> their limits as they were drawn
         self._first = ([], [])  # of axes that share their x, or their y, the one that moves it for all
         self._before = []  # the views gone from, each as _whole
         self._drawn = {}  # what of _CHANGED the figure had as it was drawn
         self._drag = None  # (button, axes, where it is, in pixels, whether it has moved)
+        self._moved = None  # the axes that somebody moves, to be drawn ...
+        self._soon = QTimer(self, singleShot=True, interval=0)  # ... once all that the mouse has sent is heard
+        self._soon.timeout.connect(self._draw_moved)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS)
         self._settle.timeout.connect(self._come_to_rest)
         canvas.toolbar = _NoToolbar(self)
@@ -70,6 +78,7 @@ class PlotMoves(QObject):
     # -------------------------------------------------------- what it shows
     def begin(self):
         """The figure shows something else: this is the whole of it now."""
+        self._soon.stop()
         self._settle.stop()
         self._drag = None
         self._before = []
@@ -98,7 +107,7 @@ class PlotMoves(QObject):
     def _remember(self):
         """The view as it is can be gone back to."""
         now = self._now(self._whole)
-        if not self._before or self._before[-1] != now:
+        if now and (not self._before or self._before[-1] != now):
             self._before = self._before[1 - VIEWS_KEPT :] + [now]
 
     # ---------------------------------------------------- the ways to move
@@ -127,6 +136,15 @@ class PlotMoves(QObject):
         """The limits were set in that form: what they show is the whole now."""
         self._whole = self._now(self._whole)
         self.changed.emit()
+
+    def recolour(self, change):
+        """``change()`` gives the figure the colours of another theme: that nobody has set
+        in that form."""
+        before = _as_it_is(self.canvas.figure)
+        change()
+        self._drawn.update({
+            what: value for what, value in _as_it_is(self.canvas.figure).items() if before.get(what) != value
+        })
 
     def repeat_on(self, figure):
         """``figure`` shows the same, drawn anew: it gets what somebody has changed
@@ -306,16 +324,31 @@ class PlotMoves(QObject):
 
     # ---------------------------------------------------------- drawing it
     def _follow(self, ax):
-        """``ax`` in its new view, inside its frame; the rest of the figure
-        comes once it rests."""
-        inside = [ax.patch, *_grid_of(ax), *ax.images, *ax.collections, *ax.patches, *ax.lines, *ax.texts]
-        for artist in inside:
-            if artist.get_visible():
-                ax.draw_artist(artist)
-        self.canvas.blit(ax.bbox)
+        """``ax`` has another view: that is drawn inside its frame, and the rest of the
+        figure once it rests."""
+        self._moved = ax
+        self._soon.start()
         self._settle.start()
 
+    def _draw_moved(self):
+        began = time.perf_counter()
+        self._draw_inside(self._moved)
+        if self._together and time.perf_counter() - began < AT_ONCE_S:
+            for ax in self._whole:
+                if ax is not self._moved:
+                    self._draw_inside(ax)
+
+    def _draw_inside(self, ax):
+        # (what is written beside the frame would be written over what was there)
+        texts = [text for text in ax.texts if ax.bbox.fully_overlaps(text.get_window_extent())]
+        inside = [ax.patch, *_grid_of(ax), *ax.images, *ax.collections, *ax.patches, *ax.lines, *texts, ax.get_legend()]
+        for artist in inside:
+            if artist is not None and artist.get_visible():
+                ax.draw_artist(artist)
+        self.canvas.blit(ax.bbox)
+
     def _come_to_rest(self):
+        self._soon.stop()
         self._settle.stop()
         self.canvas.draw_idle()
         self.changed.emit()
@@ -340,6 +373,12 @@ class _NoToolbar:
             form.close()  # (it is about axes that are gone)
 
 
+def place_of(event):
+    """Where on its axes ``event`` of a canvas is. (``xdata`` and ``ydata`` are from before
+    a drag has moved them.)"""
+    return event.inaxes.transData.inverted().transform((event.x, event.y))
+
+
 def _artists(ax, kind):
     return [ax] if kind == "axes" else getattr(ax, kind)
 
@@ -360,7 +399,7 @@ def _grid_of(ax):
     lines = []
     for axis in (ax.xaxis, ax.yaxis):
         axis.get_majorticklabels()  # (places the ticks)
-        lines += axis.get_gridlines()
+        lines += axis.get_gridlines() + [tick.gridline for tick in axis.get_minor_ticks()]
     return lines
 
 
