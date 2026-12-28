@@ -537,6 +537,17 @@ class FileList(QAbstractTableModel):
         some = files[:: max(1, len(files) // 50)] + files[-1:]
         self.days = len({file.said().date for file in some if file.said().begins}) > 1
 
+    def widest(self):
+        """What each column but the names' has to have room for."""
+        kinds = {file.kind for file in self.rows}
+        time = "28 Mar, 28:28:28" if self.days else "28:28–28:28" if SPECTRUM in kinds else "Time (UTC)"
+        this_year = datetime(datetime.now().year, 1, 1).timestamp()
+        older = any(file.changed < this_year for file in self.rows)
+        return {
+            TIME: time, FREQUENCY: "888.88 MHz", SIZE: "8,888 images" if FOLDER in kinds else "888.8 MB",
+            CHANGED: "28 Mar 2028" if older else "Changed ↓",
+        }
+
     def tell(self, first, last):
         if self.rows:
             self.dataChanged.emit(self.index(0, first), self.index(len(self.rows) - 1, last))
@@ -662,11 +673,7 @@ class _View(QTreeView):
         model, metrics = self.model(), QFontMetrics(text_font(FONT_BODY))
         longest = max((file.name for file in model.rows), key=len, default="")[:LONGEST_NAME]
         room = self.viewport().width() - (SPACE_L + 16 + SPACE_S + metrics.horizontalAdvance(longest) + SPACE_L)
-        widest = {
-            TIME: "28 Mar, 28:28:28" if model.days else "28:28–28:28", FREQUENCY: "1420.00 MHz",
-            SIZE: "8,888 images", CHANGED: "28 Mar 2028",
-        }
-        for column, text in widest.items():
+        for column, text in model.widest().items():
             width = metrics.horizontalAdvance(text) + SPACE_L
             room -= width
             self.header().resizeSection(column, width)
@@ -697,7 +704,8 @@ class _View(QTreeView):
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
-        self._by_keys = self._by_keys or event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
+        # (not by the event's reason: a dialog that opens says it was Tab)
+        self._by_keys = self._by_keys or self.window().testAttribute(Qt.WA_KeyboardFocusChange)
 
     def mousePressEvent(self, event):
         self._by_keys = False
