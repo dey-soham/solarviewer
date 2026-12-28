@@ -1,5 +1,5 @@
 """
-Launching downloaders, Helioviewer browser and pipeline tools.
+Launching downloaders, Images of the Sun (Helioviewer) and pipeline tools.
 """
 
 import logging
@@ -40,7 +40,7 @@ def _capital(name):
 
 
 class ExternalToolsMixin:
-    """Launch data downloaders, the Helioviewer browser and pipeline GUI tools.
+    """Launch data downloaders, Images of the Sun and pipeline GUI tools.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
 
@@ -88,21 +88,21 @@ class ExternalToolsMixin:
         return when
 
     def open_helioviewer_browser(self):
-        """Open the Helioviewer browser: on the current image as its own
+        """Open Images of the Sun (Helioviewer): on the current image as its own
         button does, or with no image on the last range used."""
         pane = self.tab_widget.currentWidget()
         if getattr(pane, "current_image_data", None) is not None:
             pane.open_helioviewer_with_time()
             return
         try:
-            with busy("Opening the Helioviewer browser…", self):
+            with busy("Opening Images of the Sun…", self):
                 from ..helioviewer_browser import open_helioviewer
 
                 open_helioviewer(self)
         except Exception:
             show_error(
                 self,
-                "Could not open the Helioviewer browser",
+                "Could not open Images of the Sun",
                 OPEN_FAILED,
                 traceback.format_exc(),
             )

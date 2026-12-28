@@ -7,9 +7,14 @@ window's header says what is in it.
 its mixins use (``addTab``, ``currentWidget``, ``tabText``...); its
 ``strip`` is the widget that goes in the menu bar's corner. What else belongs
 there stands after the tabs (``put_beside``).
+
+Where the tabs have no room beside the menus, first the frequency goes that is
+that of all of them, then the words of what stands at the end; after that they
+scroll, and there is a list of all.
 """
 
 import os
+import re
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QResizeEvent
@@ -33,6 +38,7 @@ from .widgets import with_widest_digits
 STRIP_HEIGHT = 28  # that of the menus beside it
 TAB_WIDTH = 220  # at most, in pixels
 FADE = 28  # of a tab cut off by an end of the strip
+TIMED = re.compile(r"(\d\d:\d\d\S*) · (.+)")  # what is written on the tab of an image with a time
 
 
 def tab_labels(names, captions):
@@ -52,12 +58,23 @@ def tab_labels(names, captions):
     return labels
 
 
+def in_brief(labels):
+    """``labels`` in fewer words: a frequency that is that of all images, or a
+    time, tells none from the others."""
+    timed = [TIMED.fullmatch(label) for label in labels]
+    clocks, frequencies = ({match[part] for match in timed if match} for part in (1, 2))
+    if len(frequencies) == 1:
+        return [match[1] if match else label for match, label in zip(timed, labels)]
+    if len(clocks) == 1:
+        return [match[2] if match else label for match, label in zip(timed, labels)]
+    return labels
+
+
 class DocumentTabBar(QTabBar):
-    """The strip of tabs: the open one stands on the ground of what is under it
-    and goes over into that. They can be dragged into another order; a
-    double-click renames one, a middle click closes it. Each tab knows its
-    image's name and caption (``describe``) and shows what tells it from the
-    others."""
+    """The strip of tabs, the open one on a ground of its own. They can be
+    dragged into another order; a double-click renames one, a middle click
+    closes it. Each tab knows its image's name and caption (``describe``) and
+    shows what tells it from the others."""
 
     renamed = pyqtSignal(int)  # by the user
 
@@ -75,6 +92,7 @@ class DocumentTabBar(QTabBar):
         self._pointed_at = -1  # the tab under the pointer
         self._middle_pressed = -1  # the one the middle button went down on
         self._dragged = False  # into another place, since the button went down
+        self._brief = False  # in fewer words, for want of room
         self._settled = QTimer(self, singleShot=True, interval=300)  # (Qt lets a dropped tab glide for 250)
         self._settled.timeout.connect(self._scroll_to_open)
         self._paper, self._line = QColor(), QColor()
@@ -83,7 +101,7 @@ class DocumentTabBar(QTabBar):
         self.tabMoved.connect(self._take_drag)
 
     def _take_colours(self, palette):
-        self._paper, self._line = QColor(palette["surface"]), QColor(palette["edge"])
+        self._paper, self._line = QColor(palette["window"]), QColor(palette["edge"])  # (it lies on the menu bar)
         self.update()
 
     # ----------------------------------------------------- the pointer
@@ -237,21 +255,42 @@ class DocumentTabBar(QTabBar):
             self.setTabData(index, {**known, **what})
             self.refresh_labels()
 
-    def refresh_labels(self):
+    def labels(self, brief=False):
+        """What to write on each tab, with everything or ``in_brief``."""
         known = [self._known(index) for index in range(self.count())]
         labels = tab_labels([k["name"] for k in known], [k["caption"] for k in known])
-        for index, (k, label) in enumerate(zip(known, labels)):
-            label = (k["given"] or label).replace("&", "&&")  # (not a mnemonic)
+        labels = in_brief(labels) if brief else labels
+        return [(k["given"] or label).replace("&", "&&") for k, label in zip(known, labels)]  # (not a mnemonic)
+
+    def refresh_labels(self):
+        for index, label in enumerate(self.labels(self._brief)):
             if label != self.tabText(index):
                 self.setTabText(index, label)
-            words = [k["name"], k["caption"] if k["caption"] != k["name"] else ""]
+            known = self._known(index)
+            words = [known["name"], known["caption"] if known["caption"] != known["name"] else ""]
             self.setTabToolTip(index, "\n".join(word for word in words if word))
 
-    def tabSizeHint(self, index):
-        size, metrics, text = super().tabSizeHint(index), self.fontMetrics(), self.tabText(index)
-        own, widest = (metrics.size(Qt.TextShowMnemonic, words).width() for words in (text, with_widest_digits(metrics, text)))
+    def show_brief(self, brief):
+        """The tabs say less, or everything again."""
+        if brief != self._brief:
+            self._brief = brief
+            self.refresh_labels()
+
+    def width_for(self, brief):
+        """What the tabs need for all they say, or for less."""
+        return sum(self._size_with(index, label).width() for index, label in enumerate(self.labels(brief)))
+
+    def _size_with(self, index, text):
+        size, metrics = super().tabSizeHint(index), self.fontMetrics()
+        shown, own, widest = (
+            metrics.size(Qt.TextShowMnemonic, words).width()
+            for words in (self.tabText(index), text, with_widest_digits(metrics, text))
+        )
         # (its own can be the wider: a letter draws some digits closer to it, "T4" more than "T2")
-        return QSize(min(size.width() + max(0, widest - own), TAB_WIDTH), size.height())
+        return QSize(min(size.width() - shown + max(own, widest), TAB_WIDTH), size.height())
+
+    def tabSizeHint(self, index):
+        return self._size_with(index, self.tabText(index))
 
     def minimumTabSizeHint(self, index):
         # Tabs are never squeezed to "Ta…": past the room, they scroll
@@ -292,7 +331,7 @@ class DocumentTabs(QStackedWidget):
         super().__init__(parent)
         self.strip = _Strip()
         self.strip.setFixedHeight(STRIP_HEIGHT)
-        self._beside = 0  # pixels that something else has at the right end
+        self._other = None  # what else stands at the right end
         layout = self._row = QHBoxLayout(self.strip)
         layout.setContentsMargins(0, 0, SPACE_XS, 0)
         layout.setSpacing(2)
@@ -300,7 +339,7 @@ class DocumentTabs(QStackedWidget):
         # its tabs, as at the start, leaves its spare room on the left)
         layout.addStretch()
         self._bar = DocumentTabBar(self.strip)
-        layout.addWidget(self._bar, 0, Qt.AlignBottom)
+        layout.addWidget(self._bar, 0, Qt.AlignVCenter)
         self.all_tabs_button = self._button("All open tabs", "All open tabs", "chevron-down")
         self.all_tabs_button.clicked.connect(self._show_all_tabs)
         self.all_tabs_button.hide()  # (while they fit)
@@ -325,19 +364,24 @@ class DocumentTabs(QStackedWidget):
 
     def put_beside(self, widget):
         """``widget`` at the right end of the strip, after the tabs, also while
-        there are none."""
+        there are none. It has two widths (``width_for(brief)``) and can go
+        from the one to the other (``show_brief(brief)``)."""
         self._row.addSpacing(SPACE_M)
         self._row.addWidget(widget)
-        self._beside = SPACE_M + widget.sizeHint().width() + self._row.spacing()
+        widget.show()  # (a layout does so later, and the strip is placed once)
+        self._other = widget
         self._show_strip()
         self._relayout()
 
+    def _several(self):
+        return self._bar.count() > 1
+
     def _show_strip(self):
         """The tabs are there from two on."""
-        several = self._bar.count() > 1
+        several = self._several()
         self._bar.setVisible(several)
         self.add_tab_button.setVisible(several)
-        self.strip.setVisible(several or bool(self._beside))
+        self.strip.setVisible(several or self._other is not None)
 
     def _show_current(self, index):
         if 0 <= index < self.count():
@@ -359,8 +403,8 @@ class DocumentTabs(QStackedWidget):
         """The open tabs by what is written on each, and its whole name."""
         menu = QMenu(self.strip)
         group = QActionGroup(menu)
-        for index in range(self._bar.count()):
-            label, name = self._bar.tabText(index), self.tabText(index).replace("&", "&&")
+        for index, label in enumerate(self._bar.labels()):
+            name = self.tabText(index).replace("&", "&&")
             action = menu.addAction(label if label == name else f"{label}\t{name}")
             action.setCheckable(True)
             action.setChecked(index == self._bar.currentIndex())
@@ -432,11 +476,23 @@ class DocumentTabs(QStackedWidget):
             room = parent.width() - menus_end - 24
         else:
             room = parent.width() - 24
-        least = self.add_tab_button.width() + self._beside + 120  # the + and one tab
-        room = max(least, room)
-        needs = self._bar.sizeHint().width() + self.add_tab_button.width() + self._beside + 6  # (the strip's own margins)
-        self.all_tabs_button.setVisible(self._bar.count() > 1 and needs > room)
-        self.strip.setMaximumWidth(room)
+        for brief, small in ((False, False), (True, False), (True, True)):
+            others = self._width_of_others(small)
+            fits = not self._several() or self._bar.width_for(brief) + others <= room
+            if fits:
+                break
+        self._bar.show_brief(brief)
+        if self._other is not None:
+            self._other.show_brief(small)
+        self.all_tabs_button.setVisible(not fits)
+        self.strip.setMaximumWidth(max(room, others + 120))  # (one tab at least)
+
+    def _width_of_others(self, brief):
+        """What the strip has besides the tabs, but for the list of them."""
+        own = self._row.contentsMargins().right() + self._row.spacing()
+        plus = self.add_tab_button.width() + self._row.spacing() if self._several() else 0
+        other = 0 if self._other is None else SPACE_M + self._other.width_for(brief) + self._row.spacing()
+        return own + plus + other
 
     def eventFilter(self, watched, event):
         if watched is self._watched and event.type() == QEvent.Resize:
