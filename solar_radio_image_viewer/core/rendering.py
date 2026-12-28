@@ -36,6 +36,7 @@ from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import ITSELF_NEEDED
 from ..ui.styles import theme_manager
+from .screen_plot import BAR_GAP, BAR_WIDTH, STRIP_GAP, STRIP_HEIGHT, ScreenPlotMixin, as_in_window
 
 logger = logging.getLogger(__name__)
 
@@ -129,12 +130,11 @@ RADIAL_LABELS = {
 }
 NO_BACKGROUND = "The background in {} cannot be read"
 
-# The colorbar of a pane of a compare page: a strip over the image, its
-# height and its gap from the image, in points
-COMPACT_CB_HEIGHT_PT = 6
-COMPACT_CB_GAP_PT = 5
-COMPACT_CB_TICKS = 5  # at most this many values along it
-# The colorbar of a single image: its gap from the image and its width
+# At most so many values along the colorbar of a pane of a compare page, a
+# strip over the image
+COMPACT_CB_TICKS = 5
+# The colorbar of a single image in a figure: its gap from the image and its
+# width, in points (in the window: BAR_GAP and BAR_WIDTH)
 CB_GAP_PT = 9
 CB_WIDTH_PT = 13
 
@@ -148,7 +148,7 @@ def _drawn_range(norm, stretch, vmin, vmax):
     return vmin, vmax
 
 
-class RenderingMixin:
+class RenderingMixin(ScreenPlotMixin):
     """Draws the current image: norm, WCS axes, title, colorbar, styling, beam, layout.
 
     plot_image() is the entry point; it reuses the existing image in place
@@ -882,6 +882,7 @@ class RenderingMixin:
         if self.compact_plot and self.pane_colorbar:
             self._style_compact_colorbar(bar, *_drawn_range(mappable.norm, stretch, vmin, vmax))
             return
+        self.write_as_in_window(bar)
         if not self.plot_style().get("colorbar_label"):
             bar.set_label(scaled_unit(bar, self.display_unit()))
         if self.is_ratio():
@@ -1121,7 +1122,8 @@ class RenderingMixin:
         if self.shown_composite() is not None:
             title = full = self.composite_title(full, image_time)
         self.plot_title = title
-        ax.set_title("" if self.compact_plot else self._fit_title(full))
+        # (on the screen the header says it)
+        ax.set_title("" if self.on_screen or self.compact_plot else full)
         self.show_observation_time(image_time)
 
     def _title_and_time(self, fits_flag, header, csys_record, name, planes, plane, compared):
@@ -1165,7 +1167,7 @@ class RenderingMixin:
             # locator from the box the image settles into (its aspect is
             # fixed) each time it is drawn
             cax = ax.inset_axes([0.0, 0.0, 1.0, 1.0])
-            cax.set_axes_locator(_strip_above(ax, COMPACT_CB_GAP_PT, COMPACT_CB_HEIGHT_PT))
+            cax.set_axes_locator(_strip_above(ax, STRIP_GAP, STRIP_HEIGHT))
             cb = self.figure.colorbar(im, cax=cax, orientation="horizontal")
             if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
                 from ..processing.plot_style import drop_outside_ticks
@@ -1178,7 +1180,7 @@ class RenderingMixin:
         # Beside the image and as tall as it, whatever box its aspect gives
         # it in the window (its place in the figure is the locator's)
         cax = self.figure.add_axes([0.9, 0.1, 0.02, 0.8], label="colorbar")
-        cax.set_axes_locator(strip_beside(ax, CB_GAP_PT, CB_WIDTH_PT))
+        cax.set_axes_locator(strip_beside(ax, *(BAR_GAP, BAR_WIDTH) if self.on_screen else (CB_GAP_PT, CB_WIDTH_PT)))
         cb = self.figure.colorbar(im, cax=cax)
         if self.is_ratio():
             plain_numbers(cb)
@@ -1225,10 +1227,11 @@ class RenderingMixin:
         cb.set_label("")
         cb.ax.xaxis.set_ticks_position("top")
         cb.ax.xaxis.set_label_position("top")
-        size_pt = max(7, self.plot_settings.get("colorbar_tick_fontsize", 10) - 2)
+        size_pt = self._size_of_strip()
         ticks = self._ticks_that_fit(ax, cb, vmin_val, vmax_val, size_pt)
         cb.set_ticks(ticks)
-        cb.ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _pos: _plain_number(value)))
+        written = as_in_window if self.on_screen else str
+        cb.ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _pos: written(_plain_number(value))))
         cb.ax.tick_params(labelsize=size_pt, length=2, pad=2)
         cb.ax.minorticks_off()
         # A value at an end of the strip kept within it (a label may have been
@@ -1237,6 +1240,11 @@ class RenderingMixin:
         for tick, label in zip(ticks, cb.ax.get_xticklabels()):
             place = _place_along(cb.norm, tick, low, high) if high > low else 0.0
             label.set_horizontalalignment("left" if place < 0.05 else "right" if place > 0.95 else "center")
+
+    def _size_of_strip(self):
+        """The size of the values over the strip of a compact plot, in points."""
+        size = self.drawn_style()["colorbar_tick_fontsize"]
+        return size if self.on_screen else max(7, size - 2)
 
     def _ticks_that_fit(self, ax, cb, vmin_val, vmax_val, size_pt):
         """As many of the strip's values as their labels have room for
@@ -1296,11 +1304,6 @@ class RenderingMixin:
                 self._labels_were_of[label] = now
         self.schedule_plot("Plot style applied")
 
-    @property
-    def plot_is_dark(self):
-        """Whether the plot has the colours of the dark theme."""
-        return theme_manager.is_dark
-
     def _apply_plot_customization(self, ax, cb):
         """Apply the plot style: labels, fonts, colors, ticks, borders."""
         from ..processing.plot_style import apply_plot_settings
@@ -1312,12 +1315,14 @@ class RenderingMixin:
         apply_plot_settings(
             ax,
             cb,
-            self.plot_style(),
+            self.drawn_style(),
             self.figure,
             dark=self.plot_is_dark,
             bunit=self.display_unit() or None,
             on_error=on_error,
         )
+        if self.on_screen:
+            self._settle_on_screen(ax, cb)
 
     def recolour(self):
         """The theme has changed: the plot in its colours, by the rules it is
@@ -1333,7 +1338,7 @@ class RenderingMixin:
             if ax.get_legend() is not None:
                 colour_legend(ax.get_legend())  # (of the contours)
         else:
-            self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
+            self.figure.set_facecolor(theme_manager.palette["canvas"])
         self.canvas.draw_idle()
 
     def _draw_beam(self, ax):
@@ -1531,7 +1536,10 @@ class RenderingMixin:
     def plot_margins(self):
         """The margins of the figure: the user's (the plot style's), or
         those made for the fonts and the size of the canvas."""
-        pads = self._margins_for_fonts()
+        if self.on_screen:
+            pads = self._screen_margins(middle=self.shown_composite() is None)
+        else:
+            pads = self._margins_for_fonts()
         if not self.plot_settings.get("use_tight_layout", True) and not self.compact_plot:
             # (the colorbar stands to the right of the image: it keeps its room)
             room = pads["pad_right"]
@@ -1547,21 +1555,11 @@ class RenderingMixin:
         self.figure.subplots_adjust(**margins)
         self.mark_composite()
 
-    def _fit_title(self, title):
-        """``title`` on two lines (the time, then the rest) when the canvas
-        is too narrow for it on one: Matplotlib centres a title over the
-        axes and would cut a long one off at both sides."""
-        width = self.figure.get_size_inches()[0] * self.figure.dpi
-        size = self.plot_settings.get("title_fontsize", 12) * self.figure.dpi / 72.0
-        if " · " in title and len(title) * size * 0.62 > width * 0.7:
-            return title.replace(" · ", "\n", 1)
-        return title
-
     def _margins_for_fonts(self):
         """Subplot margins (fractions of the figure) leaving room for the
         title above, the tick labels and axis label left and below, and the
         colorbar's tick labels and label on the right, at the current font
-        sizes and canvas size."""
+        sizes and canvas size, of a figure (the window's: _screen_margins)."""
         ps = self.plot_settings
         width, height = self.figure.get_size_inches() * self.figure.dpi
         px = self.figure.dpi / 72.0  # pixels per point
@@ -1576,8 +1574,7 @@ class RenderingMixin:
             bottom_px = self._axes_bottom_pt() * px + 3 * edge if self.pane_axes else 6 * edge
             top_px = 6 * edge
             if self.pane_colorbar:
-                cb_tick = max(7, ps.get("colorbar_tick_fontsize", 10) - 2)
-                top_px += (COMPACT_CB_GAP_PT + COMPACT_CB_HEIGHT_PT + 2 + cb_tick * 1.4) * px + 2 * edge
+                top_px += (STRIP_GAP + STRIP_HEIGHT + 2 + self._size_of_strip() * 1.4) * px + 2 * edge
             return {
                 "pad_left": min(0.35, left_px / max(width, 1)),
                 "pad_right": max(0.6, 1 - 8 * edge / max(width, 1)),
@@ -1602,16 +1599,12 @@ class RenderingMixin:
         }
 
     def relayout_for_size(self):
-        """Margins again for a canvas of a new size (the resize hook), the
-        title on as many lines as it needs there, and as many values over a
-        compact plot as there is room for."""
+        """Margins again for a canvas of a new size (the resize hook), and as
+        many values over a compact plot as there is room for."""
         if getattr(self, "_plot_after_room", False) and self.canvas.width() and self.canvas.height():
             self._plot_after_room = False
             self.schedule_plot(getattr(self, "_plot_done", None))
         if self.current_image_data is not None and self.figure.axes:
-            title = self.figure.axes[0].title
-            if not self.plot_style()["title"]:  # (one that was typed is as it was typed)
-                title.set_text(self._fit_title(title.get_text().replace("\n", " · ", 1)))
             self._apply_layout_settings()
             bar = getattr(self, "colorbar", None)
             if bar is not None and bar.orientation == "horizontal":  # (the strip over a compact plot)
