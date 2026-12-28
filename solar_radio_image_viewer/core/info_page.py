@@ -10,8 +10,8 @@ from datetime import datetime
 from typing import NamedTuple
 
 from PyQt5 import sip
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton
+from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
+from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton
 
 from ..dialogs.form import readable_number
 from ..processing.fits_io import is_fits
@@ -109,15 +109,21 @@ def across(*angles):
 
 
 class _LaterOn(Section):
-    """A section that is filled when it is seen: ``refresh()`` calls ``_fill()``
-    now, or once the page is shown."""
+    """A section that is made and filled when it is seen, in few of the panes:
+    ``refresh()`` calls ``_fill()`` now, or once the page is shown. ``_make()``
+    is called before the first time."""
 
+    table = None  # (until it is made)
     _late = False
 
     def refresh(self):
         self._late = not self.isVisible()
-        if not self._late:
-            self._fill()
+        if self._late:
+            return
+        if self.table is None:
+            self._make()
+        self._fill()
+        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)  # (it is where it belongs before it is painted)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -130,17 +136,22 @@ class ImageFacts(_LaterOn):
 
     def __init__(self, pane, values_at):
         super().__init__("Image")
-        self._pane = pane
+        self._pane, self._values_at = pane, values_at
+
+    def _make(self):
+        pane = self._pane
         self.what_label = QLabel()  # of a cube, a difference, an image that was converted
         self.what_label.setObjectName("Hint")
         self.what_label.setWordWrap(True)
-        self.table = ValueRows({name: name for name in OF_THE_IMAGE}, OF_THE_IMAGE, values_at=values_at)
+        self.table = ValueRows({name: name for name in OF_THE_IMAGE}, OF_THE_IMAGE, values_at=self._values_at)
         self.table.setAccessibleName("What the file says of the image")
         header = link_button("All header entries…", lambda: pane.window().show_metadata(), flush=True)
         header.setToolTip("The whole header of the file, to be searched and copied, and what it says in plain words (Ctrl+M)")
         self.body.addWidget(self.what_label)
         self.body.addWidget(self.table)
         self.body.addWidget(header, 0, Qt.AlignLeft)
+        for part in (self.table, header):
+            part.show()  # (now: what comes to a page that is seen already is shown a little later)
 
     def _fill(self):
         pane = self._pane
@@ -161,15 +172,8 @@ class SunFacts(_LaterOn):
 
     def __init__(self, pane, values_at):
         super().__init__("The Sun at this time")
-        self._pane = pane
+        self._pane, self._values_at = pane, values_at
         self._asked = None  # (path, time, whether that is a day) of the numbers shown or on their way
-        self.why_not = QLabel()
-        self.why_not.setObjectName("Hint")
-        self.why_not.setWordWrap(True)
-        self.table = ValueRows({name: SUN_NAMES.get(name, name) for name in OF_THE_SUN}, OF_THE_SUN, values_at=values_at)
-        self.table.setAccessibleName("The Sun at the time of the image")
-        self.body.addWidget(self.why_not)
-        self.body.addWidget(self.table)
         self._rest = QTimer(self)
         self._rest.setSingleShot(True)
         self._rest.setInterval(REST_MS)
@@ -179,6 +183,17 @@ class SunFacts(_LaterOn):
         self._is_late.setInterval(LATE_MS)
         self._is_late.timeout.connect(lambda: self.table.setEnabled(False))
         self._found.connect(self._take)
+
+    def _make(self):
+        """(Over the links to what else there is of that time.)"""
+        self.why_not = QLabel()
+        self.why_not.setObjectName("Hint")
+        self.why_not.setWordWrap(True)
+        names = {name: SUN_NAMES.get(name, name) for name in OF_THE_SUN}
+        self.table = ValueRows(names, OF_THE_SUN, values_at=self._values_at)
+        self.table.setAccessibleName("The Sun at the time of the image")
+        for place, part in enumerate((self.why_not, self.table)):
+            self.body.insertWidget(place, part)
 
     def _fill(self):
         when = self._pane.current_image_data is not None and self._pane._observation_datetime()
@@ -252,7 +267,7 @@ class InfoPageMixin:
     """
 
     def _info_page(self):
-        page, layout = self._blank_page()
+        page, layout = self._blank_page("Info")
         self.info_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
         self.info_of_label.setObjectName("Hint")
         self.info_of_label.setWordWrap(True)

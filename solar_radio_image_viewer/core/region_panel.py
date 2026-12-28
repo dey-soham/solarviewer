@@ -100,7 +100,6 @@ class _Name(QLineEdit):
         self.setAccessibleName("Name of the region")
         self.setToolTip("What it is called on the picture, in tables, sessions and region files. Click to change it")
         self.editingFinished.connect(self._take)
-        self.returnPressed.connect(lambda: pane.canvas.setFocus())
 
     def show_name(self, region):
         self._region = region
@@ -199,7 +198,10 @@ class RegionTable(QTableWidget):
 
     def refresh(self):
         """The regions, or their numbers, are others: shown in a moment, for
-        several changes at once."""
+        several changes at once. It is as high as its rows, up to AT_ONCE."""
+        rows, head = min(len(self.pane.regions), AT_ONCE), self.horizontalHeader()
+        head.ensurePolished()
+        self.setFixedHeight(CELL * rows + head.sizeHint().height() + 2 * self.frameWidth())
         self._soon.start()
 
     def _fill(self):
@@ -242,13 +244,10 @@ class RegionTable(QTableWidget):
         else:
             self.setCurrentCell(-1, -1)
         self.blockSignals(False)
-        self.setFixedHeight(
-            CELL * min(len(regions), AT_ONCE) + self.horizontalHeader().sizeHint().height() + 2 * self.frameWidth()
-        )
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.refresh()
+        self._fill()  # (now: it is painted next)
 
     def closeEditor(self, editor, hint):
         super().closeEditor(editor, hint)
@@ -548,9 +547,9 @@ class RegionPanelMixin:
         self.region_heading.show_name(region)
         self.region_glyph.update()
         self.region_place.show_region()
+        self.region_table.refresh()
         # (one that is not selected can be, there)
         self.regions_block.setVisible(len(self.regions) > (region is not None))
-        self.region_table.refresh()
         self.fits.follow()
         self.show_fit()
         self._refresh_histogram()
@@ -564,6 +563,7 @@ class RegionPanelMixin:
         goes_on = keeps_drawing() and tabs.tabText(tabs.currentIndex()) != "Display"
         if done or goes_on and not any(layer.hint for layer in self.series_layers):
             self.page.show_page("Measure")
+            self.measure_page.verticalScrollBar().setValue(0)  # (it may be down at what was found in another)
 
     def colours_changed(self):
         """The regions have other colours on the picture."""
