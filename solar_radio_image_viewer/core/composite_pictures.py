@@ -218,18 +218,17 @@ class CompositePicturesMixin:
 
     def fetching_words(self, image):
         """(what the row of an ``image`` from Helioviewer says instead of its
-        time, its tooltip, whether it is on its way), None where it says what
-        that of any other does."""
+        time, that in a sentence, what can be done about it, "" while it is on
+        its way), None where it says what that of any other does."""
         source = image.source
         if source in self._fetching:
             when = f"{self._fetching[source].when:%H:%M:%S}"
-            return "fetching…", f"The {source} image nearest {when} is on its way from Helioviewer", True
+            return "fetching…", f"The {source} image nearest {when} is on its way from Helioviewer", ""
         if not source or image.path:
             return None
         if source in self._not_fetched:
-            short, whole = self._not_fetched[source]
-            return short, f"{whole}\nClick to try again", False
-        return "not fetched", "Its image is not on this computer.\nClick to have it fetched from Helioviewer", False
+            return *self._not_fetched[source], "Try again"
+        return "not fetched", "Its image is not on this computer", "Fetch it from Helioviewer"
 
 
 def _with_picture(composite, picture):

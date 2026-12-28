@@ -31,7 +31,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .icons import icon_pixmap, set_icon
+from .icons import draw_icon, set_icon
 from .styles import (
     CONTROL_HEIGHT,
     FONT_BODY,
@@ -73,7 +73,7 @@ LONG, SHORT = 480, 300
 FEW = 5  # of the files that are left out, so many are named
 # The curve's name: px from the strip's upper edge to its base line and its lower
 # edge, left and right of its words, and of its arrow
-NAME_AT, NAME_HEIGHT, NAME_PAD, CHEVRON = 12.5, 17, 6, 12
+NAME_AT, NAME_HEIGHT, NAME_PAD, CHEVRON = 12.5, 17, 6, 14
 FIND_TIP = "Find an image… (Ctrl+F): by its time, its number, its frequency or a part of its name"
 
 
@@ -769,9 +769,7 @@ class CurveName(QPushButton):
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QPointF(end, NAME_AT), more)
         end += metrics.horizontalAdvance(more) + 2
-        arrow = icon_pixmap("chevron-down", CHEVRON, palette["text_3"], ratio=3)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        painter.drawPixmap(QRectF(end, (NAME_HEIGHT - CHEVRON) / 2 + 0.5, CHEVRON, CHEVRON), arrow, QRectF(arrow.rect()))
+        draw_icon(painter, "chevron-down", QRectF(end, 0.5, CHEVRON, NAME_HEIGHT), palette["text_3"])
         painter.end()
 
 

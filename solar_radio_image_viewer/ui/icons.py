@@ -313,7 +313,7 @@ def add_clear_button(field):
     cross = field.findChild(QAction, "_q_qlineeditclearaction")
     button = next(widget for widget in cross.associatedWidgets() if widget is not field)
     seen = button.isVisibleTo(field)
-    cross.setText("Clear")  # (its name, and its tooltip)
+    cross.setText("Clear")
     set_icon(cross, "x")  # (Qt's own is of one grey in both themes)
     button.setVisible(seen)  # (a change of its action shows it)
 

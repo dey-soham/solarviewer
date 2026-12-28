@@ -22,8 +22,7 @@ from ..ui.controls import Choice, Section, Segments, Switch
 from ..ui.icons import set_icon
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS
 from ..ui.timeline import Arrows
-from ..ui.widgets import ElidedLabel, as_typed, link_button, segmented
-from .display_page import FIELDS_AT
+from ..ui.widgets import FIELDS_AT, ElidedLabel, as_typed, link_button, segmented
 from .playback import APART
 
 LINE = 26  # px, the height of a line of text, with or without a link in it
