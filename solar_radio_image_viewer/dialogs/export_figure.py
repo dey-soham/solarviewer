@@ -13,6 +13,7 @@ from ..core.exports import facts_of
 from ..core.figure_page import page_in_steps
 from ..core.pane_figure import Shown, there_is
 from ..processing.figure_words import told_apart
+from ..ui.saving import times_between
 from ..ui.widgets import as_typed
 from . import figure_window
 from .figure_window import FigureWindow, Form, Subject, one_of
@@ -42,7 +43,7 @@ CHOSEN = "chosen"  # what it is of: the images chosen among all
 class Choices(figure_window.Choices):
     """What was chosen in the window; kept for the next time."""
 
-    whole_page: bool = False
+    alone: bool = False  # of a page with several images only that of the picture chosen
     panels: str = AS_THERE  # of a whole page
     letters: bool = True
     times: bool = True  # in the images of a selection
@@ -97,7 +98,7 @@ class OfPage(OfImages):
         self.choices = Choices.last(self.setting)
 
     def several(self):
-        return len(self.places) > 1 and self.choices.whole_page
+        return len(self.places) > 1 and not self.choices.alone
 
     def panes(self):
         if not self.several():
@@ -112,7 +113,10 @@ class OfPage(OfImages):
         facts = [facts_of(pane) for pane in self.panes()]
         if len(facts) == 1:
             return " · ".join(facts[0])
-        return " · ".join(filter(None, [f"{len(facts)} images", told_apart(facts).title]))
+        said, ends = told_apart(facts).title, times_between(facts)
+        if ends:  # (the figure has them at its images)
+            said = " · ".join(filter(None, [ends, *(fact for fact in said.split(" · ") if not fact.endswith(" UTC"))]))
+        return " · ".join(filter(None, [f"{len(facts)} images", said]))
 
     def make_form(self, choose):
         """Its own settings; ``choose(name, value)`` takes one of the choices."""
@@ -198,7 +202,7 @@ class ExportFigureDialog(FigureWindow):
     def _choose_what(self, what):
         self.of = self.of_chosen if what is CHOSEN else self.of_page
         if what is not CHOSEN:
-            self.choices.whole_page = what
+            self.choices.alone = not what
         self._show_choices()
         self._draw_page_soon()
 

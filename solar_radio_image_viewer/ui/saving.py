@@ -16,6 +16,7 @@ from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QFileDialog
 
 from ..processing.fits_io import is_casa_image
+from ..processing.stokes import IN_TITLES
 from ..utils.reasons import FULL, NO_FOLDER, NO_ROOM, NO_WRITING, NOT_ALLOWED, why_failed
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
@@ -32,7 +33,10 @@ TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC")
 MHZ = re.compile(r"([\d.]+) MHz")
 # What a title says that a name need not, or says in signs that not every
 # keyboard has: fractions of a second, "Channel 3 / 5", "40.0–120.0 MHz"
-SHORTER = ((r"(:\d\d)\.\d+", r"\1"), (r"^(\w+ \d+) / \d+$", r"\1"), ("–", "-"), ("−", "minus"), (",", ""))
+SHORTER = (
+    (r"(:\d\d)\.\d+", r"\1"), (r"^(\w+ \d+) / \d+$", r"\1"), ("–", "-"), ("−", "minus"), (",", ""),
+    *((rf"\b{said}\b", product) for product, said in IN_TITLES.items()),  # (a name has no "/")
+)
 NOT_IN_NAMES = re.compile(r'[\\/:*?"<>|\s]+')  # (of files, on any system)
 
 
@@ -50,6 +54,16 @@ def remember_folder(path):
     QSettings("SolarViewer", "SolarViewer").setValue(FOLDER, os.path.dirname(os.path.abspath(path)))
 
 
+def times_between(titles, to=" to "):
+    """From when to when the images were taken that have these ``titles``, each a list of
+    facts, "2023-03-10 13:25:00 to 13:29:54 UTC"; "" if all are of one time, or none says it."""
+    times = [match for title in titles for fact in title if (match := TIME.fullmatch(re.sub(*SHORTER[0], fact)))]
+    if len({match[0] for match in times}) < 2:
+        return ""
+    first, last = (when(times, key=lambda match: match[0]) for when in (min, max))
+    return f"{first[1]} {first[2]}" + (f"{to}{last[2]}" if first[1] == last[1] else f" to {last[1]} {last[2]}") + " UTC"
+
+
 def telling_name(titles, to_the_second=True):
     """The name, without an extension, of a file with images that have these
     ``titles``, each a list of facts: when they were taken, then what they have
@@ -63,11 +77,8 @@ def telling_name(titles, to_the_second=True):
         return ""
     facts = [fact for fact in titles[0] if all(fact in title for title in titles)]
     if len(titles) > 1:
-        times = [match for title in titles for fact in title if (match := TIME.fullmatch(fact))]
-        if len({match[0] for match in times}) > 1:
-            first, last = (when(times, key=lambda match: match[0]) for when in (min, max))
-            until = f"-{last[2]}" if first[1] == last[1] else f" to {last[1]} {last[2]}"
-            facts.insert(0, f"{first[1]} {first[2]}{until} UTC")
+        if ends := times_between(titles, to="-"):
+            facts.insert(0, ends)
         frequencies = {float(match[1]): match[1] for title in titles for fact in title if (match := MHZ.fullmatch(fact))}
         if len(frequencies) > 1:
             facts.append(f"{frequencies[min(frequencies)]}-{frequencies[max(frequencies)]} MHz")

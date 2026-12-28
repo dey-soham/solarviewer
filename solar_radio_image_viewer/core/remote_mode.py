@@ -474,9 +474,9 @@ class RemoteModeMixin:
         name = self.remote_connection.username if state else ""
         connected, away = state == "connected", state not in ("", "connected")
 
-        # (with a server, what can be done with it stands in the place of Connect;
-        # while it cannot be reached, another can be connected to)
-        self.connect_remote_act.setVisible(not connected)
+        # (with a server, what can be done with it stands in the place of Connect, and so
+        # does the way to another)
+        self.connect_remote_act.setVisible(not state)
         self.server_menu.setTitle(f"Server ({server})" if state else "Server")
         for action in self.server_menu.actions():
             action.setVisible(bool(state))
@@ -486,7 +486,6 @@ class RemoteModeMixin:
         for action, now in ((self.connect_remote_act, not state), (self.browse_remote_act, state)):
             action.setShortcuts([QKeySequence(key) for key in COMMANDS["connect"].keys] if now else [])
         self.create_there_act.setVisible(connected)
-        self.other_server_act.setVisible(connected)  # (else "Connect to a server…" is there)
         self.reconnect_remote_act.setVisible(away)
         self.reconnect_remote_act.setEnabled(state != "reconnecting")
         self.reconnect_remote_act.setText(
