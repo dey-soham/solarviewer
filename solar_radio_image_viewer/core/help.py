@@ -81,6 +81,8 @@ class HelpMixin:
 
         if self.first_steps is not None:
             self.first_steps.end()
+        if self.full_screen.on:
+            self.full_screen.toggle()  # (which hides most of what they show)
         notice_of(self).hide()  # (what offered them)
         self.first_steps = FirstSteps(self)
         self.first_steps.ended.connect(self._first_steps_over)

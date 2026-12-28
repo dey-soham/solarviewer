@@ -7,7 +7,7 @@ then the next card comes. Next and "Skip the rest" are on every card as well.
 A few times a second the window is looked at: where the things are, and what of them
 is another than when the card came. So nothing in the window needs to know of these
 steps, and they hold on through another size, theme or tab, and through what a
-dialog, for which they make way, has done.
+dialog, for which they make way as for the full screen, has done.
 
 ``Step`` is what one card is about, ``STEPS`` are all of them, in their order;
 ``FirstSteps`` goes through them on a window.
@@ -265,9 +265,18 @@ class OnThePicture(Step):
         return now.place(_section_of(now.pane.show_beam_checkbox))
 
     def says(self, now):
-        has_beam = any(row.switch is now.pane.show_beam_checkbox for row in self._rows(now))
-        beam = "the beam (the finest detail there can be), " if has_beam else ""
-        return f"What helps to read the picture, each with a switch: {beam}the Sun's edge, grids, contours, a scale."
+        pane, there = now.pane, [row.switch for row in self._rows(now)]
+        grids = sum(grid in there for grid in (pane.show_sun_grid_checkbox, pane.show_grid_checkbox))
+        listed = [
+            words for words, is_there in (
+                ("the beam (the finest detail there can be)", pane.show_beam_checkbox in there),
+                ("the Sun's edge", pane.show_solar_disk_checkbox in there),
+                ("a grid" if grids == 1 else "grids", grids),
+                ("contours", pane.show_contours_checkbox in there),
+                ("a scale", pane.show_scale_bar_checkbox in there),
+            ) if is_there
+        ]
+        return f"What helps to read the picture, each with a switch: {', '.join(listed)}."
 
     def asks(self, now):
         pane = now.pane
@@ -766,12 +775,13 @@ class FirstSteps(QObject):
     def _look(self):
         if not self._window.isVisible() or _hand_at_work():
             return
-        if self._in_a_dialog():
+        alone = self._window.full_screen.on  # (the picture, without what most of the cards are about)
+        if alone or self._in_a_dialog():
             if not self._made_way:
                 self._made_way = True
                 self.card.hide()
                 self._shade.hide()
-                if self.step is not None:
+                if self.step is not None and not alone:
                     self.step.made_way(self._window)
             return
         now = Now(self._window)
