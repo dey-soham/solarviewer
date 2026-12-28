@@ -41,7 +41,7 @@
 *   **Title, Labels and Fonts** are set in a small window beside the picture, which draws each change.
 
 ### All Images
-*   **All Images** (O, **Overview** before) shows the whole folder at once, each picture as large as fits, in order of time or by time and frequency. The brightest is marked, and so are those that seem broken. The one under the pointer is shown larger, with its peak. Type a time or a number to go to it.
+*   **All Images** (O), **Overview** before, shows the whole folder at once, each picture as large as fits, in order of time or by time and frequency. The brightest is marked, and so are those that seem broken. The one under the pointer is shown larger, with its peak. Type a time or a number to go to it.
 *   **What You Select** can be put side by side, made into a composite, a figure or a video, or stepped through alone: the foot of the page has a button for each. Its range is found from the images selected, so that no burst is cut off.
 *   **By Time and Frequency** is there about a second after it is asked for, with ten thousand images, too. It took 25 seconds.
 
