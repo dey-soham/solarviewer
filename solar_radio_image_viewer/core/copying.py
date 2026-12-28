@@ -90,7 +90,11 @@ class CopyingMixin:
             return
         if pane.selected_region is not None:
             self.copy_region_numbers()
-            return
+        else:
+            self.copy_image_numbers(pane)
+
+    def copy_image_numbers(self, pane):
+        """The numbers of the whole image of the ``pane``, and what they are of."""
         head = f"{pane.shown_title()}, Stokes {pane.stokes_combo.currentText()}: the whole image"
         QApplication.clipboard().setText("\n".join([head, *pane.image_numbers()]) + "\n")
         toast(self, "Numbers of the whole image copied")

@@ -37,6 +37,7 @@ ONE_IMAGE_NEEDED = "The composite has its own colours: show this image alone (C)
 SERIES_NEEDED = "There is no other image to play"  # (the player says more: Player.why_not)
 FREQUENCIES_NEEDED = "This needs images at several frequencies, in one folder or in folders named FREQ_…MHz beside each other"
 CUBE_NEEDED = "This image is no cube: it has one channel"
+RADIO_NEEDED = "This is no radio image: its noise is not measured"
 POLARIZATION_NEEDED = "This image has one Stokes parameter, or none"
 UNIT_NEEDED = "This needs an image in Jy/beam or K that says what its beam is"
 PLACE_NEEDED = "This needs an image with coordinates on the sky"

@@ -60,9 +60,9 @@ def _names(control):
 
 # A target that is no menu command: what it is, and where
 _PLACES = {
-    "button": "the {} button of the inspector",
-    "switch": "the {} switch of the inspector",
-    "tool": "the {} tool beside the image",
+    "button": "the {} button beside the picture",
+    "switch": "the {} switch beside the picture",
+    "tool": "the {} tool beside the picture",
 }
 
 
