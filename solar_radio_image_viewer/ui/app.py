@@ -362,8 +362,10 @@ def apply_theme(app=None):
         qt_palette.setColor(role, QColor(color))
     for role in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText, QPalette.PlaceholderText):
         qt_palette.setColor(QPalette.Disabled, role, QColor(palette["text_off"]))
-    app.setPalette(qt_palette)
-    app.setStyleSheet(theme_manager.stylesheet)
+    sheet = theme_manager.stylesheet
+    if app.styleSheet() != sheet or app.palette() != qt_palette:  # (each time costs Qt half a second an image)
+        app.setPalette(qt_palette)
+        app.setStyleSheet(sheet)
 
     matplotlib = sys.modules.get("matplotlib")
     if matplotlib is not None:

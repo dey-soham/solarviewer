@@ -18,7 +18,9 @@ a dynamic spectrum in the dynamic spectrum viewer. To a tool that said hello:
 viewer {"images": [{"time": "<UTC ISO time>", "freq_mhz": f, "bandwidth_mhz":
 b, "exposure_s": s, "letter": "A"}, ...]}: the images on screen here, the
 active pane's first (on_screen.py), whenever they change, at most ten times a
-second. What an end does not know of a message it leaves alone.
+second, and {"no_image": "<why>"}, where none is shown for the time it asked
+for, as all are of other times. What an end does not know of a message it
+leaves alone.
 """
 
 import functools
@@ -37,12 +39,13 @@ from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
 from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency
+from ..processing.composite_words import offset_text
 from ..processing.fits_io import is_casa_image
 from ..processing.image_meta import casa_header, exposure_time, image_header
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
-from .image_of_time import ROUNDED, by_headers, by_names
+from .image_of_time import FAR, ROUNDED, by_headers, by_names
 from .on_screen import images_on_screen
 
 ENV = "SOLARVIEWER_LINK"
@@ -110,6 +113,7 @@ class ToolLink(QObject):
         self._times = {}  # (remote, folder files) -> the Images, of the last few
         self._listings = {}  # (what lists it, remote, folder) -> (stamp, listing)
         self._request = 0  # the latest request (earlier ones are dropped)
+        self._asker = None  # the socket of the tool it came from
         self._looking = None  # the request of a time dragged along whose image is looked for
         self._waits = None  # the last time it was dragged to since then, which is asked for after that
         self._showing = False  # an image is being opened for one, waiting in an event loop
@@ -264,6 +268,7 @@ class ToolLink(QObject):
             if "hello" in message:
                 self._hello(str(message["hello"]), message.get("pid"), socket)
             if times and message is times[-1]:  # (those before it are of no use any more)
+                self._asker = socket
                 QTimer.singleShot(
                     0, lambda m=message: self.show_time(m["show_time"], m.get("freq_mhz"), m.get("passing"))
                 )
@@ -526,7 +531,10 @@ class ToolLink(QObject):
         if found is None:
             self._status(f"The images in {folder} have no observation times")
             return
-        index, gap, freq = found
+        if found.span is not None and passing is None:
+            self._say_none(tab, found.span, target)
+            return
+        index, gap, freq, _span = found
         freq = f", {freq:.2f} MHz" if freq is not None else ""
         self._showing = True
         dragged = shown = False
@@ -554,7 +562,24 @@ class ToolLink(QObject):
     def _say_shown(self, name, gap, target, freq=""):
         """The image ``name`` is on screen, ``gap`` seconds from the time
         asked for."""
-        self._status(f"{name}: {gap:.0f} s from {target:%H:%M:%S}{freq}")
+        away = f"{gap:.0f} s" if gap <= FAR else offset_text(gap)[1:]
+        self._status(f"{name}: {away} from {target:%H:%M:%S}{freq}")
+
+    def _say_none(self, tab, span, target):
+        """To the tool that asked: no image is shown, as those of ``tab``'s
+        folder (the first and the last time in ``span``), and of the cube in it,
+        are of other times."""
+        times = [*span, *filter(None, tab.planes().series_of(tab.plane)[1])]
+        first, last = min(times), max(times)
+        those = "image open in SolarViewer is" if first == last else "images open in SolarViewer are"
+        if first.date() != last.date():
+            when = f"{first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M}"
+        else:
+            to = f" to {last:%H:%M}" if (first.hour, first.minute) != (last.hour, last.minute) else ""
+            when = f"{first:%Y-%m-%d, %H:%M}{to}"
+        gap = f", but none is of about {target:%H:%M}" if first < target < last else ""
+        if self._asker in self._sockets():
+            self._write(self._asker, {"no_image": f"The {those} of {when} UTC{gap}"})
 
     def _come_forward(self, passing):
         """The window is in front, unless a time is dragged along in the tool."""

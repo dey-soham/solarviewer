@@ -137,10 +137,10 @@ NO_LANE = ("context",)  # a whole plot of its own, seen on the sheet only
 # Drawn with low frequency up; the stack turns these over, nothing else does
 FLIPPED = ("orfees", "nda")
 
-THIN_LANE = CONTROL_HEIGHT  # a lane of one line, with room for its link
-LEAST_LANE = 36  # of a lane with an image: the two lines of its gutter
+THIN_LANE = CONTROL_HEIGHT - 1  # a lane of one line, with room for its link: nine fit a window 640 px high
+LEAST_LANE = 36  # of a lane with an image in a saved stack: the two lines of its gutter
 LANE_GAP = 3
-GROUND_RULE = 5  # of the room over the first lane in space, its rule in the middle
+GROUND_RULE = 5  # of the row over the lanes in space, its line in the middle
 SHEET_GAP = SPACE_S
 CAPTION_HEIGHT = 20
 GUTTER_LINE = 15  # the name's line in a lane's gutter
@@ -602,7 +602,6 @@ class TimeRow(QWidget):
     def __init__(self, axis, parent=None):
         super().__init__(parent)
         self.axis = axis
-        self.rule_above = False
         self._press = self._drag = None  # where a click or a drag to zoom began, and has got to
         themed(self, lambda palette: self.update())
 
@@ -748,7 +747,7 @@ class SpectrumLane(TimeRow):
     def place_children(self):
         """In the line of the lane's message, which is the middle of its body."""
         left, _right = self.column()
-        middle = ((GROUND_RULE if self.rule_above else 0) + self.height() - LANE_GAP) / 2
+        middle = (self.height() - LANE_GAP) / 2
         self.activity.adjustSize()
         self.activity.move(int(left) + SPACE_S, int(middle - self.activity.height() / 2))
         self.action.adjustSize()
@@ -774,12 +773,9 @@ class SpectrumLane(TimeRow):
             self.tab.spectrum_menu(self.source.key, event.globalPos())
 
     def paint_row(self, painter, width, height, left, right, start, end, palette):
-        top = GROUND_RULE if self.rule_above else 0
-        if self.rule_above:
-            painter.setPen(QColor(palette["line"]))
-            painter.drawLine(0, GROUND_RULE // 2, int(right), GROUND_RULE // 2)
-        body = QRectF(left, top, right - left, height - top - LANE_GAP)
-        self.paint_gutter(painter, QRectF(0, top, left - SPACE_S, body.height()), body.height() > THIN_LANE, palette)
+        body = QRectF(left, 0, right - left, height - LANE_GAP)
+        tall = body.height() >= 2 * GUTTER_LINE - 1  # (for both lines of the gutter)
+        self.paint_gutter(painter, QRectF(0, 0, left - SPACE_S, body.height()), tall, palette)
         painter.setFont(text_font(FONT_CAPTION))
         if self.has_time():
             self.paint_time(painter, body, start, end, palette)
@@ -844,6 +840,23 @@ class SpectrumLane(TimeRow):
             text = f"No data {hhmm(a)}–{hhmm(b)}"
             if x(shown_b) - x(shown_a) > painter.fontMetrics().horizontalAdvance(text) + SPACE_M * 2:
                 _chip(painter, (x(shown_a) + x(shown_b)) / 2, body.center().y(), text, palette)
+
+
+class GroundRule(TimeRow):
+    """The line between the lanes of the ground and the ``lanes`` in space."""
+
+    def __init__(self, axis, lanes):
+        super().__init__(axis)
+        self.lanes = lanes
+        self.setFixedHeight(GROUND_RULE)
+        self.setCursor(Qt.CrossCursor)
+
+    def has_time(self):
+        return any(lane.has_time() and not lane.isHidden() for lane in self.lanes)
+
+    def paint_row(self, painter, width, height, left, right, start, end, palette):
+        painter.setPen(QColor(palette["plot_grid"]))
+        painter.drawLine(0, height // 2, int(right), height // 2)
 
 
 def label_places(marks, labels, body, metrics):
@@ -1267,6 +1280,9 @@ class RadioSpectraTabMixin:
             lane = SpectrumLane(source, self)
             self.spectrum_lanes[source.key] = lane
             self.spectra_stack_layout.addWidget(lane)
+        in_space = [lane for lane in self.spectrum_lanes.values() if lane.source.space]
+        self.ground_rule = GroundRule(self.day_axis, in_space)
+        self.spectra_stack_layout.insertWidget(self.spectra_stack_layout.indexOf(in_space[0]), self.ground_rule)
         self.callisto_lane = CallistoLane(self)
         self.callisto_lane.hide()
         self.spectra_stack_layout.addWidget(self.callisto_lane)
@@ -1311,7 +1327,8 @@ class RadioSpectraTabMixin:
     # ------------------------------------------------------------------ states
 
     def _rows(self):
-        return [*self.spectrum_lanes.values(), self.callisto_lane]
+        items = (self.spectra_stack_layout.itemAt(place) for place in range(self.spectra_stack_layout.count()))
+        return [item.widget() for item in items if item.widget() is not None]
 
     def _lanes_menu(self):
         """The sources of this date to have on the stack; all of them to begin
@@ -1354,27 +1371,26 @@ class RadioSpectraTabMixin:
         """Who is on the stack and how tall: a lane with nothing in the window
         gives up its height."""
         keys = self._spectra_keys()
-        first_space = True
-        # The height all of them take with an image, and the bursts under them:
-        # a zoom leaves the window's least height alone
+        in_space = False
+        # The least height of all of them, and of the bursts under them: a zoom
+        # leaves that of the window alone
         least = THIN_LANE
         for source in SOURCES:
             lane = self.spectrum_lanes[source.key]
             exists = source.key in keys
             shown = exists and self._on_stack(source.key) and not lane.unread()
             lane.setVisible(shown)
-            lane.rule_above = shown and source.space and first_space
-            first_space = first_space and not (shown and source.space)
+            in_space = in_space or shown and source.space
             if shown:
-                least += LEAST_LANE + (GROUND_RULE if lane.rule_above else 0)
+                least += THIN_LANE
             if self._lanes_coming or not shown:
                 pass  # they change once, when all of them are in
             elif lane.full():
-                lane.setMinimumHeight(LEAST_LANE + (GROUND_RULE if lane.rule_above else 0))
+                lane.setMinimumHeight(THIN_LANE)
                 lane.setMaximumHeight(16777215)
                 self.spectra_stack_layout.setStretchFactor(lane, 1)
             else:
-                lane.setFixedHeight(THIN_LANE + (GROUND_RULE if lane.rule_above else 0))
+                lane.setFixedHeight(THIN_LANE)
                 self.spectra_stack_layout.setStretchFactor(lane, 0)
             tile = self.spectrum_tiles[source.key]
             tile.band.setText(self._tile_band(lane))
@@ -1384,6 +1400,8 @@ class RadioSpectraTabMixin:
             if lane.state == WAITING:
                 tile.activity.start(lane.message)
                 tile.activity.adjustSize()
+        self.ground_rule.setVisible(in_space)
+        least += GROUND_RULE if in_space else 0
         # (the empty page has no lanes to make room for)
         self.spectra_stack.setMinimumHeight(least if self._any_lane_in_use() else 0)
         self._say_spectra_notes()
@@ -1925,7 +1943,11 @@ class RadioSpectraTabMixin:
         meta = QFontMetrics(text_font(FONT_CAPTION))
         said = meta.boundingRect(0, 0, width, 0, Qt.TextWordWrap, caveats).height() if caveats else 0
         foot += said + SPACE_XS if caveats else 0
-        height = head + sum(row.height() for row in kept) + foot
+        # (in a low window a lane has one line, and does without its band)
+        heights = [
+            max(row.height(), LEAST_LANE) if isinstance(row, SpectrumLane) and row.full() else row.height() for row in kept
+        ]
+        height = head + sum(heights) + foot
         image = QImage((width + 2 * margin) * 2, (height + 2 * margin) * 2, QImage.Format_RGB32)
         image.fill(QColor(palette["window"]))
         painter = QPainter(image)
@@ -1939,15 +1961,15 @@ class RadioSpectraTabMixin:
         painter.drawText(QRectF(0, 0, width, 20), Qt.AlignVCenter | Qt.AlignLeft, title)
         self._paint_ruler(painter, left, right, 20, palette)
         y = head
-        for row in kept:
+        for row, tall in zip(kept, heights):
             painter.save()
             painter.translate(0, y)
-            row.paint_row(painter, width, row.height(), left, right, axis.start, axis.end, palette)
+            row.paint_row(painter, width, tall, left, right, axis.start, axis.end, palette)
             if axis.cursor is not None:
                 x = left + (axis.cursor - axis.start) / (axis.end - axis.start) * (right - left)
-                paint_cursor(painter, x, row.height(), left, right, palette)
+                paint_cursor(painter, x, tall, left, right, palette)
             painter.restore()
-            y += row.height()
+            y += tall
         painter.setPen(QColor(palette["text_3"]))
         painter.setFont(text_font(FONT_CAPTION))
         if caveats:
