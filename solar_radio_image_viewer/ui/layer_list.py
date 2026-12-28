@@ -9,7 +9,7 @@ core/composite_layers.py fills it and does what is asked for.
 from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPen
+from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .controls import Section
-from .icons import set_icon
+from .icons import RING, TILE, draw_tile, set_icon
 from .image_rows import BUTTON, VALUES_END, ImageRows, LayerRow
 from .level_chips import LevelChips
 from .looks import GAMMA_MAX, GAMMA_MIN
@@ -95,7 +95,7 @@ class ColourTiles(QWidget):
 
     chosen = pyqtSignal(str)
     other_wanted = pyqtSignal()
-    TILE, APART, EDGE = 14, 5, 3
+    APART, EDGE = 5, RING
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -130,7 +130,7 @@ class ColourTiles(QWidget):
     def _step(self):
         """From one tile to the next: closer where there is less room."""
         room = self.width() - self.EDGE - BUTTON
-        return min(self.TILE + self.APART, max(room, 1) / max(len(self._colours), 1))
+        return min(TILE + self.APART, max(room, 1) / max(len(self._colours), 1))
 
     def _place(self):
         end = self.EDGE + round(len(self._colours) * self._step())
@@ -142,10 +142,10 @@ class ColourTiles(QWidget):
         return number if 0 <= number < len(self._colours) else None
 
     def sizeHint(self):
-        return QSize(self.EDGE + 9 * (self.TILE + self.APART) + BUTTON, CONTROL_HEIGHT)
+        return QSize(self.EDGE + 9 * (TILE + self.APART) + BUTTON, CONTROL_HEIGHT)
 
     def minimumSizeHint(self):
-        return QSize(self.EDGE + 9 * self.TILE + BUTTON, CONTROL_HEIGHT)
+        return QSize(self.EDGE + 9 * TILE + BUTTON, CONTROL_HEIGHT)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -155,16 +155,11 @@ class ColourTiles(QWidget):
         if not self._colours:
             return
         painter, now = QPainter(self), self._index()
-        painter.setRenderHint(QPainter.Antialiasing)
+        ring = theme_manager.palette["accent_text" if self.hasFocus() else "text"]
         for number, (_name, colour) in enumerate(self._colours):
-            tile = QRectF(self.EDGE + number * self._step(), (self.height() - self.TILE) / 2, self.TILE, self.TILE)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(colour))
-            painter.drawRoundedRect(tile, 4, 4)
-            if number == now:
-                painter.setBrush(Qt.NoBrush)
-                painter.setPen(QPen(QColor(theme_manager.palette["accent_text" if self.hasFocus() else "text"]), 1.5))
-                painter.drawRoundedRect(tile.adjusted(-2.25, -2.25, 2.25, 2.25), 6, 6)
+            tile = QRectF(self.EDGE + number * self._step(), (self.height() - TILE) / 2, TILE, TILE)
+            draw_tile(painter, tile, [colour], ring=ring if number == now else None)
+        painter.end()
 
     def event(self, event):
         if event.type() == event.ToolTip and self._at(event.x()) is not None:
@@ -446,6 +441,7 @@ class LayersBlock(QWidget):
         self.own_button, self.one_button = self.scales.findChildren(QPushButton)
         self.own_button.setToolTip("Every image is in full colour at its own peak: how strong they are, the key says")
         self.scales.chosen.connect(lambda index: self.changed.emit({"scale": ("own", "one")[index]}))
+        self.ways.glides = self.scales.glides = False
         self.scale_row = field_row("100% is", self.scales)
         self.floor = PercentEdit(0, 95)
         self.floor.setAccessibleName("Colour from, in per cent of the peak")

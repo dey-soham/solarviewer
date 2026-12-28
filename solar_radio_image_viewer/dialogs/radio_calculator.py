@@ -207,7 +207,7 @@ class _Value(NumberEdit):
         copier.setObjectName("RowButton")
         copier.setFocusPolicy(Qt.NoFocus)  # (Tab goes from field to field: what is in one is copied with Ctrl+C)
         copier.setCursor(Qt.ArrowCursor)
-        set_icon(copier, "copy", 14)
+        set_icon(copier, "copy")
         copier.setAccessibleName(f"Copy: {self._name}")
         copier.setToolTip("Copy it with its unit")
         copier.clicked.connect(self.copy_with_unit)
