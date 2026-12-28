@@ -84,10 +84,11 @@ class KeysHome(QObject):
             picture.setFocus(Qt.OtherFocusReason)
 
     def entered(self):
-        """Enter was pressed in a field, which has taken it. (Where a path is
-        entered the keys go with the image that it opens.)"""
+        """Enter was pressed in a field, which has taken it, unless what it says
+        is wrong and has to be mended. (Where a path is entered the keys go with
+        the image that it opens.)"""
         field = self._window.focusWidget()
-        if field is self._window.came_by_tab or isinstance(field, PathEdit):
+        if field is self._window.came_by_tab or isinstance(field, PathEdit) or field.property("tone") == "error":
             return
         quiet = field.blockSignals(True)  # (left, it would say once more that it was edited, and all be drawn again)
         self.give_back()
