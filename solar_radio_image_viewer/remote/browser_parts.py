@@ -943,7 +943,7 @@ class HeaderDialog(QDialog):
         as_search_field(self.search)
         self.search.textChanged.connect(self._show_matching)
         self.head.add_step(self.search)
-        self.head.add_step("Copy all", self._copy).setToolTip("Copy the header as the file has it")
+        self.head.add_step("Copy all", self._copy, icon="copy").setToolTip("Copy the header as the file has it")
         self.table = HeaderTable(fits.Header.fromstring(self._lines, sep="\n"))
         self.nothing = empty_note("")
         self._pages = QStackedWidget()

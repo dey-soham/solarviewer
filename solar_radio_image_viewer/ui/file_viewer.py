@@ -46,9 +46,7 @@ from .icons import add_icon, icon
 from .messages import say
 from .open_image import path_from_text
 from .recent_files import told_apart
-from .status_line import StatusLine
 from .styles import SPACE_XS
-from .tab_order import ReadingOrder
 from .widgets import PathEdit, as_typed
 from .work_window import ViewWindow
 
@@ -168,7 +166,7 @@ class EmptyPage(QWidget):
             self.form.fit(event.size())
 
 
-class FileViewer(ReadingOrder, ViewWindow):
+class FileViewer(ViewWindow):
     """See the module. ``title`` is that of the window while nothing is open,
     ``remembers`` the name its size is kept by, ``what`` one of the files it shows,
     in words, and ``recent`` the RecentList of them."""
@@ -185,8 +183,7 @@ class FileViewer(ReadingOrder, ViewWindow):
         self.head.subject.hide()  # (the path says it)
         self.head.add_lead(self.open_field)
         self.head.layout().setStretchFactor(self.open_field, 100)
-        self.status_line = StatusLine()
-        self.setStatusBar(self.status_line)
+        self.add_status_line()
         self.empty_page = EmptyPage()
         self.empty_page.form.pathRequested.connect(self._open)
         self.stack = QStackedWidget()

@@ -279,7 +279,7 @@ class FitBlock(Section):
                 ("length", "width", "angle"), beam, ("arcsec", "arcsec", "deg")
             )]
         return [
-            f"Source in {self._region.name} of {pane.shown_title()}, Stokes {stokes}: a 2D Gaussian on {ground}",
+            f"Source in {self._region.name} of {pane.shown_title()}, {product_words(stokes)}: a 2D Gaussian on {ground}",
             "Quantity\tValue\tError\tUnit",
             *(
                 "\t".join((name, f"{value:.9g}", f"{error:.3g}" if error else "", unit)).rstrip()
