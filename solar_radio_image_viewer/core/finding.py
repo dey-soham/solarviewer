@@ -1,10 +1,12 @@
 """
 What is typed to find one of many images: its number, its time, a frequency or a
 part of its name. Read here, without a window, for the card that asks for it
-(dialogs/find_image.py) and for the fields of the page Time.
+(dialogs/find_image.py) and for the fields of the page Time. And which files of a
+folder are gone through: those that a filter lets through, a glob or their names.
 """
 
 import fnmatch
+import glob
 import re
 from datetime import date
 from typing import NamedTuple, Optional
@@ -18,6 +20,7 @@ _CLOCK = re.compile(r"(?:(\d{4})-(\d\d?)-(\d\d?)[T ]+)?(\d{1,2}):(\d{0,2})(?::(\
 _DIGITS = re.compile(r"([01]\d|2[0-3])([0-5]\d)([0-5]\d)?")
 _FREQUENCY = re.compile(r"(\d+(?:[.,]\d+)?) ?([kMG])Hz", re.I)
 _IN_MHZ = {"k": 1e-3, "m": 1.0, "g": 1e3}
+OR = "|"  # between the names in a filter for files that were chosen one by one
 
 
 class Found(NamedTuple):
@@ -129,3 +132,20 @@ def let_through(text, names):
         places.append((at, like[at:at + len(word)]))
     pattern = f"*{'*'.join(word for _at, word in sorted(places))}*"
     return pattern, [name for name in found if fnmatch.fnmatchcase(name, pattern)]
+
+
+def only_these(names):
+    """The filter that lets the files with these ``names`` through, and no others."""
+    return OR.join(glob.escape(name).replace(OR, "?") for name in names)
+
+
+def lets_through(pattern):
+    """Whether the filter ``pattern`` lets a file through, as a function of its name."""
+    parts = pattern.split(OR)
+    names, globs = {one for one in parts if not is_pattern(one)}, [one for one in parts if is_pattern(one)]
+    return lambda name: name in names or any(fnmatch.fnmatch(name, one) for one in globs)
+
+
+def how_chosen(pattern):
+    """What the files are that the filter ``pattern`` lets through, in the words after their number."""
+    return "chosen in All images" if OR in pattern else f"named {pattern}"
