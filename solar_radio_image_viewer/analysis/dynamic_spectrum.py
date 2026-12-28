@@ -191,7 +191,8 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             ),
             np.log10(self._mhz) if self._logarithmic_axis else self._mhz, missing_between(self._mhz),
         )
-        seen = np.concatenate([values[part.start : part.stop] for values, part in zip(unbroken(self.map.rows), shown)])
+        whole = unbroken(self.map.rows, model.timed)
+        seen = np.concatenate([values[part.start : part.stop] for values, part in zip(whole, shown)])
         typed = self.ranges.get(self.map_key)
         if typed is None or typed[0] <= self.lowest:
             typed = usual_range(AS_MEASURED, seen[seen > 0] if self.logarithmic else seen)
