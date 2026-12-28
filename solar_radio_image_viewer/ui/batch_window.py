@@ -843,9 +843,10 @@ class BatchWindow(WorkWindow):
     def _stopped(self):
         self._say_count("Stopped")
         self._goes_on = bool(self.made_images)
+        self.stopped("What was done by then is kept" if self._goes_on else "Stopped")
         if self._goes_on:
             self.main_button.setText(self.GO_ON)
-        self.stopped("What was done by then is kept" if self.made_images else "Stopped")
+            self.cancel_button.setText("Close")  # (there is nothing that it would take back)
 
     def _done(self):
         made, failed = how_many(self.made_images, FILES), len(self._failed)
