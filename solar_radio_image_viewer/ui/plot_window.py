@@ -164,9 +164,14 @@ class PlotWindow(ViewWindow):
         self.moves.changed.connect(lambda: self.pointed.explain(how_to_go_about(self.moves)))
         for key, slot in (
             ("Left", lambda: self.moves.move(-KEY_PAN_FRACTION)), ("Right", lambda: self.moves.move(KEY_PAN_FRACTION)),
-            ("Esc", self.close),
+            ("Esc", self.escape),
         ):
             QShortcut(QKeySequence(key), self, slot)
+
+    def escape(self):
+        """Give up a drag, else leave."""
+        if not self.moves.cancel():
+            self.close()
 
     def read_figure(self):
         """Have ``words_at`` say what is under the pointer, on a canvas of Matplotlib."""

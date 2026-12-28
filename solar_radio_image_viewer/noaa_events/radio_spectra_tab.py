@@ -1176,7 +1176,15 @@ class SpectrumViewer(LargeView):
             QShortcut(QKeySequence(keys), self, partial(self.step, by))
         self.data_btn = self.add_step(OPEN_AS_DATA, lambda: self.tab.open_as_data(self.key), main=True)
         self.data_btn.setToolTip(DATA_TIP)
+        self.view.told_at = self.time_text_at
         tab.day_axis.cursor_changed.connect(self.show_marker)
+
+    def time_text_at(self, x, y):
+        """What stands beside the pointer at that pixel of the picture: the time, if it is on a
+        plot whose times are known."""
+        registration = self.shown()[1] if self.key is not None else None
+        hours = None if registration is None else registration.hours_at(x, y)
+        return "" if hours is None else f"{self.tab.day_axis.time_text(hours)} UTC"
 
     def show_source(self, key):
         lane = self.tab.spectrum_lanes[key]

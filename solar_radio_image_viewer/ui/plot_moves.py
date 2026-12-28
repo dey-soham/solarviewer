@@ -305,6 +305,15 @@ class PlotMoves(QObject):
         self._set(ax, change)
         self._come_to_rest()
 
+    def cancel(self):
+        """Give up a drag; True if there was one."""
+        there, self._drag = self._drag is not None, None
+        if there:
+            self.canvas.drawRectangle(None)
+            self.canvas.unsetCursor()
+            self._come_to_rest()
+        return there
+
     def eventFilter(self, canvas, event):
         kind = event.type()
         if kind == QEvent.NativeGesture and event.gestureType() == Qt.ZoomNativeGesture:

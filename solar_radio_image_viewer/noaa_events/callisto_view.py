@@ -12,16 +12,17 @@ from datetime import datetime, timedelta
 from functools import partial
 
 import numpy as np
-from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtCore import QRectF, pyqtSignal
 from PyQt5.QtGui import QImage
-from PyQt5.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from ..pipeline.spectra_common import clock, value_text
+from ..pipeline.spectra_figures import DAY0, name_times
+from ..pipeline.spectrum_canvas import frequency_text, sample_labels
 from ..processing.figure_colours import colour_figure
 from ..ui.download_parts import abandon
-from ..ui.errors import show_error
-from ..ui.messages import toast
-from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import SPACE_S, SPACE_XS, theme_manager
+from ..ui.widgets import FittedCombo
 
 from .cache import _noaa_cache
 from .day_events import burst_name
@@ -37,8 +38,8 @@ MAX_FILES = 8  # two hours of a station, whatever a list says of a burst
 PAD_MINUTES = 2  # around the listed times, which are to the minute
 GAP_SECONDS = 5  # without a sample that make a gap in the plot: a sweep takes 0.25 s
 PLOT_ROWS = 800  # on a linear frequency axis, finer than the plot
-SHORT_PLOT = 8  # seconds: ticks can come closer than a second under this
 CHANNEL_HOLE = 3  # channel spacings from the nearest channel: more is a band with nothing in it
+ALONE = 1.0  # seconds, or MHz: how wide the only sample is, or the only channel, as there is no next one to tell
 
 
 def burst_stations(text):
@@ -66,6 +67,8 @@ def on_frequency_rows(freqs, shown):
     frequency, top row highest, each from the nearest channel: the channels of
     these receivers are not evenly spaced, and a row per channel puts a burst
     at the wrong frequency. Rows in a hole in the band are blank."""
+    if len(freqs) == 1:
+        return shown
     step = (freqs[-1] - freqs[0]) / PLOT_ROWS
     rows = freqs[0] + (np.arange(PLOT_ROWS) + 0.5) * step
     nearest = np.clip(np.searchsorted((freqs[:-1] + freqs[1:]) / 2, rows), 0, len(freqs) - 1)
@@ -74,54 +77,83 @@ def on_frequency_rows(freqs, shown):
     return out[::-1]
 
 
-def time_labels(axes, seconds):
-    """Seconds on the time axis, and tenths on a plot too short for them to
-    tell one tick from the next."""
-    from matplotlib.dates import DateFormatter, num2date
-    from matplotlib.ticker import FuncFormatter
+class StationPlot:
+    """What a station saw at ``times`` (datetime64) and ``freqs`` (MHz): ``data`` (time x
+    frequency), each channel over its median. ``draw`` puts it on a figure for a file, and
+    ``picture`` makes the image for the window, which asks ``told_at`` for what is under
+    the pointer."""
 
-    if seconds < SHORT_PLOT:
-        axes.xaxis.set_major_formatter(FuncFormatter(lambda x, _place: num2date(x).strftime("%H:%M:%S.%f")[:10]))
-    else:
-        axes.xaxis.set_major_formatter(DateFormatter("%H:%M:%S"))
+    def __init__(self, times, freqs, data, title):
+        self.title = title
+        self.seconds = (times - np.datetime64("1858-11-17", "ms")) / np.timedelta64(1, "s")  # (MJD, as the viewer has them)
+        self.freqs, data = own_channels(freqs, data)
+        self.levels = data.T - np.median(data, axis=0)[:, None]  # channel x time
+        self.span = self._ends(self.seconds)
+        self.band = self._ends(self.freqs)
+        self._box = QRectF()  # the plot on the picture, in its pixels
 
+    @staticmethod
+    def _ends(places):
+        """What an axis goes over: from the middle of the first sample to that of the last,
+        and with one alone as far as that is wide."""
+        first, last = float(places[0]), float(places[-1])
+        return (first, last) if last > first else (first - ALONE / 2, first + ALONE / 2)
 
-def spectrum_figure(times, freqs, data, title, dark=False):
-    """A QImage of a spectrum with its axes, each channel against its median:
-    as it is seen, and as it is saved."""
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.dates import date2num
-    from matplotlib.figure import Figure
+    def draw(self, figure, title=True):
+        axes = figure.add_subplot(111)
+        low, high = np.percentile(self.levels, [2, 99.7])
+        rows, seconds = on_frequency_rows(self.freqs, self.levels), self.seconds
+        # One extent over a missing file would stretch the rest across it, and move a burst
+        breaks = np.flatnonzero(np.diff(seconds) > GAP_SECONDS) + 1
+        for first, last in zip(np.r_[0, breaks], np.r_[breaks, len(seconds)]):
+            begin, end = self._ends(seconds[first:last])
+            axes.imshow(
+                rows[:, first:last], aspect="auto", extent=(self._day(begin), self._day(end), *self.band),
+                cmap="viridis", vmin=low, vmax=max(high, low + 1), interpolation="nearest",
+            )
+        axes.set_xlim(*map(self._day, self.span))
+        axes.set_ylim(*self.band)
+        name_times(axes)
+        axes.set_ylabel("Frequency (MHz)")
+        if title:
+            axes.set_title(self.title, wrap=True)
+        return axes
 
-    freqs, data = own_channels(freqs, data)
-    shown = data.T
-    shown = shown - np.median(shown, axis=1, keepdims=True)
-    limits = np.percentile(shown, [2, 99.7])
-    shown = on_frequency_rows(freqs, shown)
-    figure = Figure(figsize=(11, 5), dpi=100)
-    canvas = FigureCanvasAgg(figure)
-    axes = figure.add_subplot(111)
-    # One extent over a missing file would stretch the rest across it, and move a burst
-    seconds = (times - times[0]) / np.timedelta64(1, "s")
-    breaks = np.flatnonzero(np.diff(seconds) > GAP_SECONDS) + 1
-    place = lambda index: date2num(times[index].astype("datetime64[ms]").astype(datetime))
-    for first, last in zip(np.r_[0, breaks], np.r_[breaks, len(times)]):
-        axes.imshow(
-            shown[:, first:last], aspect="auto", extent=(place(first), place(last - 1), freqs[0], freqs[-1]),
-            cmap="viridis", vmin=limits[0], vmax=max(limits[1], limits[0] + 1), interpolation="nearest",
-        )
-    axes.set_xlim(place(0), place(-1))
-    axes.set_ylim(freqs[0], freqs[-1])
-    axes.xaxis_date()
-    time_labels(axes, seconds[-1])
-    axes.set_xlabel("Time (UTC)")
-    axes.set_ylabel("Frequency (MHz)")
-    axes.set_title(title)
-    colour_figure(figure, dark)
-    figure.tight_layout()
-    canvas.draw()
-    width, height = canvas.get_width_height()
-    return QImage(bytes(canvas.buffer_rgba()), width, height, QImage.Format_RGBA8888).copy()
+    @staticmethod
+    def _day(seconds):
+        """That time on an axis of Matplotlib."""
+        return DAY0 + seconds / 86400
+
+    def picture(self, dark=False):
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        figure = Figure(figsize=(11, 5), dpi=100)
+        canvas = FigureCanvasAgg(figure)
+        axes = self.draw(figure)
+        colour_figure(figure, dark)
+        figure.tight_layout()
+        canvas.draw()
+        width, height = canvas.get_width_height()
+        box = axes.bbox
+        self._box = QRectF(box.x0, height - box.y1, box.width, box.height)
+        return QImage(bytes(canvas.buffer_rgba()), width, height, QImage.Format_RGBA8888).copy()
+
+    def told_at(self, x, y):
+        """The time, the frequency and the level at a place of the picture; "" beside the plot."""
+        box, (begin, end), (low, high) = self._box, self.span, self.band
+        if not box.contains(x, y):
+            return ""
+        when = begin + (x - box.left()) / box.width() * (end - begin)
+        frequency = high - (y - box.top()) / box.height() * (high - low)
+        at, channel = int(np.abs(self.seconds - when).argmin()), int(np.abs(self.freqs - frequency).argmin())
+        known = abs(self.seconds[at] - when) <= max(GAP_SECONDS, ALONE) / 2
+        if len(self.freqs) > 1:
+            known &= abs(self.freqs[channel] - frequency) <= CHANNEL_HOLE * np.median(np.diff(self.freqs))
+        if not known:
+            return f"{clock(when, 0)} UTC · {frequency_text(frequency, 1)} · no data"
+        time, frequency = sample_labels(self.seconds, self.freqs, at, channel, least=(0, 2))
+        return f"{time} UTC · {frequency} · {value_text(self.levels[channel, at], 3)} over the median"
 
 
 class BrokenFile(Exception):
@@ -139,6 +171,7 @@ class CallistoSpectrumWorker(StoppableThread):
         super().__init__()
         self.nothing_there = False  # the archive's own answer: another try will not change it
         self.levels = None  # what the picture is made of: (focus code, times, frequencies, data, names of the files)
+        self.plot = None  # and the StationPlot that made it
         self.day, self.station = day, station
         midnight = datetime(day.year, day.month, day.day)
         self.begin = midnight + timedelta(hours=begin, minutes=-PAD_MINUTES)
@@ -210,12 +243,12 @@ class CallistoSpectrumWorker(StoppableThread):
         times, data = times[keep], data[keep]
         freqs = parts[0][1]
         self.levels = focus, times, freqs, data, [item["name"] for item in found]
-        title = f"{self.station} · {self.day} · digits over each channel's median"
+        self.plot = StationPlot(times, freqs, data, f"{self.station} · digits over each channel's median")
         text = (
             f"{self.station}, focus code {focus}: {str(times[0])[11:19]}–{str(times[-1])[11:19]} UTC, "
             f"{freqs[0]:.0f}–{freqs[-1]:.0f} MHz, uncalibrated"
         )
-        return spectrum_figure(times, freqs, data, title, theme_manager.is_dark), text
+        return self.plot.picture(theme_manager.is_dark), text
 
 
 class CallistoView(LargeView):
@@ -229,10 +262,12 @@ class CallistoView(LargeView):
         self.worker = None
         self.burst = self.day = None
         self._levels = None  # what the picture was made of, as callisto_file takes it
+        self._plot = None
+        self.save_btn.setText("Save figure…")
+        self.save_btn.setToolTip("Save figure (Ctrl+S): the whole of it, for a paper, a slide or the web")
         name = QLabel("Station")
         name.setObjectName("Label")
-        self.stations = QComboBox()
-        self.stations.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # the next burst's names can be longer
+        self.stations = FittedCombo()
         self.stations.setToolTip("The stations that reported this burst, those less sure of it last")
         self.stations.activated.connect(lambda _index: self.fetch())
         name.setBuddy(self.stations)
@@ -285,7 +320,8 @@ class CallistoView(LargeView):
         if image is None:
             self.none_came(said, again=not worker.nothing_there)
             return
-        self._levels = worker.levels
+        self._levels, self._plot = worker.levels, worker.plot
+        self.view.told_at = worker.plot.told_at
         self.note.setText(said)
         self.show_picture(image)
         self.data_btn.setVisible(self._levels is not None and self.tab.image.can_be)
@@ -296,17 +332,12 @@ class CallistoView(LargeView):
         self.tab.open_data_file(station, partial(callisto_file, station, *self._levels, str(folder)))
 
     def save(self):
+        from ..dialogs.figure_window import save_plot  # (it writes PDF: a quarter of a second to load)
+        from .save_figure import OfStation
+
         time = hhmm(self.burst[0]).replace(":", "")
-        name = f"eCALLISTO_{self.stations.currentText()}_{self.day:%Y%m%d}_{time}.png"
-        target, _ = ask_save_path(self, "Save spectrum", name, "PNG image (*.png)", ".png")
-        if not target:
-            return
-        try:
-            save_image(self.image, target, "PNG")
-        except OSError as e:
-            show_error(self, "Could not save the spectrum", f"The image could not be saved to:\n{target}", str(e))
-            return
-        toast(self, "Spectrum saved", path=target)
+        name = f"eCALLISTO_{self.stations.currentText()}_{self.day:%Y%m%d}_{time}"
+        save_plot(self, OfStation(self.view, f"{self.stations.currentText()} · {self.head.subject.fullText()}", self._plot), name)
 
     def closeEvent(self, event):
         self._leave_worker()

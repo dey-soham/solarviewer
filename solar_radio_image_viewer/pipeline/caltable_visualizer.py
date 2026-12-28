@@ -611,8 +611,10 @@ class VisualizationApp(FileViewer):
         self.canvas.draw_idle()
 
     def step_back(self):
-        """What was done last to what is seen is undone: the mark of an antenna,
-        its plot alone, then the zoom."""
+        """What was done last to what is seen is undone: a drag that is under way, the
+        mark of an antenna, its plot alone, then the zoom."""
+        if self.plot.moves.cancel():
+            return
         if self._found is not None or self.find_field.text():
             self.find_field.clear()
         elif self.grid == 1 != self._grid_before and self.table is not None and self.way().paged:
