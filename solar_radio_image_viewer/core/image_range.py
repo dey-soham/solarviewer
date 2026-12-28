@@ -499,7 +499,7 @@ class ImageRangeMixin:
 
     ``choose_stretch``, ``cmap_combo``, ``_current_gamma``, ``current_image_data``, ``keep_range_switch``,
     ``_light_the_rule``, ``linked``, ``page``, ``plot_image``, ``range_locked``, ``range_rule``,
-    ``_shown_display``, ``stretch_combo``, ``take_range``
+    ``_shown_display``, ``show_status_message``, ``stretch_combo``, ``take_range``
     """
 
     # The rule the user chose for the range, which holds for the images stepped
@@ -533,7 +533,12 @@ class ImageRangeMixin:
         self.one_range.changed.connect(self._say_one_range)
         _set_quietly(self.keep_range_switch, saved(*SAME_RANGE))
         self.keep_range_switch.toggled.connect(self._same_range_turned)
-        self.keep_range_switch.clicked.connect(_keep_setting)
+        self.keep_range_switch.clicked.connect(self._on_range_switched)
+
+    def _on_range_switched(self, on):
+        """By the user, here or in the menu, while the switch may be out of sight."""
+        _keep_setting(on)
+        self.show_status_message("Range: one for all images" if on else "Range: each image its own")
 
     def set_same_range(self, on):
         """The user has the images in one range (``on``), or each in its own, from

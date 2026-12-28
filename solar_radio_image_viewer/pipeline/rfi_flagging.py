@@ -397,13 +397,11 @@ def search(data, settings=RfiSettings(), stddev=None):  # noqa: B008
     flags = flag_page(data, settings, stddev)
     if not (settings.convrfi and settings.edges and may_take_a_front(flags)):
         return flags, None, None
-    by_edges = flags
-    if settings.sumthreshold or settings.noise and stddev is not None:  # (these find interference in patches too)
-        by_edges = flag_page(data, replace(settings, sumthreshold=False, noise=False))
-    patches = patches_of(by_edges)
-    if not of_a_front(patches):
-        return flags, None, None
-    return flags, flag_page(data, replace(settings, edges=False), stddev), patches
+    without_edges = flag_page(data, replace(settings, edges=False), stddev)
+    # (of what the edge kernels alone take: interference comes in patches too, a double
+    # stroke of lightning, or a block that SumThreshold or the noise image finds)
+    patches = patches_of(flags & ~without_edges)
+    return (flags, without_edges, patches) if of_a_front(patches) else (flags, None, None)
 
 
 # ---------------------------------------------------------------------------
