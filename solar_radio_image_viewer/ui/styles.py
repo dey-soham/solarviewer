@@ -864,7 +864,7 @@ def _buttons(p):
     }}
     QPushButton#StatusButton {{
         padding: 0px {SPACE_S}px;
-        min-height: 20px;
+        min-height: 21px;  /* (in a line of 25: its words stand on that of the others) */
         border-radius: {RADIUS_S}px;
         font-size: {FONT_CAPTION}pt;
     }}
