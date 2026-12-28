@@ -328,6 +328,7 @@ class TimePageMixin:
             self._highest_label.setTexts(f"{value} {line.unit}".strip(), value, f"{word} {when}")
         else:
             self._highest_label.setTexts(f"{word}: being measured" if line.measures else "")
+        self.offer_highest()
         self._highest_line.setVisible(not line.on_server)  # (of theirs there is no curve)
 
         self.follow_switch.setChecked(line.following)
@@ -358,6 +359,13 @@ class TimePageMixin:
         self.video_button.setToolTip(
             f"A video file of the {kind}s of this cube" if line.along_planes else "A video file of the images of this folder"
         )
+
+    def offer_highest(self):
+        """One can go to where the curve is highest, unless one is there."""
+        line = self.timeline
+        elsewhere = line.strip.playing or line.strip.track.highest != line.place_on_screen()
+        self.highest_button.setEnabled(elsewhere)
+        self.highest_button.setToolTip("" if elsewhere else f"The {line.kind} on screen is the one")
 
     def _go_to_highest(self):
         line = self.timeline
