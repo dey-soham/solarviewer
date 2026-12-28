@@ -1,11 +1,11 @@
 """
-A composite as what a video is of: Composite, beside Image series and Single
-image on the Input tab. It is taken from the main window, where it is made and
+A composite as what a video is of, instead of the images of a folder by
+themselves or one image. It is taken from the main window, where it is made and
 its layers are chosen.
 
 The frames follow the images of the folder, as those of a series do: each shows
-the image with those that belong to its time (video/composite.py). What the
-other tabs say of the colours of one image means nothing then.
+the image with those that belong to its time (video/composite.py). The colours of
+one image mean nothing then, and are not there to be chosen.
 """
 
 import glob
@@ -16,21 +16,12 @@ from ...core.file_navigation import _own_pattern
 from ...processing.companions import FREQUENCY
 from ...processing.instruments import detect_instrument
 from ..composite import FIXED, paints
-from .helpers import enable_with_reason
 
-NONE_TAKEN = (
-    "The main window showed no composite: make one there (C on the image), then\n"
-    "press Use current view"
+OWN_COLOURS = (
+    "As in the main window: each image of the composite in the range it has there.\n"
+    "Up to the highest of all: each to its highest peak in all frames"
 )
-OWN_COLOURS = "The composite has its own colours: those of its layers in the main window"
-OWN_RANGES = "Each image of the composite has its own range: the key says it"
 OWN_PRODUCTS = "The composite has the Stokes products it has in the main window"
-RANGE_MODES = (
-    "Fixed range: each image of the composite as it was in the main window\n"
-    "Auto per frame: each to its own peak in every frame, so faint frames show\n"
-    "too, and the brightness is not comparable\n"
-    "Global auto: each to its highest peak in all frames"
-)
 
 
 def pattern_alike(path, header):
@@ -59,15 +50,9 @@ class CompositeSourceMixin:
     viewer_composite = None
 
     def _offer_composite(self, taken):
-        """Composite is ``taken`` from now on, or cannot be chosen (None)."""
+        """The composite is ``taken`` from now on, or there is none to choose (None)."""
         self.viewer_composite = taken
-        enable_with_reason(
-            self.image_composite_radio,
-            bool(taken),
-            "The composite of the main window: a folder and a file pattern, and one frame\n"
-            "for each image found, with the others of its time",
-            NONE_TAKEN,
-        )
+        self.image_composite_radio.setVisible(bool(taken))
         self.composite_label.setText(taken["name"] if taken else "")
         if not taken and self.image_composite_radio.isChecked():
             self.image_series_radio.setChecked(True)
@@ -98,7 +83,7 @@ class CompositeSourceMixin:
         # (the others of its time are in one frame with it: of a folder that has them all, this one is followed)
         self.input_pattern_edit.setText(pattern_alike(tab.composite_files()[1], tab._cached_fits_header or {}))
         if drawing.paints and not (keep_range and before):
-            self.range_mode_combo.setCurrentIndex(FIXED)
+            self._set_range_mode(FIXED)
 
     def _shows_composite(self):
         """Whether the frames show the composite."""
@@ -114,7 +99,7 @@ class CompositeSourceMixin:
         if not self._shows_composite():
             return {}
         options = {"composite": self.viewer_composite["composite"]}
-        if self._paints_composite():  # (the image itself is measured for the line plot, as it is)
+        if self._paints_composite():  # (the image itself is measured for the light curve, as it is)
             options.update(
                 stokes=self.viewer_composite["stokes"], difference="none", radial_filter="", subtract_background=False
             )
@@ -126,10 +111,17 @@ class CompositeSourceMixin:
         painted = self._paints_composite()
         for box in (self.x_min_spinbox, self.x_max_spinbox, self.y_min_spinbox, self.y_max_spinbox):
             box.setMinimum(-box.maximum() if painted else 0)  # (a corona goes on beyond the image)
-        self._follow_display_choices()
+        self.colorbar_check.setText("Key" if painted else "Colorbar, key" if self._shows_composite() else "Colorbar")
+        self.colorbar_check.setToolTip(
+            "The colours of the images, how long after the time of the frame each was\n"
+            "observed and what its colour is full at, beside the picture" if painted
+            else "The colours and the values they stand for, beside the image"
+        )
+        self._follow_difference()
+        self._follow_stokes()
         self._offer_products(self._facts)
         self._show_curves()
 
     def _name_of_image(self):
-        """What the line plot calls the frames' own image."""
+        """What the light curve calls the frames' own image."""
         return self.viewer_composite["image"] if self._shows_composite() else "Image"
