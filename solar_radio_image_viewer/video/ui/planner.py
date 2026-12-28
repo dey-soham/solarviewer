@@ -197,6 +197,15 @@ def parse_time(text, day=None, last=False):
     return when
 
 
+def is_time(text):
+    """Whether ``text`` says a time (parse_time, of some day), or nothing."""
+    try:
+        parse_time(text, datetime.min.replace(year=2000))
+    except (ValueError, OverflowError):
+        return False
+    return True
+
+
 def _same_place(files, other):
     """Whether both are the images of this computer, or of one server."""
     return getattr(files, "files", None) is getattr(other, "files", None)
