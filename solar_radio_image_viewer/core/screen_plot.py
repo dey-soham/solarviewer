@@ -21,7 +21,7 @@ from matplotlib.transforms import ScaledTranslation
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, ground_is_dark, title_height
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import casing, shade
-from ..ui.styles import FONT_BODY, FONT_CAPTION, palette_for, theme_manager
+from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS, palette_for, theme_manager
 
 # In points, of which the canvas has 100 pixels to 72: a pixel of a screen that is not scaled
 PIXEL = 0.72
@@ -174,7 +174,9 @@ class ScreenPlotMixin:
             line.set_path_effects(casing(line.get_color(), line.get_linewidth(), CONTOUR_CASING))
         for text in legend.get_texts():
             text.set_color("white")
-        legend.get_frame().set(facecolor="black", edgecolor="none", alpha=LEGEND_GROUND)
+        ground = legend.get_frame()
+        ground.set(facecolor="black", edgecolor="none", alpha=LEGEND_GROUND)
+        ground.set_boxstyle("round", pad=0, rounding_size=RADIUS * PIXEL / legend._fontsize)  # (as the notes: picture_notes.py)
         legend.borderaxespad = LEGEND_EDGE / legend._fontsize
 
     @staticmethod

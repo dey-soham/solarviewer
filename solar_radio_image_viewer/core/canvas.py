@@ -19,6 +19,7 @@ from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
 from .curtain import Curtain
+from .picture_notes import PictureNotesMixin
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +218,7 @@ def _keep_overlap(lim, lo, hi):
     return (v0 + shift, v1 + shift)
 
 
-class CanvasMixin:
+class CanvasMixin(PictureNotesMixin):
     """Canvas creation, zoom buttons, scroll/pinch zoom, drag panning and mouse handlers.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
@@ -287,6 +288,7 @@ class CanvasMixin:
         self.init_canvas_menu()  # (before the annotations: whether one is under a click it has to know first)
         # ...and the Annotate tool's handles (tools/annotations.py)
         self.init_annotations()
+        self.init_notes()
         self._mouse_at = None  # the mouse on the canvas (its pixels), while over the image
         self._cursor_at = None  # the position on the image that the readout is of
         self._drawn_view = None
@@ -641,6 +643,7 @@ class CanvasMixin:
             layer.refresh()
         self._annot_refresh()
         self.place_tool_card()
+        self.place_notes()
 
     def _preview_view(self, ax):
         """Show the new view as the last drawn picture, redrawing once it settles."""
@@ -688,8 +691,9 @@ class CanvasMixin:
 
         # Grabbing finishes any pending draw first, which updates _drawn_view;
         # the regions stay out of the picture (they follow the view
-        # themselves), as does what the Annotate tool shows over the canvas
-        over = [w for w in [self._region_layer, *self.series_layers, *self.annotation_overlays()] if w.isVisible()]
+        # themselves), as does what else lies over the canvas
+        over = [self._region_layer, *self.series_layers, *self.annotation_overlays(), *self.notes_on_picture()]
+        over = [w for w in over if w.isVisible()]
         for widget in over:
             widget.hide()
         pixmap = self.canvas.grab(rect)
@@ -782,6 +786,8 @@ class CanvasMixin:
         self.curtain.redrawn()
         self._view_preview.hide()
         self.annotation_picture_stale()
+        self.find_legend(ax)
+        self.say_what_is_shown()
         self._refresh_overlays()
         self._show_zoom(ax)
         self._refresh_cursor()
