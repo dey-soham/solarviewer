@@ -31,60 +31,61 @@
        alt="The main window with a composite image: a radio burst at eight frequencies, each in a colour of its own, over the quiet Sun">
 </p>
 
-### 📊 Images
+New to it? **Try an example** on the start page makes a burst for you to practise on, and **Help > First steps** shows the window on your own image. **Ctrl+K** finds any command by its name or by what you would call it.
+
+### 📊 Looking
 
 - **Composite images** — Two to eight frequencies in one picture, a colour each; radio over an EUV image with the noise transparent; an EUV disk inside a coronagraph image; three channels or three times as red, green and blue; Stokes I with V coloured by its sign. Or the contours of every frequency, in the same colours
-- **Timeline** — Play and scrub through a folder of images in a strip under the image, with the light curve along it; follow a folder that is still being written
-- **Overview** — A whole folder as small pictures, by time and frequency; the images selected open side by side, or become a figure, a video or a composite
-- **Cubes and differences** — Every channel or time plane of a cube; running, base and ratio difference images
-- **Compare** — Up to six images side by side, linked in zoom, cursor, frame, range and regions
-- **Stokes products** — I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V and the polarization angle, from the planes' labels
-- **Solar XY and brightness temperature** — One click each, as views of the open file; also for whole folders
-- **Contours** — Up to ten layers from other images, placed on the sky whatever their coordinates and observer
-- **Overlays** — Solar disk, Sun grid, scale bar and compass, plasma levels, beam, coordinate grid
-- **Colormaps and stretches** — Linear, square root, log, arcsinh, power, histogram equalization and ZScale, presets for AIA, HMI, EIT, LASCO, IRIS, SUVI and STEREO, radial filter for coronagraph images
+- **Through a folder of images** — A strip under the image with the light curve along it: click, drag or play; it follows a folder that is still being written
+- **All images** — A whole folder as small pictures, by time and frequency; those you select open side by side, or become a figure, a video or a composite
+- **Side by side** — Up to six images, linked in zoom, pointer, time, range and regions
+- **Differences and cubes** — The image minus the one before, minus the first, or divided by it; every channel or time plane of a cube
+- **Polarization** — I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V and the polarization angle, from the planes' labels
+- **Solar XY and K** — One click each, as views of the open file; also for whole folders
+- **On the picture** — Beam, solar disk with plasma levels, solar grid, coordinate grid, scale bar and compass; contours of up to ten other images, placed on the sky whatever their coordinates and observer
+- **Colormaps and stretches** — Linear, square root, log, arcsinh, power, histogram equalization and ZScale; the looks of AIA, HMI, EIT, LASCO, IRIS, SUVI and STEREO; for coronagraph images the fall-off with distance evened out
 
 ### 📏 Measuring
 
 - **Regions** — Statistics, histogram and flux density of rectangles and ellipses, turned ones too, each with its name and all of them in a table; region files of CASA and DS9 in and out
-- **Time series** — Light curves, spectra, the dynamic spectrum of a region, time–distance maps and the position of a source through all images of a folder
-- **Source fitting** — 2D Gaussian fit with the size deconvolved from the beam
-- **Ruler and profiles** — Distances, and cuts saved as CSV with pixel and sky positions
+- **Light curves and spectra** — Through all images of a folder: light curves, spectra, the dynamic spectrum of a region, time–distance maps with speeds, and the position of a source
+- **Fit a source** — A 2D Gaussian, with the size deconvolved from the beam
+- **Ruler and profile** — Distances, and cuts saved as CSV with pixel and sky positions
 - **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/dey-soham/solarviewer/master/resources/light_curves.png" width="720"
-       alt="The Time series window: light curves of the burst at the eight frequencies, the lower ones later">
+       alt="Light curves and spectra: the burst at the eight frequencies, the lower ones later">
 </p>
 
 <sub>Both pictures show simulated images (`python resources/pictures.py` draws them).</sub>
 
 ### 🖼️ Figures and Videos
 
-- **Export figure** — With a preview, at the width of a column, a page or a slide, as PDF, PNG, SVG or TIFF; copy the picture, or copy it as a Python script
+- **Save figure** — With a preview, at the width of a column, a page or a slide, as PDF, PNG, SVG or TIFF; copy the picture, or copy it as a Python script
 - **Annotations** — Text, arrows, shapes and solar-radius circles, put on the image with the mouse
-- **Create video** — MP4, WebM, AVI, GIF or PNG frames from a folder here or on a server, of composites too, with contours, overlays and light curves; what the preview shows is what is written
+- **Save video** — MP4, WebM, AVI, GIF or PNG frames from a folder here or on a server, of composites too, with contours, overlays and light curves; what the preview shows is what is written
 
 ### 🌐 Data
 
 - **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept in a local cache; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
-- **Helioviewer browser** — Images of the Sun from Helioviewer (SDO, SOHO, STEREO, Solar Orbiter and more) and OVRO-LWA's daily movie around the time of your image: playback, differences, a second layer, export to MP4, GIF and PNG, and the frame's FITS in the viewer, in a new tab, beside your image or as contours
-- **Download solar data** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
-- **Download radio spectra** — Dynamic spectra as FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
+- **Images of the Sun (Helioviewer)** — SDO, SOHO, STEREO, Solar Orbiter and more, and OVRO-LWA's daily movie, around the time of your image: played, as differences, one over another, saved as MP4, GIF and PNG, and the image's FITS in the viewer, in a new tab, beside your image or as contours
+- **Solar images from the archives** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
+- **Radio spectra from the archives** — Dynamic spectra as FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
 - **Solar activity** — The flares, radio bursts, CMEs and active regions of a day along one time band, with images, radio spectra and the GOES X-ray light curve
 
 ### 🔧 Radio Tools
 
 - **Dynamic spectrum viewer** — RFI flagging, masks, background, profiles, drift rates, figures; linear or logarithmic frequency axis; a line shows where the image on screen is in time and frequency: drag it to go through the images
 - **Create dynamic spectra** — A dynamic spectrum FITS (and PNG) from Measurement Sets (one per subband, or a single one with many channels), on this computer or on an SSH server, directly or as a Slurm job. The window says beforehand what the spectrum will hold and about how long the run takes; a job on a server goes on when the window is closed. Only the computer that runs it needs python-casacore (and paramiko is needed for servers)
-- **Calibration table visualizer** — The gains of CASA's bandpass and self-calibration tables, and crossphase files
-- **Log viewer** — Read, search and follow the logs of the SIMPL pipeline, CASA and SolarViewer
-- **Solar phase centre shift, coordinate and unit conversion, format conversion** — For one image or a whole folder
+- **Calibration tables** — The gains of CASA's bandpass and self-calibration tables, and crossphase files
+- **Log files** — Read, search and follow the logs of the SIMPL pipeline, CASA and SolarViewer
+- **Convert files, Move the Sun to its place** — Coordinates, units and formats, and the Sun put where it belongs, for one image or a whole folder
 
 ### 🧭 The Application
 
 - **Sessions** — Save and reopen the whole workspace; after a crash, SolarViewer offers it back
-- **Find a command…** (Ctrl+K) — Any command, setting, colormap, tab or image by its name, an everyday word, or what 1.4 called it
+- **Find a command** (Ctrl+K) — Any command, setting, colormap, tab or image, by its name, an everyday word, or what it was called before
 - **Dark and light theme**, a list of all keys (F1), and commands that say why they cannot act
 
 ---
@@ -284,7 +285,7 @@ createds *.ms                         # Create dynamic spectra from Measurement 
 viewsolaractivity 2023-03-10          # Solar activity of a day
 heliobrowser 2023-03-10T13:25         # Images of SDO, SOHO and others around a time (UTC)
 viewcaltable bandpass.cal             # Calibration tables
-viewlogs pipeline.log                 # Log viewer
+viewlogs pipeline.log                 # Log files
 ```
 
 The solar data downloader works in a terminal, too: `python -m solar_radio_image_viewer.solar_data_downloader` asks for what it needs, `--help` lists its options.
@@ -314,53 +315,75 @@ Options:
 
 ## 📚 Documentation
 
-### User Interface Overview
+### The Window
+
+```
+ File  Edit  View  Image  Measure  Time  Combine  Tools  Help            Find a command  Ctrl+K
+ Open…   13:26:41 UTC · 110.74 MHz    Stokes I   Jy/beam | K   RA/Dec | Solar XY   Combine   Save
+ ┌───────────┬──────────────────────────────────────────────┬──────────────────────────────────┐
+ │ Move      │                                              │ Display  Measure  Time  Info     │
+ │ Region    │                                              │                                  │
+ │ Ruler     │                 the image                    │ how it is drawn, what is         │
+ │ Profile   │                                              │ measured on it, how you go       │
+ │ Annotate  │                                              │ through the others, and what     │
+ │ ───────── │                                              │ its header says                  │
+ │ Whole     ├──────────────────────────────────────────────┤                                  │
+ │ The Sun   │  ▷   the light curve of the folder           │                                  │
+ └───────────┴──────────────────────────────────────────────┴──────────────────────────────────┘
+```
+
+- **At the top**: what is shown, and what it can be shown as. **Combine** puts several images into one picture, side by side, or takes one from the other.
+- **At the left**: what the mouse does on the image, and the zoom.
+- **Under the image**: every image of the folder in time. It is there as soon as there is more than one.
+- **At the right**: the pages with everything that belongs to the image. **I** puts them away for more room.
 
 <details>
-<summary><b>SolarViewer Controls</b></summary>
+<summary><b>How to do what, and the keys</b></summary>
 
-#### Files
-- **Open…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), a CASA image by opening its folder, or a dynamic spectrum
-- **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on Create dynamic spectra
-- **Open recent** — The images, spectra and sessions opened last, up to thirty
-- **Save figure…** (Ctrl+S), **Save image data**, **Save regions**, **Save video…** — In the File menu; **Copy picture** (Ctrl+C), **Copy numbers** and **Copy as Python** in the Edit menu
-- **Save session…** — All tabs as they are now; opened again like an image
+#### Opening and Saving
+- **Open…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), a CASA image, a dynamic spectrum, a region file or a session; **Open recent** has the last thirty
+- **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on Create dynamic spectra. A path copied elsewhere opens with Ctrl+V
+- **Save figure…** (Ctrl+S), **Save image data**, **Save regions**, **Save video…** and **Save session…** — In the menu File. **Copy picture** (Ctrl+C), **Copy numbers** and **Copy as Python** are in the menu Edit
 
 #### Going Through Images
-- **[ and ]** — Previous / next image of the folder ({ and } for the first / last); images written meanwhile are found
-- **Timeline** — The strip under the image: click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
-- **Alt+Up / Alt+Down** — The image of the same time at a higher / lower frequency
-- **, and .** — Previous / next channel of a cube
+- **[ and ]** — The image before and after ({ and } for the first and last); images written meanwhile are found
+- **The strip under the image** — Click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
+- **Alt+Up and Alt+Down** — The image of the same time at a higher or lower frequency
+- **, and .** — The channel before and after, in a cube
 - **All images** (O) — The folder as small pictures; a double-click goes to an image
-- **Find an image…** (Ctrl+F) — By its name, or by its time or number in the finder
-- **Composite…** (C) — Choose what to put into one picture; then C shows the one image, and the composite again
-- **Combine > Minus the image before** (D) — Running difference images; base differences and ratios are beside it
+- **Find an image…** (Ctrl+F) — By its name, its time or its number
 
-#### Navigating the Image
+#### Combining Images
+- **Composite…** (C) — Choose what goes into one picture; then C shows the image alone, and the composite again
+- **Two, three, four or six images side by side** — They follow each other's zoom and time, or not, as you like
+- **Minus the image before** (D), **Minus the first image**, **Divided by the first image** — D also goes back to the image itself
+
+#### Moving On the Image
 - **Scroll or pinch** — Zoom about the pointer
-- **Middle-drag** — Pan (left-drag too, with the Pan tool)
+- **Drag** — Move the image (with another tool: the middle button)
 - **Right-drag** — Zoom to the box drawn
-- **Double-click** — Zoom in with the Pan tool (Shift+double-click zooms out)
-- **Right-click** — What can be done at that spot, or with the region there
-- **R / 1 / + / -** — The whole image, 1° × 1°, zoom in, zoom out
-- **Arrow keys** — Pan
-- **Find a command…** (Ctrl+K), **Keyboard shortcuts** (F1) and **Where is it now?** — Every command, every key, and what was called otherwise in 1.4
+- **Double-click** — Closer (with Shift: further away)
+- **Right-click** — What can be done at that spot, or with what is there
+- **R, 1, + and -** — The whole image, 1° × 1°, zoom in, zoom out
 
-#### Display
-- **Colormap and stretch** — In the bar above the image; the presets are in the Image menu
-- **Intensity range** — Drag the ends of the histogram, type Min and Max, or take Auto, 1–99% or 0.1–99.9%; **Keep for next images** holds it along a series
-- **Overlays** — Beam, solar disk, contours, coordinate grid, Sun grid and scale bar, each with its settings beside its switch
-- **RMS box…** — Where the noise is measured
-- **Fast load** — Reads large images at a lower resolution
+#### The Look of the Image (page Display)
+- **Colours** — Colormap, stretch and gamma; the looks of instruments are in the list of colormaps
+- **Range** — Drag the ends of the histogram, type the two values, or take Full, 1–99% or 0.1–99.9%; **Same range for all images** holds it along a series
+- **On the picture** — Beam, solar disk, solar grid, coordinate grid, contours and scale bar, each with its settings beside its switch
 
-#### Measuring
-- **Rectangle and ellipse** — Select a region: its statistics, histogram and Gaussian fit are in the Statistics tab
-- **Measure > Regions from a file…** and **File > Save regions** — Region files of CASA and DS9; all regions of an image stand in a table with their numbers
-- **Light curves and spectra…** (Ctrl+Shift+T) — Light curves, spectra, dynamic spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
-- **Ruler and Profile** — A distance, a cut through the image; Esc gives up
-- **Ctrl+Z / Ctrl+Shift+Z** — Undo and redo, for regions and annotations
+#### Measuring (page Measure)
+- **Region** (B) — A rectangle, or an ellipse with E. Its statistics, histogram and fit stand on the page; several regions stand in a table
+- **Measure > Regions from a file…** and **File > Save regions** — Region files of CASA and DS9
+- **Where the noise is measured…** — The box the noise is taken from
+- **Light curves and spectra…** (Ctrl+Shift+T) — From all images of the folder, or all planes of a cube of times
+- **Ruler** (L) and **Profile** (P) — A distance, a cut through the image; Esc gives up
+- **Ctrl+Z and Ctrl+Shift+Z** — Undo and redo, for regions and annotations
 
 </details>
+
+### Coming From an Earlier Version
+
+Version 2.0 has other menus and other words, and everything of before is still there. **Help > Where is it now?** takes the old name of a command and shows its new place, and so does **Ctrl+K**. All keys of before still work. What changed is in the [release notes](RELEASE_NOTES.md).
 
 ---
 
@@ -370,45 +393,41 @@ Options:
 solarviewer/
 ├── solar_radio_image_viewer/
 │   ├── main.py                 # Entry point
-│   ├── viewer.py               # Main window + image tab (combines the mixins below)
-│   ├── core/                   # The main window and its panes: panels, loading, rendering,
-│   │                           #   canvas (zoom/pan), contours, file navigation, compare
-│   │                           #   pages, timeline and playing, planes, differences,
-│   │                           #   composites, sessions, presets, exports, menus, help
+│   ├── viewer.py               # Main window and image pane (put together from the modules of core/)
+│   ├── core/                   # The main window and its panes: the table of all commands and their
+│   │                           #   places, header, rail, the pages at the right, loading, drawing,
+│   │                           #   zoom, the strip in time, playing, differences, composites, panes
+│   │                           #   side by side, sessions, exports, help
 │   ├── tools/                  # On the image: regions and their statistics, ruler, profiles,
 │   │                           #   fitting, annotations, Solar XY and K views, solar disk,
-│   │                           #   Sun grid and scale bar, solar events
-│   ├── dialogs/                # One module per dialog
-│   ├── ui/                     # Shared UI: themes/styles, icons, widgets, activity and errors,
-│   │                           #   histogram, timeline strip, command palette, batch window
-│   ├── processing/             # Qt-free image processing: pixel I/O, metadata, Stokes, RMS,
-│   │                           #   norms, planes, differences, series of images, composites,
-│   │                           #   TB/flux maps, CASA task runner
-│   ├── coordinates/            # Solar XY conversion, where the Sun and the observer are,
-│   │                           #   phase centre shift
-│   ├── analysis/               # The Time series window
-│   ├── video/                  # Video creation (creator, frames, overlays; its window in ui/)
-│   ├── noaa_events/            # Solar activity (window, tabs, workers, cache)
-│   ├── solar_data_downloader/  # SDO, IRIS, SOHO, GOES SUVI, STEREO, and their calibration
-│   ├── radio_data_downloader/  # Radio data archives
+│   │                           #   solar grid and scale bar, solar events
+│   ├── analysis/               # Light curves and spectra
+│   ├── dialogs/                # The smaller windows and cards, a module each
+│   ├── ui/                     # What all windows share: themes, icons, controls, cards, tables,
+│   │                           #   work windows, messages and errors, histogram, strip, finder
+│   ├── processing/             # Without Qt: pixels in and out, metadata, Stokes, noise, norms,
+│   │                           #   planes, differences, series, composites, kelvin and flux maps,
+│   │                           #   the example, CASA tasks in processes of their own
+│   ├── coordinates/            # Solar XY, where the Sun and the observer are, moving the Sun
+│   ├── video/                  # Save video (reading, drawing, writing; its window in ui/)
+│   ├── noaa_events/            # Solar activity
 │   ├── solar_context/          # Flares, CMEs, active regions and spectra of a day
-│   ├── remote/                 # Remote file access (SSH/SFTP)
-│   ├── pipeline/               # LOFAR/SIMPL pipeline tools (calibration tables, dynamic spectra,
-│   │                           #   logs); each window is split into modules for reading,
-│   │                           #   plotting and saving
+│   ├── solar_data_downloader/  # SDO, IRIS, SOHO, GOES SUVI, STEREO, and their calibration
+│   ├── radio_data_downloader/  # Radio spectra from the archives
+│   ├── remote/                 # Files on a server (SSH/SFTP)
+│   ├── pipeline/               # Dynamic spectrum viewer, Create dynamic spectra, calibration
+│   │                           #   tables and log files; each split into reading, drawing, saving
+│   ├── helioviewer_*.py        # Images of the Sun (Helioviewer): window, catalogue, layers,
+│   │                           #   playing, exports
 │   ├── utils/                  # Networking, whole files, own processes, command line, updates
-│   ├── helioviewer_browser.py  # Helioviewer browser (window, playback)
-│   ├── helioviewer_*.py        #   its catalogue, timeline, layers, downloads and exports
-│   ├── shape_annotations.py    # Shape annotations and solar-radii overlays
-│   ├── install_utils.py        # Desktop integration (install/uninstall)
 │   ├── tutorial.py             # Tutorial
+│   ├── install_utils.py        # Desktop integration (install/uninstall)
 │   ├── crash_handler.py        # Crash reports
 │   ├── app_logging.py          # Log file (~/.solarviewer/logs/solarviewer.log)
-│   ├── splash.py               # Splash screen
-│   ├── log_console.py          # Log console
+│   ├── log_console.py          # Messages of SolarViewer
 │   ├── version.py              # Version information
-│   └── assets/                 # Icons and resources
-├── resources/                  # Desktop integration resources
+│   └── assets/                 # Fonts, icons and drawings, with their licences
+├── resources/                  # Desktop integration, and the pictures of this page
 ├── pyproject.toml              # Packaging metadata + dev tool configuration
 ├── requirements.txt            # -e . (the dependencies are in pyproject.toml)
 ├── README.md
@@ -421,8 +440,7 @@ solarviewer/
 
 ## 🤝 Contributing
 
-Contributions are welcome. Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organized and the conventions it follows
-.
+Contributions are welcome. Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organized and the conventions it follows.
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
