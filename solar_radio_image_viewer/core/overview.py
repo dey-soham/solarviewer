@@ -876,7 +876,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             (_stokes, unit), *span = self._held
             return [f"Range: set by hand, {_span(span, unit)}", "Range: set by hand"], "It is that of the image on screen"
         if not self._one_range.isChecked():
-            return ["Range: each image its own"], "“Same range for all images” has them all in one"
+            return ["Range: each its own"], "“Same range for all images” has them all in one"
         known, count = np.count_nonzero(self._ends.of(self._to_know)["kind"]), len(self._to_know)
         whole = "Range: one for each frequency" if self._as_table() else "Range: one for all"
         if known < count:
@@ -906,7 +906,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def row_name(self, number):
         """(For the grid.) When the first image of a row was taken."""
-        when = self._time_of(self._paths[number])
+        when = self._time_of(self._paths[number], own=True)
         if when is None:
             return ""
         day = moment(when)
@@ -916,7 +916,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """(For the grid.) What stands under a picture: when it was taken, the
         date too where it changes."""
         path = self._paths[number]
-        when = self._time_of(path)
+        when = self._time_of(path, own=True)
         if when is None:
             return (os.path.basename(path.rstrip("/")),)
         clock = time_text(when, self._decimals)
@@ -1034,10 +1034,11 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         said += (text.replace("Peak", "peak", 1) for text in self._its_peak(number))
         return " · ".join(said)
 
-    def _time_of(self, path):
-        """When an image was taken, in seconds, None if that is not known."""
+    def _time_of(self, path, own=False):
+        """When an image was taken, in seconds, None if that is not known (``own``: not
+        that of the one before it, at which it stands: see timeline.Line)."""
         pane = self._pane
-        when = pane.timeline.time_of(path)
+        when = pane.timeline.time_of(path, own)
         if when is None and self._steps == [path] == [pane.source_path()]:  # (the strip goes through its channels)
             its = pane.plane_shown().time or observation_time(pane.current_header, path)
             when = its and (its - EPOCH).total_seconds()
@@ -1046,7 +1047,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
     def _time_and_frequency(self, path):
         """Of an image, in seconds and in Hz, each None if it is not known."""
         known = self._table.facts.get(path) if self._table is not None else None
-        return known or (self._time_of(path), self._frequencies([path])[0])
+        return known or (self._time_of(path, own=True), self._frequencies([path])[0])
 
     def _frequencies(self, paths):
         """That of each of these images, in Hz, None if it is not known: of a cube that of the

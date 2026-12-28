@@ -106,7 +106,7 @@ def others_of(files, options, frames=None):
     if any(others):
         return others
     if asked.kind != "running":
-        raise NoDifference("The only image there is is the base")
+        raise NoDifference("There is no other image to compare with")
     if len(set(files)) < 2:
         raise NoDifference("A running difference needs two images at least")
     if asked.seconds:

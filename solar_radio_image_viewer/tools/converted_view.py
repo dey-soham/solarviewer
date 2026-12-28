@@ -10,7 +10,6 @@ it is shown, for all that reads the pixels.
 """
 
 import logging
-import math
 import os
 import traceback
 from contextlib import suppress
@@ -20,21 +19,22 @@ from typing import NamedTuple, Optional
 from ..processing.image_meta import (
     brightness_unit, casa_obs_time, file_signature, fits_header, is_fits, own_view, sky_frame
 )
-from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, why_not_in
+from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, in_other_unit, why_not_in
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
 from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
-from ..ui.background import Cancelled, run_in_background
+from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.recent_files import in_own_cache, last_image_folder
 
 logger = logging.getLogger(__name__)
 
-# Imported by the worker that converts, not by the window (it takes seconds)
+# Imported by the worker that converts, not by the window (it takes a while)
 HPC_MODULE = "solar_radio_image_viewer.coordinates.helioprojective"
+TURNS_WITH = (HPC_MODULE, "scipy.interpolate", "scipy.ndimage")  # ...and what that needs once it turns an image
 
 # Of each frame and unit: what the user reads while the image is converted to
 # it and loaded, and once it is shown; and what a copy in it is named after
@@ -142,6 +142,12 @@ class ConvertedViewMixin:
             shown if shown != native else None
             for shown, native in zip(self._view_kind(), self.native_view)
         )
+
+    def ready_for_solar_xy(self):
+        """Has the worker load what the image shown will be turned to Solar XY with, if it
+        can be: the first one took several times as long as the next."""
+        if self._view_kind()[0] == "radec" and not self.why_not_in("solar"):
+            load_ahead(TURNS_WITH)
 
     def launch_helioprojective_viewer(self):
         """The image in the other sky frame, as the RA/Dec | Solar XY control
@@ -338,10 +344,10 @@ class ConvertedViewMixin:
         for layer in self.all_contour_sets():
             if layer["source"] == "same" and layer["level_type"] == "absolute" and not uses_rms(layer["stokes"]):
                 for levels in ("pos_levels", "neg_levels"):
-                    layer[levels] = [_in_other_unit(value, factor) for value in layer[levels]]
+                    layer[levels] = [in_other_unit(value, factor) for value in layer[levels]]
         block = self.histogram_block
         if block is not None and block.span.span and not (uses_rms(self.stokes_combo.currentText()) or self.is_ratio()):
-            block.give_span(tuple(_in_other_unit(value, factor) for value in block.span.span))
+            block.give_span(tuple(in_other_unit(value, factor) for value in block.span.span))
 
     def _display_times(self, factor, path):
         """The range the image is shown in, as ``_shown_display`` has it, for
@@ -490,14 +496,6 @@ def what_it_lacks(path, shown, csys):
     if unit is not None and shown[1] == unit:
         made = why_not_in(path, header, "Jy/beam" if unit == "k" else "K")
     return turned, made
-
-
-def _in_other_unit(value, factor):
-    """``value`` in a unit ``factor`` times as small. Back again it is what it was:
-    700, not 700.0000000000001."""
-    value *= factor
-    round_one = float(f"{value:.12g}")
-    return round_one if math.isclose(value, round_one, rel_tol=1e-14) else value
 
 
 def _as_it_is(path):

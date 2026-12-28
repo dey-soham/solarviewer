@@ -187,10 +187,13 @@ def why_no_step(pane, kind):
 
 
 def difference_kind(pane):
-    """Which of DIFFERENCES the ``pane`` shows."""
+    """Which of DIFFERENCES the ``pane`` shows; of one from an image that was chosen, "this" while
+    that is on its screen, else "other"."""
     difference = pane.difference
     if difference is None:
         return ""
+    if difference.kind != "running" and difference.base:
+        return "this" if difference.base == pane.source_path() else "other"
     return OVER if difference.kind == "running" and difference != Difference("running") else difference.kind
 
 
@@ -894,15 +897,16 @@ class MenusMixin:
                     "": "The image, and not its difference from another",
                     "running": "The image minus the one before it in time, at the same frequency (running difference)",
                     OVER: "The image minus the one so many images, or seconds, before it (running difference)",
-                    "base": lambda pane: f"The image minus the base (base difference). The base: {pane.base_in_words()}",
-                    "ratio": lambda pane: "The image divided by the base (base ratio), blank where that is only noise. "
-                    f"The base: {pane.base_in_words()}",
+                    "base": lambda pane: f"The image minus {pane.first_in_words()} (base difference)",
+                    "ratio": lambda pane: f"The image divided by {pane.first_in_words()} (base ratio), blank where that is only noise",
                 }[kind], IMAGE_NEEDED, settles=False, tick=lambda pane, kind=kind: difference_kind(pane) == kind)
-        for name, choose, tip in (
-            ("minus this image", "use_as_base", "Show the other images of the folder minus the one shown now"),
-            ("minus another image", "choose_base", "Show the images of the folder minus one that you choose, such as a mean of quiet times"),
+        for name, kind, choose, tip in (
+            ("minus this image", "this", "use_as_base", "Show the other images of the folder minus the one shown now"),
+            ("minus another image", "other", "choose_base",
+             "Show the images of the folder minus one that you choose, such as a mean of quiet times"),
         ):
-            add(name, lambda choose=choose: getattr(self._pane_to_compare(), choose)(), tip, IMAGE_NEEDED, settles=False)
+            add(name, lambda choose=choose: getattr(self._pane_to_compare(), choose)(), tip, IMAGE_NEEDED, settles=False,
+                tick=lambda pane, kind=kind: difference_kind(pane) == kind and pane.difference.kind != "ratio")
 
     def _choose_difference(self, kind):
         """Show the difference ``kind``. The one from the image before is on or
