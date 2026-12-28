@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
+from ..utils.sizes import size_text
+from ..utils.words import counted
 from . import radio_data_downloader as rdd
 from .radio_data_downloader import ArchiveUnreachable, Cancelled, _check, _say
 
@@ -268,7 +270,7 @@ def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=N
     if not files:
         _say(progress, "The archive has no OVRO-LWA file for this time range")
         return []
-    _say(progress, f"Found {len(files)} file{'s' if len(files) > 1 else ''}: {', '.join(f.name for f in files)}")
+    _say(progress, f"Found {counted(len(files), 'file')}: {', '.join(f.name for f in files)}")
     total = sum(f.channels for f in files)
     lo, hi = np.datetime64(start, "ms"), np.datetime64(end, "ms")
     pieces, read = [], 0
@@ -284,8 +286,8 @@ def lwa_spectrum(start, end, output_dir, whole_day=None, progress=None, counts=N
             _say(progress, f"{item.name} has no samples in this time range ({times[0]} to {times[-1]})")
             read += item.channels
             continue
-        megabytes = (last - first) * item.channels * item.width / 1e6
-        size = f" ({megabytes:.0f} MB)" if megabytes >= 1 else ""
+        count = (last - first) * item.channels * item.width
+        size = f" ({size_text(count)})" if count >= 1e6 else ""
         _say(progress, f"Reading {last - first:,} samples of {item.channels:,} channels from {item.name}{size}")
         base = read
         data = read_samples(

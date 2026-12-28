@@ -7,6 +7,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
+from .utils.sizes import size_text
 from .version import __version__
 
 CRASH_REPORTS_DIR = Path.home() / ".solarviewer" / "crash_reports"
@@ -71,8 +72,8 @@ def get_system_info():
     try:
         home_usage = shutil.disk_usage(str(Path.home()))
         root_usage = shutil.disk_usage("/")
-        info["Disk (Home)"] = f"{home_usage.free // (1024**3)} GB free / {home_usage.total // (1024**3)} GB total"
-        info["Disk (Root)"] = f"{root_usage.free // (1024**3)} GB free / {root_usage.total // (1024**3)} GB total"
+        info["Disk (Home)"] = f"{size_text(home_usage.free)} free / {size_text(home_usage.total)} total"
+        info["Disk (Root)"] = f"{size_text(root_usage.free)} free / {size_text(root_usage.total)} total"
     except Exception:
         pass
 

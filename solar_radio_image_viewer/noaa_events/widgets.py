@@ -112,13 +112,6 @@ def image_problem(error):
     return NOT_LOADED
 
 
-def megabytes_text(done, total):
-    """How much of a download has come, ``total`` 0 if that is not known."""
-    if total:
-        return f"{done / 1e6:.1f} of {total / 1e6:.1f} MB"
-    return f"{done / 1e6:.1f} MB"
-
-
 def icon_button(icon, name, keys, slot):
     """A quiet button that is an ``icon``: its tooltip has the ``name`` of what
     it does and the ``keys`` for it."""

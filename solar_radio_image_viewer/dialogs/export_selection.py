@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QSpinBox
 from ..core.figure_page import Words, columns_for
 from ..processing.figure_files import INCH
 from ..processing.figure_words import by_row_and_column, told_apart
+from ..utils.words import counted
 from .export_figure import Choices, OfImages
 from .figure_window import CARDS, ON_SCREEN, Form, one_of
 
@@ -96,7 +97,7 @@ class OfChosen(OfImages):
 
     def says(self):
         columns = self.columns()
-        how = "times and frequencies" if self.by_frequency else f"{columns} column{'s' if columns > 1 else ''}"
+        how = "times and frequencies" if self.by_frequency else counted(columns, "column")
         return ", ".join([how] + [name for name in ("times", "letters") if getattr(self.choices, name) and not self.by_frequency])
 
     # ----------------------------------------------- what the choices come to

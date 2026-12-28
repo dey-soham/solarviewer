@@ -51,6 +51,7 @@ from ..ui.saving import not_written
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, WrappedLabel, discard, link_button, quiet_button
 from ..ui.work_window import WorkWindow, YouWillGet
+from ..utils.words import counted
 from .browser_parts import waited
 from .connection_parts import (
     AskDialog,
@@ -753,7 +754,7 @@ class ConnectionDialog(WorkWindow):
         lines = self._agent_lines or []
         named = [os.path.basename(key) for key in self._config_keys]
         usual = _default_key_path()
-        tried = [f"{len(lines)} key{'s' if len(lines) != 1 else ''} of the SSH agent"] if lines else []
+        tried = [f"{counted(len(lines), 'key')} of the SSH agent"] if lines else []
         tried += [f"{key}, of ~/.ssh/config" for key in named]
         tried += [f"~/.ssh/{os.path.basename(usual)}"] if usual else []
         self.key_status.stop("Tried: " + ", ".join(tried) if tried else "No key was found on this computer.")

@@ -87,7 +87,9 @@ from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_
 from .ui.widgets import link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
 from .utils.saved_settings import saved
+from .utils.sizes import size_text
 from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
+from .utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -166,10 +168,7 @@ def typical_gap(times: List[datetime]) -> Optional[float]:
 
 def megabytes(count: int, width: int, height: int) -> str:
     """``60 MB``: about what ``count`` screenshots of the size take to download."""
-    mb = count * width * height * PNG_BYTES_PER_PIXEL / 1e6
-    if mb >= 1000:
-        return f"{mb / 1000:.1f} GB"
-    return f"{mb:.0f} MB" if mb >= 10 else f"{mb:.1f} MB"
+    return size_text(count * width * height * PNG_BYTES_PER_PIXEL)
 
 
 def plan_summary(name: str, plan: Plan, budget: Optional[int] = None) -> str:
@@ -182,13 +181,13 @@ def plan_summary(name: str, plan: Plan, budget: Optional[int] = None) -> str:
     if not count:
         parts.append("no images")
         return " · ".join(parts)
-    images = f"{count:,} image" + ("s" if count != 1 else "")
+    images = counted(count, "image")
     gap = typical_gap([frame.observed for frame in downloads])
     if gap:
         images += f" at {cadence_text(gap)}"
     repeats = len(plan.frames) - count
     if repeats:
-        images += f", and {repeats:,} repeat{'s' if repeats > 1 else ''}"
+        images += f", and {counted(repeats, 'repeat')}"
     parts.append(images)
     parts.append(megabytes(count, plan.view.width, plan.view.height))
     if plan.message:

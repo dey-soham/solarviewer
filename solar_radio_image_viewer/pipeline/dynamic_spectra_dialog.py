@@ -106,7 +106,9 @@ from ..ui.widgets import (
 )
 from ..ui.work_window import WorkWindow
 from ..utils.own_process import own_environment, working_folder
+from ..utils.sizes import progress_text, size_text
 from ..utils.typed_times import TYPE_A_TIME, typed_time
+from ..utils.words import counted, duration, roughly
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -373,28 +375,6 @@ class ProgressTracker:
         if rate <= 0:
             return None
         return max(0.0, (self.total - done) / rate - (now - t1))
-
-
-def format_size(nbytes):
-    """E.g. 2.9 GB (powers of 1000, as file managers show)."""
-    value = float(nbytes or 0)
-    for unit in ("B", "kB", "MB", "GB", "TB"):
-        if value < 1000 or unit == "TB":
-            return f"{value:.0f} {unit}" if unit in ("B", "kB") else f"{value:.1f} {unit}"
-        value /= 1000.0
-
-
-def format_duration(seconds):
-    """E.g. 45 s, 3 min 20 s, 1 h 05 min, 5 days."""
-    seconds = int(round(max(0.0, seconds)))
-    if seconds < 60:
-        return f"{seconds} s"
-    if seconds < 3600:
-        return f"{seconds // 60} min {seconds % 60:02d} s" if seconds % 60 else f"{seconds // 60} min"
-    hours, rest = divmod(seconds, 3600)
-    if hours >= 48 and hours % 24 == 0 and rest < 60:
-        return f"{hours // 24} days"
-    return f"{hours} h {rest // 60:02d} min" if rest >= 60 else f"{hours} h"
 
 
 def format_clock(seconds):
@@ -733,8 +713,8 @@ def spectrum_text(summary, p):
     bins = time_bins(summary, p)
     if bins == 0:
         return "none of the data lies in the time range"
-    times = f"{bins:,} time{'s' if bins != 1 else ''} × " if bins else ""
-    return f"{times}{channels:,} channel{'s' if channels != 1 else ''}, {how}"
+    times = f"{counted(bins, 'time')} × " if bins else ""
+    return f"{times}{counted(channels, 'channel')}, {how}"
 
 
 def times_of(summary, p):
@@ -780,14 +760,8 @@ def data_read(summary, p):
 
 
 def rough_duration(seconds):
-    """A duration that is only a guess: "under a minute", "about 9 min",
-    "about 1 h 20 min", "about 14 h"."""
-    minutes = seconds / 60.0
-    if minutes < 1:
-        return "under a minute"
-    step = 1 if minutes < 10 else 5 if minutes < 58 else 10 if minutes < 600 else 60
-    hours, rest = divmod(step * round(minutes / step), 60)
-    return "about " + " ".join(([f"{hours} h"] if hours else []) + ([f"{rest} min"] if rest else []))
+    """How long a run may take, a guess. (CASA alone begins for some seconds.)"""
+    return "under a minute" if seconds < 60 else roughly(seconds)
 
 
 def local_run_time(nbytes, count, cpus, runs=()):
@@ -821,14 +795,14 @@ def describe_summary(summary, p=None):
         item = items[0] if items else {}
         spw = item.get("nspw", summary["nspw"])
         nchan = summary["nchan"] or item.get("nchan", 0)
-        layout = f"One Measurement Set of {nchan:,} channel{'s' if nchan != 1 else ''}"
+        layout = f"One Measurement Set of {counted(nchan, 'channel')}"
         if spw > 1:
             layout += f" in {spw} spectral windows"
     else:
         layout = count_sets(count)
         if len(channels) == 1:
             nchan = channels.pop()
-            layout += f" of {nchan:,} channel{'s' if nchan != 1 else ''}"
+            layout += f" of {counted(nchan, 'channel')}"
         bands = len({round((w[0] + w[1]) * 500) for i in items for w in i["windows"]})  # (centres to a kHz)
         if items and bands < count:  # an observation cut in time
             layout += f", {bands} frequency bands" if bands > 1 else ", one frequency band"
@@ -848,8 +822,8 @@ def describe_summary(summary, p=None):
         if end[:10] == start[:10]:
             end = end[11:]  # (the same day)
         lasts = summary["tmax"] - summary["tmin"]
-        rows.append(("Time", f"{start} to {end} UTC, {format_duration(lasts)}" if lasts else f"{start} UTC, one time"))
-    size = format_size(summary["bytes"]) if summary["bytes"] else "?"
+        rows.append(("Time", f"{start} to {end} UTC, {duration(lasts)}" if lasts else f"{start} UTC, one time"))
+    size = size_text(summary["bytes"]) if summary["bytes"] else "?"
     if summary["rows"]:
         size += f", {format_count(summary['rows'])} rows"
     if summary["corr"]:
@@ -1024,7 +998,7 @@ def done_text(log, took, fits, plot="", server=""):
     info = log.info
     if any(w.startswith("plot failed: ") for w in log.warnings):
         plot = ""  # (one that is there is of an earlier run)
-    lines = [f"Done{f' in {format_duration(took)}' if took and took >= 1 else ''}. "
+    lines = [f"Done{f' in {duration(round(took))}' if took and took >= 1 else ''}. "
              f"{f'Saved on {server}:' if server else 'Saved'} {fits}"
              + (f" and its plot {os.path.basename(plot)}" if plot else "")]
     tone = "success"
@@ -1169,7 +1143,7 @@ def validate_params(p, summary=None):
             err("partition", f"\"{p['partition']}\" is not the name of a Slurm partition.")
         asked, most = time_limit_seconds(p.get("time_limit")), p.get("most_time")
         if asked and most and asked > most:
-            warn("time_limit", f"The partition allows {format_duration(most)} at most: the job may never start.")
+            warn("time_limit", f"The partition allows {duration(most)} at most: the job may never start.")
     if p.get("download") and remote and not (p.get("download_dir") or "").strip():
         err("download_dir", "Choose the folder to download the result to.")
     if summary and all(level != "error" for _, _, level in out):  # (before a wait in the queue, not after it)
@@ -2499,7 +2473,7 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _scan_tick(self):
         waited = time.monotonic() - self._scan_begun
-        clock = format_duration(waited) if waited >= SCAN_CLOCK_AFTER_S else ""
+        clock = duration(round(waited)) if waited >= SCAN_CLOCK_AFTER_S else ""
         self.get_page.say("Reading the data", " · ".join(filter(None, (self._scan_doing, clock))))
 
     def _scan_progress(self, token, done, total):
@@ -2817,8 +2791,8 @@ class DynamicSpectraDialog(WorkWindow):
         else:
             self.step_hint.say(f"The data has a time every {step:.4g} s." if step else "")
         if channels and bins != 0:
-            times = f"{bins:,} time{'s' if bins != 1 else ''} × " if bins else ""
-            self.get_page.say(f"{times}{channels:,} channel{'s' if channels != 1 else ''}")
+            times = f"{counted(bins, 'time')} × " if bins else ""
+            self.get_page.say(times + counted(channels, "channel"))
         else:
             self.get_page.say("Nothing", as_sentence(rows["Spectrum"]) + ".")  # (in red it is told at the field)
         for label in ("Skipped", "Overlap", "Blank"):
@@ -2841,7 +2815,7 @@ class DynamicSpectraDialog(WorkWindow):
         if not p["output"] or not channels or bins == 0:  # (nothing is written then)
             return facts
         path = posixpath if p["remote"] else os.path
-        files = [path.basename(p["output"]) + (f", {format_size(fits_size(bins, channels))}" if bins and channels else "")]
+        files = [path.basename(p["output"]) + (f", {size_text(fits_size(bins, channels))}" if bins and channels else "")]
         plot = plot_path_for(p["output"], p["remote"])
         if p["saveplot"] and plot != p["output"]:
             files.append(f"{path.basename(plot)}, a plot of about 1500 × 900 pixels")
@@ -2936,10 +2910,10 @@ class DynamicSpectraDialog(WorkWindow):
         cpus = self.ncpu_spin.value()
         kind = self._run_kind()
         if kind == "local":
-            said = f"{cpus} CPU{'s' if cpus > 1 else ''}" if cpus else f"all {local_cpu_count()} CPUs"
+            said = counted(cpus, "CPU") if cpus else f"all {local_cpu_count()} CPUs"
         else:
             how = "Slurm job" if kind == "slurm" else "at once"
-            said = f"{how}, {cpus or DIRECT_SERVER_CPUS} CPU{'s' if (cpus or DIRECT_SERVER_CPUS) > 1 else ''}"
+            said = f"{how}, {counted(cpus or DIRECT_SERVER_CPUS, 'CPU')}"
         self.run_block.set_aside(said)
 
     def _what_happens(self):
@@ -3015,7 +2989,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.partition_combo.blockSignals(True)
         for name, limit, state, default in partitions or []:
             most = time_limit_seconds(limit)
-            allows = f"up to {format_duration(most)}" if most else "no time limit"
+            allows = f"up to {duration(most)}" if most else "no time limit"
             if default:
                 self.partition_combo.setItemText(0, f"{self.DEFAULT_PARTITION} ({name})")
             self.partition_combo.addItem(f"{name} ({allows}{'' if state == 'up' else ', ' + state})", name)
@@ -3190,7 +3164,7 @@ class DynamicSpectraDialog(WorkWindow):
         typed, most = time_limit_seconds(self.time_edit.text()), self._most_time()
         said = ""
         if typed is not None and most and typed > most:
-            said = f"The partition allows {format_duration(most)} at most: the job may never start."
+            said = f"The partition allows {duration(most)} at most: the job may never start."
         elif typed is not None and self._recommendation and typed < time_limit_seconds(auto):
             said = f"Less than Auto, which the estimate asks for ({auto})."
         self.limit_hint.say(said, "warning")
@@ -3869,7 +3843,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._offline_why = plain_error(error)
         if self._silent_for() >= self.GIVE_UP_S and self._poll_timer.interval() != self.SILENT_POLL_MS:
             self._poll_timer.setInterval(self.SILENT_POLL_MS)
-            self._log(f"No answer from the server for {format_duration(self._silent_for())} ({self._offline_why}). "
+            self._log(f"No answer from the server for {duration(self._silent_for())} ({self._offline_why}). "
                       f"It is asked again every {self.SILENT_POLL_MS // 1000} s.")
             QApplication.alert(self)  # (it may want a password or a code)
         self._tick()
@@ -3882,7 +3856,7 @@ class DynamicSpectraDialog(WorkWindow):
             self._poll_failed(status.reason)
             return
         if self._silent_for() >= self.GIVE_UP_S:
-            self._log(f"The server answers again, after {format_duration(self._silent_for())}.")
+            self._log(f"The server answers again, after {duration(self._silent_for())}.")
         self._offline_since = None
         self._offset = status.offset
         if status.new_lines or (status.total and status.done > self._runlog.done):
@@ -3956,7 +3930,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._gave_up = True
         self._poll_timer.stop()
         QApplication.alert(self)  # (it waits for an answer now)
-        self._log(f"Checking stopped: the job's state could not be read for {format_duration(waited)} "
+        self._log(f"Checking stopped: the job's state could not be read for {duration(waited)} "
                   f"({self._unknown_reason}).")
 
     def _keep_checking(self):
@@ -4044,7 +4018,7 @@ class DynamicSpectraDialog(WorkWindow):
 
     def _download_progress(self, done, total):
         if total and self._state == DOWNLOADING and not self._stopping:
-            self.foot.job.progress(done, total, f"{format_size(done)} of {format_size(total)}")
+            self.foot.job.progress(done, total, progress_text(done, total))
 
     def _downloaded(self, paths, remote_path):
         self._fetch = None
@@ -4274,7 +4248,7 @@ class DynamicSpectraDialog(WorkWindow):
         if silent:
             gone = self._silent_for()
             again = f"asked again every {self.SILENT_POLL_MS // 1000} s" if gone >= self.GIVE_UP_S else "still trying"
-            lines.append(f"No answer from the server{f' for {format_duration(gone)}' if gone >= 10 else ''} "
+            lines.append(f"No answer from the server{f' for {duration(gone)}' if gone >= 10 else ''} "
                          f"({self._offline_why}); {again}."
                          + (" The job does not need this connection: it "
                             f"{'stays in the queue' if pending else 'goes on'}." if known and not self._stopping else ""))
@@ -4326,7 +4300,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._show_run_facts()
         log = self._runlog
         warned = len(log.warnings)
-        self.log_section.set_aside(f"{warned} warning{'s' if warned > 1 else ''}" if warned else "")
+        self.log_section.set_aside(counted(warned, "warning") if warned else "")
         if self._gave_up:
             self._show_title("Job not found")
         elif self._silent_for() >= self.GIVE_UP_S:
@@ -4383,7 +4357,7 @@ class DynamicSpectraDialog(WorkWindow):
     def _show_what_came(self, path, plot, host, lacks, tone):
         """The page of the run says what came of it, and shows its plot."""
         info, took = self._runlog.info, self._took()
-        self.run_page.heading.setFullText(f"Done in {format_duration(took)}" if took and took >= 1 else "Done")
+        self.run_page.heading.setFullText(f"Done in {duration(round(took))}" if took and took >= 1 else "Done")
         self.run_page.note.setText("")
         if info.get("ntime") and info.get("nfreq"):
             figure = f"{info['ntime']:,} times × {info['nfreq']:,} channels"
