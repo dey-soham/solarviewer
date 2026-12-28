@@ -271,6 +271,12 @@ def merge_contour_layers(old_layers, new_layers):
     return merged
 
 
+def rms_box_of(layer, usual):
+    """The box that the noise of ``layer`` is measured in: its own if it has one, else
+    the ``usual`` one of the image it is of."""
+    return tuple(usual if layer.get("use_default_rms_region", True) else layer["rms_box"])
+
+
 def box_rms(contour_data, rms_box):
     """The noise that sigma levels are multiples of: the RMS of
     ``contour_data`` in ``rms_box``, or where the image's own statistics
