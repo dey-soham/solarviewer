@@ -40,8 +40,8 @@ FONTS = (
 )
 GROUNDS = (
     ("Theme", "auto", "The ground of the window: dark in the dark theme, light in the light one"),
-    ("White", "#ffffff", "White round the image and behind it, with dark text, in either theme"),
-    ("Black", "#000000", "Black round the image and behind it, with light text, in either theme"),
+    ("White", "white", "White round the image and behind it, with dark text, in either theme"),
+    ("Black", "black", "Black round the image and behind it, with light text, in either theme"),
 )
 GROUND = ("figure_bg_color", "plot_bg_color")
 COLOURS = (  # (those of the ground first)
@@ -288,8 +288,8 @@ class PlotCustomizationDialog(LiveWindow):
         combo.clear()
         combo.addItem("As the theme" if key in GROUND else "Automatic", "auto")
         if color != "auto":
-            names = {"transparent": "None", "#ffffff": "White", "#000000": "Black"}
-            combo.addItem(names.get(color.lower(), color), color)
+            known = [name for name, ground, _tip in GROUNDS if _same_colour(color, ground)]
+            combo.addItem("None" if color == "transparent" else known[0] if known else color, color)
         combo.addItem("Choose…", _CHOOSE)
         combo.setCurrentIndex(max(combo.findData(color), 0))
         self._paint_swatches(theme_manager.palette)

@@ -1477,6 +1477,7 @@ def _ticks(p):
         background-color: {p['accent_soft_over']};
     }}
     QPushButton#LevelChip:checked:hover, QPushButton#LevelChip:pressed {{
+        color: {p['text']};
         background-color: {p['accent_soft_press']};
     }}
     QPushButton#LevelChip:disabled {{
