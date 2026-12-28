@@ -39,7 +39,7 @@ class Pointed(QWidget):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._words, self._widths, self._kind = [], [], None
-        self._line = ""  # said while the pointer is elsewhere
+        self._line, self._of_it = "", False  # said while the pointer is elsewhere, or (True) of what it is over
         self._ink = "text"
 
     def show_words(self, words, left=False):
@@ -58,9 +58,11 @@ class Pointed(QWidget):
             self.updateGeometry()
         self.update()
 
-    def show_line(self, text):
-        if self._words or text != self._line:
-            self._words, self._kind, self._line = [], None, text
+    def show_line(self, text, of_it=False):
+        """What can be done here; or, ``of_it``, in a line what is under the pointer:
+        that is not cut short for what is said at the right."""
+        if self._words or (text, of_it) != (self._line, self._of_it):
+            self._words, self._kind, self._line, self._of_it = [], None, text, of_it
             self.setAccessibleName(text)
             self.updateGeometry()
             self.update()
@@ -81,11 +83,16 @@ class Pointed(QWidget):
             x += metrics.horizontalAdvance(f" {word.unit}") if word.unit else 0
         return placed, x
 
+    def _wide(self, spare=True):
+        if self._of_it and not self._words:
+            return self._metrics().horizontalAdvance(self._line)
+        return self._placed(spare)[1]
+
     def sizeHint(self):
-        return QSize(int(self._placed()[1]) + 1, HEIGHT)
+        return QSize(int(self._wide()) + 1, HEIGHT)
 
     def minimumSizeHint(self):
-        return QSize(int(self._placed(spare=False)[1]) + 1, HEIGHT)
+        return QSize(int(self._wide(spare=False)) + 1, HEIGHT)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
@@ -97,7 +104,8 @@ class Pointed(QWidget):
             painter.drawText(QRectF(x, 0, width, self.height()), Qt.AlignVCenter | align, words)
 
         if not self._words:
-            write(0, self.width(), metrics.elidedText(self._line, Qt.ElideRight, self.width()), "text_3")
+            line = metrics.elidedText(self._line, Qt.ElideRight, self.width())
+            write(0, self.width(), line, "text" if self._of_it else "text_3")
             return
         placed, end = self._placed()
         if end > self.width():
