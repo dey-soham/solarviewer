@@ -156,7 +156,7 @@ class PreviewRenderer(QObject):
             try:
                 frame, problems, geometry = self._render(*request)
             except NothingToShow as e:
-                frame, problems, geometry = None, [str(e)], {}
+                frame, problems, geometry = None, [str(e).rstrip(".")], {}
             except Exception as e:
                 if isinstance(e, BrokenProcessPool) and self._executor is not None:
                     # A worker died reading the frames: a new one next time
@@ -444,7 +444,7 @@ class PreviewImage(QLabel):
         if self.over is None or self.over.isHidden():
             return
         width = min(self.over.wanted_width(), self.width() - 2 * SPACE_M)
-        self.over.resize(width, max(self.over.sizeHint().height(), self.over.heightForWidth(width)))
+        self.over.resize(width, self.over.heightForWidth(width))
         self.over.move((self.width() - width) // 2, SPACE_M)
 
     def resizeEvent(self, event):
@@ -671,8 +671,7 @@ class PreviewPanel(QWidget):
         if not missing:
             self.stop_fetch_button.hide()
         self.remote_note.setText(
-            f"{fetched:,} of {counted(total, 'image')} are here, and those that you go to are fetched. "
-            "The range and the light curve are of these until all are; the video has all of them"
+            f"{fetched:,} of {counted(total, 'image')} are here, and the brightness goes by these. The video fetches the rest"
         )
 
     # --- going through the frames

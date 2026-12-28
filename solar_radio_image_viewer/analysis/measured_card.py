@@ -113,14 +113,20 @@ class MeasuredCard(Card):
             "All times", lambda: model.choose_part(None),
             "Measure and show the images of all times again (a double-click on the plot does it, too)",
         )
-        ends = QWidget()
+        ends = self._ends = QWidget()
         row = QHBoxLayout(ends)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SPACE_S)
         for widget in (self.from_edit, QLabel("to"), self.to_edit, self.unit_label):
             row.addWidget(widget)
         row.addStretch()
-        self.times_name = rows.add("Times", ends, note=self.whole_button)
+        self.time_label = _Said()  # in their place where there is one time
+        times = QWidget()
+        column = QVBoxLayout(times)
+        column.setContentsMargins(0, 0, 0, 0)
+        for widget in (ends, self.time_label):
+            column.addWidget(widget)
+        self.times_name = rows.add("Times", times, note=self.whole_button)
 
         rows.add("Regions", self.region_label, note=way(DRAW_REGION, lambda: self._leave_for(draw_region)))
         self.shown_label.setToolTip("What is measured is what the picture shows: change it there")
@@ -139,14 +145,18 @@ class MeasuredCard(Card):
         settings = model.subject.settings
         self.shown_label.setFullText(f"{settings.stokes}, as on the picture")
         self._show_times(page)
-        self._show_frequencies()
+        self._show_frequencies(page)
 
     def _show_times(self, page):
         model = self.model
         low, high = model.part or model.whole
+        several = bool(model.whole[0] < model.whole[1])
+        self._ends.setVisible(several)
+        self.time_label.setVisible(not several)
+        self.time_label.setFullText(f"{page.time_text(low)} UTC" if model.timed else "The image does not say when it was taken")
         self.whole_button.setVisible(model.part is not None)
         self.unit_label.setVisible(model.timed)
-        self.times_name.setText("Times" if model.timed else "Numbers")
+        self.times_name.setText("Numbers" if several and not model.timed else "Times" if several else "Time")
         if not model.timed:
             for edit, end in ((self.from_edit, np.ceil(low)), (self.to_edit, np.floor(high))):
                 edit.show_end(f"{end:.0f}", None)
@@ -158,8 +168,8 @@ class MeasuredCard(Card):
             edit.show_end(page.time_text(end, dated=days[0] != days[1]), day)
             edit.setToolTip(f"Where the time range {'ends' if edit is self.to_edit else 'begins'}: type a time, or drag over the plot")
 
-    def _show_frequencies(self):
-        model, box = self.model, self.frequency_box
+    def _show_frequencies(self, page):
+        model, box, plane = self.model, self.frequency_box, self.model.subject.plane
         names = [(track.name, track.frequency) for track in model.tracks]
         if len(names) > 1:
             known = [name for name in names if name[1] is not None]
@@ -168,8 +178,14 @@ class MeasuredCard(Card):
             names.append((f"All {len(model.beside.folders)} frequencies", BESIDE))
         box.setVisible(len(names) > 1)
         self.frequency_label.setVisible(len(names) == 1)
-        self.frequency_label.setFullText(names[0][0])
-        self.frequency_label.setToolTip("The folders of other frequencies are found where they lie beside this one")
+        if page.channel_names:
+            said, tip = page.said_channels(), "The channels of the cube"
+        elif plane and plane.label:
+            said, tip = plane.label, "The one on the picture: go to another there"
+        else:
+            said, tip = names[0][0], "The folders of other frequencies are found where they lie beside this one"
+        self.frequency_label.setFullText(said)
+        self.frequency_label.setToolTip(tip)
         if [(box.itemText(at), box.itemData(at)) for at in range(box.count())] != names:
             box.clear()
             for name, frequency in names:

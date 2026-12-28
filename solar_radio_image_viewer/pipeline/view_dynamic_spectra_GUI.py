@@ -68,7 +68,7 @@ from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
-from .spectra_common import ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, utc
+from .spectra_common import ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_measured import SpectraMeasuredMixin
@@ -524,7 +524,7 @@ class MainWindow(
         self.saveBtn = self.add_step("Save cleaned FITS…", self.saveCleanedData)
         self.saveBtn.setToolTip("The spectrum as it is cleaned here, in a new file (Ctrl+S)")
         self.exportBtn = self.add_step("Save figure…", self.exportFigure, main=True)
-        self.exportBtn.setToolTip("The part in view with its axes and colorbar, as PNG, PDF or SVG (Ctrl+E)")
+        self.exportBtn.setToolTip("The part in view, for a paper, a slide or the web (Ctrl+E)")
         self.moreBtn = QToolButton()
         self.moreBtn.setObjectName("IconOnlyNBGButton")
         set_icon(self.moreBtn, "ellipsis")
@@ -699,12 +699,7 @@ class MainWindow(
     def _subject(self):
         """What the file is of: "2023-03-11, 13:00 to 13:15 UTC, 20 to 80 MHz"."""
         times, freqs = self._full_time_axis, self._full_freq_axis
-        brief = times[-1] - times[0] < 600  # (seconds: the minutes alone would say little)
-        first, last = (utc(t, 0) if brief else utc(t + 30, 0) for t in (times[0], times[-1]))
-        clock_text = "%H:%M:%S" if brief else "%H:%M"
-        said = [f"{first:%Y-%m-%d}, {first:{clock_text}} to {last:{clock_text}} UTC"]
-        if first.date() != last.date():
-            said = [f"{first:%Y-%m-%d {clock_text}} to {last:%Y-%m-%d {clock_text}} UTC"]
+        said = [times_text(times[0], times[-1])]
         if freqs is None:
             said.append(f"{self._channel_count():,} channels")
         else:

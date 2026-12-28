@@ -24,7 +24,7 @@ from ..frame_data import why_no_unit
 from ..remote_video import localize
 from ..titles import file_name
 from .composite_source import OWN_COLOURS
-from .helpers import SIZE_PRESETS, beside, counted, enable_with_reason, offer, set_item_enabled
+from .helpers import SIZE_PRESETS, beside, counted, enable_with_reason, may_be_narrow, offer, set_item_enabled
 
 FIXED, PER_FRAME, GLOBAL = range(3)  # whose range a frame has: options["range_mode"]
 RANGE_MODES = "Fixed range", "Auto per frame", "Global auto"  # what settings that are kept have for these
@@ -392,8 +392,9 @@ class ColoursMixin:
             )
         for box in (self.difference_steps_spinbox, self.difference_seconds_spinbox):
             box.setKeyboardTracking(False)
-        self._over_words = block.add_row("Minus the one", beside(
-            (self.difference_steps_spinbox, 1), (self.difference_seconds_spinbox, 1), self.difference_over_combo, "before"
+            may_be_narrow(box)
+        self._over_words = block.add_row("How far back", beside(
+            (self.difference_steps_spinbox, 1), (self.difference_seconds_spinbox, 1), self.difference_over_combo
         ))
 
         self.difference_base_edit = PathEdit()
