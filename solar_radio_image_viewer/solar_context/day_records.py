@@ -23,6 +23,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional
 
 from ..utils.network import once_more, patience
+from ..utils.words import grouped
 from ..version import __version__
 from .archives import utc_today as _utc_today
 
@@ -143,7 +144,7 @@ def _hours(stamp, day):
 
 
 def _flux_text(value):
-    return f"{value:.0f}" if value >= 100 else f"{value:.1f}" if value >= 1 else f"{value:.2f}"
+    return grouped(value) if value >= 100 else f"{value:.1f}" if value >= 1 else f"{value:.2f}"
 
 
 def _location(latitude, longitude):
@@ -527,7 +528,7 @@ def _stix_row(flare, day):
         detail.append(f"GOES at peak {goes}")
     counts = flare.get("LC0_PEAK_COUNTS_4S")
     if finite(counts):
-        detail.append(f"{counts:.0f} counts per 4 s")
+        detail.append(f"{grouped(counts)} counts per 4 s")
     return {
         "list": "STIX",
         "begin": _hours(flare.get("start_UTC"), day),

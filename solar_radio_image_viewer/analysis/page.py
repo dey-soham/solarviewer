@@ -455,11 +455,13 @@ class AtThisTime(Section):
 
     def __init__(self, model):
         super().__init__("At this time", aside="")
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
+        row = QHBoxLayout()  # (all in one line, from its beginning to its end)
+        row.setSpacing(0)
         for words, tip, does in self.WAYS:
+            if row.count():
+                row.addSpacing(SPACE_S)
+                row.addStretch()
             row.addWidget(way(words, partial(does, model), tip))
-        row.addStretch()
         self.body.addLayout(row)
 
     def say(self, when):
@@ -520,8 +522,7 @@ class Page(QWidget):
         self._stack.addWidget(self._nothing)
         layout.addWidget(self._stack, 1)
         self.controls = QWidget()
-        self.side = ScrollPage(self.controls, parent=self)
-        self.side.setFixedWidth(COLUMN + SPACE_L)
+        self.side = ScrollPage(self.controls, parent=self, wide=COLUMN + SPACE_L)
         layout.addWidget(self.side)
         self._build_side()
 

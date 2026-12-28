@@ -1019,13 +1019,16 @@ class ScrollPage(QScrollArea):
     scroll bar stands in the right margin of the body, SPACE_M or more, so that
     what is in it does not move as the bar comes and goes. One that ``fades``
     does so at its foot while there is more below: into the ground of the window,
-    or into the one that is named ("surface")."""
+    or into the one that is named ("surface"). ``wide``: it is a column beside
+    something else, of as many pixels, or of more where what is in it needs them
+    (letters are not as wide on every system): else its right end was cut off."""
 
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
     GROWING_MS = 1000  # a block that is opened has its height by then, on a busy computer too
 
-    def __init__(self, body, fades=False, parent=None):
+    def __init__(self, body, fades=False, parent=None, wide=None):
         super().__init__(parent)
+        self._wide = wide
         self._fade = _FootFade(self, "window" if fades is True else fades) if fades else None
         self._growing = None  # the block that the user has just opened
         self._growing_until = None  # the time it has for that
@@ -1040,6 +1043,11 @@ class ScrollPage(QScrollArea):
             self.verticalScrollBar().valueChanged.connect(self._fade_out)
         self.setWidget(body)
         self._guard()
+        self._take_width()
+
+    def _take_width(self):
+        if self._wide is not None:
+            self.setFixedWidth(max(self._wide, self.widget().minimumSizeHint().width() + self._taken))
 
     def _guard(self):
         for control in self.widget().findChildren(QWidget):
@@ -1100,6 +1108,7 @@ class ScrollPage(QScrollArea):
     def eventFilter(self, watched, event):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
             self._guard()  # (what the page holds has changed)
+            self._take_width()
         elif event.type() == QEvent.Wheel and isinstance(watched, self.TURNED) and self.scrolls():
             QApplication.sendEvent(self.verticalScrollBar(), event)
             return True

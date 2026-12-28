@@ -35,6 +35,7 @@ from .noaa_events.widgets import ImageZoomView
 from .processing.figure_colours import MARKS_TEXT, figure_palette
 from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import ElidedLabel
+from .utils.words import grouped
 
 logger = logging.getLogger(__name__)
 
@@ -227,11 +228,6 @@ def region_of_pixels(geometry: Geometry, x1: float, y1: float, x2: float, y2: fl
     )
 
 
-def group_digits(value: float) -> str:
-    """``2000``, ``57,578``: digits grouped from five on."""
-    return f"{value:.0f}" if abs(value) < 10000 else f"{value:,.0f}"
-
-
 def _drawn(text: str) -> str:
     """``text`` as it is drawn on the picture, also in the files that are saved: with a
     blank between the thousands, as in those of 1.4."""
@@ -241,7 +237,7 @@ def _drawn(text: str) -> str:
 def arcsec_text(value: float) -> str:
     """``−500″``, ``0″``, ``12,000″``."""
     n = int(round(value))
-    return ("−" if n < 0 else "") + group_digits(abs(n)) + "″"
+    return ("−" if n < 0 else "") + grouped(abs(n)) + "″"
 
 
 def scale_text(value: float) -> str:
@@ -252,7 +248,7 @@ def scale_text(value: float) -> str:
 def signed_arcsec(value: float) -> str:
     """``+233″``, ``−512″``, as the readout writes a coordinate."""
     n = int(round(value))
-    return ("−" if n < 0 else "+") + group_digits(abs(n)) + "″"
+    return ("−" if n < 0 else "+") + grouped(abs(n)) + "″"
 
 
 def tick_step(span_arcsec: float, span_px: float) -> float:
@@ -717,7 +713,7 @@ def _scale_bar(g, canvas):
     """The scale bar's (length in arcsec, length in pixels, label)."""
     true_per_px = g.true_scale / canvas.scale
     length = bar_length(true_per_px)
-    return length, length / true_per_px, _drawn(f"{arcsec_text(length)} = {group_digits(g.megametres(length))} Mm")
+    return length, length / true_per_px, _drawn(f"{arcsec_text(length)} = {grouped(g.megametres(length))} Mm")
 
 
 def _scale_bar_room(painter, g, canvas, frame):

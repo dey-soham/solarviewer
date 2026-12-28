@@ -1,6 +1,6 @@
 """
 Numbers in words, as every window, message and program writes them: with the word
-for what is counted, how large a file is, how long something lasts, and a power.
+for what is counted, their digits grouped, how large a file is, how long something lasts, and a power.
 """
 
 
@@ -8,6 +8,12 @@ def counted(number, one, several=""):
     """"1 image", "1,200 images". ``several`` is the word for more than one, or for
     none, where that is not ``one`` with an "s"."""
     return f"{number:,} {one if number == 1 else several or one + 's'}"
+
+
+def grouped(value):
+    """What was measured, without decimals, its digits grouped from five on: "2950", "15,400"."""
+    text = f"{value:.0f}"
+    return f"{int(text):,}" if len(text.lstrip("-")) > 4 else text
 
 
 def duration(seconds):
