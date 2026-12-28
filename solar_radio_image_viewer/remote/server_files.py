@@ -21,12 +21,13 @@ import time
 from PyQt5.QtCore import QSettings, QThread, pyqtSignal
 from PyQt5.QtWidgets import QApplication
 
-from ..processing.fits_io import IMAGE, SPECTRUM, named_as_casa_image
+from ..processing.fits_io import IMAGE, SPECTRUM, bytes_missing, named_as_casa_image, not_whole
 from ..ui.file_facts import Facts, by_name, of_image, of_spectrum
 from ..ui.open_window import (
     CASA,
     FOLDER,
     OTHER,
+    UNREAD,
     Disk,
     File,
     Folder,
@@ -567,8 +568,21 @@ class ServerDisk(Disk):
             return Said(file.name, "", "", about(file), "SolarViewer does not open files of this kind.", "file")
         header = self._headers([file.path])[file.path]
         facts = _facts(file.path, header) if header is not None else by_name(file.path)
-        unread = header is None and self.connection.is_connected()
-        return say_by_header(file, facts, header, "Its header could not be read." if unread else "")
+        return say_by_header(file, facts, header, self._what_is_wrong(file, header))
+
+    def _what_is_wrong(self, file, header):
+        """Why the ``file`` will not open once it was fetched, as far as its ``header`` (None:
+        it was not read) and its size tell."""
+        if header is None:
+            if not self.connection.is_connected():
+                return ""
+            return UNREAD if file.size else "The file is empty."
+        lacks = 0 if file.path.lower().endswith(".gz") else bytes_missing(header, file.size)
+        if not lacks:
+            return ""
+        # (as it was when the folder was listed, if that is known; by the clock of the server)
+        listed = _listings.get(_listing_of(self.connection, posixpath.dirname(file.path)), _NOT_LISTED)[1]
+        return not_whole(file.size, lacks, growing=(listed or time.time()) - file.changed < 60)
 
     def picture_of(self, path, far):
         return super().picture_of(path, False)  # (the copy, on this computer)
