@@ -75,7 +75,7 @@ from .errors import ask
 from .geometry import fit_to_screen
 from .icons import icon_pixmap, set_icon
 from .messages import Banner, JobLine, job_bar
-from .saving import show_in_folder
+from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
 from .widgets import ElidedLabel, ScrollPage, link_button
 
@@ -157,7 +157,7 @@ class WindowHead(QFrame):
         super().__init__(parent)
         self.setObjectName("WindowHead")
         self.setFixedHeight(HEAD)
-        self.subject = ElidedLabel(role="Strong", least=8)
+        self.subject = ElidedLabel(role="Strong")
         self.subject.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.change_button = link_button("Change…", self._change)
         self.change_button.setAutoDefault(False)
@@ -247,8 +247,10 @@ class _Foot(QFrame):
         self.done = QWidget()
         sign = QLabel()
         themed(sign, lambda palette: sign.setPixmap(icon_pixmap("circle-check", 16, palette["success"])))
-        self.said = ElidedLabel(role="Strong", least=8)
-        self.said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.said = ElidedLabel(role="Strong")
+        self.where = ElidedLabel(role="Label", mode="path")
+        for label in (self.said, self.where):
+            label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.folder_link = link_button("Show in folder", lambda: show_in_folder(self.path))
         self.folder_link.setAutoDefault(False)
         self.close_line = QToolButton()
@@ -262,7 +264,7 @@ class _Foot(QFrame):
         done = QHBoxLayout(self.done)
         done.setContentsMargins(0, 0, 0, 0)
         done.setSpacing(SPACE_S)
-        for widget in (sign, self.said, self.folder_link, self.close_line):
+        for widget in (sign, self.said, self.where, self.folder_link, self.close_line):
             done.addWidget(widget)
         done.addStretch(1)
 
@@ -325,7 +327,11 @@ class _Foot(QFrame):
         self.job.end()
         self.path = path
         self.said.setFullText(text)
-        self.folder_link.setVisible(bool(path))
+        self.said.ensurePolished()  # (its font is the style sheet's)
+        self.said.setMinimumWidth(min(self.said.sizeHint().width(), COLUMN))  # (the path gives way first)
+        self.where.setFullText(told_path(path))
+        for widget in (self.where, self.folder_link):
+            widget.setVisible(bool(path))
         name, self._deed = go_on or ("", None)
         self.next_button.setText(name)
         self.cancel_button.setText("Close")
@@ -504,9 +510,9 @@ class WorkWindow(_KeepsItsSize, QDialog):
 
     def finish(self, text, path="", next=None):
         """The job is done: ``text`` ("Video saved") stands in the foot until
-        it is closed or a setting changes, with "Show in folder" if it made
-        ``path``. The accent goes to ``next``, (a verb, what it does), or to
-        Close."""
+        it is closed or a setting changes, with the ``path`` of what it made, if
+        anything, and "Show in folder". The accent goes to ``next``, (a verb,
+        what it does), or to Close."""
         self._job_over()
         self.foot.finished(text, path, next).setFocus()
 
