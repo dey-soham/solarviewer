@@ -793,7 +793,6 @@ class FrameView(ImageZoomView):
 
     frame_changed = pyqtSignal()  # another frame (or none) is shown
     pointer = pyqtSignal(object)  # Pointer, or None off the image
-    zoom_changed = pyqtSignal(float)  # the view's scale, 1.0 = one image pixel per screen pixel
     region_changed = pyqtSignal(object)  # Region while dragging, None when there is none
     reframe_requested = pyqtSignal(object)  # Region: a box was drawn, to be shown
     reframe_ended = pyqtSignal()  # there is no box to be drawn any more: it was, or Esc
@@ -982,57 +981,12 @@ class FrameView(ImageZoomView):
         if result is not None:
             self.limb_checked.emit(*result)
 
-    # -- zoom (the footer's cluster)
-
-    def zoom_in(self):
-        self._zoom_by(1.25)
-
-    def zoom_out(self):
-        self._zoom_by(1 / 1.25)
-
-    def _zoom_by(self, factor):
-        if self._picture.pixmap().isNull():
-            return
-        scale = self.transform().m11()
-        wanted = min(self.MAX_SCALE, scale * factor)
-        if wanted <= self._fit_scale():
-            self.fit()
-            return
-        self._fitted = False
-        self.scale(wanted / scale, wanted / scale)
-        self._note_zoom()
-
-    def _fit_scale(self) -> float:
-        rect = self._picture.boundingRect()
-        if rect.isEmpty():
-            return 1.0
-        return min(self.viewport().width() / rect.width(), self.viewport().height() / rect.height())
-
-    def fit(self):
-        super().fit()
-        self._note_zoom()
-
-    def actual_size(self):
-        super().actual_size()
-        self._note_zoom()
-
     def zoom_percent(self) -> float:
         return self.transform().m11() * 100
 
     def zoom_text(self) -> str:
         """``100%``, ``36%``: image pixels to screen pixels."""
         return f"{self.zoom_percent():.0f}%"
-
-    def _note_zoom(self):
-        self.zoom_changed.emit(self.transform().m11())
-
-    def wheelEvent(self, event):
-        super().wheelEvent(event)
-        self._note_zoom()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._note_zoom()
 
     # -- the pointer
 

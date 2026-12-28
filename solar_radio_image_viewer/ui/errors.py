@@ -28,7 +28,7 @@ _SIGNS = {
 }
 
 IMAGE_NEEDED = f"Open an image first: {menu_path_and_key('open')}, or drop one on the window"
-REGION_NEEDED = "Draw a region first, with the tool Region (B) beside the image"
+REGION_NEEDED = "Draw a region first, with the tool Region (B)"
 REGIONS_NEEDED = f"There are no regions on this image: draw one, or take those of a file ({menu_path('load regions')})"
 SELECTION_NEEDED = "Select a region first: draw one, or click one on the picture"
 SELECTED_NEEDED = "Select a region, a line or an annotation first: click it on the picture"
@@ -112,6 +112,7 @@ def dress(box):
         grid.addWidget(details, 3, 0, 1, 2)
     grid.setRowMinimumHeight(4, SPACE_XL)
     row = box.findChild(QDialogButtonBox)
+    row.layout().setSpacing(SPACE_S)
     grid.addWidget(row, 5, 0, 1, 2)
     for button in box.buttons():
         # (Qt gave it the look of a button without a role as the box got it: what deletes was not red)
@@ -191,10 +192,9 @@ def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question, har
     box = message_box(parent, icon, title, as_typed(message), buttons=QMessageBox.NoButton)
     go_on = box.addButton(yes, QMessageBox.AcceptRole)
     stop = box.addButton(no, QMessageBox.RejectRole)
-    if not harmless:
-        stop.setObjectName("PlainButton")
-        if loses:
-            go_on.setObjectName("DangerButton")
+    stop.setObjectName("GhostButton" if harmless else "PlainButton")
+    if loses and not harmless:
+        go_on.setObjectName("DangerButton")
     box.setDefaultButton(go_on if harmless else stop)
     box.setEscapeButton(stop)
     box.exec_()

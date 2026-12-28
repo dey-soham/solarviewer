@@ -14,6 +14,7 @@ import dataclasses
 import json
 import logging
 import os
+import threading
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -46,7 +47,7 @@ from .ui.widgets import button_bar, dialog_layout, kicker, segmented
 from .utils.saved_settings import saved
 from .utils.whole_files import whole_file
 from .version import __version__
-from .video.ui.progress import run_with_dialog
+from .video.ui.progress import Job, run_with_dialog
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ COORDINATES_NOTE = (
     "Solar Y positive north; the request URL's y0 is Helioviewer's, positive south"
 )
 NOT_HELIOVIEWER = "Not from Helioviewer: the OVRO-LWA movie has no archive images behind it"
+ON_ITS_WAY = "Another image is being fetched: wait for it, or stop it"
 LAZY_KEPT = 2  # frame images an export keeps decoded at once, besides the base of a difference
 SHOWN = "PNG image as shown (*.png)"  # Save frame's choices, when the window draws or subtracts anything
 PLAIN = "PNG image of the archive's frame alone (*.png)"
@@ -696,6 +698,10 @@ class HelioviewerExportMixin:
         instrument are (optional; None when that is not known)
     ``_close_after_export`` and ``close()``
         The window's close deferred until an export's dialog has gone.
+    ``begin_job(key, text, stop)``, ``end_job(key)``
+        What is said while a FITS file comes, with its Stop.
+    ``fits_failed(what, error, again)``, ``fits_changed()``
+        It did not come; it is on its way, or no longer.
 
     What the window calls: ``save_current_frame`` (Ctrl+S), ``export_animation``
     (Ctrl+E), ``batch_download`` (the same, PNG frames first),
@@ -705,6 +711,7 @@ class HelioviewerExportMixin:
     """
 
     _use_menu = _save_menu = None
+    fetching_fits = False  # a FITS file is on its way
 
     # --- what the host has
 
@@ -1084,7 +1091,7 @@ class HelioviewerExportMixin:
         actions = self._use_actions
         elsewhere = "" if self._from_helioviewer() else NOT_HELIOVIEWER
         no_picture = "" if self.current_export_frame() is not None else self._no_image()
-        no_frame = elsewhere or no_picture
+        no_frame = elsewhere or no_picture or (ON_ITS_WAY if self.fetching_fits else "")
         no_movie = "" if len(self.export_candidates()["All"]) > 1 else "There is one image so far: make a movie first"
         side = self._host("original_side") or 0
         small = side >> hv.halvings(side)
@@ -1106,31 +1113,96 @@ class HelioviewerExportMixin:
             actions[key].setEnabled(not why_not)
             actions[key].setToolTip(why_not or tip)
 
-    def _use(self, action):
-        """Do ``action`` of ``helioviewer_use`` with the frame shown. What puts
-        it into the viewer returns something: that window comes forward then,
-        and says it."""
+    def _use(self, action, **more):
+        """Do ``action`` of ``helioviewer_use`` with the frame shown, once the
+        archive's image of it has come: the window can be used meanwhile."""
         from . import helioviewer_use as use
-        from .noaa_events.widgets import bring_up
 
-        frame = self.current_export_frame()
+        frame, name = self.current_export_frame(), self._instrument_name()
         if frame is None:
             self.say(self._no_image())
             return
         if not self._from_helioviewer() or not getattr(frame, "from_helioviewer", True):
             self.say(NOT_HELIOVIEWER)
             return
+        opener = self._host("opener")
+        if action is use.save_fits:
+            where = use.ask_where(self, frame, name)
+            if not where:
+                return
+            done = lambda path: use.save_fits(path, where, self.say, self)
+        else:
+            why_not = use.why_not(action, opener)
+            if why_not:
+                self.say(why_not)
+                return
+            done = lambda path: self._into_viewer(action, path, frame, name, more)
         full = self._use_actions["full"]
         whole = full.isChecked() or not full.isEnabled()  # (off: the archive's own are no larger)
+        self._fetch_fits(frame, name, whole, done, again=lambda: self._use(action, **more))
+
+    def _into_viewer(self, action, path, frame, name, more):
+        """Put the FITS file into the viewer. What does that returns something:
+        that window comes forward then, and says it."""
+        from . import helioviewer_use as use
+        from .noaa_events.widgets import bring_up
+
         said, opener = [], self._host("opener")
-        try:
-            done = action(opener, frame, self._instrument_name(), whole=whole, say=lambda *words: said.append(words), dialog_parent=self)
-            viewer = use.main_window(opener) if done and action is not use.save_fits else None
-            if viewer is not None:
-                bring_up(viewer)
-                toast(viewer, *(words[0] for words in said[-1:]))
+        why_not = use.why_not(action, opener)  # (things have changed while it came, perhaps)
+        done = None if why_not else action(opener, path, frame, name, lambda *words: said.append(words), **more)
+        viewer = use.main_window(opener) if done else None
+        if viewer is not None:
+            bring_up(viewer)
+            toast(viewer, *(words[0] for words in said[-1:]))
+            return
+        for words in [(why_not,)] if why_not else said:
+            self.say(*words)
+
+    def _fetch_fits(self, frame, name, whole, done, again):
+        """The archive's image of ``frame`` as a FITS file, from this computer
+        or fetched on a thread, a Stop beside what is said of it; then
+        ``done(path)``. ``again`` is what "Try again" does when it did not come."""
+        there = hv.fits_path(name, frame.observed, whole)
+        if there.exists():
+            done(hv.fits_for(frame, name, whole))
+            return
+        stopped = threading.Event()
+
+        def check():
+            if stopped.is_set():
+                raise _Stop
+
+        def work(_progress):
+            try:
+                return hv.fits_for(frame, name, whole, check=check), None
+            except _Stop:
+                return None, None
+            except Exception as e:
+                logger.warning("No FITS for %s at %s (id %s): %r", name, frame.observed, frame.image_id, e)
+                return None, e
+
+        def stop():
+            stopped.set()
+            self._set_fetching(False)
+
+        def came(outcome):
+            if stopped.is_set():
+                return
+            path, error = outcome
+            self.end_job("fits")
+            self._set_fetching(False)
+            if error is None:
+                done(path)
             else:
-                for words in said:
-                    self.say(*words)
-        finally:
-            self._after_job()
+                self.fits_failed(f"The FITS file of {name} at {frame.observed:%H:%M:%S}", error, again)
+
+        job = Job(work)
+        job.done.connect(came)
+        self.begin_job("fits", f"Fetching the FITS file of {name} at {frame.observed:%H:%M:%S}…", stop)
+        self._set_fetching(True)
+        job.start()
+
+    def _set_fetching(self, on):
+        """Another FITS file is not asked for while one is on its way."""
+        self.fetching_fits = on
+        self.fits_changed()

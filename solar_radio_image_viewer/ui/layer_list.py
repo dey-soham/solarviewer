@@ -31,6 +31,7 @@ from .styles import CONTROL_HEIGHT, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme
 from .widgets import ElidedLabel, NumberEdit, PercentEdit, field_row, keeps_its_room, link_button, quiet_button, segmented
 
 GAMMA_STEPS = 20  # of its slider, to a gamma of 1
+UNIT_MOST = 56  # pixels that the unit of a range takes beside its two fields
 # The levels that are offered: in parts of a peak, and for Stokes V in times its noise
 OFFERED, OFFERED_OF_V = (0.1, 0.3, 0.5, 0.7, 0.9), (5, 10, 20)
 # How images are drawn, and what that is of a Composite
@@ -236,7 +237,7 @@ class ImageSettings(Section):
         self.colormap_row = QWidget()
         _column(self.colormap_row)
 
-        self.low, self.high, self.unit = NumberEdit(), NumberEdit(), ElidedLabel(role="Meta", least=1)
+        self.low, self.high, self.unit = NumberEdit(figures=4), NumberEdit(figures=4), ElidedLabel(role="Meta", least=1)
         for field, name, words, tip in (
             (self.low, "low", "Range from", "What is as faint as this, or fainter, is black"),
             (self.high, "high", "Range to", "What is as bright as this, or brighter, is as bright as it gets"),
@@ -247,7 +248,7 @@ class ImageSettings(Section):
         to = QLabel("to")
         to.setObjectName("Label")
         fields = _line(self.low, to, self.high, self.unit)
-        for part, share in ((self.low, 3), (self.high, 3), (self.unit, 1)):
+        for part, share in ((self.low, 1), (self.high, 1), (self.unit, 0)):
             fields.layout().setStretchFactor(part, share)
         self.range_row = field_row("Range", fields)
         self.gamma, self.gamma_row = self._slider(
@@ -315,6 +316,7 @@ class ImageSettings(Section):
                 if field.value() != value:  # (what is typed stays as it is typed)
                     field.setValue(value)
             self.unit.setFullText(one.unit)
+            self.unit.setMinimumWidth(min(self.unit.fontMetrics().horizontalAdvance(one.unit) + 1, UNIT_MOST))
             for slider, row, value, usual, whole in (
                 (self.gamma, self.gamma_row, one.gamma, one.usual[0], GAMMA_STEPS),
                 (self.top, self.top_row, one.top, one.usual[1], 100),
@@ -379,7 +381,9 @@ class LayersBlock(QWidget):
         layout.addWidget(self.images)
 
         self.one = ImageSettings()
-        layout.addWidget(self.one)
+        self._place_of_one = QWidget()
+        _column(self._place_of_one).addWidget(self.one)
+        layout.addWidget(self._place_of_one)
         self.drawing = self._drawing_section()
         layout.addWidget(self.drawing)
 
@@ -413,6 +417,7 @@ class LayersBlock(QWidget):
         self.meaning.setObjectName("Hint")
         self.meaning.setWordWrap(True)
         self.ways = segmented([name for name, _fields in WAYS], stretch=True)
+        self.ways.setProperty("tight", True)
         self.ways.setAccessibleName("How they are drawn")
         self.ways.chosen.connect(lambda index: self.changed.emit(dict(WAYS[index][1])))
         self.scales = segmented(("Own peak", "Highest of all"), stretch=True)
@@ -435,13 +440,21 @@ class LayersBlock(QWidget):
             section.body.addWidget(row)
         return section
 
+    def lend_one(self, place=None):
+        """What can be set for the image that is chosen stands in the layout ``place``,
+        at its top, while that is on the page that is open; None: here again."""
+        place = place or self._place_of_one.layout()
+        if place.indexOf(self.one) < 0:
+            place.insertWidget(0, self.one)
+            self.one.show()  # (Qt would only have it come with the next events)
+
     # ------------------------------------------------------- what it shows
     def show_which(self, composite, waiting=""):
         """The composite is on screen, or the image alone: then it says no more than
         that the others are ``waiting``."""
         self.waiting.setText(waiting)
         self.waiting.setVisible(bool(waiting) and not composite)
-        for part in (self.images, self.one, self.drawing, self.place):
+        for part in (self.images, self._place_of_one, self.drawing, self.place):
             part.setVisible(composite)
 
     def show_layers(self, lines, caption="", chosen=None):

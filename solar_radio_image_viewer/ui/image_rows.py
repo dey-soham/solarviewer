@@ -8,7 +8,7 @@ What is done to a row it says by the number of its image; the page does it.
 
 from typing import NamedTuple
 
-from PyQt5.QtCore import QPoint, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
@@ -172,6 +172,18 @@ class _Row(QFrame):
     def contextMenuEvent(self, event):
         self.rows.choose(self)
         self.rows.menu_wanted.emit(self.line.number, event.globalPos())
+
+    def event(self, event):
+        if event.type() == QEvent.ShortcutOverride and self._takes(event):
+            event.accept()  # (the window has other uses for some of them)
+            return True
+        return super().event(event)
+
+    def _takes(self, event):
+        """Whether the key of the ``event`` is for the row that has the keys."""
+        if event.key() in (Qt.Key_Up, Qt.Key_Down):
+            return self.rows.can_move or not event.modifiers() & Qt.AltModifier
+        return event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Delete)
 
     def keyPressEvent(self, event):
         key, with_alt = event.key(), bool(event.modifiers() & Qt.AltModifier)

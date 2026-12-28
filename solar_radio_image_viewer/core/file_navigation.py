@@ -226,18 +226,17 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``canvas``, ``close_overview``, ``compared``, ``composite_waits``,
-    ``content_changed``, ``contour_layers``, ``converted_to``,
-    ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
-    ``_first_file_btn``, ``image_frequency``, ``imagename``, ``is_in_time``, ``_known_beside``, ``_last_file_btn``,
-    ``_next_file_btn``, ``load_label``,
-    ``on_visualization_changed``, ``_open_dialogs``, ``own_name``, ``page``, ``place_in_list``, ``plane``,
-    ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_refresh_overview_button``,
-    ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
-    ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
-    ``source_folder``, ``source_path``, ``steps_in_time``, ``stokes_combo``,
-    ``threshold_entry``, ``timeline``, ``update_tab_name_from_path``, ``_view_left``, ``window``,
-    ``with_range_note``
+    ``_against``, ``canvas``, ``closed``, ``close_overview``, ``compared``, ``composite_waits``,
+    ``content_changed``, ``converted_to``, ``current_image_data``, ``current_rms_box``, ``dir_entry``,
+    ``display_to_hold``, ``end_passing``, ``figure``, ``_file_pos_label``, ``_filter_btn``,
+    ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
+    ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``,
+    ``on_visualization_changed``, ``own_name``, ``page``, ``place_in_list``, ``place_on_screen``, ``plane``,
+    ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
+    ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
+    ``show_status_message``, ``show_time_page``, ``show_view``, ``source_folder``, ``source_path``,
+    ``steps_in_time``, ``stokes_combo``, ``sun_limit``, ``threshold_entry``, ``timeline``,
+    ``update_tab_name_from_path``, ``_view_left``, ``window``, ``with_range_note``
     """
 
     # Remote folder listings still running (one replaced by a newer listing
