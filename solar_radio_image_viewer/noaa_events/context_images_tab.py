@@ -31,7 +31,7 @@ from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.messages import toast
 from ..ui.saving import ask_save_path
-from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
+from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
 from .cache import _noaa_cache, keep
@@ -567,9 +567,7 @@ class TileGrid(QWidget):
         if not self.tiles:
             self.setMinimumHeight(0)
             return
-        # The bar's room stays set aside whether it shows or not: taller
-        # tiles could bring it up, and the narrower ones send it away again
-        width = self.area.width() - self.area.verticalScrollBar().sizeHint().width()
+        width = self.area.width() - SPACE_L  # (the margin, in which the scroll bar stands)
         columns, side = self._fit(width, self.area.height())
         caption = self._caption(side)
         two_lines = caption > self.tiles[0].title.sizeHint().height()
@@ -625,6 +623,9 @@ class ContextImagesTabMixin:
         images_layout = QVBoxLayout(images_tab)
         images_layout.setContentsMargins(0, 0, 0, 0)
         images_layout.setSpacing(SPACE_S)
+        head, footer = QHBoxLayout(), QHBoxLayout()
+        for line in (head, footer):
+            line.setContentsMargins(0, 0, SPACE_L, 0)
 
         self.group_buttons = {}
         for key, name in ci.GROUPS:
@@ -650,7 +651,8 @@ class ContextImagesTabMixin:
             said_layout.addWidget(widget)
         self.images_header = SharedLine(chips(list(self.group_buttons.values())), room=ROOM_TO_SAY)
         self.images_header.offer(said)
-        images_layout.addWidget(self.images_header)
+        head.addWidget(self.images_header)
+        images_layout.addLayout(head)
 
         self.images_empty = empty_note("")
         images_layout.addWidget(self.images_empty, 1)
@@ -664,7 +666,6 @@ class ContextImagesTabMixin:
 
         # One line, whatever a list shows here: more would take height from
         # the tiles and re-tile them
-        footer = QHBoxLayout()
         footer.setSpacing(SPACE_M)
         self.images_credits = {name: source_note(html) for name, html in IMAGE_CREDITS.items()}
         for note in self.images_credits.values():

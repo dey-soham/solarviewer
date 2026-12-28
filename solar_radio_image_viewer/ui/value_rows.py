@@ -27,8 +27,8 @@ ROW = 26  # pixels: a line of text, as on the page Time
 OVER, UNDER = 5, 4  # of them over the text and under it
 MARK = 14  # of the sign at the end of a value under the pointer
 NONE = "—"
-# What an item has beside its text: its unit, what a click on it takes, whether it is a head
-UNIT, TAKEN, HEAD = (Qt.UserRole + number for number in (1, 2, 3))
+# What an item has beside its text: its unit, what a click on it takes, whether it is a head, its colour
+UNIT, TAKEN, HEAD, TONE = (Qt.UserRole + number for number in (1, 2, 3, 4))
 SIGNS = "°′″%"  # the units that are one
 _HYPHEN = re.compile(r"(?<![\w.)\]])-(?=[\d.])")
 _ANY_HEIGHT = 10_000
@@ -102,13 +102,15 @@ class ValueRows(QTableWidget):
         return item
 
     # ---------------------------------------------------------- what it says
-    def say(self, key, text, unit="", taken="", about="", column=1):
+    def say(self, key, text, unit="", taken="", about="", column=1, tone=None):
         """The value of ``key`` is ``text`` with its ``unit``, or NONE.
         ``taken`` is what a click copies in the place of it: a number with all
-        its digits, for one shown with fewer. ``about`` is its tooltip."""
+        its digits, for one shown with fewer. ``about`` is its tooltip, and
+        ``tone`` the palette's key for its colour, if that is to warn."""
         there = text not in ("", NONE)
         item = self._put(self._rows[key], column, text if there else NONE, unit * there, taken * there)
         item.setToolTip(about)
+        item.setData(TONE, tone)
         self._fit_row(self._rows[key])
 
     def __contains__(self, key):
@@ -120,6 +122,9 @@ class ValueRows(QTableWidget):
 
     def unit(self, key, column=1):
         return self.item(self._rows[key], column).data(UNIT)
+
+    def tone(self, key, column=1):
+        return self.item(self._rows[key], column).data(TONE)
 
     def name(self, key, text):
         """The row of ``key`` is called ``text`` from now on."""
@@ -254,7 +259,8 @@ class _Row(QStyledItemDelegate):
         font = self._font(item)
         letters = QFontMetricsF(font)
         off = not table.isEnabled()
-        ink = "text_off" if off else "text_3" if item.data(HEAD) or text == NONE else "text" if index.column() else "text_2"
+        plain = "text_3" if item.data(HEAD) or text == NONE else "text" if index.column() else "text_2"
+        ink = "text_off" if off else item.data(TONE) or plain
         painter.setFont(font)
         painter.setPen(QColor(palette[ink]))
         box.adjust(0, OVER, 0, 0)

@@ -438,7 +438,7 @@ SECTIONS = (
              "written, and shows each new one while the last is on screen. One that is written again "
              "under its name is read again, and a composite ([[composites]]) takes in its images of "
              "other frequencies as they come."),
-        Tip("{View > Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
+        Tip("{View > Strip under the picture} hides it, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
     Section("overview", "Images", "The overview", (
@@ -553,8 +553,8 @@ SECTIONS = (
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
             "appears under **Gamma** too. It is centred on the Sun, where the **Solar disk** has it.",
             "In the same menu, **Subtract background** takes away the background a prepared image "
-            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the **Background** row "
-            "(**Subtract the F corona and stray light**) does the same.",
+            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the page "
+            "**Display** has a switch of that name too.",
         )),
         Heading("Overlays"),
         Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
@@ -666,12 +666,12 @@ SECTIONS = (
         Heading("Difference images"),
         Para("{Combine} shows what changed: the image minus another one."),
         Bullets((
-            "{Combine > Less the image before} takes away the image before it in time, at the same "
-            "frequency; {Combine > Less the image some time before…} the one so many images or seconds "
+            "{Combine > Minus the image before} takes away the image before it in time, at the same "
+            "frequency; {Combine > Minus the image some time before…} the one so many images or seconds "
             "before. In a cube of times that is the time before.",
-            "{Combine > Less the first image} takes away one and the same image: the first in time, or the "
-            "one you choose with {Combine > Less this image} or "
-            "{Combine > Less another image…}. {Combine > Divided by the first image} divides "
+            "{Combine > Minus the first image} takes away one and the same image: the first in time, or the "
+            "one you choose with {Combine > Minus this image} or "
+            "{Combine > Minus another image…}. {Combine > Divided by the first image} divides "
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UTC. `[` and `]` go on from difference "
             "to difference, and {Combine > The image itself} shows the image itself again.",
@@ -981,7 +981,7 @@ SECTIONS = (
             "map, as `Delete` does the one clicked last.",
         )),
         Bullets((
-            "**Map**: **Running difference**, each image less the one before, brings out what moves; "
+            "**Map**: **Running difference**, each image minus the one before, brings out what moves; "
             "**Divided by the median** makes what stays the same fade.",
             "**Width** averages that many pixels across the line, for less noise. The distance is in "
             "**arcsec**, **R☉** or **Mm**.",
@@ -1258,40 +1258,39 @@ SECTIONS = (
         Para("{File > Save video…} makes a video (MP4, WebM, GIF, AVI or PNG frames) of a series "
              "of images."),
         Steps((
-            "Open the first image of the series and set it up in the main window: colormap, stretch, "
-            "range, contours, overlays.",
-            Item("Open {File > Save video…}: the window starts with the images of that image's "
-                 "folder, shown as it is: Stokes, colormap, stretch, coordinates, unit, solar disk, "
-                 "beam, grids, scale bar, annotations and plot style, and a range found in each "
-                 "frame where a preset finds it in each image. Press **Use current view** (in **Input**) to take "
-                 "its contours, its Min and Max (as a **Fixed range**) and its zoomed area as the "
-                 "video's region too; **Copy from main window**, in the **Contours** tab, takes the "
-                 "contours only.", "File > Save video…"),
-            "**Input**: **Show** **Image series** (one frame for each image of the **Folder** whose "
-            "name matches the **Pattern**, in the order of **Sort by**; **Scan** reads the folder "
-            "again), **Single image** (the same image in every frame, the frames following the "
-            "first contour layer that is a series) or **Composite** (the main window's, at the time "
-            "of each image: [[composites]]), and the **Stokes**.",
-            "The other tabs: **Contours**, **Frames** (a time range, every n-th frame, frames left "
-            "out), **Display** (colormap, stretch, range, difference movies, frame size, "
-            "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grids, scale bar, a "
-            "line plot under the image) and **Output** (the file, its format, frames per second).",
-            "The preview at the right shows a frame as it will be written; the slider under it goes "
-            "through the frames, and a click on one in the **Frames** tab shows it. Drag a box on "
-            "the preview, or use the zoom buttons above it, to set the video's region.",
-            "Press **Create video** (Ctrl+Enter).",
+            "Open an image of the series and set it up in the main window: colormap, stretch, "
+            "range, contours, what lies on the picture, and the part of it in view.",
+            Item("Open {File > Save video…}: the window begins with the images of that image's "
+                 "folder, shown as it is, and with the part of the strip that is marked. If the main "
+                 "window shows something else later, a line says so: **Take it over** brings that.",
+                 "File > Save video…"),
+            "What most videos need is in the rows at the right: **Times** (from, to, every image or "
+            "one of every few), **Shows** (**As on screen**, **Whole** or **A part**), **Brightness** "
+            "(**Same for all** or **Each its own**), **Speed**, **Size**, **In the picture** (the time, "
+            "the colorbar, a light curve) and **Save as**.",
+            "The blocks under them have the rest, and say what is set in them: **Colours**, "
+            "**Coordinates and unit**, **Part of the image**, **Overlays**, **Light curve**, "
+            "**Contours**, **Difference**, **Leave out images** and **File** (its format, quality and size).",
+            "The preview at the left shows a frame as it will be written; the slider under it goes "
+            "through the frames. Drag a box on it, or use its zoom buttons, to choose the part of the "
+            "image that the video shows.",
+            "Press **Save video** (Ctrl+Enter).",
         )),
         Bullets((
+            "**Change…**, beside the images' name at the top, chooses others: **A folder** (one frame "
+            "for each of its **Files**, **In order of** their time or name), **One image** (the same in "
+            "every frame, the frames following the first contours that are of a folder) or **The "
+            "composite** (the main window's, at the time of each image: [[composites]]), and the "
+            "**Stokes** product.",
             "Opened again on the same view, the window goes on with the settings it closed with; on "
-            "another one, with those of the text over the image, the frame size and the output. "
-            "**Reset** starts anew. **Save settings…** keeps every setting in a file, and **Load "
-            "settings…** brings them back.",
-            "For a brightness that does not change from frame to frame, choose **Global auto** as the "
-            "range **Mode** in **Display**.",
+            "another one, with those of the text over the image, the size and the file. In **Settings**, "
+            "**Save settings…** keeps every setting in a file, **Load settings…** brings them back, and "
+            "**Reset…** starts anew.",
+            "**Same for all** keeps the brightness from changing from frame to frame.",
             "A cube makes a video of its channels or its times; of several cubes each frame has the "
-            "plane shown. The line under **Sort by** says which.",
-            "**Images on** (in **Input**) can take the images from a server, over the main window's "
-            "connection ([[remote]]).",
+            "plane shown.",
+            "**On** (in the card of **Change…**) can take the images from a server, over the main "
+            "window's connection ([[remote]]).",
         )),
     )),
     # ------------------------------------------------------------ Other windows
@@ -1409,41 +1408,39 @@ SECTIONS = (
         Para("SolarViewer can open images that are on another computer, over SSH, as if they were "
              "here: each image is downloaded when it is opened, and kept."),
         Steps((
-            Item("{File > Connect to a server…|Ctrl+Shift+R}, or click **Not connected** at the "
-                 "right of the status bar.", "File > Connect to a server…"),
-            "In **Connect to remote server**, type the host and username, and choose how to **Sign in "
-            "with**: **SSH agent**, **Key file** or **Password**. The host can be a name of your "
-            "%%~/.ssh/config%%: its address, user, keys and gateways are then used as ssh uses them. "
-            "**Test connection** tries without connecting. A server under **Saved servers** connects "
-            "at once with a double-click; **Import…**, under the list, adds the hosts of "
-            "%%~/.ssh/config%%.",
+            Item("Choose {File > Connect to a server…|Ctrl+Shift+R}.", "File > Connect to a server…"),
+            "Type the **Address** of the server, your **User name** there and the **Password**, or "
+            "**Use a key instead**. The address can be a name of your %%~/.ssh/config%%: its address, "
+            "user, keys and gateways are then used as ssh uses them. **Test connection** signs in and "
+            "out again. One of the **Saved servers** connects at once with a click; under **Port, "
+            "gateway and name**, those of %%~/.ssh/config%% can be added.",
             "Press **Connect**. The first time, SolarViewer shows the server's key fingerprint and "
             "asks whether to trust it. A server that wants more than a key or a password, such as a "
             "code, asks for it in a small window.",
-            "{File > Open…|Ctrl+O} now shows the server's files, as {File > Server > Open from "
-            "the server…} does. At the top left, **This computer** switches to the files here "
+            "{File > Server > Open from the server…} shows the server's files. "
+            "At the top left, **This computer** switches to the files here "
             "and the server's name back to its own; **Read header** shows a file's header before it "
             "is downloaded.",
             "`[` and `]` step through the images of the server's folder. Each is downloaded once, and "
             "again only if it has changed there; reloading an image looks for that too.",
         )),
         Bullets((
-            "**Save to list** keeps the server for next time, under its **Name**. **Remember in "
-            "system keyring** keeps the password, or the passphrase asked for with a locked key, if "
-            "the keyring package is installed; otherwise it is greyed. Turned off, it forgets the "
-            "password at once.",
-            "While connected, the status bar button names the server; a click on it disconnects at "
-            "once, as {File > Server > Disconnect} does.",
-            "If the connection drops, that button says **Connection lost** and SolarViewer connects "
-            "again by itself; a click tries at once. If it says **Login refused**, a click asks for "
-            "the login again.",
+            "**Save this server** keeps it for the next time, under its **Name**. **Remember it on "
+            "this computer** keeps the password, or the passphrase asked for with a locked key, in "
+            "the computer's keyring, if the keyring package is installed; otherwise it is greyed. "
+            "Unticked, it is forgotten at once.",
+            "While connected, the status line names the server; a click on it has a menu of what can "
+            "be done there, as {File > Server > Disconnect}.",
+            "If the connection drops, the status line says **Connection lost** and SolarViewer connects "
+            "again by itself; **Connect again** tries at once. If it says **Not signed in**, a click "
+            "signs in again.",
             "The path field shows where a server's image is, as %%me@server:/folder/image.fits%%. "
             "While connected, a path typed or pasted like that opens too.",
             "The downloaded copies stay until they are cleared: {Edit > Preferences…}, **Storage**.",
-            "**Create video** can take its images over the same connection (**Images on**). The "
+            "**Save video** can take its images over the same connection. The "
             "dynamic spectrum viewer's **Open from a server…** and **Create dynamic spectra** connect "
             "to the same server by themselves when you sign in with a key or the SSH agent; with a "
-            "password, type it again in their **Connect to remote server** window.",
+            "password, type it again in their window **Connect to a server**.",
         )),
     )),
     Section("activity", "Other windows", "Solar activity", (
@@ -1455,8 +1452,9 @@ SECTIONS = (
                  "it at the time of the image shown (without one, on yesterday). A day not fetched before "
                  "is fetched at once, its radio spectra when their page is opened.",
                  "File > Get data > Solar activity"),
-            "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day; `F5` asks the "
-            "archives for it once more.",
+            "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day, and a time typed "
+            "after the date, as %%2023-03-10 13:25%%, is marked. `F5` asks the archives for the day once "
+            "more, and **What is this?** says what the words on a page mean.",
             "The line under them says what was on at the time marked, or what is known of an event, and "
             "leads on from there: to your own image nearest to it, to [[helioviewer|Images of the Sun]], "
             "to the data.",
@@ -1470,6 +1468,9 @@ SECTIONS = (
             "A click on a row of **Events** or **CMEs** says all about it and marks it on the band, and "
             "**Open**, at the end of a CME's row, or `Enter` shows its page in the browser. In **Radio "
             "spectra**, **Observatories…** chooses the lanes, and a double-click opens one large.",
+            "With an image of the same day open, **Its place on your image** draws a ring on it where an "
+            "active region or a flare was when the image was taken: the Sun's turning since the time of the "
+            "list is counted in. **Show all on your image**, on the page **Regions**, does so for all of them.",
             "{Edit > Preferences…} in the main window, **Storage**, clears what was fetched.",
         )),
     ), "other"),
@@ -1555,19 +1556,22 @@ SECTIONS = (
             "median of them all. X and Y are the first and the second polarization of the table: R and L with "
             "circular feeds, which the table does not say.",
             "**Over frequency** and **Over time** have a plot for each antenna, a page of them at a time (`[` and "
-            "`]` turn the pages); **By antenna** has them side by side in one plot, and **Waterfall** shows all "
+            "`]` turn the pages): as many as fit, or as many as you choose beside the number of the page. "
+            "**By antenna** has them side by side in one plot, and **Waterfall** shows all "
             "antennas and channels at once, as colours. The keys `1` to `4` choose among them.",
             "**Find an antenna** (`Ctrl+F`) goes to one by its name or number and marks it. A right click on a "
             "plot shows its antenna alone, and has the exact limits of its axes; `Esc` goes back.",
             "The plots zoom and move as the images do: scroll, drag, double-click, a box with the right button, "
-            "and `R` for the whole plot.",
+            "and `R` for the whole plot. **Save figure…** (`Ctrl+S`) saves them as they are seen, in a size for a "
+            "paper or a slide, with the window that [[exporting|images]] have for it.",
             "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
             "Solutions appended at a time that the table had already are numbered (1 of 2).",
         )),
         Heading("Log files"),
         Bullets((
             Item("{Tools > Log files} shows a log as a table (time, level, source, message), and "
-                 "follows it while it is written.", "Tools > Log files"),
+                 "follows it while it is written. **Show the log**, in the message of something that went "
+                 "wrong, opens it there.", "Tools > Log files"),
             "It reads the logs of the SIMPL pipeline and of CASA, SolarViewer's own solarviewer.log, "
             "and any other text: a line without a time and a level, as those of a traceback, stands "
             "under the line it belongs to.",
@@ -1613,7 +1617,7 @@ SECTIONS = (
             "installed: python-casacore for [[calibration-logs|Calibration tables]], "
             "and for reading Measurement Sets on this computer in **Create dynamic spectra** (a server "
             "can read them instead); paramiko for servers. The message says what to install. Without "
-            "the keyring package, **Remember in system keyring** is greyed (its tooltip says so).",
+            "the keyring package, **Remember it on this computer** is greyed (its tooltip says so).",
             "**FITS images show pixels, not coordinates, and CASA images do not open.** CASA does not "
             "load: the message in the status bar, or in the window that needs it, says why and how to "
             "install it.",

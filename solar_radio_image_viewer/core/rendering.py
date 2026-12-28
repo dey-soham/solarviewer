@@ -670,6 +670,7 @@ class RenderingMixin(ScreenPlotMixin):
         self._marks_from = None
 
         limits = None if stored_xlim is None or stored_ylim is None else (stored_xlim, stored_ylim)
+        self._last_norm_params = (vmin_val, vmax_val, stretch, gamma)  # (the layout asks for them, too)
         ax = self.draw_plot(norm, cmap, stretch, vmin_val, vmax_val, limits, interpolation)
 
         self.init_region_editor(ax)
@@ -684,8 +685,7 @@ class RenderingMixin(ScreenPlotMixin):
         # Save state for next update
         self._last_rendered_state = state
 
-        self._last_norm_params = (vmin_val, vmax_val, stretch, gamma)
-        # What that range is of, as drawn (a view being converted names
+        # What the range is of, as drawn (a view being converted names
         # its new unit before the new image is loaded)
         self._shown_key = self.range_key()
         window = self.settings_windows.get("plot style")
@@ -1200,6 +1200,7 @@ class RenderingMixin(ScreenPlotMixin):
         low, high = min(vmin_val, vmax_val), max(vmin_val, vmax_val)
         for tick, label in zip(ticks, cb.ax.get_xticklabels()):
             label.set_horizontalalignment(_side(_place_along(cb.norm, tick, low, high) if high > low else 0.0))
+        cb.strip_range = vmin_val, vmax_val  # (what its values are spread over again as its room changes)
 
     def _size_of_strip(self):
         """The size of the values over the strip of a compact plot, in points."""
@@ -1581,9 +1582,9 @@ class RenderingMixin(ScreenPlotMixin):
         if self.shown_composite() is not None:
             margins = self.make_room_for_key(margins)
         self.figure.subplots_adjust(**margins)
-        if self.on_screen and self.compact_plot and self.colorbar is not None and self.image_plot is not None:
-            vmin, vmax, stretch, _gamma = self._last_norm_params  # (as many values as there is room for now)
-            self._style_compact_colorbar(self.colorbar, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
+        strip = getattr(getattr(self, "colorbar", None), "strip_range", None)
+        if self.on_screen and self.compact_plot and strip is not None and self.image_plot is not None:
+            self._style_compact_colorbar(self.colorbar, *strip)  # (as many values as there is room for now)
         self.mark_composite()
 
     def _margins_for_fonts(self):

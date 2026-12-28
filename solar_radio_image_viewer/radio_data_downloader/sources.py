@@ -65,6 +65,7 @@ class Source:
     switch = None
     options = ()
     timeline = False  # the files are shown across the window
+    sooner = ""  # the key of a source that has the last days, where this archive gets them weeks later
 
     def choices(self):
         """[(text, value, a few words on it, tooltip)] of its second list."""
@@ -117,6 +118,11 @@ class Source:
         """Why the archive has nothing for the form."""
         return "The archive has no file for this time range"
 
+    def last_day(self, answer, start, day):
+        """The last day that the archive has, where what is asked is later; else None."""
+        latest = None if answer is None or self.listed else answer[1]
+        return latest if latest is not None and (day or start.date()) > latest else None
+
     def night(self, choice, start, end):
         """Said when the window has nothing because it falls outside the
         instrument's hours."""
@@ -149,6 +155,7 @@ class Rstn(Source):
     seconds_each = 4.0
     bursts = "noaa"
     observing_day = True
+    sooner = "ecallisto"
     switch = Switch(
         "clean", True, "Clean the spectrum", ("as recorded", "cleaned"),
         "The levels as recorded (0–255), nothing blanked",
@@ -216,8 +223,7 @@ class Rstn(Source):
         if day is None and not rdd.rstn_observes(station, start, end):
             return f"{station} does not observe in this time range (about {_hours_text(site['hours'])})"
         if latest is not None and (day or end.date()) > latest:
-            return (f"Not published yet: {station}'s archive ends on {latest:%Y-%m-%d}. NOAA's burst "
-                    "reports come in real time; the spectra follow weeks later")
+            return f"Not published yet: {station}'s archive ends on {latest:%Y-%m-%d} (the spectra come weeks later)"
         return f"The archive has no {station} file for this day (the station may have been down)"
 
     def night(self, station, start, end):
@@ -340,6 +346,7 @@ class OvroLwa(Source):
     unit = "channels"
     seconds_each = 0.03
     observing_day = True
+    sooner = "ecallisto"
 
     def choices(self):
         return [("Total intensity", "I", "", "")]

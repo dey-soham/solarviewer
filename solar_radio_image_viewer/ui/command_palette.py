@@ -48,6 +48,8 @@ ROWS_SHOWN = 11
 # How many of the files of a folder are listed: a longer list is no quicker to
 # read than more of the name is to type
 FILES_SHOWN = 50
+# ... and how many entries that have some of the words typed, where nothing has all
+NEAR_SHOWN = 6
 HERE = "In this folder"
 # The states of what is chosen already, of several
 CHOSEN = ("in use", "shown")
@@ -55,8 +57,9 @@ CHOSEN = ("in use", "shown")
 AFTER = 25
 # Typed with the words that tell ("how do I show the grid"), but no part of most names
 LITTLE_WORDS = frozenset(
-    "a an the my i me it is are what what's where how do does can to of in on off at for with and from "
-    "go show see hide change set make turn use add put adjust image images picture pictures".split())
+    "a an the my i me it is are what what's where how do does can to of in on off at as by or for with and from "
+    "this that which much many some any want need go show see hide find get give change set make turn use add put adjust "
+    "image images picture pictures".split())
 # A word with so many letters may have one that is wrong, missing, too many or
 # in the place of its neighbour, and one with so many two
 ONE_SLIP, TWO_SLIPS = 5, 8
@@ -111,7 +114,9 @@ class Entry:
         return f"{self.place} > {self.name or self.text}"
 
 
+@functools.lru_cache(maxsize=5_000)  # (the same names each time the finder opens)
 def _begins(low):
+    """Where the words of ``low`` start."""
     return tuple(i for i, c in enumerate(low) if c.isalnum() and (i == 0 or not low[i - 1].isalnum()))
 
 
@@ -178,11 +183,22 @@ def _slips(typed, word):
     return min(row)
 
 
+def _stem(typed):
+    """What the forms of a word begin with: "subtract" of "subtraction", "plot"
+    of "plotting"; the word itself if it is none."""
+    for ending, least in (("ions", 4), ("ion", 4), ("ing", 3), ("ed", 4), ("es", 4), ("s", 4)):
+        stem = typed.removesuffix(ending)
+        if stem != typed and len(stem) >= least:
+            return stem[:-1] if len(stem) > 3 and stem[-1] == stem[-2] else stem
+    return typed
+
+
 def _mistyped(typed, entry):
-    """Whether ``typed`` can be a slip of a word of ``entry``."""
+    """Whether ``typed`` can be a slip of a word of ``entry``, or a form of it."""
     allowed = 0 if len(typed) < ONE_SLIP else 1 if len(typed) < TWO_SLIPS else 2
-    return allowed > 0 and any(
-        len(word) >= len(typed) - allowed and _slips(typed, word) <= allowed for word in entry.words)
+    stem, words = _stem(typed), entry.words
+    return stem != typed and any(word.startswith(stem) for word in words) or allowed > 0 and any(
+        len(word) >= len(typed) - allowed and _slips(typed, word) <= allowed for word in words)
 
 
 def _starts_a_word(typed, text):
@@ -200,10 +216,13 @@ def _names(word, words, entry):
 
 
 def marked(words, entry):
-    """Where the letters of the entry's name are that ``words`` were found by."""
+    """Where the letters of the entry's name are that ``words`` were found by:
+    here and there in it only if it was found by its letters."""
+    points, how = _points(words, entry)
+    by_letters = points > 0 and how != AS_TYPED
     return {
         place for word in words if word not in LITTLE_WORDS or _names(word, words, entry)
-        for place in places_of(word, entry)[1]}
+        for points, places in [places_of(word, entry)] if points >= 50 or by_letters for place in places}
 
 
 def _points(words, entry):
@@ -257,8 +276,8 @@ def found(query, entries, used=(), files=None):
     done often, the others, and at the end what cannot act now. ``files``, if
     given, is a ``FolderFiles`` to look in too. Where nothing is called that,
     those that say it of what they do ("theme"), and those of which it is a slip
-    ("contuors"), come before those that merely have its letters, which are left
-    out where something is."""
+    ("contuors") or a form ("subtraction"), come before those that merely have its
+    letters, which are left out where something is, and for several words."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
@@ -268,9 +287,10 @@ def found(query, entries, used=(), files=None):
     in_folder = list(files.found(words)) if files is not None else []
     is_called_so = bool(in_folder) or any(how == AS_TYPED for _points, how in fits)
     if not is_called_so:
+        several = sum(word not in LITTLE_WORDS for word in words) > 1
         fits = [
             (max(
-                points,
+                points * (how != LETTERS or not several),
                 42 * all(_starts_a_word(word, _low(entry.tip)) for word in words),
                 40 * all(places_of(word, entry)[0] >= 50 or _starts_a_word(word, entry.also) or word in LITTLE_WORDS
                          or _mistyped(word, entry) for word in words),
@@ -293,6 +313,28 @@ def found(query, entries, used=(), files=None):
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
     return _once_each(entry for _points, _index, entry in ranked)
+
+
+def nearest(query, entries):
+    """The few of the ``entries`` that come nearest to a ``query`` that ``found``
+    has nothing for: those with the most of its words that tell; where they have
+    different ones, the best for each in turn ("compare with AIA")."""
+    words = [word for word in dict.fromkeys(_low(query).split()) if word not in LITTLE_WORDS]
+    points_of = {}  # of an entry, by its index: {a word that it has: how well}
+    for word in words if len(words) > 1 else ():
+        fits = [(index, *_points([word], entry)) for index, entry in enumerate(entries)]
+        has_it = [(index, points) for index, points, how in fits if how == AS_TYPED and points > 0]
+        for index, points in has_it or ((index, 40) for index, entry in enumerate(entries) if _mistyped(word, entry)):
+            entry = entries[index]
+            points_of.setdefault(index, {})[word] = (
+                points * (0.6 if entry.colormap else 1) - 10 * bool(entry.why_not) - AFTER * entry.shows)
+    most = max(map(len, points_of.values()), default=0)
+    lists = {}
+    for index, points in points_of.items():
+        if len(points) == most:
+            lists.setdefault(tuple(points), []).append((-sum(points.values()), index))
+    in_turn = itertools.zip_longest(*sorted(sorted(ranked) for ranked in lists.values()))
+    return _once_each(entries[one[1]] for turn in in_turn for one in turn if one is not None)[:NEAR_SHOWN]
 
 
 def _once_each(entries):
@@ -682,12 +724,15 @@ class CommandPalette(QWidget):
     # ----------------------------------------------------------- what it finds
     def _find(self, query):
         entries = found(query, self._entries, self._used, self._files)
-        self.model.show(entries, _low(query).split())
+        near = [] if entries else nearest(query, self._entries)
+        self.model.show(entries or near, _low(query).split())
         if entries:
             self.list.setCurrentIndex(self.model.index(0))
-            self.list.scrollToTop()
+        elif near:  # (none of them is marked: Enter does not do what was not asked for)
+            self.tip.setFullText("Nothing has all of these words. The nearest are above.")
         else:
             self.tip.setFullText(f"Nothing is called “{query.strip()}”.")
+        self.list.scrollToTop()
         for link in self.links:
             link.setVisible(not entries)
         self._place()
@@ -710,8 +755,10 @@ class CommandPalette(QWidget):
             row = self.list.currentIndex().row()
             if key in (Qt.Key_PageUp, Qt.Key_PageDown):
                 row = min(max(row + (page if key == Qt.Key_PageDown else -page), 0), last)
-            else:  # (round from one end to the other)
-                row = (row + (1 if key in (Qt.Key_Down, Qt.Key_Tab) else -1)) % (last + 1)
+            elif key in (Qt.Key_Down, Qt.Key_Tab):  # (round from one end to the other)
+                row = (row + 1) % (last + 1)
+            else:  # (-1: none was marked yet)
+                row = row - 1 if row > 0 else last
             self.list.setCurrentIndex(self.model.index(row))
 
     def _leave_for(self, open_it):

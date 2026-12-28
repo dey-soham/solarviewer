@@ -21,7 +21,8 @@ from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S
 from ..ui.widgets import ElidedLabel, empty_note, link_button
 
 WIDTH = 420
-IN_SIGHT = 7  # rows with pictures; the rows without go into the same height
+IN_SIGHT = 7  # rows with pictures, if there are as many images; the rows without go into the same height
+LEAST = 3  # ... and of fewer images there is the room for these
 KEPT = 500  # small pictures: more than are in sight, for the way back
 REST_MS = 250  # so long on a row, and its image itself is read
 TYPED_MS = 400  # ... or after the last letter of a time or a number
@@ -56,6 +57,10 @@ class StripCard(Card):
         picture = self.of = self._pane.canvas
         corner = picture.mapToGlobal(picture.rect().bottomRight())
         self._move_to(corner - QPoint(self.width() + SPACE_S, self.height() + SPACE_S), self.height())
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._pane.timeline.strip.track.look_away()  # (the picture of the image under the pointer would stay)
 
     def hideEvent(self, event):
         super().hideEvent(event)
@@ -140,7 +145,7 @@ class FindImageCard(StripCard):
         self.reset_button.setVisible(files or not self._pane.timeline.along_planes)
         self.how.setVisible(files)
         over = self.how.heightForWidth(WIDTH - 2 * SPACE_L) + SPACE_S if files else 0
-        self._pages.setFixedHeight(IN_SIGHT * WITH_PICTURE - over)  # (both sides are as high)
+        self._pages.setFixedHeight(self._rows_in_sight() * WITH_PICTURE - over)  # (both sides are as high)
         self.lines.set_still(files)
 
         self._typing.stop()
@@ -161,6 +166,13 @@ class FindImageCard(StripCard):
         self.show()
         self.search.setFocus(Qt.PopupFocusReason)
         self.search.selectAll()
+
+    def _rows_in_sight(self):
+        """As many as there are images, of those to find and of those to choose from."""
+        pane = self._pane
+        if pane.files_chosen():
+            return IN_SIGHT  # (how many more there are is not known yet)
+        return min(max(len(pane.timeline.steps), len(pane._file_list), LEAST), IN_SIGHT)
 
     def hideEvent(self, event):
         super().hideEvent(event)

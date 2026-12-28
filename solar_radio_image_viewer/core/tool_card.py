@@ -7,6 +7,9 @@ stands over the pane that is worked on. What it has for each tool (a ToolPart)
 is made when the tool is first taken.
 """
 
+import threading
+from contextlib import suppress
+
 from PyQt5.QtCore import QPoint, QRect, QSettings, Qt
 from PyQt5.QtGui import QPolygonF
 from PyQt5.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -77,6 +80,9 @@ class ToolPart:
     def __init__(self):
         self.options, self.look, self.deeds = row_of(), row_of(), row_of()
 
+    def taken(self, pane):
+        """The tool has just been taken."""
+
     def refresh(self, pane):
         pass
 
@@ -124,11 +130,27 @@ class RegionPart(ToolPart):
         self.keep.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(KEEP_DRAWING, on))
         self.deeds.layout().addWidget(self.keep)
 
+    def taken(self, pane):
+        header = pane._cached_fits_header
+        if header:
+            threading.Thread(target=_find_the_sun, args=(header, pane.imagename), name="find-the-sun", daemon=True).start()
+
     def refresh(self, pane):
         for name, button in self.buttons.items():
             button.setChecked(getattr(pane, name).isChecked())
         self.keep.setChecked(keeps_drawing())
         self.alone = any(layer.hint for layer in pane.series_layers)  # (its window has asked for one)
+
+
+def _find_the_sun(header, path):
+    """The page Measure gives the place of a region as soon as it is drawn, and
+    asks where the Sun is for it. In the first image of an hour that takes a
+    third of a second to work out: it is done here while one draws."""
+    from ..processing.layer_geometry import needs_casa, place_of
+
+    with suppress(ValueError):  # (the image has no coordinates, or none that can be used)
+        if not needs_casa(header):  # (which may not be asked on a thread)
+            place_of(header, path=path)
 
 
 def keeps_drawing():
@@ -206,7 +228,7 @@ class ToolCard(Floating):
         self._parts = {}
         self._low = False  # whether it stands at the lower edge
         self._gave_way = False
-        self._fitted = None  # what its rows were arranged for
+        self._fitted = self._balanced = None  # what its rows were arranged for, and the line in them
         layout = QVBoxLayout(self)
         layout.setContentsMargins(PAD, PAD, PAD, PAD)
         layout.setSpacing(PAD)
@@ -244,6 +266,8 @@ class ToolCard(Floating):
             set_hand_cursor(self)
             for button in self.findChildren(QAbstractButton):
                 button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
+        if taken:
+            part.taken(pane)
         part.refresh(pane)
         for name, other in self._parts.items():
             for row in (other.options, other.look, other.deeds):
@@ -344,9 +368,12 @@ class ToolCard(Floating):
     def _balance(self):
         """The rows of text of a line that is folded are about as long as each
         other: no word stands alone in the last."""
-        spare = 0
+        width, words = self.line.minimumWidth() - WORDS, [self.line.text()]
+        balanced = self.line.wordWrap(), width, *words
+        if balanced == self._balanced:
+            return  # (it is asked for with every step of a line that is dragged)
+        self._balanced, spare = balanced, 0
         if self.line.wordWrap():
-            width, words = self.line.width() - WORDS, [self.line.text()]
             high = self._height(width, words)
             while spare < width // 2 and self._height(width - spare - 1, words) <= high:
                 spare += 1
@@ -384,6 +411,7 @@ class ToolCard(Floating):
     def picture_drawn(self):
         """The picture is as large as it is now: the card fits it, and stays over it."""
         self._fit()
+        self._balance()
         self.place()
 
     def put_back(self):

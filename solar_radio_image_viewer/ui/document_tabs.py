@@ -58,16 +58,26 @@ def tab_labels(names, captions):
     return labels
 
 
+def shorter_frequency(text):
+    """"110.74 MHz" in less room, "111 MHz", as in all of ``text``."""
+    return re.sub(
+        r"(\d+\.\d+) (MHz|GHz|kHz)",
+        lambda found: f"{float(found[1]):.{1 if found[2] == 'GHz' else 0}f} {found[2]}", text,
+    )
+
+
 def in_brief(labels):
     """``labels`` in fewer words: a frequency that is that of all images, or a
-    time, tells none from the others."""
+    time, tells none from the others; else the frequencies are rounded, if the
+    images can still be told apart."""
     timed = [TIMED.fullmatch(label) for label in labels]
     clocks, frequencies = ({match[part] for match in timed if match} for part in (1, 2))
     if len(frequencies) == 1:
         return [match[1] if match else label for match, label in zip(timed, labels)]
     if len(clocks) == 1:
         return [match[2] if match else label for match, label in zip(timed, labels)]
-    return labels
+    rounded = [shorter_frequency(label) for label in labels]
+    return rounded if len(set(rounded)) == len(set(labels)) else labels
 
 
 class DocumentTabBar(QTabBar):
