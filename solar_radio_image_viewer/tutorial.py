@@ -568,7 +568,7 @@ SECTIONS = (
         )),
         Heading("Overlays"),
         Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
-             "switch opens its settings; **Title and labels…**, beside the heading, sets the title, labels, "
+             "switch opens its settings; **Title, labels and fonts…**, beside the heading, sets them, the "
              "fonts, colours and margins of the plot."),
         Bullets((
             "**Beam**: the restoring beam, at the bottom left. **Coordinate grid**: lines of RA and "
@@ -1331,6 +1331,8 @@ SECTIONS = (
             "open a spectrum, or drop a file on the window. Without one it offers the ways to one: "
             "to open, to download, to create, or **Try an example**. If the file holds several "
             "images (the planes of a Stokes cube, the noise), {ds:View > Data shown} chooses among them.",
+            "{ds:View > Spectrum information…|Ctrl+M} says in words what the file is of and how it was made, "
+            "and has every line of its headers, with one search over both.",
         )),
         Heading("Move through time"),
         Bullets((

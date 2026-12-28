@@ -49,9 +49,9 @@ class Pointed(QWidget):
         if kind != self._kind:
             self._kind, self._widths = kind, [0.0] * len(words)
         metrics, before = self._metrics(), list(self._widths)
-        for place, word in enumerate(words):
-            width = metrics.horizontalAdvance(with_widest_digits(metrics, word.value))
-            self._widths[place] = max(self._widths[place], width)
+        widest = with_widest_digits(metrics, "\n".join(word.value for word in words)).split("\n")
+        for place in range(len(words)):
+            self._widths[place] = max(self._widths[place], metrics.horizontalAdvance(widest[place]))
         self._words = words
         self.setAccessibleName("  ".join(" ".join(filter(None, word[:3])) for word in words))
         if self._widths != before:

@@ -17,7 +17,7 @@ sky position under a pixel, ``label_sky_axes`` what is written at the axes.
 
 import logging
 import math
-from functools import wraps
+from functools import lru_cache, wraps
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -125,17 +125,20 @@ def label_sky_axes(ax, unit="arcsec"):
         coord.set_ticklabel(exclude_overlapping=True)
 
 
-def unit_scales(wcs):
-    """Degrees per world unit of the first two axes."""
+@lru_cache(maxsize=None)
+def _degrees(unit):
+    """How many degrees one ``unit`` of an axis (astropy's) is; 1 of what is no angle."""
     from astropy import units as u
 
-    scales = []
-    for cunit in list(wcs.wcs.cunit)[:2]:
-        try:
-            scales.append(float(u.Unit(str(cunit) or "deg").to(u.deg)))
-        except Exception:
-            scales.append(1.0)
-    return scales
+    try:
+        return float(u.Unit(str(unit) or "deg").to(u.deg))
+    except Exception:
+        return 1.0
+
+
+def unit_scales(wcs):
+    """Degrees per world unit of the first two axes."""
+    return [_degrees(unit) for unit in list(wcs.wcs.cunit)[:2]]
 
 
 def pixel_scales(wcs):
