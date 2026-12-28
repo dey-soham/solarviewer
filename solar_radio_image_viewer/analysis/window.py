@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
 from ..core.places import menu_path
 from ..pipeline.spectra_common import file_stem, write_replacing
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.errors import show_warning
 from ..ui.messages import NOT_SAVED, SAVING, JobLine, clear_fault, copy_picture, fault, job_bar, not_saved, toast
 from ..ui.plot_window import MovesOnTop, add_files, add_moves, zoom_buttons, zoom_keys
 from ..ui.saving import could_not_save
@@ -333,8 +334,8 @@ class TimeSeriesWindow(ViewWindow):
     def _say_remarks(self):
         model, page = self.model, self.page
         there = page.has_numbers()
-        remarks = [(*model.unmeasured(page.found_as()), None), *page.remarks()]
-        remarks = [remark for remark in remarks if remark[0]]
+        lacks, why = model.unmeasured(page.found_as())
+        remarks = [remark for remark in ((lacks, why, None), *page.remarks()) if remark[0]]
         if not remarks and model.subject.differs:
             remarks = [("The images themselves are measured, not the differences shown", "", None)]
         if not remarks:
@@ -342,7 +343,7 @@ class TimeSeriesWindow(ViewWindow):
             return
         self.foot.say(
             " · ".join(text for text, _tip, _way in remarks), "\n".join(filter(None, (tip for _text, tip, _way in remarks))),
-            next((way for _text, _tip, way in remarks if way), None),
+            next((way for _text, _tip, way in remarks if way), ("Show why…", lambda: show_warning(self, lacks, why)) if why else None),
         )
 
     def _say_what_to_take(self):

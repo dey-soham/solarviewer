@@ -571,6 +571,9 @@ def _bytes_it_needs(path):
     return end if named else 0
 
 
+COMING = "The file is still being written"  # (it can be tried again in a moment)
+
+
 def what_is_wrong(path):
     """(why there is no image to read in the file ``path``, what to do about it),
     sentences for the user, as far as its bytes tell; "" where they do not."""
@@ -579,7 +582,7 @@ def what_is_wrong(path):
         with open(path, "rb") as f:
             begins = f.read(512)
         if not size:
-            return "The file is empty.", ""
+            return (f"{COMING}: it is empty so far." if still_being_written(path) else "The file is empty."), ""
         if begins.startswith(b"\x1f\x8b"):
             return _why_not_unpacked(path)
         if not begins.startswith(b"SIMPLE  ="):
@@ -590,7 +593,7 @@ def what_is_wrong(path):
             return "", ""
         missing = f"{size_text(lacks)} of {size_text(size + lacks)}"
         if still_being_written(path):
-            return f"The file is still being written: {missing} are to come.", ""
+            return f"{COMING}: {missing} are to come.", ""
         return f"The file is cut short: the last {missing} are missing.", GET_IT_AGAIN
     except OSError:
         return "", ""
