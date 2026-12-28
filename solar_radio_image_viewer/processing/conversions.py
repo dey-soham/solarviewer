@@ -15,8 +15,8 @@ import shutil
 from typing import NamedTuple, Optional
 
 from .fits_io import is_casa_image, readable_image_path
-from .image_meta import brightness_unit, casa_info, fits_header, flux_scale, header_frame, image_header, sky_frame
-from .maps import in_unit
+from .image_meta import brightness_unit, casa_info, casa_obs_time, fits_header, flux_scale, header_frame, image_header, sky_frame
+from .maps import in_unit, why_not_in
 from .outputs import complete
 from .planes import header_planes
 from .stokes import get_available_stokes
@@ -42,6 +42,8 @@ class Kind(NamedTuple):
     bytes_each: int = 4  # of a pixel
     packed: bool = False  # a compressed FITS file
     trouble: str = ""  # why nothing can be said of it
+    no_unit: str = ""  # why it cannot be in the other of the two units, if it cannot
+    no_turn: str = ""  # why it cannot be in the other coordinates
 
     @property
     def scale(self):
@@ -66,18 +68,34 @@ def kind_of(path):
             info = casa_info(path)
             shape, names = [int(size) for size in info.summary["shape"]], list(info.summary["axisnames"])
             channels = next((size for size, name in zip(shape, names) if str(name).lower() == "frequency"), 1)
-            return Kind(True, sky_frame(path), brightness_unit(path), tuple(get_available_stokes(path)), channels, tuple(shape[:2]))
+            kind = Kind(True, sky_frame(path), brightness_unit(path), tuple(get_available_stokes(path)), channels, tuple(shape[:2]))
+            return _with_what_it_lacks(kind, path, None, casa_obs_time(info.csys_record))
         header = image_header(path)
         if header.get("NAXIS", 0) < 2:
             raise ValueError("There is no image in it")
-        return Kind(
+        kind = Kind(
             False, header_frame(header), str(header.get("BUNIT") or "").strip(), tuple(get_available_stokes(path)),
             max(1, len(header_planes(header))), (int(header.get("NAXIS1", 0)), int(header.get("NAXIS2", 0))),
             max(4, abs(int(header.get("BITPIX", -32))) // 8),
             "XTENSION" in header or path.lower().endswith((".gz", ".fz")),
         )
+        return kind if kind.packed else _with_what_it_lacks(kind, path, header)  # (it would be unpacked for that)
     except Exception as e:  # (the header of a file can say anything, or it was cut off)
         return Kind(is_casa_image(path), trouble=reason(e, path))
+
+
+def _with_what_it_lacks(kind, image, header, when=None):
+    """``kind``, and what the ``image`` does not say that its conversions need: a beam, a
+    frequency, a time, a telescope. ``header`` is that of a FITS file; a CASA image was
+    taken at ``when``."""
+    from ..coordinates.observer import why_not_turned
+
+    try:
+        return kind._replace(
+            no_unit=why_not_in(image, header, "Jy/beam" if kind.scale == "k" else "K") if kind.scale else "",
+            no_turn=why_not_turned(image, header, when, to_solar=kind.frame == "radec") if kind.frame else "")
+    except Exception:  # (then a run will tell)
+        return kind
 
 
 def kinds_of(paths):
