@@ -184,14 +184,23 @@ class Segments(QFrame):
         self._from = self._to = None  # on its way
         self._glide = Glide(self, self._move)
         self._buttons = []
+        self._rest, self._rest_is_on = None, None
 
     def take(self, button):
         """Follow ``button``, one of the choice (or of a group of actions)."""
         number = len(self._buttons)
         self._buttons.append(button)
-        button.toggled.connect(self._follow)
+        button.toggled.connect(lambda _on: self.follow())
         button.clicked.connect(lambda: self.chosen.emit(number))
         button.installEventFilter(self)
+
+    def take_rest(self, widget, is_on):
+        """``widget``, at the end of the track, stands for what has no word on it
+        (a box with a list). The thumb is under it while ``is_on()``; call
+        :meth:`follow` when that changes."""
+        self._rest, self._rest_is_on = widget, is_on
+        self.layout().addWidget(widget)
+        widget.installEventFilter(self)
 
     # --- which one it is
 
@@ -216,23 +225,33 @@ class Segments(QFrame):
                 return button
         return None
 
-    def _step(self, button, step):
-        """The keys go ``step`` words on from ``button``, and the choice too."""
-        there = [other for other in self._buttons if other is button or (other.isEnabled() and other.isVisibleTo(self))]
-        place = there.index(button) + step
+    def _step(self, at, step):
+        """The keys go ``step`` words on from ``at``, and the choice too."""
+        there = [button for button in self._buttons if button is at or (button.isEnabled() and button.isVisibleTo(self))]
+        if self._rest is not None:
+            there.append(self._rest)
+        if at is self._rest and not self._rest_is_on():  # (nothing is chosen there: back to what is)
+            if step < 0 and self._chosen() is not None:
+                self._chosen().setFocus(Qt.OtherFocusReason)
+            return
+        place = there.index(at) + step
         if not 0 <= place < len(there):
             return
-        if button.isChecked() and there[place].isCheckable():
-            there[place].click()
-        there[place].setFocus(Qt.OtherFocusReason)
+        following = there[place]
+        if following is not self._rest and following.isCheckable() and (at is self._rest or at.isChecked()):
+            following.click()
+        following.setFocus(Qt.OtherFocusReason)
 
     # --- the thumb
 
     def _target(self):
-        button = self._chosen()
-        return None if button is None else QRectF(button.geometry())
+        chosen = self._chosen()
+        if chosen is None and self._rest is not None and self._rest_is_on():
+            chosen = self._rest
+        return None if chosen is None else QRectF(chosen.geometry())
 
-    def _follow(self, _on=None):
+    def follow(self):
+        """Another one is chosen: the thumb goes there."""
         target = self._target()
         if target is None or self._thumb is None:
             self._thumb = target
@@ -260,6 +279,8 @@ class Segments(QFrame):
             self._thumb = self._target()  # (laid out anew: the thumb is where its button is)
             self.update()
         elif kind == QEvent.KeyPress and event.key() in self.KEYS and not event.modifiers() & ~Qt.KeypadModifier:
+            if watched is self._rest and event.key() in (Qt.Key_Up, Qt.Key_Down):
+                return False
             self._step(watched, self.KEYS[event.key()])
             return True
         return super().eventFilter(watched, event)

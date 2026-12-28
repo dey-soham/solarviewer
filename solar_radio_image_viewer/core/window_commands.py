@@ -23,7 +23,7 @@ from ..ui.controls import Section
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.stokes_picker import MEANINGS
+from ..ui.stokes_picker import MEANINGS, product_name
 from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
@@ -113,8 +113,9 @@ ALSO = {
     "Switch to dark mode": "light theme",
     "K · brightness temperature": "kelvin tb",
     "Solar XY · helioprojective": "x/y arcsec",
-    "Lfrac · the part linearly polarized": "l/i fraction",
-    "Vfrac · the part circularly polarized": "v/i fraction",
+    "L/I · how much of the light is linearly polarized": "lfrac fraction",
+    "V/I · how much of the light is circularly polarized": "vfrac fraction",
+    "Angle · which way the light is polarized, in degrees": "pang polarization angle",
     "Min": "minimum lowest",
     "Max": "maximum highest",
 }
@@ -333,10 +334,10 @@ def _of_choices(pane):
         meaning = MEANINGS.get(name, "")  # ("Stokes V: circular polarization")
         if meaning.startswith("Stokes") and len(name) == 1:
             text = meaning.replace(": ", " · ", 1)
-        else:  # ("Vfrac · the part circularly polarized", "Q/I · Stokes Q as a part of I")
+        else:  # ("V/I · how much of the light is circularly polarized", "Q/I · Stokes Q as a part of I")
             what = meaning.split(":")[0]
             what = what if what.startswith("Stokes") else what[:1].lower() + what[1:]
-            text = " · ".join(filter(None, (name, what)))
+            text = " · ".join(filter(None, (product_name(name), what)))
         entries.append(Entry(
             text, "Stokes", lambda name=name: combo.setCurrentText(name), item.toolTip(),
             why_not=needed or ("" if item.isEnabled() else item.toolTip()),

@@ -36,7 +36,7 @@ from ..ui.icons import set_icon
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, RADIO_COLORMAPS
 from ..ui.overlay_row import OverlayRow
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.stretch_combo import StretchCombo, stretch_name
+from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
 from ..ui.widgets import inline_unit, link_button, segmented, take_comma
 from .loading import BEAM_TIP
@@ -51,7 +51,6 @@ FIELDS_AT = 88  # pixels from the left edge of every row to its field
 # behind its last one: ZScale too, which is a stretch that has a range of its own
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
 MORE_RANGES = ("p5_95", "median_rms")
-ZSCALE = "zscale"
 # The stretches that have a gamma: Linear is Power with a gamma of 1
 WITH_GAMMA = ("linear", "power")
 GAMMA_STEPS = 20  # of the slider, to a gamma of 1
@@ -190,7 +189,7 @@ class DisplayPageMixin:
         self.cmap_combo.colormapSelected.connect(self.update_display)
         self.cmap_combo.colormapSeen.connect(self.update_display)  # (while one goes through the list)
         section.body.addWidget(_row("Colormap", self.cmap_combo))
-        self.stretch_combo = StretchCombo()
+        self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
         self.stretch_combo.activated.connect(lambda _index: self._give_power_a_gamma())
         section.body.addWidget(_row("Stretch", self.stretch_combo))

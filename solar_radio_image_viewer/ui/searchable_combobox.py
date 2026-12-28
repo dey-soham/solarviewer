@@ -100,10 +100,9 @@ def colormap_name(key):
     if begins is None:
         return key
     name, rest = dict(_INSTRUMENTS)[begins], key[len(begins):]
-    rest, turned = (rest[:-2], ", reversed") if rest.endswith("_r") else (rest, "")
     if rest.isdigit() and not name.startswith(_COUNTED):
         rest += " Å"
-    return name.format(rest.strip("-_").replace("_", " ")).strip() + turned
+    return name.format(rest.strip("-_").replace("_", " ")).strip()
 
 
 @lru_cache(maxsize=None)
@@ -133,11 +132,11 @@ def _words(text):
 
 
 class Look(NamedTuple):
-    """A look for the images of an instrument, which sets more than the colours."""
+    """A look for the images of an instrument, which sets the stretch and the
+    range too."""
 
     name: str  # "AIA 171 Å"
     colormap: str
-    said: str  # what else it sets, in a few words
     apply: Callable  # called when it is chosen
 
 
@@ -187,16 +186,15 @@ class ColormapCard(Popover):
 
     seen = pyqtSignal(str)  # to be shown on the image, for as long as nothing is kept
     kept = pyqtSignal(str)
-    WIDTH, ROWS = 320, 13
+    WIDTH, ROWS = 300, 13
 
     def __init__(self, selector):
         super().__init__(selector)
         self.setAccessibleName("Colormaps")
-        self.setFixedWidth(self.WIDTH)
         self._selector = selector
         self.before = self.on_image = self._next = selector.currentText()  # kept so far, and seen now
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_XS + 1, SPACE_S)
+        layout.setContentsMargins(SPACE_S, SPACE_S, 0, SPACE_S)
         layout.setSpacing(SPACE_S)
         self.search = QLineEdit()
         as_search_field(self.search)
@@ -205,7 +203,7 @@ class ColormapCard(Popover):
         self.search.textChanged.connect(self._list)
         self.search.installEventFilter(self)
         head = QHBoxLayout()
-        head.setContentsMargins(0, 0, SPACE_XS - 1, 0)
+        head.setContentsMargins(0, 0, SPACE_S, 0)
         head.addWidget(self.search)
         layout.addLayout(head)
         self.view = QListView()
@@ -218,12 +216,16 @@ class ColormapCard(Popover):
         self.view.setAccessibleName("Colormaps")
         self.model = _Rows(self)
         self.view.setModel(self.model)
-        self.rows = ListRows(self.view, chosen=self._row_kept)
+        self.rows = ListRows(self.view, chosen=self._row_kept, notes_right=True)
         self.view.setItemDelegate(self.rows)
         self.view.viewport().installEventFilter(self)
         self.view.entered.connect(self._over)
         self.view.clicked.connect(lambda index: self._keep(self.model.rows[index.row()]))
-        layout.addWidget(self.view)
+        # (the scroll bar stands between the rows and the edge, as far as there is one)
+        beside, bar = QHBoxLayout(), self.view.verticalScrollBar()
+        bar.rangeChanged.connect(lambda _least, most: beside.setContentsMargins(0, 0, 2 if most else SPACE_S, 0))
+        beside.addWidget(self.view)
+        layout.addLayout(beside, 1)
         foot = QHBoxLayout()
         foot.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
         self.all_button = link_button("All colormaps", lambda: self._go_to("all"), flush=True)
@@ -266,13 +268,12 @@ class ColormapCard(Popover):
             rows = [_Row("none", f"No colormap is called “{self.search.text().strip()}”")]
         self.model.ratio = self.devicePixelRatioF()
         self.model.show_rows(rows)
-        self.rows.measure(self.model)
         self.all_button.setVisible(not wanted)
         self.looks_button.setVisible(not wanted and "looks" in self._headings)
         if wanted:
             self._stand_on(self._next_row(-1, 1), see=True)
-        else:
-            self._stand_on(self._row_kept(), see=self.isVisible())
+        elif self.isVisible():
+            self._stand_on(self._row_kept(), see=True)
 
     def _row_kept(self):
         """The row of the colormap that is kept so far, the first there is."""
@@ -361,10 +362,10 @@ class ColormapCard(Popover):
 
     def open_under(self, box):
         """Open under the ``box``, or over it where there is more room."""
-        self.view.doItemsLayout()
         rows = min(self.ROWS, max(6, self._fitting_rows(box)))
-        self.view.setFixedHeight(rows * ROW + ROW // 2)  # (half a row says that there is more)
-        self.adjustSize()
+        self.view.setMinimumHeight(rows * ROW + ROW // 2)  # (half a row says that there is more)
+        self.setFixedSize(max(self.WIDTH, box.width()), self.sizeHint().height())
+        self.view.setMinimumHeight(0)  # (it takes the room of the links as well, while they are not there)
         self.place_at(box, "below", apart=SPACE_XS)
         self.show()
         self.search.setFocus(Qt.PopupFocusReason)
@@ -557,7 +558,7 @@ class ColormapSelector(QWidget):
             ("all", REVERSED, "", rows(turned)),
         ]
         looks = self.looks() if self.looks is not None else ()
-        parts.append(("looks", "Looks of instruments", "", [_Row("look", look.name, look.said, look.colormap, look) for look in looks]))
+        parts.append(("looks", "Looks of instruments: stretch and range too", "", [_Row("look", look.name, "", look.colormap, look) for look in looks]))
         return parts
 
 

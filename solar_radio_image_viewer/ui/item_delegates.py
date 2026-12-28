@@ -15,6 +15,7 @@ from .styles import FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_m
 ROW, HEADING, RULE = 28, 26, 9  # pixels: a row, a heading over some, a line between them
 MARK = 16  # of a tick or an icon, SPACE_S from the row's edge and from the word
 NOTE_ROLE = Qt.UserRole + 71  # a few words on what an entry is for
+SHOWN_ROLE = Qt.UserRole + 72  # what is read for an entry, where its text is a name that the program has for it
 KIND_ROLE = Qt.AccessibleDescriptionRole  # Qt's for "separator" (QComboBox.insertSeparator), ours for "heading"
 
 
@@ -28,11 +29,14 @@ def draw_mark(painter, name, where, token, size=MARK):
 
 class ListRows(QStyledItemDelegate):
     """The delegate of a list. The one that is chosen is its QComboBox's, or
-    what ``chosen()`` returns, the number of a row."""
+    what ``chosen()`` returns, the number of a row. The notes begin in line,
+    behind the longest name, or end at the right edge (``notes_right``), where
+    the names differ much."""
 
-    def __init__(self, parent=None, chosen=None):
+    def __init__(self, parent=None, chosen=None, notes_right=False):
         super().__init__(parent)
         self.chosen = chosen or (parent.currentIndex if isinstance(parent, QComboBox) else lambda: -1)
+        self._notes_right = notes_right
         self.shown = 1.0  # how much of it is seen as the list comes up
         self._names = 0  # the width of the longest name, where the notes begin
 
@@ -43,13 +47,13 @@ class ListRows(QStyledItemDelegate):
         self._names = max((self._name_width(index) for index in noted), default=0)
 
     def _name_width(self, index):
-        option = QStyleOptionViewItem()
-        self.initStyleOption(option, index)
-        return QFontMetrics(option.font).horizontalAdvance(option.text)
+        told = self._told(QStyleOptionViewItem(), index)
+        return QFontMetrics(told.font).horizontalAdvance(told.text)
 
     def _told(self, option, index):
         told = QStyleOptionViewItem(option)
         self.initStyleOption(told, index)
+        told.text = index.data(SHOWN_ROLE) or told.text
         return told
 
     def _picture_width(self, told):
@@ -61,6 +65,8 @@ class ListRows(QStyledItemDelegate):
         kind = index.data(KIND_ROLE)
         if kind == "separator":
             return QSize(1, RULE)
+        if self._notes_right:  # (in a list as wide as it is, whatever is in it: some have hundreds of rows)
+            return QSize(1, HEADING if kind == "heading" else ROW)
         told = self._told(option, index)
         if kind == "heading":
             return QSize(QFontMetrics(text_font(FONT_CAPTION, "medium")).horizontalAdvance(told.text) + 2 * SPACE_S, HEADING)
@@ -111,12 +117,13 @@ class ListRows(QStyledItemDelegate):
         painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignLeft, name)
         note = index.data(NOTE_ROLE)
         if note:
-            left += self._names + SPACE_M
+            left += (QFontMetrics(told.font).horizontalAdvance(name) if self._notes_right else self._names) + SPACE_M
             font = text_font(FONT_CAPTION)
             painter.setFont(font)
             painter.setPen(QColor(palette["text_3" if offered else "text_off"]))
             note = QFontMetrics(font).elidedText(note, Qt.ElideRight, int(right - left))
-            painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignLeft, note)
+            side = Qt.AlignRight if self._notes_right else Qt.AlignLeft
+            painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | side, note)
         painter.restore()
 
     def _box(self, painter, where, ticked, offered):
