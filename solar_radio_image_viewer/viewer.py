@@ -1067,6 +1067,8 @@ class SolarRadioImageTab(
             getattr(self, "_settle_timer", None),
             getattr(self, "_plot_timer", None),
             self._gamma_debounce_timer,
+            self._gamma_timer,
+            self._levels_timer,
             *self._later_timers,
         ):
             if timer is not None:
