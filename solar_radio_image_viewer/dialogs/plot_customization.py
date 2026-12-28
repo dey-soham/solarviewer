@@ -1,195 +1,295 @@
 """
-The plot's look: its labels, font sizes, colours, tick marks and margins, of
-the main window's image or of a video's frames.
+Title, labels and fonts: what is written round the image, and how, and the ground
+it stands on, of the main window's picture or of a video's frames.
+
+In the main window each change is drawn at once (ui/live_window.py). Create video
+asks with ``exec_()``, and takes ``get_settings()``.
 """
 
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QSpinBox,
-    QTabWidget,
-    QVBoxLayout,
-    QWidget,
-)
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QIcon, QPixmap
+from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtGui import QColor, QIcon, QPixmap
+from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLabel, QLineEdit, QPushButton, QSpinBox
 
+from ..core.contours import image_words
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
 from ..ui.controls import Switch
-from ..ui.icons import set_icon
-from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
-from ..ui.styles import SPACE_M, set_hand_cursor, theme_manager, themed
-from .form import field_label, form_block, swatch_icon, width_spin
+from ..ui.live_window import LiveWindow
+from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, set_hand_cursor, theme_manager, themed
+from ..ui.widgets import DecimalSpinBox, segmented
+from ..ui.work_window import COLUMN, REACH
+from .form import swatch_icon, width_spin
 
 SWATCH_SIZE = 14
-_CHOOSE = "choose"  # the colour drop-downs' Choose… item
-# The longest row name of all three tabs, so their fields line up
-LONGEST = "Figure background"
+WIDE = SPACE_L + REACH + COLUMN + SPACE_L
+_CHOOSE = "choose"  # the item "Choose…" of a list of colours
 
 # The rows of each block: (name, the setting's key, ...)
 LABELS = (
-    ("X axis", "xlabel", "Empty: named after the image's coordinates"),
-    ("Y axis", "ylabel", "Empty: named after the image's coordinates"),
-    ("Title", "title", "Empty: the observation's time and frequency. A space: no title"),
+    ("Title", "title", "Empty: a figure says what the image is and when it was taken; on the screen the header "
+                       "does. A single space: no title in a figure either"),
+    ("X axis", "xlabel", "Empty: what the image's coordinates call it"),
+    ("Y axis", "ylabel", "Empty: what the image's coordinates call it"),
     ("Colorbar", "colorbar_label", "Empty: the unit of the values"),
-)
+)  # fmt: skip
 FONTS = (
-    ("Axis labels", "axis_label_fontsize"),
-    ("Axis ticks", "axis_tick_fontsize"),
     ("Title", "title_fontsize"),
+    ("Axis names", "axis_label_fontsize"),
+    ("Axis numbers", "axis_tick_fontsize"),
     ("Colorbar", "colorbar_label_fontsize"),
-    ("Colorbar ticks", "colorbar_tick_fontsize"),
+    ("Its numbers", "colorbar_tick_fontsize"),
 )
-COLOURS = (
-    ("Plot background", "plot_bg_color", "Behind the image, and in its blank pixels"),
-    ("Figure background", "figure_bg_color", "Around the image"),
-    ("Text", "text_color", "The title, the axis labels and the numbers"),
-    ("Ticks", "tick_color", "The tick marks of the axes and the colorbar"),
-    ("Border", "border_color", "The frame of the image and of the colorbar"),
+GROUNDS = (
+    ("Theme", "auto", "The ground of the window: dark in the dark theme, light in the light one"),
+    ("White", "white", "White round the image and behind it, with dark text, in either theme"),
+    ("Black", "black", "Black round the image and behind it, with light text, in either theme"),
 )
-# (a left or bottom margin never crosses a right or top one)
+GROUND = ("figure_bg_color", "plot_bg_color")
+COLOURS = (  # (those of the ground first)
+    ("Around image", "figure_bg_color", "The ground that the text stands on"),
+    ("Behind image", "plot_bg_color", "Where the image has no values, and beside one that is zoomed out"),
+    ("Text", "text_color", "The title, the names of the axes and the numbers. Automatic: dark on a light ground, light on a dark one"),
+    ("Ticks", "tick_color", "The tick marks of the axes and of the colorbar. Automatic: as the ground needs them"),
+    ("Frame", "border_color", "The line round the image and round the colorbar. Automatic: as the ground needs it"),
+)
+# (each is the room at its side, in per cent of the picture; the settings have
+# those at the right and the top as where the image ends: "pad_right" 0.9)
 MARGINS = (
-    ("Left", "pad_left", 0.0, 0.45, "Where the image starts, from 0 at the figure's left edge to 1 at its right"),
-    ("Right", "pad_right", 0.55, 1.0, "Where the image may end, from 0 at the figure's left edge to 1 at its right.\n"
-                                      "The colorbar beside it always keeps its room"),
-    ("Top", "pad_top", 0.55, 1.0, "Where the image ends, from 0 at the figure's bottom to 1 at its top"),
-    ("Bottom", "pad_bottom", 0.0, 0.45, "Where the image starts, from 0 at the figure's bottom to 1 at its top"),
+    ("Left", "pad_left", "Room at the left of the image, in per cent of the picture's width"),
+    ("Right", "pad_right", "Room at the right, in per cent of the picture's width. The colorbar keeps what it needs in any case"),
+    ("Top", "pad_top", "Room over the image, in per cent of the picture's height"),
+    ("Bottom", "pad_bottom", "Room under the image, in per cent of the picture's height"),
 )
+FROM_THE_FAR_SIDE = ("pad_right", "pad_top")
 
 
-class PlotCustomizationDialog(QDialog):
-    """Edits the plot's look ``settings`` (see DEFAULT_PLOT_SETTINGS).
+class PlotCustomizationDialog(LiveWindow):
+    """Edits the look of a plot (see DEFAULT_PLOT_SETTINGS): with ``live`` that of the
+    image in the tab ``parent``, or else ``settings`` (None: the usual ones)."""
 
-    With ``apply``, a function taking the settings, the window stays open and
-    its Apply calls that; without, it is answered with OK or Cancel."""
+    least = QSize(WIDE, 360)
 
-    def __init__(self, parent=None, settings=None, apply=None):
-        super().__init__(parent)
-        self.setWindowTitle("Plot style")
+    def __init__(self, parent=None, settings=None, live=False):
+        super().__init__(
+            parent, "Title, labels and fonts", "The picture", remembers="plot style", size=(WIDE, 620), live=live
+        )
+        self.result_area.hide()  # (that is the picture)
+        self.head.layout().setContentsMargins(SPACE_L + REACH, 0, SPACE_L, 0)  # (in line with the names)
+        self.setFixedWidth(WIDE)
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint, False)
         self.fields = {}  # the widget of each setting
-        self._colors = {}  # the colour rows' choices
+        self._colors = {}  # the colour chosen in each of the lists of them
+        self._given = {**DEFAULT_PLOT_SETTINGS, **((parent.plot_style() if live else settings) or {})}
+        self._was = parent.plot_look() if live else None
+        self._labels_of = {}  # what each of the words typed is said of
 
-        layout = dialog_layout(self)
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self._text_page(of_an_image=apply is not None), "Text")
-        self.tabs.addTab(self._style_page(), "Style")
-        self.tabs.addTab(self._margins_page(), "Margins")
-        layout.addWidget(self.tabs)
-        if apply is not None:
-            main = dict(primary=("Apply", lambda: apply(self.get_settings())), secondary=("Close", self.close))
-        else:
-            main = dict(primary=("OK", self.accept), secondary=("Cancel", self.reject))
-        bar, buttons = button_bar(**main, extras=[("Reset to defaults", self.reset_to_defaults)])
-        buttons["Reset to defaults"].setToolTip("Text, style and margins as SolarViewer comes with them")
-        layout.addWidget(bar)
-
-        self._show({**DEFAULT_PLOT_SETTINGS, **(settings or {})})
+        self._first_rows()
+        self._each_text()
+        self._colours()
+        self._ticks()
+        self._margins()
+        self.add_action("Reset", self.reset_to_defaults).setToolTip("The words, sizes and colours that SolarViewer gives by itself")
+        if not live:
+            self.set_subject("On each frame of the video")
+        self._show(self._given)
+        self.show_image()
         themed(self, self._paint_swatches)
         set_hand_cursor(self)
 
-    # ---------- The tabs ----------
+    # ----------------------------------------------------------- its rows
+    def _first_rows(self):
+        self.text_size = self._size_spin("Of the names of the axes. All other text becomes larger or smaller with it")
+        self.text_size.valueChanged.connect(self._scale_fonts)
+        self.add_row("Text size", self.text_size)
+        self._size_hint = self.add_row("", _hint(
+            f"Until you change it: {FONT_CAPTION} pt on the screen, {DEFAULT_PLOT_SETTINGS['axis_label_fontsize']} pt in a figure."
+        ))
+        self.ground_buttons = {}
+        group = QButtonGroup(self)
+        for name, color, tip in GROUNDS:
+            button = self.ground_buttons[color] = QPushButton(name)
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _on, color=color: self._ground_chosen(color))
+            group.addButton(button)
+        self._grounds = group
+        self.add_row("Ground", segmented(self.ground_buttons.values(), stretch=True))
+        for name, key, tip in LABELS:
+            edit = self.fields[key] = QLineEdit()
+            edit.setToolTip(tip)
+            edit.textEdited.connect(self.typing)
+            edit.editingFinished.connect(self.take_typed)
+            self.add_row(name, edit)
+        if self.live:  # (they would misname another)
+            self.add_row("", _hint("The title is for this image only, a name for all in the same coordinates or unit."))
 
-    @staticmethod
-    def _page():
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, SPACE_M, 0, 0)
-        layout.setSpacing(SPACE_M)
-        return page, layout
-
-    def _add(self, grid, place, name, key, field, tip):
-        """The row ``name`` for the setting ``key``: two in a line."""
+    def _add(self, block, name, key, field, tip):
+        """The row ``name`` for the setting ``key``."""
         self.fields[key] = field
         field.setToolTip(tip)
-        grid.addWidget(field_label(name), place // 2, 2 * (place % 2))
-        grid.addWidget(field, place // 2, 2 * (place % 2) + 1)
+        return block.add_row(name, field)
 
-    def _text_page(self, of_an_image):
-        page, layout = self._page()
-        grid = form_block(layout, "Labels", pairs=2, longest=LONGEST)
-        for place, (name, key, tip) in enumerate(LABELS):
-            edit = QLineEdit()
-            edit.setPlaceholderText("Auto")
-            self._add(grid, place, name, key, edit, tip)
-        if of_an_image:
-            # (they would misname another)
-            note = QLabel("The title is this image's only, the other labels last while its coordinates and unit do.")
-            note.setObjectName("Hint")
-            layout.addWidget(note)
+    def _size_spin(self, tip):
+        size = QSpinBox()
+        size.setRange(4, 50)
+        size.setSuffix(" pt")
+        size.setKeyboardTracking(False)
+        size.setToolTip(tip)
+        return size
 
-        grid = form_block(layout, "Font sizes", pairs=2, longest=LONGEST)
-        for place, (name, key) in enumerate(FONTS):
-            size = QSpinBox()
-            size.setRange(4, 50)
-            self._add(grid, place, name, key, size, "In points")
-        smaller, larger = QPushButton(), QPushButton()
-        for button, icon, step, tip in ((smaller, "minus", -1, "smaller"), (larger, "plus", 1, "larger")):
-            set_icon(button, icon)
-            button.setToolTip(f"All font sizes one point {tip}")
-            button.setAccessibleName(f"All font sizes {tip}")
-            button.setAutoDefault(False)
-            button.clicked.connect(lambda _=False, step=step: self._scale_fonts(step))
-        grid.addWidget(field_label("Scale all"), 2, 2)
-        row = QHBoxLayout()
-        row.addWidget(segmented([smaller, larger]))
-        row.addStretch()
-        grid.addLayout(row, 2, 3)
-        layout.addStretch()
-        return page
+    def _each_text(self):
+        block = self.add_block("Each text by itself", "sizes")
+        block.heading.setToolTip("The size of the title, of the names and of the numbers")
+        for name, key in FONTS:
+            size = self._size_spin("")
+            size.valueChanged.connect(self.changed)
+            self._add(block, name, key, size, "Its size in points")
 
-    def _style_page(self):
-        page, layout = self._page()
-        grid = form_block(layout, "Colours", pairs=2, longest=LONGEST)
-        for place, (name, key, tip) in enumerate(COLOURS):
+    def _colours(self):
+        block = self.add_block("Colours", "colours")
+        block.heading.setToolTip("Of the ground, the text and the lines round the image")
+        for name, key, tip in COLOURS:
             combo = QComboBox()
             combo.activated.connect(lambda index, key=key, name=name: self._color_chosen(key, name, index))
-            self._add(grid, place, name, key, combo, tip)
-        self._add(grid, 5, "Border width", "border_width", width_spin(1.0), "In points")
+            self._add(block, name, key, combo, tip)
 
-        grid = form_block(layout, "Tick marks", pairs=2, longest=LONGEST)
+    def _ticks(self):
+        block = self.add_block("Ticks and frame", "ticks")
+        block.heading.setToolTip("How long the tick marks are, and how wide the lines round the image")
         direction, length = QComboBox(), QSpinBox()
-        direction.addItem("In", "in")
-        direction.addItem("Out", "out")
+        direction.addItem("Outwards", "out")
+        direction.addItem("Inwards", "in")
+        direction.currentIndexChanged.connect(self.changed)
         length.setRange(1, 20)
-        self._add(grid, 0, "Direction", "tick_direction", direction, "Into the image, or out of it")
-        self._add(grid, 1, "Length", "tick_length", length, "In points")
-        self._add(grid, 2, "Width", "tick_width", width_spin(1.0), "In points")
-        layout.addStretch()
-        return page
+        length.setSuffix(" pt")
+        self._add(block, "Ticks", "tick_direction", direction, "Into the image, or out of it")
+        self._add(block, "Their length", "tick_length", length, "In points")
+        self._add(block, "Their width", "tick_width", width_spin(1.0), "In points")
+        self._add(block, "Frame", "border_width", width_spin(1.0), "How wide the line round the image is, in points")
+        for key in ("tick_length", "tick_width", "border_width"):
+            self.fields[key].setKeyboardTracking(False)
+            self.fields[key].valueChanged.connect(self.changed)
+        for key in ("tick_width", "border_width"):
+            self.fields[key].setSuffix(" pt")
 
-    def _margins_page(self):
-        page, layout = self._page()
-        auto = Switch("Fit margins automatically")
-        auto.setToolTip("Leave just the room the labels, the numbers and the colorbar need")
-        self.fields["use_tight_layout"] = auto
-        layout.addWidget(auto)
-        grid = form_block(layout, "Margins (fraction of the figure)", pairs=2, longest=LONGEST)
-        for place, (name, key, low, high, tip) in enumerate(MARGINS):
+    def _margins(self):
+        block = self.add_block("Margins", "margins")
+        block.heading.setToolTip("How much room there is round the image")
+        auto = Switch("As much as the text needs")
+        auto.setFixedHeight(CONTROL_HEIGHT)
+        auto.toggled.connect(self._margins_switched)
+        self._add(block, "", "use_tight_layout", auto, "Off: margins that you give, which stay whatever the text is")
+        self._margin_rows = []
+        for name, key, tip in MARGINS:
             margin = DecimalSpinBox()
-            margin.setRange(low, high)
-            margin.setSingleStep(0.01)
-            margin.setDecimals(3)
-            self._add(grid, place, name, key, margin, tip)
-            auto.toggled.connect(margin.setDisabled)
-        layout.addStretch()
-        return page
+            margin.setRange(0.0, 45.0)
+            margin.setDecimals(1)
+            margin.setSuffix(" %")
+            margin.setKeyboardTracking(False)
+            margin.valueChanged.connect(self.changed)
+            self._margin_rows.append(self._add(block, name, key, margin, tip))
 
-    # ---------- Colours ----------
+    # ------------------------------------------------------------- a change
+    def draw(self):
+        self._say_what_is_set()
+        if self.live:
+            self.parent().set_plot_style(self.get_settings())
 
+    def is_changed(self):
+        return self.parent().plot_look() != self._was
+
+    def take_back(self):
+        self.parent().take_back_plot_look(self._was)
+
+    def _scale_fonts(self, size):
+        """All text by as much as that of the names of the axes."""
+        if self.filling:
+            return
+        step = size - self.fields["axis_label_fontsize"].value()
+        self.filling = True
+        for _name, key in FONTS:
+            self.fields[key].setValue(self.fields[key].value() + step)
+        self.filling = False
+        self.changed()
+
+    def _ground_chosen(self, color):
+        for key in GROUND:
+            self._colors[key] = color
+            self._fill_color_choice(key)
+        self.changed()
+
+    def _margins_switched(self, automatic):
+        """Margins of one's own start as those that the picture has."""
+        if self.filling:
+            return
+        if not automatic and self.live:
+            self._show_margins(self.parent().plot_margins())
+        self.changed()
+
+    def _show_margins(self, settings):
+        self.filling = True
+        for _name, key, _tip in MARGINS:
+            self.fields[key].setValue(100 * (1 - settings[key] if key in FROM_THE_FAR_SIDE else settings[key]))
+        self.filling = False
+
+    def _say_what_is_set(self):
+        """What the closed blocks hold, and the first rows, which are about the same."""
+        sizes = [self.fields[key].value() for _name, key in FONTS]
+        usual = sizes == [DEFAULT_PLOT_SETTINGS[key] for _name, key in FONTS]
+        self.filling = True
+        self.text_size.setValue(self.fields["axis_label_fontsize"].value())
+        self.filling = False
+        self.show_row(self._size_hint, usual and self.live)
+        least, most = min(sizes), max(sizes)
+        self.blocks["sizes"].set_aside("The usual" if usual else f"{least} pt" if least == most else f"{least} to {most} pt")
+
+        chosen = [name for name, key, _tip in COLOURS if self._colors[key] != "auto"]
+        self._grounds.setExclusive(False)
+        for (name, color, _tip), button in zip(GROUNDS, self.ground_buttons.values()):
+            its = all(_same_colour(self._colors[key], color) for key in GROUND)
+            button.setChecked(its)
+            if its and color != "auto":
+                chosen[:2] = [name]
+        self._grounds.setExclusive(True)
+        self.blocks["colours"].set_aside(", ".join(chosen) if len(chosen) < 3 else f"{len(chosen)} of your own")
+        if not chosen:
+            self.blocks["colours"].set_aside("As the theme")
+
+        self.blocks["ticks"].set_aside(f"{self.fields['tick_direction'].currentText()}, {self.fields['tick_length'].value()} pt")
+        automatic = self.fields["use_tight_layout"].isChecked()
+        self.blocks["margins"].set_aside("As the text needs" if automatic else "Of your own")
+        for row in self._margin_rows:
+            self.show_row(row, not automatic)
+
+    def show_image(self):
+        """What the picture's own names are, which one that is typed takes the place of;
+        and, on another image, which of those typed still hold."""
+        if not self.live:
+            for key, says in (
+                ("title", "Each frame's own"), ("xlabel", "By the coordinates"), ("ylabel", "By the coordinates"),
+                ("colorbar_label", "The unit"),
+            ):  # fmt: skip
+                self.fields[key].setPlaceholderText(says)
+            return
+        viewer = self.parent()
+        self.set_subject(f"On {image_words(viewer.source_path())[0]}")
+        style, were_of, self._labels_of = viewer.plot_style(), self._labels_of, viewer._labels_are_of()
+        for key, says in viewer.usual_labels().items():
+            field = self.fields[key]
+            field.setPlaceholderText(says)
+            if self._labels_of[key] != were_of.get(key) or not field.hasFocus():  # (what is being typed is newer)
+                field.setText(style[key])
+
+    # ------------------------------------------------------------- colours
     def _fill_color_choice(self, key):
-        """``key``'s drop-down with its colour current: Auto, the colour
-        chosen (if any), and Choose… for another."""
+        """The list of ``key`` with its colour current: that of the theme, the one
+        that was chosen, if any, and "Choose…" for another."""
         combo, color = self.fields[key], self._colors[key]
         combo.clear()
-        combo.addItem("Auto", "auto")
-        combo.setItemData(0, "Follow the theme", Qt.ToolTipRole)
+        combo.addItem("As the theme" if key in GROUND else "Automatic", "auto")
         if color != "auto":
-            combo.addItem("Transparent" if color == "transparent" else color, color)
+            known = [name for name, ground, _tip in GROUNDS if _same_colour(color, ground)]
+            combo.addItem("None" if color == "transparent" else known[0] if known else color, color)
         combo.addItem("Choose…", _CHOOSE)
         combo.setCurrentIndex(max(combo.findData(color), 0))
         self._paint_swatches(theme_manager.palette)
@@ -198,14 +298,16 @@ class PlotCustomizationDialog(QDialog):
         color = self.fields[key].itemData(index)
         if color == _CHOOSE:
             color = self._pick_color(self._colors[key], f"{name}: colour")
-        if color:
+        chosen = color and color != self._colors[key]
+        if chosen:
             self._colors[key] = color
         self._fill_color_choice(key)
+        if chosen:
+            self.changed()
 
     def _paint_swatches(self, palette):
-        """Each colour's swatch; an empty one for auto and transparent,
-        which have none to show, and a blank for Choose…, so the names
-        line up."""
+        """The swatch of each colour; an empty one for that of the theme and for none,
+        which have nothing to show, and a blank for "Choose…", so that the names line up."""
         blank = QPixmap(SWATCH_SIZE, SWATCH_SIZE)
         blank.fill(Qt.transparent)
         for key in self._colors:
@@ -221,58 +323,68 @@ class PlotCustomizationDialog(QDialog):
     def _pick_color(self, color, title):
         """The colour chosen starting from ``color``, or None."""
         from PyQt5.QtWidgets import QColorDialog
-        from PyQt5.QtGui import QColor
 
-        initial = (
-            QColor(color)
-            if color not in ("auto", "transparent")
-            else QColor(theme_manager.palette["canvas"])
-        )
+        initial = QColor(theme_manager.palette["canvas"] if color in ("auto", "transparent") else color)
         dialog = QColorDialog(initial, self)
         dialog.setWindowTitle(title)
         dialog.setOption(QColorDialog.DontUseNativeDialog, True)
+        # (its "Pick Screen Color" does not work on every desktop)
+        for button in dialog.findChildren(QPushButton):
+            if "pick" in button.text().lower() or "screen" in button.text().lower():
+                button.hide()
+        return dialog.selectedColor().name() if dialog.exec_() == QColorDialog.Accepted else None
 
-        # Hide the "Pick Screen Color" button
-        for btn in dialog.findChildren(QPushButton):
-            if "pick" in btn.text().lower() or "screen" in btn.text().lower():
-                btn.hide()
-
-        if dialog.exec_() == QColorDialog.Accepted:
-            return dialog.selectedColor().name()
-        return None
-
-    # ---------- The settings ----------
-
-    def _scale_fonts(self, step):
-        for _name, key in FONTS:
-            self.fields[key].stepBy(step)
-
+    # -------------------------------------------------------- the settings
     def reset_to_defaults(self):
         self._show(DEFAULT_PLOT_SETTINGS)
+        self.changed()
 
     def _show(self, settings):
-        """Put ``settings`` in the fields."""
+        """The fields say ``settings``."""
+        self.filling = True
         for _name, key, _tip in COLOURS:
             self._colors[key] = settings[key]
             self._fill_color_choice(key)
         for key, field in self.fields.items():
             if isinstance(field, QLineEdit):
                 field.setText(settings[key])
-            elif isinstance(field, QCheckBox):
+            elif isinstance(field, Switch):
                 field.setChecked(settings[key])
-            elif not isinstance(field, QComboBox):
+            elif not isinstance(field, QComboBox) and not key.startswith("pad_"):
                 field.setValue(settings[key])
         direction = self.fields["tick_direction"]
         direction.setCurrentIndex(max(direction.findData(settings["tick_direction"]), 0))
+        self._show_margins(settings)
+        self._given = {**self._given, **{key: settings[key] for _name, key, _tip in MARGINS}}
+        self._say_what_is_set()
 
     def get_settings(self):
-        """Return the current settings as a dictionary."""
+        """The settings as the fields say them. (Margins that are not in use are as they
+        were given: the fields have them rounded.)"""
         settings = dict(self._colors, tick_direction=self.fields["tick_direction"].currentData())
         for key, field in self.fields.items():
             if isinstance(field, QLineEdit):
                 settings[key] = field.text()
-            elif isinstance(field, QCheckBox):
+            elif isinstance(field, Switch):
                 settings[key] = field.isChecked()
-            elif not isinstance(field, QComboBox):
+            elif not isinstance(field, QComboBox) and not key.startswith("pad_"):
                 settings[key] = field.value()
+        for _name, key, _tip in MARGINS:
+            settings[key] = self._given[key]
+            if not settings["use_tight_layout"]:
+                room = round(self.fields[key].value() / 100, 5)
+                settings[key] = round(1 - room, 5) if key in FROM_THE_FAR_SIDE else room
         return settings
+
+
+def _same_colour(one, other):
+    if "auto" in (one, other) or "transparent" in (one, other):
+        return one == other
+    return QColor(one) == QColor(other)
+
+
+def _hint(text):
+    label = QLabel(text)
+    label.setObjectName("Hint")
+    label.setWordWrap(True)
+    return label

@@ -54,8 +54,8 @@ from .download_parts import (
 )
 from .geometry import available_size
 from .icons import set_icon
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
-from .widgets import ScrollPage, elided_path, foot_buttons, kicker, kicker_row, link_button, rule
+from .styles import FIELD_INSET, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
+from .widgets import ScrollPage, elided_path, foot_buttons, kicker, kicker_row, quiet_button, rule
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +191,7 @@ class FolderField(QFrame):
         self._choose = choose
         self._base = self._added = ""
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
+        layout.setContentsMargins(FIELD_INSET, 0, FIELD_INSET, 0)
         self.label = QLabel()
         self.label.setTextFormat(Qt.RichText)
         self.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -434,7 +434,7 @@ class DownloadWindow(QDialog):
         self.options_row.setVisible(self._options_open)
 
     def _show_options_chevron(self):
-        set_icon(self.options_link, "chevron-down" if self._options_open else "chevron-right", 14, ink="accent_text")
+        set_icon(self.options_link, "chevron-down" if self._options_open else "chevron-right", 14, ink="text_2")
         self.options_link.setToolTip("Hide the options" if self._options_open else "Show what is done to the files, to choose")
 
     # ---------------------------------------------------------- settings
@@ -493,7 +493,7 @@ class DownloadWindow(QDialog):
 
     def _processing_card(self, switch):
         """One card: ``switch`` with what it does beside it, and under it its
-        options (in ``options_grid``), behind the link "Options"."""
+        options (in ``options_grid``), behind the button "Options"."""
         card = QFrame()
         card.setObjectName("Surface")
         layout = QVBoxLayout(card)
@@ -507,8 +507,7 @@ class DownloadWindow(QDialog):
         self.processing_title = SwitchText(switch)
         self.processing_title.setTextFormat(Qt.RichText)
         self.processing_title.setWordWrap(True)
-        self.options_link = link_button("Options", self.toggle_options)
-        self.options_link.setAutoDefault(False)
+        self.options_link = quiet_button("Options", self.toggle_options)
         self._show_options_chevron()
         self.processing_desc = _label("", "Meta")
         self.processing_desc.setWordWrap(True)
