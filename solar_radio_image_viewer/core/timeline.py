@@ -259,7 +259,6 @@ class PaneTimeline(QObject):
         strip.setProperty(APART, True)
         strip.play_asked.connect(lambda: self._player.toggle())
         strip.fps_chosen.connect(lambda fps: self._player.set_fps(fps))
-        strip.frequency_chosen.connect(self.go_to_frequency)
         strip.frequency_stepped.connect(self.step_frequency)
         strip.place_asked.connect(lambda: pane.find_image())
         strip.appeared.connect(self._measure_soon.start)
