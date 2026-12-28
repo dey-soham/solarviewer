@@ -23,7 +23,6 @@ from PyQt5.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
     QComboBox,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -57,7 +56,7 @@ from ..ui.file_facts import facts_of
 from ..ui.icons import TILE, draw_tile
 from ..ui.item_delegates import MARK, ListRows
 from ..ui.live_window import LiveWindow
-from ..ui.open_image import choose_image
+from ..ui.open_image import choose_folder, choose_image
 from ..ui.recent_files import in_own_cache
 from ..ui.stokes_picker import PRODUCTS, ProductCombo, offer_correlations, offer_products
 from ..ui.styles import (
@@ -839,7 +838,7 @@ class ContourSettingsDialog(LiveWindow):
         if self.series_folder_picker is not None:
             folder = self.series_folder_picker(start)
         else:
-            folder = QFileDialog.getExistingDirectory(self, "Choose the folder of the images", start)
+            folder = choose_folder(self, "Choose the folder of the images", start)
         if folder:
             layer.update(source="series", series_dir=folder)
             self._load(layer)
