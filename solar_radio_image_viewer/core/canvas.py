@@ -19,6 +19,7 @@ from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
 from .curtain import Curtain
+from .picture_notes import PictureNotesMixin
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +218,7 @@ def _keep_overlap(lim, lo, hi):
     return (v0 + shift, v1 + shift)
 
 
-class CanvasMixin:
+class CanvasMixin(PictureNotesMixin):
     """Canvas creation, zoom buttons, scroll/pinch zoom, drag panning and mouse handlers.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
@@ -228,8 +229,8 @@ class CanvasMixin:
     ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
-    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``, ``nudge_chosen``,
-    ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``,
+    ``init_measuring``, ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
+    ``measure_cursor``, ``_measure_layer``, ``nudge_chosen``, ``overview_open``, ``own_label``, ``painted_composite``,
     ``place_tool_card``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``takes_hold``, ``_toggle_ruler_mode``,
@@ -272,7 +273,7 @@ class CanvasMixin:
         self.canvas.mpl_connect("motion_notify_event", self._region_motion)
         self.canvas.mpl_connect("button_release_event", self._region_release)
         self.canvas.mpl_connect("key_press_event", self._on_region_key)
-        self.canvas.mpl_connect("key_press_event", self._on_measure_key)
+        self.init_measuring()  # (the Ruler's and the Profile's lines: tools/measuring.py)
 
         self._pinch_filter = _PinchFilter(self)
         self.canvas.installEventFilter(self._pinch_filter)
@@ -287,6 +288,7 @@ class CanvasMixin:
         self.init_canvas_menu()  # (before the annotations: whether one is under a click it has to know first)
         # ...and the Annotate tool's handles (tools/annotations.py)
         self.init_annotations()
+        self.init_notes()
         self._mouse_at = None  # the mouse on the canvas (its pixels), while over the image
         self._cursor_at = None  # the position on the image that the readout is of
         self._drawn_view = None
@@ -397,7 +399,8 @@ class CanvasMixin:
         elif other._profile_mode:
             self._profile_method = other._profile_method
             if not self._profile_mode:
-                self.profile_action.setChecked(True)  # (no dialog: see _toggle_profile_mode)
+                self.profile_action.setChecked(True)
+            self.refresh_measurements()
         elif self.region_mode != other.region_mode or self._in_measurement_mode() or self.annotating:
             self.set_region_mode(other.region_mode, everywhere=False)
 
@@ -646,8 +649,11 @@ class CanvasMixin:
         self._region_layer.refresh()
         for layer in self.series_layers:
             layer.refresh()
+        if self._measure_layer is not None:
+            self._measure_layer.refresh()
         self._annot_refresh()
         self.place_tool_card()
+        self.place_notes()
 
     def _preview_view(self, ax):
         """Show the new view as the last drawn picture, redrawing once it settles."""
@@ -695,8 +701,11 @@ class CanvasMixin:
 
         # Grabbing finishes any pending draw first, which updates _drawn_view;
         # the regions stay out of the picture (they follow the view
-        # themselves), as does what the Annotate tool shows over the canvas
-        over = [w for w in [self._region_layer, *self.series_layers, *self.annotation_overlays()] if w.isVisible()]
+        # themselves), as does what else lies over the canvas
+        layers = [
+            self._region_layer, *self.series_layers, self._measure_layer, *self.annotation_overlays(), *self.notes_on_picture(),
+        ]
+        over = [w for w in layers if w is not None and w.isVisible()]
         for widget in over:
             widget.hide()
         pixmap = self.canvas.grab(rect)
@@ -789,6 +798,8 @@ class CanvasMixin:
         self.curtain.redrawn()
         self._view_preview.hide()
         self.annotation_picture_stale()
+        self.find_legend(ax)
+        self.say_what_is_shown()
         self._refresh_overlays()
         self._show_zoom(ax)
         self._refresh_cursor()
@@ -924,6 +935,8 @@ class CanvasMixin:
         cursor = self.region_cursor(event)
         if cursor is None:
             cursor = self.annotation_cursor(event)
+        if cursor is None:
+            cursor = self.measure_cursor(event)
         if cursor is None:
             cursor = Qt.OpenHandCursor if self._in_pan_mode() else Qt.CrossCursor
         self.canvas.setCursor(cursor)

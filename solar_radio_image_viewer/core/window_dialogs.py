@@ -184,13 +184,16 @@ class WindowDialogsMixin:
 
         self._show_one(RadioCalculatorDialog)
 
-    def show_time_series(self):
+    def show_time_series(self, page=None):
         """Light curves and more of the images of the folder, beside them:
-        the one window of it."""
+        the one window of it, on the ``page`` of that name if there is one."""
         try:
             with busy("Opening the time series…", self):
-                from ..analysis.window import TimeSeriesWindow
+                from ..analysis.window import PAGES, TimeSeriesWindow
             self._show_one(TimeSeriesWindow)
+            names = [one.name for one in PAGES]
+            if page in names:
+                next(one for one in self._open_dialogs if isinstance(one, TimeSeriesWindow)).show_page(names.index(page))
         except Exception:
             logger.exception("Could not open Time series")
             show_error(self, "Could not open Time series", OPEN_FAILED, traceback.format_exc())

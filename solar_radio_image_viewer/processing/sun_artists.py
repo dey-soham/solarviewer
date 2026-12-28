@@ -32,7 +32,7 @@ from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnchoredOffsetbox
 from matplotlib.patches import Circle, Ellipse, PathPatch
 from matplotlib.path import Path
-from matplotlib.patheffects import AbstractPathEffect, withStroke
+from matplotlib.patheffects import AbstractPathEffect, Normal, SimpleLineShadow, withStroke
 from matplotlib.text import Text
 from matplotlib.transforms import IdentityTransform
 
@@ -40,6 +40,7 @@ from ..coordinates.sun_globe import EQUATOR, R_SUN_M, from_observer, globe_grid,
 from .plasma import HARMONICS, emission_height
 
 LABEL_PT = 7.5  # the size of what is written on the image
+CASING = 0.72  # how wide the casing of a line is at each side, in points: a pixel of the window
 
 
 def _over(colors, ground):
@@ -82,6 +83,19 @@ def ground_at(ax, points):
 
 def _halo(color, width, alpha=0.55):
     return [withStroke(linewidth=width, foreground=outline_of(color), alpha=alpha)]
+
+
+def casing(color, width, alpha):
+    """Path effects: a line in ``color``, ``width`` points wide, has a thin dark
+    one along both sides (a dark line a light one), so that it is seen on every
+    colormap."""
+    return _halo(color, width + 2 * CASING, alpha)
+
+
+def shade(color, alpha):
+    """The same for a line one sees through, which would be darkened by what is
+    under it: a thin dark one along one side."""
+    return [SimpleLineShadow(offset=(CASING, -CASING), shadow_color=outline_of(color), alpha=alpha), Normal()]
 
 
 class _Kept(AbstractPathEffect):
@@ -261,9 +275,11 @@ class NamedLines(OnScreen):
     _solar_disk = True  # (they lie where the image has the Sun: core/curtain.py)
 
     def __init__(self, style):
-        """``style`` has their "color" and "alpha"."""
+        """``style`` has their "color" and "alpha", and how strong the "shade"
+        of the lines is, if they have one."""
         super().__init__()
         self._names = _NamesOf(self)
+        self._shade = shade(style["color"], style["shade"]) if style.get("shade") else None
         self._look = style["color"], _halo(style["color"], 1.6, 0.75), min(1.0, style["alpha"] + 0.35)
 
     def on(self, ax):
@@ -284,6 +300,8 @@ class NamedLines(OnScreen):
         around = _all_but(self.axes.bbox, boxes)
         for line in lines:
             line.set_clip_path(around, IdentityTransform())
+            if self._shade:
+                line.set_path_effects(self._shade)
         return lines, names, boxes, self._written(names, renderer.points_to_pixels(1.0), *self._look)
 
     def _takes(self, settled):
