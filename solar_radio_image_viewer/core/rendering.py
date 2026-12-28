@@ -4,7 +4,6 @@ Rendering the image tab: plot_image and its drawing steps.
 
 import logging
 import math
-import os
 import re
 import weakref
 from contextlib import contextmanager
@@ -817,7 +816,7 @@ class RenderingMixin(ScreenPlotMixin):
     def _say_unread(self, what, error):
         """``error`` kept ``what`` of the image from being read. (What CASA says of a file
         that is gone begins with its whole path and ends with a line of its code.)"""
-        why = clause(reason(error)) if os.path.exists(self.imagename) else "the file is not there any more"
+        why = clause(reason(error, self.imagename))
         self.show_status_message(f"The image's {what} could not be read: {why}")
 
     def _update_transposed_cache(self, data):

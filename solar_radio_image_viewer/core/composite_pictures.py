@@ -180,23 +180,25 @@ class CompositePicturesMixin:
 
     def _give_up(self, source):
         """The Stop of its pill was pressed."""
+        said = f"Stopped: {source_name(source)} was not fetched"
         images = (*self.composite.layers, *self.composite.pictures) if self.composite is not None else ()
         row = next((number for number, image in enumerate(images) if image.source == source), None)
         if row is None:
             self.stop_fetching(source)
-        else:
-            self.leave_image(row)
-        self.show_status_message(f"Stopped: {source_name(source)} was not fetched")
+        elif self.leave_image(row, said):
+            return  # (the notice with its Undo says so)
+        self.show_status_message(said)
 
-    def leave_image(self, number):
+    def leave_image(self, number, said=""):
         """The image of a row is not waited for any longer: one that has none
-        before it leaves the composite."""
+        before it leaves the composite, of which is ``said`` that. Returns whether it left."""
         image = (*self.composite.layers, *self.composite.pictures)[number]
         self.stop_fetching(image.source)
         if image.path:
             self.show_layers()
         else:
-            self.remove_layer(number)
+            self.remove_layer(number, said)
+        return not image.path
 
     def _end_fetching(self):
         """No image is wanted any more."""

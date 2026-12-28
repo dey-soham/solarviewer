@@ -76,6 +76,7 @@ def why_not_shown(name, error):
         )
     if isinstance(error, CasaMissing):
         return f"{name} could not be read. {error}", ""
+    logger.error("%s could not be shown", name, exc_info=error)
     return ended(because(f"{name} could not be shown", why_failed(error))), f"The log says more: {menu_path('messages')}."
 
 
@@ -492,7 +493,8 @@ class LoadingMixin:
                 toast(self, f"Cannot show {what}", str(e), tone="warning")
             elif not cancelled:
                 why, advice = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)
-                fault(self, why, advice=advice, detail=traceback.format_exc(), about=THE_IMAGE)
+                more = "" if isinstance(e, ImageNotShown) else traceback.format_exc()
+                fault(self, why, advice=advice, detail=more, about=THE_IMAGE)
             # Back to the product still on screen
             shown = getattr(self, "_range_stokes", "I")
             if self.stokes_combo.currentText() != shown:

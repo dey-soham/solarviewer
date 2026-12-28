@@ -47,7 +47,7 @@ from ..ui.saving import (
     telling_name,
 )
 from ..ui.work_window import WorkWindow
-from ..utils.reasons import because, clause, gone
+from ..utils.reasons import because, clause, lost
 
 logger = logging.getLogger(__name__)
 
@@ -318,8 +318,9 @@ def _export_failed(parent, tab, path, error, again):
     logger.error(f"{path} could not be saved", exc_info=error)
     read = [image for image in (tab.imagename, tab.source_path()) if image]
     what, why, link = f"{_name(path)} could not be saved", reason(error), (ELSEWHERE, again)
-    if not all(map(os.path.exists, read)):
-        why, link = gone(tab.shown_name()), None
+    away = next(filter(None, (lost(image, tab.shown_name()) for image in read)), "")
+    if away:
+        why, link = away, None
     elif isinstance(error, OSError) and error.filename not in read:  # (where it saves, not what it reads)
         what, why = could_not_save(path, error)
     if isinstance(parent, WorkWindow):  # (one goes on from there)

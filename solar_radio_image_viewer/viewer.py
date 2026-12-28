@@ -106,6 +106,8 @@ from .ui.activity import hint
 from .ui.busy import busy, delete_after_work, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
+from .processing.fits_io import still_being_written
+from .processing.image_data import ImageNotShown
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_meta import disk_asked_once, flux_scale
@@ -838,7 +840,9 @@ class SolarRadioImageTab(
             if self.batch_refused is not None:
                 self.batch_refused.append((reason, traceback.format_exc()))
             elif not said:
-                fault(self, reason, advice=advice, detail=traceback.format_exc(), about=THE_IMAGE)
+                again = ("Try again", lambda: self.open_path(path)) if path and still_being_written(path) else None
+                more = "" if isinstance(e, ImageNotShown) else traceback.format_exc()
+                fault(self, reason, link=again, advice=advice, detail=more, about=THE_IMAGE)
             return False
 
     def _show_no_image(self, for_now=False):

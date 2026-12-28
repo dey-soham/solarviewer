@@ -521,7 +521,10 @@ def still_being_written(path, now=None):
     """Whether the image at ``path`` is not all there yet: a pipeline or a
     copy is still writing it. A FITS file is when it changed within the last
     minute and is shorter than its headers say; a compressed file or a CASA
-    image, whose sizes say nothing, when it changed in the last two seconds."""
+    image, whose sizes say nothing, when it changed in the last two seconds.
+    Of one that may not be read nothing is known, nor is it waited for."""
+    if not os.access(path, os.R_OK):
+        return False
     try:
         if os.path.isdir(path):
             with os.scandir(path) as entries:

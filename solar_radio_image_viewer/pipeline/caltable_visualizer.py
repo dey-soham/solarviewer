@@ -45,7 +45,7 @@ from ..ui.recent_files import TABLES
 from ..ui.status_line import UnderPointer
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
-from ..utils.reasons import clause, sentence, why_failed
+from ..utils.reasons import because, clause, sentence, why_failed
 from ..utils.words import told_path
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
@@ -421,7 +421,7 @@ class VisualizationApp(FileViewer):
             return False
         except Exception as e:
             logger.warning("Could not read %s: %r", path, e)
-            self.could_not_open(path, f"{name} could not be opened: {clause(_reason(e, is_table))}.")
+            self.could_not_open(path, because(f"{name} could not be opened", clause(_reason(e, is_table))))
             return False
         QSettings("SolarViewer", "SolarViewer").setValue(LAST_FOLDER, os.path.dirname(path))
         (self.show_table if is_table else self.show_crossphase)(path, read)

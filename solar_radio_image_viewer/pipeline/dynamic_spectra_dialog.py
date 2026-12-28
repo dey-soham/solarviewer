@@ -3979,7 +3979,7 @@ class DynamicSpectraDialog(WorkWindow):
         log = self._runlog
         hint = failure_hint(reason)
         if hint:  # the scheduler knows better than the engine, which it stopped
-            why = re.sub(r"^([A-Z_]+): ([^;]+)", r"\2 (\1)", reason)
+            why = re.sub(r"^([A-Z_]+): ([^;]+)(; (exit code \d+|killed by signal [^;]+))*", r"\2 (\1)", reason)
             if "TIMEOUT" in reason.upper() and 0 < log.done < log.total:
                 hint = f"It was {100 * log.done / log.total:.0f}% through. {hint}"
         else:

@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 
 from .. import NO_CASA_LOOK, configure_casa, leave_removed_folder
-from ..utils.reasons import capital, in_plain_words, why_failed
+from ..utils.reasons import cannot_be_read, capital, in_plain_words, why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -247,10 +247,13 @@ def is_damaged(said):
 def reason(error, image=None):
     """Why something failed, in words for the user, with a capital: what ``error``
     says, if it is one raised to say so. ``image``: the file it was done with, which
-    may be cut short (a compressed one is then read as if it held no image)."""
+    may be gone, or closed to the user, or cut short (a compressed one is then read as
+    if it held no image)."""
     if image is not None:
         from .series_frames import CUT_SHORT, cut_short
 
+        if lost := cannot_be_read(image):
+            return capital(lost)
         if cut_short(image):
             return CUT_SHORT
     if isinstance(getattr(error, "reason", None), str):

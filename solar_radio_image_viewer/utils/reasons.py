@@ -35,7 +35,7 @@ NOT_SECURE = "there is no secure connection to it"
 # Those of the way to a server
 OF_THE_WAY = OFFLINE, NO_ANSWER, BROKE_OFF, NO_CONNECTIONS, NO_WAY, NOT_SECURE
 # These say all there is to say: the details of the error tell nobody more
-_ENOUGH = re.compile("|".join((" is not there any more", NO_READING, NO_WRITING, NO_FOLDER, FULL, *OF_THE_WAY)))
+_ENOUGH = re.compile("|".join((GONE[2:], NO_READING[:-2], NO_WRITING, NO_FOLDER, FULL, *OF_THE_WAY)))
 
 _BY_NUMBER = {
     errno.ENOENT: GONE,
@@ -134,10 +134,24 @@ def sentence(text):
     return ended(capital(text))
 
 
-def gone(name):
-    """What is said, as the end of a sentence, of the file ``name`` that an image or a
-    spectrum on the screen was read from."""
-    return f"{name} is not there any more. It was moved or deleted after it was opened"
+def cannot_be_read(path):
+    """GONE or NO_READING if that is how it stands with the file ``path``, else ""."""
+    try:
+        os.stat(path)
+    except PermissionError:  # (its folder is closed)
+        return NO_READING
+    except OSError:
+        return GONE
+    return "" if os.access(path, os.R_OK) else NO_READING
+
+
+def lost(path, name):
+    """Why the file ``path``, from which an image on the screen was read (and which has the
+    ``name`` there), cannot be read again, as the end of a sentence; "" if it can."""
+    why = cannot_be_read(path)
+    if why == GONE:
+        return f"{name} is not there any more. It was moved or deleted after it was opened"
+    return why and f"you have no permission to read {name}"
 
 
 def says_enough(text):
