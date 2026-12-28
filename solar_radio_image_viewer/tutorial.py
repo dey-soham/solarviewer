@@ -654,6 +654,7 @@ SECTIONS = (
     ), also="exporting export print png pdf svg tiff eps resolution dpi publication paper one column two columns as on screen "
             "transparent background clipboard script subimage sub-image cutout crop helioprojective write"),
     Section("videos", "Save and convert", "Videos", (
+        Para("A video shows the images of a folder one after another, drawn as the main window shows an image."),
         Steps((
             "Make the picture as you want it: its colours, its range, the part in view, and what lies on it.",
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
@@ -684,11 +685,11 @@ SECTIONS = (
     Section("convert", "Save and convert", "Convert files, move the Sun", (
         Para("Both make new files. The images themselves stay as they are."),
         Heading("Convert files"),
-        Item("{Tools > Convert files…} makes other files of the image shown, of its folder, or of files you choose: in K "
-             "or Jy/beam, in Solar XY or RA/Dec, as FITS files or CASA images, or with each Stokes plane in a file of "
-             "its own. Several of these go in one run.", "Tools > Convert files…"),
+        Item("{Tools > Convert files…} makes new files of your images: in K or in Jy/beam, in Solar XY or in RA/Dec, each "
+             "Stokes plane by itself, as FITS files or as CASA images. Several of these go in one run, for the image "
+             "shown, for its folder, or for files you choose.", "Tools > Convert files…"),
         Heading("Move the Sun to its place"),
-        Item("In a radio image the Sun is often beside its place, because of the ionosphere or of the calibration. "
+        Item("The ionosphere, or a calibration without a good position, leaves the Sun beside its place. "
              "{Tools > Move the Sun to its place…|Ctrl+P} finds it by a **Gaussian fit**, by its **Centre of mass**, or "
              "**By hand**, and says how far it is from the ring where it belongs. The new files have the coordinates "
              "put right.", "Tools > Move the Sun to its place…"),
@@ -739,9 +740,9 @@ SECTIONS = (
     ), "other", also="noaa events flares flare list cme active regions sunspots goes x-ray xray indices kp f10.7 context images callisto radio "
                      "spectra day calendar swpc"),
     Section("helioviewer", "Other windows", "Images of the Sun (Helioviewer)", (
-        Item("{File > Get data > Images of the Sun (Helioviewer)} shows what SDO, SOHO, STEREO and others saw at the time "
-             "of your image. Its line at the top says how far the picture is from yours in time.",
-             "File > Get data > Images of the Sun (Helioviewer)"),
+        Item("Helioviewer has what SDO, SOHO, STEREO and others saw, from 1991 to today. {File > Get data > Images of the "
+             "Sun (Helioviewer)} begins at the time of your image, with the picture nearest to it. Its line at the top "
+             "says how far the two are apart.", "File > Get data > Images of the Sun (Helioviewer)"),
         Bullets((
             "Choose another instrument in the list at the left, and go through time with `[` and `]`.",
             "**Put under my image** makes a [[composites|composite]] of the two in the main window, and **Beside it** "
