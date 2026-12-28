@@ -261,6 +261,7 @@ class TimePageMixin:
             buttons.append(button)
         section.body.addWidget(_segments(buttons))
         self.part_switch = Switch("Play a part only")
+        self.part_switch.setToolTip("Shift+drag along the strip marks it, and its ends can be dragged there")
         self.part_switch.clicked.connect(self.timeline.mark_part_here)
         section.body.addWidget(self.part_switch)
         self._part_fields = PartFields(self.timeline.mark_part_typed)
@@ -360,9 +361,6 @@ class TimePageMixin:
         self._goes_group.button(goes).setChecked(True)
         self.part_switch.setChecked(track.part is not None)
         self.part_switch.setEnabled(count > 2)
-        self.part_switch.setToolTip(
-            "Shift+drag along the strip marks it, and its ends can be dragged there"
-        )
         if track.part is not None:
             ends = [strip.when_text(place) if named else f"{place + 1:,}" for place in track.part]
             self._part_fields.show_ends(*ends, strip.over_days or named and not strip.timed)
