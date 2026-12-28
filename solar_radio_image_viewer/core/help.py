@@ -8,6 +8,7 @@ from PyQt5.QtCore import Qt
 from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
 from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
+from ..ui.geometry import bring_forward
 from ..ui.messages import notice_of, toast
 from .keys_card import KeysCard
 from .moved import Now
@@ -47,11 +48,7 @@ class HelpMixin:
                 )
             )
             self._open_dialogs.append(dialog)
-        if dialog.isMinimized():
-            dialog.showNormal()
-        dialog.show()
-        dialog.raise_()
-        dialog.activateWindow()
+        bring_forward(dialog)
         return dialog
 
     def show_update_dialog(self):

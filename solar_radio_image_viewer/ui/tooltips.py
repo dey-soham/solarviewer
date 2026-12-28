@@ -311,7 +311,7 @@ def lay_out(label):
     card.text = label.text()
     wide, high = card.size.width(), card.size.height()
     thing, side = _place_of(control, mouse)
-    room = geometry.screen_round(mouse)
+    room = geometry.screen_round(mouse) if control is None else geometry.room_round(control, mouse)
     if side == "right":
         x, y = thing.right() + 1 + APART, thing.top()
         if x + wide > room.right() + 1:

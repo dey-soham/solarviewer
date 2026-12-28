@@ -19,6 +19,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QImage
 import matplotlib.pyplot as plt
 from ..ui.busy import busy
+from ..ui.geometry import bring_forward
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
 from ..ui.value_axis import ValueAxis, value_width
@@ -1534,8 +1535,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             if sample is None:
                 return None
             self.show_profiles(*sample)
-        self._follower.raise_()
-        self._follower.activateWindow()
+        bring_forward(self._follower)
         return self._follower
 
     def renew_profiles(self):

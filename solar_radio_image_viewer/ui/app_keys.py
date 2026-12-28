@@ -9,6 +9,7 @@ from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QApplication, QLabel, QWidget
 
+from .geometry import bring_forward
 from .qt_exit import before_qt_exit
 
 
@@ -34,9 +35,7 @@ def show_keys_of(window):
     if dialog is None:
         dialog = ShortcutsDialog(window, window=WINDOWS.get(type(window).__name__, ""))
         dialog.setAttribute(Qt.WA_DeleteOnClose)
-    dialog.show()
-    dialog.raise_()
-    dialog.activateWindow()
+    bring_forward(dialog)
 
 
 class AppKeys(QObject):
