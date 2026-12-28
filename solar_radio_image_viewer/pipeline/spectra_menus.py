@@ -175,6 +175,9 @@ class SpectraMenusMixin:
             "Save figure…", self.exportFigure,
             "The part in view, for a paper, a slide or the web", "Ctrl+E",
         )
+        self.copyPictureAct = action(
+            "Copy picture", self.copyPicture, "The part in view, with its axes, on the clipboard", "Ctrl+C"
+        )
         self.exitAct = action("Exit", self.close, "Close this window and those opened from it", "Ctrl+Q")
 
         self.undoAct = action("Undo", self.undo, "Take back the last mask, Keep box or Revert", "Ctrl+Z")
@@ -191,14 +194,17 @@ class SpectraMenusMixin:
         # As in SolarViewer: + and - zoom, R shows all; [ and ] go to the page
         # before and after (its images before and after)
         self.zoomInAct = action(
-            "Zoom in", lambda: self.canvas.zoom_by(0.8), "About the middle of the view", "+", "=", QKeySequence.ZoomIn
+            "Zoom in", lambda: self.canvas.view.zoom_in(), "About the pointer, or the middle of the view",
+            "+", "=", QKeySequence.ZoomIn,
         )
         self.zoomOutAct = action(
-            "Zoom out", lambda: self.canvas.zoom_by(1.25), "About the middle of the view", "-", QKeySequence.ZoomOut
+            "Zoom out", lambda: self.canvas.view.zoom_out(), "About the pointer, or the middle of the view",
+            "-", QKeySequence.ZoomOut,
         )
         self.resetViewAct = action(
-            "Show all", lambda: self.canvas.reset_view(), "All of the file, the page or the time range", "R", "Ctrl+0"
+            "Show all", lambda: self.canvas.view.show_whole(), "All of the file, the page or the time range", "R", "Ctrl+0"
         )
+        self.viewBeforeAct = action("The view before", lambda: self.canvas.view.go_back(), "What was in view before the last zoom or move")
         self.prevPageAct = action("Previous page", self.onPrevPage, "The page before this one in time", "[")
         self.nextPageAct = action("Next page", self.onNextPage, "The page after this one in time", "]")
         self.gotoAct = action("Go to time…", self.showGoTo, "Type a time (UTC): it comes to the middle of the view", "Ctrl+G")
@@ -292,14 +298,14 @@ class SpectraMenusMixin:
             "&File",
             self.openAct, self.openRemoteAct, self._build_recent_menu, None,
             self.downloadAct, self.createAct, None,
-            self.saveAct, self.saveRemoteAct, self.exportAct, None,
+            self.saveAct, self.saveRemoteAct, self.exportAct, self.copyPictureAct, None,
             self.exitAct,
         )
         menu("&Edit", self.undoAct, self.redoAct, None, self.deleteRegionAct)
         # Where the view is; how the spectrum is drawn; the strip; the file
         menu(
             "&View",
-            tool["pan"], self.zoomInAct, self.zoomOutAct, self.resetViewAct, None,
+            tool["pan"], self.zoomInAct, self.zoomOutAct, self.resetViewAct, self.viewBeforeAct, None,
             self.prevPageAct, self.nextPageAct, self.gotoAct, self.rangeAct, None,
             self._build_image_menu, self._build_frequency_axis_menu, self.swapAct, self.smoothAct, None,
             self._build_strip_menu, self._build_image_position, None,
