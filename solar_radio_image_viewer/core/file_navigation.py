@@ -218,6 +218,7 @@ class FolderLook(QObject):
         self.files = files  # the pane's list when it began
         self.waiting = waiting  # who to tell what is new
         self.next = None  # who asked since: for another look after this one
+        self.why_not = ""  # it could not be read: what to say of the folder
 
     def start(self):
         FolderLook._running.add(self)
@@ -229,7 +230,8 @@ class FolderLook(QObject):
             images = _images_in_folder(self.folder, self.pattern, set(self.files))
         except OSError as e:
             logger.info(f"Could not list {self.folder}: {e}")
-            images = None
+            images, gone = None, isinstance(e, (FileNotFoundError, NotADirectoryError))
+            self.why_not = "is not there" if gone else "cannot be read"
         self.listed.emit(self, images)
 
 
@@ -685,6 +687,8 @@ class FileNavigationMixin:
             look.waiting = []
         elif same and images is not None and images != self._file_list:
             added = self._take_file_list(images)
+        if same:
+            self.timeline.folder_looked_at(look.why_not)
         for tell in look.waiting:
             tell(added)
         if look.next is not None:

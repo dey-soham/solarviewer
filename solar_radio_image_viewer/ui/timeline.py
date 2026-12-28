@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..utils.words import counted
 from .icons import draw_icon, set_icon
 from .styles import (
     CONTROL_HEIGHT,
@@ -1148,7 +1149,7 @@ class TimelineStrip(QFrame):
         there = 0 <= index < self.track.count
         self.place_button.set_words(
             self._time_of(index) if there else "—",
-            self._place_text(index) if there else f"{self.track.count:,} images",
+            self._place_text(index) if there else counted(self.track.count, "image"),
         )
 
     def _time_of(self, index, own=True):
