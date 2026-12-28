@@ -1507,8 +1507,8 @@ SECTIONS = (
             "the top (or `[` and `]`) go to the picture before and to the next one, and a time typed "
             "there to the one nearest to it.",
             "**Make a movie** (or `Space`) fetches the pictures round that time and plays them; the block "
-            "**Movie** at the right has its span, its step and its speed. The band under the picture shows "
-            "each of them at its time, the flares, and the time of your image.",
+            "**Movie** at the right has its span, which of the images it takes, and its speed. The band under "
+            "the picture shows each of them at its time, the flares, and the time of your image.",
             "At the right are also the **Field** (the whole Sun, as in your image, around your region, or a "
             "box you draw with `G`), what is drawn on the picture (the contours of your image, active "
             "regions, the solar grid), **Difference** (minus the image before, or the first one) and "
