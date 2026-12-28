@@ -706,7 +706,11 @@ class CompositeLayersMixin:
         image = (*composite.layers, *composite.pictures)[number]
         why = self._why_it_stays(number)
         menu.addAction("Hide" if image.shown else "Show").triggered.connect(lambda: self.hide_layer(number))
-        menu.addAction("It alone, or all again").triggered.connect(lambda: self.hide_layer(number, alone=True))
+        beside = composite.layers if number < len(composite.layers) else composite.pictures
+        if len(beside) > 1:
+            others = any(other.shown for other in beside if other is not image)
+            alone = menu.addAction("Show this one alone" if others else "Show all again")
+            alone.triggered.connect(lambda: self.hide_layer(number, alone=True))
         if not self._colours_given(number)[0]:
             self._fill_with_colours(menu.addMenu("Colour"), number)
         menu.addSeparator()
