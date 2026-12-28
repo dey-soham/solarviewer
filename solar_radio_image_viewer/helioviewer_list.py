@@ -50,7 +50,7 @@ FOOT = 40  # px, the line under the list: level with the one under the picture
 SOURCE_ROLE, GROUP_ROLE, DIM_ROLE = Qt.UserRole, Qt.UserRole + 1, Qt.UserRole + 2
 SHOWS_ROLE, NOTE_ROLE, OVER_ROLE = Qt.UserRole + 3, Qt.UserRole + 4, Qt.UserRole + 5
 HOW_TO_LAY_OVER = "Ctrl+click lays it over the instrument shown"
-LWA_SHOWS = "Radio, 34 to 84 MHz in 12 bands"
+LWA_SHOWS = "Radio, 12 bands, 34 to 84 MHz"
 
 
 def cadence_text(seconds) -> str:
