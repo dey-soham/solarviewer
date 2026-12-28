@@ -100,7 +100,7 @@ class StartPageMixin:
             return starts  # (not in the application's window: only that)
         return [
             *starts,
-            Start("server", "From the server…" if server else "From a server…",
+            Start("server", f"Open from {server.partition('@')[2]}…" if server else COMMANDS["connect"].name,
                   f"{server.partition('@')[2]} is connected" if server else "Over SSH, without copying them first",
                   window.open_from_server, "Ctrl+Shift+R"),
             Start("cloud-download", "Get data…", "Images and spectra from public archives",

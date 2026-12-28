@@ -495,7 +495,7 @@ class FramePlanner(QObject):
             files, options = self._compared(job, files, updates, keep, result)
         except NoDifference as e:
             result.problem = ("No frames", str(e))
-            result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "without a base")
+            result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "nothing to compare with")
             return result
         result.problem = self._why_not_shown(spec, result.facts, image_files)
         if result.problem:
@@ -513,7 +513,7 @@ class FramePlanner(QObject):
             return files, updates
         is_there = is_image if spec.remote is None else spec.remote.is_image
         if spec.difference_base and not is_there(spec.difference_base):
-            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another base under Difference")
+            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another one under Difference")
         times = updates["frame_times"]
         if spec.remote is None:
             frames = frames_of(files, times, lambda: self._superseded(job))
@@ -528,7 +528,7 @@ class FramePlanner(QObject):
         for place, path, other in zip(places, files, others):
             if not other:
                 running = "only subtracted" if path in subtracted else "none before it"
-                result.apart[place] = running if spec.difference == "running" else "the base"
+                result.apart[place] = {"base": "only subtracted", "ratio": "the others divided by it"}.get(spec.difference, running)
         return apply_difference(files, updates, others)
 
     def _planes_of(self, job, paths, result):

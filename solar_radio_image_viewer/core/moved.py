@@ -485,6 +485,9 @@ KNOWN_BY = {
     "stretch": "linear sqrt log arcsinh power zscale histeq histogram equalization",
     "connect": "not connected ssh", "updates": "update available", "annotate-edit": "edit text properties",
     **dict.fromkeys(("previous-file", "next-file"), "directory"),
+    # (what README called what it can do)
+    "create-video": "time-lapse videos preview mode", "download-spectra": "radio data downloader", "annotate": "custom annotations",
+    "transform": "coordinate transformations", "spectrum-viewer": "dynamic spectra", "region-ellipse": "selection",
 }
 
 # What was in the other windows, by their titles then: what belongs together in one row
@@ -642,6 +645,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Keep downloaded files", f"{SOLAR_DATA} > Options", "Keep the files as downloaded, too", f"{GET_IMAGES} > Prepare for SolarViewer"),
     ("Save to", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Save in", GET_IMAGES),
     ("Run in background", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Continue in the background", f"{GET_IMAGES}, while it downloads"),
+    ("Opens in SolarViewer when done, Opens in Dynamic Spectrum Viewer when done", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Open when done",
+     f"{GET_IMAGES}, its foot"),
     ("Show folder, Open in SolarViewer, Open spectrum", f"{SOLAR_DATA}, {RADIO_SPECTRA}", "Show in folder, Open",
      f"{GET_IMAGES}, once it is done"),
     ("Source", RADIO_SPECTRA, "Source, Station", GET_SPECTRA),
@@ -685,7 +690,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Reference image", f"{CREATE_VIDEO} > Display", "By hand, Min, Max", f"{VIDEO} > Colours (the image is the one in the preview)"),
     ("Range scaling (Fixed range, Auto per frame, Global auto)", f"{CREATE_VIDEO} > Display", "Brightness", VIDEO),
     ("Values (Min, Max), Percentiles", f"{CREATE_VIDEO} > Display", "Range", f"{VIDEO} > Colours"),
-    ("Difference (Running, Base)", f"{CREATE_VIDEO} > Display", "Minus the image before, Minus the base", f"{VIDEO} > Difference"),
+    ("Difference (Running, Base)", f"{CREATE_VIDEO} > Display", "Minus the image before, Minus the first image", f"{VIDEO} > Difference"),
     ("Coordinate system", f"{CREATE_VIDEO} > Display", "Coordinates", f"{VIDEO} > Coordinates and unit"),
     ("Show WCS coordinates in video", f"{CREATE_VIDEO} > Display", "Coordinates on the axes", f"{VIDEO} > Coordinates and unit"),
     ("Frame settings (Size, Preset)", f"{CREATE_VIDEO} > Display", "Size", VIDEO),
@@ -726,6 +731,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Import (Hosts in ~/.ssh/config)", OLD_SERVER, "Add servers of ~/.ssh/config…", SERVER),
     ("Remember in system keyring, Save to list, Name", OLD_SERVER, "Remember it on this computer, Save this server, Name", SERVER),
     ("Saved servers, Test connection", OLD_SERVER, "Saved servers, Test connection", SERVER),
+    ("Remote, Local", OLD_FILES, "The name of the server, This computer", f"{SERVER_FILES}, at the top"),
     ("Read header, Full header…", OLD_FILES, "Whole header…", f"{SERVER_FILES}, at the right"),
     ("Pin to Places, Recent", OLD_FILES, "Pin to Places, Recent", f"{SERVER_FILES}, at the left"),
     ("Copy path, Unpin from Places, Remove from Recent, Clear Recent", f"{OLD_FILES}, right click",
@@ -771,6 +777,8 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("X1, X2, Y1, Y2", "RMS box settings", "Move the box…", f"{WHOLE} > Noise"),
     ("Bins, Log scale, Fit", "Region histogram", "Bars, Logarithmic counts, Compare with", f"{REGION} > Histogram > Large…"),
     ("Line, Radial", "Profile cut method", "Along a line, Through a centre", PROFILE_CARD),
+    ("Flux profile, Save CSV…", "Flux profile", "The plot of the profile, Save numbers…", PROFILE_CARD),
+    ("Fit result, Fit offset, Zero background", "Fit result", "Fitted source, Background (Fitted, Zero)", REGION),
     ("Start X, Start Y, End X, End Y, Centre, Angle, Length, Extract profile", "Profile cut coordinates, Radial profile settings",
      "Position…", PROFILE_CARD),
     ("UI scale", "Preferences", "Size of text and controls", f"{PREFERENCES} > Look"),
@@ -781,6 +789,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Copy all", "Log console", "Copy all", MESSAGES),
 
     ("Folder, Matching", CONVERTERS, "Folder, Files named", f"{FILES}, its first line: Change…"),
+    ("You'll get", CONVERTERS, "You will get", FILES),
     ("Convert to (Brightness temperature, Flux density)", "Convert units", "Unit", FILES),
     ("Convert to (FITS, CASA image)", "Convert image format", "File format", FILES),
     ("Convert to (Helioprojective, RA/Dec)", "Transform coordinates", "Coordinates", FILES),
