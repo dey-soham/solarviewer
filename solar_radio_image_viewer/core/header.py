@@ -30,7 +30,7 @@ from ..processing.differences import SIGNS, WORDS, in_words
 from ..ui.controls import SplitButton
 from ..ui.conversion_control import ConversionControl
 from ..ui.icons import set_icon
-from ..ui.recent_files import recent_images, told_apart
+from ..ui.recent_files import recent_images
 from ..ui.stokes_picker import StokesPicker
 from ..ui.styles import (
     FONT_BODY,
@@ -411,12 +411,7 @@ class PageHeader(_CanvasBar):
         menu.clear()
         menu.setToolTipsVisible(True)
         paths = recent_images()[:RECENT]
-        width = 48 * menu.fontMetrics().averageCharWidth()
-        for path, (name, folder) in zip(paths, told_apart(paths)):
-            text = menu.fontMetrics().elidedText(f"{name} — {folder}" if folder else name, Qt.ElideMiddle, width)
-            action = menu.addAction(text.replace("&", "&&"))
-            action.setToolTip(as_typed(path))
-            action.triggered.connect(lambda _=False, path=path: window.open_recent_image(path))
+        window.add_recent(menu, paths)
         if paths:
             menu.addSeparator()
         connection = window.remote_connection

@@ -30,8 +30,10 @@ from ..ui.errors import (
     SERIES_NEEDED,
     show_error,
 )
+from ..ui.file_facts import Facts, day_text, facts_of, joined
 from ..ui.qt_exit import before_qt_exit
 from ..ui.recent_files import (
+    ask_disk,
     clear_recent_images,
     forget_image,
     last_image_folder,
@@ -51,6 +53,8 @@ logger = logging.getLogger(__name__)
 # The switches of the menus are kept in the settings, under these names
 SCROLL_ZOOM = "view/scroll_zoom"
 AUTO_PRESETS = "display/auto_presets"
+
+FACTS_WITHIN = 0.15  # s: how long a menu waits for what the files in it say of themselves
 
 # What a command can need, in the words said where it is missing, and whether
 # a pane has it (all of them need an image too)
@@ -525,19 +529,28 @@ class MenusMixin:
         if path:
             self.open_path(path)
 
+    def add_recent(self, menu, paths):
+        """Give ``menu`` a line for each of the files ``paths``: when it was taken
+        and at which frequency, and at the right its name. (What a disk that is
+        slow to answer has not said by then goes by its name.)"""
+        said, letters = ask_disk(facts_of, paths, None, FACTS_WITHIN), menu.fontMetrics()
+        for path, (name, folder) in zip(paths, told_apart(paths)):
+            facts = said.get(path, Facts())
+            name = f"{name} — {folder}" if folder else name
+            what = joined(facts.clock, facts.source, facts.date and day_text(facts.date, short=True))
+            wide = (34 if what else 60) * letters.averageCharWidth()
+            line = "\t".join(filter(None, (what, letters.elidedText(name, Qt.ElideMiddle, wide))))
+            action = menu.addAction(line.replace("&", "&&"))
+            action.setToolTip(as_typed(path))
+            action.setStatusTip(path)
+            action.triggered.connect(lambda _=False, path=path: self.open_recent_image(path))
+
     def _fill_recent_menu(self):
         """File > Open Recent: the images opened lately, newest first."""
         menu = self.recent_menu
         menu.clear()
         paths = recent_images()
-        width = 60 * menu.fontMetrics().averageCharWidth()
-        for path, (name, folder) in zip(paths, told_apart(paths)):
-            name = menu.fontMetrics().elidedText(name, Qt.ElideMiddle, width)
-            text = f"{name} — {folder}" if folder else name
-            action = menu.addAction(text.replace("&", "&&"))
-            action.setToolTip(as_typed(path))
-            action.setStatusTip(path)
-            action.triggered.connect(lambda _=False, p=path: self.open_recent_image(p))
+        self.add_recent(menu, paths)
         if not paths:
             menu.addAction("No recent images").setEnabled(False)
             return
