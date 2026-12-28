@@ -88,6 +88,7 @@ class Banner(QFrame):
         self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.link = link_button("", self._go)
+        self.link.setFixedHeight(24)
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")
         self.close_button.setFixedSize(24, 24)
@@ -141,7 +142,7 @@ class JobLine(QWidget):
     def __init__(self, parent=None, bar=None):
         super().__init__(parent)
         self.spinner = Spinner(16)
-        self.text = ElidedLabel(role="Strong", least=8)
+        self.text = ElidedLabel(role="Strong")
         self.text.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.far = QLabel()
         self.far.setObjectName("Label")

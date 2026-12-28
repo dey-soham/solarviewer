@@ -5,17 +5,15 @@ nobody: it takes neither the keyboard nor a click beside it, and goes by itself
 unless the pointer is on it. Say something with one through ``ui.messages.toast``.
 """
 
-import os
-
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer
-from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QGridLayout, QLabel, QPushButton, QSizePolicy, QToolButton
+from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QGridLayout, QLabel, QSizePolicy, QToolButton
 
 from .activity import settle_pills
 from .controls import Glide
 from .icons import icon_pixmap, set_icon
-from .saving import show_in_folder
-from .styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
-from .widgets import ElidedLabel
+from .saving import show_in_folder, told_path
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
+from .widgets import ElidedLabel, link_button
 
 STAYS_MS = 6000
 READ_MS = 4000  # longer for each more thing there is to read, and once the pointer leaves it
@@ -55,9 +53,8 @@ class Notice(QFrame):
         self.notes.setTextFormat(Qt.PlainText)
         self.notes.setWordWrap(True)
         self.notes.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.link = QPushButton()
-        self.link.setObjectName("GhostButton")
-        self.link.clicked.connect(self._go)
+        self.link = link_button("", self._go)
+        self.link.setFixedHeight(CONTROL_HEIGHT)
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")
         self.close_button.setFixedSize(24, 24)
@@ -103,7 +100,7 @@ class Notice(QFrame):
         self._tone = tone
         self._style(theme_manager.palette)
         self.text.setFullText(text)
-        self.path.setFullText(_shortly(path))
+        self.path.setFullText(told_path(path))
         self.path.setVisible(bool(path))
         self.layout().setAlignment(self.text, Qt.AlignBottom if path else Qt.AlignVCenter)
         self.layout().setRowMinimumHeight(0, 20 if path else 28)
@@ -170,8 +167,8 @@ class Notice(QFrame):
 
     # ------------------------------------------------------------- its place
     def _settle(self):
-        """As wide as what it says, within the window; in the middle of the
-        foot of its place."""
+        """As wide as what it says (at least NARROWEST, where its place is),
+        within the window; in the middle of the foot of its place."""
         parts = (self.text, self.path, self.notes, self.link)
         for part in (self, *parts):
             part.ensurePolished()  # (their fonts are the style sheet's)
@@ -189,7 +186,8 @@ class Notice(QFrame):
         if not self.notes.isHidden():
             wide = max(map(self.notes.fontMetrics().horizontalAdvance, self.notes.text().split("\n")))
             needed = max(needed, before + wide + 4 + margins.right())
-        width = min(max(needed, NARROWEST), WIDEST, window.width() - 2 * SPACE_L)
+        least = min(NARROWEST, over.width() - 2 * SPACE_S)
+        width = min(max(needed, least), WIDEST, window.width() - 2 * SPACE_L)
         layout.invalidate()
         layout.activate()
         height = layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
@@ -222,11 +220,3 @@ class Notice(QFrame):
         if not self.isHidden() and self._tone != "error":
             self._time.start(READ_MS)
         super().leaveEvent(event)
-
-
-def _shortly(path):
-    """``path`` as it is told: "~" for the home folder."""
-    if not path:
-        return ""
-    shown, home = os.path.abspath(path), os.path.expanduser("~")
-    return "~" + shown[len(home) :] if shown.startswith(home + os.sep) else shown
