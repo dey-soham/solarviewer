@@ -122,6 +122,7 @@ class _Times(QWidget):
         painter.setPen(QColor(theme_manager.palette["text_3"]))
         for text, y in self.seen():
             painter.drawText(QPointF(self._lines.document().documentMargin(), y), text)
+        painter.end()
 
 
 class _Messages(QPlainTextEdit):

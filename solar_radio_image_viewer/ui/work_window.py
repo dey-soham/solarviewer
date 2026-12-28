@@ -93,7 +93,6 @@ OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
 COLUMN = 320  # the settings, in pixels
 NAMES = 88  # and of these their names, at least
-REACH = 2  # how far a block's heading begins before them, for its arrow to be over the boxes to tick and its words over theirs
 HEAD, FOOT = 48, 52
 LEAST_PATH = 60  # px: less of the path of what was made says nothing
 MOST_ROWS = 7
@@ -171,7 +170,6 @@ class Block(Section):
         said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         super().__init__(title, action=said, fold=fold, parent=parent)
-        self.body.setContentsMargins(REACH, 0, 0, 0)
         self.aside = said
         self._rows = None
 
@@ -505,13 +503,12 @@ class _WorkParts:
         self._blocks.setContentsMargins(0, 0, SPACE_L, 0)  # (the scroll bar stands in the margin)
         self._blocks.setSpacing(SPACE_L)
         self._rows = Rows()
-        self._rows.setContentsMargins(REACH, 0, 0, 0)
         self.rows = {}  # name -> (its label, its field)
         self.blocks = {}  # name -> its Section
         self._blocks.addLayout(self._rows)
         self._blocks.addStretch(1)
         self.settings = ScrollPage(self.column, fades=True)
-        self.settings.setFixedWidth(REACH + COLUMN + SPACE_L)
+        self.settings.setFixedWidth(COLUMN + SPACE_L)
 
         self.foot = _Foot(verb, leave)
         self.main_button, self.cancel_button = self.foot.main_button, self.foot.cancel_button
@@ -522,7 +519,7 @@ class _WorkParts:
 
         self._middle = middle = QHBoxLayout()
         middle.setContentsMargins(SPACE_L, 0, 0, SPACE_L)
-        middle.setSpacing(SPACE_XL - REACH)
+        middle.setSpacing(SPACE_XL)
         middle.addWidget(self.result_area, 1)
         middle.addWidget(self.settings)
         whole.addLayout(_under(self.banner, middle), 1)
