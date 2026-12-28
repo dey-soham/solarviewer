@@ -316,7 +316,6 @@ class DocumentTabs(QStackedWidget):
         button.setAccessibleName(name)
         button.setFixedSize(26, 24)
         set_icon(button, icon, 16)
-        button.setCursor(Qt.PointingHandCursor)
         return button
 
     def put_beside(self, widget):

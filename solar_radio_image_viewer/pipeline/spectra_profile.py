@@ -29,11 +29,12 @@ from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import set_icon
-from ..ui.styles import FONT_CAPTION, themed
+from ..ui.plot_theme import style_plot
+from ..ui.styles import themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import button_bar, dialog_layout, segmented
 from .spectra_common import clock, digits_apart, utc, value_texts, write_replacing
-from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem, tick_font
+from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem
 
 logger = logging.getLogger(__name__)
 
@@ -318,17 +319,9 @@ class ProfilePlot(pg.PlotWidget):
 
     def restyle(self, p):
         """In the theme, as the spectrum's own axes."""
-        self.setBackground(p["window"])
-        for side in ("left", "bottom"):
-            axis = self.getAxis(side)
-            axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
-            axis.setTextPen(p["text_2"])
-            axis.setTickFont(tick_font())
-            axis.setStyle(tickLength=0, tickTextOffset=8)
-            axis.setLabel(axis.labelText, color=p["text_3"], **{"font-size": f"{FONT_CAPTION}pt"})
-        self.getViewBox().setBorder(pg.mkPen(p["line"], width=1))
-        self.curve.setPen(pg.mkPen(p["accent_text"], width=1.6))
-        self.dot.setBrush(pg.mkBrush(p["accent_text"]))
+        style_plot(self, p)
+        self.curve.setPen(pg.mkPen(p["curve"], width=1.6))
+        self.dot.setBrush(pg.mkBrush(p["curve"]))
         line = QColor(p["text"])
         line.setAlphaF(0.45)
         self.line.setPen(pg.mkPen(line, width=1))

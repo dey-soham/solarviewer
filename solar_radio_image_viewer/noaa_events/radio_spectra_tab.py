@@ -934,7 +934,7 @@ class CallistoLane(TimeRow):
             for first, last, _label, _stations in shown
         ]
         for mark in marks:
-            painter.fillRect(mark, QColor(palette["accent_text"]))
+            painter.fillRect(mark, QColor(palette["curve"]))
         painter.setPen(QColor(palette["text"]))
         for words, label in label_places(marks, [burst[2] for burst in shown], body, painter.fontMetrics()):
             painter.drawText(words, Qt.AlignVCenter, label)

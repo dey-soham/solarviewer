@@ -553,7 +553,6 @@ class PreviewPanel(QWidget):
         controls = QHBoxLayout()
         self.play_button.setCheckable(True)
         self.play_button.setAutoRaise(True)
-        self.play_button.setCursor(Qt.PointingHandCursor)
         set_icon(self.play_button, "play")
         self.play_button.setAccessibleName("Play")
         self.play_button.toggled.connect(lambda on: set_icon(self.play_button, "pause" if on else "play"))
