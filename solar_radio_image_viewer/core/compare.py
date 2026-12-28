@@ -354,6 +354,11 @@ def pane_caption(pane):
     return " · ".join(words)
 
 
+def pane_words(pane):
+    """What the image of ``pane`` is, the time first: "13:26:41 · 110.74 MHz"."""
+    return " · ".join(without_spacecraft(part) for part in reversed(pane_caption(pane).split(" · ")))
+
+
 def _caption_tip(pane):
     """What there is no room for in the caption of a pane with a composite."""
     return pane.image_on_screen()[1] if pane.shown_composite() is not None else ""
@@ -417,6 +422,22 @@ class _Caption(_Name):
         while metrics.horizontalAdvance(shown) > room and " · " in shown:
             shown = shown.partition(" · ")[2]
         return metrics.elidedText(shown, Qt.ElideLeft, room)
+
+
+class _Words(_Caption):
+    """What a pane's image is, over it: all of it before the name of its file
+    has any room. Where that is not enough it leaves out its last parts: the time
+    of day, at its beginning, is what tells a series' images apart."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("PaneName")
+
+    def _shortened(self, metrics, room):
+        shown = self._full
+        while metrics.horizontalAdvance(shown) > room and " · " in shown:
+            shown = shown.rpartition(" · ")[0]
+        return metrics.elidedText(shown, Qt.ElideRight, room)
 
 
 def _repolish(widget):
@@ -650,8 +671,8 @@ class ComparePanel(QWidget):
 
 class PaneFrame(QFrame):
     """One pane of a page, with a header over it while the page shows
-    more than one: the pane's letter on its colour, the file's name,
-    what the image is, and a close button. The frame takes the accent
+    more than one: the pane's letter on its colour, what the image is, the
+    name of its file, and a close button. The frame takes the accent
     while its pane is the active one; pressing anywhere in it makes it
     so."""
 
@@ -679,10 +700,10 @@ class PaneFrame(QFrame):
         self.badge = QLabel("A")
         self.badge.setObjectName("PaneBadge")
         row.addWidget(self.badge)
-        self.name = _Name()
-        row.addWidget(self.name)
-        self.caption = _Caption()
+        self.caption = _Words()
         row.addWidget(self.caption)
+        self.name = _Name("Meta")
+        row.addWidget(self.name)
         row.addStretch()
         # Why a linked pane does not follow the image being edited
         self.notice = QLabel()
@@ -749,8 +770,9 @@ class PaneFrame(QFrame):
 
     def refresh(self):
         """The header follows the pane's image."""
-        self.name.setFullText(pane_name(self.pane) or "No image")
-        self.caption.setFullText(pane_caption(self.pane), _caption_tip(self.pane))
+        name, words = pane_name(self.pane), pane_words(self.pane)
+        self.caption.setFullText(words or name or "No image", _caption_tip(self.pane))
+        self.name.setFullText(name if words else "")
 
     def refresh_link(self):
         """The link toggle: on, off, or dimmed with the reason it cannot
@@ -773,8 +795,7 @@ class PaneFrame(QFrame):
         self.notice.setText(badge or "")
         self.notice.setToolTip(reason or "")
         self.notice.setVisible(bool(badge))
-        # The badge takes the caption's room (the Compare tab lists it), not the name's
-        self.caption.setVisible(not badge)
+        self.name.setVisible(not badge)  # (that takes its room)
         if reason:
             self.link_button.setToolTip(reason)
         elif on:
@@ -1918,7 +1939,7 @@ class ImagePage(QWidget):
             return ""
         compared = self.panes[0].compared_on_screen()
         times = in_words(compared).clocks if compared is not None else ""
-        return times or " · ".join(without_spacecraft(part) for part in reversed(pane_caption(self.panes[0]).split(" · ")))
+        return times or pane_words(self.panes[0])
 
     # --------------------------------------------------------- lifetime
     def refresh_icons(self):
