@@ -98,8 +98,9 @@ class DisplayPageMixin:
         own = _rows_of(self.intensity_block, APART)
         for section in (self._polarization_section, self._colours_section, self._range_section):
             own.addWidget(section(self.intensity_block))
+        self.chosen_block = self.settings_of_chosen(body)  # (composite_layers.py)
         overlays, reading = self._overlays_section(body), self._reading_section(body)
-        for block in (self.intensity_block, overlays, reading):
+        for block in (self.intensity_block, self.chosen_block, overlays, reading):
             layout.addWidget(block)
         layout.addStretch()
         page.fold(overlays, within=(own,))

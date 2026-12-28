@@ -692,7 +692,8 @@ class EmptySlot(QFrame):
         """The buttons of the images that are open in other tabs."""
         return self._form.others
 
-    def _offer(self):
+    def offer(self):
+        """What can come here, as it is now."""
         others = tuple(self._elsewhere())
         if others != self._offered:
             self._offered = others
@@ -930,6 +931,7 @@ class ImagePage(QWidget):
             self.offer_page(name, False)  # (until there are several to go through, or in sight)
         self.show_page(saved(INSPECTOR_PAGE, "Display"))
         self.inspector_tabs.tabBarClicked.connect(self._keep_page)
+        self.inspector_tabs.currentChanged.connect(self._page_shown)
         layout.addWidget(self.inspector_tabs, 1)
         self.cursor_values = PaneValues(self)
         return inspector
@@ -938,6 +940,11 @@ class ImagePage(QWidget):
         """The page the user went to is the one a new tab begins with."""
         if index >= 0:
             QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_PAGE, self.inspector_tabs.tabText(index))
+
+    def _page_shown(self, _index):
+        """What the pages share is on the one that is open now."""
+        if self._active is not None:
+            self._active.place_settings()
 
     def _page_index(self, name):
         """The tab of the inspector's page ``name``, or None."""
@@ -968,6 +975,7 @@ class ImagePage(QWidget):
             self.offer_page("Time", pane.timeline.wanted)
             self.offer_page(IMAGES, self.layout_size > 1 or pane.composite is not None)
             self.images_page.refresh()
+            pane.place_settings()
 
     def _layout_choices(self):
         """The commands that give the page so many slots as LAYOUTS has them."""
