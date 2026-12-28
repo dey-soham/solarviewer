@@ -679,8 +679,10 @@ class RadioSide(DownloadSide):
         self._count_worker = None
         source = sources.SOURCES[key[0]]
         if isinstance(answer, Exception):
-            why = str(answer)
-            self._not_answered(key, f"{source.name}: the archive could not be reached" + (f" ({why})" if why else ""))
+            said = f"{first_up(source.archive)} could not be reached"
+            logger.warning("%s: %s", said, answer)
+            why = re.sub(r"^(?!\S+\.fits: )[\w.-]+\.\w+: ", "", str(answer))  # (without the server's address)
+            self._not_answered(key, said + (f": {why}" if why else ""))
             combo = self.choice_combos[key[0]]
             if source.listed and not combo.currentData():
                 combo.setItemText(combo.currentIndex(), "Not known")
@@ -718,7 +720,7 @@ class RadioSide(DownloadSide):
 
     def _waits(self):
         """A failed question is asked again first."""
-        return f"Asking the archive of {self.source().name}" if self._failed is not None else ""
+        return f"Asking {self.source().archive}" if self._failed is not None else ""
 
     def _fill_stations(self, answer):
         """What the archive lists for the window (e-CALLISTO's stations with

@@ -67,6 +67,11 @@ class Source:
     timeline = False  # the files are shown across the window
     sooner = ""  # the key of a source that has the last days, where this archive gets them weeks later
 
+    @property
+    def archive(self):
+        """Its archive, in a sentence."""
+        return f"the {self.name} archive"
+
     def choices(self):
         """[(text, value, a few words on it, tooltip)] of its second list."""
         return []
@@ -147,6 +152,7 @@ class Source:
 class Rstn(Source):
     key = "rstn"
     name = "RSTN spectrographs"
+    archive = "the RSTN archive"
     band = "25–180 MHz"
     about = "five stations round the Earth"
     tip = ("The US Air Force's Radio Solar Telescope Network spectrographs:\n"

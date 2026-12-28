@@ -397,16 +397,24 @@ class Timeline(QWidget):
             self.picked.emit(number)
 
     # --------------------------------------------------------------- the drawing
-    def _columns(self):
-        """(the columns of pixels with a tick, how wide each is): they touch
-        where there are too many to be told apart."""
-        if self.times is None and self.step:
-            number = int((self.end - self.start).total_seconds() // self.step) + 1
+    def _ticks(self):
+        """([(left, width)] of the ticks, whether they are too many to be told
+        apart): then these are the stretches with images all along, a gap being
+        more than half an image's step longer than the usual one."""
+        if self.times is None:
+            number = int((self.end - self.start).total_seconds() // self.step) + 1 if self.step else 0
             if number * 4 > self.width():
-                return [], 0
-            return [int(self.x_of(self.start + timedelta(seconds=self.step * at))) for at in range(number)], 3
-        columns = sorted({int(self.x_of(when)) for when in self.times or ()})
-        return columns, 3 if len(columns) * 6 <= self.width() else 2 if len(columns) * 4 <= self.width() else 1
+                return [(0, self.width())], True
+            return [(int(self.x_of(self.start + timedelta(seconds=self.step * at))) - 1, 3) for at in range(number)], False
+        columns = sorted({int(self.x_of(when)) for when in self.times})
+        if len(columns) * 4 <= self.width():
+            wide = 3 if len(columns) * 6 <= self.width() else 2
+            return [(x - wide // 2, wide) for x in columns], False
+        steps = [after - before for before, after in zip(self.times, self.times[1:])]
+        usual = sorted(steps)[len(steps) // 2]
+        gaps = [number for number, step in enumerate(steps) if step > usual * 1.5]
+        ends = [int(self.x_of(self.times[number])) for number in (0, *(each for gap in gaps for each in (gap, gap + 1)), -1)]
+        return [(left, right + 1 - left) for left, right in zip(ends[::2], ends[1::2])], True
 
     def paintEvent(self, _event):
         if self.start is None:
@@ -417,14 +425,14 @@ class Timeline(QWidget):
         painter.setFont(text_font(FONT_CAPTION))
         foot = self.WORDS + self.TICKS
         self._paint_hours(painter, palette, foot + SPACE_XS)
-        columns, wide = self._columns()
-        colour = "text_3" if self.taken is not None else "accent_text"
+        ticks, band = self._ticks()
+        colour = QColor(palette["line" if self.times is None else "text_3" if self.taken is not None else "accent_text"])
+        if band and self.times is not None:
+            colour.setAlphaF(0.5)  # (as ticks beside one another look, without their shimmer)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(palette["line" if self.times is None else colour]))
-        for x in columns:
-            painter.drawRect(QRectF(x - wide // 2, self.WORDS, wide, self.TICKS))
-        if self.times is None and self.step and not columns:  # (too many: a band)
-            painter.drawRect(QRectF(0, self.WORDS, self.width(), self.TICKS))
+        painter.setBrush(colour)
+        for left, wide in ticks:
+            painter.drawRect(QRectF(left, self.WORDS, wide, self.TICKS))
         if self.taken is not None and self.times:
             painter.setBrush(QColor(palette["accent_text"]))
             painter.drawRect(QRectF(int(self.x_of(self.times[self.taken])) - 2, self.WORDS - 2, 5, self.TICKS + 4))
