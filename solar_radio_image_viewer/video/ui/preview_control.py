@@ -30,7 +30,10 @@ class PreviewMixin:
 
     def _request_preview(self):
         """Have the frames planned (on the planner's thread), unless only the
-        frame shown changed; the plan then gets the frame rendered."""
+        frame shown changed; the plan then gets the frame rendered. (While a video is
+        made the preview shows that: this is asked for again after it.)"""
+        if self._making_video():
+            return
         if self._plan_outdated:
             self._plan_outdated = False
             self._plan = None
@@ -203,8 +206,7 @@ class PreviewMixin:
             panel.show_message(reason or f"This frame could not be drawn\n{why}", again=not reason)
             return
         panel.show_problems([said for said in problems if not said.startswith(NOT_SHOWN)])  # (that the frame says itself)
-        if not self._making_video():  # (it shows the frames of that as they are made)
-            panel.show_frame(frame)
+        panel.show_frame(frame)
         self._last_preview_frame = frame
         self._offer_video()
         self._update_estimate()

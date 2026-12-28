@@ -415,7 +415,7 @@ class VideoCreationDialog(
         self.preview_panel.play_button.setChecked(False)
         self._said_done = False
         self.start_job("Getting ready", self._cancel_video)
-        self._begin_watching()
+        self._begin_watching(video_files, options["frame_times"])
         self.worker = VideoWorker(video_files, output_file, options, remote=self.remote)
         self.worker.video_created.connect(self.on_video_creation_finished)
         self.worker.error.connect(self.on_video_creation_error)
@@ -460,10 +460,20 @@ class VideoCreationDialog(
             loses=False,
         )
 
-    def _begin_watching(self):
-        """While the video is made the preview shows its frames as they come."""
+    def _begin_watching(self, files, times):
+        """While the video is made the preview shows its frames as they come, out of its
+        ``files`` and their ``times``. What was on its way for it is for nobody now."""
+        self._plan_request += 1
+        self._preview_request += 1
+        self._preview_files, self._frame_times = files, times
         panel = self.preview_panel
+        panel.show_idle()
+        self._end_render_all()  # (the video fetches them all)
+        panel.show_remote(False)
         panel.show_problems([])
+        panel.slider.blockSignals(True)
+        panel.slider.setRange(0, len(files) - 1)
+        panel.slider.blockSignals(False)
         for widget in (panel.play_button, panel.slider, *panel.zoom_buttons.values(), self.settings_button):
             widget.setEnabled(False)
 
@@ -472,6 +482,7 @@ class VideoCreationDialog(
         self.settings_button.setEnabled(True)
         if self._last_preview_frame is not None:
             self.preview_panel.show_frame(self._last_preview_frame)
+        self._plan_outdated = True
         self._preview_timer.start(0)  # (which also gives its buttons back)
 
     def _show_made(self, number, frame):
