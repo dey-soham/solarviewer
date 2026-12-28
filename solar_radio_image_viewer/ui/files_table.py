@@ -1,6 +1,6 @@
 """
 The table of what a window makes that writes a new file of each of many images
-(ui/batch.py): the image, the new file, and what has become of it: made, there
+(ui/batch_window.py): the image, the new file, and what has become of it: made, there
 already, or why not. It takes thousands of rows.
 """
 

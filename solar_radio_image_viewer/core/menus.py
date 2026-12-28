@@ -905,7 +905,7 @@ class MenusMixin:
         add("convert files", self.show_convert_files,
             "New files of one image or of many: in K or Jy/beam, in Solar XY or RA/Dec, of one Stokes plane, as FITS files or CASA images")
         add("move the sun", self.show_phase_shift_dialog,
-            "Give an image, or a folder of images, the right place of the Sun (solar phase centre)")
+            "New files of one image or of many with the Sun where it was in truth (solar phase centre shift)")
         menu.addSeparator()
         add("calculator", self.show_radio_calculator,
             "Plasma frequency and height, drifting bursts, beams and temperatures, the Sun on a date")
