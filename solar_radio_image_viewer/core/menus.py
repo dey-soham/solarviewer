@@ -227,8 +227,8 @@ class MenusMixin:
     ``save_tb_map_as_fits``, ``show_about_dialog``, ``show_cache_manager``, ``show_command_palette``,
     ``show_convert_files``, ``show_create_video_dialog``, ``show_keyboard_shortcuts``, ``show_log_console``,
     ``show_metadata``, ``show_noaa_events_viewer``, ``show_phase_shift_dialog``, ``show_radio_calculator``,
-    ``show_remote_connection_dialog``, ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``,
-    ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
+    ``show_remote_connection_dialog``, ``show_remote_file_browser``, ``show_report``, ``show_first_steps``,
+    ``show_time_series``, ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
     """
 
     def create_menus(self):
@@ -929,8 +929,10 @@ class MenusMixin:
         menu.addSeparator()
         self.log_console_action = add(
             "messages", self.show_log_console, "What SolarViewer prints and logs, as it comes, and where its log file is")
+        add("report", self.show_report,
+            "Your words, the version and the latest messages, to paste into a page on GitHub: nothing is sent by itself")
         add("updates", self.show_update_dialog, "See whether there is a newer version, and install it")
-        add("about", self.show_about_dialog, "Its version, what it runs on, and where to report a problem")
+        add("about", self.show_about_dialog, "Its version, what it runs on, who made it, and the licences")
 
     # ------------------------------------------------------------- opening
     def open_image(self):

@@ -38,8 +38,17 @@ Pieces every window is built from, so they all read the same way.
 import math
 import re
 
-from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPalette, QRegExpValidator, QValidator
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import (
+    QColor,
+    QDesktopServices,
+    QFontMetricsF,
+    QLinearGradient,
+    QPainter,
+    QPalette,
+    QRegExpValidator,
+    QValidator,
+)
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -459,14 +468,17 @@ class WrappedLabel(QLabel):
 
 
 def linked(text, links):
-    """A label of ``text`` with a link, (name, address), in the place of each {}."""
+    """A label of ``text`` with a link in the place of each {}: (name, address), or
+    (name, what it does)."""
     label = QLabel()
     label.setWordWrap(True)
-    label.setOpenExternalLinks(True)
     label.setTextInteractionFlags(Qt.TextBrowserInteraction)  # (to be copied, too)
+    does = {f"#{place}": to for place, (_name, to) in enumerate(links) if callable(to)}
+    label.linkActivated.connect(lambda to: does[to]() if to in does else QDesktopServices.openUrl(QUrl(to)))
     # (a label keeps the link colour it first laid out with)
     themed(label, lambda palette: label.setText(text.format(*(
-        f'<a href="{address}" style="color: {palette["accent_text"]}">{name}</a>' for name, address in links
+        f'<a href="{f"#{place}" if callable(to) else to}" style="color: {palette["accent_text"]}">{name}</a>'
+        for place, (name, to) in enumerate(links)
     ))))
     return label
 

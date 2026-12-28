@@ -19,13 +19,13 @@ from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_XS
 from ..ui.widgets import button_bar, dialog_layout, linked
 from ..ui.work_window import Rows, closes_with_its_key
-from ..utils.update_checker import ISSUES_PAGE, PROJECT_PAGE, installed
+from ..utils.update_checker import PROJECT_PAGE, installed
 from .licences import LicencesDialog
+from .report import report_problem
 
 AUTHOR = "Soham Dey"
 EMAIL = "sohamd943@gmail.com"
 DESIGNER = "Deepan Patra"  # of the icon and the logo
-LICENCES = "licences"  # (where a link leads that is no page of the web)
 LOGO = 64  # pixels
 
 
@@ -99,20 +99,17 @@ class AboutDialog(QDialog):
         self.facts = QWidget()
         rows = Rows()
         self.facts.setLayout(rows)
-        for name, text, links in (
-            ("Developed by", f"{AUTHOR} · {{}}", [(EMAIL, f"mailto:{EMAIL}")]),
-            ("Icon and logo", DESIGNER, []),
-            ("Licence", "MIT · {}", [("Read the licences", LICENCES)]),
-            ("On the web", "{} · {}", [("Project page", PROJECT_PAGE), ("Report a problem", ISSUES_PAGE)]),
-            ("Runs on", runs_on(), []),
+        for name, text, links, tip in (
+            ("Developed by", f"{AUTHOR} · {{}}", [(EMAIL, f"mailto:{EMAIL}")], f"Write to {EMAIL}"),
+            ("Icon and logo", DESIGNER, [], ""),
+            ("Licence", "MIT · {}", [("Read the licences", self.show_licences)],
+             "Those of SolarViewer, of its fonts and of its icons"),
+            ("On the web", "{} · {}", [("Project page", PROJECT_PAGE), ("Report a problem…", self.report)], PROJECT_PAGE),
+            ("Runs on", runs_on(), [], ""),
         ):
             line = linked(text, links)
-            line.setToolTip("\n".join(address.replace("mailto:", "Write to ") for _name, address in links))
+            line.setToolTip(tip)
             rows.add(name, line)
-            if name == "Licence":
-                line.setToolTip("Those of SolarViewer, of its fonts and of its icons")
-                line.setOpenExternalLinks(False)
-                line.linkActivated.connect(self.show_licences)
         for row in range(rows.rowCount()):
             rows.setRowMinimumHeight(row, 0)  # (words alone: no field needs the room)
         body.addWidget(self.facts)
@@ -132,7 +129,7 @@ class AboutDialog(QDialog):
         """Where what was done is said: over the rows, not over the buttons."""
         return self.facts
 
-    def show_licences(self, *_link):
+    def show_licences(self):
         dialog = LicencesDialog(self)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.open()
@@ -143,4 +140,8 @@ class AboutDialog(QDialog):
         except Cancelled:
             return
         QApplication.clipboard().setText(details)
-        toast(self, "Version details copied", "Paste them into the report.")
+        toast(self, "Version details copied", "Paste them where they are asked for.")
+
+    def report(self):
+        self.accept()
+        report_problem(self.parent())
