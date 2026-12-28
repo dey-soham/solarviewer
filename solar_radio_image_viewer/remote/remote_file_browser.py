@@ -73,7 +73,7 @@ from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
 from ..ui.icons import as_search_field, set_icon
-from ..ui.styles import set_hand_cursor, theme_manager
+from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, theme_manager
 from ..ui.widgets import as_typed, foot_buttons, segmented
 
 logger = logging.getLogger(__name__)
@@ -828,8 +828,8 @@ class RemoteFileBrowser(QDialog):
         bar.setObjectName("TopBar")
         bar.setFixedHeight(48)
         row = QHBoxLayout(bar)
-        row.setContentsMargins(14, 0, 14, 0)
-        row.setSpacing(10)
+        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        row.setSpacing(SPACE_S)
 
         # The same dialog on the server's files or this computer's
         self.remote_button = QPushButton()  # (its name: _name_server)
@@ -936,8 +936,8 @@ class RemoteFileBrowser(QDialog):
 
         page = QWidget()
         row = QHBoxLayout(page)
-        row.setContentsMargins(16, 0, 16, 0)
-        row.setSpacing(8)
+        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        row.setSpacing(SPACE_S)
         key = "⌘L" if sys.platform == "darwin" else "Ctrl+L"
         what = "Go into the folder to use, or select it" if self.pick == "folder" else (
             "Select an image, or double-click a folder to open it"
@@ -962,8 +962,8 @@ class RemoteFileBrowser(QDialog):
         # While a file is fetched
         page = QWidget()
         row = QHBoxLayout(page)
-        row.setContentsMargins(16, 0, 16, 0)
-        row.setSpacing(10)
+        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        row.setSpacing(SPACE_S)
         self.transfer = TransferLine()
         row.addWidget(self.transfer, 1, Qt.AlignVCenter)
         self.stop_button = QPushButton("Stop")
