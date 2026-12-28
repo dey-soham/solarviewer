@@ -95,6 +95,7 @@ class HelpMixin:
         ("R", "Reset the view"),
         ("1", "Zoom to 1° × 1°"),
         ("C", "Composite of several images; with one, the image alone or the composite again"),
+        ("D", "Difference from the image before (or the one shown last), or the image itself"),
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
         ("Arrow keys", "Move the view; while the whole image is shown, Left and Right go to the one before and after"),
@@ -122,6 +123,7 @@ class HelpMixin:
         ("Space", "Play the images of the folder, or the cube, or stop"),
         ("[  or  ]", "Previous / next file in the folder"),
         ("{  or  }", "First / last file in the folder"),
+        ("Ctrl+V", "Open the copied file, or the path copied as text"),
         ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),
         ("Ctrl+PgDown  or  Ctrl+PgUp", "Next / previous tab"),
     ]
@@ -161,7 +163,7 @@ class HelpMixin:
         return [
             [
                 ("Moving in the image", self.VIEW_KEYS),
-                ("Tools under the image", self.TOOL_KEYS),
+                ("Tools", self.TOOL_KEYS),
                 ("Files and tabs", self.FILE_KEYS),
                 ("In the overview", self.OVERVIEW_KEYS),
                 ("With the mouse", self.MOUSE_GESTURES),

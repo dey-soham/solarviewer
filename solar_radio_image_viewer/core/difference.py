@@ -92,6 +92,7 @@ class DifferenceMixin:
     base = "", 0  # the image chosen as the base, and of a cube its plane
     _base_folder = None  # ... for the images of which folder
     running_over = Difference("running", steps=2)  # as "Running over…" was last asked for
+    _difference_left = Difference("running")  # what the key D brings back
     _beside = None  # what is known of the images stepped through (a Beside)
     _look_kind = None  # whose look the controls have: None (the image's), DIFFERENCE or RATIO
     _look_image = None  # ... and of which image, as Look has it
@@ -122,6 +123,15 @@ class DifferenceMixin:
         "" for the image itself."""
         base, plane = self.base_chosen() if kind != "running" else ("", 0)
         return self.set_difference(Difference(kind, base=base, plane=plane) if kind else None)
+
+    def difference_or_image(self):
+        """The key D: the image itself, or the difference there was last (from
+        the image before, if there was none)."""
+        if self.difference is not None:
+            self._difference_left = self.difference
+            return self.set_difference(None)
+        last = self._difference_left
+        return self.set_difference(last) if last.kind == "running" else self.show_difference(last.kind)
 
     def ask_running_over(self):
         """Image > Difference > Running over…: ask over how many images or
@@ -572,6 +582,10 @@ class DifferenceMenuMixin:
             pane.ask_running_over()
         else:
             pane.show_difference(kind)
+
+    def difference_or_image(self):
+        """The key D, for the active pane."""
+        self._pane_to_compare().difference_or_image()
 
     def _check_difference_action(self):
         """The Difference menu marks what the current tab shows, and says

@@ -809,10 +809,11 @@ class CanvasMixin(PictureNotesMixin):
             page.pane_drawn(self)
 
     def _mouse_left(self):
-        """The mouse left the canvas. (The readout stays, to be read or
-        copied; a click on the next image's button refreshes it.)"""
+        """The mouse left the canvas. (What was under it can be read a while
+        longer, and a click on the next image's button refreshes it.)"""
         self._mouse_at = None
         self._cursor_left()
+        self.cursor_readout.pointer_left()
 
     def _cursor_left(self):
         """The mouse left the image: no crosshair in the other panes."""
