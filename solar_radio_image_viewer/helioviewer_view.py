@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
-from PyQt5.QtCore import QPointF, QRectF, QSettings, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import QPointF, QRectF, QSettings, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import QGraphicsRectItem, QGraphicsView, QHBoxLayout, QLabel, QSizePolicy, QWidget
 
@@ -1169,6 +1169,18 @@ class _Coordinates(ElidedLabel):
         return metrics.elidedText(text, mode, max(0, width - 2))
 
 
+class _Scale(QLabel):
+    """The picture's scale. The window is not wider for it: ``Readout.show_scale``."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("Label")
+        self.setContentsMargins(SPACE_S, 0, 0, 0)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+
 class Readout(QWidget):
     """What the pointer is at: Solar X/Y and the distance from disk centre in
     solar radii; at the right the picture's scale, in true arcsec too. While a
@@ -1180,16 +1192,14 @@ class Readout(QWidget):
         self.view = view
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE_S, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
+        layout.setSpacing(0)
         self.coords = _Coordinates()
         layout.addWidget(self.coords, 1)
         self.note = ElidedLabel(role="Hint", mode=Qt.ElideRight)
         self.note.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self.note.hide()
         layout.addWidget(self.note)
-        self.aside = QLabel("")
-        self.aside.setObjectName("Label")
-        self.aside.setMinimumWidth(1)  # (it is there where it has room: show_scale)
+        self.aside = _Scale()
         layout.addWidget(self.aside)
         view.pointer.connect(self.show_pointer)
         view.region_changed.connect(self.show_region)
