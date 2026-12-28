@@ -22,12 +22,14 @@ from PyQt5.QtWidgets import QActionGroup, QDialog
 from PyQt5.QtCore import QSettings
 
 from ..processing.fits_io import mend_header
+from ..processing.workers import DAMAGED
 from ..remote.browser_parts import progress_text, size_text
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
-from ..ui.errors import ask, show_warning
+from ..ui.errors import ask
 from ..ui.geometry import bring_forward
+from ..ui.messages import fault
 from ..ui.open_image import choose_image
 from ..ui.recent_files import (
     forget_spectrum,
@@ -38,6 +40,7 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
+from ..utils.reasons import clause, why_failed
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)
@@ -280,15 +283,13 @@ def why_not_opened(name, error):
     """What to tell the user when the file ``name`` could not be opened."""
     if isinstance(error, NotASpectrum):
         return f"{name} cannot be shown as a dynamic spectrum: {error}."
-    if isinstance(error, FileNotFoundError):
-        return f"{name} is not there."
     if isinstance(error, IsADirectoryError):
         return f"{name} is a folder. Choose a FITS file in it."
-    if isinstance(error, PermissionError):
-        return f"You may not read {name} (its permissions do not allow it)."
     if isinstance(error, OSError) and ("SIMPLE" in str(error) or "corrupt FITS" in str(error)):
-        return f"{name} is not a FITS file, or it is damaged."
-    return f"{name} could not be read. It may be damaged, or cut short."
+        return f"{name} could not be opened: {clause(DAMAGED)}."
+    if isinstance(error, OSError) and error.errno:
+        return f"{name} could not be opened: {why_failed(error)}."
+    return f"{name} could not be opened: it may be damaged, or cut short."
 
 
 class SpectraFilesMixin:
@@ -437,7 +438,7 @@ class SpectraFilesMixin:
                 self._show_view(view)
         except Exception as e:
             self._check_shown_image()
-            self._could_not(f"read the file's image {name}", e, lambda: self.showImage(index))
+            self._could_not(f"The file's image {name} could not be read", e, lambda: self.showImage(index))
             return
         self.statusBar().showMessage(f"Showing: {shown}", 5000)
 
@@ -516,7 +517,7 @@ class SpectraFilesMixin:
                     lambda *_: read_view(image, time_dim, total, False),
                 )
             except Exception as e:
-                self._could_not("read the strip of the whole file", e, lambda: self.onOverviewToggled(False))
+                self._could_not("The strip of the whole file could not be read", e, lambda: self.onOverviewToggled(False))
                 return
             self._show_overview(skip, overview)
             self._draw_strip()
@@ -554,7 +555,7 @@ class SpectraFilesMixin:
             with busy("Showing the image…", self):
                 self._show_view(view)
         except Exception as e:
-            self._could_not("swap time and frequency", e, self.swapTimeAndFrequency)
+            self._could_not("Time and frequency could not be swapped", e, self.swapTimeAndFrequency)
             return
         self.statusBar().showMessage(
             f"Time is now along the image's {'rows' if self._time_dim == 0 else 'columns'}", 5000
@@ -781,20 +782,19 @@ class SpectraFilesMixin:
                 start_new_session=True, env=own_environment(), cwd=os.path.expanduser("~"),
             )
         except OSError as e:
-            self._could_not("start SolarViewer", e, lambda: self._start_solarviewer(path))
+            self._could_not("SolarViewer could not be started", e, lambda: self._start_solarviewer(path))
             return
         self.statusBar().showMessage("SolarViewer is starting", 8000)
 
     def _could_not(self, what, error, again=None):
-        """Say over the spectrum ``what`` could not be done, and why, until it is
-        closed; ``again`` tries it once more. (Stopped by the user: a word in the
-        status line will do.)"""
+        """Say over the spectrum ``what`` ("The strip could not be read"), and why,
+        until it is closed; ``again`` tries it once more. (Stopped by the user: a word
+        in the status line will do.)"""
         if type(error).__name__ == "Cancelled":
             self.statusBar().showMessage("Stopped", 5000)
             return
-        logger.error(f"Could not {what}: {error}")
-        why = str(error).strip().rstrip(".")
-        self.banner.say(f"Could not {what}{f': {why}' if why else ''}.", "error", ("Try again", again) if again else None)
+        logger.error(f"{what}: {error}")
+        fault(self, what, error, ("Try again", again) if again else None)
 
     def _folder_here(self):
         """The folder of the spectrum shown, "" for one on a server: also of
@@ -855,7 +855,7 @@ class SpectraFilesMixin:
             logger.exception(f"Could not show {fileName}")
             # (part shown: nothing of it, or of the file before, is kept)
             self._close_file()
-            self.banner.say(f"{shown} was read, but it could not be shown: {e}", "error", ("Open another…", self.openFile))
+            fault(self, f"{shown} was read, but it could not be shown", e, ("Open another…", self.openFile))
 
     def _read_file(self, hdul, progress):
         """All that showing the file ``hdul`` takes from it. Runs off the GUI
@@ -979,6 +979,7 @@ class SpectraFilesMixin:
         before, self.hdul = self.hdul, hdul
         logger.info(f"Opening FITS file: {fileName}")
         self.banner.hide()
+        self.faults.hide()
         self.current_filename = fileName
         self._remote = remote
         self._spectrum_index = self._image_index = file.spectrum
@@ -1083,12 +1084,7 @@ class SpectraFilesMixin:
             from ..remote import ConnectionDialog, RemoteFileCache
             from ..remote.remote_files import RemoteFiles
         except ImportError as e:
-            from . import install_hint
-
-            show_warning(
-                self, "paramiko is not installed",
-                f"Files on a server need it. Install it and try again:\n{install_hint(['paramiko'])}", e,
-            )
+            fault(self, "Files on a server cannot be opened", e)
             return None
 
         dialog = ConnectionDialog(self)
@@ -1112,7 +1108,7 @@ class SpectraFilesMixin:
         from ..remote.remote_fits import NotSliceable, RemoteFits
 
         files = self._remote_files
-        name = f"{files.host}:{path}"
+        name, shown = f"{files.host}:{path}", f"{posixpath.basename(path)} on {files.host}"
         try:
             remote = self._server_work(
                 f"Reading {posixpath.basename(path)} from the server…",
@@ -1126,7 +1122,7 @@ class SpectraFilesMixin:
                     f"Checking {posixpath.basename(path)}…", lambda *_: files._stat(path)[1]
                 )
             except Exception as error:
-                self._could_not(f"open {name}", error, lambda: self._open_remote_path(path))
+                self._could_not(f"{shown} could not be opened", error, lambda: self._open_remote_path(path))
                 return
             if not ask(
                 self, "Download all of it?",
@@ -1144,11 +1140,11 @@ class SpectraFilesMixin:
                     )[path],
                 )
             except Exception as e:
-                self._could_not(f"download {name}", e, lambda: self._open_remote_path(path))
+                self._could_not(f"{shown} could not be fetched", e, lambda: self._open_remote_path(path))
                 return
             self.openFile(local)
         except Exception as e:
-            self._could_not(f"open {name}", e, lambda: self._open_remote_path(path))
+            self._could_not(f"{shown} could not be opened", e, lambda: self._open_remote_path(path))
 
     def _server_work(self, label, work, parent=None):
         """``work(progress, cancelled)`` on a thread, the window drawing and

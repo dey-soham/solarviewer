@@ -5,6 +5,7 @@ downloaded a few at a time.
 """
 
 import logging
+import os
 import re
 from datetime import date, datetime, time, timedelta
 from functools import partial
@@ -32,12 +33,12 @@ from ..solar_context.archives import still_growing, utc_today
 from ..ui.activity import ActivityLabel, begin_activity
 from ..ui.busy import busy
 from ..ui.download_parts import abandon, abandoned
-from ..ui.errors import OPEN_FAILED, show_error
-from ..ui.messages import toast
+from ..ui.messages import SAVING, fault, not_opened, not_saved, toast
 from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
+from ..utils.reasons import because, why_failed
 from .cache import _noaa_cache, keep
 from .large_view import FullImageViewer
 from .pages import IMAGES, SharedLine
@@ -247,7 +248,7 @@ class ImagesNearTime(StoppableThread):
         except Stopped:
             pass
         except Exception as e:
-            self.failed.emit(str(e))
+            self.failed.emit(why_failed(e))
 
     def _looked_up(self, done, total):
         self.check_stop()
@@ -276,7 +277,7 @@ class MoreImages(StoppableThread):
         except Stopped:
             pass
         except Exception as e:
-            self.failed.emit(str(e))
+            self.failed.emit(why_failed(e))
 
 
 def sundish_index():
@@ -334,7 +335,7 @@ class RadioImages(StoppableThread):
             pass
         except Exception as e:
             logger.warning("Radio images of %s failed: %s", self.day, e)
-            self.found.emit(self.day, [], {"said": [f"Could not fetch the radio images: {e}"], "trouble": True})
+            self.found.emit(self.day, [], {"said": [because("The radio images could not be fetched", why_failed(e))], "trouble": True})
 
     def ask(self):
         images, said, notes = [], [], {}
@@ -846,7 +847,7 @@ class ContextImagesTabMixin:
         unknown = [image.title for image in images if ci.image_day(image) is None]
         images = [image for image in images if ci.image_day(image) is not None]
         if unknown and are_dated(images + (self.day_images or [])):
-            self.say(f"Could not reach Helioviewer for {', '.join(unknown)}")
+            self.say(f"Helioviewer could not be reached for {', '.join(unknown)}")
         self.layers_asked |= {(day, when, image.title) for image in images}
         if when:
             self.images_at[day, when] = (self.images_at.get((day, when)) or []) + images
@@ -875,7 +876,7 @@ class ContextImagesTabMixin:
         elif self.image_groups == {"radio"} and self.radio_day != day:
             empty = f"The radio images of {day} are not fetched"
         elif self.image_groups == {"radio"} and self.radio_notes.get("trouble"):
-            empty = f"Could not fetch the radio images of {day}"
+            empty = f"The radio images of {day} could not be fetched"
         elif self.image_groups == {"radio"}:
             empty = f"No radio images from {day}"
         elif are_dated(left_out):
@@ -885,7 +886,7 @@ class ContextImagesTabMixin:
         elif not self.images_fetched:
             empty = f"The images of {day} are not fetched"
         else:
-            empty = f"Could not fetch the images of {day}"
+            empty = f"The images of {day} could not be fetched"
         self._show_tiles(kept, left_out, when, empty)
 
     def _group_on(self, image):
@@ -1081,8 +1082,8 @@ class ContextImagesTabMixin:
                 from ..helioviewer_browser import open_helioviewer
 
                 browser = open_helioviewer(self.window(), **target)
-        except Exception as e:
-            show_error(self, "Could not open Images of the Sun", OPEN_FAILED, e)
+        except Exception:
+            not_opened(self, "Images of the Sun")
             return None
         browser.time_chosen.connect(self._time_chosen_in_browser)
         return browser
@@ -1157,10 +1158,7 @@ class ContextImagesTabMixin:
             return
         name = file.source.name
         if error is not None:
-            toast(
-                large or self, f"{name} did not come: {hv.plain_error(error)}",
-                link=("Try again", lambda: self.put_under(img, large)), tone="error",
-            )
+            fault(large or self, f"The file of {name} could not be fetched", hv.plain_error(error), ("Try again", lambda: self.put_under(img, large)))
             return
         kind = "corona" if file.source.sees_corona else "euv"
         for words in into_viewer(put_under, self, path, file.frame, name, kind=kind):
@@ -1242,10 +1240,7 @@ class ContextImagesTabMixin:
     def _on_images_lookup_failed(self, when, detail):
         self._leave_images_lookup()
         logger.warning("The images at %s could not be looked up: %s", when, detail)
-        toast(
-            self, f"Could not find the images at {when:%H:%M}", "Check the connection to the internet.",
-            link=("Try again", self.show_images_at_cursor), tone="error",
-        )
+        fault(self, f"The images at {when:%H:%M} could not be looked up", detail, ("Try again", self.show_images_at_cursor))
 
     def leave_image_downloads(self):
         """Forget the images under way and waiting (the labels they were for
@@ -1331,7 +1326,7 @@ class ContextImagesTabMixin:
             lambda done, total: self.update_job(file_path, f"{label} {megabytes_text(done, total)}")
         )
         saver.saved.connect(self._on_image_saved)
-        saver.error.connect(lambda message: self._on_save_error(img_obj, file_path, message))
+        saver.error.connect(lambda message: self._on_save_error(img_obj, file_path, message, saver.unwritten))
         saver.start()
 
     def _leave_saver(self, file_path):
@@ -1352,14 +1347,18 @@ class ContextImagesTabMixin:
         self.end_job(file_path)
         toast(self, "Image saved", path=file_path)
 
-    def _on_save_error(self, img_obj, file_path, message):
+    def _on_save_error(self, img_obj, file_path, message, unwritten=None):
+        """The image did not come, or its file could not be written (``unwritten``, why)."""
         if not self._leave_saver(file_path):
             return
         self.end_job(file_path)
+        if unwritten is not None:
+            not_saved(self, file_path, unwritten, lambda: self.save_high_res_image(img_obj))
+            return
         why = image_problem(message)
-        toast(
-            self, f"Could not save {img_obj.title}", message if why == NOT_LOADED else why,
-            link=("Try again", lambda: self._start_saving(img_obj, file_path)), tone="error",
+        fault(
+            self, f"{os.path.basename(file_path)} could not be saved", message if why == NOT_LOADED else why,
+            ("Try again", lambda: self._start_saving(img_obj, file_path)), about=SAVING,
         )
 
     def _process_download_queue(self):
@@ -1417,7 +1416,7 @@ class ContextImagesTabMixin:
                 self._show_tile_image(label, image)
                 self.images_loaded += 1
             else:
-                label.setText("Could not read this image")
+                label.setText("This image could not be read")
                 self.images_failed += 1
         except RuntimeError:
             # Widget deleted, ignore

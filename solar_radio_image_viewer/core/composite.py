@@ -31,13 +31,17 @@ from PyQt5.QtGui import QImage
 
 from ..processing.companions import HERE, Away, name_frequency
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import ITSELF_NEEDED, show_error
+from ..ui.errors import ITSELF_NEEDED
+from ..ui.messages import THE_IMAGE, fault
+from ..ui.saving import told_path
+from ..utils.reasons import GONE, why_failed
 from .session import pane_entry
 
 logger = logging.getLogger(__name__)
 
 KEY_EDGE_PT = 7  # between the key, or an image that has none beside it, and the canvas's edge
 OVERVIEW_PIXELS = 512  # a side of the coarse picture round the view, for a pan
+NO_COMPOSITE = "Stopped: no composite was made"
 REST_MS = 300  # after the last turn of the wheel the whole figure is drawn
 
 _panes = weakref.WeakSet()  # the panes that have a composite
@@ -274,17 +278,14 @@ class CompositeMixin:
                 following = _Following(around.files, around.folder, around) if server else None
                 made = self._worked_out(composite, following, around=around)
         except Cancelled:
-            self.show_status_message("Composite cancelled")
+            self.show_status_message(NO_COMPOSITE)
             return False
         except ValueError as e:
-            self.show_status_message(f"No composite: {_within(str(e))}")
+            fault(self, "The composite could not be made", str(e), about=THE_IMAGE)
             return False
         except Exception as e:
             logger.exception("A composite could not be made")
-            self.show_status_message("The composite could not be made")
-            show_error(
-                self, "Could not make the composite", f"Something went wrong making it: {e}", traceback.format_exc()
-            )
+            fault(self, "The composite could not be made", e, detail=traceback.format_exc(), about=THE_IMAGE)
             return False
         if made is None or self.current_image_data is None or made.path != self.composite_files()[1]:
             return False  # (the pane was closed meanwhile, or went to another image)
@@ -304,7 +305,7 @@ class CompositeMixin:
         try:
             self._copy_in(("solar", self._view_kind()[1]), self.source_path())  # (which show_view then finds)
         except Cancelled:
-            self.show_status_message("Composite cancelled")
+            self.show_status_message(NO_COMPOSITE)
             return False
         except Exception as e:
             logger.info("The image stays in RA/Dec under its composite: %s", e)
@@ -588,12 +589,12 @@ class CompositeMixin:
             self.forget_composite()
         except Cancelled:
             self.composite_on = False
-            self._composite_note = "its composite was cancelled: C makes it"
+            self._composite_note = "its composite was stopped: C makes it"
         except ValueError as e:
             self._composite_note = f"no composite: {_within(str(e))}"
         except Exception as e:
             logger.exception("The composite could not follow the image")
-            self._composite_note = f"no composite: {e}"
+            self._composite_note = f"no composite: {why_failed(e)}"
         else:
             if made is not None:
                 self._take_composite(made)
@@ -943,7 +944,7 @@ def _restore_composite(pane, saved, files):
             if of in image:
                 image[of] = files.find(image[of]) if isinstance(image[of], dict) else ""
         if image["path"] and not files.is_there(image["path"]):
-            note = f"A composite goes without {image['path']}: it does not exist."
+            note = f"A composite goes without {told_path(image['path'])}: {GONE}."
             if note not in files.notes:  # (that of another pane has it too)
                 files.notes.append(note)
     pane.composite, pane.composite_on, pane._composite_turned = from_saved(saved), bool(on), bool(turned)

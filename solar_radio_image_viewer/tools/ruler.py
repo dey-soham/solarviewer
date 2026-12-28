@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import QApplication
 
 from ..processing.plasma import R_SUN_KM
 from ..shape_annotations import pixel_scales_deg, world_degrees
+from ..ui.messages import toast
 from ..utils.saved_settings import saved
 from .measuring import ENDS, RULER, ends_of, length_text, point_text, take_off
 from .preview import contrast_colors, halo
@@ -183,7 +184,7 @@ class RulerMixin:
         """Copy, on the tool's card."""
         if self._ruler_ends is not None:
             QApplication.clipboard().setText(self.ruler_table())
-            self.show_status_message("Copied what the ruler measures")
+            toast(self, "Distance copied")
 
     def _log_distance(self, x1, y1, x2, y2):
         """The measurement as a table in the log console."""

@@ -10,7 +10,6 @@ a new file of each of many images is ui/batch_window.py; their workers write
 with processing/outputs.py.
 """
 
-import errno
 import multiprocessing
 import os
 from multiprocessing.reduction import ForkingPickler
@@ -22,6 +21,7 @@ from ..processing.outputs import discard_part
 from ..processing.stokes import get_available_stokes
 from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from ..utils.saved_settings import saved
+from .saving import no_writing_in, told_path
 
 
 def _run_task(job):
@@ -41,15 +41,15 @@ def _run_task(job):
 
 
 def _check_folder(folder):
-    """Raise OSError if nothing could be written into ``folder``, which is
-    made if it is not there."""
+    """Raise ValueError, which says so, if nothing could be written into ``folder``,
+    which is made if it is not there."""
     there = os.path.abspath(folder)
     while not os.path.lexists(there):
         there = os.path.dirname(there)
     if not os.path.isdir(there):
-        raise NotADirectoryError(errno.ENOTDIR, "It is not a folder", there)
+        raise ValueError(f"{told_path(there)} is a file, not a folder")
     if not os.access(there, os.W_OK | os.X_OK):
-        raise PermissionError(errno.EACCES, "You may not write there", there)
+        raise ValueError(no_writing_in(there))
 
 
 def existing_outputs(tasks):

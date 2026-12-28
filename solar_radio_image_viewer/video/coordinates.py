@@ -18,6 +18,7 @@ from contextlib import contextmanager, suppress
 from ..processing.fits_io import fits_image_path
 from ..processing.planes import cube_of
 from ..processing.workers import is_damaged
+from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ def why_unreadable(path, error):
     text = str(error).splitlines()[0].strip(" .") if str(error).strip() else type(error).__name__
     if os.path.basename(os.path.normpath(path)) in text:
         logger.warning(f"{path}: {error}")
-        text = getattr(error, "strerror", None) or type(error).__name__
+        text = why_failed(error) if getattr(error, "errno", None) else type(error).__name__
     return f"could not be read ({text})"
 
 

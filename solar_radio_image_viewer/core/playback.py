@@ -1308,7 +1308,7 @@ class Player(QObject):
             if on:
                 app.installEventFilter(self)
                 _watching.add(self)
-                # ("Loaded …" is said of the image before)
+                # (what is said is of the image before)
                 self._page.active_pane.show_status_message("", flush=False)
             else:
                 app.removeEventFilter(self)

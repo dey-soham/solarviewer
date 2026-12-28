@@ -21,6 +21,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 
 from .. import NO_CASA_LOOK, configure_casa, leave_removed_folder
+from ..utils.reasons import capital, in_plain_words, why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -230,8 +231,8 @@ def is_damaged(said):
 
 
 def reason(error, image=None):
-    """Why something failed, in words for the user: what ``error`` says, if
-    it is one raised to say so. ``image``: the file it was done with, which
+    """Why something failed, in words for the user, with a capital: what ``error``
+    says, if it is one raised to say so. ``image``: the file it was done with, which
     may be cut short (a compressed one is then read as if it held no image)."""
     if image is not None:
         from .series_frames import CUT_SHORT, cut_short
@@ -244,8 +245,7 @@ def reason(error, image=None):
     said = str(error).split("\n... thrown by ")[0].removeprefix("Exception: ")
     if is_damaged(said):
         return DAMAGED
-    if isinstance(error, OSError) and error.strerror:
-        return f"{error.strerror}: {error.filename}" if error.filename else error.strerror
-    if said and (isinstance(error, (ValueError, RuntimeError, OSError)) or type(error) is Exception):
-        return said
-    return f"{type(error).__name__}: {said}"
+    told = said and (isinstance(error, (ValueError, RuntimeError, OSError)) or type(error) is Exception)
+    if isinstance(error, OSError) and error.errno or isinstance(error, UnicodeError) or not told:
+        return capital(why_failed(error))
+    return capital(in_plain_words(said)) or said

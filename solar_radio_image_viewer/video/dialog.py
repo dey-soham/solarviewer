@@ -34,6 +34,7 @@ from ..ui.messages import toast
 from ..ui.saving import remember_folder, told_path
 from ..ui.styles import set_hand_cursor
 from ..ui.work_window import WorkWindow
+from ..utils.reasons import because, clause, ended
 from .creator import NOT_SHOWN
 from .lightcurve import lightcurve_csv_path, line_plot_options
 from .output import (
@@ -57,7 +58,6 @@ from .ui.helpers import (
     _format_duration,
     counted,
     is_image,
-    reason_of,
     viewer_image,
     viewer_tab,
 )
@@ -556,9 +556,8 @@ class VideoCreationDialog(
     def on_video_creation_error(self, error_message):
         """Say why there is no video."""
         logger.error(f"Video: {error_message}")
-        reason = reason_of(error_message.strip().partition("\n")[0])
-        reason = reason[:1].upper() + reason[1:]
-        text = f"The video could not be made. {reason}. Nothing was written or replaced."
+        why = because("The video could not be made", clause(error_message.strip().partition("\n")[0]))
+        text = f"{ended(why)} Nothing was written or replaced."
         self.fail(text, ("Try again", self.create_video))
         self._end_watching()
         if self._after_video is not None and self._main_window is not None:

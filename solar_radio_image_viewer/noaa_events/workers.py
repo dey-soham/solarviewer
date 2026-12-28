@@ -23,6 +23,7 @@ from . import noaa_events as ne
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
 from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason
+from ..utils.reasons import why_failed
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -33,8 +34,8 @@ THUMBNAIL_SIZE = 320
 CACHED_SIDE = 640  # the widest thumbnail kept on disk, from a far larger original
 MOST_PIXELS = 100_000_000  # no image here comes near it
 MOVIE_NO_STILL = "Click to open the movie"
-NO_ANSWER = "Could not reach the archive"
-CUT = "The connection was cut before the end of the file"
+NO_ANSWER = "The archive could not be reached"
+CUT = "The connection broke off before the end of the file"
 MOVIE_LENGTH = re.compile(r"Duration: (\d+):(\d+):(\d+\.\d+)")
 STILL_AT = 0.4  # of the way through: about 19 UTC of a movie from 14 UTC to 02 UTC, on its own date
 CHUNK_BYTES = 64 * 1024
@@ -496,6 +497,12 @@ class MovieStillLoader(ThumbnailLoader):
                 raise RuntimeError(MOVIE_NO_STILL) from e
 
 
+def _of_the_disk(error):
+    """``error``, if a file could not be written, and None if the archive did not send
+    it. (An error of ``requests`` is an OSError as well, but has no number.)"""
+    return error if isinstance(error, OSError) and error.errno else None
+
+
 class ImageSaver(ImageLoader):
     """Downloads an image into the file ``path``, which appears only when the
     image is complete: stopped or failed, what the file held stays. Nothing
@@ -507,6 +514,7 @@ class ImageSaver(ImageLoader):
     def __init__(self, url, path, event_date=None):
         super().__init__(url, page_url=url, event_date=event_date)  # a page, for SolarMonitor images
         self.path = path
+        self.unwritten = None  # the error, if it came and could not be written
 
     def run(self):
         partial = f"{self.path}.{id(self):x}.part"  # another save may share the path
@@ -521,7 +529,8 @@ class ImageSaver(ImageLoader):
             pass
         except Exception as e:
             self.discard(partial)
-            self.error.emit(str(e))
+            self.unwritten = _of_the_disk(e)
+            self.error.emit(why_failed(e))
 
     @staticmethod
     def discard(path):
@@ -542,6 +551,7 @@ class FileSaver(ImageLoader):
     def __init__(self, url, path):
         super().__init__(url)
         self.path = path
+        self.unwritten = None  # the error, if it could not be written
 
     def run(self):
         partial = f"{self.path}.{id(self):x}.part"
@@ -556,7 +566,8 @@ class FileSaver(ImageLoader):
             ImageSaver.discard(partial)
         except Exception as e:
             ImageSaver.discard(partial)
-            self.error.emit(str(e))
+            self.unwritten = _of_the_disk(e)
+            self.error.emit(why_failed(e))
         finally:
             self.parts.discard(partial)
 
@@ -675,7 +686,7 @@ class FetchWorker(StoppableThread):
         except Stopped:
             pass
         except Exception as e:
-            self.error.emit(str(e))
+            self.error.emit(why_failed(e))
 
     def _events(self, cached_status):
         cache = _noaa_cache
@@ -926,7 +937,7 @@ class GOESPlotWorker(GoesWorker):
         except NoGoesData as e:
             self.error.emit(f"{e}.", "")
         except Exception as e:
-            self.error.emit("Check the connection to the internet.", str(e) or type(e).__name__)
+            self.error.emit(plain_reason(e), str(e) or type(e).__name__)
 
     def fetch(self):
         """The archive's file, or SWPC's flux of a recent date where that has

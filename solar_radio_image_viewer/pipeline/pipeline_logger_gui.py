@@ -72,9 +72,9 @@ from ..ui.empty_canvas import Small, Start
 from ..ui.errors import message_box
 from ..ui.file_viewer import EmptyPage, FileViewer
 from ..ui.icons import as_search_field, set_icon
-from ..ui.messages import toast
+from ..ui.messages import NOT_SAVED, not_saved, toast
 from ..ui.recent_files import LOGS
-from ..ui.saving import ask_save_path
+from ..ui.saving import ask_save_path, told_path
 from ..ui.styles import (
     FONT_CAPTION,
     SPACE_L,
@@ -88,6 +88,7 @@ from ..ui.styles import (
     theme_manager,
 )
 from ..ui.widgets import link_button, quiet_button, segmented
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from .log_lines import ERROR, INFO, LEVELS, LogLines, log_entry
 from .spectra_common import write_replacing
@@ -129,16 +130,6 @@ _ALIVE = set()  # running threads, which can outlive the window on a dead disk
 
 def counted(number):
     return "1 line" if number == 1 else f"{number:,} lines"
-
-
-def why_not(error, deed="read it"):
-    """Why a log file could not be read, or a table not written, in a sentence."""
-    if isinstance(error, IsADirectoryError):
-        return "It is a folder."
-    if isinstance(error, PermissionError):
-        return f"You have no permission to {deed}."
-    said = getattr(error, "strerror", None) or str(error) or type(error).__name__
-    return said if said.endswith(".") else f"{said}."
 
 
 # ----------------------------------------------------------- reading the file
@@ -1555,7 +1546,7 @@ class PipelineLoggerGUI(FileViewer):
 
         def fail(error):
             gone = isinstance(error, FileNotFoundError)
-            self.could_not_open(path, f"There is no {path}" if gone else f"Could not open {name}. {why_not(error)}", gone)
+            self.could_not_open(path, f"There is no {told_path(path)}" if gone else f"{name} could not be opened: {why_failed(error)}.", gone)
 
         self._load(path, f"Opened {name}", fail)
 
@@ -1565,9 +1556,9 @@ class PipelineLoggerGUI(FileViewer):
 
         def fail(error):
             if isinstance(error, FileNotFoundError):
-                said = f"{name} is no longer there. The lines shown are those it had."
+                said = f"{name} is not there any more. The lines shown are those it had."
             else:
-                said = f"Could not read {name} again. {why_not(error)}"
+                said = f"{name} could not be read again: {why_failed(error)}."
             self.banner.say(said, "warning", ("Try again", lambda: self._load(path, done, fail, again=True)))
 
         done = f"Read {name} again"
@@ -1629,7 +1620,7 @@ class PipelineLoggerGUI(FileViewer):
         self._end_load()
         self.open_field.restore()
         self.nothing_opened()
-        self.say(f"Stopped reading {name}")
+        self.say(f"Stopped: {name} was not read")
 
     # -------------------------------------------------------- copy and save
     def _show_context_menu(self, pos):
@@ -1651,10 +1642,10 @@ class PipelineLoggerGUI(FileViewer):
             log = self.log_model.filtered_logs[row]
             text.append(" - ".join(filter(None, (log[key] for key in LogRows.KEYS))))
         QApplication.clipboard().setText("\n".join(text))
-        self.say(f"Copied {counted(len(text))}")
+        toast(self, f"{counted(len(text))} copied")
 
     def _export_logs(self):
-        """Save the lines as a CSV file. Returns True once they are."""
+        """Save the lines as a CSV file."""
         suggested = f"{os.path.splitext(self.path)[0]}.csv"
         logs = self._logs_to_export()  # (while it asks, a log that is being read can take the place of this one)
         if logs is None:
@@ -1670,14 +1661,11 @@ class PipelineLoggerGUI(FileViewer):
             )
         except Cancelled:
             stop.set()
-            self.say(f"Stopped saving {name}")
+            self.say(NOT_SAVED)
         except Exception as e:
-            logger.warning("Could not write %s: %r", filename, e)
-            why = "There is no such folder." if isinstance(e, FileNotFoundError) else why_not(e, "write there")
-            self.banner.say(f"Could not save {name}. {why}", "error", ("Save elsewhere…", self._export_logs))
+            not_saved(self, filename, e, self._export_logs)
         else:
             toast(self, f"{counted(len(logs))} saved", path=filename)
-            return True
 
     def _logs_to_export(self):
         """The whole log or, as the user chooses while the filters hide some

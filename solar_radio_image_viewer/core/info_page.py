@@ -23,10 +23,11 @@ from ..shape_annotations import pixel_scales_deg
 from ..ui.controls import Section
 from ..ui.icons import add_icon
 from ..ui.open_image import path_from_text
-from ..ui.saving import show_in_folder
+from ..ui.saving import show_in_folder, told_path
 from ..ui.styles import SPACE_S
 from ..ui.value_rows import NONE, ValueRows, names_width
 from ..ui.widgets import PathEdit, link_button
+from ..utils.reasons import why_failed
 from .header import clock_text, day_text
 from .panels import without_image
 
@@ -456,7 +457,7 @@ class InfoPageMixin:
             if self.open_server_place(path):
                 return
             closed = isinstance(e, PermissionError)  # (the folder it is in)
-            self.show_status_message(f"{e.strerror if closed else 'No such file or image'}: {path}")
+            self.show_status_message(f"{told_path(path)} could not be opened: {why_failed(e)}" if closed else f"There is no {told_path(path)}")
         else:
             opened = self.open_path(os.path.abspath(path), chosen=True)
         if sip.isdeleted(self) or path_from_text(self.dir_entry.text()) != path:

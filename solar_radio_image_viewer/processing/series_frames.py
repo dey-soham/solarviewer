@@ -19,6 +19,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from ..utils.reasons import capital, why_failed
 from .fits_io import is_casa_image
 from .image_meta import (
     casa_info,
@@ -169,15 +170,11 @@ def turned_between(one, other):
 
 def why(error):
     """What ``error``, raised by reading an image, says to a user."""
-    if isinstance(error, FileNotFoundError):
-        return "The file is not there any more"
-    if isinstance(error, IsADirectoryError):
-        return "It is a folder, not an image"
-    if isinstance(error, PermissionError):
-        return "You have no permission to read it"
+    if isinstance(error, OSError) and error.errno:
+        return capital(why_failed(error))
     # (CASA ends with the place in its code)
     text = re.sub(r"^Exception: |\s*\.\.\. thrown by .*", "", " ".join(str(error).split()))
-    return DAMAGED if is_damaged(text) else text or type(error).__name__
+    return DAMAGED if is_damaged(text) else text or capital(why_failed(error))
 
 
 def cut_short(path):

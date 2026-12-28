@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import time
+import traceback
 import warnings
 from datetime import datetime, timedelta
 from functools import partial
@@ -38,6 +39,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.image_meta import header_time, offset_text, utc_time
+from ..utils.reasons import because, clause, ended, why_failed
 from .activity import Spinner, activity
 from .busy import busy
 from .controls import Switch
@@ -49,7 +51,6 @@ from .download_parts import (
     QuietText,
     Timeline,
     _duration_text,
-    _short_home,
     abandon,
     add_log_line,
     ask_in_background,
@@ -59,11 +60,11 @@ from .download_parts import (
     role_label,
     size_text,
 )
-from .errors import ask, message_box, show_error
+from .errors import ask, message_box
 from .geometry import bring_forward
-from .messages import toast
+from .messages import fault, not_opened, toast
 from .qt_exit import close_on_interrupt
-from .saving import show_in_folder
+from .saving import no_writing_in, show_in_folder, told_path
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
 from .widgets import ScrollPage, discard, kicker, link_button
 from .work_window import NAMES, WorkSide, WorkSides
@@ -589,7 +590,7 @@ class DownloadSide(WorkSide):
         self.download_button.setText(verb)
         self._say(why_not if beside else "", why_not)
         if not why_not:
-            self.download_button.setToolTip(f"Save in {_short_home(self.output_dir())}")
+            self.download_button.setToolTip(f"Save in {told_path(self.output_dir())}")
         self.changed.emit()
 
     def _summary_link(self, target):
@@ -619,11 +620,13 @@ class DownloadSide(WorkSide):
     def _asking(self):
         return self._count_key is not None and self._found is None and self._failed is None
 
-    def _not_answered(self, key, said, tone="error"):
-        """The archive cannot be reached: ``said`` once, over all."""
+    def _not_answered(self, key, archive, why):
+        """The ``archive`` cannot be reached, and ``why``, if that is known: said once,
+        over all."""
+        said = because(f"{first_up(archive)} could not be reached", clause(why))
         self._failed = (key, said)
         self._offline = True
-        self.banner.say(said, tone, ("Try again", self.ask_again))
+        self.banner.say(ended(said), "warning", ("Try again", self.ask_again))
 
     def _online(self):
         if self._offline:
@@ -705,7 +708,7 @@ class DownloadSide(WorkSide):
             folder = os.path.dirname(folder)
         if folder and os.path.isdir(folder) and os.access(folder, os.W_OK):
             return ""
-        return f"Cannot write in {_short_home(self.base_dir)}"
+        return no_writing_in(self.base_dir)
 
     # ----------------------------------------------------------- download
     def _show_ended(self):
@@ -760,8 +763,7 @@ class DownloadSide(WorkSide):
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as e:
-            said = f"Could not make the folder {_short_home(folder)}: {e.strerror or e}"
-            self.banner.say(said, "error", ("Another folder…", self.browse_output_dir))
+            fault(self, f"The folder {told_path(folder)} could not be made", why_failed(e, writing=True), ("Another folder…", self.browse_output_dir))
             return
         self.files = []
         self._stopping = False
@@ -780,7 +782,7 @@ class DownloadSide(WorkSide):
             logger.warning("No log file: %s", e)
             self._log_file = None
         self.log_link.setVisible(self._log_file is not None)
-        self.log_link.setToolTip(f"Open {_short_home(self._log_path)}")
+        self.log_link.setToolTip(f"Open {told_path(self._log_path)}")
         self._begin()
         self.progress_kicker.setText(f"Downloading {self.request_name()}")
         self.outcome_label.hide()
@@ -1017,7 +1019,7 @@ class DownloadSide(WorkSide):
                 self._show_in_viewer(path)
         except Exception as e:
             logger.exception("Could not open %s", path)
-            self.banner.say(f"Could not open {name}: {e}", "error")
+            fault(self, f"{name} could not be opened", e, detail=traceback.format_exc())
 
     def _together(self):
         """The link that shows what has come together with the image it is for,
@@ -1176,9 +1178,8 @@ class GetData(WorkSides):
 
                 keeper = self.viewer or self
                 keeper._noaa_events_viewer = show_noaa_events_viewer(keeper, start and start + (end - start) / 2)
-        except Exception as e:
-            logger.exception("Could not open Solar activity")
-            show_error(self, "Could not open Solar activity", str(e))
+        except Exception:
+            not_opened(self, "Solar activity")
 
     def open_helioviewer(self):
         start, end = self._time_on_show()
@@ -1192,9 +1193,8 @@ class GetData(WorkSides):
                     open_helioviewer(self.viewer or self, at=start)
                 else:
                     open_helioviewer(self.viewer or self, start=start, end=end)
-        except Exception as e:
-            logger.exception("Could not open Images of the Sun")
-            show_error(self, "Could not open Images of the Sun", str(e))
+        except Exception:
+            not_opened(self, "Images of the Sun")
 
     # ------------------------------------------------------ in the background
     def downloading(self):

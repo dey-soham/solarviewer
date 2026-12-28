@@ -6,7 +6,6 @@ what was saved last; before anything was, in that of the data. Preferences can
 name one folder for it all.
 """
 
-import errno
 import os
 import re
 import shutil
@@ -16,6 +15,7 @@ from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QFileDialog
 
 from ..processing.fits_io import is_casa_image
+from ..utils.reasons import FULL, NO_FOLDER, NO_ROOM, NO_WRITING, NOT_ALLOWED, why_failed
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from .errors import ask
@@ -23,9 +23,8 @@ from .recent_files import ask_disk
 
 FOLDER = "save/folder"  # (setting) of what was saved last
 ALWAYS = "save/always"  # (setting) the one that everything is saved in; "": that of what was saved last
-NO_ROOM = errno.ENOSPC, errno.EDQUOT, errno.EFBIG
-NOT_ALLOWED = errno.EACCES, errno.EPERM, errno.EROFS
 LEAST_FREE = 1 << 20  # bytes: with less a disk is full
+ELSEWHERE = "Save elsewhere…"  # the link behind what could not be saved: it asks for another place
 
 TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC")
 MHZ = re.compile(r"([\d.]+) MHz")
@@ -80,6 +79,12 @@ def may_replace(parent, path):
     return ask(parent, f"Replace {name}?", "What is there under this name would be lost.", "Replace it", "Keep it")
 
 
+def ask_another_name(parent, title, why):
+    """The name typed cannot be taken: ``title`` says what has it, ``why`` what that
+    means. Whether the user is to be asked for another."""
+    return ask(parent, title, why, "Choose another name…", harmless=True)
+
+
 def ask_save_path(parent, title, name, filters, *suffixes):
     """Where the user says to save, and the filter chosen; ``("", "")`` for
     nowhere. It starts with ``name`` (or, for a folder, without one) in the
@@ -121,14 +126,22 @@ def why_not_written(error, path):
     window's thread: a disk of the network can take its time."""
     folder = os.path.dirname(os.path.abspath(path))
     if not os.path.isdir(folder):
-        return "its folder is not there"
+        return NO_FOLDER
     number = getattr(error, "errno", None)
     if number in NO_ROOM or shutil.disk_usage(folder).free < LEAST_FREE:
-        return "the disk is full"
+        return FULL
     if number in NOT_ALLOWED or not os.access(folder, os.W_OK):
-        return "files cannot be written in this folder"
-    said = getattr(error, "strerror", None) or str(error).strip() or type(error).__name__
-    return said.splitlines()[0]
+        return NO_WRITING
+    return why_failed(error, writing=True)
+
+
+def could_not_save(path, error):
+    """(what is said of a ``path`` that could not be written, why): "sun.png could not
+    be saved", "the disk is full". With it goes a link to ELSEWHERE. (On the window's
+    thread: a disk that does not answer is not waited for.)"""
+    path = path.rstrip("/")
+    why = ask_disk(lambda path: why_not_written(error, path), [path]).get(path) or why_failed(error, writing=True)
+    return f"{os.path.basename(path)} could not be saved", why
 
 
 def told_path(path):
@@ -137,6 +150,11 @@ def told_path(path):
         return ""
     whole, home = os.path.abspath(path), os.path.expanduser("~")
     return "~" + whole[len(home):] if (whole + os.sep).startswith(home + os.sep) else whole
+
+
+def no_writing_in(folder):
+    """What is said of a ``folder`` in which nothing can be saved."""
+    return f"Files cannot be written in {told_path(folder)}"
 
 
 def show_in_folder(path):

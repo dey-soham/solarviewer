@@ -141,7 +141,7 @@ def wait_for_download(parent, thread):
         dialog.deleteLater()
     if stopped and not ended:
         thread.cancel()
-        raise InterruptedError(f"Stopped fetching {name}")
+        raise InterruptedError(f"Stopped: {name} was not fetched")
     thread.wait()
     app.processEvents(QEventLoop.ExcludeUserInputEvents)  # (its last word may be on its way)
     if "copy" not in ended:

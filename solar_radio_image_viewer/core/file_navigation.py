@@ -34,11 +34,13 @@ from ..processing.plot_style import clear_figure
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import waiting
-from ..ui.errors import show_error
+from ..ui.messages import AS_BEFORE, not_opened
 from ..ui.open_image import choose_to_open
 from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
+from ..ui.saving import told_path
 from ..ui.widgets import as_typed
+from ..utils.reasons import clause, why_failed
 from .finding import OR, how_chosen, lets_through
 from .places import menu_path
 from .region_commands import REGIONS, is_region_file
@@ -145,9 +147,9 @@ def what_to_open(path):
     try:
         os.stat(path)
     except (FileNotFoundError, NotADirectoryError, ValueError):  # (the last: it can be no path)
-        return None, f"{path} does not exist."
+        return None, f"There is no {told_path(path)}."
     except OSError as e:  # (it is in a folder closed to the user)
-        return None, f"{path} could not be opened: {e.strerror or e}."
+        return None, f"{told_path(path)} could not be opened: {why_failed(e)}."
     if path.lower().endswith(SUFFIX) and not os.path.isdir(path):
         return SESSION, path
     if is_region_file(path) and not os.path.isdir(path):
@@ -162,7 +164,7 @@ def what_to_open(path):
         with os.scandir(path) as entries:
             folders = any(map(is_folder, entries))
     except OSError as e:
-        return None, f"The folder {name} could not be read: {e.strerror or e}."
+        return None, f"The folder {name} could not be read: {why_failed(e)}."
     others = {}
     for image in images:
         kind = fits_kind(image)
@@ -334,7 +336,6 @@ class FileNavigationMixin:
         """Show the local image ``path`` (a FITS file or CASA image) in this
         tab. Returns whether it loaded (None if the user cancelled); if so it
         goes first in Open Recent."""
-        start_time = time.time()
         # In a page, the image opens to the frame and view of the panes it
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
@@ -351,9 +352,7 @@ class FileNavigationMixin:
                 remember_image(path)
                 # (what differs from another image is no picture of the file)
                 keep_picture(path, drawer(self.image_plot) if self.compared is None else None)
-                self.show_status_message(self.with_range_note(
-                    f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
-                ))
+                self.say_of_image()
                 # The other images of its folder, to step through
                 self._scan_directory_files()
                 QTimer.singleShot(SUN_AHEAD_MS, self.find_the_sun_ahead)
@@ -459,14 +458,7 @@ class FileNavigationMixin:
             main_window._show_connection_state()  # (it may have reconnected)
 
         except Exception:
-            import traceback
-
-            show_error(
-                parent or main_window,
-                "Could not open the files of the server",
-                "The window could not be opened. Check the connection and try again.",
-                traceback.format_exc(),
-            )
+            not_opened(parent or main_window, "The window with the files of the server")
 
     def show_remote_image(self, main_window, local_path, is_remote, folder):
         """Show ``local_path``, downloaded from the server's ``folder`` (or a
@@ -475,7 +467,6 @@ class FileNavigationMixin:
         does (True once shown)."""
         if not is_remote:
             return self.open_image_path(local_path)
-        start_time = time.time()
         source = main_window.remote_cache.remote_source(local_path)
         path = source[1] if source else posixpath.join(folder, os.path.basename(local_path))
         image = ServerImage.of(main_window.remote_connection, path, local_path)
@@ -487,9 +478,7 @@ class FileNavigationMixin:
             if loaded:
                 self.close_overview()  # (it can show none of a server's)
                 self.canvas.setFocus()
-                self.show_status_message(self.with_range_note(
-                    f"Loaded {posixpath.basename(path)} in {time.time() - start_time:.2f} s"
-                ))
+                self.say_of_image()
                 # The folder's images named like it, as for a local image (and
                 # not those of the folder stepped through before, till this
                 # is listed)
@@ -594,10 +583,10 @@ class FileNavigationMixin:
             )
         except Exception as e:
             if isinstance(e, Cancelled):
-                self.show_status_message("Listing the folder cancelled")
+                self.show_status_message("Stopped: the images beside this one are not known")
             else:
                 logger.error(f"Could not list {self._file_base_dir}: {e}")
-                self.show_status_message(f"Could not list {self._folder_name()}: {getattr(e, 'strerror', None) or e}")
+                self.show_status_message(f"{self._folder_name()} could not be read: {why_failed(e)}")
             files = []
         finally:
             self._scanning_folder = False
@@ -923,7 +912,7 @@ class FileNavigationMixin:
                 logger.warning(f"Failed to list {folder} on the server: {reason}")
                 self._folder_unlisted = True
                 self._take_server_listing([])
-                self.show_status_message(f"Could not list {folder}: {reason}")
+                self.show_status_message(f"{folder} could not be read: {clause(str(reason))}")
 
         thread.finished.connect(on_listed)
         thread.error.connect(on_error)
@@ -966,12 +955,12 @@ class FileNavigationMixin:
         self._loading_remote = True
         try:
             return self._fetch_remote_file(remote_path, connection)
-        except (InterruptedError, Cancelled) as e:
-            self.show_status_message(str(e) or "Cancelled")
+        except (InterruptedError, Cancelled):
+            self.show_status_message(f"Stopped: {os.path.basename(remote_path)} was not fetched")
             return None
         except Exception as e:
             logger.warning(f"Failed to load {remote_path} from the server: {e}")
-            self.show_status_message(f"Could not load {os.path.basename(remote_path)}: {e}")
+            self.show_status_message(f"{os.path.basename(remote_path)} could not be fetched: {why_failed(e)}")
             return False
         finally:
             self._loading_remote = False
@@ -1016,9 +1005,8 @@ class FileNavigationMixin:
         if not run_in_thread(self, "Stopping what was fetched before…", thread.wait, limit_ms):
             raise RuntimeError("what was fetched before has not stopped yet: try again in a moment")
 
-    def _load_file_index(self, new_index, done="Loaded", kind=None, stepping=False, display=None, view=None):
-        """Load file ``new_index`` of the file list (as next/previous do);
-        once it is shown, the status bar says ``done`` and its name. A
+    def _load_file_index(self, new_index, kind=None, stepping=False, display=None, view=None):
+        """Load file ``new_index`` of the file list (as next/previous do). A
         dynamic spectrum in the list goes to the Dynamic Spectrum Viewer and
         the tab keeps its image. ``kind``: what the file holds (fits_kind),
         where that has been read. ``stepping``: a dynamic spectrum, or a
@@ -1042,7 +1030,7 @@ class FileNavigationMixin:
         try:
             kind = kind or run_in_thread(self, self.load_label(new_path), fits_kind, new_path)
         except Cancelled:
-            self.show_status_message(f"Loading {os.path.basename(new_path)} cancelled")
+            self.show_status_message(f"Stopped: {os.path.basename(new_path)} was not read")
             return None
         if kind == SPECTRUM:
             if stepping:
@@ -1106,7 +1094,7 @@ class FileNavigationMixin:
         self.settle_composite()
         self._update_nav_buttons()
         if shown and converted:  # (else it says why not)
-            self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))
+            self.say_of_image()
         return shown
 
     def go_to_file(self, path, view=None):
@@ -1129,8 +1117,9 @@ class FileNavigationMixin:
                     self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along, {path}
                 )
             except (Cancelled, OSError) as e:
-                why = "cancelled" if isinstance(e, Cancelled) else f"could not be listed: {e.strerror or e}"
-                self.show_status_message(f"{os.path.basename(folder)} {why}")
+                name = os.path.basename(folder)
+                stopped = isinstance(e, Cancelled)
+                self.show_status_message(f"Stopped: {name} was not read" if stopped else f"{name} could not be read: {why_failed(e)}")
                 return None
             self._file_base_dir = folder
         self._file_filter_pattern = goes_along
@@ -1290,7 +1279,7 @@ class FileNavigationMixin:
         )
         return paths[found] if found is not None else None, unfinished
 
-    def _step_and_tell(self, kind, done="Loaded"):
+    def _step_and_tell(self, kind):
         """Go to the previous, next, first or last image of the file list,
         and the panes following this one go too unless the user cancelled.
         Returns whether it is shown: False also when there was no image to go
@@ -1298,7 +1287,7 @@ class FileNavigationMixin:
         try:
             path = self._image_to_go_to(kind)
         except Cancelled:
-            self.show_status_message("Cancelled")
+            self.show_status_message(AS_BEFORE)
             return None
         if path is None or path not in self._file_list:
             return False
@@ -1307,14 +1296,14 @@ class FileNavigationMixin:
         page = getattr(self, "page", None)
         with page.sync.stepping(self) if page is not None else nullcontext():
             if self._is_remote_mode:
-                shown = self._step_on_server(kind, done)
+                shown = self._step_on_server(kind)
             else:
-                shown = self._load_file_index(self._file_list.index(path), done, IMAGE)
+                shown = self._load_file_index(self._file_list.index(path), IMAGE)
         if shown is not None:
             self._stepped(kind)
         return shown
 
-    def _step_on_server(self, kind, done):
+    def _step_on_server(self, kind):
         """Load the first image a step (``kind``) comes to in the server's
         folder, as _load_file_index. What a file there holds is known only
         once it is fetched, unless its name and its header say it is a
@@ -1325,7 +1314,7 @@ class FileNavigationMixin:
                 return None  # cancelled
             if spectrum or path not in self._file_list:
                 continue
-            shown = self._load_file_index(self._file_list.index(path), done, stepping=True)
+            shown = self._load_file_index(self._file_list.index(path), stepping=True)
             if shown is not PASSED_OVER:
                 return shown
         self._say_no_image(kind)
@@ -1354,7 +1343,7 @@ class FileNavigationMixin:
             )
             return header_kind(text) == SPECTRUM
         except Cancelled:
-            self.show_status_message("Cancelled")
+            self.show_status_message(AS_BEFORE)
             return None
         except Exception as e:
             logger.warning(f"Header of {path} on the server not read: {e}")
@@ -1411,11 +1400,11 @@ class FileNavigationMixin:
 
     def _on_first_file(self):
         """Load the first file in the file list"""
-        return self._step_and_tell("first", "Loaded first file:")
+        return self._step_and_tell("first")
 
     def _on_last_file(self):
         """Load the last file in the file list"""
-        return self._step_and_tell("last", "Loaded last file:")
+        return self._step_and_tell("last")
 
     def find_image(self):
         """The card over the strip in which one of the images gone through is

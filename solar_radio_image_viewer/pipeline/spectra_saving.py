@@ -13,15 +13,15 @@ import re
 
 import numpy as np
 from astropy.io import fits
-from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt5.QtWidgets import QMessageBox
 
 from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled
 from ..ui.busy import busy
-from ..ui.errors import ask, ask_text, message_box, show_error, show_warning
-from ..ui.messages import toast
+from ..ui.errors import ask, ask_text, message_box
+from ..ui.messages import NOT_SAVED, SAVING, clear_fault, copy_picture, fault, not_saved, toast
 from ..ui.recent_files import recent_spectra
-from ..ui.saving import ask_save_path
+from ..ui.saving import ELSEWHERE, ask_another_name, ask_save_path
 from .spectra_common import NAMES, QUANTITIES, file_stem, rebin, times_text, utc, write_replacing
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,11 @@ def _even_step(axis):
     step = (axis[-1] - axis[0]) / (len(axis) - 1)
     off = np.abs(axis - (axis[0] + step * np.arange(len(axis))))
     return (float(axis[0]), float(step)) if off.max() <= 0.1 * abs(step) else None
+
+
+def _the_open_one(path):
+    """What is said of the name ``path`` for a new file, if it is that of the open one."""
+    return f"{posixpath.basename(path)} is the file that is open", "What is saved cannot take its place."
 
 
 def _fits_time(seconds):
@@ -100,15 +105,16 @@ class SpectraSavingMixin:
         ``stem``) with ``ending`` ("_cleaned.fits"), in the folder that was saved
         to last. A name typed without one of ``endings`` (that of ``ending`` by
         default) gets the chosen filter's. Never the file that is open."""
-        path, _filter = ask_save_path(
-            parent, title, self.path_to_save(ending, stem), filters, *(endings or (os.path.splitext(ending)[1],))
-        )
-        if path and self._remote is None and self.current_filename and (
-            os.path.realpath(path) == os.path.realpath(self.current_filename)
-        ):
-            show_warning(parent, "That is the file that is open", "What is read from it would be gone. Choose another name.")
-            return ""
-        return path
+        while True:
+            path, _filter = ask_save_path(
+                parent, title, self.path_to_save(ending, stem), filters, *(endings or (os.path.splitext(ending)[1],))
+            )
+            if not path or self._remote is not None or not self.current_filename or (
+                os.path.realpath(path) != os.path.realpath(self.current_filename)
+            ):
+                return path
+            if not ask_another_name(parent, *_the_open_one(path)):
+                return ""
 
     # --------------------------- The cleaned file -------------------------------
     def _ask_save_extent(self):
@@ -187,18 +193,21 @@ class SpectraSavingMixin:
         try:
             self._save_to(fileName, extent)
         except Exception as e:
-            self._say_not_saved(e, "Could not save the file", f"Nothing was written to {fileName}.")
+            self._say_not_saved(e, fileName, self.saveCleanedData)
             return
         self._mark_cleaning_saved()
         toast(self, "Cleaned spectrum saved", path=fileName)
 
-    def _say_not_saved(self, error, title, message):
-        """A save that failed (or that the user stopped) ends here."""
+    def _say_not_saved(self, error, path, again, server=""):
+        """A save as ``path`` (on the ``server``) that failed ends here, or one that the
+        user stopped."""
         if type(error).__name__ == "Cancelled":
-            self.statusBar().showMessage("Stopped: nothing was saved", 5000)
+            self.statusBar().showMessage(NOT_SAVED, 5000)
+        elif server:
+            logger.error(f"{server}:{path} was not saved: {error}")
+            fault(self, f"{posixpath.basename(path)} could not be saved on {server}", error, (ELSEWHERE, again), about=SAVING)
         else:
-            logger.error(f"{title}: {error}")
-            show_error(self, title, message, error)
+            not_saved(self, path, error, again)
 
     def saveCleanedToServer(self):
         """Save the data shown to a folder on the server (the opened file's
@@ -233,13 +242,13 @@ class SpectraSavingMixin:
             name += ".fits"
         path = posixpath.join(picked[0], name)
         if self._remote is not None and path == self._remote.path:
-            show_warning(self, "That is the file that is open", "What is read from it would be gone. Choose another name.")
+            if ask_another_name(self, *_the_open_one(path)):
+                self.saveCleanedToServer()
             return
-        failed = ("Could not save to the server", f"{path} was not written.")
         try:
             exists = self._server_work("Checking the server…", lambda *_: files.exists(path))
         except Exception as e:
-            self._say_not_saved(e, *failed)
+            self._say_not_saved(e, path, self.saveCleanedToServer, files.host)
             return
         if exists:
             if not ask(self, "Replace the file?", f"{path} is on the server already.", "Replace it"):
@@ -253,9 +262,10 @@ class SpectraSavingMixin:
                     lambda progress, cancelled: files.upload(local, path, progress, cancelled),
                 )
         except Exception as e:
-            self._say_not_saved(e, *failed)
+            self._say_not_saved(e, path, self.saveCleanedToServer, files.host)
             return
         self._mark_cleaning_saved()
+        clear_fault(self, SAVING)
         toast(self, "Cleaned spectrum saved", f"{files.host}:{path}")
 
     def _cleaned_header(self, shape, time_axis, freq_axis, settings, part=False):
@@ -599,8 +609,7 @@ class SpectraSavingMixin:
 
     def copyPicture(self):
         """The spectrum with its axes on the clipboard, as large as it is here."""
-        QApplication.clipboard().setImage(self.canvas.picture())
-        self.statusBar().showMessage("Copied the picture", 5000)
+        copy_picture(self, self.canvas.picture())
 
     def exportFigure(self):
         """The part of the spectrum in view, as it shows: a window asks how large it
@@ -664,7 +673,7 @@ class SpectraSavingMixin:
         try:
             original, cleaned, own = self._server_work("Comparing with the original…", work)
         except Exception as e:
-            self._could_not("compare with the original", e, self.compareOriginalCleaned)
+            self._could_not("The spectrum could not be compared with the original", e, self.compareOriginalCleaned)
             return
         from .spectra_comparison import ComparisonWindow
 

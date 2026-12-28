@@ -6,20 +6,16 @@ import logging
 import re
 import signal
 import time
-import traceback
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QMessageBox
 
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
-from ..ui.errors import OPEN_FAILED, add_log_button, message_box, show_error
+from ..ui.messages import fault, not_opened
 from ..ui.styles import theme_manager
 from ..ui.recent_files import remember_image
 
 logger = logging.getLogger(__name__)
-
-MISSING_HINT = "Make sure all required dependencies are installed and try again."
 
 SPECTRUM_VIEWER = "dynamic_spectrum_viewer"
 LOG_VIEWER = "log_viewer"
@@ -67,7 +63,7 @@ class ExternalToolsMixin:
 
                 show_get_data(side, self)
         except Exception:
-            show_error(self, "Could not open Get data", MISSING_HINT, traceback.format_exc())
+            not_opened(self, "Get data")
 
     def open_helioviewer_browser(self):
         """Open Images of the Sun (Helioviewer): on the current image as its own
@@ -82,12 +78,7 @@ class ExternalToolsMixin:
 
                 open_helioviewer(self)
         except Exception:
-            show_error(
-                self,
-                "Could not open Images of the Sun",
-                OPEN_FAILED,
-                traceback.format_exc(),
-            )
+            not_opened(self, "Images of the Sun")
 
     def _tool_link_server(self):
         """The link the tools talk to this window over, made on first use;
@@ -185,13 +176,7 @@ class ExternalToolsMixin:
                 command, start_new_session=True, env=env, cwd=working_folder()
             )
         except Exception:
-            logger.exception(f"Could not start {name}")
-            show_error(
-                self,
-                f"Could not start {name}",
-                "The program did not start. Check the installation and try again.",
-                traceback.format_exc(),
-            )
+            not_opened(self, _capital(name))
             return False
         if link is not None:
             link.note_launch(tool, path, TOOL_HELLO_S)
@@ -261,7 +246,7 @@ class ExternalToolsMixin:
         from ..app_logging import TIME_FORMAT, tool_log
         from ..crash_handler import NativeCrash, report_native_crashes, show_native_crash_reports
         from ..dialogs.went_wrong import WentWrong
-        from ..pipeline import install_hint
+        from ..utils.reasons import not_installed
 
         crashes = report_native_crashes()
         own = [crash for crash in crashes if crash.program == _capital(name)]
@@ -283,14 +268,12 @@ class ExternalToolsMixin:
         output = "\n".join(line[stamp:] for line in output.splitlines())
         logger.error(f"{_capital(name)} stopped {how} (exit code {code}); its log is {log}")
         self.statusBar().clearMessage()
-        missing = re.findall(r"^ModuleNotFoundError: No module named '(\w+)", output, re.M)
+        missing, advice = re.findall(r"^ModuleNotFoundError: No module named '(\w+)", output, re.M), ""
         if missing and find_spec(missing[-1]) is None:
-            message = (
-                f"It needs {missing[-1]}, which is not installed. Install it and try again:\n"
-                f"{install_hint(missing[-1:])}"
-            )
+            why = not_installed(missing[-1])
         elif code == -signal.SIGKILL:
-            message = "The system ended it: the computer may have run out of memory. Close other programs and try again."
+            why = "the system ended it, maybe because the computer ran out of memory"
+            advice = "Close other programs and try again."
         else:
             # (of an exception the tool made its report itself)
             reports = re.findall(r"crash report has been saved to: (.+)", output)
@@ -309,12 +292,8 @@ class ExternalToolsMixin:
             window.setAttribute(Qt.WA_DeleteOnClose)
             window.show()
             return
-        box = message_box(
-            self, QMessageBox.Critical, f"{_capital(name)} stopped {how}", message,
-            output.strip()[-6000:] or f"Exit code {code}. It printed nothing.",
-            modality=Qt.WindowModal,
+        shows = tool != LOG_VIEWER and log.exists()
+        fault(
+            self, f"{_capital(name)} stopped {how}", why, ("Show the log", lambda: self.show_log(log)) if shows else None,
+            advice, detail=output.strip()[-6000:] or f"Exit code {code}. It printed nothing.", stays=True,
         )
-        if tool != LOG_VIEWER and log.exists():
-            add_log_button(box, self, log)
-        box.setAttribute(Qt.WA_DeleteOnClose)
-        box.show()

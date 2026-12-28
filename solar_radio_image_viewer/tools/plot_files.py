@@ -7,11 +7,9 @@ a figure and as a picture; and the menu of a click on it with the right button.
 import csv
 
 from PyQt5.QtCore import QPoint, QRect
-from PyQt5.QtWidgets import QApplication, QMenu
+from PyQt5.QtWidgets import QMenu
 
-from ..processing.workers import reason
-from ..ui.errors import show_error
-from ..ui.messages import toast
+from ..ui.messages import copy_picture, not_saved, toast
 from ..ui.plot_window import add_files, add_moves
 from ..ui.saving import ask_save_path
 from ..utils.whole_files import whole_file
@@ -62,7 +60,7 @@ class PlotFiles:
                 writer.writerow([name for name, _title, _numbers in columns])
                 writer.writerows(zip(*(numbers.tolist() for _name, _title, numbers in columns)))
         except OSError as e:
-            show_error(self, f"Could not save the {self.kind}", reason(e))
+            not_saved(self, path, e, self.save_numbers)
             return
         toast(self, f"{self.kind.capitalize()} saved", path=path)
 
@@ -75,8 +73,7 @@ class PlotFiles:
     def copy_picture(self):
         """The plot as it is seen, with the ground that it stands on."""
         window, plot = self.window(), self.plot
-        QApplication.clipboard().setPixmap(window.grab(QRect(plot.mapTo(window, QPoint()), plot.size())))
-        toast(self, "Copied the picture")
+        copy_picture(self, window.grab(QRect(plot.mapTo(window, QPoint()), plot.size())))
 
     def add_save_menu(self, button):
         menu = QMenu(button)

@@ -13,8 +13,7 @@ from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import QFileDialog
 
 from ..ui.activity import track_thread
-from ..ui.errors import show_error
-from ..ui.messages import toast
+from ..ui.messages import fault, not_saved, toast
 from ..ui.saving import save_folder
 from .rfi_flagging import FILL_METHODS, channels_alone, of_a_front, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
@@ -188,7 +187,7 @@ class SpectraMasksMixin:
         try:
             write_replacing(fileName, write, lambda: False)
         except OSError as e:
-            show_error(self, "Could not save the masks", f"{fileName} could not be written.", e)
+            not_saved(self, fileName, e, self.saveMasks)
             return
         toast(self, f"{_first_upper(listed(self._mask_words()))} saved", path=fileName)
 
@@ -220,10 +219,11 @@ class SpectraMasksMixin:
                     if abs(freqs[c] - mhz) <= tolerance:
                         channels.add(c)
         except OSError as e:
-            show_error(self, "Could not load the masks", f"{name} could not be read.", e)
+            fault(self, f"{name} could not be read", e, ("Load others…", self.loadMasks))
             return
         except (AttributeError, KeyError, TypeError, ValueError) as e:
-            show_error(self, "Could not load the masks", f"{name} is not a file made with Save masks.", repr(e))
+            logger.warning("%s has no masks: %r", fileName, e)
+            fault(self, f"{name} is not a file made with Save masks", link=("Load others…", self.loadMasks))
             return
         if not masks and not channels and not keeps:
             self.statusBar().showMessage(
@@ -481,7 +481,7 @@ class SpectraMasksMixin:
         def failed(message):
             if self._fill_job is job:
                 self._fill_job = None
-            self._could_not("fill what was flagged", message)
+            self._could_not("What was flagged could not be filled", message)
 
         job.done.connect(done)
         job.failed.connect(failed)
@@ -578,7 +578,7 @@ class SpectraMasksMixin:
         def failed(message):
             if self._rfi_job is job:
                 self._rfi_job = None
-            self._could_not("look for interference", message)
+            self._could_not("The interference could not be looked for", message)
 
         job.done.connect(done)
         job.failed.connect(failed)

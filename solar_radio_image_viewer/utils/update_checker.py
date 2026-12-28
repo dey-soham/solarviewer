@@ -43,6 +43,9 @@ import requests
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
+from .network import not_reached
+from .reasons import NO_ANSWER, OFFLINE
+
 logger = logging.getLogger(__name__)
 
 PACKAGE = "solarviewer"
@@ -537,9 +540,9 @@ def look(notes=True) -> Tuple[Install, Update]:
     except _Refused as e:
         update = unknown(f"Network error: {e}", f"{e}.")
     except requests.HTTPError as e:
-        update = unknown(f"Network error: {e}", "The server answered with an error. Try again later.")
+        update = unknown(f"Network error: {e}", "The server had a fault. Try again later.")
     except requests.RequestException as e:
-        update = unknown(f"Network error: {e}", "There was no answer. Check the network and try again.")
+        update = unknown(f"Network error: {e}", f"{not_reached('The server', e)}.")
     except Exception as e:  # an answer that does not read as one
         logger.warning("Could not check for updates: %s", e, exc_info=True)
         update = unknown(f"Error checking for updates: {e}", "The answer could not be read. Try again later.")
@@ -548,7 +551,7 @@ def look(notes=True) -> Tuple[Install, Update]:
 
 def unknown(error, message) -> Update:
     """That nothing is known, because of ``error``: ``message`` says it in plain words."""
-    return Update(error=error, headline="Could not look for a newer version", message=message)
+    return Update(error=error, headline="A newer version could not be looked for", message=message)
 
 
 def check_for_updates(current_version_str=None):
@@ -621,9 +624,9 @@ def failure_reason(output: str, exit_code: Optional[int] = None) -> str:
         ("read-only file system", "The files could not be written: the folder is read-only."),
         ("no space left on device", "The disk is full. Free some space, then update again."),
         ("no matching distribution", "No release fits this Python and system."),
-        ("could not resolve host", "The network could not be reached."),
-        ("temporary failure in name resolution", "The network could not be reached."),
-        ("connection timed out", "The network could not be reached."),
+        ("could not resolve host", f"The server could not be reached: {OFFLINE}."),
+        ("temporary failure in name resolution", f"The server could not be reached: {OFFLINE}."),
+        ("connection timed out", f"The server could not be reached: {NO_ANSWER}."),
         ("not possible to fast-forward", "The checkout has commits of its own that the remote does not: merge or rebase with git."),
         ("would be overwritten by merge", "The checkout has changes that the new commits would overwrite: commit or stash them, then pull."),
         ("permission denied (publickey)", "git could not sign in to the remote without asking: pull in a terminal."),

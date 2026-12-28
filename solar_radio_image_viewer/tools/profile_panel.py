@@ -31,6 +31,7 @@ from ..shape_annotations import pixel_scales_deg
 from ..ui.card import Card
 from ..ui.controls import Switch
 from ..ui.icons import set_icon
+from ..ui.messages import toast
 from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, link_button, segmented
@@ -398,7 +399,7 @@ class ProfilePanel(PlotFiles, Floating):
     def copy_numbers(self):
         lines = self.cells(self._columns())
         QApplication.clipboard().setText("\n".join(lines) + "\n")
-        self.pane.show_status_message(f"Copied the profile: {len(lines) - 1} points")
+        toast(self, "Profile copied", f"{len(lines) - 1:,} points")
 
     def table(self):
         """All the values with their distance, pixel and place on the sky, whichever are in view."""

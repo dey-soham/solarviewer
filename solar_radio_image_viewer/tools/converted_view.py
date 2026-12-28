@@ -28,7 +28,7 @@ from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
 
 logger = logging.getLogger(__name__)
@@ -203,7 +203,7 @@ class ConvertedViewMixin:
                     error = Cancelled()
             self._drop_copies(shown)
         if isinstance(error, Cancelled):
-            self.show_status_message("Stopped: the image is shown as before")
+            self.show_status_message(AS_BEFORE)
             return None
         if error is not None:
             self._conversion_failed(FAILED[to], error, quiet)
@@ -257,7 +257,7 @@ class ConvertedViewMixin:
             try:
                 self._copy_in(view, self.source_path(), again=True)
             except Cancelled:
-                self.show_status_message("Stopped: the image is shown as before")
+                self.show_status_message(AS_BEFORE)
                 return
             except Exception as e:
                 self._conversion_failed(FAILED[to], e, quiet=False)
@@ -412,11 +412,11 @@ class ConvertedViewMixin:
         if quiet:
             self.show_status_message(f"{text}. {why}")
             return
-        self.show_status_message(text)
         if self.batch_refused is not None:  # (one of several: said with the others)
+            self.show_status_message(text)
             self.batch_refused.append((f"{text}. {why}", detail))
             return
-        show_error(self, text, why, detail)
+        fault(self, text, why, detail=detail, about=THE_IMAGE)
 
     def _reset_hpc_state(self):
         """Another image is to be shown: forget the views of this one. What was given in

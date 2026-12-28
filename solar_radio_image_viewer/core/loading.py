@@ -39,10 +39,10 @@ from ..processing.image_data import (
     read_new_image,
 )
 from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
-from ..ui.errors import show_error
-from ..ui.messages import toast
+from ..ui.messages import THE_IMAGE, fault, toast
 from ..ui.product_names import product_words
 from ..ui.stokes_picker import offer_products
+from ..utils.reasons import because, ended, why_failed
 from .places import menu_path
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ class NoImage(NamedTuple):
 
 def why_not_shown(name, error):
     """(what to say of ``name``, an image or a Stokes of one, that ``error``
-    kept from the screen, what to do about it), sentences for a box."""
+    kept from the screen, what to do about it), in sentences."""
     if isinstance(error, ImageNotShown):
         return f"{name} cannot be shown. {error}", error.advice
     if isinstance(error, ImageUnreadable):
@@ -75,15 +75,14 @@ def why_not_shown(name, error):
         )
     if isinstance(error, CasaMissing):
         return f"{name} could not be read. {error}", ""
-    return (
-        f"Something went wrong loading or drawing {name}: {error}",
-        f"The details below, and the log ({menu_path('messages')}), say more.",
-    )
+    return f"{ended(because(f'{name} could not be shown', why_failed(error)))}", f"The log says more: {menu_path('messages')}."
 
 
 def why_in_short(name, error):
-    """The same in a line, to go behind what did not work of ``name``."""
-    return why_not_shown(name, error)[0] if isinstance(error, KNOWN) else str(error)
+    """The same as the end of a sentence, to go behind what did not work of ``name``."""
+    if isinstance(error, ImageUnreadable) and not isinstance(error, ImageNotShown):
+        return f"{name} could not be read"
+    return why_failed(error)
 
 
 def _casa_header(info, beam):
@@ -477,10 +476,7 @@ class LoadingMixin:
             return
 
         # One piece of work for the user, from the read to the drawing
-        label = f"Loading {product_words(stokes)}…"
-        with busy(label, self):
-            if self.window():
-                self.show_status_message(label)
+        with busy(f"Loading {product_words(stokes)}…", self):
             self._change_stokes(stokes)
 
     def _change_stokes(self, stokes):
@@ -491,13 +487,14 @@ class LoadingMixin:
             import traceback
 
             cancelled, what = isinstance(e, Cancelled), product_words(stokes)
-            self.show_status_message(f"Loading {what} cancelled" if cancelled else f"Could not show {what}")
+            if cancelled:
+                self.show_status_message(f"Stopped: {what} was not read")
             if isinstance(e, StokesUnavailable):
                 # e.g. "The image has no Stokes Q plane (only I, V)."
                 toast(self, f"Cannot show {what}", str(e), tone="warning")
             elif not cancelled:
-                said = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)
-                show_error(self, f"Could not show {what}", "\n\n".join(filter(None, said)), traceback.format_exc())
+                why, advice = why_not_shown(f"{product_words(stokes, first=True)} of {self.shown_name()}", e)
+                fault(self, why, advice=advice, detail=traceback.format_exc(), about=THE_IMAGE)
             # Back to the product still on screen
             shown = getattr(self, "_range_stokes", "I")
             if self.stokes_combo.currentText() != shown:

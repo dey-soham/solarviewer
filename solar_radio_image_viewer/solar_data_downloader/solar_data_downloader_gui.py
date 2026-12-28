@@ -1538,9 +1538,7 @@ class SolarSide(DownloadSide):
             return
         further = times is not None and not times and self.nearest() and self._further + 1 < len(self._stretches())
         if times is None:
-            why = getattr(self._count_worker, "failure", "")
-            said = f"{first_up(self.archive_name())} could not be reached" + (f": {why}" if why else "")
-            self._not_answered(key, said, "error" if self.nearest() else "warning")
+            self._not_answered(key, self.archive_name(), getattr(self._count_worker, "failure", ""))
         elif further:
             self._further += 1
         else:

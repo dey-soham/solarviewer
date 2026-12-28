@@ -13,6 +13,7 @@ from http.client import responses
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote
 
+from .reasons import NO_ANSWER, OF_THE_WAY, OFFLINE, why_failed
 
 # What the page of a web folder has also when there is nothing in the folder
 _FOLDER_PAGE = re.compile(r'index of|parent directory|href="(\.\./?"|\?C=)', re.IGNORECASE)
@@ -160,9 +161,9 @@ def plain_reason(error) -> str:
     if isinstance(getattr(error, "os_error", None), OSError):  # (aiohttp's, round the real one)
         error = error.os_error
     if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
-        return "no answer in time"
-    if isinstance(error, socket.gaierror):
-        return "its address was not found (offline?)"
+        return NO_ANSWER
+    if isinstance(error, socket.gaierror):  # (the addresses that are asked for here are those of archives)
+        return OFFLINE
     # (zeep, that asks the VSO, says status_code, and keeps the answer it could
     # not read as content, a JSON error as doc)
     code = getattr(error, "status", None) or getattr(error, "status_code", None)
@@ -176,5 +177,21 @@ def plain_reason(error) -> str:
         if not said or "://" in said:  # (drms puts the whole address it asked there)
             said = responses.get(code, "")
         return f"HTTP {code} {said}".strip()
-    text = re.sub(r"\[Errno -?\d+\] ", "", " ".join(str(error).split()))
-    return text[:300] or type(error).__name__
+    if isinstance(error, OSError) and error.errno:
+        return why_failed(error)
+    return " ".join(str(error).split())[:300] or type(error).__name__
+
+
+def not_reached(who, error):
+    """That a server could not be asked, the same sentence for each, without its full
+    stop: "Helioviewer could not be reached: this computer seems to be offline". Why is
+    left out if ``error`` tells nothing that a user would know."""
+    why = plain_reason(error)
+    return f"{who} could not be reached" + (f": {why}" if why in OF_THE_WAY else "")
+
+
+def refused(who, code):
+    """That a server answered with HTTP's ``code`` (None: not known) in place of what it
+    was asked for, the same sentence for each, without its full stop."""
+    said = f"{who} had a fault" if code and code >= 500 else f"{who} refused the request"
+    return said + (f" (HTTP {code})" if code else "")

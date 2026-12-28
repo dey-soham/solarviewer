@@ -11,6 +11,7 @@ from datetime import datetime, time, timedelta
 import numpy as np
 from PyQt5.QtCore import pyqtSignal
 
+from ..utils.reasons import why_failed
 from .workers import StoppableThread
 
 logger = logging.getLogger(__name__)
@@ -67,4 +68,4 @@ class SpectrumFile(StoppableThread):
             self.ready.emit(self._write())
         except Exception as e:  # out of a thread it would take the application along
             logger.exception("Could not write a spectrum file")
-            self.failed.emit(str(e))
+            self.failed.emit(why_failed(e, writing=True))

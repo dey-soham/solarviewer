@@ -198,7 +198,7 @@ class ContoursMixin:
         box.setChecked(False)
         box.blockSignals(False)
         self.refresh_overlay_rows()
-        self.show_status_message("Contours cancelled")
+        self.show_status_message("Stopped: no contours were drawn")
 
     def on_contours_switched(self, state):
         """The Contours switch: what it needs is loaded before it is drawn."""
@@ -242,7 +242,7 @@ class ContoursMixin:
         read = shown and any(layer.get("contour_data") is None for layer in self.contour_layers)
         if self.current_image_data is not None and shown and not self.prepare_contours():
             self.contour_layers, self.contour_options = before
-            self.show_status_message("Contours cancelled")
+            self.show_status_message("Stopped: the contours are as before")
             return False
         if box.isChecked() != shown:
             box.setChecked(shown)  # (which draws them)

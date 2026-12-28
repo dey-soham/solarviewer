@@ -40,6 +40,7 @@ from ..ui.open_window import (
     saved_list,
     say_what_it_holds,
 )
+from ..utils.reasons import why_failed
 from . import at_once
 from .browser_parts import FITS, IMAGES, TABLE, header_kind, kind_of, size_text
 from .file_cache import server_name
@@ -63,12 +64,10 @@ def base_finished(thread):
 
 
 def reason_of(error):
-    """``error`` in the words that the user is told."""
+    """``error`` in the words that the user is told, which end a sentence."""
     if isinstance(error, socket.timeout):
         return f"the server did not answer for {SERVER_TIMEOUT} s"
-    if isinstance(error, ConnectionLost):
-        return "the connection to the server is lost"
-    return getattr(error, "strerror", None) or str(error) or type(error).__name__
+    return why_failed(error)
 
 
 class Question:

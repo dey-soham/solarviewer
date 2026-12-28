@@ -54,19 +54,20 @@ from ..ui.app import apply_theme
 from ..ui.background import run_in_thread
 from ..ui.busy import busy
 from ..ui.empty_canvas import EmptyCanvas, Start
-from ..ui.errors import show_error
 from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import bring_forward
 from ..ui.icons import add_icon, set_icon
-from ..ui.messages import toast
+from ..ui.messages import fault, toast
 from ..ui.open_image import copied_paths
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
+from ..ui.saving import told_path
 from ..ui.status_line import StatusLine
 from ..ui.styles import FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.styles import palette_for as get_palette
 from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
@@ -432,7 +433,8 @@ class MainWindow(
         self.viewStack.addWidget(self.emptyCanvas)
         self.viewStack.addWidget(page)
         self.set_view(self.viewStack)
-        self.banner.setProperty("over", "edges")
+        for banner in (self.banner, self.faults):
+            banner.setProperty("over", "edges")
         self._furnish_head()
         # Each part is made in its place, in the order in which Tab goes through
         # them: what comes into another widget Qt goes through again, with all that
@@ -522,8 +524,8 @@ class MainWindow(
         except Cancelled:
             return
         except OSError as e:
-            where, why = e.filename or example_folder(), e.strerror or e
-            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
+            where = told_path(e.filename or example_folder())
+            fault(self, f"The example is made the first time, and {where} could not be written", why_failed(e, writing=True))
             return
         self.openFile(str(example.spectrum))
 

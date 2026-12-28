@@ -7,6 +7,7 @@ import time
 from PyQt5.QtCore import QThread, pyqtSignal
 
 from ...ui.saving import why_not_written
+from ...utils.reasons import because, why_failed
 
 SHOW_S = 0.2  # so long after a frame was shown as it was made comes the next that is
 
@@ -61,7 +62,7 @@ class VideoWorker(QThread):
                 self.cancelled.emit()
                 return
             except Exception as e:
-                self.error.emit(f"Could not fetch the images from {self.remote.label}. {e}")
+                self.error.emit(because(f"the images could not be fetched from {self.remote.label}", why_failed(e)))
                 return
         try:
             result = create_video(

@@ -48,6 +48,7 @@ from ..processing.temp_files import socket_folder
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from ..ui.geometry import bring_forward
+from ..utils.reasons import why_failed
 from .external_tools import SPECTRUM_MAKER, SPECTRUM_VIEWER
 from .image_of_time import FAR, ROUNDED, by_headers, by_names
 from .on_screen import images_on_screen
@@ -425,7 +426,7 @@ class ToolLink(QObject):
             if tab._file_list:
                 self.show_time(iso, freq_mhz, passing)
             else:
-                self._refuse(f"Could not list {folder} on the server")
+                self._refuse(f"{folder} on the server could not be read")
 
         tab._populate_remote_file_list(listed)
         return True
@@ -531,7 +532,7 @@ class ToolLink(QObject):
             QTimer.singleShot(50, functools.partial(self._show_nearest, *again))
             return
         if isinstance(result, Exception):
-            self._refuse(f"Could not find the image: {result}")
+            self._refuse(f"The image could not be looked for: {why_failed(result)}")
             return
         if sip.isdeleted(tab) or tab.closed or getattr(tab, "_file_list", None) != files:
             return  # the tab moved on meanwhile, or was closed (a session opened in its place)

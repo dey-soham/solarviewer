@@ -44,6 +44,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
 from ..ui.errors import SELECTION_NEEDED
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip
+from ..utils.reasons import why_failed
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
@@ -1538,7 +1539,7 @@ class PaneTimeline(QObject):
             except Cancelled:
                 return
             except (OSError, ValueError) as e:  # (the second: what a server says)
-                pane.show_status_message(f"The folder of {name} could not be read: {getattr(e, 'strerror', None) or e}")
+                pane.show_status_message(f"The folder of {name} could not be read: {why_failed(e)}")
                 return
             if pane.closed:
                 return

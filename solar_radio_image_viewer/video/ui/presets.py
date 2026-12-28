@@ -23,8 +23,9 @@ from ...processing.plot_style import (
 )
 from ...ui.background import Cancelled
 from ...ui.errors import ask
-from ...ui.messages import toast
-from ...ui.saving import ask_save_path, why_not_written
+from ...ui.messages import not_saved, toast
+from ...ui.saving import ask_save_path
+from ...utils.reasons import why_failed
 from ...utils.whole_files import whole_file
 from ..lightcurve import default_line_plot
 from .colours import PER_FRAME, RANGE_MODES
@@ -447,8 +448,7 @@ class PresetsMixin:
             with whole_file(path) as unfinished, open(unfinished, "w") as f:
                 f.write(text)
         except (OSError, TypeError, ValueError) as e:
-            why = why_not_written(e, path)
-            self.banner.say(f"The settings could not be saved: {why}", "error", ("Save elsewhere…", self.save_settings))
+            not_saved(self, path, e, self.save_settings)
             return
         without = ()
         if problem:
@@ -471,7 +471,7 @@ class PresetsMixin:
             with open(path) as f:
                 state = json.load(f)
         except (OSError, ValueError) as e:
-            self._say_not_loaded(path, f"could not be read: {getattr(e, 'strerror', None) or e}")
+            self._say_not_loaded(path, f"could not be read: {why_failed(e)}")
             return
         if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
             self._say_not_loaded(path, "is not a file of video settings")

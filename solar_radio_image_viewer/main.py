@@ -25,6 +25,7 @@ from .ui.garbage import keep_what_is_loaded
 from .ui.qt_exit import close_on_interrupt, end_on_interrupt
 from .ui.widgets import as_typed
 from .utils.command_line import command
+from .utils.reasons import why_failed
 from .utils.saved_settings import saved
 from . import __version__
 
@@ -244,7 +245,7 @@ def main():
     ]
     for path in start:
         if not os.path.exists(path):
-            print(f"solarviewer: {path} does not exist", file=sys.stderr)
+            print(f"solarviewer: there is no {path}", file=sys.stderr)
 
     # Crash reports of earlier sessions that crashed in native code (a
     # segfault, an abort), made before this session writes to the log; and
@@ -322,7 +323,7 @@ def main():
             try:
                 os.makedirs(folder)
             except OSError as e:
-                said = f"{folder} could not be made: {e.strerror}. Make it and start SolarViewer again."
+                said = f"{folder} could not be made: {why_failed(e, writing=True)}. Make it and start SolarViewer again."
             else:
                 start_again_at_exit()
                 app.quit()

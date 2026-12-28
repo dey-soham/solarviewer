@@ -327,7 +327,9 @@ class SpectraNavigationMixin:
                     f"Reading the whole spectrum{where}…", lambda *_: read_rows(raw_data, time_dim)
                 )
             except Exception as e:
-                self._could_not("read the whole file", e, lambda: self.navModeCombo.setCurrentText("Full Spectrum"))
+                self._could_not(
+                    "The whole file could not be read", e, lambda: self.navModeCombo.setCurrentText("Full Spectrum")
+                )
                 self._keep_mode(mode_before, waiting)
                 return
             self._display_data(data, self._full_time_axis, self._full_freq_axis)

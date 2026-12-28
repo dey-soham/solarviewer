@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Optional, List, Tuple, Callable
 from dataclasses import dataclass
 
+from ..utils.reasons import why_failed
 from ..utils.whole_files import whole_file
 from .file_cache import discard, partial_path, put_in_place, server_name
 from .ssh_config import ProxyProcess, Target, fit_for_a_command, hops, look_up, read_config
@@ -123,7 +124,7 @@ class ConnectionLost(SSHConnectionError):
     """The connection ended under what was waiting on it."""
 
     def __init__(self):
-        super().__init__("The connection to the server was lost. Try again.")
+        super().__init__("The connection to the server was lost")
 
 
 class LoginRefused(SSHConnectionError):
@@ -1001,8 +1002,7 @@ class SSHConnection:
         except (EOFError, OSError, paramiko.SSHException) as e:
             if not self.is_connected():
                 raise ConnectionLost()
-            reason = getattr(e, "strerror", None) or str(e) or type(e).__name__
-            raise SSHConnectionError(f"{path} could not be looked up on the server: {reason}")
+            raise SSHConnectionError(f"{path} could not be looked up on the server: {why_failed(e)}")
         return RemoteFileInfo(
             name=os.path.basename(path),
             path=path,
@@ -1106,7 +1106,7 @@ class SSHConnection:
                     raise ConnectionLost()
                 # Other failures (permission, disk, etc.) — SFTP channel may be bad
                 self._recover_after_transfer_failure(is_network_error=False)
-                failed = SSHConnectionError(getattr(e, "strerror", None) or str(e) or type(e).__name__)
+                failed = SSHConnectionError(getattr(e, "strerror", None) or str(e) or type(e).__name__)  # (why_failed goes by its number)
                 # (by which a full disk of this computer is known, and a file here from one there)
                 failed.errno, failed.filename = getattr(e, "errno", None), getattr(e, "filename", None)
                 raise failed

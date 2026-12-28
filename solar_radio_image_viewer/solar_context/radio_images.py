@@ -91,7 +91,7 @@ def _get(url, **kwargs):
     try:
         return requests.get(url, timeout=patience(TIMEOUT), headers={"User-Agent": USER_AGENT}, **kwargs)
     except requests.RequestException as e:
-        raise RadioProblem("could not reach the archive") from e
+        raise RadioProblem("the archive could not be reached") from e
 
 
 # ------------------------------------------------------------ SunDish
@@ -480,7 +480,7 @@ def fetch_srh_stamps(day: date) -> List[str]:
     try:
         response = requests.post(SRH_PAGE, data=form, timeout=patience(TIMEOUT), headers={"User-Agent": USER_AGENT})
     except requests.RequestException as e:
-        raise RadioProblem("could not reach the archive") from e
+        raise RadioProblem("the archive could not be reached") from e
     if response.status_code != 200:
         raise RadioProblem(f"the archive answered HTTP {response.status_code}")
     page = response.content.decode("latin-1")

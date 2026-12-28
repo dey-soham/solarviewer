@@ -1894,7 +1894,7 @@ class ImagePage(QWidget):
                     slot = target.index if index == 0 and isinstance(target, EmptySlot) else None
                     loaded = self.open_in_new_pane(path, slot, position)
                 if loaded is None:  # cancelled
-                    outcome = f"Cancelled: opened {opened} of {len(paths)} files"
+                    outcome = f"Stopped: {opened} of {len(paths)} files opened"
                     break
                 opened += bool(loaded)
                 if total > 1:

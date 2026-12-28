@@ -95,7 +95,7 @@ def follow_cell_tones(table):
     themed(table, style)
 
 
-NOT_LOADED = "Could not load this image"
+NOT_LOADED = "This image could not be fetched"
 
 
 def image_problem(error):

@@ -11,7 +11,9 @@ from PyQt5.QtWidgets import QComboBox
 
 from ...core.file_navigation import _own_pattern
 from ...ui.background import Cancelled, run_in_thread
+from ...ui.messages import fault
 from ...ui.widgets import link_button
+from ...utils.reasons import capital, why_failed
 from .helpers import beside
 from .progress import run_with_dialog
 
@@ -205,7 +207,7 @@ class RemoteSourceMixin:
 
         def ended(why=""):
             if why:
-                self.banner.say(f"Could not fetch {what}. {why}", "error")
+                fault(self, f"{capital(what)} could not be fetched", why)
             if not needed:
                 raise Cancelled()
 
@@ -216,7 +218,7 @@ class RemoteSourceMixin:
         except Cancelled:
             return ended()
         except Exception as e:
-            return ended(str(e))
+            return ended(why_failed(e))
         if all(copies.values()):
             return copies
 

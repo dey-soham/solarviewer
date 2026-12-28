@@ -13,7 +13,8 @@ from PyQt5.QtWidgets import QPushButton
 
 from ..core.exports import FileKind
 from ..pipeline.spectra_common import write_replacing
-from ..ui.errors import show_error
+from ..ui.messages import fault
+from ..utils.reasons import why_failed
 from .along import TimeAxis, names_of_channels
 from .curves import CurvesPage
 from .map_page import MapPage, there_is
@@ -350,8 +351,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             path = self.model.own_file(f"{self.stem()}.fits")
             write_replacing(path, self.written_as(SPECTRUM_FITS), lambda: False)
         except OSError as e:
-            why = "It is handed over as a file, and that could not be written."
-            show_error(self.window(), "Could not open the spectrum", why, e)
+            fault(self, "The spectrum is handed over as a file, which could not be written", why_failed(e, writing=True))
             return
         self.model.open_spectrum(path)
 

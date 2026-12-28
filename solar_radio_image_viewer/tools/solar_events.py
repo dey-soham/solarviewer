@@ -10,7 +10,7 @@ from ..processing.fits_io import is_fits
 from ..processing.image_meta import casa_info, fits_header, observation_time, record_time
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
-from ..ui.messages import toast
+from ..ui.messages import not_opened, toast
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +80,8 @@ class SolarEventsMixin:
                 if main_window:
                     main_window._noaa_events_viewer = viewer
 
-        except Exception as e:
-            logger.exception("Could not open Solar activity")
-            from ..ui.errors import OPEN_FAILED, show_error
-
-            show_error(self, "Could not open Solar activity", OPEN_FAILED, e)
+        except Exception:
+            not_opened(self, "Solar activity")
 
     def radio_field(self):
         """The image's field ``(x1, y1, x2, y2)`` in arcsec, the lowest and
@@ -130,8 +127,5 @@ class SolarEventsMixin:
                     mark=("Radio image", when) if when is not None else None,
                     mark_tip=self.shown_name(),
                 )
-        except Exception as e:
-            logger.error("Could not open Images of the Sun: %s", e, exc_info=True)
-            from ..ui.errors import OPEN_FAILED, show_error
-
-            show_error(self, "Could not open Images of the Sun", OPEN_FAILED, e)
+        except Exception:
+            not_opened(self, "Images of the Sun")

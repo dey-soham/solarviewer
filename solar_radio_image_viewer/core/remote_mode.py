@@ -6,7 +6,6 @@ import logging
 import shutil
 import threading
 import time
-import traceback
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QPoint, Qt, QThread, QTimer, pyqtSignal
@@ -16,11 +15,11 @@ from PyQt5.QtWidgets import QMenu, QMessageBox
 from ..processing import fits_io
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
+from ..ui.errors import ask
 from ..ui.geometry import bring_forward
-from ..ui.messages import toast
+from ..ui.messages import fault, not_opened, toast
 from ..ui.previews import previews_folder
-from .places import COMMANDS, menu_path
+from .places import COMMANDS
 
 logger = logging.getLogger(__name__)
 
@@ -343,21 +342,8 @@ class RemoteModeMixin:
             dialog.show()
             return dialog
 
-        except ImportError as e:
-            show_error(
-                self,
-                "Could not open the window that connects to a server",
-                "Connecting to a server needs the Python package paramiko. Install it with:\n\n"
-                "pip install paramiko",
-                str(e),
-            )
         except Exception:
-            show_error(
-                self,
-                "Could not open the window that connects to a server",
-                OPEN_FAILED,
-                traceback.format_exc(),
-            )
+            not_opened(self, "The window that connects to a server")
 
     def _on_remote_connected(self, connection):
         """``connection`` is the window's from now on, in place of any
@@ -676,11 +662,9 @@ class RemoteModeMixin:
             toast(window, "Cleared", said)
         left = [_CACHES[key][0] for key in keys if key not in cleared]
         if left:
-            show_warning(
-                window,
-                "Not everything could be cleared",
-                f"Some of it is left: {', '.join(left)}. Close the windows that use it and try again. "
-                f"{menu_path('messages')} says what stood in the way.",
+            fault(
+                window, "Not everything could be cleared", f"some of it is left ({', '.join(left)})",
+                ("Show the messages", self.show_log_console), "Close the windows that use it, then clear it again.",
             )
 
     def _format_size(self, size_bytes: int) -> str:

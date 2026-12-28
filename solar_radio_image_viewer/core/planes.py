@@ -13,6 +13,7 @@ from ..tools.converted_view import CONVERTING, FAILED
 from ..ui.background import Cancelled
 from ..ui.busy import busy
 from ..ui.errors import CUBE_NEEDED
+from ..ui.messages import AS_BEFORE
 from ..ui.timeline import Arrows, Words
 from .session import pane_entry
 
@@ -219,7 +220,7 @@ class PlanesMixin:
                 self.imagename = self._copy_in(view, self.source_path())
                 done = self.on_visualization_changed()
             except Cancelled:
-                self.show_status_message("Cancelled")
+                self.show_status_message(AS_BEFORE)
                 done = None
             except Exception as e:
                 self._conversion_failed(FAILED[view[0]], e, quiet=False)

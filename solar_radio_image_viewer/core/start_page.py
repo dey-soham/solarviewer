@@ -12,10 +12,11 @@ from ..dialogs import whats_new
 from ..processing.example_data import FREQUENCIES, example_folder, make_example
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.empty_canvas import EmptyCanvas, Recent, Small, Start, about_file, picture_of
-from ..ui.errors import show_error
 from ..ui.file_facts import facts_of, folder_text, joined
-from ..ui.messages import toast
+from ..ui.messages import fault, toast
 from ..ui.recent_files import remember_image
+from ..ui.saving import told_path
+from ..utils.reasons import why_failed
 from .session import SUFFIX, SessionError, images_in, read_session, summary
 
 logger = logging.getLogger(__name__)
@@ -180,8 +181,8 @@ class StartPageMixin:
         except Cancelled:
             return
         except OSError as e:
-            where, why = e.filename or example_folder(), e.strerror or e
-            show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
+            where = told_path(e.filename or example_folder())
+            fault(self, f"The example is made the first time, and {where} could not be written", why_failed(e, writing=True))
             return
         remember_image(example.spectrum)
         window = self.window()

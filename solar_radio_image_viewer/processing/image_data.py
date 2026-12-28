@@ -12,6 +12,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from ..utils.reasons import sentence, why_failed
 from .casa_tasks import CasaMissing
 from .dependencies import CASA_AVAILABLE, CASA_ERROR, IA
 from .fits_io import is_casa_image, is_fits, readable_image_path, what_is_wrong
@@ -329,12 +330,8 @@ def _why_closed(imagename):
             os.listdir(imagename)
         else:
             open(imagename, "rb").close()
-    except FileNotFoundError:
-        return "It is not there any more."
-    except PermissionError:
-        return "You have no permission to read it."
     except OSError as e:
-        return f"It could not be opened: {e.strerror or e}."
+        return sentence(why_failed(e))
     return ""
 
 

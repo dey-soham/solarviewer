@@ -112,8 +112,8 @@ from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
-from .ui.errors import ask, say_image_needed, show_error
-from .ui.messages import Banner
+from .ui.errors import ask, say_image_needed
+from .ui.messages import THE_IMAGE, Banner, FaultsOf, fault
 from .ui.product_names import product_words
 from .ui.tab_order import ReadingOrder
 from .processing.plot_style import (
@@ -523,13 +523,14 @@ class SolarRadioImageTab(
             return None
         return given[1], given[2]
 
-    def with_range_note(self, message):
-        """``message`` (the image is loaded), with why it is another Stokes
-        product than before, why it is no difference and why the kept range
-        was not kept if they were to be, that the image is blank if it is, which
-        regions it has no place for, what is the matter with its contours and
-        its composite, and why it has no coordinates where there is no CASA."""
-        notes = (
+    def say_of_image(self):
+        """What there is to say of the image that has come on the screen, after its name
+        in the status line; nothing of most, as one sees that it is there: why it is
+        another Stokes product than before, why it is no difference and why the kept
+        range was not kept if they were to be, that the image is blank if it is, which
+        regions it has no place for, what is the matter with its contours and its
+        composite, and why it has no coordinates where there is no CASA."""
+        notes = list(filter(None, (
             self.stokes_note,
             self.difference_note(),
             getattr(self, "_range_note", ""),
@@ -538,9 +539,8 @@ class SolarRadioImageTab(
             self.contour_note(),
             self.composite_note(),
             "" if CASA_AVAILABLE else f"no coordinates: CASA {NO_CASA}",
-
-        )
-        return " · ".join([message, *filter(None, notes)])
+        )))
+        self.show_status_message(" · ".join([self.shown_name(), *notes]) if notes else "")
 
     def blank_product_note(self):
         """What to say of an image with nothing in it, whose canvas is empty,
@@ -640,7 +640,7 @@ class SolarRadioImageTab(
         self.on_visualization_changed(colormap_name=colormap_name, reload_data=False)
 
     def on_visualization_changed(
-        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="Display updated"
+        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said=""
     ):
         """
         Handle visualization parameter changes.
@@ -664,8 +664,7 @@ class SolarRadioImageTab(
         if reload_data and not path and not self.copy_is_here():
             return False
 
-        label = self.load_label(path) if reload_data else "Updating the display…"
-        with busy(label, self), disk_asked_once():
+        with busy(self.load_label(path) if reload_data else "Updating the display…", self), disk_asked_once():
             return self._update_visualization(colormap_name, dir_load, reload_data, path, said)
 
     def _update_visualization(self, colormap_name, dir_load, reload_data, path, said):
@@ -679,12 +678,6 @@ class SolarRadioImageTab(
             self._go_over_to(path)
 
         main_window = self.window()
-        if main_window:
-            if reload_data:
-                self.show_status_message(self.load_label(path))
-            else:
-                self.show_status_message("Updating the display…")
-
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"
         threshold = self.threshold()
 
@@ -725,13 +718,8 @@ class SolarRadioImageTab(
                         cmap = matches[0]
                         self.cmap_combo.setCurrentText(cmap)
                     else:
-                        logger.warning(
-                            f"{cmap_text} colormap not available, using default"
-                        )
-                        if main_window:
-                            self.show_status_message(
-                                f"WARNING: {cmap_text} colormap not available, using default"
-                            )
+                        said = f"There is no colormap {cmap_text}: this is viridis"
+                        logger.warning(said)
                         self.cmap_combo.setCurrentText("viridis")
 
             dropped = None  # (a filter, see keep_display_filters)
@@ -826,7 +814,7 @@ class SolarRadioImageTab(
 
             if main_window:
                 if dir_load:
-                    self.show_status_message(self.with_range_note(f"Loaded {self.shown_name()}"))
+                    self.say_of_image()
                 else:
                     self.show_status_message(self.blank_product_note() or dropped or self.contour_note() or said)
             if dir_load:
@@ -843,16 +831,15 @@ class SolarRadioImageTab(
             said = self.say_why_no_image(path, e)
             if isinstance(e, Cancelled):
                 if main_window:
-                    self.show_status_message(f"Loading {name} cancelled")
+                    self.show_status_message(f"Stopped: {name} was not read")
                 return None
             if main_window:
-                self.show_status_message(f"Could not show {name}")
+                self.show_status_message("")  # (why is said over the picture, or in its place)
             reason, advice = why_not_shown(name, e)
             if self.batch_refused is not None:
                 self.batch_refused.append((reason, traceback.format_exc()))
             elif not said:
-                message = "\n\n".join(filter(None, (reason, advice)))
-                show_error(self, "Could not show the image", message, traceback.format_exc())
+                fault(self, reason, advice=advice, detail=traceback.format_exc(), about=THE_IMAGE)
             return False
 
     def _show_no_image(self, for_now=False):
@@ -1262,7 +1249,8 @@ class SolarRadioImageViewerApp(
         """The tab strip at the right end of the menu bar; on macOS, where
         the menus are in the system's bar at the top of the screen and the
         window's own bar is empty, in a row of its own above the pages. Between
-        them stands what is wrong for all the pages (``banner``), if something is."""
+        them stands what is wrong for all the pages, if something is: that the server
+        is out of reach (``banner``), and what went wrong last (``faults``)."""
         from PyQt5.QtWidgets import QFrame
 
         native_menu_bar = sys.platform == "darwin" and not QApplication.testAttribute(
@@ -1282,12 +1270,14 @@ class SolarRadioImageViewerApp(
             row_layout.addStretch()
             row_layout.addWidget(self.tab_widget.strip)
             layout.addWidget(row)
-        self.banner = Banner()
-        self.banner.setProperty("under", "line")
+        self.banner, self.faults = Banner(), FaultsOf(self._on_screen)
         self.banner.close_button.clicked.connect(self._loss_was_read)
         above = QVBoxLayout()
         above.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
-        above.addWidget(self.banner)
+        above.setSpacing(0)
+        for banner in (self.banner, self.faults):
+            banner.setProperty("under", "line")
+            above.addWidget(banner)
         layout.addLayout(above)
         layout.addWidget(self.tab_widget, 1)
         self.setCentralWidget(central)
@@ -1423,16 +1413,21 @@ class SolarRadioImageViewerApp(
         the tools are told of it."""
         self.name_window()
         self.refresh_commands()
+        self.faults.follow()
         link = getattr(self, "_tool_link", None)
         if link is not None:
             link.images_changed()
         self.pane_changed.emit()
 
+    def _on_screen(self):
+        """What is in front: a pane, and the image it has."""
+        pane = self.tab_widget.currentWidget()
+        return pane, getattr(pane, "imagename", None)
+
     def toggle_theme(self):
         """Toggle between dark and light themes."""
         with busy("Applying the theme…", self):
-            new_theme = theme_manager.toggle_theme()
-        self.statusBar().showMessage(f"Switched to {new_theme} mode")
+            theme_manager.toggle_theme()
 
     def _open_preferences_dialog(self, page="", setting=""):
         """Open the preferences (not modal), at a ``page`` of theirs and one ``setting`` there."""

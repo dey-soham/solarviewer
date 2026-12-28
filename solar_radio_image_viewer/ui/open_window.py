@@ -84,6 +84,7 @@ from ..remote.browser_parts import (
     header_rows,
     size_text,
 )
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from .activity import ActivityLabel
 from .download_parts import ask_in_background
@@ -248,7 +249,7 @@ class Disk:
 
     def why(self, error):
         """``error``, which an answer was, in the words that the user is told."""
-        return getattr(error, "strerror", None) or str(error)
+        return why_failed(error)
 
     # (on a thread: it may have to wait)
     def look_at(self, path, stand_on, opens):

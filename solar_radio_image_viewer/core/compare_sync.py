@@ -401,7 +401,7 @@ class PaneSync:
         if outer is None and pane.current_image_data is not None and pane.linked:
             note = self.joined(pane)
         if outer is None:
-            # After "Loaded …": the image may have no sky in common with the rest
+            # (after what is said of the image: it may have no sky in common with the rest)
             self.note = self.page.unfollowed_note() or note
             if self.note:
                 pane.show_status_message(self.note)

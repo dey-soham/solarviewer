@@ -32,6 +32,7 @@ from ..ui.icons import set_icon
 from ..ui.snug import SnugDialog, ToCopy
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar
+from ..utils.reasons import why_failed
 from .ssh_manager import CODE_ASKED, HostKeyChanged, LoginRefused
 
 try:
@@ -235,7 +236,7 @@ def _not_usable(path):
         with open(path, "rb") as f:
             head = f.read(200)
     except OSError as e:
-        return f"The key file cannot be read: {e.strerror}."
+        return f"The key file could not be read: {why_failed(e)}."
     if re.match(rb"(ssh|ecdsa|sk)-\S+ ", head):
         return "This is the public key. Choose the private one, in the file without “.pub”."
     if head.startswith(b"PuTTY"):

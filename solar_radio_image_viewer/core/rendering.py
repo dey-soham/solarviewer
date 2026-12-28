@@ -29,6 +29,7 @@ from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure, recolour, title_height
 from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
+from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from .canvas import READOUT_HINT
 from .loading import why_in_short
 from ..processing.sky_view import label_sky_axes, wcs_kind
@@ -397,23 +398,28 @@ class RenderingMixin(ScreenPlotMixin):
 
     def keep_display_filters(self):
         """After the image changed: prepare the filters that are on for it.
-        Cancelling or a failure turns them off (the image they were on has
-        gone). Returns None, or then what to tell the user when the drawing
-        has ended, as its own messages would cover it."""
+        A stop or a failure turns them off (the image they were on has gone).
+        Returns None, or then what to tell the user when the drawing has ended,
+        as its own messages would cover it (why it failed is in the banner)."""
         wanted = self.background_subtracted and self.has_background()
         try:
             self.prepare_display_data()
             if not wanted or self.has_background():
                 return None
-            why = NO_BACKGROUND.format(self.shown_name())
+            said = f"{NO_BACKGROUND.format(self.shown_name())}: it is not subtracted"
         except Cancelled:
-            why = "Filter cancelled"
+            said = "Stopped: the image is drawn without its filter"
         except Exception as e:
-            logger.error(f"Display filter failed: {e}")
-            why = f"Filter failed ({e})"
+            said = "The image is drawn without its filter"
+            self._not_filtered(e)
         self.set_background_subtraction(False, redraw=False)
         self.set_radial_filter("off", redraw=False)
-        return f"{why}: it is off, and the image is drawn as it is"
+        return said
+
+    def _not_filtered(self, error):
+        logger.error("The image could not be filtered: %s", error)
+        name = self.shown_name()
+        fault(self, f"{name} could not be filtered", why_in_short(name, error), about=THE_IMAGE)
 
     def value_unit(self):
         """The unit of the image's values: the file's for a Stokes plane,
@@ -453,11 +459,10 @@ class RenderingMixin(ScreenPlotMixin):
                     self.show_status_message(NO_BACKGROUND.format(self.shown_name()))
                     on = redraw = False
             except Cancelled:
-                self.show_status_message("Background subtraction cancelled")
+                self.show_status_message(AS_BEFORE)
                 on, redraw = self.background_subtracted, False
             except Exception as e:
-                logger.error(f"Background subtraction failed: {e}")
-                self.show_status_message(f"Background subtraction failed: {why_in_short(self.shown_name(), e)}")
+                self._not_filtered(e)
                 on, redraw = self.background_subtracted, False
         self._subtract_background = on
         box = getattr(self, "background_checkbox", None)
@@ -497,11 +502,10 @@ class RenderingMixin(ScreenPlotMixin):
             try:
                 self.prepare_display_data(radial=mode)
             except Cancelled:
-                self.show_status_message("Radial filter cancelled")
+                self.show_status_message(AS_BEFORE)
                 mode, redraw = self.radial_filter, False
             except Exception as e:
-                logger.error(f"Radial filter failed: {e}")
-                self.show_status_message(f"Radial filter failed: {why_in_short(self.shown_name(), e)}")
+                self._not_filtered(e)
                 mode, redraw = self.radial_filter, False
         self._radial_filter = mode
         combo = getattr(self, "radial_combo", None)
