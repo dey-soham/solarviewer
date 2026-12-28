@@ -13,7 +13,7 @@ from functools import partial
 
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QApplication, QMessageBox
+from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QApplication, QLineEdit, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
@@ -157,6 +157,16 @@ def _with_key(name):
     return f"{command.name}\t{shown_key(name)}" if own else command.name
 
 
+def take_what_is_typed():
+    """What is still being typed in a field counts, as if that was left: the
+    key of a command (Ctrl+S) does not leave it, as Enter, Tab or a click do."""
+    field = QApplication.focusWidget()
+    if isinstance(field, QAbstractSpinBox):
+        field.interpretText()
+    elif isinstance(field, QLineEdit) and field.isModified():
+        field.editingFinished.emit()
+
+
 def why_greyed(control):
     """Why a ``control`` of a pane (a button, a switch or an action) cannot act,
     as the last line of its tooltip has it; "" if it can."""
@@ -278,8 +288,9 @@ class MenusMixin:
     def _add(self, menu, name, slot, tip, needs=None, settles=True, tick=None, why=None, words=None):
         """Add the command ``name`` of the table in core.places to ``menu``.
         ``needs``: what it does not work without, one of NEEDS or several.
-        The pane goes over to the image on its screen first (settle_player),
-        unless the command ``settles`` that itself, as a step does. ``tick``,
+        What is being typed is taken first, and the pane goes over to the
+        image on its screen (settle_player), unless the command ``settles``
+        that itself, as a step does. ``tick``,
         ``why`` and ``words`` are asked with the active pane as the menu opens:
         whether the command has a tick, why it cannot act now ("" if it can),
         and what it is called; ``tip`` may be asked so too."""
@@ -290,6 +301,7 @@ class MenusMixin:
         else:
             action.setStatusTip(tip)
         action.setShortcuts([QKeySequence(key) for key in window_keys(name)])
+        action.triggered.connect(take_what_is_typed)
         if settles:
             action.triggered.connect(lambda _on=False: self.settle_player(ends=bool(needs)))
         action.triggered.connect(lambda _on=False: slot())
