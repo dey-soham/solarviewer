@@ -379,8 +379,9 @@ class ElidedLabel(QLabel):
     """A label of one line that gives way to its neighbours: text too long
     for it is shortened with "…" (in the ``mode``'s place: the middle keeps
     both ends of a name; "path" keeps a path's file name whole, as
-    ``elided_path`` does) and is whole in its tooltip. Set the text with
-    ``setFullText``. ``least`` is the characters it always has room for."""
+    ``elided_path`` does; with "whole" it is all there or not at all) and is
+    whole in its tooltip. Set the text with ``setFullText``. ``least`` is the
+    characters it always has room for."""
 
     def __init__(self, text="", role=None, mode=Qt.ElideMiddle, least=4, parent=None):
         super().__init__(parent)
@@ -434,6 +435,8 @@ class ElidedLabel(QLabel):
         room = max(0, width - 2)
         if mode == "path":
             return elided_path(self.fontMetrics(), self._full, room)
+        if mode == "whole":
+            return self._full if self.fontMetrics().horizontalAdvance(self._full) <= room else ""
         return self.fontMetrics().elidedText(self._full, mode, room)
 
     def _elide(self):
