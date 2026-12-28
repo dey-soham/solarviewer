@@ -69,7 +69,7 @@ from .helioviewer_column import (
     PictureColumn,
 )
 from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, frame_before, plan_frames
-from .helioviewer_export import HelioviewerExportMixin, difference_image
+from .helioviewer_export import ON_ITS_WAY, HelioviewerExportMixin, difference_image
 from .helioviewer_list import FOOT, InstrumentList, cadence_text
 from .helioviewer_loader import FrameLoader, memory_note
 from .helioviewer_start import StartPage
@@ -78,6 +78,7 @@ from .helioviewer_timeline import EventsFetch, HelioAxis, offset_text
 from .noaa_events import cache as noaa_cache
 from .ui.activity import begin_activity
 from .ui.app import SETTINGS
+from .ui.busy import is_busy
 from .ui.controls import SplitButton
 from .ui.date_picker import attach_date_picker
 from .ui.icons import set_icon
@@ -97,6 +98,7 @@ ONE_SPAN = timedelta(hours=1)  # each side of the time: how far around it one im
 
 DIFF_MODES = tuple(mode for mode, _name, _said in DIFFERENCES)
 SOON_MS = 200  # an instrument passed on the way to another is not asked for
+LOOK_MS = 100  # from a change in the main window to looking at its image: several often come at once
 DIFF_CACHE = 48  # difference pixmaps kept, by (frame, mode, base)
 PNG_BYTES_PER_PIXEL = 1.2  # about what a screenshot takes on the wire
 WIDTH_STEP = 100  # px between the widths frames are asked at
@@ -475,7 +477,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.events_rows = None
         self.diff_mode_name = "None"
         self.diff_base_index = 0
-        self._base_time: Optional[datetime] = None  # what "Subtract the image shown" chose, for the loads to come too
+        self._base_time: Optional[datetime] = None  # what "The image shown now" chose, for the loads to come too
         self._diff_cache: "OrderedDict[tuple, QPixmap]" = OrderedDict()
         self._jobs = OrderedDict()
         self._pill = None
@@ -499,6 +501,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.events_thread: Optional[EventsFetch] = None
         self.lwa_loader: Optional[lwa.LwaMovieLoader] = None
         self._soon = QTimer(self, singleShot=True, interval=SOON_MS, timeout=self.load)
+        self._look_soon = QTimer(self, singleShot=True, interval=LOOK_MS, timeout=self._look_once_it_rests)
 
         self._build_ui()
         self._setup_shortcuts()
@@ -506,6 +509,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._restore_settings()
         self._take_sources(catalog.fallback_catalogue())
         self._look_at_image()
+        viewer_changes = getattr(self.parent(), "pane_changed", None)
+        if viewer_changes is not None:
+            viewer_changes.connect(self._look_soon.start)
         self._apply_target()
         self.load_instruments()
 
@@ -641,11 +647,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         zoom = QHBoxLayout(self.zoom_row)
         zoom.setContentsMargins(0, 0, 0, 0)
         zoom.setSpacing(0)
-        self.zoom_label = QLabel("100%")
-        self.zoom_label.setObjectName("Label")
-        self.zoom_label.setAlignment(Qt.AlignCenter)
+        self.zoom_label = QPushButton()
+        self.zoom_label.setObjectName("GhostButton")
+        self.zoom_label.setAccessibleName("100%")
+        self.zoom_label.setToolTip("One pixel of the picture to one of the screen (1)")
+        self.zoom_label.setAutoDefault(False)
+        self.zoom_label.clicked.connect(lambda: self.actual_size())
         self.zoom_label.ensurePolished()
-        self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("1600%") + SPACE_XS)
+        self.zoom_label.setText(with_widest_digits(self.zoom_label.fontMetrics(), "0000%"))
+        self.zoom_label.setFixedWidth(self.zoom_label.sizeHint().width())  # (what is beside it stays)
         self.zoom_buttons = [
             self._icon_button("minus", "Zoom out (-)", self.zoom_out),
             self._icon_button("plus", "Zoom in (+)", self.zoom_in),
@@ -729,32 +739,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         movie.go.connect(lambda: self.make_movie())
         self._strength = QTimer(self, singleShot=True, interval=400, timeout=self._show_look)  # (a slider passes many values)
 
-    KEYS = (
-        ("The picture", (
-            ("[  or  ]", "The image before, the next one", "step"),
-            ("Shift+[  or  Shift+]", "The first, the last one of a movie", "Home End"),
-            ("Alt+Left  or  Alt+Right", "Earlier, later by the whole span", ""),
-            ("+  or  -", "Zoom in and out", "="),
-            ("R", "The whole picture", "fit"),
-            ("G", "Draw a box round the part to show", "region reframe"),
-            ("D", "What is subtracted: the next in the list", "difference running base"),
-            ("Ctrl+L", "Look again, for newer images too", "load"),
-        )),
-        ("A movie", (
-            ("Space  or  P", "Make one, play and pause it", ""),
-            (">  or  <", "Faster, slower", ". ,"),
-            ("Alt+[  or  Alt+]", "The flare before, the next one", ""),
-        )),
-        ("This window", (
-            ("Ctrl+F", "Find an instrument", "filter"),
-            ("Ctrl+S", "Save the picture", ""),
-            ("Ctrl+E", "Save a movie", "export animation"),
-            ("Esc", "Leave the box, the words to find, the zoom of the times", ""),
-            ("Ctrl+W", "Close it", "Ctrl+Q"),
-            ("F1", "These keys", "help"),
-        )),
-    )
-
     def _setup_shortcuts(self):
         """The keys; a field typed into keeps those that are text to it (Qt
         gives it the key press before a shortcut)."""
@@ -764,7 +748,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             ("Shift+[", self.first_frame), ("{", self.first_frame), ("Home", self.first_frame),
             ("Alt+]", lambda: self.step_flare(1)), ("Alt+[", lambda: self.step_flare(-1)),
             ("P", self.toggle_play),
-            ("+", self.zoom_in), ("=", self.zoom_in), ("-", self.zoom_out), ("R", self.fit),
+            ("+", self.zoom_in), ("=", self.zoom_in), ("-", self.zoom_out), ("R", self.fit), ("1", self.actual_size),
             (">", lambda: self.playback.step_fps(1)), (".", lambda: self.playback.step_fps(1)),
             ("<", lambda: self.playback.step_fps(-1)), (",", lambda: self.playback.step_fps(-1)),
             ("D", self.cycle_diff_mode),
@@ -775,16 +759,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             ("Alt+Left", lambda: self.step_range(-1)), ("Alt+Right", lambda: self.step_range(1)),
             ("Esc", self._escape),
             ("Ctrl+Q", self.close),
-            ("F1", self.show_keys),
         ):
             QShortcut(QKeySequence(keys), self).activated.connect(slot)
-
-    def show_keys(self):
-        """The shortcuts window on this window's own keys."""
-        from .dialogs.shortcuts import ShortcutsDialog
-
-        picture, movie, window = self.KEYS
-        ShortcutsDialog([[picture], [movie, window]], self).exec_()
 
     def keyPressEvent(self, event):
         """Space plays and Return looks again when no control took the key (a
@@ -930,6 +906,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     # ------------------------------------------------------------ the image open in the viewer
 
+    def _look_once_it_rests(self):
+        """Another image may be open in the viewer. While that is being read or
+        turned, half of it is there: this waits for the rest."""
+        if self._gone():
+            return
+        pane = use.pane_of(self.opener()) if self.opener() is not None else None
+        if is_busy() or getattr(pane, "passing", None) is not None or getattr(pane, "_converting", None) is not None:
+            self._look_soon.start()
+        elif self.isVisible():
+            self._look_at_image()
+
     def _look_at_image(self):
         """Read the open image's time, field, region and contours, if it is
         another one than before, or shown otherwise."""
@@ -997,7 +984,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         """Coming back to the window: the image in the viewer may be another one."""
         super().changeEvent(event)
         if event.type() == QEvent.ActivationChange and self.isActiveWindow() and not self._closing and hasattr(self, "column"):
-            QTimer.singleShot(0, lambda: None if self._gone() else self._look_at_image())
+            self._look_soon.start()
 
     # ------------------------------------------------------------ what goes on, and what is said
 
@@ -2483,8 +2470,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def _find_base(self):
         """The base among the frames that have an image or are to get one:
-        the one nearest the radio image's time, or the time last set by
-        "Subtract the image shown" when the range holds it, else the first."""
+        the one nearest the radio image's time, or the time last set by "The
+        image shown now" when the range holds it, else the first."""
         when = self._base_time
         if self.diff_mode_name == "Base = radio time" and self.mark is not None:
             when = self.mark[1]
@@ -2512,7 +2499,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
                     note = f"The image of {self.frames[subtracted].observed:%H:%M:%S} is subtracted: what is lighter than grey was brighter then"
             elif mode == "Base":
                 note = "This is the image that is subtracted from the others"
-        block.show_mode(self.diff_mode_name, note, another=self.current is not None and (mode != "Base" or self._reference_of(self.current) is not None))
+        first = next((frame.index for frame in self.frames if self._to_be_had(frame)), 0)
+        chosen = self.diff_mode_name == "Base" and self.diff_base_index != first
+        block.show_mode(self.diff_mode_name, note, f"{self.frames[self.diff_base_index].observed:%H:%M:%S}" if chosen else "")
 
     def diff_mode(self) -> str:
         """(For the exports.) "None", "Running" or "Base"."""
@@ -2595,6 +2584,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def fit(self):
         self.view.fit()
 
+    def actual_size(self):
+        self.view.actual_size()
+
     def _zoom_changed(self, view):
         self.zoom_label.setText(view.zoom_text())
 
@@ -2650,7 +2642,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             "beside": ("Open beside my image", "columns-2", "The two images in one tab, side by side"),
             "tab": ("Open in SolarViewer", "image", "The archive's image of this time, with its coordinates, in a tab of its own"),
         }[way]
-        nothing = "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode else "" if self._in_view() else NO_PICTURE
+        nothing = (
+            "OVRO-LWA's pictures have no coordinates to place them by" if self.lwa_mode
+            else NO_PICTURE if not self._in_view() else ON_ITS_WAY if self.fetching_fits else ""
+        )
         if way != self._use_way:
             self._use_way = way
             self.use_split.button.setText(words)
@@ -2666,14 +2661,22 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
 
     def use_main(self):
         """What the accented button says."""
-        self._use({"under": self._put_under, "beside": use.open_beside, "tab": use.open_as_new_tab}[self._use_way])
+        if self._use_way == "under":
+            self._use(use.put_under, kind="corona" if self.plan.source.fov >= CORONA_FROM else "euv")
+        else:
+            self._use(use.open_beside if self._use_way == "beside" else use.open_as_new_tab)
 
     def use_beside(self):
         self._use(use.open_beside)
 
-    def _put_under(self, *args, **kwargs):
-        kind = "corona" if self.plan.source.fov >= CORONA_FROM else "euv"
-        return use.put_under(*args, kind=kind, **kwargs)
+    def fits_changed(self):
+        """A FITS file is on its way to the viewer, or no longer."""
+        if not self._gone():
+            self._refresh_use()
+
+    def fits_failed(self, what, error, again):
+        plain = hv.plain_error(error)
+        self._warn(f"{what} did not come: {plain}", hv.advice(error), str(error) if str(error) != plain else None, again, one=True)
 
     def _other_window(self, launch):
         """``launch(parent, when)`` opens another window on the time of the picture."""
@@ -2797,6 +2800,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._drop_events_fetch()
         _park(self.sources_thread)
         self.loader.close(wait_ms=0)  # a request under way is parked, not waited for
+        if "fits" in self._jobs:
+            self._jobs["fits"][1]()
         self._jobs.clear()
         if self._pill is not None:
             self._pill.finish()

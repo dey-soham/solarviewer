@@ -121,6 +121,10 @@ class ValueRows(QTableWidget):
     def unit(self, key, column=1):
         return self.item(self._rows[key], column).data(UNIT)
 
+    def name(self, key, text):
+        """The row of ``key`` is called ``text`` from now on."""
+        self.item(self._rows[key], 0).setText(text)
+
     def shows(self, key):
         return not self.isRowHidden(self._rows[key])
 
@@ -264,7 +268,7 @@ class _Row(QStyledItemDelegate):
                 painter.setPen(QColor(palette["text_off" if off else "text_3"]))
                 behind = letters.horizontalAdvance(f"{shown} ")
                 painter.drawText(box.adjusted(behind, 0, 0, 0), Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, unit)
-        if table.is_over(index):
+        if table.is_over(index) and (table.columnCount() == 2 or letters.horizontalAdvance(text) + MARK + SPACE_XS <= room):
             sign = QRectF(box.left() + room - MARK - SPACE_XS, option.rect.top() + (ROW - MARK) / 2, MARK, MARK)
             painter.fillRect(sign.adjusted(-SPACE_XS, 0, 0, 0), QColor(palette["fill"]))  # (a long text ends before it)
             draw_icon(painter, "copy", sign, palette["text_2"])

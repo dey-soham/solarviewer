@@ -34,6 +34,11 @@ class LiveWindow(WorkWindow):
         self._typed.timeout.connect(self._typing_paused)
         if live:
             self.cancel_button.setToolTip("Everything as it was before this window was opened")
+        self.will("")
+
+    def will(self, text):
+        super().will(text)
+        self.main_button.setToolTip("Close this window: everything stays as it is set now")
 
     # --------------------------------------------------------- for a subclass
     def draw(self):

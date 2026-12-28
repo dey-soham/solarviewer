@@ -19,11 +19,12 @@ import os
 import re
 from datetime import datetime
 from functools import partial
-from itertools import pairwise
+from itertools import groupby, pairwise
 from typing import NamedTuple
 
 from PyQt5.QtCore import (
     QAbstractTableModel,
+    QItemSelection,
     QItemSelectionModel,
     QModelIndex,
     QRect,
@@ -75,7 +76,7 @@ from .empty_canvas import Picture, picture_of
 from .file_facts import Facts, by_name, day_text, facts_of, joined, of_image
 from .geometry import fit_to_screen, move_alone
 from .icons import as_search_field, draw_icon, set_icon
-from .open_image import EVERYTHING, IMAGES, SESSIONS, copied_paths, path_from_text
+from .open_image import EVERYTHING, IMAGES, MANY_FILES, SESSIONS, copied_paths, path_from_text
 from .previews import HEIGHT, WIDTH, get_ready, picture_in_small
 from .recent_files import last_image_folder, recent_folders
 from .styles import (
@@ -731,13 +732,29 @@ class _View(QTreeView):
             self._under = row
             self.viewport().update()
 
+    def rows_chosen(self):
+        """The rows chosen, in order (Qt's selectedRows needs 0.3 s for 10,000)."""
+        parts = self.selectionModel().selection()
+        return sorted({row for part in parts for row in range(part.top(), part.bottom() + 1)})
+
+    def selectAll(self):
+        """(Ctrl+A.) All that opens, but for the folders: one is opened by itself."""
+        model, chosen = self.model(), QItemSelection()
+        opens = [row for row, file in enumerate(model.rows) if file.kind in OPENS]
+        if not opens or self.selectionMode() != QAbstractItemView.ExtendedSelection:
+            return
+        for _, together in groupby(enumerate(opens), lambda numbered: numbered[1] - numbered[0]):
+            rows = [row for _, row in together]
+            chosen.select(model.index(rows[0], NAME), model.index(rows[-1], CHANGED))
+        self.selectionModel().select(chosen, QItemSelectionModel.ClearAndSelect)
+
     def keyPressEvent(self, event):
         key, held = event.key(), event.modifiers() & ~Qt.KeypadModifier
-        chosen = self.selectionModel().selectedRows()
+        chosen = self.rows_chosen()
         self._by_keys = True
         if key in (Qt.Key_Return, Qt.Key_Enter):
             if len(chosen) == 1 and not held:
-                self.opened.emit(chosen[0].data(FILE))
+                self.opened.emit(self.model().rows[chosen[0]])
             else:
                 self.confirmed.emit()
         elif key == Qt.Key_Backspace and not held:
@@ -1342,14 +1359,26 @@ class OpenWindow(QDialog):
 
     # -------------------------------------------------------------- what is chosen
     def files_chosen(self):
-        rows = sorted(index.row() for index in self.view.selectionModel().selectedRows())
-        return [self.model.rows[row] for row in rows]
+        return [self.model.rows[row] for row in self.view.rows_chosen()]
+
+    def _folder_of(self, files):
+        """The folder that opening ``files``, those chosen, is about: the one chosen,
+        or the one shown if nothing is chosen or all of its many images are (Ctrl+A:
+        they are to be stepped through, not a tab each). Else ""."""
+        if len(files) == 1 and files[0].kind == FOLDER:
+            return files[0].path
+        images = [file for file in files if file.kind in (CASA, IMAGE)]
+        all_of_them = self.whole and MANY_FILES < len(files) == len(images) == self._images_here()
+        return self.folder if all_of_them or not files else ""
+
+    def _images_here(self):
+        return sum(file.kind in (CASA, IMAGE) for file in self.model.files)
 
     def _settle(self):
         """The main button and the line beside it say what opening does now, and the
         column at the right what is chosen."""
         files = self.files_chosen()
-        folder = files[0].path if len(files) == 1 and files[0].kind == FOLDER else "" if files else self.folder
+        folder = self._folder_of(files)
         holds = self._inside.get(folder) if self.whole else Folder()
         verb, says, able = "Open", "", True
         if self._listing:
@@ -1381,7 +1410,7 @@ class OpenWindow(QDialog):
                 SPECTRUM: "Opens in the dynamic spectrum viewer", SESSION: "Opens the tabs as they were left",
                 REGIONS: "Its regions are drawn on the image that is open",
             }.get(files[0].kind, "")
-            beside = sum(file.kind in (CASA, IMAGE) for file in self.model.files) - 1
+            beside = self._images_here() - 1
             if files[0].kind in (CASA, IMAGE) and beside > 0:
                 says = f"{BESIDE} {'image' if beside == 1 else count_text(beside, 'image')} of this folder can then be stepped through"
         self.open_button.setText(verb)
@@ -1396,14 +1425,14 @@ class OpenWindow(QDialog):
     def _look_at_it(self):
         """What is chosen has been for a moment: say what it is."""
         files = self.files_chosen()
-        if len(files) > 1:
+        folder = self._folder_of(files)
+        if len(files) > 1 and not folder:
             self._forget("say")
             self._say(None, say_of_files(files))
             return
-        if files and files[0].kind != FOLDER:
+        if not folder:
             self._ask("say", files[0], partial(say_of_file, files[0]), self._say)
             return
-        folder = files[0].path if files else self.folder
         if self._listing or (not files and self.model.letters):
             self._forget("say")
             self._say(None, None)
@@ -1504,7 +1533,7 @@ class OpenWindow(QDialog):
         if not self.open_button.isEnabled():
             return
         files = self.files_chosen()
-        folder = files[0].path if len(files) == 1 and files[0].kind == FOLDER else "" if files else self.folder
+        folder = self._folder_of(files)
         if not folder:
             self._take([file.path for file in files])
         elif self.whole and self._inside[folder].images:
