@@ -122,26 +122,6 @@ class SolarConditions:
         self.failed = [name for name in self.failed if name not in found]
         return bool(found)
 
-    @property
-    def summary(self) -> str:
-        """Get a one-line summary of conditions."""
-        parts = []
-
-        if self.kp_index:
-            parts.append(
-                f"Kp max: {self.kp_index.kp_max:.0f} ({self.kp_index.storm_level})"
-            )
-
-        if self.solar_wind:
-            parts.append(f"Wind: {self.solar_wind.speed:.0f} km/s")
-
-        if self.f107_flux:
-            parts.append(
-                f"F10.7: {self.f107_flux.flux_value:.0f} sfu ({self.f107_flux.activity_level})"
-            )
-
-        return " | ".join(parts) if parts else "No data available"
-
 
 def g_scale(kp: float) -> int:
     """The NOAA G scale's number for a Kp, 0 below G1. SWPC goes by the Kp

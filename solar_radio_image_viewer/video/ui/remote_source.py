@@ -57,7 +57,7 @@ class RemoteSourceMixin:
             "needs nothing but SSH): folders and headers are read there, the\n"
             "images fetched when needed, and the video made on this computer"
         )
-        self.connect_server_btn = link_button("Connect…", self._connect_server)
+        self.connect_server_btn = link_button("Connect…", self._connect_server, flush=True)
         self.connect_server_btn.setToolTip("Connect to a server (as in the main window)")
 
         self.remote = None  # RemoteFiles while the images are on a server

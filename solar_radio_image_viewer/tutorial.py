@@ -224,7 +224,7 @@ SECTIONS = (
                  "Image > Image information…"),
             "{File > Read again} reads the file once more, after it was written anew.",
         )),
-        Tip("Large images come faster with **Read large images at a lower resolution**, under {Page Display > Reading}. "
+        Tip("Large images come faster with **Read large images at a lower resolution**, under {Page Display > Resolution}. "
             "Switch it off before you measure: the values are then of the pixels read."),
     ), also="load browse file folder casa cube fits tab tabs path field drag and drop paste recent clear forget list preview image "
             "header metadata rename reload please wait cancel",
@@ -442,7 +442,7 @@ SECTIONS = (
         Para("Each image in a picture of its own, all moved and zoomed together: up to six in a tab."),
         Steps((
             Item("Press `C`, and choose under **Side by side**: this time at other frequencies, **Before, now and "
-                 "after**, **Pick from all images…**, or **Empty places** to drop images on.", "Combine > With other images…"),
+                 "after**, **Pick from all images…**, or **Empty places** to drop images on.", "Combine > Side by side > With other images…"),
             "Click a picture. What stands round it, the tools and the panel, is of this one from then on.",
             "A double-click on the line over a picture shows it alone, large; again, all of them.",
         )),
@@ -459,8 +459,9 @@ SECTIONS = (
         )),
     ), also="comparing images compare layout panes pane split sync sync all link zoom & pan cursor crosshair frame stepping intensity "
             "range one two three four six images grid other frame no overlap editing",
-        places=("Page Images > Images side by side", "The head of a picture", "An empty place", "Combine > One image", "Combine > Two",
-                "Combine > Three", "Combine > Four", "Combine > Six")),
+        places=("Page Images > Images side by side", "The head of a picture", "An empty place", "Combine > Side by side > One image",
+                "Combine > Side by side > Two", "Combine > Side by side > Three", "Combine > Side by side > Four",
+                "Combine > Side by side > Six")),
     Section("differences", "Combine images", "Difference", (
         Para("What has changed: the image minus another one, or divided by it."),
         Bullets((
@@ -543,7 +544,7 @@ SECTIONS = (
         Tip("The line of the ruler and that of the profile stay on the picture. To remove one, click it and press "
             "`Delete`."),
     ), also="fitting gaussian fit profiles and the ruler line cut measure distance angle separation position angle size deconvolved "
-            "background residual 2d source"),
+            "background residual 2d source", places=("The card of the tool Profile",)),
     Section("time-series", "Measure and annotate", "Light curves and spectra", (
         Item("{Time > Light curves and spectra…|Ctrl+Shift+T} measures all the images of the folder: a curve for each "
              "region that you have drawn, and one for the whole image. It stays open beside the main window, and they "
@@ -700,7 +701,7 @@ SECTIONS = (
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),
     ), also="tools menu batch conversion converter phase shift phase centre center solar centre refraction ionosphere brightness "
-            "temperature helioprojective split stokes overwrite skip"),
+            "temperature helioprojective split stokes overwrite skip worked on at once"),
     # ------------------------------------------------------------ Other windows
     Section("downloads", "Other windows", "Get data", (
         Para("One window with two sides, **Solar images** and **Dynamic spectra**. At the right it asks what, when "
@@ -800,7 +801,7 @@ SECTIONS = (
             "corona, and the speed of its source.",
             "**Profile** (`P`): a click has the light curve of that frequency, and the spectrum of that time.",
             "A click holds a time. The foot of the panel opens what else there is of it: your own **Image**, **Solar "
-            "activity** and **Helioviewer**.",
+            "activity** and **Images of the Sun**.",
             "{ds:File > Save cleaned FITS…|Ctrl+S} writes the spectrum, {ds:File > Save figure…|Ctrl+E} a figure.",
         )),
     ), "other", also="dynamic spectra dynspec type iii type ii burst rfi flag clean mask background subtraction average averaging drift "
@@ -1068,7 +1069,8 @@ def section_text(section):
 class Names:
     """What a topic names, for the search: the ``commands`` of core/places.py that
     it writes of, with those of a menu it names; those that its links do
-    (``done``); the names in ``bold``; and the ``places`` it is about."""
+    (``done``); the names in ``bold``; the ``places`` it is about, and the
+    ``windows``, each by the command that opens it."""
 
     def __init__(self, section):
         texts = [text for block in section.blocks for text in block_texts(block)]
@@ -1079,6 +1081,7 @@ class Names:
         named = {name for name, command in COMMANDS.items() if command.place in there or command.place.startswith(inside)}
         self.bold = {bare(match.group("bold")) for text in texts for match in _MARKUP.finditer(text) if match.group("bold")}
         self.done = {name for name in named if COMMANDS[name].place in linked}
+        self.windows = self.done | {name for name in named if COMMANDS[name].place.startswith(section.places)}
         self.commands = named | {name for name, command in COMMANDS.items() if bare(command.name) in self.bold}
         self.places = (
             *section.places, *(place for text in texts for place in page_refs(text)),
@@ -1087,9 +1090,9 @@ class Names:
         )
 
     def moved(self, commands):
-        """What core/moved.py has of these ``commands``, of its places and of its names."""
+        """What core/moved.py has of these ``commands``, of its places, its windows and its names."""
         return [
-            one for one in BEFORE if bare(one.new_name) in self.bold or (
+            one for one in BEFORE if bare(one.new_name) in self.bold or one.window in self.windows or (
                 f"{one.now.place}{BETWEEN}{one.now.name}".startswith(self.places) if isinstance(one.now, Now) else one.now in commands
             )
         ]
@@ -1097,10 +1100,11 @@ class Names:
     def all(self):
         """The names themselves, those of now and those of before, with what stands behind
         each: 3 what a link of the topic does, 2 another thing it writes of, 1 a name
-        that it has in bold."""
+        that it has in bold, or that stood in a window it is about."""
         names = dict.fromkeys(self.bold, 1)
         for one in self.moved(self.commands):
-            names.update(dict.fromkeys((bare(one.name), bare(one.new_name)), 2))
+            for name in (bare(one.name), bare(one.new_name)):
+                names[name] = max(names.get(name, 0), 1 if one.window else 2)
         for weight, commands in ((2, self.commands), (3, self.done)):
             for name in commands:
                 called = COMMANDS[name].name, COMMANDS[name].full, *(one.name for one in BEFORE if one.now == name)

@@ -130,9 +130,6 @@ class FrameCache:
             return None
         return path
 
-    def has(self, frame) -> bool:
-        return self.find(frame) is not None
-
     def kept(self, frame) -> Dict[datetime, Tuple[int, int]]:
         """The images here of the instrument and the field of ``frame``: their
         observed times, each with how many pixels the largest one has."""

@@ -62,7 +62,7 @@ ALSO = {
              "too bright dark",
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
-    "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
+    "Resolution": "fast load large pixels lower reduced",
     "Whole image": "statistics numbers values mean average rms sum std minimum maximum peak position where brightest pixel "
                    "dynamic range signal to noise snr sun",
     "Flux density": "integrated total sfu jy",

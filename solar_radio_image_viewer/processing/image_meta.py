@@ -18,6 +18,7 @@ import warnings
 from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 import numpy as np
 
@@ -251,14 +252,20 @@ def axis_units(csys):
     ]
 
 
-def axis_degrees(csys):
-    """How many degrees one of the units of the x and of the y axis of the
-    CASA coordinate system ``csys`` is. (One made by CASA from nothing but
+@lru_cache(maxsize=None)
+def _in_degrees(unit):
+    """How many degrees one ``unit`` of an axis is. (One made by CASA from nothing but
     pixels is in arcmin, written ', which astropy does not read.)"""
     from astropy import units as u
 
     marks = {"'": u.arcmin, '"': u.arcsec}
-    return [(marks.get(unit) or u.Unit(unit)).to(u.deg) for unit in axis_units(csys)]
+    return (marks.get(unit) or u.Unit(unit)).to(u.deg)
+
+
+def axis_degrees(csys):
+    """How many degrees one of the units of the x and of the y axis of the
+    CASA coordinate system ``csys`` is."""
+    return [_in_degrees(unit) for unit in axis_units(csys)]
 
 
 def pixel_steps(csys):

@@ -25,7 +25,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QShortcut,
     QStackedWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -36,7 +35,7 @@ from ..ui.busy import busy
 from ..ui.controls import RestOfChoice
 from ..ui.empty_canvas import Small, Start
 from ..ui.file_viewer import FileViewer
-from ..ui.icons import as_search_field, set_icon
+from ..ui.icons import as_search_field
 from ..ui.messages import copy_picture
 from ..ui.plot_moves import PlotMoves, place_of
 from ..ui.plot_theme import letters_as_drawn_by_qt, style_figure
@@ -44,7 +43,7 @@ from ..ui.plot_window import HOW_TO_MOVE, add_moves, zoom_buttons, zoom_keys
 from ..ui.recent_files import TABLES
 from ..ui.status_line import UnderPointer
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
-from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
+from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, icon_button, more_button, segmented
 from ..utils.reasons import clause, sentence, why_failed
 from ..utils.saved_settings import saved
 from ..utils.words import told_path
@@ -201,15 +200,8 @@ class VisualizationApp(FileViewer):
 
     # ------------------------------------------------------- its four lines
     def _more(self):
-        button = QToolButton()
-        button.setObjectName("IconOnlyNBGButton")
-        set_icon(button, "ellipsis")
-        button.setAccessibleName("More")
-        button.setToolTip("More: a crossphase file, the picture on the clipboard, keyboard shortcuts")
-        button.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(button)
-        menu.aboutToShow.connect(lambda: self._fill_more(menu))
-        button.setMenu(menu)
+        button = more_button("a crossphase file, the picture on the clipboard, keyboard shortcuts")
+        button.menu().aboutToShow.connect(lambda: self._fill_more(button.menu()))
         return button
 
     def _fill_more(self, menu):
@@ -289,6 +281,7 @@ class VisualizationApp(FileViewer):
         row = self._tracks_row if room >= self.choosers.sizeHint().width() else self._facts_row
         if row.indexOf(self.choosers) < 0:
             row.addWidget(self.choosers)
+            self.choosers.setVisible(self.table is not None)  # (at once: Qt would do it after the next painting)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -314,12 +307,7 @@ class VisualizationApp(FileViewer):
             ("Next page", "]", "chevron-right", lambda: self.page + 1),
             ("Last page", "}", "chevron-last", lambda: self.pages() - 1),
         ):
-            button = QPushButton()
-            button.setObjectName("IconOnlyNBGButton")
-            set_icon(button, icon)
-            button.setAccessibleName(name)
-            button.setToolTip(f"{name} ({keys})")
-            button.clicked.connect(lambda _checked, page=page: self.show_page(page()))
+            button = icon_button(icon, f"{name} ({keys})", lambda page=page: self.show_page(page()))
             buttons.append(button)
             pages.addWidget(button)
             if len(buttons) == 2:

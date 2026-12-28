@@ -68,7 +68,7 @@ class ImagesMixin:
         self.input_directory_edit = PathEdit()
         self.input_directory_edit.setToolTip("The folder of the images: type, paste or choose it")
         self.input_directory_edit.setAccessibleName("Folder")
-        self.browse_button = link_button("Choose…", lambda: card.ask(self.browse_input_directory))
+        self.browse_button = link_button("Choose…", lambda: card.ask(self.browse_input_directory), flush=True)
         self.browse_button.setToolTip("Choose the folder of the images")
         folder_row = beside((self.input_directory_edit, 1), self.browse_button)
         folder = card.add_row("Folder", folder_row), folder_row
@@ -102,7 +102,7 @@ class ImagesMixin:
         self.single_image_edit.setAccessibleName("Image")
         self.single_image_edit.setPlaceholderText("FITS or CASA image")
         self.single_image_edit.setToolTip("The image of every frame: type, paste or choose it")
-        self.browse_single_button = link_button("Choose…", lambda: card.ask(self._browse_single_image))
+        self.browse_single_button = link_button("Choose…", lambda: card.ask(self._browse_single_image), flush=True)
         self.browse_single_button.setToolTip("Choose a FITS file or CASA image")
         self.single_image_row = beside((self.single_image_edit, 1), self.browse_single_button)
         single_words = card.add_row("Image", self.single_image_row)
@@ -112,7 +112,7 @@ class ImagesMixin:
         self.files_found_label.label.setObjectName("Hint")
         self.files_found_label.label.setWordWrap(True)
         self._found_in = None  # (server, folder, pattern) that it is about
-        self.scan_button = link_button("Read again", self.preview_input_files)
+        self.scan_button = link_button("Read again", self.preview_input_files, flush=True)
         self.scan_button.setToolTip(
             "Read the folder and every header again: for images changed in place\n"
             "(files that come or go are noticed by themselves)"

@@ -18,7 +18,6 @@ from ..ui.plot_moves import AxisMoves, within
 from ..ui.plot_window import ZOOM_KEYS, add_moves, how_to_go_about
 from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.time_ruler import tick_step
-from ..ui.value_rows import true_minus
 from .day_events import clock, flare_class, flare_size
 
 
@@ -282,7 +281,7 @@ def decades_of(fluxes):
 
 def goes_text(flux):
     """An X-ray flux, and the class of a flare with it."""
-    return f"{true_minus(readable_number(flux, 3))} W/m² · {flare_class(flux)}"
+    return f"{readable_number(flux, 3)} W/m² · {flare_class(flux)}"
 
 
 def pfu_text(flux):

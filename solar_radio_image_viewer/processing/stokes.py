@@ -218,10 +218,17 @@ def unit_name(unit):
     return _UNIT_NAMES.get(unit.upper(), unit)
 
 
+# What a title says of those that have a name of their own in the program (the names of
+# files have that: ui/saving.py)
+IN_TITLES = {"Lfrac": "L/I", "Vfrac": "V/I", "PANG": "polarization angle"}
+
+
 def product_title(product):
-    """What a title says of a Stokes ``product``: "Stokes V", "Vfrac"; "" for
+    """What a title says of a Stokes ``product``: "Stokes V", "V/I"; "" for
     I, which goes without saying (a figure of Stokes V, saved, must say so)."""
-    return "" if product in (None, "", "I") else f"Stokes {product}" if product in ("Q", "U", "V") else product
+    if product in (None, "", "I"):
+        return ""
+    return f"Stokes {product}" if product in ("Q", "U", "V") else IN_TITLES.get(product, product)
 
 
 def product_unit(stokes, unit):

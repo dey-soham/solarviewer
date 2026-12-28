@@ -102,7 +102,7 @@ class OverlaysMixin(DiskSwitchMixin):
         offer(self.text_size_combo, TEXT_SIZES)
         self.text_size_combo.setCurrentIndex(len(TEXT_SIZES) - 1)
         self.text_size_combo.setToolTip("How large the letters of the axes, the time and the light curve are")
-        block.add_row("Letters", self.text_size_combo)
+        block.add_row("Text size", self.text_size_combo)
 
         self.plot_look_button = link_button("Change…", self._edit_plot_settings, flush=True)
         self.plot_look_button.setToolTip("Title, labels and fonts, colours, ticks and margins")
@@ -134,7 +134,7 @@ class OverlaysMixin(DiskSwitchMixin):
         """A coordinate grid belongs to axes that have coordinates."""
         wcs = self.wcs_coords_check.isChecked()
         enable_with_reason(
-            self.show_grid_check, wcs, GRID_TIP, "Needs Coordinates on the axes, under Coordinates and unit"
+            self.show_grid_check, wcs, GRID_TIP, "Needs Coordinates on the axes, under Unit and coordinates"
         )
         if not wcs:
             self.show_grid_check.setChecked(False)

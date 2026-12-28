@@ -541,9 +541,3 @@ class DocumentTabs(QStackedWidget):
         self._bar.describe(index, text, caption)
         if self._several() and [self._bar.tabText(i) for i in range(self._bar.count())] != before:  # (one is not seen)
             self._relayout()
-
-    def setTabToolTip(self, index, text):
-        self._bar.setTabToolTip(index, text)
-
-    def setTabsClosable(self, closable):
-        self._bar.setTabsClosable(closable)

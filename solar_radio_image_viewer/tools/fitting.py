@@ -82,7 +82,7 @@ def with_error(value, error):
         return readable_number(value)
     if abs(value) < 1e7 and 1e-5 <= error < 1e7:
         decimals = max(0, 1 - math.floor(math.log10(error)))
-        return f"{value:,.{decimals}f} ± {error:,.{decimals}f}"
+        return f"{value:,.{decimals}f} ± {error:,.{decimals}f}".replace("-", "−")
     return f"{readable_number(value)} ± {readable_number(error, 2)}"
 
 
