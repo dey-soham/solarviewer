@@ -282,7 +282,7 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
     ``composite_or_image``, ``composite_overview``, ``content_changed``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
     ``init_measuring``, ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
-    ``measure_cursor``, ``_measure_layer``, ``move_beam``, ``nudge_chosen``, ``overview_open``,
+    ``measure_cursor``, ``_measure_layer``, ``move_beam``, ``nudge_chosen``, ``_overview``, ``overview_open``,
     ``own_label``, ``painted_composite``, ``place_tool_card``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_status_message``, ``takes_hold``, ``_toggle_ruler_mode``,

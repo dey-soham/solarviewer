@@ -3,8 +3,8 @@ Solar disk, beam, coordinate grid, Sun grid and scale bar on video frames,
 drawn like the main window draws them (styles from processing.plot_style),
 but worked out from each frame's own FITS header, so they follow the frames.
 
-Each function calls ``report(message)`` when it cannot draw, so the Create
-Video window can say why something is missing.
+Each function calls ``report(message)`` when it cannot draw, so the window
+Save video can say why something is missing.
 """
 
 import logging

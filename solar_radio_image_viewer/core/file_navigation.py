@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 # A key's step this soon after the last one ended (s) came in behind it
 STEP_BEHIND_S = 0.015
+SUN_AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun for whatever asks where it is
 # What a step gets from _load_file_index for a file that holds no image to show
 PASSED_OVER = "passed over"
 KIND_ALONE = re.compile(r"\*(\.[^.*?[]+(\.[gf]z)?)?")  # *.fits, *.fits.fz or *: a filter by the kind of file
@@ -258,7 +259,7 @@ class FileNavigationMixin:
     ``display_to_hold``, ``end_passing``, ``figure``, ``_file_pos_label``, ``_filter_btn``,
     ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
     ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``,
-    ``offer_highest``, ``on_visualization_changed``, ``overview_open``, ``own_name``, ``page``, ``place_in_list``,
+    ``offer_highest``, ``on_visualization_changed``, ``overview_asked``, ``own_name``, ``page``, ``place_in_list``,
     ``place_on_screen``, ``plane``, ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
     ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
     ``show_status_message``, ``show_time_page``, ``show_view``, ``source_folder``, ``source_path``,
@@ -331,13 +332,13 @@ class FileNavigationMixin:
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
         self.timeline.look_beside(path)
-        glance = self.overview_open()
+        asked = self.overview_asked
         # (one piece of work till its folder is listed: what waits for the end
         # of that would take the image for one of the folder before)
         with page.sync.joining(self) if page is not None else nullcontext(), waiting():
             loaded = self._open_from(path)
             if loaded:
-                if glance:  # (what was picked is to be seen; asked for meanwhile, it stays)
+                if self.overview_asked == asked:  # (what was picked is to be seen; asked for meanwhile, it stays)
                     self.close_overview()
                 self.canvas.setFocus()  # (for Space, the arrows and the letters)
                 remember_image(path)
@@ -348,6 +349,7 @@ class FileNavigationMixin:
                 ))
                 # The other images of its folder, to step through
                 self._scan_directory_files()
+                QTimer.singleShot(SUN_AHEAD_MS, self.find_the_sun_ahead)
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:

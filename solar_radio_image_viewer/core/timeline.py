@@ -259,7 +259,7 @@ class PaneTimeline(QObject):
         self._newest_soon.timeout.connect(self.show_newest)
         self._composite = CompositeFollowing(self, pane)
 
-        self.strip = strip = TimelineStrip(SPEEDS)
+        self.strip = strip = TimelineStrip(SPEEDS, pane.place_of_page("strip"))
         strip.setProperty(APART, True)
         strip.play_asked.connect(lambda: self._player.toggle())
         strip.fps_chosen.connect(lambda fps: self._player.set_fps(fps))
@@ -1145,7 +1145,8 @@ class PaneTimeline(QObject):
             self.strip.set_curve(None if self.on_server else np.full(len(self.steps), np.nan), 0.0)
         else:
             values, self.unit = self.values_of(curve)
-            self.strip.set_curve(values, float(curve.done.mean()), standing_out(values, curve.done))
+            times = None if self._line is None else self._line.times
+            self.strip.set_curve(values, float(curve.done.mean()), standing_out(values, curve.done, times))
         self._show_caption()
         self._say_note()
         self._pane.show_time_page()

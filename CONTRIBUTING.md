@@ -49,6 +49,7 @@ which of these it belongs to; there are no other bars.
 | The tools, at the left | what the mouse does on the image, and the zoom | `core/rail.py`, and the card of the tool in the hand: `core/tool_card.py` |
 | The pages, at the right | how the image looks (Display), what is measured (Measure), going through the others (Time), what the file says (Info), what is in a picture of several (Images) | `core/display_page.py`, `measure_page.py`, `time_page.py`, `info_page.py`, `images_page.py` |
 | The strip, under the image | all images of the folder in time | `core/timeline.py`, `ui/timeline.py` |
+| All images, in the place of the image | the folder as small pictures, and what can be done with several of them | `core/overview.py` and the files beside it that begin so, `ui/picture_grid.py` |
 | On the picture | notes of what is easily forgotten, with the way out of it | `core/picture_notes.py` |
 | The menus and the finder | all of it, by name | `core/places.py`, `core/menus.py`, `core/window_commands.py` |
 

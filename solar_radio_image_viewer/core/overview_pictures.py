@@ -118,8 +118,8 @@ class PicturesMixin:
     Host attributes/methods used:
 
     ``_as_table``, ``_colour_soon``, ``_come_soon``, ``grid``, ``_in_time``, ``_numbers``, ``_one_range``, ``_pane``,
-    ``_paths``, ``_picture_size``, ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_table``,
-    ``_tell_again``, ``_tell_ranges``, ``_tell_title``, ``_told``, ``_waits``
+    ``_paths``, ``_picture_size``, ``_placed``, ``_range_soon``, ``_seconds``, ``_settle``, ``_show_larger``,
+    ``_table``, ``_tell_again``, ``_tell_ranges``, ``_tell_title``, ``_told``, ``_waits``
     """
 
     def _setup_pictures(self):
@@ -554,7 +554,8 @@ class PicturesMixin:
         if not len(its):  # (every pixel of them is blank)
             self._broken[group] = set()
             return self._rule
-        low, high, broken = holding_all(its["most"], its["by_rule"][:, RULES.index(self._rule)])
+        held = its["by_rule"][:, RULES.index(self._rule)]
+        low, high, broken = holding_all(its["most"], held, self._seconds[numbers])
         self._broken[group] = set(numbers[list(broken)].tolist())
         return self._pane.about_the_middle(low, high)
 
@@ -577,9 +578,11 @@ class PicturesMixin:
         found = set().union(*self._broken.values()) if self._one_range.isChecked() else set()
         found |= self.grid.marks.apart  # (the curve of the strip can know more of them)
         for row in {self.grid.cells.where(number)[0] for number in numbers} if self._as_table() else (0,):
-            its = self._ends.of(self._in_time[row])
-            broken = standing_out(np.where(its["kind"] > 0, its["most"], np.nan), its["kind"] != 0)
-            found.update(self._in_time[row][list(broken)].tolist())
+            these = self._in_time[row]
+            its = self._ends.of(these)
+            most = np.where(its["kind"] > 0, its["most"], np.nan)
+            broken = standing_out(most, its["kind"] != 0, self._seconds[these])
+            found.update(these[list(broken)].tolist())
         return found.intersection(numbers)
 
     def _range(self, found, rule=None):

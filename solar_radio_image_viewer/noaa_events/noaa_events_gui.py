@@ -41,6 +41,7 @@ from PyQt5.QtWidgets import (
 
 from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..solar_context.cme_alerts import DONKI_FIRST
+from ..solar_context.context_images import has_its_own
 from ..ui.activity import ActivityLabel
 from ..ui.app_keys import show_keys_of
 from ..ui.busy import busy
@@ -297,6 +298,8 @@ class NOAAEventsViewer(
             self._ask_timer.start(self._ask_after)  # (back before the other was in: what that one stopped goes on)
             return
         self.stop_dh_spectra()
+        if self._spectra_date is not None and self.unreachable_spectra():
+            self._spectra_wanted.discard(self._spectra_date)  # (asked for once more when somebody comes back to the day)
         if _noaa_cache.was_fetched(day):
             self._start_fetch(day, only_cached=True)
         else:
@@ -1254,6 +1257,8 @@ class NOAAEventsViewer(
             saved = min(path.stat().st_mtime for path in paths)
         except OSError:
             return True
+        if not has_its_own(_noaa_cache.load_images(day)):  # (version 1.4 kept what the groups had added to none, too)
+            return True
         return time.time() - saved > ASK_ANEW_S and any(saved_early(path, day) for path in paths)
 
     def _update_comprehensive_summary(self, events, active_regions, conditions, cmes, fetched=True, kept=()):
@@ -1268,7 +1273,7 @@ class NOAAEventsViewer(
         self._missing["lists"] = missing
         self._missing["kept"] = [name for name in (*parts, "bursts") if name in kept]
         self._tell_missing()
-        if missing or kept:
+        if missing or kept or fetched and not has_its_own(self.day_images):
             self._asked.pop(self.shown_date, None)  # (asked for once more when somebody comes back to the day)
         facts = day_events.headline(self.events_rows, events, active_regions, cmes, conditions, self.shown_date)
         if isinstance(events, ne.EmptyList):
