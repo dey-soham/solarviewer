@@ -193,6 +193,19 @@ def _starts_a_word(typed, text):
     return at >= 0
 
 
+def _names(word, words, entry):
+    """Whether the little ``word`` is one of the entry's name; the last of the
+    ``words`` may be the beginning of one ("in", of "info")."""
+    return word in entry.low.split() or word == words[-1] and _starts_a_word(word, entry.low)
+
+
+def marked(words, entry):
+    """Where the letters of the entry's name are that ``words`` were found by."""
+    return {
+        place for word in words if word not in LITTLE_WORDS or _names(word, words, entry)
+        for place in places_of(word, entry)[1]}
+
+
 def _points(words, entry):
     """(how well the ``words`` fit ``entry``, the least of how they are found);
     (0, LETTERS) if one of them does not fit. A word can also be of its place
@@ -212,8 +225,7 @@ def _points(words, entry):
     total, counted, little, place, how, of_its_place = 0, 0, 0, f"{entry.place} {entry.was}".lower(), AS_TYPED, True
     for word in words:
         if telling and word not in telling:
-            # (the last one may be the beginning of another: "in", of "info")
-            little += word in entry.low.split() or word == words[-1] and _starts_a_word(word, entry.low)
+            little += _names(word, words, entry)
             continue
         points, letters = places_of(word, entry)
         if points < 50:  # (its letters in their order at most)
@@ -468,16 +480,14 @@ class _Row(QStyledItemDelegate):
     def _paint_name(painter, rect, metrics, text, entry, words, colour, accent):
         """Paint ``text``, the letters of ``words`` in the ``accent``. Returns
         where it ends."""
-        marked = set()
-        if text == entry.text and not entry.why_not:  # (an elided one has other places)
-            for word in words:
-                marked.update(places_of(word, entry)[1])
+        # (an elided one has other places)
+        lit = marked(words, entry) if text == entry.text and not entry.why_not else ()
         x, start = rect.left(), 0
         for end in range(1, len(text) + 1):
-            if end < len(text) and (end in marked) == (start in marked):
+            if end < len(text) and (end in lit) == (start in lit):
                 continue
             run = text[start:end]
-            painter.setPen(accent if start in marked else colour)
+            painter.setPen(accent if start in lit else colour)
             width = metrics.horizontalAdvance(run)
             painter.drawText(QRect(x, rect.top(), width + 4, rect.height()), Qt.AlignLeft | Qt.AlignVCenter, run)
             x, start = x + width, end
