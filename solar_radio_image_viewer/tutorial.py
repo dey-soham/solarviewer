@@ -368,7 +368,7 @@ SECTIONS = (
             "or the tab's **×**, closes it.",
             "`Ctrl+Tab` and `Ctrl+Shift+Tab` (or `Ctrl+PgDown` and `Ctrl+PgUp`) go to the next and "
             "the previous tab, round from the last to the first.",
-            "Double-click a tab to rename it; the name lasts until another image opens in it.",
+            "Double-click a tab to rename it: it keeps the name, whatever image it shows.",
         )),
         Heading("Good to know"),
         Bullets((
