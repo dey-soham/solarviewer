@@ -9,7 +9,7 @@ a button opens over the page: a card, the calendar, the list of the colormaps.
 """
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import (
     QAbstractButton,
@@ -99,9 +99,7 @@ class Popover(QFrame):
         "above"), or on the other where there is no room."""
         self.of = widget
         at, width, height = widget.mapToGlobal(QPoint(0, 0)), self.width(), self.height()
-        window, along = widget.window().geometry(), at.x()
-        if along + width > window.right() + 1 and at.x() + widget.width() - width >= window.left():
-            along = at.x() + widget.width() - width  # (their right edges in line: it stays over its window)
+        along = geometry.edge_along(QRect(at, widget.size()), width, widget.window().geometry())
         places = {
             # (its heading in line with what was pressed)
             "left": QPoint(at.x() - width - apart, at.y() - SPACE_M),

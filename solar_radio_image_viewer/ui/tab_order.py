@@ -64,13 +64,15 @@ class ReadingOrder:
     """A window (this class comes before its Qt one) whose controls Tab and
     Shift+Tab go through as one reads them."""
 
+    came_by_tab = None  # the control that they came to last
+
     def focusNextPrevChild(self, forward):
         now = self.focusWidget()
         order = stops(self, now)
         if not order or order == [now]:
             return False
         place = order.index(now) if now in order else -1 if forward else 0
-        following = order[(place + (1 if forward else -1)) % len(order)]
+        following = self.came_by_tab = order[(place + (1 if forward else -1)) % len(order)]
         following.setFocus(Qt.TabFocusReason if forward else Qt.BacktabFocusReason)
         page = following.parentWidget()
         while page is not None and not page.isWindow():

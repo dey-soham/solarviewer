@@ -12,7 +12,7 @@ Pieces every window is built from, so they all read the same way.
 - ``chips``: a row of choices each on a ground of its own, any number on
 - ``quiet_button``: one without a ground, for what is done with a block
 - ``link_button``: a text button in the accent, for what goes somewhere
-- ``toggle_row``: a switch with its name, and its settings button
+- ``toggle_row``: a switch in a row of its own
 - ``vrule``: a short vertical line between groups in a bar
 - ``empty_note``: what an area without content says, in the middle of it
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
@@ -171,6 +171,7 @@ def segmented(choices, parent=None, stretch=False):
         button = choice
         if isinstance(choice, str):
             button = QPushButton(choice)
+            button.setAutoDefault(False)  # (Enter is for the main button of a window)
             button.setCheckable(True)
             button.setChecked(not number)
             one_of_them.addButton(button)
@@ -221,29 +222,16 @@ def link_button(text, slot=None, parent=None, flush=False):
     return button
 
 
-def toggle_row(switch, settings_button=None, parent=None):
-    """A ``switch`` (its name is its own text, so that a click on the name
-    switches it too) and, at the right, its settings button, whose icon is
-    brighter while it is on."""
-    from .icons import set_icon
-
-    row = QWidget(parent)
+def toggle_row(switch):
+    """A ``switch`` in a row of its own. Its name is its own text, so that a
+    click on the name switches it too."""
+    row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(SPACE_XS)
     layout.addWidget(switch)
     layout.addStretch()
-    if settings_button is not None:
-        layout.addWidget(settings_button)
     row.setMinimumHeight(CONTROL_HEIGHT)
-
-    def follow(on):
-        if settings_button is not None:
-            set_icon(settings_button, "settings-2", ink="text" if on else "text_3")
-
-    switch.toggled.connect(follow)
-    row.refresh = lambda: follow(switch.isChecked())  # (after a theme change)
-    follow(switch.isChecked())
     return row
 
 

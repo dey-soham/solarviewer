@@ -39,6 +39,7 @@ from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Switch
+from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, quiet_button, segmented
 from ..utils.saved_settings import saved
@@ -711,7 +712,7 @@ class Page(QWidget):
         limited = uses_rms(settings.stokes)
         if limited:
             within = f", within {settings.sun_radius:g} arcmin of the Sun's centre" if settings.sun_radius else ""
-            said.append(f"Stokes {settings.stokes} is given where it reaches {settings.threshold:g} times the noise{within}")
+            said.append(f"{product_words(settings.stokes, first=True)} is given where it reaches {settings.threshold:g} times the noise{within}")
         if limited or {"noise", "snr"} & set(quantities):
             box = settings.rms_box
             where = "pixels {} to {} by {} to {}".format(*box) if box else "a band along the bottom of each image"

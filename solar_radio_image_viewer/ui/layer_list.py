@@ -351,6 +351,14 @@ class LayerRow(QFrame):
         if text != self.value.text():
             self.value.setText(text)
 
+    def show_other(self, its=None):
+        """Another image is on the screen in the place of this one: ``its`` name,
+        offset and value (a composite_words.Row). None: this one again."""
+        its = its or self.line
+        for label, text in ((self.name, its.name), (self.offset, its.offset), (self.value, its.value)):
+            if text != label.text():
+                label.setText(text)
+
     def _draw(self):
         if self.line is None:
             return

@@ -36,9 +36,9 @@ def _about(path):
         session = read_session(path)
     except SessionError as e:  # (opening it says so)
         logger.info(f"The session {path}: {e}")
-        return Recent(name, "Session", folder, icon="layers")
+        return Recent(name, "Session", folder, icon="app-window")
     first = next((str(image.get("path", "")) for image in images_in(session) if not image.get("server")), "")
-    return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "layers", first)
+    return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "app-window", first)
 
 
 class StartPageMixin:
@@ -60,7 +60,7 @@ class StartPageMixin:
             helps=self._helps,
             small=self._one_thing,
         )
-        self.empty_canvas.pathRequested.connect(self.open_path)
+        self.empty_canvas.pathRequested.connect(lambda path: self.open_path(path, chosen=True))
         self.empty_canvas.sessionRequested.connect(lambda path: self.window().reopen_session(Path(path)))
         self.empty_canvas.allRecentRequested.connect(self._show_recent_menu)
         return self.empty_canvas
