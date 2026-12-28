@@ -99,9 +99,9 @@ def _clock_in_strip(time, strip, place):
     cut to a tenth of a second: what comes after that only the strip knows, once it
     has read when each was taken."""
     track = strip.track
-    if not strip.timed or not track.decimals or not 0 <= place < track.count:
+    if not strip.decimals or not 0 <= place < track.count:
         return clock_text(time)
-    clock, whole = clock_text(time, 1), time_text(track.times[place], track.decimals)
+    clock, whole = clock_text(time, 1), time_text(track.times[place], strip.decimals)
     return whole if clock and whole.startswith(clock) else clock
 
 
@@ -110,7 +110,7 @@ def shorter_forms(first):
     "UTC", its times alone, the first of them."""
     rounded = shorter_frequency(first)
     forms = [rounded, rounded.replace(" UTC", "")]
-    clocks = re.search(r"\d\d:\d\d:\d\d(?: [−/] \d\d:\d\d:\d\d)?", first)
+    clocks = re.search(r"\d\d:\d\d:\d\d(?:\.\d+)?(?: [−/] \d\d:\d\d:\d\d(?:\.\d+)?)?", first)
     if clocks:
         forms += [clocks[0], clocks[0][:8]]
     return tuple(dict.fromkeys(form for form in forms if form != first))
@@ -172,10 +172,10 @@ def what_is_shown(pane):
         clock = clock if clock.startswith(own) else f"{own} UTC"
         first = [*of_what, clock]
     elif compared is not None:
-        kind, words = DIFFERENCES[compared.kind], in_words(compared)
+        kind, words = DIFFERENCES[compared.kind], in_words(compared, line.strip.decimals)
         if compared.kind != "running":
             from_first = pane.difference is not None and not pane.difference.base
-            which = f"{compared.other.time:%H:%M:%S}" if words.clocks else "another image"
+            which = words.clocks.rpartition(" ")[2] or "another image"  # (its time, as it stands behind the other)
             kind = f"{kind} {'the first image' if from_first else which}"
         sign = f" {SIGNS[compared.kind]} "
         of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
