@@ -18,6 +18,7 @@ import matplotlib
 from matplotlib.patches import Ellipse, Rectangle
 
 from ..processing.figure_colours import figure_params
+from ..processing.plot_style import ground_is_dark
 from ..tools.preview import contrast_colors, halo
 from ..tools.roi_stats import Region, name_place, names_shown
 from ..ui.busy import busy
@@ -155,9 +156,10 @@ class _StandIn(Stead):
 
     def __init__(self, pane, figure, dark, shown, compact):
         super().__init__(pane)
+        self.on_screen = False
         self.figure = figure
         self.canvas = figure.canvas
-        self.plot_is_dark = dark
+        self.plot_is_dark = ground_is_dark(pane.plot_settings, dark)
         self.compact_plot = pane.compact_plot and compact
         self.plot_axes = shown.axes
         self.plot_colorbar = shown.colorbar
@@ -176,9 +178,6 @@ class _StandIn(Stead):
             self.shape_annotations, self.text_annotations, self.arrow_annotations = [], [], []
             self.series_layers = ()
         self.settings_windows, self.overlay_cards = {}, {}  # (they show what the pane's own drawing found)
-
-    def _fit_title(self, title):
-        return title  # (whoever lays the figure out breaks it: core/figure_page.py)
 
 
 def _draw_regions(drawing):

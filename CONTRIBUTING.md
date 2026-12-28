@@ -226,8 +226,11 @@ or to read a header. What concerns many files is asked by one command
 answers with the server inside the process (`tests/ssh_standin.py`).
 
 **Files the user keeps** get their name from `ui/saving.ask_save_path()`, which
-adds the extension that was left out and asks before a file is replaced. They
-are written through `utils/whole_files.whole_file(path)`, which gives them that
+starts in the folder of what was saved last, whatever it was, adds the extension
+that was left out and asks before a file is replaced. (A dialog of its own does
+the same with `save_folder()`, `remember_folder()` and `may_replace()`.) The name
+proposed says when and what, of an image `telling_name()`. They are written
+through `utils/whole_files.whole_file(path)`, which gives them that
 name once they are complete, and what a server sent is looked at with
 `check_whole()` before. What was saved, and where, is said with `toast()` over
 the image, which nobody has to close.

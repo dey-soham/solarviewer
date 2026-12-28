@@ -17,7 +17,6 @@ GUTTER_LINE = 15
 KP_HEIGHT = 56
 LABEL_HEIGHT = 14  # of a bar's
 STRIP_HEIGHT = 42
-LINE_COLOUR = "accent_text"  # data on the page's ground, as the band's radio lane
 KP_MOST = 9
 
 
@@ -161,7 +160,7 @@ class SeriesStrip(IndexStrip):
         if self.zero and self.low <= 0 <= self.high:
             painter.setPen(QPen(QColor(palette["text_3"]), 1))
             painter.drawLine(QPointF(body.left(), y(0)), QPointF(body.right(), y(0)))
-        painter.setPen(QPen(QColor(palette[LINE_COLOUR]), 1.2))
+        painter.setPen(QPen(QColor(palette["curve"]), 1.2))
         hours = self.step / 60
         run = []
 
@@ -228,7 +227,7 @@ class KpStrip(IndexStrip):
                 continue
             left, right = x(index * 3) + 1, x((index + 1) * 3) - 1
             tone = storm_tone(value)
-            colour = QColor(palette[tone or "accent_soft"])
+            colour = QColor(palette[tone or "fill_hover"])
             if tone:
                 colour.setAlpha(170)
             bar = QRectF(left, y(value), right - left, body.bottom() - y(value))
@@ -243,7 +242,7 @@ class KpStrip(IndexStrip):
             if painter.fontMetrics().horizontalAdvance(label) + SPACE_XS <= right - left:
                 painter.drawText(QRectF(left, place, right - left, LABEL_HEIGHT), Qt.AlignCenter, label)
         if self.hp30:
-            painter.setPen(QPen(QColor(palette[LINE_COLOUR]), 1))
+            painter.setPen(QPen(QColor(palette["curve"]), 1))
             run = []
             for index, value in enumerate(self.hp30):
                 if value is None:

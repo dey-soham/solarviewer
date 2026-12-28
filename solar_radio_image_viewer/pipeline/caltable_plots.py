@@ -31,8 +31,7 @@ from .caltables import (
 )
 
 COLOURS = ("#1f77b4", "#ff7f0e")  # of the first and the second polarization
-FONT_SIZE = 9  # (that of ui.plot_theme)
-NOTE_SIZE = 8
+FONT_SIZE = 9  # (of all text but titles, as in ui.plot_theme)
 DENSE = 800  # points in a plot, from which on they are small dots
 DAY = 86400  # seconds
 TIME_STEPS = (  # seconds between the ticks of a time axis: parts of a day, then days
@@ -69,7 +68,7 @@ class _AntennaLocator(Locator):
     def tick_values(self, vmin, vmax):
         first, last = max(0, math.ceil(vmin)), min(self._count - 1, math.floor(vmax))
         box = self.axis.axes.bbox
-        name = NOTE_SIZE * self.axis.figure.dpi / 72 * 1.35  # (the height of a line, px)
+        name = FONT_SIZE * self.axis.figure.dpi / 72 * 1.35  # (the height of a line, px)
         room = max(1, (box.width if self.axis.axis_name == "x" else box.height) / name)
         step = next(
             s * 10**p for p in range(9) for s in (1, 2, 5) if (last - first + 1) / (s * 10**p) <= room
@@ -86,7 +85,7 @@ class _ValueLocator(MaxNLocator):
         self._most = most
 
     def tick_values(self, vmin, vmax):
-        line = NOTE_SIZE * self.axis.figure.dpi / 72 * 1.35  # (its height, px)
+        line = FONT_SIZE * self.axis.figure.dpi / 72 * 1.35  # (its height, px)
         room = int(self.axis.axes.bbox.height / line) - 1
         self.set_params(nbins=max(1, min(self._most, room)))
         return super().tick_values(vmin, vmax)
@@ -102,7 +101,7 @@ class _TimeLocator(Locator):
     def tick_values(self, vmin, vmax):
         first, last = vmin * DAY, vmax * DAY
         dated = first // DAY != last // DAY
-        em = NOTE_SIZE * self.axis.figure.dpi / 72  # (a digit is 0.64 of it wide)
+        em = FONT_SIZE * self.axis.figure.dpi / 72  # (a digit is 0.64 of it wide)
         for number, self.step in enumerate(TIME_STEPS):
             letters = max(len(self._time(0)), 10 if dated else 0)
             if (0.64 * letters + 0.5) * em * (last - first) <= self.step * self.axis.axes.bbox.width:
@@ -150,7 +149,7 @@ def _titled(figure, table, choice, title, palette, marker="+"):
     elif marker:
         figure.legend(
             [Line2D([], [], color=colour, marker=marker, linestyle="") for colour in COLOURS],
-            names, loc="upper right", ncols=2, frameon=False, fontsize=NOTE_SIZE,
+            names, loc="upper right", ncols=2, frameon=False, fontsize=FONT_SIZE,
             labelcolor=palette["text_2"], handletextpad=0.1, columnspacing=1.2,
             borderpad=0.2, borderaxespad=0.4,
         )
@@ -198,7 +197,7 @@ def _not_too_close(ax, what):
     least = 1 if what == "Phase" else 0.01 * abs(middle)
     if high - low < least:
         ax.set_ylim(middle - least / 2, middle + least / 2)
-    ax.yaxis.get_offset_text().set_fontsize(NOTE_SIZE)
+    ax.yaxis.get_offset_text().set_fontsize(FONT_SIZE)
 
 
 def _marks(points):
@@ -237,8 +236,8 @@ def _antenna_grid(figure, table, choice, palette, xlabel, ylabel, what, plot):
             ax.text(
                 0.5, 0.5, "All flagged" if _blank(choice, antenna) == "flagged" else "No solutions",
                 transform=ax.transAxes, ha="center", va="center",
-                fontsize=NOTE_SIZE, color=palette["text_3"],
-                backgroundcolor=palette["canvas"],  # (over the line between two windows)
+                fontsize=FONT_SIZE, color=palette["text_3"],
+                backgroundcolor=palette["surface"],  # (over the line between two windows)
             )
         if antenna + columns >= count:  # (the lowest plot of its column)
             ax.tick_params(labelbottom=True)
@@ -375,7 +374,7 @@ def _maps(figure, table, choice, palette, maps, names, label, unit="", extend="n
             )
 
         ax.format_coord = reading
-        channels.number(ax, 5, 40, color=palette["canvas"], linewidth=2)
+        channels.number(ax, 5, 40, color=palette["surface"], linewidth=2)
     _name_antennas(axes[0].yaxis, table)
     figure.supxlabel(channels.name, color=palette["text_3"], fontsize=FONT_SIZE)
     scale = figure.colorbar(image, ax=list(axes), label=label, extend=extend)
@@ -388,13 +387,15 @@ def _gains(choice):
 
 
 def _dark(palette):
-    return np.mean(to_rgb(palette["canvas"])) < 0.5
+    return np.mean(to_rgb(palette["surface"])) < 0.5
 
 
 def _phase_colours(palette):
     """Colours that meet at 180 and -180 degrees, with 0 far from the colour
-    of the background, which is that of flagged channels."""
-    return {"cmap": "twilight_shifted" if _dark(palette) else "twilight", "vmin": -180, "vmax": 180}
+    of the background, which is that of flagged channels (in the dark theme,
+    where the card is nearly as dark as 180 degrees, they are holes in it)."""
+    colours = colormaps["twilight_shifted"].with_extremes(bad=palette["canvas"]) if _dark(palette) else "twilight"
+    return {"cmap": colours, "vmin": -180, "vmax": 180}
 
 
 def waterfall(figure, table, choice, palette):
@@ -478,7 +479,7 @@ def rms_per_antenna(figure, table, choice, palette):
     ax.annotate(
         f"Median + 2σ ({limit:.2g})", (1, limit), xycoords=("axes fraction", "data"),
         xytext=(-4, 3), textcoords="offset points", ha="right",
-        fontsize=NOTE_SIZE, color=palette["text_3"],
+        fontsize=FONT_SIZE, color=palette["text_3"],
     )
 
     def reading(x, _y):
@@ -582,7 +583,7 @@ def crossphase(figure, result, palette):
     ax.set_ylabel("Crossphase (°)")
     ax.xaxis.get_major_formatter().set_useOffset(False)
     ax.grid(linewidth=0.5)
-    ax.legend(fontsize=NOTE_SIZE)
+    ax.legend(fontsize=FONT_SIZE)
 
     def reading(x, _y):
         channel = np.nanargmin(np.abs(freq - x))
