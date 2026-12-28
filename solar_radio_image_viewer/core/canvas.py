@@ -201,6 +201,7 @@ class _ImageCanvas(FigureCanvas):
         painter.scale(1 / self.device_pixel_ratio, 1 / self.device_pixel_ratio)
         top = int(self.figure.bbox.height) - high  # (drawn for another height it stands at the foot)
         painter.drawImage(0, top, QImage(drawn, wide, high, QImage.Format_RGBA8888))
+        painter.end()  # (not by itself: an error met in the drawing above can keep this call's names for a while)
 
     def keyPressEvent(self, event):
         if self._view_key_handler(event):
