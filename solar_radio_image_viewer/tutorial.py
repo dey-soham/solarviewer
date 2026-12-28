@@ -476,8 +476,8 @@ SECTIONS = (
             Item("{File > Open session…} opens it as it was. So do {File > Open recent}, the file dropped "
                  "on the window, and %%solarviewer burst.svsession%%.",
                  "File > Open session…"),
-            "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
-            "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
+            "With images open, SolarViewer asks first: **Open in new tabs** keeps them, **Replace what "
+            "is open** closes their tabs. The tab that was in front comes first; **Cancel** "
             "keeps the tabs that have opened so far, or, before the first has, what was open.",
         )),
         Bullets((
