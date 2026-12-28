@@ -625,18 +625,27 @@ class TimeRow(QWidget):
             painter.setPen(QColor(palette["accent_text"]))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(0, 0, int(left) - SPACE_S, self.height() - 1)
-        if self.has_time() and self.axis.chosen is not None:
-            painter.setPen(QPen(QColor(palette["accent_text"]), 1, Qt.DashLine))
-            for hours in self.axis.chosen:
-                x = self.axis.x_of(hours, self)
-                if left <= x <= right:
-                    painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
-        if self.has_time() and self.axis.cursor is not None:
-            paint_cursor(painter, self.axis.x_of(self.axis.cursor, self), self.height(), left, right, palette)
+        if self.has_time():
+            for hours in self.axis.chosen or ():
+                self._paint_time(painter, hours, palette["accent_text"], palette, Qt.DashLine)
+            if self.axis.cursor is not None:
+                self._paint_time(painter, self.axis.cursor, palette["text_2"], palette)
         if self._drag is not None:
             shade = QColor(palette["accent_text"])
             shade.setAlpha(60)
             painter.fillRect(QRectF(self._press, 0, self._drag - self._press, self.height()), shade)
+
+    def _paint_time(self, painter, hours, colour, palette, style=Qt.SolidLine):
+        """A line down the row at ``hours``. What it lies on can be as dark or as
+        light as itself: it has an edge in the window's ground."""
+        if not self.axis.start <= hours <= self.axis.end:
+            return
+        x = self.axis.x_of(hours, self)
+        edge = QColor(palette["window"])
+        edge.setAlpha(160)
+        for pen in (QPen(edge, 3), QPen(QColor(colour), 1, style)):
+            painter.setPen(pen)
+            painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
 
     def mousePressEvent(self, event):
         left, right = self.column()
@@ -670,6 +679,7 @@ class TimeRow(QWidget):
 
 
 def paint_cursor(painter, x, height, left, right, palette):
+    """The time marked in the saved picture, as 1.4 has it."""
     if left <= x <= right:
         painter.setPen(QPen(QColor(palette["text_2"]), 1))
         painter.drawLine(QPointF(x, 0), QPointF(x, height))
@@ -1168,6 +1178,8 @@ class SpectrumViewer(LargeView):
         marks = [] if registration is None or axis.cursor is None else registration.marks(axis.cursor)
         self.view.set_marks(marks)
         line = f"The line is at {axis.cursor_text()} UTC, the time marked" if marks else ""
+        if not marks and registration is not None and axis.cursor is not None:
+            line = f"{axis.cursor_text()} UTC, the time marked, is not in this picture"
         self.note.setText(" · ".join(filter(None, (line, note))))
 
     def step(self, by):
