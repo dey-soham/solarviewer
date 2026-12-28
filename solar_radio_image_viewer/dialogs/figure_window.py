@@ -4,10 +4,12 @@ which kind of file, with the file itself as the preview.
 
 It is one window for every figure. What the figure is of, what is chosen for it
 and what draws it is a ``Subject``: that of images, and what they have to be asked
-besides, is in dialogs/export_figure.py. A plot of any window is an ``OfPlot``, and
-this is all that it takes::
+besides, is in dialogs/export_figure.py. A plot of any window is an ``OfPlot``, if
+Matplotlib draws it on the screen as well, and this is all that it takes::
 
     save_plot(self, OfPlot("bp.bcal · Amplitude over time", self.figure, draw), "bp.bcal_amplitude")
+
+or, where the screen is painted by other means, ``Drawn``, which draws it for the file.
 
 Nothing here loads CASA: the windows that are programs of their own have it too.
 """
@@ -264,6 +266,57 @@ class OfPlot(Subject):
         return Page(figure, scale, dark)
 
 
+class Drawn(Subject):
+    """A plot that the widget ``plot`` shows on the screen, and that ``draw`` puts on an
+    empty figure for its file. The first time that is on white and as wide as a page of
+    a paper, as SolarViewer 1.4 has written every one. ``what`` names it in the window,
+    ``title`` in the file."""
+
+    shape = 9, 5  # its width to its height, until a height is chosen or it is to be as on the screen
+    drawn_text = 10  # points, the size of the text as it is drawn
+    called = "the plot"  # what the text may leave no room for
+    auto = "Auto: as wide as on the screen", "Auto: as on the screen, or on paper as tall as suits its width"
+
+    def __init__(self, plot, what="", title=""):
+        self._plot, self._what, self._title = plot, what, title
+        shown = {key: True for key, _name, _tip in self.shows}
+        self.choices = Choices.last(self.setting, size="page", dark=False, shown=shown)
+
+    def draw(self, figure, dark, **shown):
+        """On the empty ``figure``, black on white or in the ``dark`` look, with those of
+        the things that can be left out which are ``shown``."""
+        raise NotImplementedError
+
+    def title(self):
+        return self._title
+
+    def subject(self):
+        return self._what
+
+    def no_room(self):
+        return self.called, super().no_room()[1]
+
+    def text_on_screen(self):
+        return FONT_CAPTION
+
+    def page_in_steps(self):
+        (width, height), dark, plot = self.sides(), self.choices.dark, self._plot
+        scale = self.text() / self.drawn_text
+        wide = width / INCH or plot.width() / plot.logicalDpiX()
+        across, up = (plot.width(), plot.height()) if self.choices.size == ON_SCREEN else self.shape
+        tall = height / INCH or wide * up / across
+        figure = Figure((wide / scale, tall / scale), dpi=300, layout="constrained")
+        FigureCanvasAgg(figure)
+        self.draw(figure, dark, **self.choices.shown)
+        if height:  # (a drawing with much to say makes itself taller, but not than somebody chose)
+            figure.set_figheight(tall / scale)
+        yield
+        if min(lay_out(figure)) < TOO_SMALL:
+            raise NoRoom
+        figure.set_layout_engine("none")  # (it is laid out once, for all resolutions)
+        return Page(figure, scale, dark, self.title())
+
+
 def lay_out(figure):
     """Place the plots of ``figure``. Returns how wide the narrowest and how tall the
     lowest of them is, in inches, both 0 if there is no room for them."""
@@ -293,7 +346,7 @@ def _named_as_in_a_theme(dark):
 
 
 def save_plot(parent, of, name):
-    """The window for the plot ``of`` (an OfPlot), over ``parent``. Its file has
+    """The window for the plot ``of`` (an OfPlot, or one that is Drawn), over ``parent``. Its file has
     the ``name`` at first, a path without its ending."""
     window = FigureWindow(parent, of, lambda window: _written(window, name))
     window.exec_()

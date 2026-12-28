@@ -18,7 +18,19 @@ from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatte
 from matplotlib.transforms import Bbox, TransformedBbox
 
 from ..processing.figure_colours import figure_palette
-from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, time_step, time_texts, utc, value_texts
+from .spectra_common import (
+    AUTO,
+    PERCENTILES,
+    log_steepness,
+    on_one_day,
+    rebin,
+    round_times,
+    time_axis_name,
+    time_step,
+    time_texts,
+    utc,
+    value_texts,
+)
 from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
 
@@ -158,9 +170,9 @@ class _Times(Locator):
         low, high = ((x - DAY0) * 86400 for x in sorted(self.axis.get_view_interval()))
         points = max(self.axis.axes.get_window_extent().width * 72 / self.axis.axes.figure.dpi, 1)
         step = time_step(low, high, points / self.ROOM, points / self.ROOM_OF_MINUTES)
-        if step < 1 or low // 86400 != high // 86400:
+        if step < 1 or not on_one_day(round_times(low, high, step)):
             step = time_step(low, high, points / self.ROOM_OF_MORE, points / self.ROOM_OF_MINUTES)
-        return DAY0 + np.arange(np.ceil(low / step - 1e-6), np.floor(high / step + 1e-6) + 1) * step / 86400
+        return DAY0 + round_times(low, high, step) / 86400
 
 
 class _TimeNames(Formatter):
@@ -177,10 +189,9 @@ class _TimeNames(Formatter):
 
 def name_times(ax):
     """The times along ``ax``, in UTC with their date below."""
-    first, last = (utc((x - DAY0) * 86400, 3) for x in ax.get_xlim())
     ax.xaxis.set_major_locator(_Times())
     ax.xaxis.set_major_formatter(_TimeNames())
-    ax.set_xlabel(f"UTC · {first:%Y-%m-%d}" + (f" – {last:%Y-%m-%d}" if last.date() != first.date() else ""))
+    ax.set_xlabel(time_axis_name(*((x - DAY0) * 86400 for x in ax.get_xlim())))
 
 
 class _Round(AutoLocator):
