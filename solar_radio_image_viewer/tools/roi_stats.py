@@ -1008,11 +1008,6 @@ class RoiStatsMixin:
         """After a plot or a change of tool: the regions painted again, and
         measured again if the image changed under them. (One that is off this
         image stays: the next may reach there, as the last one did.)"""
-        if getattr(self, "_passing_image", False):
-            # A file loaded as it is on the way to its conversion, unseen
-            # (a step through converted images): the regions are placed
-            # on, and measured in, the image it becomes
-            return
         if self.regions and self._measured_data is not self.current_image_data:
             self._measure_selected()
         self.region_tool_changed()

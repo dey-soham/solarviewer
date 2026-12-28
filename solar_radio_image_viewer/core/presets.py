@@ -27,9 +27,11 @@ import numpy as np
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.fits_io import is_fits
+from ..processing.image_data import default_rms_box
 from ..processing.image_meta import fits_header
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
-from ..processing.ranges import display_range, range_found  # noqa: F401
+from ..processing.ranges import display_range, range_found
+from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.looks import as_shown, difference_look, usual_look
 from ..ui.searchable_combobox import Look, colormap_name
@@ -235,8 +237,8 @@ class PresetsMixin:
 
     ``about_the_middle``, ``blank_product_note``, ``choose_range``, ``cmap_combo``,
     ``current_header``, ``current_image_data``, ``current_rms_box``, ``difference_of``, ``display_data``,
-    ``display_unit``, ``gamma_entry``, ``imagename``, ``is_ratio``, ``plot_image``, ``put_gamma``,
-    ``set_range``, ``show_range``, ``show_range_preset``,
+    ``display_unit``, ``_factor``, ``gamma_entry``, ``imagename``, ``is_ratio``, ``plot_image``, ``put_gamma``,
+    ``read_as_it_is``, ``set_range``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
     """
@@ -270,8 +272,20 @@ class PresetsMixin:
         else is to be said of it: of this image, or of all where they are in
         one (image_range.py). That of a difference reaches as far to both
         sides of no change."""
-        vmin, vmax, note = self.one_range.of_all(mode) or self._range_found(mode)
+        found = self.one_range.of_all(mode)
+        if found is None and self.read_as_it_is is not None:
+            return *self._range_of_file(mode), ""
+        vmin, vmax, note = found or self._range_found(mode)
         return *self.about_the_middle(vmin, vmax), note
+
+    def _range_of_file(self, mode):
+        """The same for an image just converted: found in its file as it is, so that
+        it is the same one in every view (an image turned to Solar XY has corners
+        without a value), and multiplied as the values are."""
+        own = self.read_as_it_is
+        vmin, vmax, _found_by = range_found(own.pix, mode, default_rms_box(own.pix.shape))
+        times = 1 if uses_rms(own.stokes) or self.is_ratio() else self._factor
+        return tuple(end * times for end in display_range(*self.about_the_middle(vmin, vmax)))
 
     def _range_found(self, mode):
         """range_by's work, of the values as they are."""
