@@ -720,7 +720,7 @@ class RoiStatsMixin:
     ``annotations_can_be_held``, ``_annot_press_at``, ``canvas``,
     ``chosen_annotations``, ``close_overview``, ``content_changed``,
     ``current_image_data``, ``current_wcs``, ``_downsample``,
-    ``end_tool``, ``export_region_btn``, ``fit_gaussian_btn``, ``flux_of``,
+    ``end_tool``, ``export_region_btn``, ``fit_gaussian_btn``, ``fits``, ``flux_of``,
     ``histogram_btn``, ``info_label``, ``_is_already_hpc``,
     ``keep_card_clear``, ``_measure_press``, ``_nav_axes``, ``noise_box``, ``own_label``,
     ``page``, ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
@@ -738,9 +738,10 @@ class RoiStatsMixin:
         and of the active pane in short in the status line."""
         self.show_region_numbers(found)
         self.stats_table.show()  # (hidden until there are statistics)
-        for button, tip in self._region_uses.items():
-            button.setEnabled(found.values > 0)
-            button.setToolTip(tip if found.values else "Every pixel in the region is blank")
+        blank = "" if found.values else "Every pixel in the region is blank"
+        for button, why in ((self.histogram_btn, blank), (self.fit_gaussian_btn, self.fits.why_not(self.selected_region))):
+            button.setEnabled(not why)
+            button.setToolTip(why or self._region_uses[button])
         page = getattr(self, "page", None)
         if page is None or page.active_pane is self:  # (not a pane whose region only follows)
             self.show_status_message(self.region_in_short(found))

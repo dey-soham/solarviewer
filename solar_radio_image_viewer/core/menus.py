@@ -16,7 +16,7 @@ from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
-from ..processing.dependencies import NO_COORDINATES
+from ..processing.dependencies import NO_SKY
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
 from ..ui.background import Cancelled, run_in_thread
@@ -217,7 +217,7 @@ def all_in(menu):
 
 
 def _why_no_sky(pane):
-    return "" if pane.current_wcs is not None else NO_COORDINATES[:1].upper() + NO_COORDINATES[1:]
+    return "" if pane.current_wcs is not None else NO_SKY
 
 
 def _group_of_stokes(name):
@@ -795,7 +795,8 @@ class MenusMixin:
         add("annotate arrow", partial(self.annotate_with, "arrow"), "Drag from its tail to its head", IMAGE_NEEDED)
         self._heading(menu, "Regions")
         add("fit a source", self.fit_2d_gaussian,
-            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED)
+            "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED,
+            why=lambda pane: pane.fits.why_not(pane.selected_region))
         add("delete", self.delete_selected, "Delete what is selected: a region, a measured line, annotations", IMAGE_NEEDED,
             words=self._words_of_delete, why=lambda pane: "" if self._selected(pane)[0] else SELECTED_NEEDED)
         add("delete regions", self.clear_regions, "Delete every region on this image", REGIONS_NEEDED)

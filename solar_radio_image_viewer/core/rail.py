@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..processing.dependencies import NO_COORDINATES
+from ..processing.dependencies import NO_COORDINATES, NO_SKY
 from ..processing.plot_style import USUAL_DIAMETER
 from ..shape_annotations import pixel_scales_deg
 from ..tools import RegionMode
@@ -277,7 +277,7 @@ class RailMixin(ToolCardMixin):
                 "The picture has not gone to one of these yet"
             )
             if action in (self.sun_action, self.zoom_60arcmin_action) and self.current_wcs is None:
-                why_not = NO_COORDINATES[:1].upper() + NO_COORDINATES[1:]
+                why_not = NO_SKY
             entry.setEnabled(not why_not)
             entry.setToolTip(why_not)
         menu.setToolTipsVisible(True)
