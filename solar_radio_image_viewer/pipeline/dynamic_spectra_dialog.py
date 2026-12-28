@@ -231,17 +231,17 @@ def run_stage_text(log):
     "": the rows take the bar to 100%, and the writing comes after them."""
     stage = log.info.get("stage")
     if stage == "writing":
-        return "Writing the FITS file…"
+        return "Writing the FITS file"
     if stage == "plotting":
-        return "Drawing the plot…"
+        return "Drawing the plot"
     if stage == "done":
-        return "Finishing…"
+        return "Finishing"
     if log.total > 0:
-        return "Finishing the spectrum…" if log.done >= log.total else ""
+        return "Finishing the spectrum" if log.done >= log.total else ""
     if stage == "reading":
-        return f"Opening {count_sets(log.info.get('found'))}…"
+        return f"Opening {count_sets(log.info.get('found'))}"
     if stage in ("inputs", "plan"):
-        return "Preparing the data…"
+        return "Preparing the data"
     return ""
 
 
@@ -3732,7 +3732,7 @@ class DynamicSpectraDialog(WorkWindow):
             self._tick_timer.start(1000)
         else:
             self._tick_timer.stop()
-        self.start_job({STARTING: "Starting", DOWNLOADING: "Downloading the result"}.get(state, self.JOB), self._stop_run)
+        self.start_job("Downloading the result" if state == DOWNLOADING else self.JOB, self._stop_run)
         self.stop_btn.setToolTip(stop)
         self._tick()
         self._update_state()
@@ -3747,8 +3747,13 @@ class DynamicSpectraDialog(WorkWindow):
         self._offer_resume()  # (the others that were left on the server)
 
     def _say_run(self, figure, text="", tone=None):
-        """What the page of the run says."""
-        self.run_page.heading.setText(self.JOB)
+        """What the page of the run says: where it is, and what it is at (how far,
+        and the time left, are in the foot)."""
+        if self._state in (REMOTE, DOWNLOADING) or self._is_server():
+            host = server_name(self._conn) if self._conn is not None else "the server"
+            self.run_page.heading.setText(f"{'From' if self._state == DOWNLOADING else 'On'} {host}")
+        else:
+            self.run_page.heading.setText("On this computer")
         self.run_page.say(figure, text, tone)
 
     def _log(self, text):
@@ -4033,7 +4038,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._remote_result = remote_path
         self._enter(DOWNLOADING)
         self._show_title("Downloading")
-        self._say_run("Downloading", f"The spectrum is made. It is copied to {told_folder(self._p['download_dir'])}")
+        self._say_run("The spectrum is made", f"It is copied to {told_folder(self._p['download_dir'])}")
         self._fetch = _Fetch(
             self._remote(), self._conn, self._handle, self._p["download_dir"],
             self._p["saveplot"],
@@ -4246,23 +4251,18 @@ class DynamicSpectraDialog(WorkWindow):
         lost = silent or remote and self._unknown_reason and self._unknown_node is None
         goes_on = known and not lost and not self._stopping
         stage = run_stage_text(log)
-        share = f"{100 * log.done / log.total:.0f}%" if log.total > 0 else ""
         lines = []
         if self._stopping:
             figure = "Stopping…"
         elif pending:
             figure = "In the queue"
             lines.append(f"Waiting in the Slurm queue{queue_text(self._slurm_reason)}")
-        elif stage and log.total <= 0:
-            figure = "Starting"
-            lines.append(stage)
         elif stage:
-            figure = "Almost done"
-            lines.append(stage)
-        elif share:
-            figure = share + (" when last seen" if lost else "")
-            what = "autocorrelations" if log.info.get("autocorr") else "baselines"
-            lines.append(f"Averaging the {what} of {count_sets(log.info.get('ms') or log.info.get('found'))}")
+            figure = stage
+        elif log.total > 0:
+            figure = f"Averaging the {'autocorrelations' if log.info.get('autocorr') else 'baselines'}"
+            if lost:
+                lines.append(f"{100 * log.done / log.total:.0f}% done when last seen")
         elif not known:  # (picked up again, and not answered for yet)
             figure = "No answer yet" if silent else "Job not found" if self._gave_up else "Asking the server"
             lines += [] if silent or self._gave_up else ["How the job is doing is known in a moment"]
@@ -4345,15 +4345,19 @@ class DynamicSpectraDialog(WorkWindow):
         info, handle, facts = self._runlog.info, self._handle, []
         if info.get("ntime") and info.get("nfreq"):
             facts.append(("Makes", f"{info['ntime']:,} times × {info['nfreq']:,} channels", ""))
+        sets = info.get("ms") or info.get("found")
+        if sets:
+            facts.append(("From", count_sets(sets) if sets > 1 else "One Measurement Set", ""))
         fits = self._params.get("outfits", "")
         if self._state == REMOTE and handle is not None:
-            job = ("Job", f"Slurm job {handle.pid_or_slurm_id} on {handle.host}", "") if handle.mode == "slurm" else (
-                "Runs on", handle.host, "")
-            facts += [("File", posixpath.basename(fits), fits), job, ("Its log", handle.log_path, "")]
+            facts.append(("File", posixpath.basename(fits), fits))
+            if handle.mode == "slurm":
+                facts.append(("Slurm job", handle.pid_or_slurm_id, ""))
+            facts.append(("Its log", handle.log_path, ""))
         else:
             facts.append(("File", os.path.basename(fits), as_typed(fits)))
             if info.get("ncpu"):
-                facts.append(("Runs on", f"this computer, {info['ncpu']} CPU{'s' if info['ncpu'] != 1 else ''}", ""))
+                facts.append(("CPUs", str(info["ncpu"]), ""))
         self.run_facts.say(facts)
 
     # --- ending
