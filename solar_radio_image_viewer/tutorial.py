@@ -2091,9 +2091,9 @@ class MainWindowFigure(QWidget):
             centre.setX(min(max(centre.x(), r + 1), self.width() - r - 1))
             centre.setY(min(max(centre.y(), r + 1), self.height() - r - 1))
             painter.setPen(QPen(QColor(p["window"]), 2))
-            painter.setBrush(QColor(p["accent"]))
+            painter.setBrush(QColor(p["text"]))
             painter.drawEllipse(centre, r, r)
-            painter.setPen(QColor(p["on_accent"]))
+            painter.setPen(QColor(p["window"]))
             painter.drawText(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r), Qt.AlignCenter, str(number))
 
 

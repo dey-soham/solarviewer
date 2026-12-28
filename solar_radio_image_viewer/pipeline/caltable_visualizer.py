@@ -39,7 +39,7 @@ from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.icons import set_icon
 from ..ui.plot_theme import figure_toolbar, style_figure
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
@@ -557,7 +557,7 @@ class VisualizationApp(QMainWindow):
         help_button.clicked.connect(self.show_shortcuts_dialog)
         corner = QWidget()
         corner_layout = QHBoxLayout(corner)
-        corner_layout.setContentsMargins(0, 0, 0, SPACE_S)  # (level with the tabs' names)
+        corner_layout.setContentsMargins(0, SPACE_XS, 0, SPACE_XS)  # (level with the tabs' names)
         corner_layout.addWidget(help_button)
         self.tab_control.setCornerWidget(corner)
         main_layout.addWidget(self.tab_control)

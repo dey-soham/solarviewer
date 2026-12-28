@@ -730,7 +730,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
             return
         on, options = self.process_switch.isChecked(), self.options()
         muted = theme_manager.palette["text_3" if self.form.isEnabled() else "text_off"]
-        self.processing_title.setText(switch.title + _muted(f" · {switch.aside}", muted))
+        self.processing_title.setText(switch.title + (_muted(f" · {switch.aside}", muted) if switch.aside else ""))
         self.processing_desc.setText(facts((source.processing(options) if on else switch.off) + source.besides(options)))
         for key, (_text, tip, _default) in OPTION_TEXTS.items():
             usable = on or key not in switch.governs

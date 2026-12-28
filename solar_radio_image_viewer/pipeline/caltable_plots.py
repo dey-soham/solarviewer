@@ -392,8 +392,10 @@ def _dark(palette):
 
 def _phase_colours(palette):
     """Colours that meet at 180 and -180 degrees, with 0 far from the colour
-    of the background, which is that of flagged channels."""
-    return {"cmap": "twilight_shifted" if _dark(palette) else "twilight", "vmin": -180, "vmax": 180}
+    of the background, which is that of flagged channels (in the dark theme,
+    where the card is nearly as dark as 180 degrees, they are holes in it)."""
+    colours = colormaps["twilight_shifted"].with_extremes(bad=palette["canvas"]) if _dark(palette) else "twilight"
+    return {"cmap": colours, "vmin": -180, "vmax": 180}
 
 
 def waterfall(figure, table, choice, palette):
