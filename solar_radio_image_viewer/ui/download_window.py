@@ -1052,6 +1052,7 @@ class GetData(WorkSides):
         self.setModal(False)
         self.viewer, self.opener = viewer, opener
         self._given = set()  # the files that came from here: they are nobody's "my image"
+        self._bound_for = {}  # the number of a side -> the time it goes to once it is in front
         self._behind = None  # its button in the main window's status line
         self._told = None  # (the notice of the main window, what it says of a download that has ended)
         self._closing = False
@@ -1072,7 +1073,21 @@ class GetData(WorkSides):
     def show_side(self, number):
         side = super().show_side(number)
         if side is not None:
+            time = self._bound_for.pop(number, None)
+            if time is not None and not side.at_work():
+                side.go_to(*time)
             self._side_changed()
+        return side
+
+    def open_on(self, number, moment=None, until=None, source=None):
+        """Show the side ``number``, set to a ``source`` of its data. The time ``moment``,
+        or from there ``until``, is for the other side too: of a flare one wants images
+        and spectra. Returns the side, None if its loading was cancelled."""
+        self.look_at_image(anew=not self.isVisible())
+        self._bound_for = {} if moment is None else dict.fromkeys(range(len(SIDES)), (moment, until))
+        side = self.show_side(number)
+        if side is not None and source is not None and not side.at_work():
+            side.choose_source(source)
         return side
 
     def step_tab(self, step):
@@ -1344,15 +1359,8 @@ def show_get_data(number, opener=None, moment=None, until=None, source=None):
             keeper.get_data_window = window
             if viewer is None:
                 CloseWithOpener(window, opener)
-    window.look_at_image(anew=not window.isVisible())
-    side = window.show_side(number)
-    if side is None:
+    if window.open_on(number, moment, until, source) is None:
         return None
-    if not side.at_work():
-        if source is not None:
-            side.choose_source(source)
-        if moment is not None:
-            side.go_to(moment, until)
     bring_up(window)
     if opener is None:
         close_on_interrupt(window)
