@@ -308,7 +308,7 @@ class MenusMixin:
         self._action(menu, "Export figure…", self.export_data,
                      "Save the plot for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)",
                      ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
-        export = menu.addMenu("Export image as")
+        export = self.image_data_menu = menu.addMenu("Export image as")
         self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
                      "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes",
@@ -325,7 +325,7 @@ class MenusMixin:
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
                      "Save the image in brightness temperature (K), with all its Stokes planes",
                      needs=IN_KELVIN)
-        export = menu.addMenu("Export region as")
+        export = self.region_data_menu = menu.addMenu("Export region as")
         self.needs(export.menuAction(), REGION_NEEDED)
         self._action(export, "Sub-image…", self.save_sub_image,
                      "Save the image's part in the selected region as FITS or a CASA image",

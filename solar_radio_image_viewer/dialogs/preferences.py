@@ -412,6 +412,7 @@ class PreferencesDialog(QDialog):
             f"Starting again changes {' and '.join(waiting)}. The images that are open come back.",
             "Restart now",
             "Later",
+            loses=False,
         )
         self.accept()
         if restart:

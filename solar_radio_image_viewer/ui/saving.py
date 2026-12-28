@@ -1,31 +1,94 @@
 """
 Saving a file where the user says, and showing where it is.
+
+Whatever is saved, the dialog that asks for the place starts in the folder of
+what was saved last; before anything was, in that of the data.
 """
 
 import os
+import re
 
-from PyQt5.QtCore import QBuffer, QUrl
+from PyQt5.QtCore import QBuffer, QSettings, QUrl
 from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import QFileDialog, QMessageBox
+from PyQt5.QtWidgets import QFileDialog
 
 from ..processing.fits_io import is_casa_image
+from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
+from .errors import ask
+from .recent_files import ask_disk
+
+FOLDER = "save/folder"  # (setting) of what was saved last
+
+TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC")
+MHZ = re.compile(r"([\d.]+) MHz")
+# What a title says that a name need not, or says in signs that not every
+# keyboard has: fractions of a second, "Channel 3 / 5", "40.0–120.0 MHz"
+SHORTER = ((r"(:\d\d)\.\d+", r"\1"), (r"^(\w+ \d+) / \d+$", r"\1"), ("–", "-"), ("−", "minus"), (",", ""))
+NOT_IN_NAMES = re.compile(r'[\\/:*?"<>|\s]+')  # (of files, on any system)
+
+
+def save_folder(first=""):
+    """Where a dialog that saves starts: the folder of what was saved last, if
+    it is still there, else ``first``."""
+    last = saved(FOLDER, "")
+    return last if last and ask_disk(os.path.isdir, [last]).get(last) else first
+
+
+def remember_folder(path):
+    """The next dialog that saves starts in the folder of ``path``."""
+    QSettings("SolarViewer", "SolarViewer").setValue(FOLDER, os.path.dirname(os.path.abspath(path)))
+
+
+def telling_name(titles):
+    """The name, without an extension, of a file with images that have these
+    ``titles``, each a list of facts: when they were taken, then what they have
+    in common, "2023-03-10 13.26.41 UTC 110.74 MHz", or of several "2023-03-10
+    13.25.00-13.29.54 UTC 110.74 MHz 6 images". "" if one says no time: the
+    name of its file says more, then."""
+    for long, short in SHORTER:
+        titles = [[re.sub(long, short, fact) for fact in title] for title in titles]
+    if not all(any(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d", fact) for fact in title) for title in titles):
+        return ""
+    facts = [fact for fact in titles[0] if all(fact in title for title in titles)]
+    if len(titles) > 1:
+        times = [match for title in titles for fact in title if (match := TIME.fullmatch(fact))]
+        if len({match[0] for match in times}) > 1:
+            first, last = (when(times, key=lambda match: match[0]) for when in (min, max))
+            until = f"-{last[2]}" if first[1] == last[1] else f" to {last[1]} {last[2]}"
+            facts.insert(0, f"{first[1]} {first[2]}{until} UTC")
+        frequencies = {float(match[1]): match[1] for title in titles for fact in title if (match := MHZ.fullmatch(fact))}
+        if len(frequencies) > 1:
+            facts.append(f"{frequencies[min(frequencies)]}-{frequencies[max(frequencies)]} MHz")
+        facts.append(f"{len(titles)} images")
+    name = re.sub(r"(?<=\d):(?=\d)", ".", " ".join(facts))
+    return NOT_IN_NAMES.sub(lambda found: " " if found[0].isspace() else "_", name).strip(" .")
+
+
+def may_replace(parent, path):
+    """Whether what is at ``path`` may be replaced, as the user says."""
+    name = os.path.basename(path.rstrip("/"))
+    return ask(parent, f"Replace {name}?", "What is there under this name would be lost.", "Replace it", "Keep it")
 
 
 def ask_save_path(parent, title, name, filters, *suffixes):
     """Where the user says to save, and the filter chosen; ``("", "")`` for
-    nowhere. A name without one of ``suffixes`` gets that of the filter, or
-    else the first: the file dialog has asked about the name as typed only,
-    so this asks before a file that bears the full one is replaced."""
+    nowhere. It starts with ``name`` (or, for a folder, without one) in the
+    folder of what was saved last, or in that which ``name`` has if nothing was.
+    A name without one of ``suffixes`` gets that of the filter, or else the
+    first: the file dialog has asked about the name as typed only, so this asks
+    before a file that bears the full one is replaced."""
+    folder, name = (name, "") if os.path.isdir(name) else os.path.split(name)
+    name = os.path.join(save_folder(folder), name)
     while True:
         path, chosen = QFileDialog.getSaveFileName(parent, title, name, filters)
-        if not path or path.lower().endswith(suffixes):
+        if not path:
+            return path, chosen
+        remember_folder(path)
+        if path.lower().endswith(suffixes):
             return path, chosen
         path += next((suffix for suffix in suffixes if f"*{suffix})" in chosen), suffixes[0])
-        if not os.path.exists(path) or QMessageBox.question(
-            parent, "Replace the file?", f"{os.path.basename(path)} is already in this folder. Replace it?",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-        ) == QMessageBox.Yes:
+        if not os.path.exists(path) or may_replace(parent, path):
             return path, chosen
         name = path
 

@@ -201,7 +201,7 @@ def toggle_row(switch, settings_button=None, parent=None):
     """A ``switch`` (its name is its own text, so that a click on the name
     switches it too) and, at the right, its settings button, whose icon is
     brighter while it is on."""
-    from .icons import launcher_icon
+    from .icons import set_icon
 
     row = QWidget(parent)
     layout = QHBoxLayout(row)
@@ -215,7 +215,7 @@ def toggle_row(switch, settings_button=None, parent=None):
 
     def follow(on):
         if settings_button is not None:
-            settings_button.setIcon(launcher_icon("gear_on.svg" if on else "gear_off.svg"))
+            set_icon(settings_button, "settings-2", ink="text" if on else "text_3")
 
     switch.toggled.connect(follow)
     row.refresh = lambda: follow(switch.isChecked())  # (after a theme change)
