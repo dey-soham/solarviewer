@@ -349,13 +349,10 @@ def clock_of(shown, time):
 def from_it(shown, time):
     """How far an image is from the one ``shown``: "3 min 24 s later"; "" if one does
     not say when it was taken."""
-    from .composite_words import offset_text
+    from .composite_words import in_words, offset_text
 
     seconds = seconds_from(shown, time)
-    if abs(seconds) == inf:
-        return ""
-    offset = offset_text(seconds)
-    return f"{offset[1:]} {'later' if seconds > 0 else 'earlier'}" if offset else "at the same time"
+    return "" if abs(seconds) == inf else in_words(offset_text(seconds)) or "at the same time"
 
 
 def _from_helioviewer(shown, names, said):

@@ -13,21 +13,9 @@ from ..ui.open_image import choose_image, choose_images
 from .combine import CombineCommandsMixin, CombineMixin
 from .places import menu_path
 
-# What the commands of Image > Composite do, by the kind of row they make
-COMMANDS = {
-    "frequencies": "Every frequency of the folder at the time of the image, each in a colour of its own",
-    "contours": "The 50% contour of every frequency at the time of the image, over the image",
-    "euv": "An image of the extreme ultraviolet under the image: one that is open, the nearest from Helioviewer, a file",
-    "corona": "A coronagraph's image round the image: one that is open, the nearest from Helioviewer, a file",
-    "radio": "A radio image over an image of the extreme ultraviolet or of a coronagraph: one that is open, or a file",
-    "channels": "An image of the extreme ultraviolet and two at other wavelengths in red, green and blue",
-    "times": "The image and two others of its series in red, green and blue: grey is what stayed the same",
-    "stokes": "Stokes I as brightness and Stokes V as colour: red where it is above 0, blue where it is below",
-    "page": "The images side by side on this page, together in the active pane",
-    "files": "Several files with the image: frequencies, times or channels in colours, over pictures of the Sun",
-}
 ASK = "euv", "corona", "radio"  # which image it is to be, is asked with the card
-# ... and what is said of them where the image shown is not one they are made of
+BUTTON_TIP = "Composite (C): several images in one picture"
+# What each kind of composite is made of, for the finder: the card has only what can be made
 _MADE_OF = {
     "frequencies": "a radio image",
     "contours": "a radio image",
@@ -40,7 +28,6 @@ NOT_OF_THIS = {
     **{kind: f"Not of this image: show {what} first" for kind, what in _MADE_OF.items()},
     "page": f"Show several images side by side on this page first ({menu_path('two images')})",
 }
-BUTTON_TIP = "Composite (C): several images in one picture"
 
 
 def needs_of(kind):
@@ -173,14 +160,13 @@ class CompositeControlsMixin(CombineMixin):
 
 
 class CompositeCommandsMixin(CombineCommandsMixin):
-    """Image > Composite in the main window: the rows of the card as commands of
-    the active pane.
+    """What the window's menu Combine does with the composite of the active pane.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
 
     Host attributes/methods used:
 
-    ``_action``, ``tab_widget``
+    ``tab_widget``, and those of :class:`CombineCommandsMixin`
     """
 
     def _close_composite(self):
