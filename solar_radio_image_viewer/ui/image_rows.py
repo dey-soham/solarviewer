@@ -316,13 +316,37 @@ class LayerRow(_Row):
         (self.rows.stop_wanted if self.line.busy else self.rows.remove_wanted).emit(self.line.number)
 
 
+def with_a_part_less(words):
+    """What an image is, "13:26:00 · 90.00 MHz · channel 1 of 4", in fewer ``words``:
+    without the last part. But of the times of a cube the last says which, and what
+    all of them have in common goes, the beginning."""
+    before, _, last = words.rpartition(" · ")
+    return words.partition(" · ")[2] if last.startswith("time ") else before
+
+
+def in_whole_parts(metrics, words, room):
+    """As many parts of these ``words`` as there is ``room`` for, the last one that is
+    left cut short where it has too little itself."""
+    fits = metrics.elidedText(words, Qt.ElideRight, room)
+    if fits == words or " · " not in words:
+        return fits
+    return in_whole_parts(metrics, with_a_part_less(words), room)
+
+
+class _Words(ElidedLabel):
+    """What is in one of the pictures: whole parts of it, as many as there is room for."""
+
+    def elided(self, mode, width):
+        return in_whole_parts(self.fontMetrics(), self.fullText(), max(0, width - 2))
+
+
 class PaneRow(_Row):
     """One of the pictures side by side: its letter, what is in it, and the x that
     closes it."""
 
     def __init__(self, rows):
         super().__init__(rows)
-        self.badge, self.words, self.note = QLabel(), ElidedLabel(mode=Qt.ElideRight), Note(self)
+        self.badge, self.words, self.note = QLabel(), _Words(), Note(self)
         self.badge.setObjectName("PaneBadge")
         self.close_button = _RowButton(
             self, "x", "Close it", lambda: self.rows.remove_wanted.emit(self.line.number), at_hand=True

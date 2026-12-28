@@ -61,7 +61,7 @@ from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
-from ..ui.image_rows import Note
+from ..ui.image_rows import Note, in_whole_parts
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, theme_manager
 from ..ui.widgets import (
@@ -405,14 +405,11 @@ class _Name(QLabel):
         return shown if shown == self._full or len(shown) >= 6 else ""
 
 
-class _Caption(_Name):
-    """What is said beside the name of a pane's image, all of it before the
-    name has any room. Where that is not enough it leaves out its first
-    parts: the time of day, at its end, is what tells a series' images
-    apart. The whole of it, or more, is its tooltip."""
-
-    def __init__(self, parent=None):
-        super().__init__("Meta", parent)
+class _Words(_Name):
+    """What a pane's image is, over it: all of it before the name of its file
+    has any room. Where that is not enough it leaves out its last parts: the time
+    of day, at its beginning, is what tells a series' images apart. The whole of
+    it, or more, is its tooltip."""
 
     def sizeHint(self):
         metrics = self.fontMetrics()
@@ -422,26 +419,7 @@ class _Caption(_Name):
         return self.sizeHint()
 
     def _shortened(self, metrics, room):
-        shown = self._full
-        while metrics.horizontalAdvance(shown) > room and " · " in shown:
-            shown = shown.partition(" · ")[2]
-        return metrics.elidedText(shown, Qt.ElideLeft, room)
-
-
-class _Words(_Caption):
-    """What a pane's image is, over it: all of it before the name of its file
-    has any room. Where that is not enough it leaves out its last parts: the time
-    of day, at its beginning, is what tells a series' images apart."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("PaneName")
-
-    def _shortened(self, metrics, room):
-        shown = self._full
-        while metrics.horizontalAdvance(shown) > room and " · " in shown:
-            shown = shown.rpartition(" · ")[0]
-        return metrics.elidedText(shown, Qt.ElideRight, room)
+        return in_whole_parts(metrics, self._full, room)
 
 
 def _repolish(widget):
