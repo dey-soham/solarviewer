@@ -233,7 +233,7 @@ class ConvertFiles(BatchWindow):
         ways += ["other coordinates"] if self.frame.track is not None else []
         ways += ["single Stokes planes"] if not self.stokes_label.isHidden() else []
         ways.append("another file format")
-        return f"Choose {_listed(ways, 'or')}."
+        return f"Choose {_listed(ways, 'or')}"
 
     def suggested(self):
         """Those of 1.4 for each conversion alone; of several, the names say all of them."""
