@@ -25,7 +25,7 @@ class HelpMixin:
     Host attributes/methods used:
 
     ``_open_dialogs``, ``activity_area``, ``commands``, ``look_up_commands``,
-    ``refresh_welcome``, ``settings``, ``tab_widget``, ``update_btn``
+    ``refresh_welcome``, ``settings``, ``tab_widget``, ``update_btn``, ``why_not``
     """
 
     keys_card = None  # the few keys on the picture, while they are there
@@ -91,9 +91,11 @@ class HelpMixin:
         self.refresh_welcome()  # (which points to it till it has been opened)
 
     def show_keyboard_shortcuts(self, words=""):
-        """Every key and mouse gesture, or those for ``words``."""
+        """Every key and mouse gesture, or those for ``words``; while all images are shown those of that first."""
+        pane = self.tab_widget.currentWidget()
+        first = "All images" if pane is not None and pane.overview_open() else ""
         dialog = self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(
-            self, card=(self.settings.value(KEYS_ON_PICTURE, False, type=bool), self.show_keys_card)))
+            self, first, (self.settings.value(KEYS_ON_PICTURE, False, type=bool), self.show_keys_card)))
         if words:
             dialog.search.setText(words)
 
@@ -133,9 +135,9 @@ class HelpMixin:
         action = None if isinstance(one.now, Now) else self.commands.get(one.now)
         if action is not None and action.isVisible() and self.menuBar().isNativeMenuBar():
             return "It is in the menu bar, at the top of the screen"  # (as on a Mac: nothing can be drawn over that)
-        if action is not None and not action.isEnabled() and action.statusTip():
-            why = action.statusTip()
-            return f"Not in the menu now: {why[:1].lower()}{why[1:]}"
+        why = "" if action is None else self.why_not(one.now)
+        if why:
+            return f"Not in the menu now. {why}"
         return _there_for(one) or "It is not to be seen just now"
 
     def say_place(self, one):

@@ -395,7 +395,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("preferences", "Preferences…", "File", "preferences"),
     ("theme", "Switch to light mode", "View", "dark theme"),
     ("palette", "Command palette…", "View", "find a command"),
-    ("cache", "Manage cache…", "File", Now("Storage", PREFERENCES)),
+    ("cache", "Manage cache…", "File", "storage"),
     ("log-console", "Log console", "View", "messages"),
     ("whats-new", "What's new", "Help", "what's new"),
     ("shortcuts", "Keyboard shortcuts", "Help", "keyboard shortcuts"),

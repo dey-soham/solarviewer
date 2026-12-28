@@ -6,8 +6,8 @@ between python-casacore and casatasks/casatools:
 
     python -m solar_radio_image_viewer.pipeline.launch <tool> [theme] [file]
 
-A ``file`` is opened in the tool as it appears (all but Create dynamic
-spectra).
+A ``file`` is opened in the tool as it appears (all but the one that makes
+dynamic spectra).
 
 What the tool prints and logs is kept in a log of its own
 (~/.solarviewer/logs/<tool>.log), which the main window reads if the tool ends
@@ -33,14 +33,14 @@ TITLES = {
     "dynamic_spectrum_viewer": "Dynamic spectrum viewer",
     "caltable_visualizer": "Calibration tables",
     "log_viewer": "Log files",
-    "create_dynamic_spectra": "Create dynamic spectra",
+    "create_dynamic_spectra": "Dynamic spectra from Measurement Sets",
 }
 # (and as they are called in a sentence)
 NAMES = {
     "dynamic_spectrum_viewer": "the dynamic spectrum viewer",
     "caltable_visualizer": "the Calibration tables window",
     "log_viewer": "the Log files window",
-    "create_dynamic_spectra": "Create dynamic spectra",
+    "create_dynamic_spectra": "the window that makes dynamic spectra",
 }
 
 

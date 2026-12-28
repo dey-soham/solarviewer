@@ -9,14 +9,14 @@ Everything is driven by the tables below:
 An image that no preset is for opens with the look chosen in Preferences
 (ui/looks.py).
 
-To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up in
-the menu, and among the looks of instruments in the list of colormaps, by itself)
-and, if it should be applied automatically on load, a rule in
+To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up
+among the looks of instruments, in the list of colormaps and in the finder, by
+itself) and, if it should be applied automatically on load, a rule in
 ``detect_instrument`` (processing/instruments.py).
 """
 
 import logging
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Dict, Optional, Tuple, Union
 
@@ -41,13 +41,13 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class AutoRange:
-    name: str  # in the Display presets menu, on the inspector's button and in the status bar
+    name: str  # in the menu Image > Range, on its button and in the status line
     tip: str
     shortcut: Optional[str] = None
 
 
-# Order here is the order in the Display presets menu. The inspector has the
-# first three.
+# Order here is the order in the menu Image > Range. The first three have a
+# button on the page Display.
 AUTO_RANGES = {
     "minmax": AutoRange("Full", "The image's minimum to its maximum", "F5"),
     "p1_99": AutoRange("1–99%", "The 1st to the 99th percentile", "F6"),
@@ -73,22 +73,18 @@ class Preset:
     fallback_cmap: Optional[str]  # used if cmap is missing; None keeps current
     gamma: Optional[float] = 1.0  # None keeps the current gamma
     # Display choices a preset makes; the coronagraph presets leave both
-    # off (the user turns them on in the Display tab or the Image menu)
+    # off (the user turns them on, in the menu Image)
     radial: str = "off"  # radial filter for display (core/radial_filter.py)
     background: bool = False  # draw the image less the background plane it carries, if any
 
 
 @dataclass(frozen=True)
 class Instrument:
-    menu_label: str  # in the Display presets menu
     presets: Dict[Union[int, str], Preset]
     default_variant: Optional[Union[int, str]] = None
     # Used for variants not in ``presets`` (otherwise ``default_variant``)
     unknown_variant: Optional[Preset] = None
-    variant_label: str = "{} Å"  # menu label for each variant
-    variant_names: Dict[Union[int, str], str] = field(default_factory=dict)  # else these
-    shortcuts: Dict[Union[int, str], str] = field(default_factory=dict)
-    in_menu: bool = True
+    offered: bool = True  # among the looks of instruments
 
 
 def _aia(wavelength, stretch="sqrt", gamma=None):
@@ -115,20 +111,17 @@ _MAGNETOGRAPH = {
 
 def _magnetograph(name, **more):
     return Instrument(
-        name,
         {
             shows: Preset(f"{name} {words}", limits, "linear", cmap, "gray")
             for shows, (words, limits, cmap) in _MAGNETOGRAPH.items()
         },
         default_variant="MAGNETOGRAM",
-        variant_names={shows: words[0].upper() + words[1:] for shows, (words, *_) in _MAGNETOGRAPH.items()},
         **more,
     )
 
 
 INSTRUMENTS = {
     "AIA": Instrument(
-        "AIA",
         {
             94: _aia(94, "arcsinh"),
             131: _aia(131),
@@ -142,13 +135,11 @@ INSTRUMENTS = {
             4500: _aia(4500, "linear"),
         },
         default_variant=171,
-        shortcuts={171: "F8"},
     ),
-    "HMI": _magnetograph("HMI", shortcuts={"MAGNETOGRAM": "F9"}),
-    # (drawn as HMI's, whose presets the menu has)
-    "MDI": _magnetograph("MDI", in_menu=False),
+    "HMI": _magnetograph("HMI"),
+    # (drawn as HMI's, whose looks are offered)
+    "MDI": _magnetograph("MDI", offered=False),
     "EIT": Instrument(
-        "SOHO/EIT",
         {
             w: Preset(f"SOHO EIT {w} Å", "above_0", "sqrt", colormap_of("EIT", w), "inferno")
             for w in WAVELENGTHS["EIT"]
@@ -156,7 +147,6 @@ INSTRUMENTS = {
         default_variant=171,
     ),
     "LASCO": Instrument(
-        "SOHO/LASCO",
         {
             # The corona falls off 15-fold across the field: what its fall
             # hides is for the radial filter, which the user turns on
@@ -164,10 +154,8 @@ INSTRUMENTS = {
             for d in ("C2", "C3")
         },
         default_variant="C2",
-        variant_label="{}",
     ),
     "IRIS": Instrument(
-        "IRIS SJI",
         {
             w: Preset(f"IRIS SJI {w} Å", "above_0", "sqrt", colormap_of("IRIS", w), "viridis")
             for w in WAVELENGTHS["IRIS"]
@@ -175,7 +163,6 @@ INSTRUMENTS = {
         default_variant=1330,
     ),
     "SUVI": Instrument(
-        "GOES SUVI",
         {
             w: Preset(
                 f"GOES SUVI {w} Å", "above_0", "sqrt", colormap_of("SUVI", w), "inferno"
@@ -185,16 +172,14 @@ INSTRUMENTS = {
         unknown_variant=Preset("GOES SUVI", "above_0", "sqrt", "inferno", "inferno"),
     ),
     "STEREO": Instrument(
-        "STEREO",
         {
             "EUVI": Preset("STEREO EUVI", "above_0", "sqrt", colormap_of("STEREO", "EUVI"), "inferno"),
             "COR1": Preset("STEREO COR1", "p1_99", "sqrt", colormap_of("STEREO", "COR1"), "afmhot"),
             "COR2": Preset("STEREO COR2", "p1_99", "sqrt", colormap_of("STEREO", "COR2"), "afmhot"),
         },
         unknown_variant=Preset("STEREO", "minmax", "linear", "viridis", "viridis"),
-        variant_label="{}",
     ),
-    "GONG": _magnetograph("GONG", in_menu=False),
+    "GONG": _magnetograph("GONG", offered=False),
 }
 
 
@@ -351,7 +336,7 @@ class PresetsMixin:
             return []
         return [
             Look(preset.label, resolve_cmap(preset, "gray"), partial(self.apply_instrument_preset, name, variant))
-            for name, instrument in INSTRUMENTS.items() if instrument.in_menu
+            for name, instrument in INSTRUMENTS.items() if instrument.offered
             for variant, preset in instrument.presets.items()
         ]
 

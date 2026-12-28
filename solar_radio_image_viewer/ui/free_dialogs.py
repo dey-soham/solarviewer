@@ -113,10 +113,12 @@ def dress_files(dialog):
         view.setIconSize(QSize(16, 16))
 
     dialog.resize(dialog.size().expandedTo(FILES_SIZE))
-    day = QDateTime(2028, 12, 28, 22, 58).toString(Qt.SystemLocaleShortDate)
-    for column, widest in enumerate(("", "1023.88 MiB", "svsession File", day)):
-        room = table.fontMetrics().horizontalAdvance(widest) + 2 * CELL_ROOM
-        if widest and table.header().sectionSize(column) < room:  # (Qt keeps the widths that the user gave them)
+    width = table.fontMetrics().horizontalAdvance
+    times = [QDateTime(2028, 12, 28, hour, 58).toString(Qt.SystemLocaleShortDate) for hour in (10, 22)]
+    widest = ("1023.88 MiB", "svsession File", max(times, key=width))  # (AM is wider than PM)
+    for column, text in enumerate(widest, 1):
+        room = width(text) + 2 * CELL_ROOM
+        if table.header().sectionSize(column) < room:  # (Qt keeps the widths that the user gave them)
             table.header().resizeSection(column, room)
 
 

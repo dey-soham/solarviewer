@@ -356,7 +356,7 @@ class InstrumentList(QFrame):
         self.all_link.setText("Only those of this day" if self._all else f"Show all {len(dim)} instruments")
         self.all_link.setToolTip(
             "Leave out the instruments without images of this day" if self._all
-            else f"The other {sum(dim)} have no images of this day; when they have some stands with them"
+            else f"The other {sum(dim)} have no images of this day; the list says when they have some"
         )
 
     def _toggle_all(self):

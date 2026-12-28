@@ -121,16 +121,16 @@ class WindowDialogsMixin:
                 traceback.format_exc(),
             )
 
-    def show_phase_shift_dialog(self, batch_mode=False):
-        """Show the dialog for moving the Sun of images to its true position"""
+    def plane_on_screen(self):
+        """The Plane (processing/planes.py) of the image in the current tab that is shown."""
+        pane = self.tab_widget.currentWidget()
+        return pane.plane_shown() if pane else None
+
+    def show_phase_shift_dialog(self):
+        """Show the window that moves the Sun of images to its place."""
         from ..dialogs import PhaseShiftDialog
 
-        pane, image = self.tab_widget.currentWidget(), self.file_on_screen()
-        dialog = PhaseShiftDialog(self, image, batch_mode=batch_mode, plane=pane.plane_shown() if pane else None)
-        if self._current_file() and not image:
-            dialog.start_note = NOT_IN_A_FOLDER
-            dialog.update_summary()
-        self._show_and_keep(dialog)
+        self._show_batch(PhaseShiftDialog, plane=self.plane_on_screen())
 
     def show_create_video_dialog(self, only=None, limits=None):
         """Show the dialog for creating videos from FITS files: the one that is

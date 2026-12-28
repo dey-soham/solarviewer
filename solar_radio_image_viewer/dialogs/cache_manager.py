@@ -1,157 +1,107 @@
 """
-Preferences, Storage, "See what it is…": what SolarViewer keeps on this
-computer, and clearing it. Measuring and clearing are the main window's
-(core/remote_mode.py).
+The page Storage of the preferences (dialogs/preferences.py): what SolarViewer
+keeps on this computer, how much room it takes, and clearing it. Measuring and
+clearing are the main window's (core/remote_mode.py).
 """
 
-from PyQt5.QtCore import pyqtSignal
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QStyle,
-    QStyleOptionButton,
-    QVBoxLayout,
-    QWidget,
-)
+from functools import partial
+from typing import NamedTuple
 
-from ..ui.geometry import available_size, needed_height
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone
-from ..ui.widgets import button_bar, dialog_layout, empty_note, foot_buttons
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
+
+from ..ui.activity import ActivityLabel
+from ..ui.styles import SPACE_M, set_hand_cursor, set_tone
+from ..ui.widgets import discard, link_button
+from .settings_page import SettingRow, SettingsPage
 
 
-class CacheDialog(QDialog):
-    """``caches``: [(key, name, what it holds, where it is, bytes, files)];
-    ``size_text(bytes)`` writes a size. What to clear goes out in
-    ``clearRequested``, as the keys of the caches ticked."""
+class Kept(NamedTuple):
+    """Something that is kept on this computer."""
+
+    key: str
+    name: str
+    holds: str  # what it is, in a sentence
+    where: str  # its folder
+    size: int  # bytes
+    files: int
+    lost: bool  # cleared, it does not come back by itself
+
+
+class StoragePage(SettingsPage):
+    """``show_kept`` fills it; ``size_text(bytes)`` writes a size. What is to be
+    cleared goes out in ``clearRequested``, as the keys of what is kept."""
 
     clearRequested = pyqtSignal(list)
 
-    def __init__(self, caches, size_text, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("What is kept on this computer")
-        self.setMinimumWidth(500)
+    def __init__(self, size_text, measure):
+        super().__init__("Storage", "What SolarViewer keeps on this computer, to have it at once the next time.")
         self._size_text = size_text
-        self._sizes = {key: size for key, _name, _holds, _where, size, _files in caches}
-        self.boxes = {}  # key: its check box
-        self._scroll = None
-        layout = dialog_layout(self)
+        self.kept = []  # what is on the page
+        self.buttons = {}  # key: the button that clears it
+        self._groups = []  # the widgets that show it
 
-        if not caches:
-            layout.addWidget(empty_note("Nothing is kept on this computer now."), 1)
-            box, _ = button_bar(secondary=("Close", self.reject))
-            layout.addWidget(box)
-            return
-
-        about = QLabel(
-            "What is cleared is fetched again when it is needed, unless it says otherwise."
-        )
-        about.setObjectName("Hint")
-        about.setWordWrap(True)
-        layout.addWidget(about)
-
-        cards = QWidget()
-        column = QVBoxLayout(cards)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(SPACE_S)
-        for key, name, holds, where, size, files in caches:
-            files = "1 file" if files == 1 else f"{files:,} files"
-            column.addWidget(self._card(key, name, holds, where, f"{size_text(size)} · {files}"))
-        column.addStretch()
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setFrameShape(QFrame.NoFrame)
-        self._scroll.setWidget(cards)
-        layout.addWidget(self._scroll, 1)
-
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
-        self.all_button = QPushButton("Select all")
-        self.all_button.setToolTip("Tick all of the list")
-        self.all_button.clicked.connect(lambda: [box.setChecked(True) for box in self.boxes.values()])
-        self.chosen = QLabel()
-        self.chosen.setObjectName("Hint")
-        cancel = QPushButton("Cancel")
-        cancel.clicked.connect(self.reject)
-        self.clear_button = QPushButton("Clear selected")
-        self.clear_button.clicked.connect(lambda: self.clearRequested.emit(self.selected()))
-        for button in (self.all_button, cancel):
-            button.setObjectName("GhostButton")
-        for button in (self.all_button, cancel, self.clear_button):
+        head = QWidget()
+        row = QHBoxLayout(head)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACE_M)
+        self.total = ActivityLabel(label=QLabel())
+        self.total.label.setObjectName("Heading")
+        self.total.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self.again = link_button("Try again", measure)
+        self.all_button = QPushButton("Clear all…")
+        self.all_button.clicked.connect(lambda: self.clearRequested.emit(list(self.buttons)))
+        for button in (self.again, self.all_button):
             button.setAutoDefault(False)  # (Enter clears nothing)
-        foot_buttons(cancel, self.clear_button)
-        row.addWidget(self.all_button)
-        row.addSpacing(SPACE_XS)
-        row.addWidget(self.chosen)
+            button.hide()
+        row.addWidget(self.total)
+        row.addWidget(self.again)
         row.addStretch()
-        row.addWidget(cancel)
-        row.addWidget(self.clear_button)
-        layout.addLayout(row)
-        self._follow_choice()
+        row.addWidget(self.all_button)
+        self.add(head)
+        self.total.start("Measuring…")
+
+    def show_kept(self, kept):
+        """``kept``, a list of ``Kept``; None if it could not be measured."""
+        at = next((n for n, button in enumerate(self.buttons.values()) if button.hasFocus()), None)
+        for widget in self._groups:
+            discard(widget)
+        self.kept, self.buttons, self._groups = kept or [], {}, []
+        set_tone(self.total.label, "error" if kept is None else None)
+        self.again.setVisible(kept is None)
+        self.all_button.setVisible(bool(kept) and len(kept) > 1)
+        self.total.stop(
+            "It could not be measured" if kept is None
+            else f"{self._size_text(sum(one.size for one in kept))} in all" if kept
+            else "Nothing is kept now"
+        )
+        for lost, heading in ((False, "Comes back when it is needed"), (True, "Gone for good once it is cleared")):
+            some = sorted((one for one in self.kept if one.lost == lost), key=lambda one: -one.size)
+            if some:
+                group = self.add_group(heading)
+                self._groups.append(group)
+                for one in some:
+                    group.add(self._row(one))
         set_hand_cursor(self)
+        if at is not None and self.buttons:
+            list(self.buttons.values())[min(at, len(self.buttons) - 1)].setFocus(Qt.OtherFocusReason)
 
-    def _card(self, key, name, holds, where, size):
-        """One cache: its check box and size, and what it holds under them."""
-        card = QFrame()
-        card.setObjectName("Card")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
-        layout.setSpacing(SPACE_XS)
-        box = QCheckBox(name)
-        box.setToolTip(f"In {where}")
-        box.toggled.connect(self._follow_choice)
-        self.boxes[key] = box
-        size_label = QLabel(size)
-        size_label.setObjectName("Meta")
-        row = QHBoxLayout()
-        row.addWidget(box, 1)
-        row.addWidget(size_label)
-        layout.addLayout(row)
-        about = QLabel(holds)
-        about.setObjectName("Hint")
-        about.setWordWrap(True)
-        box.ensurePolished()
-        option = QStyleOptionButton()
-        box.initStyleOption(option)
-        # (under the name, past the box)
-        about.setIndent(box.style().subElementRect(QStyle.SE_CheckBoxContents, option, box).left())
-        layout.addWidget(about)
-        return card
+    def _row(self, one):
+        size = QLabel(self._size_text(one.size))
+        clear = QPushButton("Clear")
+        clear.setAutoDefault(False)
+        clear.setAccessibleName(f"Clear: {one.name}")
+        clear.clicked.connect(partial(self._clear, one.key))
+        self.buttons[one.key] = clear
+        both = QWidget()
+        line = QHBoxLayout(both)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(SPACE_M)
+        line.addWidget(size)
+        line.addWidget(clear)
+        row = SettingRow(one.name, one.holds, both)
+        row.setToolTip(f"{'1 file' if one.files == 1 else f'{one.files:,} files'} in {one.where}")
+        return row
 
-    def selected(self):
-        """The keys of the caches ticked."""
-        return [key for key, box in self.boxes.items() if box.isChecked()]
-
-    def _follow_choice(self):
-        """How much would go. Clear selected only with something ticked, Select
-        all only with something left to tick."""
-        chosen, whole = self.selected(), sum(self._sizes.values())
-        some = sum(self._sizes[key] for key in chosen)
-        self.chosen.setText(
-            f"{self._size_text(some)} of {self._size_text(whole)}" if chosen else f"{self._size_text(whole)} in all"
-        )
-        self.clear_button.setEnabled(bool(chosen))
-        self.clear_button.setToolTip(
-            "Delete what is ticked from this computer" if chosen else "Tick what to clear first"
-        )
-        # (in red only while it can clear: the tone has no dimmed look)
-        set_tone(self.clear_button, "error" if chosen else None)
-        self.all_button.setEnabled(len(chosen) < len(self.boxes))
-
-    def showEvent(self, event):
-        """As tall as the list, the screen allowing: it scrolls from there on."""
-        super().showEvent(event)
-        if self._scroll is None or event.spontaneous():  # (back from being minimised)
-            return
-        # (beside a scroll bar: Qt keeps one that has shown, unless there is
-        # room for the list as it is with the bar)
-        beside = self._scroll.width() - self._scroll.verticalScrollBar().sizeHint().width()
-        needed = needed_height(self._scroll.widget(), beside)
-        self.layout().activate()
-        needed += self.height() - self._scroll.height()  # (what is around it)
-        self.setMinimumHeight(min(needed, 300))
-        self.resize(self.width(), min(needed, int(available_size(self).height() * 0.9)))
+    def _clear(self, key, *_checked):
+        self.clearRequested.emit([key])

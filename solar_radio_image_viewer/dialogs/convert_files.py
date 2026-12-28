@@ -12,17 +12,15 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from ..processing.conversions import SOLAR_GROWS, Wanted, convert_image, seconds_for
 from ..processing.maps import in_unit
-from ..processing.stokes import STANDARD_STOKES, unit_name
+from ..processing.stokes import unit_name
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import BatchWindow
-from ..ui.controls import RestOfChoice
+from ..ui.batch_window import EACH, TOGETHER, BatchWindow, hint
 from ..ui.styles import CONTROL_HEIGHT
 from ..ui.widgets import discard, segmented
 
 NAME = "Convert files"
 UNIT, FRAME, FORMAT = "unit", "frame", "format"  # what it can be opened for
 FITS, CASA = "FITS", "CASA image"
-TOGETHER, EACH = "All", "Split"  # as BatchWindow.stokes says it
 
 # Of what a file can be converted to: its word, what that is, and the folder and the
 # beginning of the names that are proposed for the new files
@@ -140,32 +138,16 @@ class ConvertFiles(BatchWindow):
         super().__init__(parent, image, "convert", note)
         self._what = what  # until it is known what the images are
         self.unit, self.frame, self.format = Change(UNITS), Change(FRAMES), Change(FORMATS)
-        self.unit_note, self.frame_note, self.format_note = (self._note() for _ in range(3))
+        self.unit_note, self.frame_note, self.format_note = (hint() for _ in range(3))
         self.add_row("Unit", self.unit, note=self.unit_note)
         self.add_row("Coordinates", self.frame, note=self.frame_note)
-        self.stokes_track = segmented(("All", "Apart"))
-        self.stokes_alone = RestOfChoice("Only")
-        self.stokes_track.take_rest(self.stokes_alone, self.stokes_alone.is_on)
-        self.stokes_note = self._note()
-        self._stokes_label = self.add_row("Stokes", self.stokes_track, note=self.stokes_note)
-        self._planes = ()  # those there are, of which one can be chosen alone
+        self.add_stokes()
         self.add_row("File format", self.format, note=self.format_note)
         self.add_places()
-        for row, name in ((self.unit, "Unit"), (self.frame, "Coordinates"), (self.format, "File format"), (self.stokes_track, "Stokes")):
-            row.setAccessibleName(name)
-        for change in (self.unit, self.frame, self.format):
+        for change, name in ((self.unit, "Unit"), (self.frame, "Coordinates"), (self.format, "File format")):
+            change.setAccessibleName(name)
             change.chosen.connect(self.refresh)
-        self.stokes_track.chosen.connect(self._stokes_chosen)
-        self.stokes_alone.chosen.connect(self._plane_chosen)
         self.refresh()
-
-    @staticmethod
-    def _note():
-        note = QLabel()
-        note.setObjectName("Hint")
-        note.setTextFormat(Qt.PlainText)
-        note.setWordWrap(True)
-        return note
 
     def begin_with(self, image, what=""):
         if not self.batch_running():
@@ -178,7 +160,7 @@ class ConvertFiles(BatchWindow):
         self._follow_format(kinds)
         self._follow_unit(kinds)
         self._follow_frame(kinds)
-        self._follow_stokes(kinds)
+        self.follow_stokes(kinds)
         what, self._what = self._what, ""
         if what:
             change = {UNIT: self.unit, FRAME: self.frame, FORMAT: self.format}[what]
@@ -225,48 +207,6 @@ class ConvertFiles(BatchWindow):
             self.format.offer(None, usual=FITS)
         self.format_note.setText("They are compressed now, the new files are not" if packed else "A CASA image is a folder, in RA/Dec")
 
-    def _follow_stokes(self, kinds):
-        planes = [plane for plane in STANDARD_STOKES if any(plane in kind.stokes for kind in kinds)]
-        several = any(len(kind.stokes) > 1 for kind in kinds)
-        self.show_row(self._stokes_label, several)
-        if planes == self._planes:
-            return
-        before, self._planes = self.stokes(), planes
-        self.stokes_alone.offer([(f"Only {plane}", "") for plane in planes])
-        if before in planes:
-            self._choose_plane(planes.index(before))
-        elif before not in (TOGETHER, EACH) or not several:
-            self.stokes_track.choose(0)
-        self._say_stokes()
-
-    # --------------------------------------------------------------------- Stokes
-    def _stokes_chosen(self, _at):
-        self.stokes_alone.choose(-1)
-        self._say_stokes()
-        self.refresh()
-
-    def _plane_chosen(self, number):
-        self._choose_plane(number)
-        self.refresh()
-
-    def _choose_plane(self, number):
-        """One plane alone: none of the words before it."""
-        group = self.stokes_track.layout().itemAt(0).widget().group()
-        group.setExclusive(False)
-        for button in group.buttons():
-            button.setChecked(False)
-        group.setExclusive(True)
-        self.stokes_alone.choose(number)
-        self._say_stokes()
-
-    def _say_stokes(self):
-        self.stokes_note.setText({TOGETHER: "All planes in one file", EACH: "A file for each plane"}.get(self.stokes(), "That plane alone"))
-
-    def stokes(self):
-        if self.stokes_alone.is_on():
-            return self.stokes_alone.text().split()[-1]
-        return EACH if self.stokes_track.index() == 1 else TOGETHER
-
     # -------------------------------------------------------------- what was chosen
     def _stay_casa(self):
         """Whether the images are CASA images, and stay that."""
@@ -291,7 +231,7 @@ class ConvertFiles(BatchWindow):
             return ""
         ways = ["another unit"] if self.unit.track is not None else []
         ways += ["other coordinates"] if self.frame.track is not None else []
-        ways += ["single Stokes planes"] if not self._stokes_label.isHidden() else []
+        ways += ["single Stokes planes"] if not self.stokes_label.isHidden() else []
         ways.append("another file format")
         return f"Choose {_listed(ways, 'or')}."
 

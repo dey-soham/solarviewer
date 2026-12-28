@@ -579,15 +579,16 @@ class ExportDialog(QDialog):
     ``diff_mode`` is the window's difference mode ("None" for none; with
     ``no_difference`` there is one, which cannot be saved for that reason),
     ``has_overlays`` whether it can draw its overlays on an image, ``zoomed``
-    whether it shows a part of its timeline, and ``name`` what the images show."""
+    whether it shows a part of its timeline, ``name`` what the images show, and
+    ``of`` how many it would be with those that have not come."""
 
     WIDE = 440
 
-    def __init__(self, parent, candidates, settings, diff_mode="None", has_overlays=False, zoomed=False, no_difference="", name=""):
+    def __init__(self, parent, candidates, settings, diff_mode="None", has_overlays=False, zoomed=False, no_difference="", name="", of=0):
         super().__init__(parent)
         self.setWindowModality(Qt.WindowModal)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        self.candidates, self.name = candidates, name
+        self.candidates, self.name, self.of = candidates, name, of
         every = len(candidates.get("All", []))
         self.ranges = ["All"] + [
             key for key in RANGES[1:] if 0 < len(candidates.get(key, [])) < every and (key != "Band zoom" or zoomed)
@@ -659,9 +660,11 @@ class ExportDialog(QDialog):
 
     def _range_words(self, key):
         number = len(self.candidates.get(key, []))
-        if key == "All":
+        if key == "All" and number >= self.of:
             return f"All {number:,}"
         the = f"The {number:,}" if number > 1 else "The one"
+        if key == "All":
+            return f"{the} that {'are' if number > 1 else 'is'} in"
         return f"{the} on the part of the timeline shown" if key == "Band zoom" else f"{the} from the image shown on"
 
     def frames(self):
@@ -677,9 +680,10 @@ class ExportDialog(QDialog):
         self.about.setText(FORMATS[self.kind.index()][1])
         self.rows.show_row(self.speed_label, moves)
         times = [f"{frames[at].observed:%H:%M:%S}" for at in ((0, -1) if number > 1 else (0,) if frames else ())]
-        self.count.setFullText(" · ".join(filter(None, [
-            self.name, f"{number:,} image{'' if number == 1 else 's'}", f"{'–'.join(times)} UTC" if times else "",
-        ])))
+        count = f"{number:,} image{'' if number == 1 else 's'}"
+        if self.which.currentData() == "All" and number < self.of:
+            count = f"{number:,} of {self.of:,} images are in"
+        self.count.setFullText(" · ".join(filter(None, [self.name, count, f"{'–'.join(times)} UTC" if times else ""])))
         enough = number > 1 or (number == 1 and not moves)
         self.save_button.setEnabled(enough)
         self.will.setFullText(self._what_comes(frames, moves) if enough else "A movie needs two images at least")
@@ -1072,7 +1076,7 @@ class HelioviewerExportMixin:
         reason = {"no_difference": why_none} if why_none else {}
         settings, frames = ExportDialog.ask(
             self, candidates, asked, diff_mode=diff_mode, has_overlays=painter is not None, zoomed=bool(self._host("band_zoom")),
-            name=self._name(), **reason
+            name=self._name(), of=len(self._frames()), **reason
         )
         if settings is None:
             return

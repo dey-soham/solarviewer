@@ -15,6 +15,7 @@ from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainterPath, QPen
 from ..tools.geometry import segment_distance
 from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, theme_manager
+from ..ui.value_rows import true_minus
 from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot, Values, sharp
 
 GRIP = 34  # px from its foot, that the mark is dragged by where a drag draws a speed
@@ -112,12 +113,12 @@ class MapMarks(Marks):
         font = QFont(self.font())
         font.setPointSize(FONT_CAPTION)
         font.setWeight(QFont.DemiBold if selected else QFont.Medium)
-        metrics = QFontMetricsF(font)
+        metrics, text = QFontMetricsF(font), true_minus(streak.text)
         height, disc = metrics.height(), QRectF()
         if streak.name:
             disc.setSize(QSizeF(max(height, metrics.horizontalAdvance(streak.name) + SPACE_S), height))
         beside = disc.width() and disc.width() + SPACE_XS  # (the text is)
-        width = beside + metrics.horizontalAdvance(streak.text)
+        width = beside + metrics.horizontalAdvance(text)
         for part in (0.5, 0.75, 0.25, 0.95, 0.05):
             at = start + (end - start) * part
             box = QRectF(at.x() + SPACE_S, at.y() + 2 if end.y() < start.y() else at.y() - height - 2, width, height)
@@ -127,7 +128,7 @@ class MapMarks(Marks):
                 break
         taken.append(box)
         path = QPainterPath()
-        path.addText(box.left() + beside, box.top() + metrics.ascent(), font, streak.text)
+        path.addText(box.left() + beside, box.top() + metrics.ascent(), font, text)
         painter.strokePath(path, QPen(QColor(0, 0, 0, 190), 3.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.fillPath(path, SEEN)
         if streak.name:
