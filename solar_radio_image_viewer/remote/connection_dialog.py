@@ -784,7 +784,7 @@ class ConnectionDialog(WorkWindow):
     def _ask_key(self, path):
         """(In a thread.)"""
         if not os.path.isfile(path):
-            self._tell("_key_answered", path, "missing", "There is no file at this path.", False)
+            self._tell("_key_answered", path, "missing", "There is no such file.", False)
             return
         state, why = try_key(path)
         kept = state == "locked" and bool(_keyring_get(f"key:{path}"))
@@ -1427,7 +1427,7 @@ class ConnectionDialog(WorkWindow):
         """Whether the key file of the form is there and open."""
         path = self._key_path()
         if not os.path.isfile(path):
-            self._on_key_answered(path, "missing", "There is no file at this path.", False)
+            self._on_key_answered(path, "missing", "There is no such file.", False)
             self.key_path_edit.setFocus()
             return False
         try:

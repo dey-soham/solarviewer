@@ -1146,22 +1146,22 @@ def validate_params(p, summary=None):
 
 
 _OUTPUT_PROBLEMS = {
-    "isdir": "The output is a folder {where}: {output}. Add a file name to it.",
-    "plotdir": "A folder {where} has the name the plot would get: {plot}. Give the output another name.",
-    "notdir": "The output folder is a file {where}: {folder}",
-    "nodir": "The output folder does not exist {where}: {folder}",
-    "nowrite": "Files cannot be written in the output folder {where}: {folder}",
-    "toolong": "The output file name is too long.",
+    "isdir": "{output} is a folder {where}. Add a file name to it.",
+    "plotdir": "The plot would be {plot}, and that is a folder {where}. Give the output another name.",
+    "notdir": "{folder} is a file {where}, not a folder.",
+    "nodir": "There is no {folder} {where}.",
+    "nowrite": "Files cannot be written in {folder} {where}.",
+    "toolong": "The name of the file is too long.",
 }
 
 
 def output_problem(kind, output, remote=False):
     """What keeps ``output`` from being written (a key of _OUTPUT_PROBLEMS,
     anything else for nothing), in words."""
-    folder = (posixpath if remote else os.path).dirname(output)
-    where = "on the server" if remote else "on this computer"
-    return _OUTPUT_PROBLEMS.get(kind, "").format(
-        output=output, folder=folder, where=where, plot=plot_path_for(output, remote))
+    paths = {"output": output, "folder": (posixpath if remote else os.path).dirname(output), "plot": plot_path_for(output, remote)}
+    if not remote:
+        paths = {name: told_path(path) for name, path in paths.items()}
+    return _OUTPUT_PROBLEMS.get(kind, "").format(where="on the server" if remote else "on this computer", **paths)
 
 
 def check_local_output(output, plot=""):
@@ -3496,7 +3496,7 @@ class DynamicSpectraDialog(WorkWindow):
             where = f"on {server_name(self._conn)}" if p["remote"] else "on this computer"
             replace = ask(
                 self, f"Replace {names}?",
-                f"{'They are' if several else 'It is'} in {path.dirname(p['output'])} {where} already. "
+                f"{'They are' if several else 'It is'} in {self._told_folder(p)} {where} already. "
                 f"What is there now would be lost.",
                 "Replace them" if several else "Replace it", "Keep them" if several else "Keep it")
             if token != self._run_token or self._state != STARTING:
@@ -3508,11 +3508,16 @@ class DynamicSpectraDialog(WorkWindow):
             p["overwrite"] = True
         self._begin(p)
 
+    @staticmethod
+    def _told_folder(p):
+        """The output's folder, as messages say it."""
+        return posixpath.dirname(p["output"]) if p["remote"] else told_path(os.path.dirname(p["output"]))
+
     def _offer_folder(self, token, p, problem):
         """The output's folder is not there: make it, if that was meant."""
         folder = (posixpath if p["remote"] else os.path).dirname(p["output"])
         make = ask(self, "Make the folder?",
-                   f"{folder} is not there {f'on {server_name(self._conn)}' if p['remote'] else 'on this computer'} yet.",
+                   f"There is no {self._told_folder(p)} on {server_name(self._conn) if p['remote'] else 'this computer'} yet.",
                    "Make it", harmless=True)
         if token != self._run_token or self._state != STARTING:
             return

@@ -40,7 +40,7 @@ from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
 from ..ui.saving import told_path
 from ..ui.widgets import as_typed
-from ..utils.reasons import clause, why_failed
+from ..utils.reasons import because, clause, why_failed
 from ..utils.words import counted
 from .finding import OR, how_chosen, lets_through
 from .places import menu_path
@@ -904,7 +904,7 @@ class FileNavigationMixin:
                 QTimer.singleShot(0, on_done)
             return
 
-        thread = ListDirectoryThread(connection, folder)
+        thread, name = ListDirectoryThread(connection, folder), self._folder_name()
         self._populate_thread = thread
 
         def current():
@@ -925,7 +925,7 @@ class FileNavigationMixin:
         def on_error(reason):
             if current():
                 logger.warning(f"Failed to list {folder} on the server: {reason}")
-                without(f"{folder} could not be read: {clause(str(reason))}")
+                without(because(f"{name} could not be read", clause(str(reason))))
 
         def stop():
             thread.cancel()
@@ -936,7 +936,7 @@ class FileNavigationMixin:
         thread.error.connect(on_error)
         FileNavigationMixin._remote_listings.add(thread)
         ended = base_finished(thread)
-        ended.connect(begin_activity(f"Listing {folder}…", self, blocking=False, stop=stop).finish)
+        ended.connect(begin_activity(f"Listing {name}…", self, blocking=False, stop=stop).finish)
         ended.connect(lambda: FileNavigationMixin._remote_listings.discard(thread))
         if on_done is not None:
             ended.connect(on_done)
