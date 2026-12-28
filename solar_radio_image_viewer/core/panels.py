@@ -121,6 +121,7 @@ class PanelsMixin:
         return ScrollPage(body, fades=True, parent=self.place_of_page(name)), layout
 
     def place_of_page(self, name):
-        """Where the inspector has the page ``name`` of each of its images."""
+        """Where the page of images has the page ``name`` of its inspector, the
+        "header", the "rail" and the "strip" of each of its images."""
         return self.parentWidget().stack_of(name)
 

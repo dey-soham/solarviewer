@@ -444,6 +444,14 @@ class MainWindow(
         self.set_view(self.viewStack)
         self.banner.setProperty("over", "edges")
         self._furnish_head()
+        # Each part is made in its place, in the order in which Tab goes through
+        # them: what comes into another widget Qt goes through again, with all that
+        # is in it
+        row.addWidget(self._tool_rail(page))
+        self.mainSplitter = QSplitter(Qt.Horizontal)
+        self.mainSplitter.setChildrenCollapsible(False)
+        row.addWidget(self.mainSplitter, 1)
+        column = QWidget(self.mainSplitter)
 
         # The plot, as wide as that the strip of the whole file, and the time bar
         self.canvas = PyQtGraphSpectrumCanvas(self)
@@ -461,7 +469,6 @@ class MainWindow(
         strip.addWidget(self.minimap)
         plot.addLayout(strip)
         self.canvas.plotPlaced.connect(lambda left, right: strip.setContentsMargins(left, 0, right, 0))
-        column = QWidget()
         parts = QVBoxLayout(column)
         parts.setContentsMargins(0, 0, 0, 0)
         parts.setSpacing(0)
@@ -471,8 +478,6 @@ class MainWindow(
         panel = self._side_panel()
         panel.setMinimumWidth(self.PANEL_LIMITS[0])
         panel.setMaximumWidth(self.PANEL_LIMITS[1])
-        self.mainSplitter = QSplitter(Qt.Horizontal)
-        self.mainSplitter.setChildrenCollapsible(False)
         self.mainSplitter.addWidget(column)
         self.mainSplitter.addWidget(panel)
         self.mainSplitter.setStretchFactor(0, 1)
@@ -485,8 +490,6 @@ class MainWindow(
                 "panel/width", self.mainSplitter.sizes()[1]
             )
         )
-        row.addWidget(self._tool_rail())
-        row.addWidget(self.mainSplitter, 1)
         self._make_card()
 
         self.canvas.limitsFound.connect(self._show_limits)

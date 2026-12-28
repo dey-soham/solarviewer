@@ -74,14 +74,19 @@ class FileInfoWindow(ViewWindow):
             before = self._beside.takeAt(0).widget()
             before.hide()
             before.deleteLater()
-        self._beside.addWidget(self._in_words(words, note))
-        self._beside.addWidget(self._header(header), 1)
+        self._put_words(words, note)
+        self._put_header(header)
         if self.search.text():
             self._show_matching(self.search.text())
 
-    def _in_words(self, words, note):
+    # (Each part is made in its place: what comes into another widget Qt goes
+    # through again, with all that is in it.)
+    def _put_words(self, words, note):
         """The sections there are, one under the other."""
         column = QWidget()
+        page = ScrollPage(column, fades=True, parent=self.view)
+        page.setFixedWidth(COLUMN + SPACE_L)
+        self._beside.addWidget(page)
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, SPACE_L, SPACE_L)
         layout.setSpacing(SPACE_XL)
@@ -96,8 +101,8 @@ class FileInfoWindow(ViewWindow):
         self.sections = {}  # {its title: (its Section, its ValueRows, {name: value})}
         for title, values in shown.items():
             if values:
-                section = Section(title)
-                rows = ValueRows({name: name for name in values}, values_at=values_at)
+                section = Section(title, parent=column)
+                rows = ValueRows({name: name for name in values}, values_at=values_at, parent=section.content)
                 rows.setAccessibleName(title)
                 for name, value in values.items():
                     rows.say(name, value)
@@ -114,23 +119,20 @@ class FileInfoWindow(ViewWindow):
         self.history.setVisible(bool(self._history))
         layout.addWidget(self.history)
         layout.addStretch()
-        page = ScrollPage(column, fades=True)
-        page.setFixedWidth(COLUMN + SPACE_L)
-        return page
 
-    def _header(self, header):
+    def _put_header(self, header):
         """The lines of the header, and what stands there when none is found."""
-        self.header = HeaderTable(header)
-        self.nothing = empty_note("")
+        self.lines = Section("Header", aside="", parent=self.view)
+        self.lines.heading.setToolTip("Every line of the FITS header, as the file has it")
+        self.lines.layout().setContentsMargins(0, 0, 0, SPACE_L)
+        self._beside.addWidget(self.lines, 1)
         self._pages = QStackedWidget()
+        self.lines.body.addWidget(self._pages)
+        self.header = HeaderTable(header, self._pages)
+        self.nothing = empty_note("")
         self._pages.addWidget(self.header)
         self._pages.addWidget(self.nothing)
-        self.lines = Section("Header", aside="")
-        self.lines.heading.setToolTip("Every line of the FITS header, as the file has it")
-        self.lines.body.addWidget(self._pages)
-        self.lines.layout().setContentsMargins(0, 0, 0, SPACE_L)
         self._count(self.header.count)
-        return self.lines
 
     def _count(self, shown):
         lines = self.header.count
