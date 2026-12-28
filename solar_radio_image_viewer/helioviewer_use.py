@@ -181,13 +181,23 @@ def open_beside(opener, path, frame, name, say):
 def put_under(opener, path, frame, name, say, kind="euv"):
     """The frame under the radio image, as the composite that the card Combine
     makes of the two: ``kind`` is its row there, "euv" or "corona" (that one
-    has a picture of the Sun in its middle too). Whether it was made."""
+    has a picture of the Sun in its middle too). Whether it was made: a frame
+    that cannot be drawn (all of it black, say) leaves the pane as it was."""
     from .processing.composite_choices import Choice, Option
 
     pane = pane_of(opener)
+    before, sky = pane.composite, pane._view_kind()[0]
     pane.make_choice(Choice(kind, "", describe(frame, name), options=(Option(name, path=str(path)),), chosen=(0,)))
-    if pane.composite is None:
+    if pane.composite is None or pane.composite is before:
         return False  # (cancelled, or the viewer said why)
+    why = pane.why_not_drawn(str(path))
+    if why:
+        pane.set_composite(before)
+        pane.show_view(frame=sky, quiet=True)
+        words = f"{name} could not be put under your image: {why}"
+        pane.show_status_message(words)
+        say(words)
+        return False
     say(f"{name} of {frame.observed:%H:%M:%S} UTC lies under your image")
     return True
 
