@@ -32,12 +32,13 @@ from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
 from ..tools.fitting import SourceFits
 from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PIXELS, flux_unit, names_of, tips_of
-from ..tools.roi_stats import LONGEST_NAME, NO_REGION_HINT, blank_count, pixels_left_out
+from ..tools.roi_stats import LONGEST_NAME, NO_REGION_HINT, Region, blank_count, pixels_left_out
 from ..ui.controls import Section
+from ..ui.errors import say_region_needed
 from ..ui.icons import draw_icon, set_icon
 from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XS, text_font, theme_manager
 from ..ui.value_rows import ValueRows, true_minus
-from ..ui.widgets import link_button
+from ..ui.widgets import link_button, quiet_button
 from .region_place import RegionPlace
 from .tool_card import keeps_drawing
 
@@ -48,6 +49,8 @@ CELL = 28  # px, a row of the table
 AT_ONCE = 4  # rows of it: it scrolls in itself
 BAR = 3  # px, at the left of the row that is chosen
 NAME, PEAK, MEAN, FLUXES = range(4)  # its columns
+# While the mouse has a region it is measured so often, unless its box has more pixels
+HELD_MS, HELD_PIXELS = 40, 200_000
 
 
 class Measured(NamedTuple):
@@ -302,18 +305,12 @@ class RegionTable(QTableWidget):
         return QSize(0, 0)
 
 
-def _link(text, slot, tip, name=None):
-    link = link_button(text, lambda: slot(), flush=True)
-    link.setToolTip(tip)
-    link.setAccessibleName(name or text)
-    return link
-
-
-def _button(text, slot, tip):
-    """An action of the region."""
+def _button(text, slot, tip, name=""):
+    """An action of the region, or of all of them; ``name`` says which."""
     button = QPushButton(text)
     button.setAutoDefault(False)
     button.setToolTip(tip)
+    button.setAccessibleName(name)
     button.clicked.connect(lambda: slot())
     return button
 
@@ -327,8 +324,10 @@ class RegionPanelMixin:
 
     ``call_later``, ``clear_regions``, ``current_image_data``, ``current_roi``, ``current_wcs``,
     ``delete_region``, ``_downsample``, ``_fit_gaussian``, ``image_frequency``, ``measure_page``,
-    ``page``, ``place_text``, ``psf``, ``rect_action``, ``_region_layer``, ``regions``, ``region_marks``,
-    ``selected_region``, ``series_layers``, ``_show_roi_histogram``, ``value_unit``, ``window``
+    ``own_label``, ``page``, ``place_text``, ``psf``, ``rect_action``, ``_region_layer``, ``_region_press_at``,
+    ``region_in_short``, ``regions``, ``region_marks``, ``selected_region``, ``series_layers``,
+    ``show_status_message``, ``stokes_combo``,
+    ``value_unit``, ``window``
     """
 
     def create_region_blocks(self, values_at):
@@ -356,10 +355,8 @@ class RegionPanelMixin:
         )
         set_icon(self.draw_region_btn, "region")
         row.addWidget(self.draw_region_btn)
-        self.regions_of_file_btn = _link(
-            "Regions from a file…", lambda: self.window().choose_regions(),
-            "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
-        )
+        self.regions_of_file_btn = link_button("Regions from a file…", lambda: self.window().choose_regions(), flush=True)
+        self.regions_of_file_btn.setToolTip("Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image")
         row.addWidget(self.regions_of_file_btn)
         row.addStretch()
         layout.addLayout(row)
@@ -367,26 +364,25 @@ class RegionPanelMixin:
 
     # ---------------------------------------------------------- all of them
     def _regions_section(self):
-        self.regions_block = Section("Regions")
+        window, from_file = self.window, quiet_button("From a file…", lambda: self.window().choose_regions())
+        from_file.setToolTip("Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image")
+        from_file.setAccessibleName("Regions from a file…")
+        self.regions_block = Section("Regions", action=from_file)
         self.region_table = RegionTable(self)
         self.regions_block.body.addWidget(self.region_table)
-        row, window = QHBoxLayout(), self.window
-        row.setSpacing(SPACE_L)
-        self.clear_regions_btn = _link(
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_S)
+        self.clear_regions_btn = _button(
             "Delete all", self.clear_regions, "Delete every region on this image. Undo brings them back"
         )
-        for link in (
-            _link("From a file…", lambda: window().choose_regions(),
-                  "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image", "Regions from a file…"),
-            _link("Save…", lambda: window().export_all_regions(),
-                  "Save all the regions in one file: for CASA, for DS9, or as a table with their numbers",
-                  "Save regions…"),
-            _link("Copy", lambda: window().copy_regions_table(),
-                  "Copy where all the regions are and their numbers: a spreadsheet takes them as cells",
-                  "Copy the table"),
+        for button in (
+            _button("Copy", lambda: window().copy_regions_table(),
+                    "Copy where all the regions are and their numbers: a spreadsheet takes them as cells", "Copy the table"),
+            _button("Save…", lambda: window().export_all_regions(),
+                    "Save all the regions in one file: for CASA, for DS9, or as a table with their numbers", "Save regions…"),
             self.clear_regions_btn,
         ):
-            row.addWidget(link)
+            row.addWidget(button)
         row.addStretch()
         self.regions_block.body.addLayout(row)
         self.regions_block.hide()
@@ -428,7 +424,7 @@ class RegionPanelMixin:
             "Find the flux density, the place and the size of the source in this region: a 2D Gaussian (Ctrl+G)",
         )
         self.histogram_btn = _button(
-            "Histogram", self._show_roi_histogram, "How often each value is found among the pixels of this region"
+            "Histogram", self.show_histogram, "How often each value is found among the pixels of this region"
         )
         self.light_curve_btn = _button(
             "Light curve", lambda: self.window().show_time_series(),
@@ -462,9 +458,16 @@ class RegionPanelMixin:
             row.addStretch()
             actions.addLayout(row)
         layout.addLayout(actions)
-        self.fits, self.fit_block = SourceFits(self), None  # (most panes never have one)
+        # (most panes never have these: they are made as they are first asked for)
+        self.fits, self.fit_block, self.histogram_block = SourceFits(self), None, None
         self.fits.changed.connect(self._fits_changed)
-        self._fit_values_at = values_at
+        self._held_soon = QTimer(self)
+        self._held_soon.setSingleShot(True)
+        self._held_soon.setInterval(HELD_MS)
+        self._held_soon.timeout.connect(self._measure_held)
+        self._fields_at, self._fit_place, self._histogram_place = values_at, QVBoxLayout(), QVBoxLayout()
+        for place in (self._fit_place, self._histogram_place):
+            layout.addLayout(place)
         self.region_block.hide()
         return self.region_block
 
@@ -480,15 +483,50 @@ class RegionPanelMixin:
         if fit is not None and self.fit_block is None:
             from .fit_block import FitBlock
 
-            self.fit_block = FitBlock(self, self._fit_values_at)
-            self.region_block.layout().addSpacing(SPACE_L)
-            self.region_block.layout().addWidget(self.fit_block)
+            self.fit_block = FitBlock(self, self._fields_at)
+            self.fit_block.layout().setContentsMargins(0, SPACE_L, 0, 0)
+            self._fit_place.addWidget(self.fit_block)
         if self.fit_block is not None:
             self.fit_block.show_fit(region, fit)
 
     def show_fit_block(self):
         """The page goes to where that is."""
-        self.call_later(0, lambda: self.measure_page.ensureWidgetVisible(self.fit_block))
+        self._go_to_block(self.fit_block)
+
+    def _go_to_block(self, block):
+        self.call_later(0, lambda: self.measure_page.ensureWidgetVisible(block))
+
+    def show_histogram(self, on=True):
+        """The histogram of the selected region stands under its numbers, or no
+        longer does."""
+        if on and (self.current_roi is None or self.current_image_data is None):
+            say_region_needed(self)
+            return
+        if on and self.histogram_block is None:
+            from .histogram_block import HistogramBlock
+
+            self.histogram_block = HistogramBlock(self)
+            self.histogram_block.layout().setContentsMargins(0, SPACE_L, 0, 0)
+            self._histogram_place.addWidget(self.histogram_block)
+        self.histogram_block.wanted = on
+        self._refresh_histogram()
+        if on:
+            self._go_to_block(self.histogram_block)
+
+    def _refresh_histogram(self):
+        block, there = self.histogram_block, self.current_roi is not None
+        if block is not None:
+            block.setVisible(block.wanted and there)
+            if there:
+                block.follow(self.selected_region)
+
+    def region_in_words(self):
+        """What the numbers of the selected region are of: "Region 1 · 13:26:41 ·
+        110.74 MHz · Stokes I"."""
+        from .compare import pane_words
+
+        words = [self.selected_region.name, self.own_label() or pane_words(self)]
+        return " · ".join([*filter(None, words), f"Stokes {self.stokes_combo.currentText()}"])
 
     def refresh_region_list(self):
         """The regions, which is selected, or the image are others: the
@@ -508,6 +546,7 @@ class RegionPanelMixin:
         self.region_table.refresh()
         self.fits.follow()
         self.show_fit()
+        self._refresh_histogram()
 
     def region_drawn(self, done):
         """One has just been drawn: its numbers are seen, unless more are to
@@ -549,6 +588,31 @@ class RegionPanelMixin:
                 found = Measured(numbers, values.size, flux, measured, peak)
             kept = self._measured_regions[region.key] = place, found
         return kept[1]
+
+    def region_held(self):
+        """The mouse, or what is typed, has the selected region somewhere, or no
+        longer does: its numbers are those of there in a moment."""
+        if not self._held_soon.isActive():
+            self._held_soon.start()
+
+    def _measure_held(self):
+        region = self.selected_region
+        if region is None or self.current_image_data is None or not self.region_block.isVisible():
+            return
+        held = self._region_layer.edited
+        _region, corners, angle = held or (region, region.corners, region.angle)
+        there = Region(region.shape, corners, region.key, angle, region.name)
+        inside = region_pixels(there.shape, corners, angle, self.current_image_data.shape)
+        if inside is None or inside[1].size > HELD_PIXELS:
+            return  # (it is measured where it is let go)
+        found = self.measured(there)
+        if found.values:
+            self.show_region_numbers(found)
+            self.show_status_message(self.region_in_short(found), flush=False)
+        if held is None or self._region_press_at is not None:  # (what is typed is in the fields)
+            self.region_place.show_held(corners, angle)
+        if self.histogram_block is not None and self.histogram_block.isVisible():
+            self.histogram_block.follow(there)
 
     def show_region_numbers(self, found):
         """The rows of the selected region say what is ``found`` in it (Measured)."""
