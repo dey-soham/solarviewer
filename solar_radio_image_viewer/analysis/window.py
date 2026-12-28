@@ -1,142 +1,157 @@
 """
-The Time series window: what the images of the folder measure, beside the
-viewer, whose active pane it follows.
+The window Light curves and spectra: what the images of the folder measure,
+beside the viewer, whose active pane it follows.
 """
 
-import re
-from datetime import datetime
+import os
 
-import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QComboBox,
-    QDialog,
-    QGridLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QProgressBar,
     QPushButton,
     QStackedWidget,
+    QVBoxLayout,
     QWidget,
 )
 
-from ..core.exports import figure_kinds
-from ..pipeline.spectra_common import file_stem, utc, write_replacing
 from ..core.places import menu_path
+from ..pipeline.spectra_common import file_stem, write_replacing
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.busy import busy
 from ..ui.errors import show_error, show_warning
-from ..ui.geometry import fit_to_screen
-from ..ui.styles import (
-    SPACE_L,
-    SPACE_M,
-    SPACE_S,
-    SPACE_XS,
-    set_hand_cursor,
-    set_tone,
-    theme_manager,
-    themed,
-)
+from ..ui.messages import JobLine, job_bar, toast
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.tab_order import ReadingOrder
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, quiet_button, segmented
+from ..ui.widgets import ElidedLabel, keeps_its_room, segmented
+from ..ui.work_window import ViewWindow
 from .dynamic_spectrum import DynamicSpectrumPage
 from .light_curves import LightCurvesPage
+from .measured_card import MeasuredCard
 from .measuring import images
-from .model import MJD_1970, Model
-from .output import as_text, write_figure
+from .model import Model
+from .output import as_text
+from .page import way
 from .source_position import SourcePositionPage
 from .spectrum import SpectrumPage
 from .time_distance import TimeDistancePage
 
+TITLE = "Light curves and spectra"
 # (a page is a module of its own, and a word here)
 PAGES = (LightCurvesPage, SpectrumPage, DynamicSpectrumPage, TimeDistancePage, SourcePositionPage)
-BESIDE = "beside"  # among the frequencies: those of the folders beside, too
-_TIME = re.compile(r"(?:(\d{4}-\d\d-\d\d)[T ]+)?(\d{1,2}):(\d\d)(?::(\d\d)(\.\d+)?)?")
+FOOT = 36  # px
 
 
-class RangeEdit(QLineEdit):
-    """One end of the time range chosen; what is typed counts on Enter, and
-    on leaving the field."""
+class _Foot(QFrame):
+    """The last line: how far the measuring is, or what there is to know of the
+    plot, and what can be done about it, or how the plot is read."""
 
-    def __init__(self, last, chosen):
+    def __init__(self):
         super().__init__()
-        self._last, self._shown = last, ""
-        self._chosen = chosen  # called with the end typed, None if it is no time
-        self.day = None  # of what is shown
-        self.setAlignment(Qt.AlignCenter)
-        self.setAccessibleName("To" if last else "From")
-        self.editingFinished.connect(self._typed)
+        self.setObjectName("WorkFoot")
+        self.setFixedHeight(FOOT)
+        self.bar = job_bar(self)  # (along its upper edge)
+        self.job = JobLine(bar=self.bar)
+        self.job.stop_button.setProperty("dense", "true")
+        self.job.stop_button.setAutoDefault(False)
+        self.said = ElidedLabel(role="Label", mode=Qt.ElideRight)
+        self.said.setSizePolicy(self.job.text.sizePolicy())
+        self._does = None
+        self.way = way("", lambda: self._does())
+        self.at_rest = QWidget()
+        for widget, parts in ((self.at_rest, (self.said, self.way)), (self, (self.job, self.at_rest))):
+            row = QHBoxLayout(widget)
+            row.setSpacing(SPACE_S)
+            row.setContentsMargins(0, 0, 0, 0)
+            for part in parts:
+                row.addWidget(part)
+        self.at_rest.layout().addStretch(1)
+        self.layout().setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        self.job.hide()
 
-    def show_end(self, text, day):
-        self._shown, self.day = text, day
-        self.setText(text)
-        set_tone(self, None)
-        self.setFixedWidth(self.fontMetrics().horizontalAdvance("0" * len(text)) + 2 * SPACE_S + SPACE_XS)
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.bar.setGeometry(0, 0, self.width(), self.bar.sizeHint().height())
 
-    def _typed(self):
-        if self.text() != self._shown:
-            self._chosen(self._read(self.text().strip()))
+    def at_work(self, text, done, total, stop):
+        """``text`` ("Measuring") goes on, and is ``done`` with some of the ``total``."""
+        if self.job.isHidden():
+            self.job.start(text, stop)
+            self.job.show()
+            self.at_rest.hide()
+        self.job.say(text)
+        self.job.progress(done, total)
 
-    def _read(self, text):
-        """The end ``text`` says, as the plots have it, or None. The image
-        that is said to be of that time is in the range, whatever was rounded."""
-        if self.day is None:
-            return float(text) if text.isdigit() else None
-        found = _TIME.fullmatch(text)
-        if found is None:
-            return None
-        day, hours, minutes, seconds, part = found.groups()
-        try:
-            day = datetime.strptime(day, "%Y-%m-%d") if day else self.day
-        except ValueError:
-            return None
-        when = (day - datetime(1970, 1, 1)).total_seconds() + 3600 * int(hours) + 60 * int(minutes)
-        when += int(seconds or 0) + float(part or 0)
-        digits = max(len(end.partition(".")[2]) for end in (text, self._shown))
-        # (rounded to these, but without any the second as a clock shows it: spectra_common.clock)
-        rounded = (-0.501, 0.501) if digits else (-0.0004, 0.9994)
-        return when + MJD_1970 + rounded[self._last] * 10.0**-digits
+    def say(self, text, tip="", link=None):
+        """``link``: (a verb, what it does), or None."""
+        if not self.job.isHidden():
+            self.job.end()
+            self.job.hide()
+            self.at_rest.show()
+        self.said.setFullText(text)
+        self.said.setToolTip(tip)
+        verb, self._does = link or ("", None)
+        self.way.setText(verb)
+        self.way.setVisible(bool(verb))
 
 
-class TimeSeriesWindow(ReadingOrder, QDialog):
+class TimeSeriesWindow(ReadingOrder, ViewWindow):
     """The one window of the main window ``viewer``."""
 
     def __init__(self, viewer):
-        super().__init__(viewer, Qt.Window)
+        super().__init__(TITLE, "light_curves", viewer)
         self._viewer = viewer
-        self.setMinimumSize(820, 520)
         self.model = model = Model(viewer, self)
-        layout = dialog_layout(self)
         self.pages = [page(model) for page in PAGES]
-        layout.addLayout(self._build_head())
+        self._asked = False  # whether the page on screen is one that the user has chosen
+        self._closed = False
+        self._build_head()
+        body = QWidget()
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self._build_choice())
         self.stack = QStackedWidget()
         for page in self.pages:
             self.stack.addWidget(page)
-            page.turned_to.connect(lambda name: self.show_page([page.name for page in PAGES].index(name)))
+            page.turned_to.connect(self.show_page_called)
             page.changed.connect(self._page_changed)
-        layout.addWidget(self.stack, 1)
-        layout.addLayout(self._build_foot())
-        set_hand_cursor(self)
+        column.addWidget(self.stack, 1)
+        self.foot = _Foot()
+        column.addWidget(self.foot)
+        self.set_view(body)
         model.renewed.connect(self._renew)
         model.grown.connect(self._grow)
         model.moved.connect(self._move)
-        fit_to_screen(self, 1180, 700)
-        self._told = ""  # what was just done, till something else is shown
         themed(self, lambda _palette: self._renew())
 
     # --------------------------------------------------------- how it is made
     def _build_head(self):
-        """The pages, and a line that says what is measured, its time range
-        and its frequency to be chosen there."""
+        """What is measured, and what can be taken along of it."""
+        self.badge = self.head.add_lead(QLabel())  # of the pane followed, where there are several
+        self.badge.setObjectName("PaneBadge")
+        self.head.subject.setMode(Qt.ElideRight)
+        self.card = MeasuredCard(self, self.model, lambda: self.page.open_image(), lambda: self.page.draw_region())
+        # Each with the name of what a page says of it
+        self.copy_button = self.add_step("Copy", self.copy)
+        self.save_button = self.add_step("Save numbers…", self.save_data)
+        self.figure_button = self.add_step("Save figure…", self.export_figure, main=True)
+        self.taking = {self.copy_button: "copies", self.save_button: "saves", self.figure_button: "exports"}
+
+    def _build_choice(self):
+        """What to see of it: a button for each page that these images can give."""
+        line = QWidget()
+        row = QHBoxLayout(line)
+        row.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
+        row.setSpacing(SPACE_M)
         group = QButtonGroup(self)
         self.page_buttons = []
         for number, page in enumerate(self.pages):
-            button = QPushButton(page.name)
+            button = QPushButton(page.word)
             button.setCheckable(True)
             button.setAutoDefault(False)
             button.setToolTip(page.tip)
@@ -145,122 +160,86 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         self.page_buttons[0].setChecked(True)
         group.idClicked.connect(self.show_page)
         self._switch = segmented(self.page_buttons)
-
-        self.badge = QLabel()  # of the pane followed, where there are several
-        self.badge.setObjectName("PaneBadge")
-        self.count_label, self.unit_label, self.name_label = QLabel(), QLabel(), QLabel()
-        self.from_edit = RangeEdit(False, lambda end: self._end_typed(self.from_edit, end))
-        self.to_edit = RangeEdit(True, lambda end: self._end_typed(self.to_edit, end))
-        self.frequency_box = QComboBox()
-        self.frequency_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-        self.frequency_box.setAccessibleName("Frequency")
-        self.frequency_box.setToolTip("Which images are measured and shown: those of one frequency, or all")
-        self.frequency_box.activated.connect(lambda _index: self._frequency_chosen())
-        self.whole_button = quiet_button("Whole range", lambda: self.model.choose_part(None))
-        self.whole_button.setToolTip("Measure and show the images of all times again (a double-click on the plot does it, too)")
-        policy = self.whole_button.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self.whole_button.setSizePolicy(policy)
-        self._line = QWidget()
-        line = QHBoxLayout(self._line)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(SPACE_XS)
-        for widget in (
-            self.badge, self.count_label, self.from_edit, QLabel("–"), self.to_edit, self.unit_label,
-            self.frequency_box, self.name_label, self.whole_button,
-        ):
-            line.addWidget(widget)
-        line.insertSpacing(line.indexOf(self.whole_button), SPACE_S)
-        head = self._head = QGridLayout()
-        head.setHorizontalSpacing(SPACE_L)
-        head.setVerticalSpacing(SPACE_M)
-        head.addWidget(self._switch, 0, 0)
-        head.addWidget(self._line, 0, 1, Qt.AlignLeft)
-        head.setColumnStretch(1, 1)
-        return head
-
-    def _place_line(self):
-        """The line is beside the pages' buttons where there is room for it,
-        else under them."""
-        margins = self.layout().contentsMargins()
-        room = self.width() - margins.left() - margins.right()
-        place = (0, 1) if self._switch.sizeHint().width() + SPACE_L + self._line.sizeHint().width() <= room else (1, 0)
-        at = self._head.getItemPosition(self._head.indexOf(self._line))
-        if at[:2] != place:
-            self._head.removeWidget(self._line)
-            self._head.addWidget(self._line, *place, 1, 2 - place[1], Qt.AlignLeft)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._place_line()
-
-    def _build_foot(self):
-        """How far the measuring is, and what can be taken along."""
-        foot = QHBoxLayout()
-        foot.setSpacing(SPACE_S)
-        self.progress = QProgressBar()
-        self.progress.setObjectName("ThinProgress")
-        self.progress.setTextVisible(False)
-        self.progress.setFixedWidth(120)
-        foot.addWidget(self.progress)
-        self.said = ElidedLabel("", "Meta", mode=Qt.ElideRight)
-        foot.addWidget(self.said, 1)
-        self.stop_button = QPushButton("Stop")
-        self.stop_button.clicked.connect(self._stop_or_go)
-        self.stop_button.setAutoDefault(False)
-        foot.addWidget(self.stop_button)
-        box, buttons = button_bar(
-            secondary=("Close", self.close),
-            extras=[("Copy", self.copy), ("Export figure…", self.export_figure), ("Save data…", self.save_data)],
+        keeps_its_room(self._switch)
+        self.whole_button = way(
+            "Show all times", lambda: self.model.choose_part(None), "The images of all times again (as a double-click on the plot)"
         )
-        # Each with the name of what a page says of it
-        self.taking = {buttons["Copy"]: "copies", buttons["Export figure…"]: "exports", buttons["Save data…"]: "saves"}
-        foot.addWidget(box)
-        return foot
+        row.addWidget(self._switch)
+        row.addStretch()
+        row.addWidget(self.whole_button)
+        return line
 
     @property
     def page(self):
         return self.stack.currentWidget()
 
     def show_page(self, number):
+        """The user wants that one."""
+        self._asked = True
+        self._turn_to(number)
+        self._renew()
+
+    def show_page_called(self, name):
+        self.show_page([page.name for page in PAGES].index(name))
+
+    def _turn_to(self, number):
         if self.pages[number] is not self.page:
             self.page.leave()
         self.stack.setCurrentIndex(number)
         self.page_buttons[number].setChecked(True)
-        self._renew()
+
+    def show_curve_of(self, region=None, quantity=None):
+        """Show the light curve of ``region`` (its key) and of no other, in
+        ``quantity``; None leaves them as they are."""
+        page = self.pages[0]
+        if quantity in page.offered:
+            page.choose_quantity(quantity)
+        if region is not None:
+            page.show_only(region)
+        self.show_page(0)
 
     # ------------------------------------------------------- what it says
     def _renew(self):
         """There may be something else to show."""
-        self._told = ""
-        self._show_line()
+        self._offer_pages()
         self.page.renew()
+        self.page.show_time()
+        self._show_head()
         self.model.mark_regions()
         self._say_progress()
 
     def _grow(self):
         self.page.grow()
+        self.page.show_time()
         self.model.mark_regions()
         self._say_progress()
 
     def _page_changed(self):
-        self._told = ""
+        self._show_head()
         self._say_progress()
 
     def _move(self):
         self.page.move()
+        self.page.show_time()
         self.model.mark_regions()
 
-    def _show_line(self):
-        """The line that says what is measured."""
+    def _offer_pages(self):
+        """A button for each page that these images can give, and for the one that
+        is on screen; until the user has asked for one it is the first of them."""
+        there = [page.possible() for page in self.pages] if self.model.series is not None else [False] * len(self.pages)
+        if any(there) and not self._asked and not self.page.possible():
+            self._turn_to(there.index(True))
+        for page, button, possible in zip(self.pages, self.page_buttons, there):
+            button.setVisible(possible or page is self.page)
+        self._switch.setVisible(sum(there) > 1 or any(there) and not self.page.possible())
+        self.whole_button.setVisible(self.model.part is not None and any(there))
+
+    def _show_head(self):
+        """The first line, which says what is measured, and its card."""
         model = self.model
         title = model.title if model.series is not None else ""
-        self.setWindowTitle(f"{title} — Time series" if title else "Time series")
-        self._line.setVisible(model.series is not None)
-        if model.series is None:
-            return
-        self.whole_button.setVisible(model.part is not None)
-        letter = model.pane.page.letter(model.pane) if len(model.pane.page.panes) > 1 else ""
+        self.setWindowTitle(f"{title} — {TITLE}" if title else TITLE)
+        letter = model.pane.page.letter(model.pane) if model.series is not None and len(model.pane.page.panes) > 1 else ""
         self.badge.setText(letter)
         self.badge.setVisible(bool(letter))
         self.badge.setToolTip(f"The images of pane {letter}: click another to have its images here")
@@ -268,106 +247,63 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
             self.badge.setProperty("letter", letter)
             self.badge.style().unpolish(self.badge)
             self.badge.style().polish(self.badge)
-        page, tracks, count = self.page, model.tracks, images(model.count)
-        low, high = model.part or model.whole
-        if model.timed:
-            days = [f"{utc(end):%Y-%m-%d}" for end in model.whole]
-            one_day = days[0] == days[1]
-            self.count_label.setText(f"{count} · {days[0]}" if one_day else f"{count} ·")
-            for edit, end in ((self.from_edit, low), (self.to_edit, high)):
-                day = utc(end).replace(hour=0, minute=0, second=0, microsecond=0)
-                edit.show_end(page.time_text(end, dated=not one_day), day)
-                edit.setToolTip(
-                    f"Where the time range {'ends' if edit is self.to_edit else 'begins'}: type a time, or drag over the plot"
-                )
-            self.unit_label.setText("UTC ·")
-        else:
-            self.count_label.setText(f"{count} · from number")
-            for edit, end in ((self.from_edit, np.ceil(low)), (self.to_edit, np.floor(high))):
-                edit.show_end(f"{end:.0f}", None)
-                edit.setToolTip("The images have no times: their numbers in the folder, or drag over the plot")
-            self.unit_label.setText("·")
-        names = [(track.name, track.frequency) for track in tracks]
-        if len(tracks) > 1:
-            known = [name for name in names if name[1] is not None]
-            every = f"All {len(known)} frequencies" if len(known) == len(names) else "All images"
-            names = [(every, None), *known]
-        if model.beside is not None and not model.with_beside:
-            names.append((f"All {len(model.beside.folders)}, in the folders beside", BESIDE))
-        box = self.frequency_box
-        box.setVisible(len(names) > 1)
-        # (the box says which frequency it is)
-        self.name_label.setText(f"· {model.facts[1]}" if len(names) > 1 else " · ".join(filter(None, model.facts)))
-        if [(box.itemText(at), box.itemData(at)) for at in range(box.count())] != names:
-            box.clear()
-            for name, frequency in names:
-                box.addItem(name, frequency)
-        chosen = model.frequency if len(tracks) > 1 else tracks[0].frequency
-        box.setCurrentIndex([frequency for _name, frequency in names].index(chosen))
-        self._place_line()
-
-    def _frequency_chosen(self):
-        frequency = self.frequency_box.currentData()
-        if frequency == BESIDE:
-            self.model.take_beside()
-        elif len(self.model.tracks) > 1:
-            self.model.choose_frequency(frequency)
-
-    def _end_typed(self, edit, end):
-        """One end of the time range was typed (None: it is no time)."""
-        low, high = self.model.part or self.model.whole
-        if end is not None:
-            low, high = (low, end) if edit is self.to_edit else (end, high)
-        if end is None or low > high or not self.model.choose_part((low, high)):
-            set_tone(edit, "error")
+        self.card.renew(self.page)
+        if model.series is None:
+            self.set_subject("")
             return
-        self._show_line()  # (a time outside becomes the first or the last)
+        self.set_subject(self.page.subject(), lambda: self.card.open_at(self.head.change_button, "below"))
+        self.head.subject.setToolTip(self.page.sentence())
 
     def _say_progress(self):
-        """How far the measuring is, while it goes on; then what is missing."""
+        """How far the measuring is, while it goes on; then what there is to know
+        of the plot, or how it is read."""
         model, measurer = self.model, self.model.measurer
         done, total = measurer.progress()
-        going = measurer.reading or measurer.measuring
-        self.progress.setVisible(going)
-        self.progress.setRange(0, max(1, total))
-        self.progress.setValue(done)
-        text, tip = self._told, ""
+        self._say_what_to_take()
+        if measurer.failed:
+            self.banner.say(
+                f"The images could not be measured: {menu_path('messages')} says why.", "error", ("Try again", model.try_again)
+            )
+        else:
+            self.banner.hide()
         if measurer.reading:
-            text = f"Reading the headers of {total:,} images"
+            self.foot.at_work("Reading the headers", done, total, model.stop)
         elif measurer.measuring:
-            text = f"Measuring {done:,} of {total:,}"
+            self.foot.at_work("Measuring", done, total, model.stop)
         elif model.stopped:
-            text = f"Stopped: {done:,} of {total:,} measured" if model.series is not None else "Stopped"
-        elif measurer.failed:
-            text = f"The images could not be measured: the log ({menu_path('messages')}) says why"
+            what = f"Stopped: {done:,} of {images(total)} measured" if model.series is not None else "Stopped"
+            self.foot.say(what, link=("Go on", model.go_on))
         elif model.placing:
             names = " and ".join(model.placing)
-            text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"
-        elif not text:
-            text, tip = model.unmeasured(self.page.found_as())
-            text = " · ".join(filter(None, (text, self.page.left_out())))
-            if not text and model.subject.differs:
-                text = "The images themselves are measured, not the differences shown"
-        self.said.setFullText(text)
-        self.said.setToolTip(tip)
-        self.stop_button.setVisible(going or model.stopped)
-        self.stop_button.setText("Go on" if model.stopped else "Stop")
+            self.foot.say(f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images")
+        else:
+            self._say_remarks()
+
+    def _say_remarks(self):
+        model, page = self.model, self.page
+        there = page.has_numbers()
+        remarks = [(*model.unmeasured(page.found_as()), None), *page.remarks()]
+        remarks = [remark for remark in remarks if remark[0]]
+        if not remarks and model.subject.differs:
+            remarks = [("The images themselves are measured, not the differences shown", "", None)]
+        if not remarks:
+            self.foot.say(page.how_to() if there else "")
+            return
+        self.foot.say(
+            " · ".join(text for text, _tip, _way in remarks), "\n".join(filter(None, (tip for _text, tip, _way in remarks))),
+            next((way for _text, _tip, way in remarks if way), None),
+        )
+
+    def _say_what_to_take(self):
+        """The buttons at the right of the head are there with the numbers."""
         there = self.page.has_numbers()
         for button, says in self.taking.items():
-            button.setEnabled(there)
-            button.setToolTip(getattr(self.page, says) if there else "There are no numbers yet")
+            button.setVisible(there)
+            button.setToolTip(getattr(self.page, says))
 
-    def _stop_or_go(self):
-        if self.model.stopped:
-            self.model.go_on()
-        else:
-            self.model.stop()
-
-    def _tell(self, text, tip=""):
-        """Say in the foot what was just done."""
-        self._told = text
-        self._say_progress()
-        self.said.setToolTip(tip)
+    def activity_area(self):
+        """(ui.activity, ui.messages: over the plot.)"""
+        return self.page.plot_area
 
     # ------------------------------------------------- what is taken along
     def copy(self):
@@ -375,53 +311,38 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         if self.page.has_numbers():
             sheet = self.page.sheet()
             QApplication.clipboard().setText(as_text(sheet))
-            self._tell(f"Copied {len(sheet.columns[0].values):,} rows")
+            toast(self, f"Copied {len(sheet.columns[0].values):,} rows")
 
     def save_data(self):
         """The numbers as a file."""
-        path, kind = self._ask("Save data", ".csv", *self.page.data_kinds)
+        name = f"{self.page.stem()}.csv"
+        path, kind = self._viewer.ask_where_and_how(self.model.pane, "Save numbers", name, *self.page.data_kinds, parent=self)
         if path is None:
             return
         why = self.page.why_not_written_as(kind)
         if why:
             show_warning(self, "Not saved", why)
             return
-        write = self.page.written_as(kind)
-        self._save(path, lambda: run_in_thread(
-            self, f"Saving {file_stem(path)}…", write_replacing, path, write, lambda: False,
-        ))
-
-    def export_figure(self):
-        """The plot as a figure."""
-        path, _kind = self._ask("Export figure", ".png", *figure_kinds("PNG"))
-        if path is None:
-            return
-        drawing, title = self.page.drawing(), f"{self.page.name}: {self.page.sentence()}"
-
-        def save():
-            # (as the viewer's own figure: Matplotlib is not for two threads)
-            with busy(f"Saving {file_stem(path)}…", self):
-                write_replacing(path, lambda partial: write_figure(partial, drawing, title), lambda: False)
-
-        self._save(path, save)
-
-    def _ask(self, title, extension, *kinds):
-        """(where to save what is shown, as which of ``kinds``), or (None, None)."""
-        name = self.page.stem() + extension
-        return self._viewer.ask_where_and_how(self.model.pane, title, name, *kinds, parent=self)
-
-    def _save(self, path, save):
-        said = f"Saved {path.rpartition('/')[2]}", path
+        said, how = "Numbers saved", {"path": path}
         try:
-            save()
+            run_in_thread(
+                self, f"Saving {file_stem(path)}…", write_replacing, path, self.page.written_as(kind), lambda: False
+            )
         except Cancelled:
-            said = "Saving cancelled", ""
+            said, how = "Saving cancelled", {"tone": "info"}
         except Exception as e:
             asks = self._viewer if sip.isdeleted(self) else self
             show_error(asks, "Could not save the file", f"Nothing was written to {path}.", e)
             return
         if not sip.isdeleted(self):  # (closed while it was saved)
-            self._tell(*said)
+            toast(self, said, **how)
+
+    def export_figure(self):
+        """The plot as a figure: a window asks how it is to look."""
+        from ..dialogs.figure_window import save_plot  # (it writes PDF: a quarter of a second to load)
+        from .save_figure import OfPage
+
+        save_plot(self, OfPage(self.page), os.path.join(self.model.pane.source_folder(), self.page.stem()))
 
     # ------------------------------------------------------- the keys
     def keyPressEvent(self, event):
@@ -438,6 +359,7 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
             Qt.Key_Home: lambda: model.go_to_end(False),
             Qt.Key_End: lambda: model.go_to_end(True),
             Qt.Key_Space: model.play,
+            Qt.Key_Escape: self.close,
         }.get(key)
         if event.matches(QKeySequence.Copy):
             self.copy()
@@ -451,14 +373,10 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         else:
             does()
 
-    def done(self, result):
-        """It closes, by its button or by Esc."""
-        self.page.leave()
-        self.model.close()
-        theme_manager.forget_with(self)
-        super().done(result)
-
     def closeEvent(self, event):
-        if self.isHidden():  # (as while something is drawn on the image: Qt says nothing to done() then)
-            self.done(QDialog.Rejected)
+        if not self._closed:  # (it may be told to close once more before it is gone)
+            self._closed = True
+            self.page.leave()
+            self.model.close()
+            theme_manager.forget_with(self)
         super().closeEvent(event)

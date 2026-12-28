@@ -1,5 +1,5 @@
 """
-Along what a page of the Time series window shows its plot: the times of the
+Along what a page of Light curves and spectra shows its plot: the times of the
 images, or the frequencies of the images of one time. The image on screen is
 marked there, and a click on the plot, a drag of the mark or a key goes to the
 image of that place.
@@ -194,6 +194,10 @@ class FrequencyAxis(Axis):
         there = self.images() >= 0 if when and not self.channels else np.ones(1, bool)
         some = "" if there.all() else f" · {np.count_nonzero(there)} of {len(there)} frequencies"
         return f"{self.name()} · at {when}{some}" if when else self.name()
+
+    def count(self):
+        """How many images those of the time on screen are."""
+        return 1 if self.channels else int(np.count_nonzero(self.images() >= 0))
 
     def said_when(self):
         """Of which time the values are, for a file's head."""

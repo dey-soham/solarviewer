@@ -9,7 +9,7 @@ from ..core.light_curve import standing_out
 from .along import TimeAxis
 from .curves import CurvesPage
 from .output import Drawing, Sheet
-from .page import choice
+from .page import key_of, scale_choice
 from .plot import Curve, SeriesPlot
 
 NUMBER_OF_A_PIXEL = "x_peak", "y_peak"  # (one that is far from the others is no broken image)
@@ -18,36 +18,38 @@ NUMBER_OF_A_PIXEL = "x_peak", "y_peak"  # (one that is far from the others is no
 class LightCurvesPage(CurvesPage):
     """What the images measure against the time they were taken."""
 
-    name = "Light curves"
+    name = word = "Light curves"
     tip = "What each image measures, against time: a curve for each region, and for the whole image"
 
     def __init__(self, model):
-        self.logarithmic = self.divided = False
+        self.logarithmic = False
         super().__init__(model, SeriesPlot())
         self.axis = TimeAxis(self, self.plot)
 
-    def build_controls(self, column):
-        scale, _buttons = choice(
-            (
-                (False, "Linear", "The values as they are"),
-                (True, "Logarithmic", "The values on a logarithmic scale: only those above zero show"),
-            ),
+    def build_rows(self):
+        self.build_region_row()
+        scale, self.scale_buttons = scale_choice(
+            "The values as they are", "The values on a logarithmic scale: only those above zero show",
             lambda on: self._choose("logarithmic", on),
         )
-        column.addWidget(scale)
-        divide, _buttons = choice(
-            (
-                (False, "As measured", "Each curve in its unit"),
-                (True, "÷ median", "Each curve divided by its median over the time shown,\nto compare how much they change"),
-            ),
-            lambda on: self._choose("divided", on),
-        )
-        column.addWidget(divide)
-        self.build_region_box(column)
+        self.rows.add("Scale", scale)
+        self.build_divide("Each curve over its median in the time shown, to compare how much they change")
 
-    def _choose(self, name, on):
-        setattr(self, name, on)
-        self.show_anew()
+    def build_blocks(self, column):
+        self.build_list(column)
+        self.build_follow(column, "Regions", "region")
+
+    def possible(self):
+        return any(len(track.x) > 1 for track in self.model.tracks)
+
+    def show_only(self, key):
+        """The curve of the region ``key`` and no other is shown; where there is
+        one for each frequency, they are of it."""
+        self.hidden = {key_of(one) for one in self.regions} - {key}
+        self._offer_regions(self._by_frequency)
+        at = self.region_box.findData(key)
+        if at >= 0:
+            self.region_box.setCurrentIndex(at)
 
     # ------------------------------------------------------- the curves
     def missing(self):
@@ -78,11 +80,13 @@ class LightCurvesPage(CurvesPage):
 
     @property
     def values_name(self):
-        return f"{self.label} / median" if self.divided else self.label
+        """Of the values shown, on screen."""
+        return self.named(self.word_for_it)
 
     def draw(self):
         model = self.model
         self._offer_regions(self._by_frequency)
+        self.scale_buttons[self.logarithmic].setChecked(True)
         self._entries = self._find_entries()
         self.plot.name_values(self.values_name, self.unit, self.logarithmic)
         self.plot.show_curves(self._shown(self._entries), model.whole, model.part)
@@ -91,23 +95,24 @@ class LightCurvesPage(CurvesPage):
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, _track, curve in self._entries])
         self.move()
 
-    def left_out(self):
-        """(Of the scale: images that stand out of all the others.)"""
-        apart = self.plot.beyond
+    def remarks(self):
+        """(Of the scale images are left out that stand out of all the others.)"""
+        apart = [self.axis.text_at(x) for x, _above in self.plot.beyond]
         if not apart:
-            return ""
-        which = f"image left out of the scale: {self.axis.text_at(apart[0][0])}" if len(apart) == 1 else "images left out of the scale"
-        return f"{len(apart):,} {which}"
+            return super().remarks()
+        which = f"image left out of the scale: {apart[0]}" if len(apart) == 1 else "images left out of the scale"
+        tip = "More than 10 times the value of the images before and after, as only a broken image has: its own number is as it was"
+        return [(f"{len(apart):,} {which}", "\n".join([tip + ("." if len(apart) == 1 else ": " + ", ".join(apart[:12]))]), None)]
 
     # ------------------------------------------------------- the image on screen
     def move(self):
         self.axis.mark_on_screen()
 
     # ------------------------------------------------- what of it is written down
-    def drawing(self):
+    def drawing(self, dark=False):
         model, plot = self.model, self.plot
         return Drawing(
-            self._shown(self._find_entries(on_white=True)), plot.view, self.axis.name(), plot.values_label,
+            self._shown(self._find_entries(dark)), plot.view, self.axis.name(), plot.label_of(self.named(self.label)),
             plot.power, self.logarithmic, timed=model.timed, of=self.region_box.currentText() if self._by_frequency else "",
         )
 

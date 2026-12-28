@@ -9,17 +9,16 @@ import math
 
 import numpy as np
 from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QHBoxLayout, QLabel
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from ..ui.controls import Switch
-from ..ui.geometry import fit_width_to_text
-from ..ui.styles import SPACE_XS
+from ..ui.styles import SPACE_S
 from ..ui.widgets import NumberEdit
 from ..utils.saved_settings import saved
 from .along import CHANNELS_HAVE, FrequencyAxis
 from .curves import whole_image_grey
 from .output import Column, Drawing, Sheet
-from .page import Missing, Page, choice, key_of, within
+from .page import Missing, Page, choice, hint, key_of, scale_choice, within
 from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
@@ -34,7 +33,7 @@ NO_LAW = "no index: fewer than 2 points above zero"
 class SpectrumPage(Page):
     """What the images of one time measure against their frequency."""
 
-    name = "Spectrum"
+    name = word = "Spectrum"
     tip = "What the images of one time measure, against frequency, with a power law through it"
 
     def __init__(self, model):
@@ -44,30 +43,28 @@ class SpectrumPage(Page):
         self.axis = FrequencyAxis(self, self.plot, of_light=True)
         self.plot.part_chosen.connect(self._drag_band)
 
-    def build_controls(self, column):
+    def build_rows(self):
         when, self.when_buttons = choice(
             (
-                (False, "On screen", "The images of the time that is on screen"),
-                (True, "Mean", "The mean over all images of the time range above"),
+                (False, "This time", "The images of the time that is on the picture"),
+                (True, "Mean of all times", "At each frequency the mean over all images of the time range"),
             ),
             lambda on: self._choose("mean", on),
         )
-        column.addWidget(when)
-        scale, self.scale_buttons = choice(
-            (
-                (False, "Linear", "Frequencies and values as they are"),
-                (True, "Logarithmic", LOGARITHMIC),
-            ),
-            lambda on: self._choose("logarithmic", on),
+        self.rows.add("Images", when)
+        scale, self.scale_buttons = scale_choice(
+            "Frequencies and values as they are", LOGARITHMIC, lambda on: self._choose("logarithmic", on),
         )
-        column.addWidget(scale)
-        self.build_region_block(column)
+        self.scale_row = self.rows.add("Scale", scale)
         self.law_switch = Switch("Power law")
         self.law_switch.setChecked(saved(*POWER_LAW))
+        self.law_switch.setToolTip(LAW)
         self.law_switch.toggled.connect(self._law_switched)
-        column.addWidget(self.law_switch)
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_XS)
+        self.law_row = self.rows.add("Fit", self.law_switch)
+        band = QWidget()
+        row = QHBoxLayout(band)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACE_S)
         self.band_edits = [NumberEdit(math.nan), NumberEdit(math.nan)]
         for edit, name in zip(self.band_edits, ("From", "To")):
             edit.setAccessibleName(f"{name} (MHz)")
@@ -75,21 +72,32 @@ class SpectrumPage(Page):
                 "The power law goes through the points from one frequency to the other, both included:\n"
                 "type them, or drag over the plot. A double-click there takes all points again"
             )
-            fit_width_to_text(edit, "000.000")
             edit.editingFinished.connect(self._type_band)
         self.band_unit = QLabel("MHz")
-        for widget in (QLabel("from"), self.band_edits[0], QLabel("to"), self.band_edits[1], self.band_unit):
-            row.addWidget(widget)
-        row.addStretch()
-        column.addLayout(row)
+        for widget, stretch in ((self.band_edits[0], 1), (QLabel("to"), 0), (self.band_edits[1], 1), (self.band_unit, 0)):
+            row.addWidget(widget, stretch)
+        self.band_row = self.rows.add("Through", band, note=hint("Value = a × frequency ^ index"))
 
-    def _choose(self, name, on):
-        setattr(self, name, on)
-        self.show_anew()
+    def build_blocks(self, column):
+        self.build_list(column)
+        self.build_follow(column, "Regions", "region")
+
+    def possible(self):
+        model = self.model
+        return model.several_frequencies or bool(self.axis.channels) or model.beside is not None
+
+    def how_to(self):
+        law = ", drag over a part to fit the power law to it alone, double-click for all" if self._law else ""
+        return f"Click to go to the image of a frequency{law}"
 
     def _law_switched(self, on):
         QSettings("SolarViewer", "SolarViewer").setValue(POWER_LAW[0], on)
         self.show_anew()
+
+    def remarks(self):
+        of_means = self.mean and not self.axis.channels
+        broken = self._of_broken((*self.model.subject.regions, None), "the mean") if of_means else None
+        return [*super().remarks(), *([broken] if broken else [])]
 
     # -------------------------------------------------------- the band
     def _drag_band(self, part):
@@ -123,7 +131,6 @@ class SpectrumPage(Page):
         band = self.band or ((every[0], every[-1]) if len(every) else (math.nan, math.nan))
         for edit, value in zip(self.band_edits, band):
             edit.setValue(value)
-            edit.setEnabled(self._law)
         self.plot.marks.band = self.band and self._law and tuple(self.axis.places(np.array(self.band)).tolist())
 
     @property
@@ -144,7 +151,10 @@ class SpectrumPage(Page):
         if missing is not None or model.series is None:
             return missing
         if not self.mean and model.on_screen is None:
-            return Missing("The image on screen is none of those measured here.")
+            return Missing(
+                "The image on the picture is none of these", "Go to one of them with the timeline, or look at the mean of all times.",
+                "Mean of all times", lambda: self._choose("mean", True),
+            )
         return None
 
     def channels(self):
@@ -168,14 +178,15 @@ class SpectrumPage(Page):
         means = []
         for track in axis.tracks:
             shown = self.model.places_in(track)
-            means.append(_mean(value_of(region, quantity)[0][track.places[shown.start : shown.stop]]))
+            counted = self.model.counted(region, track)[shown.start : shown.stop]
+            means.append(_mean(value_of(region, quantity)[0][track.places[shown.start : shown.stop][counted]]))
         return np.array(means), unit
 
-    def _find_entries(self, on_white=False):
+    def _find_entries(self, dark=None):
         """(key, region, Curve) of each curve."""
         x, entries = self.axis.places(self.axis.frequencies), []
         for region in (*self.model.subject.regions, None):
-            colour, dashed = self.model.look_of(region, on_white) if region else (whole_image_grey(on_white), False)
+            colour, dashed = self.model.look_of(region, dark) if region else (whole_image_grey(dark), False)
             entries.append((key_of(region), region, Curve(
                 region.name if region else "Whole image", colour, x, self.values(region, self.quantity)[0],
                 dashed=dashed, behind=region is None and len(entries) > 0, joined=not self._law,
@@ -191,7 +202,7 @@ class SpectrumPage(Page):
     def _laws(self, entries):
         """{key: the PowerLaw through the points of the band} of the curves
         that have one."""
-        if not self._law:
+        if not self._law or not self.model.all_there:
             return {}
         frequencies, inside = self.axis.frequencies, self._in_band
         laws = {key: fit_power_law(frequencies[inside], curve.values[inside]) for key, _region, curve in entries}
@@ -215,16 +226,13 @@ class SpectrumPage(Page):
         return tuple(curves)
 
     def draw(self):
-        self._say_of_regions()
-        of_light = "" if self.axis.unit == "MHz" else f"for frequencies: here is the {CHANNELS_HAVE[self.axis.unit][0].lower()}"
-        without = f"A power law is {of_light}" if of_light else (
-            "Where something is does not go by a power law" if self.quantity in WITHOUT_LAW else ""
-        )
-        self.law_switch.setEnabled(not without)
-        self.law_switch.setToolTip(without or LAW)
-        self.band_unit.setText(self.axis.unit)
-        self.scale_buttons[True].setEnabled(not of_light)
-        self.scale_buttons[True].setToolTip(f"Logarithmic scales are {of_light}" if of_light else LOGARITHMIC)
+        of_frequencies = self.axis.unit == "MHz"
+        for row in (self.scale_row, self.law_row, self.band_row):
+            self.rows.show_row(row, of_frequencies)
+        if of_frequencies:
+            self.rows.show_row(self.law_row, self.quantity not in WITHOUT_LAW)
+            self.rows.show_row(self.band_row, self._law)
+        self.when_buttons[self.mean].setChecked(True)
         self.scale_buttons[self._logarithmic].setChecked(True)
         self.axis.logarithmic = self._logarithmic
         if self._missing or self.model.series is None:
@@ -237,7 +245,7 @@ class SpectrumPage(Page):
         x = self.axis.places(self.axis.frequencies)
         room = 0.03 * (x[-1] - x[0])
         self.plot.getAxis("bottom").set_scale(self._logarithmic, 1.0)
-        self.plot.name_values(self.label, self._unit, self._logarithmic)
+        self.plot.name_values(self.word_for_it, self._unit, self._logarithmic)
         self.plot.name_axis(self.axis.name() if self.mean else self.axis.name_on_screen())
         self._show_band()
         self.plot.show_curves(self._shown(entries, laws), (x[0] - room, x[-1] + room))
@@ -267,7 +275,7 @@ class SpectrumPage(Page):
         for key, *_rest in self._entries:
             law = self._laws_shown.get(key)
             if law is None:
-                texts.append((NO_LAW, LAW + ABOVE_ZERO))
+                texts.append((NO_LAW, LAW + ABOVE_ZERO) if self.model.all_there else ("", ""))
                 continue
             some = f", from {law.count:,} of {count:,} points" if law.count < count else ""
             texts.append((f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
@@ -283,14 +291,14 @@ class SpectrumPage(Page):
             return f"mean over the time range{of}"
         return self.axis.said_when() + of
 
-    def drawing(self):
-        entries, plot = self._find_entries(on_white=True), self.plot
+    def drawing(self, dark=False):
+        entries, plot = self._find_entries(dark), self.plot
         laws = self._laws(entries)
         for key, _region, curve in entries:
             if key in laws:
                 curve.name += f", index {index_text(laws[key])}"
         return Drawing(
-            self._shown(entries, laws), plot.view, self.axis.name(), plot.values_label, plot.power,
+            self._shown(entries, laws), plot.view, self.axis.name(), plot.label_of(self.label), plot.power,
             self._logarithmic, frequencies=self._logarithmic, of="" if self.mean else self.axis.when(dated=True),
         )
 
@@ -301,6 +309,7 @@ class SpectrumPage(Page):
         regions = [region for _key, region, _curve in entries]
         said, measured = self.measured(regions, quantities, self.values)
         head = [*self.said_first(quantities), f"Spectrum of: {self._when()}", *said]
+        head += self._said_of_broken(regions, "the mean") if self.mean and not self.axis.channels else []
         for key, _region, curve in entries:
             law = self._laws_shown.get(key)
             if law is not None:

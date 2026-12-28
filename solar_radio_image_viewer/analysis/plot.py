@@ -619,6 +619,10 @@ class SeriesPlot(pg.PlotWidget):
         self.getViewBox().setYRange(float(low - room), float(high + room), padding=0)
         self.values_label, self.power = self.name_scale(axis, self._name, self._unit, low, high, self.logarithmic)
 
+    def label_of(self, name):
+        """The label of the values' axis with ``name`` for them, as a file calls them."""
+        return name + self.values_label[len(self._name) :]
+
     @staticmethod
     def name_scale(axis, name, unit, low, high, logarithmic):
         """The ``axis`` has values from ``low`` to ``high`` (their logarithms, if
