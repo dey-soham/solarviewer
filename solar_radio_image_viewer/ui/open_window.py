@@ -75,7 +75,7 @@ from .empty_canvas import Picture, picture_of
 from .file_facts import Facts, by_name, day_text, facts_of, joined, of_image
 from .geometry import fit_to_screen, move_alone
 from .icons import as_search_field, draw_icon, set_icon
-from .open_image import copied_paths, path_from_text
+from .open_image import EVERYTHING, IMAGES, SESSIONS, copied_paths, path_from_text
 from .previews import HEIGHT, WIDTH, get_ready, picture_in_small
 from .recent_files import last_image_folder, recent_folders
 from .styles import (
@@ -101,6 +101,7 @@ ICONS = {
     OTHER: "file",
 }
 OPENS = (CASA, IMAGE, SPECTRUM, SESSION, REGIONS)
+KINDS = {IMAGES: (CASA, IMAGE, SPECTRUM), SESSIONS: (SESSION,), EVERYTHING: OPENS}  # of files, by what is asked for
 NAME, TIME, FREQUENCY, SIZE, CHANGED = range(5)
 
 SIZE_AT_FIRST = 1200, 700
@@ -175,15 +176,15 @@ class Said(NamedTuple):
     picture: tuple = ()  # the file to have the picture of: its path, and when it was changed
 
 
-def look_at(path, stand_on="", whole=True):
+def look_at(path, stand_on="", opens=EVERYTHING):
     """The :class:`Listing` of the folder ``path``; for a file, of the folder it is in,
     with the file to stand on; for what is gone, of the nearest folder above it.
-    ``whole``: see OpenWindow."""
+    ``opens``: see OpenWindow."""
     while not os.path.exists(path) and os.path.dirname(path) != path:
         path = os.path.dirname(path)
     if what_is(path) != FOLDER:
         path, stand_on = os.path.dirname(path), path
-    return Listing(path, stand_on, list_files(path, whole), on_the_network(path))
+    return Listing(path, stand_on, list_files(path, opens), on_the_network(path))
 
 
 def what_is(path):
@@ -193,27 +194,31 @@ def what_is(path):
     return FOLDER if os.path.isdir(path) and not is_casa_image(path) else IMAGE
 
 
-def list_files(folder, whole=True):
+def list_files(folder, opens=EVERYTHING):
     """The :class:`File` of each thing in ``folder``."""
     files = []
     with os.scandir(folder) as found:
         for entry in found:
             try:
-                kind, stat = _kind(entry, whole), entry.stat()
+                kind, stat = _kind(entry, opens), entry.stat()
             except OSError:
                 continue  # (a link to what is gone)
             files.append(File(entry.name, entry.path, kind, stat.st_size, stat.st_mtime))
     return files
 
 
-def _kind(entry, whole):
+def _kind(entry, opens):
+    if entry.is_dir() and not is_casa_image(entry.path):
+        return FOLDER
     if entry.is_dir():
-        return CASA if is_casa_image(entry.path) else FOLDER
-    if named_as_fits(entry.name):
-        return SPECTRUM if named_as_spectrum(entry.name) else IMAGE
-    if whole and entry.name.endswith(".svsession"):
-        return SESSION
-    return REGIONS if whole and _program_of(entry.name) else OTHER
+        kind = CASA
+    elif named_as_fits(entry.name):
+        kind = SPECTRUM if named_as_spectrum(entry.name) else IMAGE
+    elif entry.name.endswith(".svsession"):
+        kind = SESSION
+    else:
+        kind = REGIONS if opens == EVERYTHING and _program_of(entry.name) else OTHER
+    return kind if kind in KINDS[opens] else OTHER
 
 
 def _program_of(name):
@@ -371,14 +376,15 @@ def _of_header(header, facts):
 
 
 def _say_of_session(file, about):
-    from ..core.session import SUFFIX, SessionError, images_in, read_session, summary
+    from ..core.session import SUFFIX, Files, SessionError, images_in, read_session, summary
 
     name = file.name[: -len(SUFFIX)]
     try:
         session = read_session(file.path)
     except SessionError as e:
         return Said(name, "Session", "", about, str(e), "app-window")
-    first = next((str(image["path"]) for image in images_in(session) if not image.get("server")), "")
+    files = Files(os.path.dirname(file.path))  # (they may have been moved with it)
+    first = next((str(files.find(image)) for image in images_in(session) if not image.get("server")), "")
     return Said(name, joined("Session", summary(session)), "", about, "", "app-window", first and _as_changed(first))
 
 
@@ -426,6 +432,7 @@ class FileList(QAbstractTableModel):
         self.every = False  # also the files that do not open
         self.hidden = False  # also those whose names begin with a dot
         self.days = False  # the images are of several days: the times say which
+        self.taken = True  # they were taken at a time and a frequency, for which there are columns
 
     # (QAbstractTableModel)
     def rowCount(self, parent=_ROOT):
@@ -673,10 +680,11 @@ class _View(QTreeView):
         longest = max((file.name for file in model.rows), key=len, default="")[:LONGEST_NAME]
         room = self.viewport().width() - (SPACE_L + 16 + SPACE_S + metrics.horizontalAdvance(longest) + SPACE_L)
         for column, text in model.widest().items():
-            width = metrics.horizontalAdvance(text) + SPACE_L
-            room -= width
+            wanted, width = model.taken or column in (SIZE, CHANGED), metrics.horizontalAdvance(text) + SPACE_L
+            room -= width if wanted else 0
             self.header().resizeSection(column, width)
-            self.setColumnHidden(column, column in (SIZE, CHANGED) and room < 0 and column != model.order[0])
+            gives_way = column in (SIZE, CHANGED) and room < 0 and column != model.order[0]
+            self.setColumnHidden(column, gives_way or not wanted)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -888,13 +896,13 @@ class _Details(QFrame):
 class OpenWindow(QDialog):
     """See the module. ``start`` is the folder to show first, or a file in it.
 
-    ``several`` files may be chosen; and with ``whole`` what the main window opens
-    besides images and spectra: a folder as one thing, a saved session, regions.
+    ``opens`` is what is asked for: IMAGES, SESSIONS or EVERYTHING of ui/open_image.py,
+    with which a folder of images may be chosen as one thing. ``several`` files may be.
     ``chosen`` has the paths after ``exec_`` has returned ``Accepted``."""
 
     _pictures = {}  # (path, when it was changed) -> QImage or None, for as long as the program runs
 
-    def __init__(self, parent, title="Open", start="", several=True, whole=False):
+    def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
@@ -904,7 +912,8 @@ class OpenWindow(QDialog):
         self.setMinimumSize(LEAST)
         size = saved("windows/open", QSize())
         fit_to_screen(self, *((size.width(), size.height()) if size.isValid() else SIZE_AT_FIRST))
-        self.whole = whole
+        self.opens = opens
+        self.whole = opens == EVERYTHING
         self.chosen = []
         self.folder = ""
         self.far = False  # it is on the network
@@ -934,7 +943,8 @@ class OpenWindow(QDialog):
         middle.addWidget(self.places)
         self.model = FileList(self)
         self.model.order = saved("open_window/sorted_by", NAME) % len(FileList.HEADERS), saved("open_window/backwards", False)
-        self.model.every = saved("open_window/all_files", False)
+        self.model.every = saved("open_window/all_files", False) and self.opens != SESSIONS
+        self.model.taken = self.opens != SESSIONS
         self.model.hidden = saved("open_window/hidden_files", False)
         self.view = _View(several)
         self.view.setModel(self.model)
@@ -1077,7 +1087,7 @@ class OpenWindow(QDialog):
     def _list(self, stand_on="", chosen=()):
         self._say_in_list(None)
         self._listing = True
-        self._ask("list", chosen, partial(look_at, self.folder, stand_on, self.whole), self._listed)
+        self._ask("list", chosen, partial(look_at, self.folder, stand_on, self.opens), self._listed)
         self._settle()
 
     def _listed(self, chosen, listed):
@@ -1248,6 +1258,8 @@ class OpenWindow(QDialog):
         others = self.model.left_out()
         if self.model.letters:
             text = f"No name here has “{self.model.letters}” in it."
+        elif others and self.opens == SESSIONS:
+            text, others = "There is no session here.", 0
         elif others:
             text = f"Nothing here that SolarViewer opens.\nThere {'is' if others == 1 else 'are'} {count_text(others, 'other file')}."
         else:
@@ -1270,10 +1282,12 @@ class OpenWindow(QDialog):
 
     def _options(self):
         menu = QMenu(self)
-        for text, on, change in (
-            ("All files", self.model.every, self._show_all), ("Hidden files", self.model.hidden, self._show_hidden),
+        for text, on, change, there in (
+            ("All files", self.model.every, self._show_all, self.opens != SESSIONS),
+            ("Hidden files", self.model.hidden, self._show_hidden, True),
         ):
             action = menu.addAction(text)
+            action.setVisible(there)
             action.setCheckable(True)
             action.setChecked(on)
             action.toggled.connect(change)
@@ -1347,7 +1361,8 @@ class OpenWindow(QDialog):
                 able = False
             elif not holds.images:
                 able = bool(files)
-                hint = "Choose a file, or double-click a folder to go into it" if self.model.rows else ""
+                one = "session" if self.opens == SESSIONS else "file"
+                hint = f"Choose a {one}, or double-click a folder to go into it" if self.model.rows else ""
                 says = "Goes into this folder" if files else hint
             elif len(holds.frequencies) > 1:
                 verb = f"Open {len(holds.frequencies)} frequencies"
@@ -1361,7 +1376,7 @@ class OpenWindow(QDialog):
             says = "Each in a tab of its own" if self.whole and able else "" if able else "A folder is opened by itself"
         elif files[0].kind == OTHER:
             able, says = False, "SolarViewer opens FITS files, CASA images, dynamic spectra and its own sessions"
-        elif self.whole:
+        elif self.whole or self.opens == SESSIONS:
             says = {
                 SPECTRUM: "Opens in the dynamic spectrum viewer", SESSION: "Opens the tabs as they were left",
                 REGIONS: "Its regions are drawn on the image that is open",
