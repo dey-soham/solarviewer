@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .controls import Section
+from .icons import set_icon
 from .image_rows import BUTTON, VALUES_END, ImageRows, LayerRow
 from .level_chips import LevelChips
 from .looks import GAMMA_MAX, GAMMA_MIN
@@ -88,7 +89,7 @@ class One(NamedTuple):
 
 class ColourTiles(QWidget):
     """One of a few colours: a tile for each, a ring round the one that is chosen,
-    and "…" for any other. The arrow keys go from one to the next."""
+    and three dots for any other. The arrow keys go from one to the next."""
 
     chosen = pyqtSignal(str)
     other_wanted = pyqtSignal()
@@ -105,7 +106,7 @@ class ColourTiles(QWidget):
         self.setToolTip("Its colour in the picture")
         self.more = QToolButton(self)
         self.more.setObjectName("RowButton")
-        self.more.setText("…")
+        set_icon(self.more, "ellipsis")
         self.more.setFixedSize(BUTTON, BUTTON)
         self.more.setToolTip("Any other colour…")
         self.more.setAccessibleName("Any other colour")
