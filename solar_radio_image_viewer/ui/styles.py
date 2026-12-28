@@ -154,9 +154,11 @@ ROLES = {
     "SplitArrow": "its arrow",
     "SplitQuiet": "the main half of a quiet one",
     "SplitQuietArrow": "its arrow",
-    "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section)",
+    "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section; small=\"true\": "
+    "of a part of a section)",
     "PickerTitle": "the month and year over the date picker",
     "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
+    "HeadingField": "a QLineEdit that is a heading in the same way: the name of what is under it",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
     "SmallCheck": "a QCheckBox in small type",
@@ -1068,6 +1070,11 @@ def _buttons(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
+    QToolButton#FoldHeading[small="true"] {{
+        color: {p['text_2']};
+        font-size: {FONT_BODY}pt;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
     /* (that it is open its arrow says, and what is under it) */
     QToolButton#FoldHeading:checked {{
         background-color: transparent;
@@ -1247,6 +1254,22 @@ def _fields(p):
         background-color: {p['field']};
         border-color: {p['accent_text']};
         padding: 0px {SPACE_XS - 1}px;
+    }}
+    /* (the name of a region: core/region_panel.py) */
+    QLineEdit#HeadingField {{
+        background-color: transparent;
+        border-color: transparent;
+        padding: 0px {SPACE_XS - 1}px;
+        font-size: {FONT_SECTION}pt;
+        font-weight: {WEIGHT_SEMIBOLD};
+    }}
+    QLineEdit#HeadingField:hover {{
+        background-color: {p['fill']};
+    }}
+    QLineEdit#HeadingField:focus {{
+        background-color: {p['field']};
+        border-color: {p['accent_text']};
+        padding: 0px {SPACE_XS - 2}px;
     }}
     /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
        strength of the colour a field has here, too faint to read. Two words
