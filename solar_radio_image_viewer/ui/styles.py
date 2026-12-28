@@ -122,7 +122,6 @@ ROLES = {
     "DialogTitle": "Title, as 1.4 named it",
     "SecondaryText": "a QLabel with a fact in small type, one step stronger than a Hint",
     "Meta": "Caption, as 1.4 named it",
-    "DetailName": "a QLabel naming the file a panel tells of",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
     "Key": "a QLabel drawn as a key of the keyboard",
     "Tip": "a QLabel of advice, on a ground of its own",
@@ -167,7 +166,6 @@ ROLES = {
     "SizeCard": "a QToolButton: a size of a figure to choose, drawn over its name (dialogs/figure_window.py)",
     # Grounds and lines
     "Card": "a QFrame on the surface colour, its corners round",
-    "Surface": "a QFrame on it with the corners of a control: a row",
     "Tile": "a small QFrame on the window's colour, on a surface: a figure with its name",
     "Banner": "a QFrame at the head of a window, on the surface (About)",
     "Field": "a QFrame drawn like a field that cannot be typed in, holding labels",
@@ -183,7 +181,6 @@ ROLES = {
     "Sidebar": "a QFrame column at a window's left (a line on its right)",
     "Inspector": "the main window's right column (a line on its left)",
     "InspectorTabs": "the QTabWidget under it, whose tabs start where its blocks do",
-    "SidePanel": "a QFrame column at a window's right, on the surface: what one will get",
     "WindowHead": "the first line of a window that works on one thing (ui/work_window.py; bar=\"true\": "
     "of a viewer, a line below)",
     "WorkResult": "the large part of such a window, with what it makes",
@@ -460,11 +457,6 @@ def _grounds(p):
     QSplitter > QFrame#Sidebar, QSplitter > QFrame#Inspector {{
         border: none;
     }}
-    QFrame#SidePanel {{
-        background-color: {p['surface']};
-        border: none;
-        border-left: 1px solid {p['line']};
-    }}
     QFrame#Rule, QFrame#VRule {{
         background-color: {p['line']};
         border: none;
@@ -482,11 +474,6 @@ def _grounds(p):
         background-color: {p['surface']};
         border: none;
         border-radius: {RADIUS_LG}px;
-    }}
-    QFrame#Surface {{
-        background-color: {p['surface']};
-        border: none;
-        border-radius: {RADIUS}px;
     }}
     QFrame#Tile {{
         background-color: {p['window']};
@@ -578,7 +565,7 @@ def _words(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
-    QLabel#Strong, QLabel#DetailName, QLabel#NoticeText {{
+    QLabel#Strong, QLabel#NoticeText {{
         font-weight: {WEIGHT_MEDIUM};
     }}
     QLabel#Label {{
