@@ -1,7 +1,7 @@
 """
 The inspector of one image: its pages (each in a file of its own: Display in
 core/display_page.py, Measure in core/measure_page.py, Time in core/time_page.py,
-Info in core/info_page.py, a composite's Layers in core/composite_layers.py).
+Info in core/info_page.py, a composite's part of Images in core/composite_layers.py).
 What stands over the image is in core/header.py, what is under the pointer in
 core/status_line.py, the page before an image in core/start_page.py.
 """

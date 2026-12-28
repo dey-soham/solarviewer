@@ -547,9 +547,7 @@ class Drawing:
         if composite.kind == "channels" or not shown:
             whole = self.extent()
             return whole and _square(whole)
-        boxes = [_box(*place.limb())] if place.shows_the_sun else []
-        boxes += [_box(*onto(image.place, place, *bright_part(image, FIELD, LEVELS[0], CLEAR))) for image in shown]
-        return _within(_square(_round(boxes), MARGIN), _square(_round([self._frame(image) for image in shown])))
+        return _within(field_of(shown, place), _square(_round([self._frame(image) for image in shown])))
 
     def _frame(self, image, outer=None):
         """The view that holds an ``image``, and of a picture no more than its
@@ -559,6 +557,14 @@ class Drawing:
             ring = _box(*self.place.limb(radius=outer))
             box = ring if box is None else tuple(f(*edges) for f, edges in zip((max, min, max, min), zip(box, ring)))
         return box
+
+
+def field_of(images, place):
+    """The view, a square in the pixels of ``place``, that holds the Sun's disk and the
+    sources of the ``images`` (bright_part) down to a quarter of the peak."""
+    boxes = [_box(*place.limb())] if place.shows_the_sun else []
+    boxes += [_box(*onto(image.place, place, *bright_part(image, FIELD, LEVELS[0], CLEAR))) for image in images]
+    return _square(_round(boxes), MARGIN)
 
 
 def _apart(range_):

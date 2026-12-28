@@ -404,6 +404,7 @@ class ImagesPage(QWidget):
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         layout.setSpacing(SPACE_XL)
         self.ways = segmented(WAYS, stretch=True)
+        self.ways.setProperty("tight", True)  # (its words share the room there is)
         self.ways.setAccessibleName("How the images are looked at")
         self._buttons = self.ways.findChildren(QPushButton)
         for button, tip in zip(self._buttons, WAYS_TIPS):
