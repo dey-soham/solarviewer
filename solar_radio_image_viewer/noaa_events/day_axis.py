@@ -191,6 +191,7 @@ class DayBand(QWidget):
         super().__init__(parent)
         self.axis = axis
         self.lanes = {}  # lane -> [(begin, end, peak or None, label, tooltip, its row)]
+        self.unknown = ()  # the lanes whose lists are not here
         self.chosen = None  # the row of the event that is chosen
         self._image = None  # when the open image was taken, in hours
         self._images = None  # and the first and the last of its folder
@@ -233,7 +234,13 @@ class DayBand(QWidget):
             self._place_button()
 
     def set_events(self, lanes):
-        self.lanes = lanes
+        self.lanes, self.unknown = lanes, ()
+        self.update()
+
+    def set_unknown(self, lanes):
+        """The names of the ``lanes`` that are empty because their lists are not
+        here, which is not a quiet Sun."""
+        self.unknown = lanes
         self.update()
 
     def set_chosen(self, event):
@@ -298,7 +305,7 @@ class DayBand(QWidget):
 
         zoomed = self.axis.end - self.axis.start < 24.0
         self.whole_day_button.setVisible(zoomed)
-        # Under Open plot, or in a small window over the day map, which it replaces
+        # Under the other, or in a small window over the day map, which it replaces
         y = self.plot_button.geometry().bottom() + 1 if fits_below else 0
         x = SPACE_L - LINK_INSET if fits_below else SPACE_L + 36 - LINK_INSET
         self.whole_day_button.setGeometry(x, y, self.whole_day_button.sizeHint().width(), self.RULER - 2)
@@ -422,7 +429,7 @@ class DayBand(QWidget):
     def _paint_goes(self, painter, palette, left, right, top, height):
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
-        name = "GOES" if self._goes_height == self.GOES_SMALL else "GOES 1–8 Å"  # beside Open plot
+        name = "GOES" if self._goes_height == self.GOES_SMALL else "GOES 1–8 Å"  # beside the button
         painter.drawText(QRectF(SPACE_L, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, name)
         area = QRectF(left, top, right - left, height)
         if self.flux is None:
@@ -467,6 +474,8 @@ class DayBand(QWidget):
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(SPACE_L, y, GUTTER - SPACE_S, height), Qt.AlignVCenter, LANE_NAMES.get(name, name))
+        if name in self.unknown:
+            self._paint_message(painter, palette, QRectF(left, y, right - left, height), "Not fetched")
         painter.setPen(QColor(palette["line"]))
         painter.drawLine(QPointF(left, y + height + 0.5), QPointF(right, y + height + 0.5))
 

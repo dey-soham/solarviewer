@@ -1,5 +1,5 @@
 """
-OVRO-LWA's daily movies in the Helioviewer browser. They are not from
+OVRO-LWA's daily movies in Images of the Sun (Helioviewer). They are not from
 Helioviewer: the OVRO-LWA portal (NJIT) names each day's movie, a 3 by 4
 montage of 12 bands, and its quick-look folder lists one image per frame,
 which gives each frame its time.

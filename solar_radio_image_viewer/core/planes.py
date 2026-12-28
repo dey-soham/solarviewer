@@ -3,18 +3,14 @@ Which plane of a cube a pane shows (processing/planes.py), and its control in
 the strip under the image, which is there for cubes only.
 """
 
-import os
-from contextlib import contextmanager
-
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QWidget
 
 from ..processing.contour_layers import forget_loaded
 from ..processing.image_parts import write_plane
 from ..processing.planes import Planes
-from ..processing.temp_files import session_folder
 from ..tools.converted_view import CONVERTING, FAILED
-from ..ui.background import Cancelled, run_in_background
+from ..ui.background import Cancelled
 from ..ui.busy import busy
 from ..ui.errors import CUBE_NEEDED
 from ..ui.timeline import Arrows, Words
@@ -84,12 +80,12 @@ class PlanesMixin:
     ``channels``, ``compared``, ``contour_layers``, ``_conversion_failed``,
     ``converted_to``, ``_copy_in``, ``current_image_data``,
     ``difference_suffix``, ``difference_words``, ``display_to_hold``, ``_drop_copies``,
-    ``end_passing``, ``image_file``, ``imagename``, ``_marks_carried``,
+    ``end_passing``, ``imagename``,
     ``on_visualization_changed``, ``page``, ``passing``, ``_prefetch_neighbour_files``,
     ``range_by_hand``, ``range_chosen``, ``range_locked``, ``range_rule``, ``show_own``, ``show_range``,
     ``show_range_preset``, ``show_status_message``, ``_shown_display``, ``shown_name``,
-    ``source_path``, ``step_by_key``, ``_step_view``, ``_taken_range``, ``timeline``, ``usual_range``,
-    ``_view_kind``, ``_view_shown``
+    ``source_path``, ``step_by_key``, ``_taken_range``, ``timeline``, ``usual_range``,
+    ``_view_kind``, ``_view_shown``, ``writer_of_difference``
     """
 
     plane = 0  # the number of the one shown, from 0
@@ -133,19 +129,14 @@ class PlanesMixin:
         plane = f"_{self._planes.kind.lower()}{self.plane + 1}" if self.plane_count > 1 else ""
         return plane + self.difference_suffix()
 
-    @contextmanager
-    def shown_as_file(self):
-        """What the pane shows for what works on a file (imfit): the image's
-        own, or one of the difference or of the plane shown, gone afterwards."""
+    def writer_of_shown(self, path):
+        """What writes what the pane shows to the file ``path``, for what works
+        on a file in a process of its own (the fit of a source): a function and
+        its arguments. None where the file of the image has just that."""
         planes, plane = self._plane_read
-        if len(planes) < 2 or self.compared is not None:
-            with self.image_file() as path:
-                yield path
-            return
-        with session_folder("export") as folder:
-            path = os.path.join(folder, "plane.fits")
-            run_in_background(self, f"Reading {planes[plane].name}…", write_plane, self.imagename, path, plane)
-            yield path
+        if self.compared is not None:
+            return self.writer_of_difference(path)
+        return (write_plane, self.imagename, path, plane) if len(planes) > 1 else None
 
     def _plane_to_read(self):
         """The number of the plane to be read, and of how many: an image with
