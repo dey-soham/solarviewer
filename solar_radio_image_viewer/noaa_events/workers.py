@@ -573,10 +573,7 @@ def _images_kept(fetched, saved):
     from ..solar_context import context_images as ci
 
     known = {image.title: image for image in saved or () if ci.image_day(image) is not None}
-    if not known:
-        return fetched
-    kept = [known.get(image.title, image) if ci.image_day(image) is None else image for image in fetched]
-    return kept or saved
+    return [known.get(image.title, image) if ci.image_day(image) is None else image for image in fetched]
 
 
 class FetchWorker(StoppableThread):
@@ -784,20 +781,22 @@ class FetchWorker(StoppableThread):
             self._say("Loading context images from cache…", 5)
             images = cache.load_images(self.event_date)
 
-            # Auto-heal cache for old images whose date cannot be told
-            if images and not self.only_cached and any(ci.image_day(img) is None for img in images):
-                self._say("Refreshing the image list for its timestamps…", 5)
+            # Auto-heal cache for old images whose date cannot be told, or without the day's own
+            if images and not self.only_cached and (
+                not ci.has_its_own(images) or any(ci.image_day(img) is None for img in images)
+            ):
+                self._say("Refreshing the image list…", 5)
                 images = None
 
         if images is None and not self.only_cached:
             try:
                 self._say("Fetching context images…", 5)
-                images = _images_kept(
-                    ci.fetch_context_images(self.event_date, progress=self._image_looked_up),
-                    cache.load_images(self.event_date),
-                )
-                if any(ci.image_day(image) is not None for image in images):
+                fetched, saved = ci.fetch_context_images(self.event_date, progress=self._image_looked_up), cache.load_images(self.event_date)
+                if any(ci.image_day(image) is not None for image in fetched):
+                    images = _images_kept(fetched, saved)
                     keep(cache.save_images, self.event_date, images)
+                else:  # (nobody answered: what was saved stays, with what the groups have added to it)
+                    images = saved or fetched
             except Exception as img_err:
                 logger.warning("The context images could not be looked up: %s", img_err)
 

@@ -183,6 +183,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._in_place = None  # the steps, as they were put in that order
         self._standing = np.empty(0, int), None, False  # what PictureGrid.arrange was told, but for the size
         self._in_time = []  # the numbers of the images in the order of time, of a table those of each row
+        self._seconds = np.empty(0)  # when each was taken, by its number (NaN: not known)
         self._days = False  # they are of several days
         self._dated = set()  # the images whose captions have the date
         self._decimals = 0  # and the digits of a second in all of them
@@ -662,6 +663,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             )
             numbers = np.array([[self._number(path) if path else -1 for path in row] for row in table.paths])
             self._standing, self._in_time = (numbers, headings, False), [row[row >= 0] for row in numbers]
+            times = np.broadcast_to(np.array(table.seconds, float), numbers.shape)
         else:
             steps = self._in_place = self._in_order(self._steps)
             numbers = np.array([self._number(step) for step in steps], int)
@@ -672,6 +674,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._decimals = self._pane.timeline.strip.track.decimals
             self._standing = numbers, None, steps is self._steps and None not in times
             self._in_time = [np.array([self._number(step) for step in self._steps], int)]
+        self._seconds = np.full(len(self._paths), np.nan)
+        self._seconds[numbers[numbers >= 0]] = np.array(times, float)[numbers >= 0]
         for of_these in (self._ranges, self._broken, self._fresh, self._outstanding):
             of_these.clear()
         (numbers, headings, named), was_empty = self._standing, self.empty
@@ -1179,7 +1183,7 @@ class OverviewMixin:
     ``about_the_middle``, ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``,
     ``converted_to``, ``current_image_data``, ``difference``, ``_file_filter_pattern``, ``_file_list``, ``go_to_file``,
     ``image_on_screen``, ``imagename``, ``_is_remote_mode``, ``keep_range_switch``, ``_known_beside``, ``look``,
-    ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
+    ``look_to_come``, ``_nav_axes``, ``noise_box``, ``_overview_btn``, ``page``, ``place_in_list``, ``plane``, ``range_by_hand``,
     ``range_locked``, ``range_rule``, ``range_unit``, ``reading``, ``refresh_file_list``, ``which_files``,
     ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``, ``_tool_tips``, ``window``
     """
@@ -1231,7 +1235,7 @@ class OverviewMixin:
             self._overview.closed.connect(self.close_overview)
             self._canvas_stack.addWidget(self._overview)
             self._canvas_stack.currentChanged.connect(self._overview_came_or_went)
-            for tool in self._tool_tips:  # (they work on the image)
+            for tool in self._tool_tips:  # (they work on the image; where to look is for all the pictures)
                 tool.triggered.connect(lambda _on: self.close_overview())
         self.overview_asked += 1
         self._canvas_stack.setCurrentWidget(self._overview)
@@ -1239,6 +1243,8 @@ class OverviewMixin:
 
     def _overview_came_or_went(self, _index):
         shown = self.overview_open()
+        if shown:
+            self.noise_box.stop_moving()  # (there is no box in sight to be dragged)
         # (who gives the keys back to the image means the pictures, then)
         self.canvas.setFocusProxy(self._overview.grid if shown else None)
         self.canvas.setFocus()

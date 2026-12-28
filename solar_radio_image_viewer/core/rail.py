@@ -183,7 +183,7 @@ class RailMixin(ToolCardMixin):
     def setup_rail(self):
         """The column at the left of the picture. Returns the widget."""
         self.setup_tools()
-        rail = Rail()
+        rail = Rail(self.place_of_page("rail"))
 
         rail.add(rail_tool(self.pan_action, "hand", "Move"))
         self.region_button = rail_tool(self.rect_action, "region", "Region")

@@ -80,8 +80,8 @@ class ColoursMixin:
         self.left_out_label = QLabel()
         self.left_out_label.setObjectName("Caption")
         self.left_out_label.setToolTip(
-            "Their highest value is more than ten times that of the images before and after:\n"
-            "no burst comes and goes so fast. They are in the video, but set no range"
+            "Their highest value is more than ten times that of the images less than half a minute\n"
+            "before and after: no burst comes and goes so fast. They are in the video, but set no range"
         )
         field = QWidget()
         column = QVBoxLayout(field)
