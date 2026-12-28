@@ -29,7 +29,7 @@ from ..core.places import menu_path
 from ..ui.messages import notice_of
 from ..ui.styles import palette_for
 from .spectra_common import clock, digits_apart, set_tip, set_usable, utc
-from .spectrum_canvas import frequency_text, mark_colour, tick_font
+from .spectrum_canvas import crosses_days, frequency_text, mark_colour, tick_font
 
 DAY_0 = datetime(1858, 11, 17)  # of the days the times are counted in
 NO_IMAGE = "No image of that time"
@@ -364,7 +364,7 @@ class ImagePositions(QObject):
         canvas = self._canvas
         drawn, label = self._images if canvas._data is not None and canvas._extent is not None else [], ""
         if drawn:
-            label = image_label(drawn[0], canvas._time_axis, canvas._crosses_days())
+            label = image_label(drawn[0], canvas._time_axis, crosses_days(canvas._time_axis))
             self.marks.setToolTip(self._told(drawn[0]))
             self.arrow.setText(label)
         self.marks.set_images(drawn, label)
@@ -373,7 +373,7 @@ class ImagePositions(QObject):
     def _told(self, image):
         """What the line is of, in full."""
         letter = f" {image.letter}" if image.letter else ""
-        parts = [f"SolarViewer's image{letter}: {clock(image.time, 1, self._canvas._crosses_days())} UTC"]
+        parts = [f"SolarViewer's image{letter}: {clock(image.time, 1, crosses_days(self._canvas._time_axis))} UTC"]
         if image.frequency is not None:
             parts.append(frequency_text(image.frequency, 2))
         others = "\nThe rings in colour are the other images of its composite" * any(i.layer for i in self._images)
