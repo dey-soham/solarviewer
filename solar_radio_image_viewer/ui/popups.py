@@ -271,6 +271,7 @@ class Popups(QObject):
 
     def _opened(self, popup):
         self._closed(popup)
+        _belong(popup)
         if isinstance(popup, QMenu):
             _stand_apart(popup)
         elif _is_list(popup):
@@ -417,6 +418,18 @@ def note(action, words):
     """Say in a few ``words``, small beside its name, what the ``action`` of a
     menu is for."""
     action.setProperty("note", words)
+
+
+def _belong(popup):
+    """Tell the desktop which window the ``popup`` came out of, where Qt does not: one
+    without a parent is of the window in front. (Wayland knows no popup that belongs to
+    none: it becomes a window of its own, wherever the desktop has room for one.)"""
+    of, own = popup.parentWidget(), popup.windowHandle()
+    if own is None or of is not None and own.transientParent() is not None:
+        return
+    window = of.window() if of is not None else QApplication.activePopupWidget() or QApplication.activeWindow()
+    if window is not None and window is not popup:
+        own.setTransientParent(window.windowHandle())
 
 
 def _source_of(menu):
