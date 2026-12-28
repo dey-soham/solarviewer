@@ -76,26 +76,28 @@ class KeysHome(QObject):
         kind = event.type()
         if kind == QEvent.MouseButtonRelease:
             if isinstance(watched, QWidget) and self._is_ours(watched):
-                self._let_go()
+                self._let_go(watched)
         elif kind == QEvent.Hide and watched is self._popup:
-            self._let_go()
+            self._let_go(watched)
         elif kind == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy) and _is_selected(watched):
             event.accept()  # (Ctrl+C copies these words: elsewhere it copies the picture)
             return True
         return False
 
-    def _let_go(self):
-        """The mouse has let go: now the click does what it does. (A menu that goes
-        as one of its entries is clicked is part of the same click.)"""
+    def _let_go(self, widget):
+        """The mouse has let go of ``widget``: now the click does what it does. (A menu
+        that goes as one of its entries is clicked is part of the same click.)"""
         if not self._click.isActive():
-            self._had = self._window.focusWidget()
+            has, whose = self._window.focusWidget(), widget.window().parentWidget()
+            goes_on = whose is not None and has in (whose, whose.focusProxy())  # (with Paste or Select all, in its own menu)
+            self._had = None if goes_on else has
             self._click.start()
 
     def _clicked(self):
         had, now = self._had, self._window.focusWidget()
         self._had = None
-        if isinstance(now, KEEPS) and now is not had:
-            self._popup = None  # (it was opened to be typed into)
+        if now is not had and (isinstance(now, KEEPS) or _is_selected(now)):
+            self._popup = None  # (it was opened to be typed into, or one goes on with it)
         else:
             self.give_back()
 

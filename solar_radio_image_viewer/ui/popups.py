@@ -34,10 +34,12 @@ from PyQt5.QtWidgets import (
     QListView,
     QMenu,
     QMenuBar,
+    QPlainTextEdit,
     QProxyStyle,
     QSlider,
     QStyle,
     QStyleOptionMenuItem,
+    QTextEdit,
     QWidget,
 )
 
@@ -502,7 +504,10 @@ class _MenuStyle(QProxyStyle):
     def polish(self, what):
         if isinstance(what, QMenu):  # (one within another has this style from it, before the application's is asked)
             self._popups.dress(what)
-            if what.objectName() == "qt_edit_menu":  # Qt's own, of a line to type in
+            whose = what.parentWidget()
+            whose = whose and (whose.focusProxy() or whose)  # (of a text it is the viewport's)
+            if what.objectName() == "qt_edit_menu" or isinstance(whose, (QLabel, QPlainTextEdit, QTextEdit)):
+                # Qt's own, of a line to type in and of words
                 for action in what.actions():
                     action.setIcon(QIcon())  # (the desktop's, of another family, and of one grey in both themes)
                     action.setText(action.text().replace("Select All", "Select all"))

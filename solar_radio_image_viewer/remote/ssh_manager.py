@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Optional, List, Tuple, Callable
 from dataclasses import dataclass
 
+from ..utils.whole_files import whole_file
 from .file_cache import discard, partial_path, put_in_place, server_name
 from .ssh_config import ProxyProcess, Target, fit_for_a_command, hops, look_up, read_config
 
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 try:
     import paramiko
     from paramiko import SSHClient, SFTPClient
+    from paramiko.hostkeys import HostKeyEntry
     from paramiko.sftp import CMD_NAME
 
     HAS_PARAMIKO = True
@@ -176,10 +178,10 @@ class HostKeyChanged(LoginRefused):
 
 def _knows(path, hostname):
     """Whether the known-hosts file at ``path`` has a key of ``hostname``."""
-    keys = paramiko.HostKeys()
+    keys = _HostKeys()
     try:
-        keys.load(str(path))
-    except Exception:  # (there is none, or a line that is not one)
+        keys.load(path)
+    except OSError:  # (there is none)
         return False
     return keys.lookup(hostname) is not None
 
@@ -205,6 +207,25 @@ if HAS_PARAMIKO:
             if kind == CMD_NAME:  # (what is in a folder)
                 answer.get_text = lambda: answer.get_string().decode("utf-8", "surrogateescape")
             return kind, answer
+
+    class _HostKeys(paramiko.HostKeys):
+        """Paramiko's, which does not read a file at all with a line that is no server's key.
+        As ssh does, this passes over one: that of a certificate authority, which some
+        computing centres have their users add, or one that was cut off."""
+
+        def load(self, filename):
+            with open(filename, encoding="utf-8", errors="surrogateescape") as file:
+                for number, line in enumerate(file, 1):
+                    line = line.strip()
+                    if not line or line[0] in "#@":  # (paramiko knows none of the kinds with "@")
+                        continue
+                    try:
+                        entry = HostKeyEntry.from_line(line, number)
+                    except Exception:
+                        logger.warning(f"[SSH] Line {number} of {filename} is not the key of a server")
+                        continue
+                    if entry is not None:
+                        self._entries.append(entry)
 
     class _AskAboutUnknownHosts(paramiko.MissingHostKeyPolicy):
         """Stop the connection, before any password is sent, so the user can
@@ -296,14 +317,16 @@ if HAS_PARAMIKO:
 
 def trust_host_key(hostname, key):
     """Remember ``key`` as ``hostname``'s host key, in SolarViewer's
-    known-hosts file (readable by the user only)."""
+    known-hosts file (readable by the user only). An OSError if it cannot
+    be written: those it has stay."""
     KNOWN_HOSTS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    keys = paramiko.HostKeys()
+    keys = _HostKeys()
     if KNOWN_HOSTS_FILE.exists():
-        keys.load(str(KNOWN_HOSTS_FILE))
+        keys.load(KNOWN_HOSTS_FILE)
     keys.add(hostname, key.get_name(), key)
-    keys.save(str(KNOWN_HOSTS_FILE))
-    os.chmod(KNOWN_HOSTS_FILE, 0o600)
+    with whole_file(str(KNOWN_HOSTS_FILE)) as unfinished:
+        keys.save(unfinished)
+        os.chmod(unfinished, 0o600)
 
 
 def _login_refused(error):
@@ -488,6 +511,7 @@ class SSHConnection:
         ~/.ssh/known_hosts and those trusted in SolarViewer. Others are
         confirmed first; a changed key fails."""
         client = SSHClient()
+        client._system_host_keys, client._host_keys = _HostKeys(), _HostKeys()
         client.load_system_host_keys()
         if KNOWN_HOSTS_FILE.exists():
             client.load_host_keys(str(KNOWN_HOSTS_FILE))
