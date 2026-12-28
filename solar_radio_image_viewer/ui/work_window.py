@@ -132,6 +132,14 @@ class Rows(QGridLayout):
             label.setBuddy(field)
         return label
 
+    def show_row(self, label, shown):
+        """The row that ``label`` names, a widget in one line, is there only while
+        ``shown``: what it sets has a meaning."""
+        row = self.getItemPosition(self.indexOf(label))[0]
+        for widget in (label, self.itemAtPosition(row, 1).widget()):
+            widget.setVisible(shown)
+        self.setRowMinimumHeight(row, CONTROL_HEIGHT if shown else 0)
+
 
 class Block(Section):
     """Settings under a heading, closed until somebody opens it, which ``says``
@@ -397,10 +405,12 @@ def closes_with_its_key(window):
 class _KeepsItsSize:
     """Of a window: it opens as large as it was left, and its key closes it."""
 
+    least = LEAST  # (that of one which stands beside the picture is smaller)
+
     def _open_as_left(self, name, size):
         closes_with_its_key(self)
         self._size_key = f"windows/{name}"
-        self.setMinimumSize(LEAST)
+        self.setMinimumSize(self.least)
         left = saved(self._size_key, QSize())
         size = left if left.isValid() else QSize(*size).boundedTo(OPENS_AT)
         fit_to_screen(self, size.width(), size.height())
@@ -498,6 +508,12 @@ class _WorkParts:
         label = self._rows.add(name, field, wide)
         self.rows[name] = label, field
         return label
+
+    def show_row(self, label, shown):
+        """The row that ``label`` names is there only while ``shown``: what it sets
+        has a meaning."""
+        rows = next(rows for rows in self.findChildren(Rows) if rows.indexOf(label) >= 0)
+        rows.show_row(label, shown)
 
     def add_block(self, title, name, says=""):
         """A block of what few people set, closed until somebody opens it, and

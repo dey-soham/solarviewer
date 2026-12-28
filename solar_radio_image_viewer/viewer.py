@@ -23,11 +23,9 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
-    QLineEdit,
-    # QPlainTextEdit,
-    # QListWidget,
 )
-from PyQt5.QtCore import Qt, QEventLoop, QSettings, QTimer, pyqtSignal, QThread
+from PyQt5.QtCore import QByteArray, QEventLoop, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QKeySequence
 
 from .ui.styles import (
     SPACE_S,
@@ -70,7 +68,7 @@ from .core import (
     PresetMenuMixin,
     RemoteModeMixin,
 )
-from .core.compare import INSPECTOR_SHOWN, PAGES, ImagePage
+from .core.compare import PAGES, ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
 from .core.composite_layers import CompositeLayersMixin
@@ -82,7 +80,9 @@ from .core.marks import MarksMixin
 from .core.menus import MenusMixin
 from .core.header import HeaderMixin, what_is_shown
 from .core.display_page import DisplayPageMixin
+from .core.full_screen import FullScreen
 from .core.info_page import InfoPageMixin
+from .core.keys_home import KeysHome
 from .core.measure_page import MeasurePageMixin
 from .core.navigation import NavigationMixin
 from .core.panels import PanelsMixin
@@ -129,6 +129,9 @@ from .processing.plot_style import (
 logger = logging.getLogger(__name__)
 
 EMPTY_TAB = "New tab"  # what one without an image is called
+OPENS_AT = QSize(1680, 1050)  # the first time, on a screen with room for it
+LEAST = QSize(960, 560)  # what the header, the tools and the inspector need: half of a common screen
+WINDOW = "windows/main"  # the setting that has its size and place
 
 
 def _preload_display_modules():
@@ -1024,10 +1027,9 @@ class SolarRadioImageTab(
     def _show_settings_windows(self, shown):
         """The settings windows are there while the image they are about is:
         over that of another tab, they would seem to be about it."""
-        for window in (*self.settings_windows.values(), self._annot_properties):
-            if window is not None:
-                window.setAttribute(Qt.WA_ShowWithoutActivating)
-                window.setVisible(shown)
+        for window in self.settings_windows.values():
+            window.setAttribute(Qt.WA_ShowWithoutActivating)
+            window.setVisible(shown)
 
     def show_plot_customization_dialog(self):
         """The plot's labels, fonts, colours and margins, beside the image."""
@@ -1125,13 +1127,7 @@ class SolarRadioImageViewerApp(
 
         self.setWindowTitle("SolarViewer")
 
-        # Low enough for a 1920x1080 laptop at 150% (fit_to_screen lowers it
-        # further where that does not fit); the bars need the width, but no
-        # more than there is (at 175% and 200%: 1097 and 960)
-        self.setMinimumHeight(560)
-        geometry.fit_to_screen(self, 1920, 1080)
-        there_is = geometry.available_size(self).width()
-        self.setMinimumWidth(there_is if 900 <= there_is < 1100 else 1100)
+        self._open_as_left()
 
         # The image tabs: their strip at the right end of the menu bar
         self.tab_widget = DocumentTabs()
@@ -1142,7 +1138,8 @@ class SolarRadioImageViewerApp(
         self.tab_widget.moved.connect(lambda start, end: self.tabs.insert(end, self.tabs.pop(start)))
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
         self.tabs = []
-        self.inspector_shown = saved(INSPECTOR_SHOWN, True)
+        self.keys_home = KeysHome(self)
+        self.full_screen = FullScreen(self)
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
 
@@ -1202,6 +1199,19 @@ class SolarRadioImageViewerApp(
 
         on_stage("Building the first tab…", 81)
         self.add_new_tab(EMPTY_TAB, on_stage)
+
+    def _open_as_left(self):
+        """As large as it was closed, and there; the first time nearly all of
+        a small screen, and with room round it on a large one."""
+        self.setMinimumSize(LEAST)
+        geometry.fit_to_screen(self, OPENS_AT.width(), OPENS_AT.height(), 0.94)
+        there_is = geometry.available_size(self).width()
+        self.setMinimumWidth(there_is if 900 <= there_is < LEAST.width() else LEAST.width())  # (at 200%: 960)
+        left = saved(WINDOW, QByteArray())
+        if not left.isEmpty() and self.restoreGeometry(left):
+            self.setWindowState(self.windowState() & ~Qt.WindowFullScreen)
+            if not self.isMaximized():  # (the screen may be a smaller one now)
+                geometry.fit_to_screen(self, self.width(), self.height(), 1)
 
     def open_start_image(self):
         """Open the paths given to the constructor. Only now: a load says what
@@ -1263,7 +1273,9 @@ class SolarRadioImageViewerApp(
             QTimer.singleShot(100, lambda: self._process_dropped_urls(urls))
             return
         paths = [url.toLocalFile() for url in urls if url.isLocalFile()]
-        if paths:
+        if len(paths) == 1:
+            self.open_path(paths[0], chosen=True)
+        elif paths:
             self.open_paths(paths)
 
     def _on_update_available(self, latest_ver):
@@ -1378,20 +1390,6 @@ class SolarRadioImageViewerApp(
             new_theme = theme_manager.toggle_theme()
         self.statusBar().showMessage(f"Switched to {new_theme} mode")
 
-    def toggle_inspector(self):
-        """The panel at the right goes, for the picture to have its room, or
-        comes back (the I key)."""
-        page = self.tab_widget.currentPage()
-        if page is not None and page.framed():
-            page.unfold_inspector(not page.inspector_unfolded())
-
-    def _toggle_fullscreen(self):
-        """Toggle fullscreen mode for the main window."""
-        if self.isFullScreen():
-            self.showNormal()
-        else:
-            self.showFullScreen()
-
     def _open_preferences_dialog(self):
         """Open the application preferences dialog (non-modal)."""
         from .dialogs import PreferencesDialog
@@ -1449,8 +1447,10 @@ class SolarRadioImageViewerApp(
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
-            if isinstance(self.focusWidget(), QLineEdit):
-                return  # (the field has taken its Enter, and said what came of it)
+            if isinstance(self.focusWidget(), TYPED):  # (which has taken its Enter, and said what came of it)
+                if event.key() != Qt.Key_Space:
+                    self.keys_home.entered()
+                return
             page = self.tab_widget.currentPage()
             if page is None:
                 return
@@ -1463,13 +1463,18 @@ class SolarRadioImageViewerApp(
             current_tab = self.tab_widget.currentWidget()
             if current_tab:
                 player = current_tab.page.player
-                if not (player.playing or isinstance(self.focusWidget(), TYPED)):
-                    current_tab.close_overview()  # (a movie stops first, a field is left first)
+                if not (player.playing or isinstance(self.focusWidget(), TYPED)):  # (those are left first)
+                    if current_tab.overview_open():
+                        current_tab.close_overview()
+                    elif self.full_screen.on:
+                        self.full_screen.toggle()
                 player.stop()
                 current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
-        elif event.key() == Qt.Key_I and event.modifiers() == Qt.NoModifier:
-            self.toggle_inspector()
+        elif event.key() == Qt.Key_D and event.modifiers() == Qt.NoModifier:
+            self.difference_or_image()
+        elif event.matches(QKeySequence.Paste):
+            self.tab_widget.currentWidget().empty_canvas.paste_path()
         elif (
             self.tab_widget.currentWidget() is not None
             and self.tab_widget.currentWidget().handle_view_key(event)
@@ -1534,10 +1539,17 @@ class SolarRadioImageViewerApp(
         if not self.close() and not self._closing_after:
             self._restarting = False
 
+    def leave(self):
+        """File > Exit."""
+        if self.say_it_is_kept():
+            self.close()
+
     def closeEvent(self, event):
-        if not self.close_other_windows():
+        # (by the button in its title, too; not when SolarViewer closes it itself)
+        if (event.spontaneous() and not self.say_it_is_kept()) or not self.close_other_windows():
             event.ignore()
             return
+        self.settings.setValue(WINDOW, self.saveGeometry())
         # Gone at once: the cleaning up below takes a moment
         self.hide()
         self.close_session()
