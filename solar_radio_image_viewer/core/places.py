@@ -213,13 +213,13 @@ COMMANDS = {
     "four images": Command("Combine > Four", (), "compare split panel pane layout grid", full="Four images side by side"),
     "six images": Command("Combine > Six", (), "panel pane layout grid", full="Six images side by side"),
     "image itself": Command("Combine > The image itself", (), "difference off end"),
-    "running difference": Command("Combine > Less the image before", ("D",), "running difference subtract minus change",
+    "running difference": Command("Combine > Minus the image before", ("D",), "running difference subtract change",
                                   first=("subtract", "difference", "running difference")),
-    "running over": Command("Combine > Less the image some time before…", (), "running difference subtract minus seconds"),
-    "base difference": Command("Combine > Less the first image", (), "base difference subtract minus"),
+    "running over": Command("Combine > Minus the image some time before…", (), "running difference subtract seconds"),
+    "base difference": Command("Combine > Minus the first image", (), "base difference subtract"),
     "base ratio": Command("Combine > Divided by the first image", (), "base ratio divide"),
-    "less this image": Command("Combine > Less this image", (), "base difference subtract minus use as reference"),
-    "less another image": Command("Combine > Less another image…", (), "base difference subtract minus choose reference"),
+    "minus this image": Command("Combine > Minus this image", (), "base difference subtract use as reference"),
+    "minus another image": Command("Combine > Minus another image…", (), "base difference subtract choose reference"),
     # ----------------------------------------------------------------- Tools
     "spectrum viewer": Command("Tools > Dynamic spectrum viewer", (), "dynspec type iii burst clean mask rfi flag"),
     "create spectra": Command("Tools > Dynamic spectra from Measurement Sets…", (), "create make ms dynspec"),
@@ -256,7 +256,7 @@ DIFFERENCES = {
 }
 # ... and all there are: one of them is in use, and the others are not "off"
 CHOICES = frozenset((
-    *LAYOUTS.values(), *DIFFERENCES.values(), "less this image", "less another image", "jy/beam", "kelvin", "ra dec", "solar xy",
+    *LAYOUTS.values(), *DIFFERENCES.values(), "minus this image", "minus another image", "jy/beam", "kelvin", "ra dec", "solar xy",
     "full range", "range 1-99", "range 0.1-99.9", "range 5-95", "range above 0", "range by noise", "zscale",
     "move", "region", "region ellipse", "ruler", "profile", "annotate",
 ))

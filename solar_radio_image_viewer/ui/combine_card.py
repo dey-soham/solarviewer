@@ -1,7 +1,7 @@
 """
 The Combine card: the one door to every way of looking at more than one image.
 
-At its head it asks how: in one picture, side by side, or one less the other.
+At its head it asks how: in one picture, side by side, or one minus the other.
 Under it are the rows of what can be made now of the image on screen
 (ui/combine_rows.py, processing/composite_choices.py and combine_choices.py);
 what cannot be made is not there, and one grey line says why. The first row has
@@ -25,7 +25,7 @@ WORDS = {COMPOSITE: "Composite", BESIDE: "Side by side", LESS: "Difference"}
 WHAT = {
     COMPOSITE: "Several images in one picture, one on top of the other",
     BESIDE: "Each image in a picture of its own, all moved and zoomed together",
-    LESS: "What has changed: the image less another one, or divided by it",
+    LESS: "What has changed: the image minus another one, or divided by it",
 }
 
 

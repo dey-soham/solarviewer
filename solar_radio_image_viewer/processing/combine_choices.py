@@ -41,12 +41,12 @@ SIDE_BY_SIDE = {
     "pick": "Pick from all images…",
 }
 DIFFERENCES = {
-    "running": "Less the image before",
-    "over": "Less the image some time before",
-    "base": "Less the first image",
+    "running": "Minus the image before",
+    "over": "Minus the image some time before",
+    "base": "Minus the first image",
     "ratio": "Divided by the first image",
-    "this": "Less this image",
-    "other": "Less another image…",
+    "this": "Minus this image",
+    "other": "Minus another image…",
 }
 AGO = 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 3 * 3600, 12 * 3600, 24 * 3600  # seconds to choose from
 AGO_SAID = "A length of time, such as 25 s or 3 min, or 5 images"
@@ -188,7 +188,7 @@ class Stepped(NamedTuple):
 
 
 def less(shown, stepped):
-    """The :class:`Offer` of the image ``shown`` (composite_choices.Shown) less another
+    """The :class:`Offer` of the image ``shown`` (composite_choices.Shown) minus another
     one, and those that are ``stepped`` to after it."""
     rows = _of_times(shown, stepped)
     why = "" if rows else "The folder has no other time of this image"
@@ -206,7 +206,7 @@ def less(shown, stepped):
             Choice("ratio", "", options=tuple(divide), chosen=(0,)),
             Choice("this", _from_here(shown)),
         ]
-    title = f"Less {others[0].name}" if len(others) == 1 else ""
+    title = f"Minus {others[0].name}" if len(others) == 1 else ""
     rows.append(Choice("other", QUIET, title, options=(*others, A_FILE._replace(said=QUIET)), chosen=(0,)))
     return Offer(tuple(row._replace(title=row.title or DIFFERENCES[row.kind]) for row in rows), why)
 
@@ -247,7 +247,7 @@ def _of_times(shown, stepped):
     if stepped.cube:
         return [Choice("running", f"The time before it in the cube, {STEP}"), _some_before(shown, stepped)]
     there, why = _found(stepped, Difference("running"))
-    said = f"{shown.clock} less {there.time:%H:%M:%S}, so {STEP}" if there and there.time and shown.time else (
+    said = f"{shown.clock} minus {there.time:%H:%M:%S}, so {STEP}" if there and there.time and shown.time else (
         f"The one before it in time, {STEP}" if there else "This is the first one: from the next step on"
     )
     return [Choice("running", said), _some_before(shown, stepped)]
@@ -315,7 +315,7 @@ def _said_of(shown, there, asked):
         return f"From {ago_text(asked)} after the first image on" if asked and asked.seconds else "From that image on"
     if there.time is None or shown.time is None:
         return f"And so {STEP}"
-    return f"{shown.clock} less {there.time:%H:%M:%S}, so {STEP}"
+    return f"{shown.clock} minus {there.time:%H:%M:%S}, so {STEP}"
 
 
 def ago_text(asked):

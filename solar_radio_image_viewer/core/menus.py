@@ -855,15 +855,15 @@ class MenusMixin:
             self.difference_actions[kind] = add(
                 name, partial(self._choose_difference, kind), {
                     "": "The image, and not its difference from another",
-                    "running": "The image less the one before it in time, at the same frequency (running difference)",
-                    OVER: "The image less the one so many images, or seconds, before it (running difference)",
-                    "base": lambda pane: f"The image less the base (base difference). The base: {pane.base_in_words()}",
+                    "running": "The image minus the one before it in time, at the same frequency (running difference)",
+                    OVER: "The image minus the one so many images, or seconds, before it (running difference)",
+                    "base": lambda pane: f"The image minus the base (base difference). The base: {pane.base_in_words()}",
                     "ratio": lambda pane: "The image divided by the base (base ratio), blank where that is only noise. "
                     f"The base: {pane.base_in_words()}",
                 }[kind], IMAGE_NEEDED, settles=False, tick=lambda pane, kind=kind: difference_kind(pane) == kind)
         for name, choose, tip in (
-            ("less this image", "use_as_base", "Show the other images of the folder less the one shown now"),
-            ("less another image", "choose_base", "Show the images of the folder less one that you choose, such as a mean of quiet times"),
+            ("minus this image", "use_as_base", "Show the other images of the folder minus the one shown now"),
+            ("minus another image", "choose_base", "Show the images of the folder minus one that you choose, such as a mean of quiet times"),
         ):
             add(name, lambda choose=choose: getattr(self._pane_to_compare(), choose)(), tip, IMAGE_NEEDED, settles=False)
 

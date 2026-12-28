@@ -505,7 +505,7 @@ class CombineMixin:
 
     # --- a difference
     def _show_less(self, choice):
-        """The image less another one."""
+        """The image minus another one."""
         kind, option = choice.kind, choice.option
         self.page.player.hold()  # (a movie goes on once that is read)
         if kind == "running":
@@ -518,7 +518,7 @@ class CombineMixin:
         elif kind == "this" or option.path == self.source_path():
             self.use_as_base(ratio=kind == "ratio")
         else:
-            path = option.path or choose_image(self, "Less which image?" if kind == "other" else "Divided by which image?", self.source_folder())
+            path = option.path or choose_image(self, "Minus which image?" if kind == "other" else "Divided by which image?", self.source_folder())
             if path:
                 self.compare_with(path, ratio=kind == "ratio")
 
