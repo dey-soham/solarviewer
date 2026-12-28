@@ -34,6 +34,7 @@ from ..ui.errors import (
     ONE_IMAGE_NEEDED,
     PLACE_NEEDED,
     POLARIZATION_NEEDED,
+    RADIO_NEEDED,
     REGION_NEEDED,
     REGIONS_NEEDED,
     SELECTED_NEEDED,
@@ -42,12 +43,12 @@ from ..ui.errors import (
     show_error,
 )
 from ..ui.file_facts import Facts, day_text, facts_of, joined
+from ..ui.open_image import MANY_FILES
 from ..ui.product_names import product_name
 from ..ui.recent_files import (
     ask_disk,
     clear_recent_images,
     forget_image,
-    last_image_folder,
     recent_images,
     told_apart,
 )
@@ -194,9 +195,7 @@ def _group_of_stokes(name):
     return "correlation" if name in CORRELATIONS else "plane" if name in BASE else "product"
 
 
-# Opened at once, more files than this are asked about first. Of those that
-# do not open, this many are said in the window: it has to fit the screen
-MANY_FILES = 12
+# Of the files that do not open, this many are said in the window: it has to fit the screen
 SAID_AT_ONCE = 6
 
 
@@ -557,7 +556,7 @@ class MenusMixin:
             "The images of the folder in time under the picture, with their light curve: to play and to go through",
         ).toggled.connect(self._show_timelines)
 
-        self._heading(menu, of=PLACE_NEEDED)
+        self._heading(menu, "Coordinates", of=PLACE_NEEDED)
         for name in ("ra dec", "solar xy"):
             self._add_conversion(menu, name, "hpc_btn", PLACE_NEEDED)
 
@@ -610,7 +609,7 @@ class MenusMixin:
         self._heading(menu, of=POLARIZATION_NEEDED)
         self._stokes_menu = self._submenu(menu, "stokes", (IMAGE_NEEDED, POLARIZATION_NEEDED))
         self._stokes_menu.aboutToShow.connect(self._fill_stokes_menu)
-        self._heading(menu, of=UNIT_NEEDED)
+        self._heading(menu, "Values in", of=UNIT_NEEDED)
         for name in ("jy/beam", "kelvin"):
             self._add_conversion(menu, name, "tb_btn", UNIT_NEEDED)
 
@@ -686,8 +685,6 @@ class MenusMixin:
             self._with_pane(lambda pane: pane.set_background_subtraction(not pane.background_subtracted)),
             "The image of LASCO, COR1 or COR2 less the F corona and the stray light stored with it: the K corona is left",
             (IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED, BACKGROUND_NEEDED), tick=lambda pane: pane.background_subtracted)
-        add("noise box", self._with_pane(lambda pane: pane.show_rms_box_dialog()),
-            "The box, away from the source, in which the noise of the image is measured", IMAGE_NEEDED)
 
     def _choose(self, what, name):
         """Have the pane show the Stokes product, the stretch or the colormap ``name``."""
@@ -765,6 +762,10 @@ class MenusMixin:
         self.region_names_action.toggled.connect(self._show_region_names)
         add("load regions", self.choose_regions, "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
             IMAGE_NEEDED)
+        menu.addSeparator()
+        add("noise box", self._with_pane(lambda pane: pane.show_rms_box_dialog()),
+            "Move the box, away from the source, in which the noise of the image is measured", IMAGE_NEEDED,
+            why=lambda pane: RADIO_NEEDED if pane.noise_box.isHidden() else "")
 
     @staticmethod
     def _selected(pane):
@@ -831,7 +832,6 @@ class MenusMixin:
     def _fill_combine_menu(self, menu):
         add = partial(self._add, menu)
         key = shown_key("composite")
-        self._heading(menu, "Composite")
         add("composite", self._with_pane(lambda pane: pane.offer_composites()),
             "Several images in one picture, each at its place on the Sun: frequencies in colours, radio on an EUV image",
             IMAGE_NEEDED,
@@ -921,19 +921,6 @@ class MenusMixin:
         current_tab = self.tab_widget.currentWidget()
         if current_tab:
             current_tab.select_file_or_directory()
-
-    def open_dynamic_spectrum(self):
-        """File > Open Dynamic Spectrum: choose a FITS file, opened where it
-        belongs (a spectrum in the Dynamic Spectrum Viewer)."""
-        from PyQt5.QtWidgets import QFileDialog
-
-        from ..ui.open_image import SPECTRUM_FILTER
-
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Open dynamic spectrum", last_image_folder(), SPECTRUM_FILTER
-        )
-        if path:
-            self.open_path(path)
 
     def add_recent(self, menu, paths):
         """Give ``menu`` a line for each of the files ``paths``: when it was taken

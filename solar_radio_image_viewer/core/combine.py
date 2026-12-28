@@ -563,10 +563,15 @@ class CombineCommandsMixin:
         ``one_range``: all in one range, else each has its own. Returns how many
         there are now, 0 if none came."""
         page = pane.page
+        room = MAX_PANES - len(page.panes)
+        own, wanted = next((n for n, image in enumerate(images) if pane.shows(image)), None) if anew else None, len(images)
+        if anew:
+            images, own = _at_most(MAX_PANES, images, own)
         if anew and len(page.panes) > 1:
             return self._open_in_new_tab(pane, images, one_range)
-        room = MAX_PANES - len(page.panes)
-        own = next((n for n, image in enumerate(images) if pane.shows(image)), None) if anew else None
+        together = anew and pane.composite_is_on()
+        if together:
+            pane.show_composite(False)  # (each is to be seen by itself)
         if own is not None:
             slots = [own, *(n for n in range(len(images)) if n != own)]
             panes = page.arrange(max(len(images), page.layout_size), slots, page.full_axes, page.colorbar)
@@ -576,7 +581,9 @@ class CombineCommandsMixin:
         there = self._open_each(pane, others)
         if there and one_range:
             pane.keep_range_switch.setChecked(True)  # (of this page: the user's setting stays as it is)
-        left, count = len(images) - len(others) - (own is not None), len(page.panes)
+        elif together and not there:
+            pane.show_composite(True)
+        left, count = wanted - len(others) - (own is not None), len(page.panes)
         if there:
             said = f"{count} images side by side"
             self.statusBar().showMessage(said + (f", {left} left out: a tab has room for {MAX_PANES}" if left > 0 else ""))
@@ -632,6 +639,18 @@ class CombineCommandsMixin:
         if one_range:
             page.active_pane.keep_range_switch.setChecked(True)
         return len(page.panes)
+
+
+def _at_most(most, images, own):
+    """(at most so many of the ``images``, evenly from the first to the last, that at the
+    place ``own`` among them; its place then). None: none is to be among them."""
+    if len(images) <= most:
+        return images, own
+    picked = {round(number * (len(images) - 1) / (most - 1)) for number in range(most)}
+    if own is not None and own not in picked:
+        picked = picked - {min(picked, key=lambda n: abs(n - own))} | {own}
+    picked = sorted(picked)
+    return [images[n] for n in picked], None if own is None else picked.index(own)
 
 
 def state_of(image, state, files):

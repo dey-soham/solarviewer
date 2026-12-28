@@ -192,12 +192,18 @@ class RegionPlace(QWidget):
         )
 
     # --------------------------------------------------------- the fields
-    def _fill(self):
-        """Write where the region is in the fields, in the coordinates chosen."""
+    def show_held(self, corners, angle):
+        """The mouse has the region there."""
+        if self._region is not None and not self._late:
+            self._fill(corners, angle)
+
+    def _fill(self, corners=None, angle=None):
+        """Write where the region is in the fields, in the coordinates chosen;
+        or where it is held."""
         frame = self.frame
-        x1, y1, x2, y2 = self._region.corners
+        x1, y1, x2, y2 = corners or self._region.corners
         x, y, width, height, angle = self._was = self._place = (
-            (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1, self._region.angle
+            (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1, self._region.angle if angle is None else angle
         )
         self.frames[frame].setChecked(True)
         self.frame_choice.setText(FRAMES[frame])
@@ -246,6 +252,7 @@ class RegionPlace(QWidget):
         self._say_wrong(field if held is None else None, "" if held else "No pixel of the image is in it")
         self._layer.edited = self._region, corners, angle
         self._layer.refresh()
+        self._pane.region_held()
 
     def _say_wrong(self, field, problem=""):
         """What is wrong with what ``field`` says, under it; None: nothing is."""
@@ -315,6 +322,7 @@ class RegionPlace(QWidget):
         """The region is where it was."""
         self._layer.edited = None
         self._layer.refresh()
+        self._pane.region_held()
         self._fill()
 
     def put_back(self):

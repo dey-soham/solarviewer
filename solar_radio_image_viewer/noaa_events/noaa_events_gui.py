@@ -43,11 +43,11 @@ from PyQt5.QtWidgets import (
 from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..solar_context.cme_alerts import DONKI_FIRST
 from ..ui.activity import ActivityLabel
+from ..ui.app_keys import show_keys_of
 from ..ui.busy import busy
 from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
 from ..ui.errors import OPEN_FAILED, show_error
-from ..ui.icons import set_icon
 from ..ui.indicator import STOP
 from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, set_tone
@@ -66,7 +66,17 @@ from .moment import Moment, Way, fill_menu
 from .open_image import OpenImage
 from .pages import Pages
 from .radio_spectra_tab import RadioSpectraTabMixin
-from .widgets import FACTS_APART, SORT_ROLE, ElidedLabel, EventTable, Headline, bring_up, set_source_note, source_note
+from .widgets import (
+    FACTS_APART,
+    SORT_ROLE,
+    ElidedLabel,
+    EventTable,
+    Headline,
+    bring_up,
+    icon_button,
+    set_source_note,
+    source_note,
+)
 from .workers import FetchWorker, FileSaver, GoesDayWorker, saved_early
 
 logger = logging.getLogger(__name__)
@@ -291,7 +301,7 @@ class NOAAEventsViewer(
         """The day has been on show for a moment: what is not here of it is
         asked for, once for as long as the window is open."""
         self._asked.add(self.shown_date)
-        self.fetch_data(with_spectra=False)
+        self.fetch_data(with_spectra=False, day=self.shown_date)  # (the field may have another half typed)
 
     def _show_nothing(self, day, text):
         """The date has no data yet: nothing of another date stays under it, and
@@ -390,8 +400,9 @@ class NOAAEventsViewer(
         self._leave_day_records()
         self.leave_image_downloads()
         self.leave_image_lookups()
-        if self._callisto_view is not None:
-            self._callisto_view.reject()
+        for viewer in (self._spectrum_viewer, self._callisto_view):
+            if viewer is not None:
+                viewer.close()
         for viewer in list(self.image_viewers):
             viewer.close()  # (each is a window of its own, with its Save tied to this one)
         self._show_jobs()
@@ -529,8 +540,7 @@ class NOAAEventsViewer(
             ("Ctrl+Shift+Tab", lambda: self.pages.step(-1)),
             ("Ctrl+PgDown", lambda: self.pages.step(1)),
             ("Ctrl+PgUp", lambda: self.pages.step(-1)),
-            ("F1", self.show_keys),
-            ("?", self.show_keys),
+            ("?", lambda: show_keys_of(self)),  # (F1 does it in every window)
         ):
             QShortcut(QKeySequence(keys), self, slot)
 
@@ -539,14 +549,14 @@ class NOAAEventsViewer(
         what this window is, and asking for the day once more."""
         head = self.head
         head.subject.hide()  # (the day and its headline are)
-        head.add_lead(self._day_button("chevron-left", "Day before", "Alt+Left", -1))
+        head.add_lead(icon_button("chevron-left", "Day before", "Alt+Left", lambda: self._step_day(-1)))
         self.date_edit = head.add_lead(QLineEdit())
         self.date_edit.setAccessibleName("Day, UTC")
         self.date_edit.setToolTip(DATE_TIP)
         self.date_edit.setFixedWidth(136)
         attach_date_picker(self.date_edit, lambda text: self._date_committed(), fmt=DATE_FORMAT)
         self.date_edit.editingFinished.connect(self._date_committed)
-        head.add_lead(self._day_button("chevron-right", "Day after", "Alt+Right", 1))
+        head.add_lead(icon_button("chevron-right", "Day after", "Alt+Right", lambda: self._step_day(1)))
         self.summary_label = head.add_lead(Headline())
 
         self.activity_line = head.add_step(ActivityLabel(label=ElidedLabel(mode=Qt.ElideMiddle)))
@@ -557,22 +567,8 @@ class NOAAEventsViewer(
         self.help_btn = head.add_step("What is this?", self.explain)
         self.help_btn.setObjectName("GhostButton")
         self.help_btn.setToolTip("What this page shows, and what its words mean")
-        self.fetch_btn = QPushButton()
-        self.fetch_btn.setObjectName("IconOnlyNBGButton")
-        set_icon(self.fetch_btn, "refresh-cw")
-        self.fetch_btn.setAccessibleName("Fetch again")
+        self.fetch_btn = head.add_step(icon_button("refresh-cw", "Fetch again", "F5", self.fetch_data))
         self.fetch_btn.setToolTip(FETCH_TIP)
-        self.fetch_btn.clicked.connect(lambda: self.fetch_data())
-        head.add_step(self.fetch_btn)
-
-    def _day_button(self, icon, name, keys, days):
-        button = QPushButton()
-        button.setObjectName("IconOnlyNBGButton")
-        set_icon(button, icon)
-        button.setAccessibleName(name)
-        button.setToolTip(f"{name} ({keys})")
-        button.clicked.connect(lambda: self._step_day(days))
-        return button
 
     def _to_date_field(self):
         self.date_edit.setFocus(Qt.ShortcutFocusReason)
@@ -610,6 +606,7 @@ class NOAAEventsViewer(
             self.want_spectra()
         elif name == IMAGES:
             self._process_download_queue()
+        self._say_moment()  # (a way to the page that is on show is none)
 
     def _create_events_page(self):
         """All that happened, in one table in time order."""
@@ -837,7 +834,8 @@ class NOAAEventsViewer(
             heading = f"At {image:%H:%M:%S}, the time of your image"
         else:
             heading = f"At {clock(hours)}, the time marked"
-        self.moment.say(heading, self._facts_at(hours), [*self._ways_to_image(hours), *self._ways_at(self._time_of(hours))])
+        when = self._time_of(hours)
+        self.moment.say(heading, self._facts_at(hours), self._ways_at(when, self._ways_to_image(hours)))
 
     def _facts_of_day(self):
         """What there is to say of the day with no time marked in it."""
@@ -904,7 +902,7 @@ class NOAAEventsViewer(
         if hours is None:
             return []
         when = self._time_of(hours, event["day"])
-        return [*self._way_to_nearest(when), *self._ways_at(when, event)]
+        return self._ways_at(when, self._way_to_nearest(when), event)
 
     def _way_to_nearest(self, when):
         """The image of the open one's folder nearest to ``when``, if that is of
@@ -917,14 +915,17 @@ class NOAAEventsViewer(
         tip = f"Of the images in the folder of yours the nearest to {when:%H:%M}: {nearest:%H:%M:%S}. The main window shows it"
         return [Way(f"Your nearest image, {far}", tip, lambda: self.image.show(nearest))]
 
-    def _ways_at(self, when, event=None):
-        """The other windows and pages at ``when``."""
+    def _ways_at(self, when, to_image, event=None):
+        """The ways on from ``when``: to another page of this window first, as
+        that way goes once it is there, and no other must move under the pointer;
+        then ``to_image``, and to the other windows."""
         ways = [
+            *to_image,
             Way("Images of the Sun", f"Helioviewer's images about {when:%H:%M}, of any telescope", lambda: self._open_images(when, event)),
             Way("Get data…", f"Images of the Sun, or radio spectra, of about {when:%H:%M} as files", lambda: self._get_data(when)),
         ]
         if self.pages.name() != SPECTRA:
-            ways.append(Way("Radio spectra", "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
+            ways.insert(0, Way("Radio spectra", "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
         return ways
 
     def _open_images(self, when, event=None):
@@ -995,16 +996,17 @@ class NOAAEventsViewer(
 
     # -------------------------------------------------------------- the fetch
 
-    def fetch_data(self, with_spectra=None):
-        """Ask for the day in the field: its lists and images, then its curves
-        and, one job at a time, its spectra. Without ``with_spectra``, those are
-        asked for if somebody has looked at their page, or looks at it now."""
+    def fetch_data(self, with_spectra=None, day=None):
+        """Ask for ``day``, or the one in the field: its lists and images, then
+        its curves and, one job at a time, its spectra. Without ``with_spectra``,
+        those are asked for if somebody has looked at their page, or looks at it
+        now."""
         if "fetch" in self._jobs:
             if not self.worker.only_cached:
                 return
             self._cancel_fetch()
 
-        day = self.selected_date()
+        day = day or self.selected_date()
         if day is None:
             return
         self._ask_timer.stop()
@@ -1409,13 +1411,6 @@ class NOAAEventsViewer(
     def explain(self):
         """What the page on show is and what its words mean, in a card."""
         explain(self.pages.name(), self.help_btn)
-
-    def show_keys(self):
-        """The keys, those of this window first."""
-        from ..core.keys import SOLAR_ACTIVITY
-        from ..dialogs.shortcuts import ShortcutsDialog
-
-        ShortcutsDialog(self, window=SOLAR_ACTIVITY).exec_()
 
 
 def _open_viewer(parent):

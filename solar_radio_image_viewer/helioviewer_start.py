@@ -35,7 +35,7 @@ class StartPage(QFrame):
         column.setSpacing(SPACE_S)
         title = QHBoxLayout()
         title.setSpacing(SPACE_M)
-        title.addWidget(IconLabel("sun", 24, "text_2"))
+        title.addWidget(IconLabel("telescope", 24, "text_2"))
         words = QLabel("Which images of the Sun?")
         words.setObjectName("Title")
         title.addWidget(words, 1)

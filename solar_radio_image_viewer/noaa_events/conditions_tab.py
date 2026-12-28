@@ -8,7 +8,6 @@ from datetime import datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import (
-    QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -23,13 +22,14 @@ from ..solar_context.archives import NotCovered
 from ..ui.busy import busy
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
 from ..ui.messages import toast
 from ..ui.plot_theme import figure_toolbar, follow_theme
 from ..ui.styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_M, SPACE_S, SPACE_XS, themed
 from ..ui.widgets import ScrollPage, section
 
+from .day_events import flare_class
 from .indices_view import IndicesPanel, kp_text, storm_tone
+from .large_view import OwnWindow
 from .widgets import EventTable, follow_cell_tones, set_cell_tone, set_source_note, source_note
 from .workers import GOESPlotWorker
 
@@ -448,7 +448,7 @@ class ConditionsTabMixin:
         try:
             import numpy as np
             from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
-            from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
+            from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, num2date
             from matplotlib.figure import Figure
             from pandas.plotting import register_matplotlib_converters
 
@@ -466,10 +466,10 @@ class ConditionsTabMixin:
 
             ax.set_yscale("log")
             ax.set_ylim(1e-9, 1e-2)  # X100
-            for flare_class, level in {"A": 1e-8, "B": 1e-7, "C": 1e-6, "M": 1e-5, "X": 1e-4}.items():
+            for letter, level in {"A": 1e-8, "B": 1e-7, "C": 1e-6, "M": 1e-5, "X": 1e-4}.items():
                 levels.append(ax.axhline(y=level, linestyle="--", alpha=0.5, linewidth=0.8))
                 levels.append(ax.text(
-                    1.0, level, f" {flare_class}", transform=ax.get_yaxis_transform(),  # at the edge, wherever a zoom goes
+                    1.0, level, f" {letter}", transform=ax.get_yaxis_transform(),  # at the edge, wherever a zoom goes
                     va="center", ha="left", fontsize=9,
                 ))
             ax.legend(loc="upper right")
@@ -489,18 +489,18 @@ class ConditionsTabMixin:
             title = f"GOES X-ray flux, {event_date:%Y-%m-%d}"
             ax.set_title(" · ".join(part for part in (title, note) if part))
 
-            # A window of its own, kept until it is closed
-            window = QDialog(None)
-            window.setWindowTitle(title)
-            window.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-            window.setAttribute(Qt.WA_DeleteOnClose)
-            fit_to_screen(window, 1200, 640)
-            layout = QVBoxLayout(window)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(0)
+            window = OwnWindow(None, "activity_xrays", f"X-ray curve, {event_date:%Y-%m-%d}", size=(1200, 640))
+            window.set_subject(f"X-ray curve · {event_date:%Y-%m-%d}")
             canvas = FigureCanvasQTAgg(fig)
-            layout.addWidget(figure_toolbar(canvas, window))
-            layout.addWidget(canvas, 1)
+            at_pointer = QLabel()  # (in the toolbar it would move the tools)
+            at_pointer.setObjectName("Label")
+            canvas.mpl_connect("motion_notify_event", lambda event: at_pointer.setText(
+                f"{num2date(event.xdata):%H:%M} UTC · {event.ydata:.1e} W/m² · {flare_class(event.ydata)}"
+                if event.inaxes is ax else ""
+            ))
+            window.add_step(at_pointer)
+            window.add_step(figure_toolbar(canvas, window, coordinates=False))
+            window.set_view(canvas)
 
             def recolour(palette):
                 for artist in levels:
@@ -509,9 +509,7 @@ class ConditionsTabMixin:
 
             themed(window, recolour)
             follow_theme(window, fig, canvas)
-            self.image_viewers.append(window)
-            window.finished.connect(lambda result, w=window: self._cleanup_viewer(w))
-            window.show()
+            self._show_window(window)
 
         except RuntimeError:
             pass
