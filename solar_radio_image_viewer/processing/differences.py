@@ -240,6 +240,11 @@ class Beside:
         reads nothing."""
         return self._ready(path, whole=True)
 
+    def series_of(self, path):
+        """(the Series of all the files, which of it the image ``path`` is), None
+        until their headers are read."""
+        return (self._series, self._series.index_of(path)) if self.knows(path) else None
+
     def image_for(self, path, asked):
         """The path of the image the image ``path`` is compared with as the
         Difference ``asked`` has it. It reads the headers it needs: call it

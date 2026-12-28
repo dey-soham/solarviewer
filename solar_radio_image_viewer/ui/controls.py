@@ -616,7 +616,7 @@ class SplitButton(QWidget):
             self.button.clicked.connect(slot)
         self.arrow = QToolButton()
         self.arrow.setObjectName("SplitQuietArrow" if quiet else "SplitArrow")
-        self.arrow.setAccessibleName(f"More: {text.rstrip('…')}")
+        self.arrow.setAccessibleName(f"More ways to {text.rstrip('…').lower()}")
         set_icon(self.arrow, "chevron-down", 14, ink="text_3")
         layout.addWidget(self.button)
         layout.addWidget(self.arrow)
