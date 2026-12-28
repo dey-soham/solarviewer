@@ -313,6 +313,7 @@ class RadioSide(DownloadSide):
         self._wanted_station = None  # a station to pick once the archive has listed them
         self._burst_stations = []  # or one of these (a burst picked from the list saw them)
         self._switched = {}  # the setting of a source's switch -> as last turned here
+        self._last_day = None  # the last one that is published, once the form went there by itself
         self._begin()
         self._build_form()
         self.choose_source(self._setting("network", sources.DEFAULT))
@@ -560,7 +561,7 @@ class RadioSide(DownloadSide):
         for note in (self.source_note, self.station_note):
             note.setText(facts(source.note(choice)))
             note.setToolTip(source.details(choice))
-        self.mode_note.setText(first_up(source.day_note(choice)))
+        self._last_day = None
         if source.listed and choice:
             self._wanted_station = choice
         self.update_summary()
@@ -634,10 +635,25 @@ class RadioSide(DownloadSide):
             self._bursts.pop(self._burst_days, None)  # (one of the lists may have answered)
             self._burst_days = None
             self._ask_bursts(*self.times())
+        elif target == "latest":
+            self._go_to_day(self._last_published())
         elif target.startswith("station:"):
             self._choose_station(target.partition(":")[2])
+        elif target.startswith("source:"):
+            self.choose_source(target.partition(":")[2])
         else:
             super()._summary_link(target)
+
+    def _go_to_day(self, day):
+        """The same hours of another ``day``."""
+        if self.whole_day():
+            self._by_hand.add("day")
+            self._show_time(self.day_edit, datetime.combine(day, datetime.min.time()), DAY_FORMAT)
+            self.update_summary()
+        else:
+            start, end = self.times()
+            moved = datetime.combine(day, start.time())
+            self.set_window(moved, moved + (end - start))
 
     # ----------------------------------------------------- archive check
     def _request_key(self):
@@ -672,8 +688,27 @@ class RadioSide(DownloadSide):
             self._found = (key, answer)
             if source.listed:
                 self._fill_stations(answer)
+            self._take_last_day()
         self.update_summary()
         self._go_on_if_known()
+
+    def _answer(self):
+        """What the archive said to the form as it is; None while it has not."""
+        return self._found[1] if self._found and self._found[0] == self._request_key() else None
+
+    def _last_published(self):
+        """The last day that the archive has, where the form asks for a later one;
+        else None."""
+        return self.source().last_day(self._answer(), self.times()[0], self.day() if self.whole_day() else None)
+
+    def _take_last_day(self):
+        """As long as nobody asked for a day, it is one that the archive has: the day
+        before this one, which stands there first, is with most not published yet."""
+        last = self._last_published()
+        if last is None or self.image is not None or self._by_hand or self._when_known:
+            return
+        self._last_day = last
+        self._show_time(self.day_edit, datetime.combine(last, datetime.min.time()), DAY_FORMAT)
 
     def _stop_count(self):
         super()._stop_count()
@@ -786,10 +821,9 @@ class RadioSide(DownloadSide):
     def estimate(self):
         """What the form asks for, once the archive has answered: files,
         spectra, size and time; None where it is not known yet."""
-        key = self._request_key()
-        answer = self._found[1] if self._found and self._found[0] == key else None
+        answer = self._answer()
         start, end = self.times()
-        out = dict(key=key, start=start, end=end, files=None, spectra=None, size_mb=None, seconds=None,
+        out = dict(key=self._request_key(), start=start, end=end, files=None, spectra=None, size_mb=None, seconds=None,
                    receivers=None, positions=None)
         if answer is None:
             return out
@@ -812,6 +846,8 @@ class RadioSide(DownloadSide):
             self.range_note.setText(link("flare", "Find a day with a flare"))
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
         source, on = self.source(), self.process_switch.isChecked()
+        last = self._last_day is not None and self.day() == self._last_day
+        self.mode_note.setText("The last day that is published" if last else first_up(source.day_note(self.choice())))
         switch = source.switch
         count = {key for key in source.options if on or switch is None or key not in switch.governs}
         self.processing.set_aside(source.processed(on, {key for key in count if self.option_boxes[key].isChecked()}))
@@ -852,15 +888,16 @@ class RadioSide(DownloadSide):
         # the count and its line
         tone = None
         if bad:
-            count, said = "Spectra", ""
+            count, said, tone = "Spectra", _escape(bad), "warning"
         elif failed:
             count, said = "Spectra", "Not known until the archive answers"
         elif checking:
             count, said = "Spectra", "Asking the archive what it has…"
         elif not spectra:
             count, said, tone = "No spectra", _escape(self._no_data_reason()), "warning"
-            if night:  # (that is the reason)
-                said, night = f"{said}. {self._ways_out(start, end)}", ""
+            ways, night = self._ways_out(start, end, night), ""  # (that it is night is the reason)
+            if ways:
+                said = f"{said}. {ways}"
         else:
             count = plural(spectra, self.RESULTS)
             said = _escape(f"About {_size_text(est['size_mb'])} · {how_long(est['seconds'])}")
@@ -874,25 +911,35 @@ class RadioSide(DownloadSide):
             self.timeline.set_times([start + (end - start) * p for p in positions])
 
         trouble = "" if bad or spectra == 0 else self._folder_trouble(est["size_mb"])
-        self._say_note(trouble or (f"{_escape(night)}. {self._ways_out(start, end)}" if night else ""), "warning" if trouble else None)
+        self._say_note(trouble or (f"{_escape(night)}. {self._ways_out(start, end, night)}" if night else ""), "warning" if trouble else None)
 
         # the button (e-CALLISTO with no station listed yet would mean every station)
         nothing = "Nothing to download" if not (bad or failed or checking or spectra) else ""
         if not bad and source.listed and not station and not failed:
             nothing = nothing or "Waiting for the archive's list of stations"
         self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download",
-                    bad or nothing or self._folder_problem(), said=not bad)
+                    bad or nothing or self._folder_problem())
         self._ask_bursts(start, end)
         self._render_bursts()
 
-    def _ways_out(self, start, end):
-        """Out of the night of a station: another that sees the Sun then, or the
+    def _ways_out(self, start, end, night):
+        """The ways, if there are any, from a time that the archive has nothing of or
+        that is ``night`` at the station: to a station that observes then, or to a
         day of this one."""
-        other = next(iter(self.source().at_work(start, end)), "")
-        if not other:
-            return link("day", "Take its observing day")
-        day = link("day", f"{self.choice()}'s observing day")
-        return f"{link(f'station:{other}', f'Take {other}')}, which observes then, or {day}"
+        source = self.source()
+        if start > datetime.utcnow():
+            return ""
+        if not night and self._last_published() is not None:
+            that_day = link("latest", "Go to that day")
+            other = sources.SOURCES.get(source.sooner)
+            return that_day if other is None else (
+                f"{that_day}, or {link(f'source:{other.key}', f'take {other.name}')}, which has the days since")
+        other = next((name for name in source.at_work(start, end) if name != self.choice()), "")
+        there = other and link(f"station:{other}", f"Take {other}") + ("" if self.whole_day() else ", which observes then")
+        if not night:
+            return there
+        own_day = link("day", f"{self.choice()}'s observing day" if other else "Take its observing day")
+        return f"{there}, or {own_day}" if other else own_day
 
     def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]
@@ -916,9 +963,7 @@ class RadioSide(DownloadSide):
         start, end = self.times()
         if start > datetime.utcnow():
             return IN_FUTURE
-        key = self._request_key()
-        answer = self._found[1] if self._found and self._found[0] == key else None
-        return self.source().no_data(answer, self.choice(), start, end, self.day() if self.whole_day() else None)
+        return self.source().no_data(self._answer(), self.choice(), start, end, self.day() if self.whole_day() else None)
 
     # ----------------------------------------------------------- download
     def get_download_parameters(self):

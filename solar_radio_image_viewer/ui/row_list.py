@@ -218,10 +218,11 @@ class RowList(QListView):
             self._by_user = False
         self._bring_into_sight(self.EnsureVisible if by_user else self.PositionAtCenter)
 
-    def _bring_into_sight(self, how):
-        """The current row, if it is not there: with whole rows at the upper edge."""
+    def _bring_into_sight(self, how, anew=False):
+        """The current row, if it is not there (or ``anew``): with whole rows at the
+        upper edge."""
         index, bar = self.currentIndex(), self.verticalScrollBar()
-        if index.isValid() and not self.viewport().rect().contains(self.visualRect(index)):
+        if index.isValid() and (anew or not self.viewport().rect().contains(self.visualRect(index))):
             self.scrollTo(index, how)
             up = how == self.EnsureVisible and self.visualRect(index).top() > 0
             bar.setValue((math.ceil if up else round)(bar.value() / self._painter.high) * self._painter.high)
@@ -274,13 +275,18 @@ class RowList(QListView):
     # ------------------------------------------------------------------ what is seen
     def rows_in_sight(self):
         """(the first, the last) that can be seen, of a list with rows."""
-        first = max(0, self.verticalScrollBar().value() // self._painter.high)
-        return first, min(self._rows.count, first + self.viewport().height() // self._painter.high + 1) - 1
+        top, high = self.verticalScrollBar().value(), self._painter.high
+        return top // high, min(self._rows.count - 1, (top + self.viewport().height() - 1) // high)
 
     def _tell_sight(self):
         if self._rows.count and self.isVisible() and self.rows_in_sight() != self._seen:
             self._seen = self.rows_in_sight()
             self.in_sight.emit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._seen is None:  # (it was filled before it was as high as it is seen)
+            self._bring_into_sight(self.PositionAtCenter, anew=True)
 
     def showEvent(self, event):
         super().showEvent(event)

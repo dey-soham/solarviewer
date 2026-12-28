@@ -255,7 +255,8 @@ class Segments(QFrame):
 
     def follow(self, at_once=False):
         """Another one is chosen: the thumb goes there, ``at_once`` where what is
-        done for it leaves no time to glide."""
+        done for it leaves no time to glide, and the Tab key comes there."""
+        self._stop_at_chosen()
         self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
         if target is None or self._thumb is None or at_once:
@@ -266,6 +267,17 @@ class Segments(QFrame):
             return
         self._from, self._to = QRectF(self._thumb), target
         self._glide.go(0.0, 1.0)
+
+    def _stop_at_chosen(self):
+        """Where one of them is chosen Qt has the Tab key come to the one that had the
+        keyboard last: that is another if the program made the choice."""
+        choice = [button for button in self._buttons if button.autoExclusive() or button.group() is not None and button.group().exclusive()]
+        chosen = self._chosen()
+        if chosen not in choice or not any(button.focusPolicy() & Qt.TabFocus for button in choice):
+            return
+        for button in choice:
+            rest = button.focusPolicy() & ~Qt.TabFocus
+            button.setFocusPolicy(Qt.FocusPolicy(rest | Qt.TabFocus if button is chosen else rest))
 
     def _move(self, value):
         start, end = self._from, self._to
