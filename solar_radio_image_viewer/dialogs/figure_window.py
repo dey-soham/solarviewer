@@ -692,23 +692,25 @@ class FigureWindow(WorkWindow):
         if is_busy():
             self._steps_timer.start(PAUSE_MS)
             return
-        ends = time.perf_counter() + for_so_long
+        steps, ends = self._steps, time.perf_counter() + for_so_long
         try:
             with look(self.choices.dark):
-                while time.perf_counter() < ends:
-                    next(self._steps)
+                while self._steps is steps and time.perf_counter() < ends:
+                    next(steps)
+            if self._steps is steps:
+                self._steps_timer.start(0)
         except StopIteration:
             self._stop_drawing()
         except Exception:
             self._stop_drawing()
             raise
-        else:
-            self._steps_timer.start(0)
 
     def _stop_drawing(self):
         self._steps_timer.stop()
         if self._steps is not None:
-            self._steps = self._steps.close()
+            steps, self._steps = self._steps, None
+            if not steps.gi_running:  # (what closes the window may come while a bit is drawn: _go_on ends with that)
+                steps.close()
             self._activity.finish()
 
     def is_drawing(self):
