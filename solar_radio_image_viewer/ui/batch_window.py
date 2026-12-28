@@ -36,7 +36,7 @@ from ..processing.workers import reason
 from ..remote.browser_parts import elide_name
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
-from .batch import BatchRunner, _discard_output, _existing_outputs, processes_at_once, stokes_planes
+from .batch import BatchRunner, discard_output, existing_outputs, processes_at_once, stokes_planes
 from .controls import RestOfChoice
 from .download_parts import LinkText, _escape, _label, _muted, _size_text, ask_in_background
 from .download_window import how_long
@@ -70,7 +70,7 @@ def look_at_place(tasks):
     there is room. Not on the window's thread: the disk may be on the network."""
     folder = there = os.path.dirname(os.path.abspath(tasks[0][1]))
     try:
-        outputs = frozenset(_existing_outputs(tasks))
+        outputs = frozenset(existing_outputs(tasks))
         one = len({os.path.dirname(output) for _image, output, *_ in tasks}) == 1
         while not os.path.isdir(there):
             there = os.path.dirname(there)
@@ -699,7 +699,7 @@ class BatchWindow(WorkWindow):
                 tasks = self._apart(images, planes)
             else:
                 tasks = self.outputs(images)
-            there = run_in_thread(self, "Looking at the folder…", _existing_outputs, tasks)
+            there = run_in_thread(self, "Looking at the folder…", existing_outputs, tasks)
         except Cancelled:
             return None
         except Exception as e:
@@ -763,7 +763,7 @@ class BatchWindow(WorkWindow):
         self._say_folder([line.image for line in lines])
         self.table.show_lines(lines, signs=True)
         self.start_job(self.DOING, self.stop_batch)
-        runner = self._runner = BatchRunner(worker, tasks, processes_at_once(), parent=self, cleanup=_discard_output)
+        runner = self._runner = BatchRunner(worker, tasks, processes_at_once(), parent=self, cleanup=discard_output)
         runner.result.connect(self._on_result)
         runner.error.connect(self._on_error)
         runner.finished.connect(self._on_finished)

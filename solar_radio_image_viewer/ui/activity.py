@@ -77,7 +77,8 @@ HEARTBEAT_MS = int(indicator.HEARTBEAT_S * 1000)
 DEFAULT_LABEL = "Working…"
 
 
-def _gui_thread():
+def in_gui_thread():
+    """Whether this is the GUI thread of a running application."""
     return (
         QApplication.instance() is not None
         and threading.current_thread() is threading.main_thread()
@@ -654,7 +655,7 @@ def begin_activity(label=None, parent=None, blocking=True, over=None, stop=None)
     ``stop()`` is what its Stop does, if it can be ended early: the work still
     says itself when it has finished.
     """
-    if not _gui_thread() or _closed:
+    if not in_gui_thread() or _closed:
         return _NoActivity(label)
     return _hub().begin(label, parent, blocking, over, stop)
 
