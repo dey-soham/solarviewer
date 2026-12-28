@@ -568,7 +568,7 @@ SECTIONS = (
         )),
         Heading("Overlays"),
         Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
-             "switch opens its settings; **Title and labels…**, beside the heading, sets the title, labels, "
+             "switch opens its settings; **Title, labels and fonts…**, beside the heading, sets them, the "
              "fonts, colours and margins of the plot."),
         Bullets((
             "**Beam**: the restoring beam, at the bottom left. **Coordinate grid**: lines of RA and "
@@ -1229,16 +1229,23 @@ SECTIONS = (
                  "files that you choose: in **K** (brightness temperature) or **Jy/beam**, in **Solar XY** or "
                  "**RA/Dec**, with each Stokes plane in a file of its own, as FITS files or as CASA images. "
                  "Several of these can be done in one go. CASA images are always in RA/Dec.", "Tools > Convert files…"),
-            Item("{Tools > Move the Sun to its place…|Ctrl+P} moves an image's coordinates so that the "
-                 "Sun is where it really was (the ionosphere displaces low-frequency images). "
-                 "**Find the Sun by**: **Gaussian fit** or **Centre of mass**. **Move the Sun to the "
-                 "image centre** is on at first, and moves the pixels too, which leaves an edge blank; "
-                 "turn it off to change only the coordinates.", "Tools > Move the Sun to its place…"),
-            "Its **Shift** is **One image** (**Image** is the input and **File** the output, "
-            "centered_<name>.fits beside the image if left empty) or **A folder**: the shift is then "
-            "worked out from the **Reference** image and applied to every matching image, which must "
-            "have its size and pixels.",
+            Item("{Tools > Move the Sun to its place…|Ctrl+P} makes images whose coordinates have the "
+                 "Sun where it was in truth: the ionosphere, or a calibration without a good position, "
+                 "leaves it beside its place. A ring stands there, and the window says how far the "
+                 "Sun is from it.", "Tools > Move the Sun to its place…"),
             "{File > Save video…} makes a video of a series of images: see [[videos]].",
+        )),
+        Heading("Move the Sun to its place"),
+        Bullets((
+            "**Find the Sun by**: **Gaussian fit** or **Centre of mass**, of all that is brighter than the "
+            "**Threshold**; or **By hand**: drag the image until the Sun is in the ring, or press the arrow "
+            "keys. **Before** and **After** show the image as it is, and as it will be.",
+            "Of several images **Find it in** says by which shift they move: **This image** is the one shown, and "
+            "the others, which must have its size and pixels, move as it does; with **Each image** "
+            "each moves by its own shift. ‹ and › go to the next one, and **Another…** finds the Sun in an image "
+            "that need not be one of them. Take a quiet one: a burst draws the fit away, and the window says so.",
+            "**Put the Sun in the middle** moves the pixels too, which leaves an edge blank. Without it "
+            "only the coordinates change.",
         )),
         Heading("Solar radio calculator"),
         Para("{Tools > Solar radio calculator…} stays open beside the image. **From the image** fills in "
@@ -1255,8 +1262,9 @@ SECTIONS = (
         )),
         Heading("In the windows for a folder"),
         Bullets((
-            "At the top of **Convert files** stands what it works on: **This image**, **This folder** or "
-            "**Chosen files**. **Change…** has another folder, or only some of its files (*.fits, say).",
+            "At the top of **Convert files** and of **Move the Sun to its place** stands what they work on: "
+            "**This image**, **This folder** or **Chosen files**. **Change…** has another folder, or only "
+            "some of its files (*.fits, say).",
             "Under **You will get** are the names of the new files before anything is written, about how "
             "large they are together, and how long it takes. **Save in** is their folder, and in **Names** "
             "* stands for the name of each image. Images that an earlier run made are left out.",
@@ -1323,6 +1331,8 @@ SECTIONS = (
             "open a spectrum, or drop a file on the window. Without one it offers the ways to one: "
             "to open, to download, to create, or **Try an example**. If the file holds several "
             "images (the planes of a Stokes cube, the noise), {ds:View > Data shown} chooses among them.",
+            "{ds:View > Spectrum information…|Ctrl+M} says in words what the file is of and how it was made, "
+            "and has every line of its headers, with one search over both.",
         )),
         Heading("Move through time"),
         Bullets((
@@ -1383,7 +1393,7 @@ SECTIONS = (
             "opened again; {ds:Clean > Save masks…} and {ds:Clean > Load masks…} carry them to another file.",
         )),
     ), "other"),
-    Section("create-spectra", "Other windows", "Dynamic spectra from Measurement Sets", (
+    Section("create-spectra", "Other windows", "Making dynamic spectra", (
         Para("A Measurement Set holds radio data before images are made of it. {Tools > Dynamic spectra from "
              "Measurement Sets…} makes a dynamic spectrum of one or many, a FITS file with the brightness "
              "over time and frequency, on this computer or on a server that has the data. The computer "

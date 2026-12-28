@@ -61,6 +61,7 @@ MANY = 6  # curves: with more there is a button to hide them all
 DIGITS = 5  # of a value: as many as mean something
 WHOLE = "whole"  # the key of the whole image's curve
 DRAW_REGION = "Draw a region"
+NAME = 32  # letters of a region's name at most, where more stands after it in the line
 
 # What of a region a page can show, by its name in QUANTITIES, and what a menu
 # says of it
@@ -132,6 +133,11 @@ def column_name(name):
 def within(name):
     """The ``name`` of a curve within a sentence: a region's is as it is."""
     return "the whole image" if name == "Whole image" else name
+
+
+def in_short(name):
+    """The ``name`` of a region for the window's first line."""
+    return name if len(name) <= NAME else f"{name[: NAME - 1].rstrip(' ,')}…"
 
 
 def unit_once(text):
@@ -346,7 +352,7 @@ class CurveList(Heading):
         for (_box, value, note), text, more in zip_longest(self._made, texts, notes):
             more, tip = more or ("", "")
             value.setText(text or "")
-            note.setText(more)
+            note.setText(true_minus(more))
             note.setToolTip(tip)
             note.setVisible(bool(more))
 
@@ -539,10 +545,10 @@ class Page(QWidget):
 
     def of_what(self):
         """What is measured, for the window's first line: "Region 1"."""
-        regions = self.model.subject.regions
-        if len(regions) > 2:
-            return f"{len(regions)} regions and the whole image"
-        return " and ".join([", ".join(region.name for region in regions), "the whole image"]) if regions else "The whole image"
+        names = [region.name for region in self.model.subject.regions]
+        if len(names) > 2 or len(names) == 2 and len("".join(names)) > NAME:
+            return f"{len(names)} regions and the whole image"
+        return f"{', '.join(map(in_short, names))} and the whole image" if names else "The whole image"
 
     def subject(self):
         """That and of which images, in one line: "Region 1 · 59 images ·
@@ -1079,6 +1085,10 @@ class Page(QWidget):
         """What is shown: "59 images · 2023-03-10 13:25:00–13:29:58 UTC ·
         110.74 MHz · Stokes I"."""
         return self.say_images(*self.shown_images())
+
+    def in_full(self):
+        """That, for the tooltip of the first line."""
+        return self.sentence()
 
     def say_images(self, count, facts):
         """The same for ``count`` images that are what the ``facts`` say."""

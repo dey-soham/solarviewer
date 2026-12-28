@@ -23,7 +23,9 @@ from ..processing.fits_io import named_as_casa_image, named_as_fits
 from ..ui.errors import ask
 from ..ui.messages import Banner, job_bar
 from ..ui.open_image import EVERYTHING, IMAGES
-from ..ui.open_window import CASA, FOLDER, OPENS, OTHER, REST_MS, Disk, OpenWindow, Place, count_text
+from ..ui.open_window import (
+    CASA, FOLDER, IMAGE, OPENS, OTHER, REST_MS, Disk, OpenWindow, Place, count_text,
+)
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import WrappedLabel, kicker, link_button, rule, segmented
 from .browser_parts import size_text, waited
@@ -300,7 +302,7 @@ class RemoteFileBrowser(OpenWindow):
             path = files[0].path if files else self.folder
             return "Use this folder", able, f"Uses {path}" if able else ""
         verb, able, says = super().what_it_does(files, folder, holds)
-        chosen = files[0] if files else None
+        chosen, connected = files[0] if files else None, self.connection.is_connected()
         if self._in_the_dark:
             return verb, False, ""
         if chosen is not None and chosen.kind == OTHER:
@@ -308,15 +310,18 @@ class RemoteFileBrowser(OpenWindow):
         elif chosen is not None and chosen.kind in OPENS:
             if self.pick == "file":
                 return "Choose", able, ""
-            if not (chosen.here or self.connection.is_connected()):
+            if not (chosen.here or connected):
                 return verb, False, f"It cannot be fetched: {self.server.host} is not connected"
+            if not connected and chosen.kind in (CASA, IMAGE):
+                says = ""  # (the others would have to be fetched)
             says = ". ".join(filter(None, (self._to_fetch(chosen), says)))
         elif able and holds is not None and holds.images:
             here, several = self._copy_of(holds.first), holds.images > 1
-            if not (here or self.connection.is_connected()):
+            if not (here or connected):
                 them = "They" if several else "It"
                 return verb, False, f"{them} cannot be fetched: {self.server.host} is not connected"
-            says = f"The first is {'' if here else 'fetched and '}shown" + ", the others as you go to them" * several
+            others = "as you go to them" if connected else f"once {self.server.host} is connected again"
+            says = f"The first is {'' if here else 'fetched and '}shown" + f", the others {others}" * several
         return verb, able, says
 
     @property
