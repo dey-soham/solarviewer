@@ -836,7 +836,7 @@ class BatchWindow(WorkWindow):
             self.banner.say(self._could_not(them), "warning", self._again())
 
     def _not_one(self):
-        self.files_page.say("Not done", f"None of {how_many(self._total, FILES)}" if self._total > 1 else "No file", self._facts)
+        self.files_page.say("Not done", f"None of the {how_many(self._total, FILES)}" if self._total > 1 else "No file", self._facts)
         them = base(self._left[0][0][0]) if self._total == 1 else f"The {self._total:,} files"
         self.fail(self._could_not(them), self._again())
 
