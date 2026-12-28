@@ -280,6 +280,8 @@ class NamedLines(OnScreen):
         super().__init__()
         self._names = _NamesOf(self)
         self._shade = shade(style["color"], style["shade"]) if style.get("shade") else None
+        if self._shade:
+            self.zorder = 1.4  # (on the screen under the coordinate grid, as in the pictures that pass there)
         self._look = style["color"], _halo(style["color"], 1.6, 0.75), min(1.0, style["alpha"] + 0.35)
 
     def on(self, ax):

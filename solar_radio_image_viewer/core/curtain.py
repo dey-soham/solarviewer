@@ -17,9 +17,9 @@ import numpy as np
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
-from matplotlib.patches import Ellipse
+from matplotlib.patches import Ellipse, Rectangle
 from matplotlib.ticker import FixedFormatter, FixedLocator
-from matplotlib.transforms import Bbox
+from matplotlib.transforms import Bbox, IdentityTransform
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.contour_layers import say_times
@@ -78,7 +78,7 @@ class Curtain:
             beam.draw(canvas.get_renderer())
         if self._over is None:
             self._over, self._above = self._drawn_over()
-        (disk, names), (under, over) = self._sun_over(picture, beam) or (None, None), self._over
+        (disk, names), (under, over) = self._sun_over(picture, beam, made_for_it) or (None, None), self._over
         # (the contours, names and beams of a composite are where its own view has them)
         lines, marks = (picture.lines, picture.marks) if made_for_it else (None, None)
         for drawn in (disk, under, lines, names, over):
@@ -109,7 +109,7 @@ class Curtain:
             _copy_ticks(_axis_along(numbers), line)
             line.get_tightbbox(pane.canvas.get_renderer())
         elif self._sun is None and picture is not None:
-            self._sun_over(picture, self._beam_of(picture))
+            self._sun_over(picture, self._beam_of(picture), picture.place == self.place)
         else:
             return False
         return True
@@ -275,18 +275,19 @@ class Curtain:
             return None
         return self._on_axes(pane.beam_ellipse(pane.image_plot.axes, *picture.beam))
 
-    def _sun_over(self, picture, beam):
+    def _sun_over(self, picture, beam, made_for_it):
         """The picture's Sun, where the pane shows its own: the disk with the
         plasma levels, and the Sun grid, their names beside the picture's
-        ``beam``. (What lies under the contours of a composite, and their names,
-        which lie over them, or None without one), each as over_image has it;
-        None if nothing of the Sun is shown.
+        ``beam`` and, if it was ``made_for_it`` (the view there is), what a
+        composite has written there. (What lies under the contours of a
+        composite, and their names, which lie over them, or None without one),
+        each as over_image has it; None if nothing of the Sun is shown.
 
         In a series the Sun is mostly where it was in the image before. It is
         drawn anew (the names take several times as long as the rest of a
         picture) when it is off by more than a quarter of a pixel of the
-        screen, or the beam's box by more than the two pixels that the names
-        keep clear of it."""
+        screen, or a box that the names keep clear of by more than the two
+        pixels they are away from it."""
         pane = self._pane
         # (it may have been made for another view, whose limits are counted from elsewhere)
         sun = picture.sun and np.subtract(picture.sun, (*np.subtract(picture.shift, self._from(picture.place)), 0))
@@ -304,21 +305,26 @@ class Curtain:
             grid = pane.sun_grid(globe, lambda points: pixels_of(wcs, points, axes) + off, zero)
         left, right, _top, _bottom = pixel_box(self.place)
         scale = (right - left) / abs(self.place.xlim[1] - self.place.xlim[0])
+        taken = picture.taken if made_for_it else ()
         places = np.concatenate([
             np.full(3, np.nan) if disk is None else scale * np.array(disk),
             np.full(6, np.nan) if grid is None else scale * grid.marks().ravel(),
             np.full(4, np.nan) if beam is None else beam.get_window_extent().extents / 8,
+            np.ravel(taken) / 8,
         ])
         kept = self._sun
-        if kept is None or kept[0] != frequency or not np.allclose(kept[1], places, rtol=0, atol=0.25, equal_nan=True):
+        if (
+            kept is None or kept[0] != frequency or kept[1].shape != places.shape
+            or not np.allclose(kept[1], places, rtol=0, atol=0.25, equal_nan=True)
+        ):
             nothing = disk is None and grid is None
-            self._sun = frequency, places, None if nothing else self._drawn_sun(disk, frequency, grid, beam)
+            self._sun = frequency, places, None if nothing else self._drawn_sun(disk, frequency, grid, beam, taken)
         return self._sun[2]
 
-    def _drawn_sun(self, disk, frequency, grid, beam):
+    def _drawn_sun(self, disk, frequency, grid, beam, taken):
         """The ``disk`` (its centre and radius) with the plasma levels of an
         image at ``frequency``, and its Sun ``grid``, or either; their names
-        beside the ``beam``."""
+        beside the ``beam`` and the boxes ``taken``."""
         pane, renderer = self._pane, renderer_apart(self._pane.figure)
         above = renderer_apart(pane.figure) if pane.shown_composite() is not None else renderer
         named = [grid]
@@ -326,7 +332,7 @@ class Curtain:
             for artist in pane.disk_artists(*disk):
                 self._on_axes(artist).draw(renderer)
             named.insert(0, pane.plasma_levels(*disk, frequency and frequency / 1e6))
-        self._draw_named([lines for lines in named if lines is not None], beam, renderer, above)
+        self._draw_named([lines for lines in named if lines is not None], beam, taken, renderer, above)
         each = [over_image(np.asarray(one.buffer_rgba()), self.place) for one in dict.fromkeys((renderer, above))]
         return each[0], each[1] if len(each) > 1 else None
 
@@ -340,18 +346,22 @@ class Curtain:
         artist.set_clip_path(ax.patch)
         return artist
 
-    def _draw_named(self, named, beam, renderer, above):
+    def _draw_named(self, named, beam, taken, renderer, above):
         """Draw NamedLines of a picture, their names with the renderer
         ``above``: these find room on the axes as those of the pane's own image
-        do, beside the picture's ``beam`` (None if it has none) and not that of
-        the pane's."""
+        do, beside the picture's ``beam`` (None if it has none) and the boxes
+        ``taken`` by what is written on it, and not those of the pane's."""
         ax = self._pane.image_plot.axes
-        own = [artist for artist in (*ax.artists, *ax.patches) if self._own(artist) and artist.get_visible()]
+        own = [artist for artist in ax.get_children() if self._own(artist) and artist.get_visible()]
         for artist in own:
             artist.set_visible(False)
         there = [lines.on(ax) for lines in named]
         if beam is not None:
             there.append(ax.add_artist(beam))
+        for x0, y0, x1, y1 in taken:
+            box = Rectangle((x0, y0), x1 - x0, y1 - y0, transform=IdentityTransform())
+            box._keep_clear = True  # (see sun_artists: it is not drawn)
+            there.append(ax.add_artist(box))
         try:
             for lines in named:
                 lines.draw_named(renderer, above)
