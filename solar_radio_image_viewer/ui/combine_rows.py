@@ -36,6 +36,7 @@ from ..processing.composite_choices import TITLES, Option, counted
 from .icons import IconLabel
 from .sketches import SKY, disk, glow, sun
 from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
+from .widgets import breakable
 
 OPTIONS_WIDTH = 132
 PICTURE = 40, 32
@@ -124,7 +125,7 @@ class ChoiceRow(QFrame):
         self.only.setText("" if only in title or title.endswith("…") else only)
         self.only.setVisible(bool(self.only.text()))
         self.title.setText(title)
-        self.said.setText(said)
+        self.said.setText(" ".join(breakable(word) if len(word) > 30 else word for word in said.split(" ")))
         self.setAccessibleName(title)
         self.setAccessibleDescription(said)
 

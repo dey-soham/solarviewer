@@ -27,6 +27,7 @@ from .composite_choices import (
     of_open_images,
     order_of_three,
     three_times,
+    whereabouts,
     within,
 )
 from .differences import Difference, NotAlike, base_for, image_before
@@ -210,7 +211,7 @@ def less(shown, stepped):
         divide = [
             Option("The first", "How many times as bright it is", title=DIFFERENCES["ratio"]),
             Option("This image", _from_here(shown), path=shown.path, title="Divided by this image"),
-            *(option._replace(title=f"Divided by {option.name}") for option in others),
+            *(option._replace(title=f"Divided by {option.title or option.name}") for option in others),
             A_FILE._replace(said=QUIET, title="Divided by another image…"),
         ]
         rows += [
@@ -218,8 +219,9 @@ def less(shown, stepped):
             Choice("ratio", "", options=tuple(divide), chosen=(0,)),
             Choice("this", _from_here(shown)),
         ]
-    title = f"Minus {others[0].name}" if len(others) == 1 else ""
-    rows.append(Choice("other", QUIET, title, options=(*others, A_FILE._replace(said=QUIET)), chosen=(0,)))
+    take = [option._replace(title=f"Minus {option.title or option.name}") for option in others]
+    a_file = A_FILE._replace(said=QUIET, title=DIFFERENCES["other"])
+    rows.append(Choice("other", QUIET, options=(*take, a_file), chosen=(0,)))
     return Offer(tuple(row._replace(title=row.title or DIFFERENCES[row.kind]) for row in rows), why)
 
 
@@ -236,11 +238,13 @@ def _others(shown, stepped):
     options = {}
     if stepped.base and stepped.base != shown.path:
         name = stepped.base_name
-        options[stepped.base] = Option(name, f"{name}, the one chosen last", path=stepped.base, listed=f"{name}, chosen last")
+        listed = f"{name}, chosen last"
+        options[stepped.base] = Option(name, name, path=stepped.base, listed=listed, title="the image chosen last")
     for image in shown.open:
         if image.kind == shown.kind and image.path != shown.path and image.path not in options:
             when = clock_of(shown, image.time)
-            said = ", ".join(filter(None, (when, from_it(shown, image.time), "open in another tab")))
+            away, where = from_it(shown, image.time), whereabouts(shown, image)
+            said = f"{away}, {where}" if away else where[:1].upper() + where[1:]
             name = f"{image.name}, {when}" if when else image.name
             options[image.path] = Option(when or image.name, said, path=image.path, listed=f"{name}, open")
     return list(options.values())
