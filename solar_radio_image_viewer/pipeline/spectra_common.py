@@ -62,16 +62,25 @@ def times_text(first, last):
 
 
 def time_axis_name(first, last):
-    """What an axis of times from ``first`` to ``last`` (MJD seconds) is called,
-    with the day, or both."""
-    first, last = utc(first, 3), utc(last, 3)
-    if first.date() == last.date():
-        return f"Time on {first:%Y-%m-%d} (UTC)"
-    return f"Time from {first:%Y-%m-%d} to {last:%Y-%m-%d} (UTC)"
+    """What an axis of times from ``first`` to ``last`` (MJD seconds) is called, on
+    the screen and in a figure: with the day, or both."""
+    first, last = (f"{utc(at, 3):%Y-%m-%d}" for at in (first, last))
+    return f"UTC · {first}" + (f" – {last}" if last != first else "")
 
 
 # Seconds between the times along an axis, from which the first with room is taken
 TIME_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+
+
+def round_times(first, last, step):
+    """The times (MJD seconds) from ``first`` to ``last``, these too, that a clock
+    shows every ``step`` seconds."""
+    return np.arange(np.ceil(first / step - 1e-6), np.floor(last / step + 1e-6) + 1) * step
+
+
+def on_one_day(times):
+    """Whether all of the ``times`` (ascending) are: else the day stands before each."""
+    return not len(times) or times[0] // 86400 == times[-1] // 86400
 
 
 def time_step(first, last, room, room_of_minutes):
@@ -80,8 +89,10 @@ def time_step(first, last, room, room_of_minutes):
     (``room_of_minutes``) where they are as short as "13:05"."""
     least = (last - first) / room
     if TIME_STEPS[0] <= least <= TIME_STEPS[-1]:
-        if first // 86400 == last // 86400:  # (else the day stands before them)
-            least = min(least, max((last - first) / room_of_minutes, 60))
+        closer = min(least, max((last - first) / room_of_minutes, 60))
+        step = next(step for step in TIME_STEPS if step >= closer)
+        if on_one_day(round_times(first, last, step)):
+            return step
         return next(step for step in TIME_STEPS if step >= least)
     unit = TIME_STEPS[-1] if least > TIME_STEPS[-1] else 1.0  # (days, or parts of a second)
     power = 10.0 ** np.floor(np.log10(least / unit))
@@ -151,6 +162,11 @@ def set_tip(control, tip):
         control.setToolTip(tip)
     else:
         control.setProperty("own_tip", tip)
+
+
+def counted(number, thing):
+    """"1 channel", "1,200 channels"."""
+    return f"{number:,} {thing}{'s' * (number != 1)}"
 
 
 def listed(parts):

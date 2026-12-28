@@ -18,10 +18,6 @@ from contextlib import contextmanager
 import matplotlib
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.backends.backend_mixed import MixedModeRenderer
-from matplotlib.backends.backend_pdf import Op, PdfFile, RendererPdf
-from matplotlib.backends.backend_ps import FigureCanvasPS
-from matplotlib.backends.backend_svg import FigureCanvasSVG
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
@@ -169,8 +165,13 @@ class Page:
             write_figure(self.figure, path, kind, self._scale, dpi, transparent, self._title)
 
 
+# (Matplotlib's writers of these three load what cuts fonts to size, 60 ms: with the
+# first file and not with the window)
 def _write_pdf(figure, path, scale, says):
     """As FigureCanvasPdf.print_pdf, but on a page ``scale`` times as large."""
+    from matplotlib.backends.backend_mixed import MixedModeRenderer
+    from matplotlib.backends.backend_pdf import Op, PdfFile, RendererPdf
+
     dpi, figure.dpi = figure.dpi, 72  # (the points of a PDF)
     width, height = figure.get_size_inches()
     file = PdfFile(path, metadata=says)
@@ -188,6 +189,8 @@ def _write_pdf(figure, path, scale, says):
 
 
 def _write_svg(figure, path, scale, says):
+    from matplotlib.backends.backend_svg import FigureCanvasSVG
+
     text = io.StringIO()
     sides = zip(("width", "height"), figure.get_size_inches() * 72 * scale)
     FigureCanvasSVG(figure).print_svg(text, metadata=says)
@@ -200,6 +203,8 @@ def _write_svg(figure, path, scale, says):
 
 
 def _write_eps(figure, path, scale, _says):
+    from matplotlib.backends.backend_ps import FigureCanvasPS
+
     file = io.BytesIO()
     width, height = figure.get_size_inches() * 72 * scale
     FigureCanvasPS(figure).print_eps(file)
