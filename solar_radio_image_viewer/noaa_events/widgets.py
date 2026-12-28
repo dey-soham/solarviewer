@@ -23,11 +23,21 @@ from PyQt5.QtWidgets import (
     QStyleOption,
     QDialog,
 )
-from PyQt5.QtCore import QLineF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QLineF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QBrush, QColor, QFontMetrics, QPainter, QPen, QPixmap
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
-from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, set_hand_cursor, theme_manager, themed
+from ..ui.styles import (
+    CONTROL_HEIGHT,
+    FONT_CAPTION,
+    SPACE_L,
+    SPACE_S,
+    SPACE_XS,
+    set_hand_cursor,
+    text_font,
+    theme_manager,
+    themed,
+)
 from ..ui.widgets import button_bar, dialog_layout, empty_note
 
 from .workers import MOVIE_NO_STILL, NO_ANSWER, ImageLoader, ImageUrlResolver
@@ -38,7 +48,10 @@ from ..ui.geometry import fit_to_screen
 
 TONE_ROLE = Qt.UserRole + 1  # the palette key of a table cell's text
 SORT_ROLE = Qt.UserRole + 2  # what a cell sorts by, when not its text
+EVENT_ROLE = Qt.UserRole + 3  # of the first cell of a row: the number of its event
 GIVE_WAY_WIDTH = 120  # the narrowest a column giving way goes
+FACTS_APART = " · "
+LEAST_HEADLINE = 120  # pixels
 NUMBER = re.compile(r"([-−]?\d[\d,]*(?:\.\d+)?(?:[Ee][+-]?\d+)?)(?:–[\d.,]+)?(?:\s*([^\d\s:/.–-].*))?")  # and its unit
 
 
@@ -81,6 +94,9 @@ def follow_cell_tones(table):
     themed(table, style)
 
 
+NOT_LOADED = "Could not load this image"
+
+
 def image_problem(error):
     """Why an image did not come, for the place it would have: what a worker
     says in words as it is, a server's number put in words."""
@@ -92,7 +108,7 @@ def image_problem(error):
         return f"The archive refused ({error})"
     if error.startswith(("Google Drive", "Not shown", "The archive sent", "The connection", NO_ANSWER, MOVIE_NO_STILL)):
         return error
-    return "Could not load this image"
+    return NOT_LOADED
 
 
 def megabytes_text(done, total):
@@ -125,17 +141,40 @@ class ElidedLabel(QLabel):
         super().setText(text)
         self.setToolTip(text)
 
+    def fitting(self, width):
+        """What of it is shown in ``width`` pixels."""
+        return self.fontMetrics().elidedText(self.text(), self.mode, width)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         option = QStyleOption()
         option.initFrom(self)
         self.style().drawPrimitive(QStyle.PE_Widget, option, painter, self)
-        text = self.fontMetrics().elidedText(self.text(), self.mode, self.contentsRect().width())
+        text = self.fitting(self.contentsRect().width())
         self.style().drawItemText(
             painter, self.contentsRect(), int(self.alignment()), self.palette(), self.isEnabled(), text,
             self.foregroundRole(),
         )
         painter.end()
+
+
+class Headline(ElidedLabel):
+    """Facts in one line, the most telling first, with FACTS_APART between them.
+    Those at the end that there is no room for are only in its tooltip."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("Strong")
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+
+    def minimumSizeHint(self):
+        return QSize(LEAST_HEADLINE, super().minimumSizeHint().height())
+
+    def fitting(self, width):
+        facts = self.text().split(FACTS_APART)
+        while facts[1:] and self.fontMetrics().horizontalAdvance(FACTS_APART.join(facts)) > width:
+            facts.pop()
+        return self.fontMetrics().elidedText(FACTS_APART.join(facts), self.mode, width)
 
 
 class ClickableLabel(QLabel):
@@ -422,6 +461,7 @@ class EventTable(QTableWidget):
     whose cells say Open, if the rows have a page or an image of their own."""
 
     opened = pyqtSignal(int)  # a row, by its Open, a double-click or Enter
+    event_chosen = pyqtSignal(object)  # the event of a row that was selected, None if it has none
 
     def __init__(self, columns: list, parent=None, empty_text="", tips=None, open_column=None):
         super().__init__(parent)
@@ -432,14 +472,18 @@ class EventTable(QTableWidget):
         self._opening.timeout.connect(self.forget_opened)
         self.clicked.connect(lambda index: index.column() == self.open_column and self._open(index.row()))
         self.doubleClicked.connect(lambda index: self._open(index.row()))
+        self._events = []  # what the rows are about, in the order they were added
+        self.itemSelectionChanged.connect(self._say_chosen)
+        self.clicked.connect(self._say_chosen)  # a row selected already, after Esc
         self.setColumnCount(len(columns))
         self.setHorizontalHeaderLabels(columns)
         for name, tip in (tips or {}).items():
             self.horizontalHeaderItem(columns.index(name)).setToolTip(tip)
         self.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self.horizontalHeader().setHighlightSections(False)  # (bold over a chosen row, and wider than its column)
         self._filling = False
-        self.give_way_column = None  # cut short first when the width runs out
+        self.give_way = ()  # the columns that are cut short when the width runs out, one after the other
         self.verticalHeader().setVisible(False)
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QTableWidget.SelectRows)
@@ -471,11 +515,35 @@ class EventTable(QTableWidget):
         self._opened_row = None
 
     def keyPressEvent(self, event):
-        if self.open_column is not None and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             if self.currentRow() >= 0 and not event.isAutoRepeat():
                 self._open(self.currentRow())
         else:
             super().keyPressEvent(event)
+
+    def _say_chosen(self, *_index):
+        rows = self.selectionModel().selectedRows()
+        if rows:
+            self.event_chosen.emit(self.event_of(rows[0].row()))
+
+    def event_of(self, row):
+        """What ``row`` is about, wherever it was sorted to; None if it has none."""
+        return self._events[self.item(row, 0).data(EVENT_ROLE)]
+
+    def mark_event(self, event):
+        """The row of ``event`` is the selected one, with nothing more said about
+        it; none is, if it has no row here. The row the keys are at stays."""
+        if any(self.event_of(index.row()) is event for index in self.selectionModel().selectedRows()):
+            return
+        blocked = self.blockSignals(True)
+        try:
+            self.clearSelection()
+            row = next((r for r in range(self.rowCount()) if event is not None and self.event_of(r) is event), None)
+            if row is not None:
+                self.selectRow(row)
+                self.scrollToItem(self.item(row, 0))
+        finally:
+            self.blockSignals(blocked)
 
     def set_empty_text(self, text):
         self.empty_note.setText(text)
@@ -485,7 +553,10 @@ class EventTable(QTableWidget):
 
     def clear_rows(self):
         """No rows, and the columns that had nothing to say in them back."""
+        blocked = self.blockSignals(True)  # (that a selected row goes is not a choice)
         self.setRowCount(0)
+        self.blockSignals(blocked)
+        self._events = []
         self.hide_empty_columns()
 
     def hide_empty_columns(self):
@@ -502,16 +573,17 @@ class EventTable(QTableWidget):
         header = self.horizontalHeader()
         if header.length() > self.viewport().width():
             # Most of a header's width is padding for a sort arrow not shown
+            words = QFontMetrics(text_font(FONT_CAPTION, "medium"))  # (as the stylesheet has them)
             for col in range(self.columnCount()):
                 label = self.horizontalHeaderItem(col).text()
                 header.resizeSection(
-                    col, max(self.sizeHintForColumn(col), header.fontMetrics().horizontalAdvance(label) + SPACE_M)
+                    col, max(self.sizeHintForColumn(col), words.horizontalAdvance(label) + 2 * SPACE_S + SPACE_XS)
                 )
         spare = self.viewport().width() - header.length()
-        if spare < 0 and self.give_way_column is not None:
-            col = self.give_way_column
-            header.resizeSection(col, max(GIVE_WAY_WIDTH, header.sectionSize(col) + spare))
-            spare = self.viewport().width() - header.length()
+        for col in self.give_way:
+            if spare < 0 and header.sectionSize(col) > GIVE_WAY_WIDTH:
+                header.resizeSection(col, max(GIVE_WAY_WIDTH, header.sectionSize(col) + spare))
+                spare = self.viewport().width() - header.length()
         shown = [col for col in range(self.columnCount()) if not self.isColumnHidden(col)]
         if spare > 0 and shown:
             for col in shown:
@@ -539,9 +611,10 @@ class EventTable(QTableWidget):
             self.setSortingEnabled(sorting)
             self.setUpdatesEnabled(True)
 
-    def add_event_row(self, values: list, tones: dict = None, tooltips: dict = None, keys: dict = None):
+    def add_event_row(self, values: list, tones: dict = None, tooltips: dict = None, keys: dict = None, event=None):
         """Add a row with optional cell tones (palette keys), tooltips and
-        sort keys for the cells whose text does not sort as it should."""
+        sort keys for the cells whose text does not sort as it should. ``event``
+        is what it is about."""
         # Temporarily disable sorting to prevent row movement during insertion
         sorting_enabled = self.isSortingEnabled()
         self.setSortingEnabled(False)
@@ -557,6 +630,8 @@ class EventTable(QTableWidget):
             if keys and keys.get(col) is not None:
                 item.setData(SORT_ROLE, keys[col])
             self.setItem(row, col, item)
+        self.item(row, 0).setData(EVENT_ROLE, len(self._events))
+        self._events.append(event)
 
         # Re-enable sorting
         self.setSortingEnabled(sorting_enabled)

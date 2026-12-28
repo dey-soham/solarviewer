@@ -8,34 +8,40 @@ scrolls, and its long block can be folded: only then has its heading an arrow.
 from PyQt5.QtCore import QEvent, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QApplication
 
-from .controls import FOLD_MS
 from .styles import SPACE_L, SPACE_XL
 from .widgets import ScrollPage
 
 APART, NEAR = SPACE_XL, SPACE_L  # pixels from one block to the next: at most, and at least
+GROWING_MS = 1000  # a block that is opened has its height by then, on a busy computer too
 
 
 class FoldingPage(ScrollPage):
-    """``body``, whose upright layout holds blocks; ``block``, the one that can
-    fold (a ``Section`` with a ``fold``), is in that layout itself, others may be
-    in layouts ``within`` it.
+    """``body``, whose upright layout is to hold blocks. Once they are on it,
+    ``fold`` says which of them can fold.
 
-    The block is folded by the page where less than half of what is on it would
-    be in sight. Once the user has worked its arrow it is as it was left, in
-    windows that are too low for all."""
+    That is folded by the page where less than half of what is on it would be in
+    sight. Once the user has worked its arrow it is as it was left, in windows
+    that are too low for all.
+
+    (Made with its body empty: everything that is on it already Qt would go
+    through again, widget by widget, as it takes its place.)"""
 
     folded = pyqtSignal(bool)  # the block, by the user or the page
 
-    def __init__(self, body, block, within=()):
+    def __init__(self, body):
         super().__init__(body, fades=True)
-        self._block = block
-        self._layouts = (body.layout(), *within)
+        self._block = None
         self._wanted = False  # something on the block is, folded or not, until the window has another height
         self._growing = None  # what the user has just opened
         self._growing_until = QTimer(self)
         self._growing_until.setSingleShot(True)
-        self._growing_until.setInterval(FOLD_MS + 100)
+        self._growing_until.setInterval(GROWING_MS)
         self.verticalScrollBar().rangeChanged.connect(self._follow)
+
+    def fold(self, block, within=()):
+        """The one that can is ``block``, a ``Section`` with a ``fold`` in the
+        layout of the body itself; others may be in layouts ``within`` that."""
+        self._block, self._layouts = block, (self.widget().layout(), *within)
         block.folded.connect(self._on_folded)
         self.follow(block)
         block.set_foldable(False)
@@ -89,11 +95,12 @@ class FoldingPage(ScrollPage):
         super().resizeEvent(event)
         if event.size().height() != event.oldSize().height():
             self._wanted = False
-        self._make_room_for_blocks()
+        if self._block is not None:
+            self._make_room_for_blocks()
 
     def eventFilter(self, watched, event):
         done = super().eventFilter(watched, event)
-        if event.type() == QEvent.LayoutRequest and watched is self.widget():
+        if event.type() == QEvent.LayoutRequest and watched is self.widget() and self._block is not None:
             self._make_room_for_blocks()  # (there is more on it now, or less)
         return done
 

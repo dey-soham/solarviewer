@@ -155,9 +155,11 @@ ROLES = {
     "SplitArrow": "its arrow",
     "SplitQuiet": "the main half of a quiet one",
     "SplitQuietArrow": "its arrow",
-    "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section)",
+    "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section; small=\"true\": "
+    "of a part of a section)",
     "PickerTitle": "the month and year over the date picker",
     "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
+    "HeadingField": "a QLineEdit that is a heading in the same way: the name of what is under it",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
     "SmallCheck": "a QCheckBox in small type",
@@ -346,23 +348,8 @@ LIGHT_TOKENS = {
 }
 
 
-# (the splash screen's own golden sun look, until it has the window's)
-_BRAND = {
-    "brand_gold": "#d4a535",
-    "brand_orange": "#f5a623",
-    "brand_star": "#ffffff",
-    "brand_shadow": "#000000",
-}
 DARK_PALETTE = {
     **DARK_TOKENS,
-    **_BRAND,
-    "brand_glow": "#ffd700",
-    "brand_glow_mid": "#e8b84a",
-    "brand_glow_edge": "#d4a535",
-    "brand_ground": "#080810",
-    "brand_ground_edge": "#0c0c18",
-    "brand_text": "#f8f8fc",
-    "brand_text_dim": "#7a7a8c",
     "shadow": "rgba(0, 0, 0, 0.55)",
     "pane_colors": PANE_COLORS_DARK,
     "curve_colors": CURVE_COLORS_DARK,
@@ -370,14 +357,6 @@ DARK_PALETTE = {
 }
 LIGHT_PALETTE = {
     **LIGHT_TOKENS,
-    **_BRAND,
-    "brand_glow": "#c47f17",
-    "brand_glow_mid": "#b8860b",
-    "brand_glow_edge": "#a67c00",
-    "brand_ground": "#ffffff",
-    "brand_ground_edge": "#faf8f5",
-    "brand_text": "#1a1a1a",
-    "brand_text_dim": "#6b6b7a",
     "shadow": "rgba(27, 29, 34, 0.18)",
     "pane_colors": PANE_COLORS_LIGHT,
     "curve_colors": CURVE_COLORS_LIGHT,
@@ -1018,6 +997,11 @@ def _buttons(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
+    QToolButton#FoldHeading[small="true"] {{
+        color: {p['text_2']};
+        font-size: {FONT_BODY}pt;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
     QToolButton#FoldHeading:hover {{
         background-color: {p['fill']};
     }}
@@ -1209,6 +1193,22 @@ def _fields(p):
         background-color: {p['field']};
         border-color: {p['accent_text']};
         padding: 0px {SPACE_XS - 1}px;
+    }}
+    /* (the name of a region: core/region_panel.py) */
+    QLineEdit#HeadingField {{
+        background-color: transparent;
+        border-color: transparent;
+        padding: 0px {SPACE_XS - 1}px;
+        font-size: {FONT_SECTION}pt;
+        font-weight: {WEIGHT_SEMIBOLD};
+    }}
+    QLineEdit#HeadingField:hover {{
+        background-color: {p['fill']};
+    }}
+    QLineEdit#HeadingField:focus {{
+        background-color: {p['field']};
+        border-color: {p['accent_text']};
+        padding: 0px {SPACE_XS - 2}px;
     }}
     /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
        strength of the colour a field has here, too faint to read. Two words
