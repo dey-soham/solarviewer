@@ -44,6 +44,14 @@ def learmonth_file(paths, day, folder):
     )
 
 
+def callisto_file(station, focus, times, freqs, data, names, folder):
+    """A burst as ``station`` saw it, in the digits of its files ``names``: the
+    path of the FITS file in ``folder``, which is as the downloader writes one."""
+    from ..radio_data_downloader.radio_data_downloader import _ecallisto_write
+
+    return _ecallisto_write(folder, station, focus, times, freqs, data, False, names)
+
+
 class SpectrumFile(StoppableThread):
     """``write()`` makes the file, which takes seconds, and returns its path."""
 
