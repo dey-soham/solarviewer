@@ -1,0 +1,38 @@
+"""
+Positions as they are typed, or pasted: "23:19:49.6", "23h19m49.6s", "−4°08′42.7″",
+350.1 or -312,5, and both coordinates of a place in one text.
+"""
+
+import re
+
+from ..ui.widgets import with_point
+
+_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+# Between the two coordinates of a position pasted as one text (a comma between
+# digits may be the decimal sign), and the frame that may be named before them
+_BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])")
+_FRAME = re.compile(r"\s*(J2000|ICRS|FK5)\s+", re.IGNORECASE)
+
+
+def number_in(text):
+    """The one number in ``text``, which may name its unit."""
+    (found,) = _NUMBER.findall(with_point(text, 0)[0])
+    return float(found)
+
+
+def angle_in(text, hours):
+    """The degrees that ``text`` says: "23:19:49.6", "23h19m49.6s" or "23 19
+    49.6" (``hours``, else degrees), or a number of degrees."""
+    from astropy.coordinates import Angle
+
+    if "." not in text:  # (a comma is the decimal sign: nothing here goes into the thousands)
+        text = text.replace(",", ".")
+    if _NUMBER.fullmatch(text):
+        return float(text)
+    return float(Angle(text, unit="hourangle" if hours else "deg").deg)
+
+
+def both_in(text):
+    """The two coordinates of a position in one ``text``, or None."""
+    parts = _BETWEEN.split(_FRAME.sub("", text.replace("−", "-"), count=1).strip())
+    return parts if len(parts) == 2 and all(parts) else None

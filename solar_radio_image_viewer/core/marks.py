@@ -261,7 +261,7 @@ class MarksMixin:
     ``current_image_data``, ``distance_line``, ``forget_annotation_history``,
     ``imagename``, ``init_region_editor``, ``marks_asked``, ``_nav_axes``,
     ``_profile_cut``, ``regions``, ``_ruler_ends``, ``schedule_plot``,
-    ``selected_annotation``, ``shape_annotations``, ``solar_disk_auto_compute``,
+    ``chosen_annotations``, ``shape_annotations``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``source_path``, ``text_annotations``, ``timeline``,
     ``_view_target``
     """
@@ -468,9 +468,8 @@ class MarksMixin:
             self.forget_annotation_history()
         elif move is not None:
             self.carry_annotation_history(move)
-        chosen = self.selected_annotation
-        if chosen is not None and chosen[1].get("away"):
-            self.selected_annotation = None  # (Delete would take it, unseen)
+        # (of what is away Delete would take it, unseen)
+        self.chosen_annotations = [one for one in self.chosen_annotations if not one[1].get("away")]
         if self.solar_disk_center is not None and not self.solar_disk_auto_compute:
             # (placed by the user. It goes with the middle of the Sun, not with what is before that)
             if onto is not None and self.marks_asked() is None:
