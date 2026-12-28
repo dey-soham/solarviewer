@@ -236,6 +236,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         plot.getAxis("left").set_scale(bool(self.images) and self._logarithmic_axis, 1.0)
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())
+        plot.name_colours(self.values_name, self.unit)
         plot.show_map(self.map, self.levels, self.colours, model.whole, model.part, self.logarithmic)
         self.show_colours()
         self.open_button.setEnabled(model.timed and self.has_numbers())

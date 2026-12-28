@@ -1,7 +1,7 @@
 """
 The maps on screen, with the time across: a time-distance map has the distance
 along the line up, and the speeds that were measured on it; a dynamic spectrum
-the frequencies.
+the frequencies. At the right of each is what its colours stand for.
 """
 
 import math
@@ -10,15 +10,16 @@ from typing import NamedTuple
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, QRectF, QSizeF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
+from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainterPath, QPen
 
 from ..tools.geometry import segment_distance
-from ..ui.plot_theme import name_style
+from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, theme_manager
-from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot
+from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot, Values
 
 GRIP = 34  # px from its foot, that the mark is dragged by where a drag draws a speed
 LEAST = 4  # px, of a line that is drawn
+COLOURS = 12  # px, how wide the colours beside the map are
 RING = 5  # px, the radius of that round the image on screen
 SEEN = QColor(255, 255, 255)  # lines on the map, whatever its colours, over ...
 SHADOW = QColor(0, 0, 0, 150)
@@ -61,6 +62,18 @@ class MapMarks(Marks):
     far along the line the mouse is on the image."""
 
     level = None  # that place, on the axis
+
+    def _paint_still(self, painter):
+        """The colours beside the map, from the lowest value to the highest."""
+        plot, ground = self._plot, self._plot.ground()
+        if plot.map is None:
+            return
+        colours = plot.colours[::-1]
+        there = QRectF(ground.right() + SPACE_S, ground.top() + 0.5, COLOURS, ground.height() - 1)
+        painter.drawImage(there, QImage(colours.tobytes(), 1, len(colours), 4, QImage.Format_RGBA8888))
+        painter.setPen(QPen(QColor(theme_manager.palette["line"]), 1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(there)
 
     def _paint_more(self, painter, palette, ground):
         plot = self._plot
@@ -171,7 +184,7 @@ class MapPlot(SeriesPlot):
     line_clicked = pyqtSignal(int)
 
     # (the plot may be asked to draw while it is made)
-    map = _image = None
+    map = _image = _key = None
     streaks, selected = (), None
     drags_speed = True  # a drag draws the line of a speed; else it chooses a part of the time
     by_logarithm = False  # the colours go by it
@@ -182,9 +195,21 @@ class MapPlot(SeriesPlot):
         self.text_of = lambda ends: ""
         self.levels, self.colours = (0.0, 1.0), np.zeros((256, 4), np.uint8)
         self.step = 0.0  # from an image to the next, on the axis
+        self.colours_called = "", ""  # what they stand for, and its unit
         super().__init__()
         self._image = pg.ImageItem()
         self.addItem(self._image, ignoreBounds=True)
+        self._key = Values("right")  # the values at the colours beside it
+        self.plotItem.setAxisItems({"right": self._key})
+        self._key.unlinkFromView()
+        self._restyle(theme_manager.palette)
+
+    def _restyle(self, palette):
+        super()._restyle(palette)
+        if self._key is not None:
+            style_axis(self._key, palette)
+            self._key.setStyle(tickTextOffset=SPACE_S + COLOURS + SPACE_XS + 2)
+            self._name_colours()
 
     # -------------------------------------------------------- what it shows
     def show_map(self, map_, levels, colours, whole, view=None, by_logarithm=False):
@@ -193,6 +218,19 @@ class MapPlot(SeriesPlot):
         self.map, self.levels, self.colours, self.by_logarithm = map_, levels, colours, by_logarithm
         self.whole, self.view = whole, view or whole
         self._draw()
+
+    def name_colours(self, name, unit):
+        """What the colours stand for: "Peak", "Jy/beam"."""
+        self.colours_called = name, unit
+
+    def _name_colours(self):
+        """The axis beside them says so, and which values they go from and to."""
+        low, high = self.levels
+        if self.by_logarithm:
+            low, high = math.log10(low), math.log10(high)
+        self._key.empty = self.map is None
+        self._key.setRange(low, high)
+        self.name_scale(self._key, *self.colours_called, low, high, self.by_logarithm)
 
     def show_streaks(self, streaks, selected=None):
         """The speeds on the map, and which of them is selected."""
@@ -223,6 +261,8 @@ class MapPlot(SeriesPlot):
         self.values_label = f"{self._name} ({self._unit})"
         axis.picture = None
         axis.setLabel(self.values_label, **name_style(theme_manager.palette))
+        if self._key is not None:
+            self._name_colours()
 
     def _draw_curves(self, _low, _high, _columns):
         if self._image is None:
