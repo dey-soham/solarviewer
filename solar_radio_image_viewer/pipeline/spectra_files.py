@@ -1340,5 +1340,3 @@ class SpectraFilesMixin:
             self._header_of(self._spectrum_index), self._full_time_axis, self._full_freq_axis, self._channel_count()
         )
         self._metadata_dialog.show_spectrum(self.current_filename, self._all_headers, words)
-    def _metadata_closed(self):
-        self._metadata_dialog = None

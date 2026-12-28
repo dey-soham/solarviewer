@@ -37,18 +37,18 @@ import argparse
 import http.client
 import os
 import re
-import socket
 import sys
 import tempfile
 import time
 import urllib.request
 import warnings
 from datetime import datetime, timedelta
+from functools import partial
 
 import numpy as np
 from astropy.io import fits
 
-from ..utils.network import plain_reason
+from ..utils.network import plain_reason, prefer_ipv4
 from ..utils.whole_files import NotWhole, check_whole, is_whole, whole_file
 
 SSW_URL = "https://soho.nascom.nasa.gov/solarsoft/soho/lasco/idl/"
@@ -96,50 +96,13 @@ MONTHLY_MAX_GAP = 60  # days: no background when the nearest one is further from
 MONTHLY_MAX_SPAN = 120  # days: a bracketing file further than this is not interpolated with
 MSB_UNIT = "MSB"
 
-_ipv4_preferred = None
-
 
 class CalibrationError(Exception):
     """The image cannot be calibrated (wrong detector, no data...)."""
 
 
 # ------------------------------------------------------------ small helpers
-def _prefer_ipv4():
-    """Put IPv4 addresses first when IPv6 does not reach the server (some
-    networks hand out IPv6 addresses that do not route; each attempt then
-    waits for a timeout)."""
-    global _ipv4_preferred
-    if _ipv4_preferred is not None:
-        return
-    _ipv4_preferred = False
-    try:
-        infos = socket.getaddrinfo("soho.nascom.nasa.gov", 443, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return
-    v6 = [i for i in infos if i[0] == socket.AF_INET6]
-    v4 = [i for i in infos if i[0] == socket.AF_INET]
-    if not v6 or not v4:
-        return
-
-    def reaches(info):
-        try:
-            with socket.socket(info[0], socket.SOCK_STREAM) as s:
-                s.settimeout(3)
-                s.connect(info[4])
-            return True
-        except OSError:
-            return False
-
-    if reaches(v6[0]) or not reaches(v4[0]):
-        return
-    real = socket.getaddrinfo
-
-    def ipv4_first(*args, **kwargs):
-        found = real(*args, **kwargs)
-        return sorted(found, key=lambda i: i[0] != socket.AF_INET)
-
-    socket.getaddrinfo = ipv4_first
-    _ipv4_preferred = True
+_prefer_ipv4 = partial(prefer_ipv4, "soho.nascom.nasa.gov")
 
 
 def cache_dir(path=None):

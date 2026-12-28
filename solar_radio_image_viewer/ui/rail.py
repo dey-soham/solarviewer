@@ -46,8 +46,8 @@ class Rail(QFrame):
     """The column. In a window too low for all of it some of its parts are left
     out, in two steps (``add``): first what the wheel and the keys do as well."""
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, parent=None):
+        super().__init__(parent)
         self.setObjectName("Rail")
         self.setFixedWidth(WIDTH)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
