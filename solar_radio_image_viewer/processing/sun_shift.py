@@ -11,6 +11,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from .conversions import kind_of
 from .fits_io import as_fits
 from .image_meta import header_time, sky_frame, utc_time
 from .outputs import complete
@@ -55,8 +56,8 @@ def measure_reference(reference, use_gaussian, sigma, export, plane=None, look=N
 
     try:
         with as_fits(reference, export, plane) as image:
-            if sky_frame(image) is None:
-                raise ValueError(NO_SKY)
+            if sky_frame(image) is None:  # (nor has a file that is no image)
+                raise ValueError(kind_of(image).trouble or NO_SKY)
             finder = SolarPhaseCenter(msname=None)
             shift = finder.cal_solar_phaseshift(imagename=image, fit_gaussian=use_gaussian, sigma=sigma)
             return look(image, shift) if look else shift

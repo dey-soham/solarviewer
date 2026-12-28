@@ -27,7 +27,7 @@ from ..processing.series_pool import series_pool
 from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
 from ..ui.activity import Spinner
-from ..ui.batch import processes_at_once
+from ..ui.batch import in_words, processes_at_once
 from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, hint, with_asides
 from ..ui.download_parts import LinkText, _escape, _label, ask_in_background
 from ..ui.icons import set_icon
@@ -49,6 +49,8 @@ SMALL = 420, 360  # px: a page narrower or lower than this has less in it
 
 def far(arcsec):
     """"1.2°", "5.2′", "38″"."""
+    if not math.isfinite(arcsec):  # (what was found is beside the sky: in a corner of an image that has all of it)
+        return "a long way"
     if arcsec >= 60:
         return f"{arcsec / 3600:.1f}°" if arcsec >= 7200 else f"{arcsec / 60:.1f}′"
     return f"{arcsec:.0f}″" if arcsec >= 10 else f"{arcsec:.1f}″"
@@ -57,6 +59,8 @@ def far(arcsec):
 def along(way, is_solar):
     """The ``way`` of the Sun (arcsec to the east and to the north, or along Solar X
     and Solar Y) in words."""
+    if not np.isfinite(way).all():
+        return far(math.nan)
     if is_solar:
         return " and ".join(f"{size:.0f}″ in {axis}".replace("-", "−") for size, axis in zip(way, ("Solar X", "Solar Y")))
     sides = ("west", "east"), ("south", "north")
@@ -499,7 +503,7 @@ class PhaseShiftDialog(BatchWindow):
         if self._seen is None:
             return Waits("Finding the Sun…", busy=True)
         if isinstance(self._seen, Exception):
-            return Waits("The Sun cannot be found", f"{self._seen}", "Choose another image")
+            return Waits("The Sun cannot be found", in_words(f"{self._seen}"), "Choose another image")
         if self._centre() is None:
             why = sun_shift.why_not_found(self._seen.shift)
             why = f"{why[:1].upper()}{why[1:]}"
@@ -562,8 +566,10 @@ class PhaseShiftDialog(BatchWindow):
         shift, fitted = seen.shift if seen else {"assumed": None}, seen and self.method.index() == FIT
         if shift["assumed"]:
             why = re.sub("^it ", "the image ", shift["assumed"])
+            if "Input values did not match" in why:  # (astropy of a date that is none, and then two lines for programmers)
+                why = "the image's date cannot be read"
             text = f"Where the Sun was is not known: {why}. The middle of its coordinates is taken for the Sun's place."
-        elif fitted and shift["gaussian_failed"]:
+        elif fitted and shift["gaussian_failed"] and seen.found:
             text = "The Gaussian fit failed: the centre of mass is taken."
         elif fitted and not seen.stands_out:
             text = "Nothing in this image stands out from the noise. What was found may be the noise and not the Sun."
@@ -614,7 +620,7 @@ class PhaseShiftDialog(BatchWindow):
 
     def _done(self):
         if self._ways:
-            sizes = sorted(self._ways.values())
+            sizes = sorted(filter(math.isfinite, self._ways.values())) or [math.nan]
             self._facts = f"Moved by {far(sizes[0])}" + (f" to {far(sizes[-1])}" if far(sizes[0]) != far(sizes[-1]) else "")
         else:
             seen = self._seen
