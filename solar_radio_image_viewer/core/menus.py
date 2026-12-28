@@ -43,8 +43,10 @@ from ..ui.errors import (
     SERVER_NEEDED,
     UNIT_NEEDED,
     VALUES_NEEDED,
-    show_error,
+    message_box,
+    show_warning,
 )
+from ..ui.messages import THE_IMAGE, fault
 from ..ui.file_facts import Facts, day_text, facts_of, joined
 from ..ui.open_image import MANY_FILES
 from ..ui.product_names import product_name
@@ -1048,8 +1050,8 @@ class MenusMixin:
                 else:
                     opened = self._open_no_image(kind, found, refused)
                 if opened is None:  # the user cancelled: the rest too
-                    if every and total > number:
-                        self.statusBar().showMessage(f"Cancelled: {total - number:,} more not opened", 8000)
+                    if every and (left := total - number):
+                        self.statusBar().showMessage(f"Stopped: {left:,} more {'was' if left == 1 else 'were'} not opened", 8000)
                     break
                 if opened and not every:
                     break
@@ -1060,18 +1062,18 @@ class MenusMixin:
         """Whether to open all of ``count`` files (True), or the first image
         alone (False); None if the user cancelled."""
         title = f"Open {count:,} files?"
-        box = QMessageBox(QMessageBox.Question, title, title, parent=self)
-        box.setInformativeText(
+        box = message_box(
+            self, QMessageBox.Question, title,
             "Each image opens in a tab of its own and stays in memory. With the first "
-            "one open, the keys ] and [ step through the others in its folder."
+            "one open, the keys ] and [ step through the others in its folder.",
+            buttons=QMessageBox.NoButton,
         )
         every = box.addButton(f"Open all {count:,}", QMessageBox.ActionRole)
         first = box.addButton("Open the first", QMessageBox.AcceptRole)
-        box.addButton(QMessageBox.Cancel)
+        stop = box.addButton("Cancel", QMessageBox.RejectRole)
+        stop.setObjectName("GhostButton")
         box.setDefaultButton(first)
-        for button in (every, first):  # (a box as narrow as its text would cut theirs)
-            button.ensurePolished()
-            button.setMinimumWidth(button.sizeHint().width())
+        box.setEscapeButton(stop)
         box.exec_()
         chosen = box.clickedButton()
         return True if chosen is every else False if chosen is first else None
@@ -1099,7 +1101,7 @@ class MenusMixin:
         if kind == SESSION:
             return self.open_session(found, refused)
         if found is None:
-            self.statusBar().showMessage("Cancelled")
+            self.statusBar().showMessage("Stopped: nothing was opened")
             return None
         if refused is None:
             self.say_unopened([(found, None)])
@@ -1109,19 +1111,26 @@ class MenusMixin:
 
     def say_unopened(self, refused, total=1, title=None):
         """Why some of the ``total`` paths did not open: ``refused`` has the
-        reason of each, and its details or None. With a ``title`` that stands
-        over them, and the status bar keeps what it says."""
+        reason of each, and its details or None. Of one the banner has it; of
+        several how many they are (or the ``title``), and a list behind that."""
         reasons = [reason for reason, _ in refused]
         if title is None:
-            title = "Nothing to open" if total == 1 else f"Could not open {len(refused):,} of {total:,} files"
-            self.statusBar().showMessage(reasons[0] if total == 1 else title)
-        message = "\n\n".join(reasons[:SAID_AT_ONCE])
-        if len(reasons) > SAID_AT_ONCE:
-            message += f"\n\nThe details list all {len(reasons):,}."
-            in_details = refused
-        else:
-            in_details = [(reason, details) for reason, details in refused if details]
-        show_error(self, title, message, "\n\n".join("\n".join(filter(None, item)) for item in in_details))
+            title = "" if total == 1 else f"{len(refused):,} of {total:,} files could not be opened"
+        if len(reasons) == 1:
+            said = (title, reasons[0]) if title else (reasons[0], "")
+            fault(self, *said, detail=refused[0][1], about=THE_IMAGE)
+            return
+
+        def show():
+            message = "\n\n".join(reasons[:SAID_AT_ONCE])
+            if len(reasons) > SAID_AT_ONCE:
+                message += f"\n\nThe details list all {len(reasons):,}."
+                in_details = refused
+            else:
+                in_details = [(reason, details) for reason, details in refused if details]
+            show_warning(self, title, message, "\n\n".join("\n".join(filter(None, item)) for item in in_details))
+
+        fault(self, title, link=("Show why…", show), about=THE_IMAGE)
 
     def _open_in_own_tab(self, path, position, refused):
         """Open the image ``path`` in the current tab if that is empty, else

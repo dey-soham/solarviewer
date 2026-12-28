@@ -48,7 +48,6 @@ ITSELF_NEEDED = f"Not of a difference: show the image itself first ({menu_path('
 SERVER_NEEDED = f"Connect to a server first: {menu_path_and_key('connect')}"
 IN_SOLAR_XY = f"Of a difference: show it in Solar XY, then save it ({menu_path('save fits')})"
 IN_KELVIN = f"Of a difference: show it in K, then save it ({menu_path('save fits')})"
-OPEN_FAILED = "The window could not be opened. Try again; the details say what went wrong."
 
 
 def dress(box):
@@ -139,16 +138,6 @@ def word_details_button(box):
         lambda: button.setText("Hide details…" if button.text().startswith("Hide") else "Show details…"),
         Qt.QueuedConnection,
     )
-
-
-def add_log_button(box, window, path):
-    """The way from the message box ``box`` to the log file ``path`` of what
-    it tells of, which the main window ``window`` opens."""
-    button = box.addButton("Show the log", QMessageBox.ActionRole)
-    button.setToolTip(f"Open {as_typed(str(path))} in the Log files window")
-    button.clicked.disconnect()  # (it would close the box, which says where the report is)
-    button.clicked.connect(lambda: window.show_log(path))
-    box.setEscapeButton(QMessageBox.Ok)  # (with a second button Qt knows of none)
 
 
 class _Box(QMessageBox):

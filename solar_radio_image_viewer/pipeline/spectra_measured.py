@@ -14,9 +14,7 @@ from PyQt5.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QPus
 
 from ..processing.plasma import drift_rate, emission_height, speed_text
 from ..ui.controls import Section
-from ..ui.errors import show_error
-from ..ui.messages import toast
-from ..ui.saving import not_written
+from ..ui.messages import not_saved, toast
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
 from ..ui.value_rows import true_minus
 from ..utils.whole_files import whole_file
@@ -224,7 +222,7 @@ class SpectraMeasuredMixin:
 
     def _copy_measured(self):
         QApplication.clipboard().setText(self._drift_text if self._measured == "Drift" else self._profile_text())
-        self.statusBar().showMessage("Measurement copied", 3000)
+        toast(self, "Measurement copied")
 
     def _save_measured(self):
         """The drift as a table of one row; of a profile the curve, as its window
@@ -247,7 +245,7 @@ class SpectraMeasuredMixin:
                 table.writeheader()
                 table.writerow(self._drift_table)
         except OSError as e:
-            show_error(self, "Could not save the drift", not_written(path, e), e)
+            not_saved(self, path, e, self._save_measured)
             return
         toast(self, "Drift saved", path=path)
 

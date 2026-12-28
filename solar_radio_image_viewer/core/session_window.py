@@ -22,12 +22,13 @@ from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
-from ..ui.errors import IMAGE_NEEDED, ask, message_box, show_error
+from ..ui.errors import IMAGE_NEEDED, ask, message_box
 from ..ui.file_facts import by_name, facts_of, joined
-from ..ui.messages import toast
+from ..ui.messages import KEEPING, THE_IMAGE, clear_fault, fault, not_saved, toast
 from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
-from ..ui.saving import ask_save_path, not_written
+from ..ui.saving import ask_save_path, told_path
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from ..utils.words import counted
 from ..version import __version__
@@ -152,9 +153,7 @@ class SessionsMixin:
         try:
             write_session(path, state)
         except OSError as e:
-            why = not_written(path, e)
-            if ask(self, "Could not save the session", why, "Save elsewhere…", icon=QMessageBox.Critical, harmless=True):
-                self.save_session()
+            not_saved(self, path, e, self.save_session)
             return
         self._session_path = path
         remember_session(path)
@@ -184,7 +183,7 @@ class SessionsMixin:
         except SessionError as e:
             forget_image(path)
             if refused is None:
-                show_error(self, "Could not open the session", str(e))
+                fault(self, str(e), link=("Open another…", self.choose_session), about=THE_IMAGE)
             else:
                 refused.append((str(e), None))
             return False
@@ -207,7 +206,7 @@ class SessionsMixin:
             opened = self._open_kept_as(LAST_SESSION, path, kept=True)
         except SessionError as e:
             logger.warning(f"The session kept in {path}: {e}")
-            show_error(self, "Could not reopen the session", str(e))
+            fault(self, str(e), about=THE_IMAGE)
             opened = False
         if opened:
             self.kept_sessions.taken(path)
@@ -425,7 +424,7 @@ class SessionsMixin:
                 elif "server" in named or files.is_there(files.find(named)):
                     panes[slot] = state
                 else:
-                    refused.append((f"{files.find(named)} does not exist.", None))
+                    refused.append((f"{told_path(files.find(named))} is not there any more.", None))
             if panes:
                 tabs[place] = tab, panes
         front = session.get("active_tab", 0)
@@ -512,7 +511,7 @@ class SessionsMixin:
             # (something in a file changed by hand, say: the other images open)
             name = os.path.basename(path)
             logger.exception(f"{name} could not be shown as the session has it")
-            refused.append((f"{name} could not be shown as the session has it: {e}", traceback.format_exc()))
+            refused.append((f"{name} could not be shown as the session has it: {why_failed(e)}", traceback.format_exc()))
             pane.current_image_data = None
         finally:
             pane.batch_position = pane.batch_refused = None
@@ -569,16 +568,16 @@ class SessionsMixin:
 
     def _say_restored(self, name, session, refused, files, pages, cancelled):
         """What came of opening ``session``, in the status bar; what did not
-        open, in one window."""
+        open, in the banner."""
         total = len(images_in(session))
         opened = [pane for page in pages.values() for pane in page.panes]
         shown = sum(pane.current_image_data is not None for pane in opened)
         waiting = [pane.session_waiting["file"]["server"] for pane in opened if pane.session_waiting]
         if cancelled and not pages:
-            self.statusBar().showMessage("Cancelled: what was open stays as it was")
+            self.statusBar().showMessage("Stopped: what was open stays as it was")
             return
         if cancelled:
-            said = f"Cancelled: {shown} of {total} images opened"
+            said = f"Stopped: {shown} of {total} images opened"
         elif not total:
             said = f"There are no images in {name}"
         else:
@@ -595,8 +594,8 @@ class SessionsMixin:
         self._say_what_is_not_as_it_was(refused, files, total)
 
     def _say_what_is_not_as_it_was(self, refused, files, total):
-        """In one window why each of ``refused`` did not open, of ``total``
-        images, and what of the others is not as it was."""
+        """Why each of ``refused`` did not open, of ``total`` images, and what of
+        the others is not as it was."""
         # (once: the images that wait for a server are of the same files)
         notes, files.notes = files.notes, []
         if refused or notes:
@@ -604,7 +603,7 @@ class SessionsMixin:
             if not refused:
                 title = "Not everything is as it was saved"
             elif total > 1:
-                title = f"Could not open {len(refused)} of {total} images"
+                title = f"{len(refused)} of {total} images could not be opened"
             self.say_unopened(refused + [(note, None) for note in notes], total, title)
 
     # ------------------------------------------------------- a server's images
@@ -684,7 +683,9 @@ class SessionsMixin:
         if why_not:
             self._kept = None
             if why_not != self._not_kept:
-                self.statusBar().showMessage(f"What is open is not being kept for the next start: {why_not}")
+                fault(self, "What is open is not being kept for the next start", why_not, about=KEEPING)
+        else:
+            clear_fault(self, KEEPING)
         self._not_kept = why_not
 
     def close_session(self):

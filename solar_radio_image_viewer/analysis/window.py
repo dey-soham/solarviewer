@@ -3,6 +3,7 @@ The window Light curves and spectra: what the images of the folder measure,
 beside the viewer, whose active pane it follows.
 """
 
+import logging
 import os
 
 from PyQt5 import sip
@@ -24,12 +25,10 @@ from PyQt5.QtWidgets import (
 
 from ..core.places import menu_path
 from ..pipeline.spectra_common import file_stem, write_replacing
-from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import show_error
-from ..ui.messages import JobLine, job_bar, toast
+from ..ui.messages import NOT_SAVED, SAVING, JobLine, clear_fault, copy_picture, fault, job_bar, not_saved, toast
 from ..ui.plot_window import MovesOnTop, add_files, add_moves, zoom_buttons, zoom_keys
-from ..ui.saving import why_not_written
+from ..ui.saving import could_not_save
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, keeps_its_room, segmented
 from ..ui.work_window import ViewWindow
@@ -43,6 +42,8 @@ from .page import way
 from .source_position import SourcePositionPage
 from .spectrum import SpectrumPage
 from .time_distance import TimeDistancePage
+
+logger = logging.getLogger(__name__)
 
 TITLE = "Light curves and spectra"
 # (a page is a module of its own, and a word here)
@@ -120,7 +121,7 @@ class TimeSeriesWindow(ViewWindow):
         self.pages = [page(model) for page in PAGES]
         self._asked = False  # whether the page on screen is one that the user has chosen
         self._closed = False
-        self._warned = ""  # what the banner says went wrong: "measuring" or "saving"
+        self._warned = False  # whether the banner says that the images could not be measured
         self._build_head()
         column = QVBoxLayout(body)
         column.setContentsMargins(0, 0, 0, 0)
@@ -227,7 +228,7 @@ class TimeSeriesWindow(ViewWindow):
     def _turn_to(self, number):
         if self.pages[number] is not self.page:
             self.page.leave()
-            self._over("saving")  # (its way out would save what is on the other page)
+            clear_fault(self, SAVING)  # (its way out would save what is on the other page)
         self.stack.setCurrentIndex(number)
         self.page_buttons[number].setChecked(True)
         self.moves.changed.emit()
@@ -310,11 +311,12 @@ class TimeSeriesWindow(ViewWindow):
         done, total = measurer.progress()
         self._say_what_to_take()
         if not measurer.failed:
-            self._over("measuring")
-        elif self._warned != "measuring":
-            self._warn(
-                "measuring", f"The images could not be measured: {menu_path('messages')} says why.", ("Try again", model.try_again)
-            )
+            if self._warned:
+                self._warned = False
+                self.banner.hide()
+        elif not self._warned:
+            self._warned = True
+            self.banner.say(f"The images could not be measured: {menu_path('messages')} says why.", "error", ("Try again", model.try_again))
         if measurer.reading:
             self.foot.at_work("Reading the headers", done, total, model.stop)
         elif measurer.measuring:
@@ -327,18 +329,6 @@ class TimeSeriesWindow(ViewWindow):
             self.foot.say(f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images")
         else:
             self._say_remarks()
-
-    def _warn(self, doing, text, way_out):
-        """Say in the banner what went wrong in ``doing`` something, until it is
-        done after all; ``way_out`` is (a verb, what it does)."""
-        self._warned = doing
-        self.banner.say(text, "error", way_out)
-
-    def _over(self, doing):
-        """That went well now."""
-        if self._warned == doing:
-            self._warned = ""
-            self.banner.hide()
 
     def _say_remarks(self):
         model, page = self.model, self.page
@@ -377,15 +367,14 @@ class TimeSeriesWindow(ViewWindow):
         menu.deleteLater()
 
     def _copy_picture(self):
-        QApplication.clipboard().setPixmap(self.page.plot.grab())
-        toast(self, "Copied the picture")
+        copy_picture(self, self.page.plot.grab())
 
     def copy(self):
         """The numbers shown, on the clipboard."""
         if self.page.has_numbers():
             sheet = self.page.sheet()
             QApplication.clipboard().setText(as_text(sheet))
-            toast(self, f"Copied {len(sheet.columns[0].values):,} rows")
+            toast(self, f"{len(sheet.columns[0].values):,} rows copied")
 
     def save_data(self):
         """The numbers as a file."""
@@ -395,29 +384,23 @@ class TimeSeriesWindow(ViewWindow):
         path, kind = self._viewer.ask_where_and_how(self.model.pane, "Save numbers", name, *self.page.data_kinds, parent=self)
         if path is None:
             return
-        self._over("saving")
+        clear_fault(self, SAVING)
         why = self.page.why_not_written_as(kind)
         if why:
-            self._warn("saving", why, ("Save as CSV…", self.save_data))
+            fault(self, why, link=("Save as CSV…", self.save_data), about=SAVING)
             return
         said, how, write = "Numbers saved", {"path": path}, self.page.written_as(kind)
 
-        def save():
-            try:
-                write_replacing(path, write, lambda: False)
-            except OSError as e:
-                raise OSError(why_not_written(e, path)) from e
-
         try:
-            run_in_thread(self, f"Saving {file_stem(path)}…", save)
+            run_in_thread(self, f"Saving {file_stem(path)}…", lambda: write_replacing(path, write, lambda: False))
         except Cancelled:
-            said, how = "Saving cancelled", {"tone": "info"}
+            said, how = NOT_SAVED, {"tone": "info"}
         except Exception as e:
-            why = f"{os.path.basename(path)} could not be saved: {reason(e)}."
             if sip.isdeleted(self):  # (closed while it was saved)
-                show_error(self._viewer, "Not saved", why, e)
+                logger.error("%s could not be written: %r", path, e)
+                fault(self._viewer, *could_not_save(path, e))
             else:
-                self._warn("saving", why, ("Save elsewhere…", self.save_data))
+                not_saved(self, path, e, self.save_data)
             return
         if not sip.isdeleted(self):
             toast(self, said, **how)

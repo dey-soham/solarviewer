@@ -27,10 +27,10 @@ those of the one plot of several that is on top.
 
 from PyQt5.QtCore import QObject, QPoint, pyqtSignal
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QApplication, QMenu, QShortcut, QToolButton, QWidget
+from PyQt5.QtWidgets import QMenu, QShortcut, QToolButton, QWidget
 
 from .icons import set_icon
-from .messages import say
+from .messages import copy_picture
 from .plot_moves import KEY_PAN_FRACTION, place_of
 from .status_line import UnderPointer
 from .widgets import segmented
@@ -198,8 +198,7 @@ class PlotWindow(ViewWindow):
 
     def copy_picture(self):
         """The plot as it is seen, on the clipboard."""
-        QApplication.clipboard().setPixmap(self.canvas.grab())
-        say(self, "Copied the picture")
+        copy_picture(self, self.canvas.grab())
 
     # -------------------------------------------------------- for the subclasses
     def words_at(self, ax, x, y):

@@ -32,6 +32,7 @@ from ..ui.icons import set_icon
 from ..ui.snug import SnugDialog, ToCopy
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar
+from ..utils.reasons import why_failed
 from ..utils.words import counted
 from .ssh_manager import CODE_ASKED, HostKeyChanged, LoginRefused
 
@@ -236,7 +237,7 @@ def _not_usable(path):
         with open(path, "rb") as f:
             head = f.read(200)
     except OSError as e:
-        return f"The key file cannot be read: {e.strerror}."
+        return f"The key file could not be read: {why_failed(e)}."
     if re.match(rb"(ssh|ecdsa|sk)-\S+ ", head):
         return "This is the public key. Choose the private one, in the file without “.pub”."
     if head.startswith(b"PuTTY"):
@@ -256,11 +257,10 @@ def _kind(error, params):
     by somebody who connected with ``params``: a key of _IN_SHORT and _AT_LENGTH,
     "said" if it says itself what to do, or ""."""
     text = str(error).lower()
+    refused = re.match("the server refused the login|authentication failed", text)  # (as here, as paramiko)
     if isinstance(error, HostKeyChanged):
         return "changed"
-    if text.startswith("the gateway") or getattr(error, "gateway", "") or (
-        isinstance(error, LoginRefused) and not text.startswith("authentication failed")
-    ):
+    if text.startswith("the gateway") or getattr(error, "gateway", "") or isinstance(error, LoginRefused) and not refused:
         return "said"  # (it names the gateway, or what only the user can put right)
     if "timed out" in text or "timeout" in text:
         return "silent"
@@ -272,7 +272,7 @@ def _kind(error, params):
     tried = getattr(getattr(error, "__cause__", None), "errors", None) or {}
     if "no route to host" in text or any("no route" in str(e).lower() for e in tried.values()):
         return "no way"
-    if "refused" in text or "unable to connect" in text:
+    if not refused and ("refused" in text or "unable to connect" in text):
         return "refused"
     if "protocol banner" in text:
         return "no ssh"
@@ -283,7 +283,7 @@ def _kind(error, params):
             return "no passwords"
         if not params.get("password") and "publickey" not in ways[1]:
             return "no keys"
-    if "auth" in text:
+    if refused or "auth" in text:
         return "password" if params.get("password") else "key" if params.get("key_path") else "keys"
     return ""
 
@@ -291,7 +291,7 @@ def _kind(error, params):
 _IN_SHORT = {
     "changed": "The key of the server has changed",
     "silent": "No answer within {seconds:.0f} s",
-    "offline": "This computer is offline",
+    "offline": "This computer seems to be offline",
     "unknown": "No computer has this name",
     "no way": "The server cannot be reached from this network",
     "refused": "The server takes no SSH connections",
@@ -341,7 +341,7 @@ def _filled(text, params, timeout):
 def _own_words(error):
     """What ``error`` says itself, without what is only for programmers."""
     text = str(error).strip() or type(error).__name__
-    first = re.sub(r"^(SSH error|Connection failed):\s*(\[Errno [^\]]*\]\s*)?", "", text.splitlines()[0])
+    first = text.splitlines()[0]
     return first if len(first) <= 160 else first[:157] + "…"
 
 

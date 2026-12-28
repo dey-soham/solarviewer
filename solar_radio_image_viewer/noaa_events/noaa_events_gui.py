@@ -19,6 +19,7 @@ import logging
 import os
 import sys
 import time
+import traceback
 from datetime import date, datetime, timedelta
 from typing import Optional
 
@@ -45,13 +46,13 @@ from ..ui.app_keys import show_keys_of
 from ..ui.busy import busy
 from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import abandon
-from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.geometry import bring_forward
 from ..ui.indicator import STOP
-from ..ui.messages import toast
+from ..ui.messages import fault, not_opened, toast
 from ..ui.styles import SPACE_L, SPACE_S, set_tone
 from ..ui.widgets import ScrollPage, link_button, segmented
 from ..ui.work_window import ViewWindow
+from ..utils.reasons import OFFLINE, because, clause, ended
 from ..utils.typed_times import TYPE_EITHER, typed_time
 from . import day_events
 from . import noaa_events as ne
@@ -103,13 +104,12 @@ DATE_TIP = "The day to show. A time after it, 2023-03-10 13:25, is marked in the
 FETCHING = "Fetching {day}…"
 NOT_FETCHED = "{day} is not fetched"
 NOT_YET = "{day} has not happened yet"
-NOT_SHOWN = "Could not show {day}. The log has the details"
+NOT_SHOWN = "{day} could not be shown"
 NOTHING_HAD = "Nothing of {day} could be fetched"
 MARK_A_TIME = "Click a time in the day to see what was on"
 DAY_COMES = "Its flares, radio bursts, CMEs, regions, images and dynamic spectra, from the archives of NOAA, NASA and others"
 KEPT_DAYS = "Days that were fetched before are shown without a connection"
 QUIET_DAY = "No event is listed for this day, but its X-rays, protons and solar wind are"
-OFFLINE = "The archives cannot be reached. Check the connection to the internet."
 FETCHING_GOES = "Fetching the X-ray flux…"
 GOES_NOT_FETCHED = "Not fetched"
 GOES_FAILED = "The X-ray flux could not be fetched"
@@ -118,7 +118,7 @@ INDEX_NAMES = {"kp_index": "daily Kp", "f107_flux": "F10.7 flux"}  # the parts o
 FETCH_TIP = "Fetch again (F5): asks the archives for the lists and images of this day once more"
 STATION_TIP = "The burst as one of its stations saw it, from the e-CALLISTO archive"
 FETCH_BUSY_TIP = "This day is being fetched"
-NO_EVENTS = "Could not fetch the events"
+NO_EVENTS = "The events could not be fetched"
 NO_EVENTS_SAVED = "The events of this day are not fetched"
 NO_CMES_YET = "The CMEs of this day are not fetched"
 OPEN_CME_TIP = "Open this CME's page at {source} in the browser (Enter)"
@@ -808,7 +808,7 @@ class NOAAEventsViewer(
         try:
             when = when or self.image.read_when()
         except Exception as e:
-            show_error(self, "No date found", "The date of the open image could not be read.", e)
+            fault(self, "The date of the open image could not be read", e)
             return
         if when is None:
             toast(self, "The image has no date", "Neither its header nor its name says one.", tone="warning")
@@ -1007,9 +1007,8 @@ class NOAAEventsViewer(
                 from .. import solar_data_downloader
 
                 solar_data_downloader.launch_gui(self, initial_datetime=when)
-        except Exception as e:
-            logger.exception("Could not open Get data")
-            show_error(self, "Could not open Get data", OPEN_FAILED, e)
+        except Exception:
+            not_opened(self, "Get data")
 
     def _to_spectra(self, when):
         if when.date() != self.shown_date:
@@ -1199,13 +1198,13 @@ class NOAAEventsViewer(
                 self._update_comprehensive_summary(events, active_regions, conditions, cmes, fetched, worker.kept)
             shown = True
 
-        except Exception:
+        except Exception as e:
             # (a widget deleted during the update, too.) One date that cannot
             # be shown must not take the application with it
             logger.exception("Could not show the data for %s", event_date)
             text = NOT_SHOWN.format(day=event_date)
             try:
-                self.banner.say(f"{text}.", "error")
+                fault(self, text, e, detail=traceback.format_exc())
                 self._say_when_empty(text)
             except RuntimeError:
                 pass
@@ -1282,12 +1281,12 @@ class NOAAEventsViewer(
         for all of it again."""
         lists, spectra = self._missing.get("lists") or [], self._missing.get("spectra") or []
         if lists == ["all"]:
-            text = OFFLINE
+            text = ended(because("The archives could not be reached", OFFLINE))
         else:
             names = [*lists, *self._missing.get("curve", ()), *([f"spectra of {_listed(spectra)}"] if spectra else [])]
-            text = f"Could not fetch the {_listed(names)}." if names else ""
+            text = f"The {_listed(names)} could not be fetched." if names else ""
             if self._missing.get("kept"):
-                text = f"{text} Could not fetch the {_listed(self._missing['kept'])} again: here they are as saved before.".strip()
+                text = f"{text} The {_listed(self._missing['kept'])} could not be fetched again: they are shown as saved before.".strip()
         if text and text != self._told:
             self.banner.say(text, "warning", ("Try again", self._try_again))
         elif not text:
@@ -1317,7 +1316,7 @@ class NOAAEventsViewer(
             self._notes_back()
             if self._day_text:
                 self._show_nothing(day, NOT_FETCHED.format(day=day))
-            self.banner.say(f"Could not fetch {day}: {error_msg}", "error", ("Try again", self.fetch_data))
+            self.banner.say(ended(because(f"{day} could not be fetched", clause(error_msg))), "error", ("Try again", self.fetch_data))
         except RuntimeError:
             pass
 
@@ -1422,7 +1421,7 @@ class NOAAEventsViewer(
             elif cmes is not None:
                 text = f"{'The CDAW catalogue' if cdaw else 'NASA DONKI'} lists no CMEs within three days of this one"
             else:
-                text = "Could not fetch the CMEs" if fetched else NO_CMES_YET
+                text = "The CMEs could not be fetched" if fetched else NO_CMES_YET
             self.cme_table.set_empty_text(text)
             self.cme_info_label.setText(text)
             self.cme_info_label.hide()  # (the table says it)

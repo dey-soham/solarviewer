@@ -83,6 +83,7 @@ from ..remote.browser_parts import (
     folder_places,
     header_rows,
 )
+from ..utils.reasons import why_failed
 from ..utils.saved_settings import saved
 from ..utils.sizes import size_text
 from ..utils.words import counted
@@ -251,7 +252,7 @@ class Disk:
 
     def why(self, error):
         """``error``, which an answer was, in the words that the user is told."""
-        return getattr(error, "strerror", None) or str(error)
+        return why_failed(error)
 
     # (on a thread: it may have to wait)
     def look_at(self, path, stand_on, opens):

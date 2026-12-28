@@ -10,6 +10,7 @@ import numpy as np
 from PyQt5.QtCore import QTimer
 
 from ..ui.errors import ask
+from ..ui.messages import THE_PAGE, clear_fault
 from ..ui.styles import set_tone
 from ..utils.sizes import size_text
 from ..utils.typed_times import TYPE_A_TIME, typed_time
@@ -36,7 +37,7 @@ class SpectraNavigationMixin:
     ``_redisplay``, ``_remote``, ``_remote_reads``, ``_server_work``,
     ``_set_page_label``, ``_show_image_positions``, ``_shown_raw``,
     ``_stop_remote_reads``, ``_strip_times``, ``_time_dim``, ``_total_pages``,
-    ``_unread``, ``_update_status_summary``, ``_wait_for_page``,
+    ``_update_status_summary``, ``_wait_for_page``,
     ``_window_duration_min``, ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``,
     ``lastBtn``, ``logger``, ``minimap``, ``navDurationSpin``, ``navModeCombo``,
     ``nextBtn``, ``pagesWidget``, ``prevBtn``, ``rangeFromEdit``,
@@ -171,6 +172,7 @@ class SpectraNavigationMixin:
             return
 
         self._end_page_wait()  # (until the page's read, if it needs one)
+        clear_fault(self, THE_PAGE)
         page_to_load = self._current_page
         last = getattr(self, "_last_page_loaded", page_to_load)
         if page_to_load != last:
@@ -206,7 +208,7 @@ class SpectraNavigationMixin:
         so: what is wanted (``then``: "draw on it") has to wait for it."""
         if not self._previewing():
             return False
-        why = "is still loading" if self._pending_page >= 0 else "could not be read"
+        why = "is still loading" if self._pending_page >= 0 else "has not been read"
         self.statusBar().showMessage(f"The {self._part()} {why}: {then} once it shows in full", 5000)
         return True
 
@@ -220,8 +222,6 @@ class SpectraNavigationMixin:
             return
         self._display_data(data, time_axis, freq_axis)
         self._pending_page = -1  # Completed
-        if self.statusBar().currentMessage() == self._unread:
-            self.statusBar().clearMessage()  # (no longer so; what else it says stays)
 
     def _loadFullRes(self, page_idx):
         """Perform the actual high-resolution load scheduled by loadSlice."""
@@ -321,7 +321,9 @@ class SpectraNavigationMixin:
                     f"Reading the whole spectrum{where}…", lambda *_: read_rows(raw_data, time_dim)
                 )
             except Exception as e:
-                self._could_not("read the whole file", e, lambda: self.navModeCombo.setCurrentText("Full Spectrum"))
+                self._could_not(
+                    "The whole file could not be read", e, lambda: self.navModeCombo.setCurrentText("Full Spectrum")
+                )
                 self._keep_mode(mode_before, waiting)
                 return
             self._display_data(data, self._full_time_axis, self._full_freq_axis)
