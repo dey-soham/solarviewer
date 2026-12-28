@@ -70,6 +70,7 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.widgets import empty_note, link_button, segmented
+from ..utils.saved_settings import saved
 from ..utils.sizes import progress_text, size_text
 from ..utils.whole_files import whole_file
 from ..utils.words import counted
@@ -576,8 +577,7 @@ FILE_KINDS = {"srs": "Learmonth levels"}
 
 
 def load_hidden_lanes():
-    settings = QSettings("SolarViewer", "SolarViewer")
-    return {key for key in (settings.value("solar_activity/hidden_lanes", "") or "").split(",") if key in BY_KEY}
+    return {key for key in saved("solar_activity/hidden_lanes", "").split(",") if key in BY_KEY}
 
 
 def save_hidden_lanes(keys):

@@ -38,6 +38,7 @@ from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
 from ..utils.reasons import because, why_failed
+from ..utils.saved_settings import saved
 from ..utils.sizes import progress_text
 from ..utils.words import counted
 from .cache import _noaa_cache, keep
@@ -186,11 +187,8 @@ def thumbnail_key(image):
 
 
 def load_image_groups():
-    settings = QSettings("SolarViewer", "SolarViewer")
-    saved = settings.value("solar_activity/image_groups", None)
-    if saved is None:
-        return set(ci.USUAL_GROUPS)
-    return {key for key, _name in ci.GROUPS if key in saved.split(",")}
+    on = saved("solar_activity/image_groups", ",".join(ci.USUAL_GROUPS)).split(",")
+    return {key for key, _name in ci.GROUPS if key in on}
 
 
 def save_image_groups(keys):
@@ -283,15 +281,15 @@ class MoreImages(StoppableThread):
 def sundish_index():
     """The index, asked for at most daily, and a sentence if it is not fresh.
     The last good copy stands in while the archive does not answer."""
-    saved = _noaa_cache.load_sundish_index()
-    if saved and datetime.now() - saved["fetched"] < timedelta(days=ri.INDEX_DAYS):
-        return saved["rows"], ""
+    kept = _noaa_cache.load_sundish_index()
+    if kept and datetime.now() - kept["fetched"] < timedelta(days=ri.INDEX_DAYS):
+        return kept["rows"], ""
     try:
         rows, refused = ri.parse_sundish_index(ri.fetch_sundish_index())
     except ri.RadioProblem as e:
-        if saved is None:
+        if kept is None:
             raise
-        return saved["rows"], f"SunDish index from {saved['fetched']:%Y-%m-%d}: {e}"
+        return kept["rows"], f"SunDish index from {kept['fetched']:%Y-%m-%d}: {e}"
     if refused:
         logger.info("SunDish index: %d rows do not agree on their date", refused)
     keep(_noaa_cache.save_sundish_index, rows, refused)
