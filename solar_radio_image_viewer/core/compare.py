@@ -956,8 +956,11 @@ class ImagePage(QWidget):
         its tab if none was gone to since."""
         tabs, index = self.inspector_tabs, self._page_index(name)
         if not offered and tabs.currentIndex() == index:
+            has_keys = tabs.currentWidget().isAncestorOf(self.window().focusWidget() or self)
             tabs.setCurrentIndex(0)
             self._page_wanted = name
+            if has_keys:  # (or the first control of the other page would have them)
+                self._active.canvas.setFocus()
         tabs.setTabVisible(index, offered)
         if offered and self._page_wanted == name:
             tabs.setCurrentIndex(index)

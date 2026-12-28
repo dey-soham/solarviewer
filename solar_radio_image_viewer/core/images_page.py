@@ -434,6 +434,8 @@ class ImagesPage(QWidget):
     def refresh(self):
         way, pane, others = self.way(), self._page.active_pane, len(self._page.panes) - 1
         self._buttons[way].setChecked(True)
+        if any(button.hasFocus() for button in self._buttons):  # (as the arrows leave them: on the one that is chosen)
+            self._buttons[way].setFocus()
         self.panes.setVisible(way == BESIDE)
         waits = "The other image waits" if others == 1 else f"The other {others} images wait"
         self.waiting.setText(f"{waits}: “{WAYS[BESIDE]}” shows {'both' if others == 1 else 'all'}")
