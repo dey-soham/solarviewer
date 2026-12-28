@@ -9,8 +9,9 @@ import re
 import numpy as np
 from PyQt5.QtCore import QTimer
 
+from ..remote.browser_parts import size_text
 from ..ui.errors import ask
-from .spectra_common import _size_text, clock, read_rows, set_usable, utc
+from .spectra_common import clock, read_rows, set_usable, utc
 
 logger = logging.getLogger(__name__)
 
@@ -359,7 +360,7 @@ class SpectraNavigationMixin:
             return True
         return ask(
             self, f"Show {what[:1].lower()}{what[1:]}?",
-            f"{values / 1e6:.0f} million values take {_size_text(values * 4)} of memory while they are shown.",
+            f"{values / 1e6:.0f} million values take {size_text(values * 4)} of memory while they are shown.",
             "Show it", loses=False,
         )
 

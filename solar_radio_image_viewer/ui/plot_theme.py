@@ -86,7 +86,22 @@ def follow_theme(widget, figure, canvas, font_size=FONT_CAPTION):
         canvas.setPalette(QPalette(QColor(palette["window"])))
         canvas.draw_idle()
 
+    if "draw" not in vars(canvas):
+        canvas.draw = _letters_as_drawn_by_qt(canvas.draw)
     themed(widget, restyle)
+
+
+def _letters_as_drawn_by_qt(draw):
+    """``draw`` of a canvas with letters as wide as in the rest of the window: by
+    itself Matplotlib fits their height alone to whole pixels, which makes small ones
+    tall. (Files are saved by another way, and stay as they were.)"""
+    from matplotlib import rc_context
+
+    def drawn():
+        with rc_context({"text.hinting": "none"}):
+            draw()
+
+    return drawn
 
 
 # What the toolbar's buttons call, and the application's icon for each

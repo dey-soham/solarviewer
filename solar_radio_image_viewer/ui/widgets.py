@@ -835,15 +835,16 @@ class StatusDotButton(QPushButton):
 
 class _FootFade(QWidget):
     """Over the foot of a page with more below: what is there fades into the
-    ground, that of the window."""
+    ``ground``, a colour of the palette by its name."""
 
-    def __init__(self, page):
+    def __init__(self, page, ground):
         super().__init__(page)
+        self._ground = ground
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.hide()  # (until there is more below)
 
     def paintEvent(self, event):
-        ground = QColor(theme_manager.palette["window"])
+        ground = QColor(theme_manager.palette[self._ground])
         clear = QColor(ground)
         clear.setAlpha(0)
         fading = QLinearGradient(0, 0, 0, self.height())
@@ -858,14 +859,15 @@ class ScrollPage(QScrollArea):
     over: the values of the controls that come under the pointer keep. The
     scroll bar stands in the right margin of the body, SPACE_M or more, so that
     what is in it does not move as the bar comes and goes. One that ``fades``
-    does so at its foot while there is more below."""
+    does so at its foot while there is more below: into the ground of the window,
+    or into the one that is named ("surface")."""
 
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
     GROWING_MS = 1000  # a block that is opened has its height by then, on a busy computer too
 
     def __init__(self, body, fades=False, parent=None):
         super().__init__(parent)
-        self._fade = _FootFade(self) if fades else None
+        self._fade = _FootFade(self, "window" if fades is True else fades) if fades else None
         self._growing = None  # the block that the user has just opened
         self._growing_until = None  # the time it has for that
         self.setWidgetResizable(True)
