@@ -155,9 +155,11 @@ ROLES = {
     "SplitArrow": "its arrow",
     "SplitQuiet": "the main half of a quiet one",
     "SplitQuietArrow": "its arrow",
-    "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section)",
+    "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section; small=\"true\": "
+    "of a part of a section)",
     "PickerTitle": "the month and year over the date picker",
     "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
+    "HeadingField": "a QLineEdit that is a heading in the same way: the name of what is under it",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
     "SmallCheck": "a QCheckBox in small type",
@@ -189,7 +191,7 @@ ROLES = {
     "WorkResult": "the large part of such a window, with what it makes",
     "WorkFoot": "its last line: what is going to happen, and the main button (a line above)",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
-    "tone=\"info\", \"success\", \"warning\" or \"error\")",
+    "tone=\"info\", \"success\", \"warning\" or \"error\"; under=\"line\": it keeps away from the one over it)",
     # What lies over the page
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
@@ -513,6 +515,9 @@ def _grounds(p):
         background-color: {p['info_soft']};
         border: none;
         border-radius: {RADIUS}px;
+    }}
+    QFrame#MessageBanner[under="line"] {{
+        margin-top: {SPACE_M}px;
     }}
     QFrame#MessageBanner[tone="success"] {{
         background-color: {p['success_soft']};
@@ -992,6 +997,11 @@ def _buttons(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
+    QToolButton#FoldHeading[small="true"] {{
+        color: {p['text_2']};
+        font-size: {FONT_BODY}pt;
+        font-weight: {WEIGHT_MEDIUM};
+    }}
     QToolButton#FoldHeading:hover {{
         background-color: {p['fill']};
     }}
@@ -1183,6 +1193,22 @@ def _fields(p):
         background-color: {p['field']};
         border-color: {p['accent_text']};
         padding: 0px {SPACE_XS - 1}px;
+    }}
+    /* (the name of a region: core/region_panel.py) */
+    QLineEdit#HeadingField {{
+        background-color: transparent;
+        border-color: transparent;
+        padding: 0px {SPACE_XS - 1}px;
+        font-size: {FONT_SECTION}pt;
+        font-weight: {WEIGHT_SEMIBOLD};
+    }}
+    QLineEdit#HeadingField:hover {{
+        background-color: {p['fill']};
+    }}
+    QLineEdit#HeadingField:focus {{
+        background-color: {p['field']};
+        border-color: {p['accent_text']};
+        padding: 0px {SPACE_XS - 2}px;
     }}
     /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
        strength of the colour a field has here, too faint to read. Two words
