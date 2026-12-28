@@ -31,7 +31,7 @@ from .garbage import start_collecting
 from .icons import app_icon
 from .popups import start_popups
 from .qt_exit import end_on_interrupt
-from .styles import load_bundled_fonts, theme_manager
+from .styles import theme_manager
 from .widgets import start_clean_copies
 
 SETTINGS = ("SolarViewer", "SolarViewer")
@@ -293,7 +293,7 @@ def create_app(theme=None, argv=None):
             os.environ[NO_CASA_LOOK] = "1"  # (for the processes it starts too)
             configure_casa()
     theme_manager._current_theme = theme or saved_theme()
-    load_bundled_fonts()
+    theme_manager.initialize_fonts()
     start_popups(app)
     apply_theme(app)
     theme_manager.register_callback(lambda _theme: apply_theme(app), owner=app)

@@ -2090,6 +2090,11 @@ class ThemeManager:
         self._current_theme = self.DARK
         self._callbacks = []
 
+    @staticmethod
+    def initialize_fonts():
+        """The program's fonts, once there is a QApplication and before there is a widget."""
+        load_bundled_fonts()
+
     @property
     def current_theme(self):
         return self._current_theme
