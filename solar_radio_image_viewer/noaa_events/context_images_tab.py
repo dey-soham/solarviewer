@@ -36,7 +36,7 @@ from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
 from .cache import _noaa_cache, keep
 from .large_view import FullImageViewer
-from .pages import SharedLine
+from .pages import IMAGES, SharedLine
 from .widgets import (
     NOT_LOADED,
     ClickableLabel,
@@ -100,6 +100,11 @@ def minutes_off(image, near):
     if isinstance(end, datetime) and moment <= near <= end:
         return 0  # a map made across that time
     return round((moment - near).total_seconds() / 60)
+
+
+def is_recent(day):
+    """Whether the archives of radio images can still add to ``day``."""
+    return utc_today() - day <= timedelta(days=RECENT_DAYS)
 
 
 def are_dated(images):
@@ -306,8 +311,7 @@ class RadioImages(StoppableThread):
         trouble, or a recent one that was asked today."""
         if record is None or record["notes"].get("trouble") or (self.refresh and still_growing(self.day)):
             return False
-        old = utc_today() - self.day > timedelta(days=RECENT_DAYS)
-        return old or record.get("asked") == utc_today().isoformat()
+        return not is_recent(self.day) or record.get("asked") == utc_today().isoformat()
 
     def run(self):
         try:
@@ -630,6 +634,7 @@ class ContextImagesTabMixin:
         self.radio_day = None  # the date of what the radio archives said
         self.radio_images = []
         self.radio_notes = {}
+        self.radio_kept = False  # whether that is what was kept here, and nobody asked them
         self.more_lookup = None  # the look-up of the layers of a group
         self.layers_asked = set()  # (date, time, title), once a session each
         self._queue_timer = QTimer(self)
@@ -708,8 +713,8 @@ class ContextImagesTabMixin:
         self.image_groups = {k for k, button in self.group_buttons.items() if button.isChecked()}
         save_image_groups(self.image_groups)
         if self.day_images is not None:
+            self._ask_groups()  # first: the page says that they are coming
             self._show_current_list()
-            self._ask_groups()
 
     def _show_current_list(self):
         when = self.images_when
@@ -723,7 +728,8 @@ class ContextImagesTabMixin:
         self._show_tiles([], [], None, "")
 
     def leave_image_lookups(self):
-        """Forget what the groups were asking for (the date has gone, or the window)."""
+        """Forget what is being looked for (the date has gone, or the window)."""
+        self._leave_images_lookup()
         self._leave_radio()
         self._leave_more_lookup()
 
@@ -741,9 +747,12 @@ class ContextImagesTabMixin:
 
     def _ask_groups(self, only_cached=False, refresh=False):
         """Ask for what the groups that are on have yet to show. ``refresh``:
-        on a Fetch, which asks again for a date that can still grow."""
+        on a Fetch, which asks again for a date that can still grow. The radio
+        archives add to a recent one, too: ``RadioImages`` knows when it asked."""
         day = self.shown_date
-        again = not only_cached and (self.radio_notes.get("trouble") or (refresh and still_growing(day)))
+        again = not only_cached and (
+            self.radio_notes.get("trouble") or is_recent(day) and (refresh or self.radio_kept)
+        )
         if "radio" in self.image_groups and (self.radio_day != day or again):
             self._ask_radio(day, only_cached, refresh)
         if not only_cached:
@@ -773,12 +782,14 @@ class ContextImagesTabMixin:
             self._show_current_list()
 
     def _on_radio_found(self, day, images, notes):
+        kept = self.radio_worker is not None and self.radio_worker.only_cached
         self._leave_radio()
         if day != self.shown_date:
             return  # the date has changed since
         self.radio_day = day
         self.radio_images = images
         self.radio_notes = notes
+        self.radio_kept = kept
         if self.day_images is not None:
             self._show_current_list()
 
@@ -879,7 +890,8 @@ class ContextImagesTabMixin:
     def display_fetched_images(self, images, fetched=True):
         """The list fetched for the date, or the one at the cursor if it is
         here: stepping days compares the same clock time. Not ``fetched`` is
-        a date stepped through, which asks no archive of its own."""
+        a date that was here already: what its groups lack is asked for once it
+        has been on show for a moment."""
         self.day_images = images
         self.images_fetched = fetched
         self._leave_more_lookup()
@@ -897,9 +909,13 @@ class ContextImagesTabMixin:
 
     def display_day_images(self):
         self.day_band.setFocus()  # the button goes, and the arrow keys stay on the cursor
+        self._leave_images_lookup()  # (of a time chosen before)
         self.display_context_images(self.day_images)
+        self._ask_more_layers(self.shown_date)
 
     def _show_tiles(self, images, left_out, when, empty_text):
+        if self.images_lookup is not None and self.images_lookup.day != self.shown_date:
+            self._leave_images_lookup()
         self.leave_image_downloads()
         self.images_loaded = self.images_failed = 0
         self.images_total = len(images)
@@ -1171,7 +1187,6 @@ class ContextImagesTabMixin:
     def leave_image_downloads(self):
         """Forget the images under way and waiting (the labels they were for
         are going, or the window is)."""
-        self._leave_images_lookup()
         for loader in self.image_downloads.values():
             abandon(loader)
         self.image_downloads = {}  # Active ones
@@ -1278,7 +1293,7 @@ class ContextImagesTabMixin:
         """Start next downloads if under limit. A stalled download cannot be
         stopped, so those left behind count too, however often the tiles change.
         Nothing is downloaded that nobody looks at."""
-        if self.pages.name() != "Images":
+        if self.pages.name() != IMAGES:
             return
         if self.download_queue and abandoned(ThumbnailLoader) >= MOST_LEFT_BEHIND:
             self._queue_timer.start()
