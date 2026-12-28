@@ -1,7 +1,8 @@
 """
-Numbers and paths in words, as every window, message and program writes them: with the
-word for what is counted, how long something lasts, a power, and a path from the home
-folder on. (How large a file is: sizes.py; why something failed: reasons.py.)
+Numbers, names and paths in words, as every window, message and program writes them: with
+the word for what is counted, how long something lasts, a power, several names in a row, a
+long one in short, and a path from the home folder on. (How large a file is: sizes.py; why
+something failed: reasons.py.)
 """
 
 import os
@@ -11,6 +12,18 @@ def counted(number, one, several=""):
     """"1 image", "1,200 images". ``several`` is the word for more than one, or for
     none, where that is not ``one`` with an "s"."""
     return f"{number:,} {one if number == 1 else several or one + 's'}"
+
+
+def listed(names, last="and"):
+    """``names`` in a sentence: "", "a", "a and b", "a, b and c", or with "or" for ``last``."""
+    names = [name for name in names if name]
+    return f" {last} ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
+
+
+def shortened(name, most=30):
+    """``name`` in ``most`` letters, its middle left out: one word of a file's
+    name would make a column wider."""
+    return name if len(name) <= most else f"{name[:most // 2]}…{name[-(most // 2 - 1):]}"
 
 
 def told_path(path):

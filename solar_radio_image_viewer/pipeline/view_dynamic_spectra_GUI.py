@@ -67,11 +67,11 @@ from ..ui.styles import palette_for as get_palette
 from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
-from ..utils.words import counted
+from ..utils.words import counted, listed
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
 from .spectra_common import (
-    ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc, value_text,
+    ShortSpinBox, _channel_medians, clock, rebin, set_usable, times_text, utc, value_text,
 )
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin

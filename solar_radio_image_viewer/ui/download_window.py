@@ -143,12 +143,6 @@ def times_text(first, last):
     return f"{first:%Y-%m-%d %H:%M:%S} to " + (f"{last:%H:%M:%S}" if first.date() == last.date() else f"{last:%Y-%m-%d %H:%M:%S}")
 
 
-def shortened(name, most=30):
-    """``name`` in ``most`` letters, its middle left out: one word of a file's
-    name would make a column wider."""
-    return name if len(name) <= most else f"{name[:most // 2]}…{name[-(most // 2 - 1):]}"
-
-
 def apart_text(seconds, name):
     """How far a time is from that of ``name``: "9 s after your image"."""
     if abs(seconds) < 1:

@@ -14,6 +14,7 @@ from typing import NamedTuple
 from ..solar_context.active_regions import region_number
 from ..solar_context.archives import NotCovered
 from ..solar_context.realtime_data import g_scale
+from ..utils.words import superscript
 from . import noaa_events as ne
 
 EVENT_KINDS = {"xray": "X-ray", "optical": "H-alpha", "radio": "Radio", "cme": "CME", "other": "Other"}
@@ -58,7 +59,6 @@ AREAS = {
 BRIGHTNESS = {"F": "F faint", "N": "N normal", "B": "B brilliant"}
 LISTS_SEE = {"EOVSA": "A flare seen in microwaves. ", "STIX": "A flare in hard X-rays, seen from Solar Orbiter. "}
 SFU = "1 sfu, a solar flux unit, is 10⁻²² W/m²/Hz"
-SUPERSCRIPTS = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
 # ---------------------------------------------------------------- the rows
@@ -262,7 +262,7 @@ def class_meaning(text):
     if size:
         power = -8 + "ABCMX".index(text[0])
         return (
-            f"{text}: at its peak the X-rays at 1–8 Å reached {float(text[1:]):g} × 10{str(power).translate(SUPERSCRIPTS)} "
+            f"{text}: at its peak the X-rays at 1–8 Å reached {float(text[1:]):g} × 10{superscript(power)} "
             "W/m². A, B, C, M, X: each ten times the one before."
         )
     kind = radio_type(text)

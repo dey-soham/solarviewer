@@ -54,6 +54,7 @@ from ..ui.widgets import ScrollPage, link_button, segmented
 from ..ui.work_window import ViewWindow
 from ..utils.reasons import OFFLINE, because, clause, ended
 from ..utils.typed_times import TYPE_EITHER, typed_time
+from ..utils.words import listed
 from . import day_events
 from . import noaa_events as ne
 from .cache import _noaa_cache
@@ -172,11 +173,6 @@ def _event_credits(events):
     known = getattr(events, "source", "") or ("solarmonitor" if events else "swpc")
     source = ne.SOURCE_NAMES.get(known, ne.SOURCE_NAMES["swpc"])
     return f"Data sources: {EVENT_LIST_CREDIT.format(source=source)}, {CALLISTO_CREDIT}"
-
-
-def _listed(names):
-    """``names`` as a sentence has them: "a, b and c"."""
-    return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
 
 
 def _in_the_future(day):
@@ -1283,10 +1279,10 @@ class NOAAEventsViewer(
         if lists == ["all"]:
             text = ended(because("The archives could not be reached", OFFLINE))
         else:
-            names = [*lists, *self._missing.get("curve", ()), *([f"spectra of {_listed(spectra)}"] if spectra else [])]
-            text = f"The {_listed(names)} could not be fetched." if names else ""
+            names = [*lists, *self._missing.get("curve", ()), *([f"spectra of {listed(spectra)}"] if spectra else [])]
+            text = f"The {listed(names)} could not be fetched." if names else ""
             if self._missing.get("kept"):
-                text = f"{text} The {_listed(self._missing['kept'])} could not be fetched again: they are shown as saved before.".strip()
+                text = f"{text} The {listed(self._missing['kept'])} could not be fetched again: they are shown as saved before.".strip()
         if text and text != self._told:
             self.banner.say(text, "warning", ("Try again", self._try_again))
         elif not text:
