@@ -26,6 +26,7 @@ import html
 import math
 import re
 from collections import namedtuple
+from functools import cached_property, lru_cache
 
 from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
@@ -1104,6 +1105,7 @@ class Names:
         return names
 
 
+@lru_cache(maxsize=2048)  # (a few hundred names are compared with those of every topic)
 def bare(text):
     """What is typed or named, to be compared: "Time series…" is "time series"."""
     return " ".join(typed(text))
@@ -1116,11 +1118,10 @@ def typed(text):
     return [word.strip("(),.:;\"") or word for word in words]
 
 
-def said_otherwise(section):
-    """What else one may look for ``section`` as: its ``also``, the everyday words
-    that core/places.py has for the commands it names, those of its rows of keys,
-    and what all of these were called before 2.0."""
-    names = Names(section)
+def said_otherwise(section, names):
+    """What else one may look for ``section``, with its Names, as: its ``also``, the
+    everyday words that core/places.py has for the commands it names, those of its
+    rows of keys, and what all of these were called before 2.0."""
     rows = [row for block in section.blocks if isinstance(block, Keys) for row in block.rows]
     named = names.commands | {row for row in rows if isinstance(row, str)}
     words = [section.also, *(COMMANDS[name].also for name in named), *(row_of(row).more for row in rows)]
@@ -1473,9 +1474,6 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         self._pages = {}
         self._try_links = []  # (button, target) on the pages built
         self._index = 0
-        self._words = {s.id: section_text(s).lower() for s in SECTIONS}
-        self._otherwise = {s.id: said_otherwise(s).lower() for s in SECTIONS}
-        self._names = {s.id: Names(s).all() for s in SECTIONS}
 
         self.stack = QStackedWidget()
         right = QVBoxLayout()
@@ -1678,7 +1676,7 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         row.addWidget(column, 1)
         row.addStretch(0)
         set_hand_cursor(body)
-        return ScrollPage(body, fades=True)
+        return ScrollPage(body, fades=True, parent=self.stack)
 
     # -- from one topic to another
     def current_section(self):
@@ -1724,6 +1722,24 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         self.show_section(link.removeprefix("section:"))
 
     # -- the search
+    # What it goes by, of each topic by its id: made when something is looked for (it took
+    # as long as the window itself)
+    @cached_property
+    def _words(self):
+        return {s.id: section_text(s).lower() for s in SECTIONS}
+
+    @cached_property
+    def _written_of(self):
+        return {s.id: Names(s) for s in SECTIONS}
+
+    @cached_property
+    def _otherwise(self):
+        return {s.id: said_otherwise(s, self._written_of[s.id]).lower() for s in SECTIONS}
+
+    @cached_property
+    def _names(self):
+        return {topic: names.all() for topic, names in self._written_of.items()}
+
     def _to_search(self):
         self.search.setFocus(Qt.ShortcutFocusReason)
         self.search.selectAll()
