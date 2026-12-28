@@ -1,21 +1,18 @@
 """
 Saving and loading all settings: as a file (a preset for the window and the
 command line), and from one opening of the window to the next.
+
+Both have the values of the controls by the names that these had in 1.4, and what
+the lists say in the words of 1.4 (helpers.KEPT_AS), so that either version reads
+the settings of the other.
 """
 
 import json
 import logging
 import os
 
-from PyQt5.QtCore import QSettings, Qt
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QFileDialog,
-    QLineEdit,
-    QMessageBox,
-    QPushButton,
-)
+from PyQt5.QtCore import QSettings
+from PyQt5.QtWidgets import QComboBox, QFileDialog
 
 from ...processing.plot_style import (
     DEFAULT_BEAM_STYLE,
@@ -25,10 +22,15 @@ from ...processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
 )
 from ...ui.background import Cancelled
+from ...ui.errors import ask, show_error
+from ...ui.messages import toast
 from ...ui.saving import ask_save_path
-from ...ui.widgets import NumberEdit
 from ...utils.whole_files import whole_file
 from ..lightcurve import default_line_plot
+from .colours import PER_FRAME, RANGE_MODES
+from .file import NAME_OF_1_4
+from .helpers import KEPT_AS, index_of_kept, kept_text
+from .overlays import CHANGED, OWN_LOOK
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +53,28 @@ _ANY_IMAGES = (
 )
 
 
+_SINCE_2_0 = "range_rule", "text_scale", "named_by_hand"  # what settings of 1.4 do not have
+_CONTOURS = "contour_layers", "contour_options"
 _REGION = "region_enabled", "x_min_spinbox", "x_max_spinbox", "y_min_spinbox", "y_max_spinbox"
+
+# What a window of 1.4 began with where this one begins otherwise, and what older
+# settings that do not say it are therefore meant with
+_AS_IN_1_4 = {"sort_combo": "Filename", "range_mode_combo": RANGE_MODES[PER_FRAME], "width_spinbox": 0, "height_spinbox": 0}
+# Of the settings that 1.4 opened with, those that do not say what its main window
+# showed, or not as they do now
+_NOT_THE_VIEW = (
+    *_AS_IN_1_4, *_REGION, "vmin_spinbox", "vmax_spinbox", "lower_percentile_spinbox", "upper_percentile_spinbox",
+    "frame_start_edit", "frame_end_edit", "output_file_edit", *_ANY_IMAGES,
+)
+
+
+def _words_of(combo, index):
+    """What settings have for the item ``index`` of ``combo``."""
+    return combo.itemData(index, KEPT_AS) or combo.itemText(index)
+
+
+def _first_word(text):
+    return text.partition(" ")[0].lower()
 
 
 def _plain(value):
@@ -63,11 +86,15 @@ def _as_text(state):
     return json.dumps(state, sort_keys=True, default=_plain)
 
 
-def _opened(state):
+def _opened(state, of_1_4=False):
     """The ``state`` the window opened with as text, less what follows from the
     time that was on screen, the ranges, the files and the field of a composite,
-    and from the plane of a cube."""
+    and from the plane of a cube; and, to compare it with one ``of_1_4``, less
+    what that did not take from the main window."""
     state, taken = {**state, "plane": None, "region_image": "", "box_image": ""}, state.get("composite")
+    if of_1_4:
+        state = {name: value for name, value in state.items() if name not in (*_SINCE_2_0, *_CONTOURS)}
+        state["widgets"] = {name: value for name, value in state["widgets"].items() if name not in _NOT_THE_VIEW}
     if state["annotations"]:
         state["annotations"] = {**state["annotations"], "image": ""}
     if taken:
@@ -85,6 +112,7 @@ def _opened(state):
 class PresetsMixin:
     """Saving and loading all settings: as a file, and from one opening of the window to the next. Mixed into VideoCreationDialog."""
 
+    # (in this order: what a later one sets follows from those before it)
     _PRESET_WIDGETS = (
         "input_directory_edit",
         "input_pattern_edit",
@@ -151,21 +179,29 @@ class PresetsMixin:
         "cores_spinbox",
     )
 
+    def _value_of(self, name):
+        """The value of a setting: of the control ``name`` or, of the range, of what
+        this window has in the place of one of 1.4."""
+        if name == "range_mode_combo":
+            return RANGE_MODES[self.range_mode]
+        if name == "range_rule":
+            return self.range_rule
+        widget = getattr(self, name)
+        if isinstance(widget, QComboBox):
+            return kept_text(widget)
+        if name == "colormap_combo":
+            return widget.currentText()
+        if hasattr(widget, "isChecked"):
+            return widget.isChecked()
+        return widget.value() if hasattr(widget, "value") else widget.text()
+
     def _settings_state(self):
         """All settings, as JSON-ready values."""
-        widgets = {}
-        for name in self._PRESET_WIDGETS:
-            widget = getattr(self, name)
-            if isinstance(widget, QLineEdit) and not isinstance(widget, NumberEdit):
-                widgets[name] = widget.text()
-            elif isinstance(widget, QComboBox):
-                widgets[name] = widget.currentText()
-            elif isinstance(widget, (QCheckBox, QPushButton)):
-                widgets[name] = widget.isChecked()
-            else:
-                widgets[name] = widget.value()
         return {
-            "widgets": widgets,
+            "widgets": {name: self._value_of(name) for name in self._PRESET_WIDGETS},
+            "range_rule": self.range_rule,
+            "text_scale": self._text_scale(),
+            "named_by_hand": not self._name_is_suggested(),
             "composite": self.viewer_composite,
             "plane": self.viewer_plane,
             "contour_layers": self.contour_layers,
@@ -201,22 +237,24 @@ class PresetsMixin:
 
     def _apply_settings_state(self, state):
         """Show the settings ``state`` (see _settings_state; what one of an
-        earlier version does not say is as in a new window)."""
+        earlier version does not say is as that had it)."""
         server = state.get("images_on")
         if server and self._connected_to(server):
             self._use_server(self._main_connection(), folder="")
         elif server:
             self._use_server(None)
-            QMessageBox.information(
-                self,
-                "Images on a server",
+            self.banner.say(
                 f"These settings use images on {server.get('label', server.get('host'))}. "
-                "Connect to it in the main window, then load them again.",
+                "Connect to it, then load them again.", "warning", ("Connect…", self._connect_server),
             )
         elif self.remote is not None:
             self._use_server(None)
         self._offer_composite(state.get("composite"))
-        self._apply_widget_values({**self._defaults["widgets"], **state.get("widgets", {})})
+        shown = {**self._defaults["widgets"], **_AS_IN_1_4, **state.get("widgets", {})}
+        self._apply_values({**shown, "range_rule": state.get("range_rule", "")})
+        self._set_text_scale(state.get("text_scale", 1))
+        name = os.path.splitext(shown["output_file_edit"])[0]
+        self._suggested_output = name if self._was_suggested(state, name) else ""
         self._settle_look()
         self.viewer_plane = tuple(state.get("plane") or (0, None))
         self._excluded_frames = set(state.get("excluded_frames", []))
@@ -229,7 +267,7 @@ class PresetsMixin:
             self.line_plot_curves = [dict(c) for c in state["line_plot_curves"]]
             # (the first 1.4 had one image for the region and the box)
             self._set_curve_box(state.get("curve_box"), of=state.get("box_image", self._region_image))
-        elif state.get("widgets", {}).get("minmax_timeline_check"):
+        elif shown.get("minmax_timeline_check"):
             # Settings saved with the min/max timeline: its peak and minimum
             self.line_plot_check.setChecked(True)
             self.line_plot_curves = [dict(c) for c in default_line_plot()["curves"]]
@@ -242,7 +280,6 @@ class PresetsMixin:
             ("scale_bar_style", DEFAULT_SCALE_BAR_STYLE),
         ):
             setattr(self, name, dict(defaults, **(state.get(name) or {})))
-        shown = self._defaults["widgets"] | state.get("widgets", {})
         self._set_annotations(state.get("annotations"))
         self.show_annotations_check.setChecked(
             self.annotations is not None and bool(shown["show_annotations_check"])
@@ -250,38 +287,49 @@ class PresetsMixin:
         settings = state.get("plot_settings")
         self._set_plot_settings(
             settings,
-            state.get("plot_settings_source", "customized")
-            if settings
-            else "video default",
+            state.get("plot_settings_source", CHANGED) if settings else OWN_LOOK,
         )
+        self._follow_region_choices()
         self.schedule_preview()
 
-    def _apply_widget_values(self, values):
-        """Give the widgets of _PRESET_WIDGETS the ``values`` by their names."""
+    @staticmethod
+    def _was_suggested(state, name):
+        """Whether the video of the settings ``state`` is called ``name`` as proposed,
+        not as somebody typed it. (1.4 proposed one name for all, and did not say.)"""
+        return not state.get("named_by_hand", os.path.basename(name) != NAME_OF_1_4)
+
+    def _apply_values(self, values):
+        """Give the controls of _PRESET_WIDGETS, and the range, the ``values`` by
+        their names (see _value_of)."""
         for name in self._PRESET_WIDGETS:
             if name not in values:
                 continue
-            widget, value = getattr(self, name), values[name]
+            value = values[name]
+            if name == "range_mode_combo":
+                self._set_range_mode(next(
+                    (mode for mode, words in enumerate(RANGE_MODES) if words.lower() == value.lower()), PER_FRAME
+                ), values.get("range_rule", self.range_rule))
+                continue
+            widget = getattr(self, name)
             if name == "stokes_combo":
                 self._show_product(value)
             elif name == "stretch_combo":
                 key = "histeq" if value.lower() == "histogram equalization" else value.lower()
                 widget.setCurrentIndex(max(0, widget.findData(key)))  # (1.3 kept the names)
             elif name == "difference_combo":  # (1.3 had other words in brackets)
-                widget.setCurrentIndex(max(0, widget.findText(value.partition(" ")[0], Qt.MatchStartsWith)))
-            elif isinstance(widget, QLineEdit) and not isinstance(widget, NumberEdit):
-                widget.setText(value)
+                widget.setCurrentIndex(max(0, next(
+                    (index for index in range(widget.count()) if _first_word(_words_of(widget, index)) == _first_word(value)), 0
+                )))
+            elif name == "colormap_combo":
+                widget.setCurrentText(value)
             elif isinstance(widget, QComboBox):
-                # (any case: older files say "Fixed Range")
-                index = widget.findText(value, Qt.MatchFixedString)
-                if index < 0:
-                    widget.addItem(value)
-                    index = widget.count() - 1
-                widget.setCurrentIndex(index)
-            elif isinstance(widget, (QCheckBox, QPushButton)):
+                widget.setCurrentIndex(max(0, index_of_kept(widget, value)))
+            elif hasattr(widget, "setChecked"):
                 widget.setChecked(bool(value))
-            else:
+            elif hasattr(widget, "setValue"):
                 widget.setValue(value)
+            else:
+                widget.setText(value)
 
     # ---------- From one opening to the next ----------
 
@@ -312,33 +360,37 @@ class PresetsMixin:
         self._went_on_with = _as_text(self._settings_state())
 
     def _take_kept_settings(self, opened, settings):
-        server = settings["images_on"]
-        if _opened(opened) != _opened(self._opened_with) or (server and not self._connected_to(server)):
-            values = settings["widgets"]
-            self._apply_widget_values({name: values[name] for name in _ANY_IMAGES if name in values})
+        server, of_1_4 = settings["images_on"], "range_rule" not in settings
+        same = _opened(opened, of_1_4) == _opened(self._opened_with, of_1_4)
+        if not same or (server and not self._connected_to(server)):
+            # (those that were left as they were are as this window has them)
+            before, values = opened["widgets"], settings["widgets"]
+            self._apply_values({
+                name: values[name] for name in _ANY_IMAGES if name in values and values[name] != before.get(name)
+            })
+            if settings.get("text_scale") != opened.get("text_scale"):
+                self._set_text_scale(settings["text_scale"])
         elif _as_text(settings) != _as_text(self._opened_with):
             self._apply_settings_state({**settings, "plane": self.viewer_plane})
-            self.show_status_message("The settings are those this window last closed with (Reset starts anew)")
+            toast(self, "As you left this window", tone="info", link=("Start anew", self._start_anew))
 
-    def _reset_settings(self):
-        """Start anew, as if the window opened for the first time."""
-        source = (
-            "what the main window shows" if self._viewer_file() else "those of a new window"
-        )
-        if not self._confirmed(
-            QMessageBox.question,
-            "Reset all settings?",
-            f"All settings go back to {source}, and the ones made here are lost "
-            "(Save settings… keeps them in a file).\n\nReset them?",
-        ):
-            return
+    def _start_anew(self):
+        """As if the window opened for the first time."""
         self._apply_settings_state(self._defaults)
         self._start_with_view()
-        self.show_status_message("Settings reset")
+
+    def _reset_settings(self, *_):
+        source = "what the main window shows" if self._viewer_file() else "those of a new window"
+        if ask(
+            self, "Reset all settings?",
+            f"They go back to {source}. Those made here are lost, unless you save them first.",
+            "Reset them", "Keep them",
+        ):
+            self._start_anew()
 
     # ---------- As a file ----------
 
-    def save_settings(self):
+    def save_settings(self, *_):
         """Save all settings, and the frames they give, as a JSON preset:
         load it here again, or make the same video with
         python -m solar_radio_image_viewer.video.creator --preset FILE OUTPUT"""
@@ -356,7 +408,6 @@ class PresetsMixin:
         try:
             files, problem = self._video_files(options)
         except Cancelled:
-            self.preview_panel.show_idle("Cancelled")
             return
         if not problem:
             # The folder of converted images is this window's own, and the
@@ -371,15 +422,14 @@ class PresetsMixin:
             with whole_file(path) as unfinished, open(unfinished, "w") as f:
                 f.write(text)
         except (OSError, TypeError, ValueError) as e:
-            QMessageBox.warning(self, "Could not save settings", str(e))
+            show_error(self, "Could not save the settings", str(e))
             return
-        name = os.path.basename(path)
-        self.show_status_message(
-            f"Settings saved as {name}"
-            + (f", without the frames ({problem[1].rstrip('.')}): the command line cannot use it" if problem else "")
-        )
+        without = ()
+        if problem:
+            without = (f"Without the images, so not for the command line: {problem[1].rstrip('.')}",)
+        toast(self, "Settings saved", *without, path=path)
 
-    def load_settings(self):
+    def load_settings(self, *_):
         """Show the settings of a file that save_settings wrote."""
         path, _ = QFileDialog.getOpenFileName(
             self,
@@ -393,10 +443,10 @@ class PresetsMixin:
             with open(path) as f:
                 state = json.load(f)
         except (OSError, ValueError) as e:
-            QMessageBox.warning(self, "Could not load settings", str(e))
+            show_error(self, "Could not load the settings", str(e))
             return
         if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
-            QMessageBox.warning(self, "Could not load settings", "This is not a file of video settings.")
+            show_error(self, "Could not load the settings", "This is not a file of video settings.")
             return
         before = self._settings_state()
         try:
@@ -404,11 +454,9 @@ class PresetsMixin:
         except Exception as e:  # (a value of another kind than its setting's)
             logger.warning(f"Settings of {path}: {type(e).__name__}: {e}")
             self._apply_settings_state(before)
-            QMessageBox.warning(
+            show_error(
                 self,
-                "Could not load settings",
+                "Could not load the settings",
                 f"{os.path.basename(path)} is damaged: some of its values are not those of video "
                 "settings. The settings are as they were.",
             )
-            return
-        self.show_status_message(f"Settings of {os.path.basename(path)}")

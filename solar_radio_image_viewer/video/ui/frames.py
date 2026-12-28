@@ -1,5 +1,6 @@
 """
-Frames tab: which frames make the video.
+Which images are frames of the video: from when to when, every how many, and
+those that are left out.
 """
 
 import os
@@ -10,25 +11,28 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFontMetricsF
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QGridLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
-    QPushButton,
     QSpinBox,
     QStyle,
     QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
+    QWidget,
 )
 
 from ...processing.composite_rules import frequency_text
 from ...ui.background import wait_for
 from ...ui.busy import busy
-from ...ui.widgets import as_typed
+from ...ui.styles import CONTROL_HEIGHT, SPACE_S
+from ...ui.widgets import as_typed, link_button
 from ..titles import file_name, has_tenths, time_text
-from .helpers import _format_duration, enable_with_reason, form_group, hint, tab_page
+from .helpers import _format_duration, counted, hint
 from .planner import PlanSpec
 
+TABLE_ROWS = 9  # to be seen at a time, with that of its headings
 TICK, TIME, IMAGE, CONTOURS, LAYERS = range(5)  # the table's columns
 
 # What the summary says of one, and of several, that are no frames of a
@@ -138,43 +142,82 @@ class _FramesTable(QTableWidget):
             self.rowChosen.emit(self.currentRow())
 
 
-class FramesTabMixin:
-    """Frames tab: which frames make the video. Mixed into VideoCreationDialog."""
+class TimesFields(QWidget):
+    """From when to when, ``edits`` of two times, in a line, or one under the
+    other where they are longer than a time of the day; under them ``every``, how
+    many of the images between."""
 
-    def _create_frames_tab(self):
-        """Frames tab: which frames make the video. Returns its scroll area."""
-        scroll, layout = tab_page()
+    def __init__(self, every):
+        super().__init__()
+        self.edits = QLineEdit(), QLineEdit()
+        self._long = None
+        self._word = hint("to")
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(SPACE_S)
+        self._grid.setVerticalSpacing(SPACE_S)
+        self._grid.addWidget(every, 2, 0, 1, 3)
+        self.set_long(False)
 
-        _, form = form_group("Which frames", layout)
-        self.frame_start_edit, self.frame_end_edit = QLineEdit(), QLineEdit()
-        for edit, name, end in (
-            (self.frame_start_edit, "From", "first"), (self.frame_end_edit, "To", "last")
-        ):
-            edit.setToolTip(
-                f"The {end} time in the video, in UTC: a date and a time, a date, or a time\n"
-                "alone (of the day of the first image)"
-            )
-            form.addRow(hint(name), edit)
+    def set_long(self, long):
+        """Whether the times have their dates."""
+        if long == self._long:
+            return
+        self._long = long
+        first, last = self.edits
+        for widget in (first, self._word, last):
+            self._grid.removeWidget(widget)
+        if long:
+            self._word.hide()
+            self._grid.addWidget(first, 0, 0, 1, 3)
+            self._grid.addWidget(last, 1, 0, 1, 3)
+        else:
+            for column, widget in enumerate((first, self._word, last)):
+                self._grid.addWidget(widget, 0, column)
+            self._grid.setColumnStretch(0, 1)
+            self._grid.setColumnStretch(2, 1)
+            self._word.show()
+
+
+class FramesMixin:
+    """Which images are frames of the video. Mixed into VideoCreationDialog."""
+
+    def _make_times_row(self):
         self.frame_every_spinbox = QSpinBox()
         self.frame_every_spinbox.setRange(1, 1000)
-        self.frame_every_spinbox.setSpecialValueText("every frame")  # (for 1)
-        self.frame_every_spinbox.setPrefix("one of every ")
-        self.frame_every_spinbox.setSuffix(" frames")
+        self.frame_every_spinbox.setSpecialValueText("Every image")  # (for 1)
+        self.frame_every_spinbox.setPrefix("One of every ")
+        self.frame_every_spinbox.setSuffix(" images")
         self.frame_every_spinbox.setKeyboardTracking(False)
+        self.frame_every_spinbox.setAccessibleName("Every how many images")
         self.frame_every_spinbox.setToolTip("All images, or fewer: every 2nd, 3rd… of them")
-        form.addRow(hint("Use"), self.frame_every_spinbox)
+        self.times_fields = TimesFields(self.frame_every_spinbox)
+        self.frame_start_edit, self.frame_end_edit = self.times_fields.edits
+        for edit, name, end in ((self.frame_start_edit, "From", "first"), (self.frame_end_edit, "To", "last")):
+            edit.setAccessibleName(name)
+            edit.setToolTip(
+                f"The {end} time in the video, in UTC: a date and a time, a date, or a time\n"
+                f"alone (of the day of the first image). Empty: that of the {end} image"
+            )
+        words = self.add_row("Times", self.times_fields)
+        words.setBuddy(self.frame_start_edit)
+        words.setFixedHeight(CONTROL_HEIGHT)
+        self._rows.setAlignment(words, Qt.AlignTop)
 
+    def _make_frames_block(self):
+        """The table of the frames, to leave some out."""
+        block = self._frames_block = self.add_block("Leave out images", "frames")
         self.frames_summary_label = QLabel()
-        self.frames_summary_label.setObjectName("SecondaryText")
+        self.frames_summary_label.setObjectName("Hint")
         self.frames_summary_label.setWordWrap(True)
-        layout.addWidget(self.frames_summary_label)
+        block.body.addWidget(self.frames_summary_label)
 
         self._excluded_frames = set()
         self._shown_frame_rows = None  # what the table holds
         self._apart = {}  # the rows that are no frames of a difference: what they are
         self._rows_in = []  # those of the video's frames
-        self.frames_table = _FramesTable(0, 5)
-        self.frames_table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours", "Layers"])
+        table = self.frames_table = _FramesTable(0, 5)
+        table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours", "Layers"])
         for column, tip in (
             (TIME, "When the image was observed, from its header or its name"),
             (IMAGE, "The image shown in the frame"),
@@ -189,52 +232,53 @@ class FramesTabMixin:
                 "how long after it (+) or before it (−) the furthest of them was observed",
             ),
         ):
-            self.frames_table.horizontalHeaderItem(column).setToolTip(tip)
-        self.frames_table.verticalHeader().setVisible(False)
-        self.frames_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.frames_table.setWordWrap(False)
-        self.frames_table.setTextElideMode(Qt.ElideMiddle)
+            table.horizontalHeaderItem(column).setToolTip(tip)
+        table.verticalHeader().setVisible(False)
+        table.verticalHeader().setDefaultSectionSize(CONTROL_HEIGHT)
+        table.setShowGrid(False)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        table.setWordWrap(False)
+        table.setTextElideMode(Qt.ElideMiddle)
         self._name_delegates = {}
         for column in (IMAGE, CONTOURS):
-            self._name_delegates[column] = _NameDelegate(self.frames_table)
-            self.frames_table.setItemDelegateForColumn(column, self._name_delegates[column])
-        self.frames_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        header = self.frames_table.horizontalHeader()
+            self._name_delegates[column] = _NameDelegate(table)
+            table.setItemDelegateForColumn(column, self._name_delegates[column])
+        table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        header = table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setMinimumSectionSize(24)  # the app style's minimum is wide
         header.setHighlightSections(False)
         header.setSectionResizeMode(TICK, QHeaderView.Fixed)
-        self.frames_table.setColumnWidth(TICK, 40)
+        table.setColumnWidth(TICK, 36)
         header.setSectionResizeMode(TIME, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(IMAGE, QHeaderView.Stretch)
         header.setSectionResizeMode(CONTOURS, QHeaderView.Stretch)
         header.setSectionResizeMode(LAYERS, QHeaderView.ResizeToContents)
         header.setStretchLastSection(False)
-        self.frames_table.setToolTip(
-            "Click a frame to preview it. Untick it to leave it out of the video: with\n"
+        table.setAccessibleName("Images of the video")
+        table.setToolTip(
+            "Click an image to see it. Untick it to leave it out of the video (Space): with\n"
             "several rows selected (Shift or Ctrl and a click), a tick is that of all of them."
         )
-        self.frames_table.itemChanged.connect(self._on_frame_ticked)
-        self.frames_table.rowChosen.connect(self._preview_row)
-        self.frames_table.setMinimumHeight(220)
-        layout.addWidget(self.frames_table, 1)
+        table.itemChanged.connect(self._on_frame_ticked)
+        table.rowChosen.connect(self._preview_row)
+        table.setFixedHeight(TABLE_ROWS * CONTROL_HEIGHT)
+        block.body.addWidget(table)
 
-        self.include_all_btn = QPushButton("Include all frames")
-        self.include_all_btn.clicked.connect(self._include_all_frames)
-        layout.addWidget(self.include_all_btn, 0, Qt.AlignLeft)
-        self._show_no_frames("No frames yet: choose the images on the Input tab")
-        return scroll
+        self.include_all_btn = link_button("Take all again", self._include_all_frames, flush=True)
+        self.include_all_btn.setToolTip("Tick every image again")
+        block.body.addWidget(self.include_all_btn, 0, Qt.AlignLeft)
+        self._show_no_frames("")
 
     def _plan_spec(self, options):
-        """What the Input and Frames tabs say about the frames, for the
-        planner (frames unticked in the Frames tab are in the plan, and left
-        out of its files)."""
+        """What is chosen about the frames, for the planner (those unticked in
+        the table are in the plan, and left out of its files)."""
         return PlanSpec(
             single=self.image_single_radio.isChecked(),
             single_path=self.single_image_edit.text().strip(),
             folder=self.input_directory_edit.text().strip(),
             pattern=self.input_pattern_edit.text(),
-            sort=self.sort_combo.currentText().lower(),
+            sort=self.sort_combo.currentData(),
             start=self.frame_start_edit.text().strip(),
             end=self.frame_end_edit.text().strip(),
             every=self.frame_every_spinbox.value(),
@@ -252,8 +296,8 @@ class FramesTabMixin:
         )
 
     def _video_files(self, options):
-        """(files, problem): the image shown in each frame, with the frames
-        unticked in the Frames tab left out and ``options["contour_layers"]``
+        """(files, problem): the image shown in each frame, with those that
+        are unticked left out and ``options["contour_layers"]``
         given each series layer's file per frame; or ([], (title, message)).
         Waits for the plan with the window drawing, so can raise Cancelled."""
         future = self._planner.plan_now(self._plan_spec(options))
@@ -277,11 +321,13 @@ class FramesTabMixin:
     def _name_ends(self, times=()):
         """From and To say, while empty, which images they stand for: at which
         of the ``times`` (None for one that is not known), also to show how a
-        time is written."""
+        time is written: without the date where that is one for all."""
         known, tenths = [when for when in times if when is not None], has_tenths(times)
-        for edit, end, at in ((self.frame_start_edit, "first", min), (self.frame_end_edit, "last", max)):
-            example = time_text(at(known), tenths) if known else "a time such as 2023-03-10 13:25:00"
-            edit.setPlaceholderText(f"the {end}: {example}" if known else f"the {end}, or {example}")
+        ends = [time_text(at(known), tenths) for at in (min, max)] if known else ["first", "last"]
+        one_day = len({text[:10] for text in ends}) == 1 and all(len(text) > 10 for text in ends)
+        self.times_fields.set_long(bool(known) and not one_day)
+        for edit, text in zip((self.frame_start_edit, self.frame_end_edit), ends):
+            edit.setPlaceholderText(text[11:] if one_day else text)
 
     def _show_no_frames(self, why):
         self._shown_frame_rows, self._apart = None, {}
@@ -291,15 +337,16 @@ class FramesTabMixin:
         self.frames_table.setColumnHidden(LAYERS, True)
         self._name_ends()
         self.frames_summary_label.setText(why)
+        self._frames_block.set_aside("")
         self._offer_include_all()
 
     def _show_frames(self, plan, apart):
-        """List the frames of ``plan`` in the Frames tab; ``apart`` are those
-        that are none of a difference (see planner.PlanResult)."""
+        """List the frames of ``plan``; ``apart`` are those that are none of a
+        difference (see planner.PlanResult)."""
         rows = list(zip(plan["driver_files"], plan["image_files"], plan["times"]))
         shown = rows, repr((plan["gaps"], plan.get("composite_files"), plan.get("composite_gaps")))
         if self._shown_frame_rows != shown:
-            with busy(f"Listing {len(rows):,} frames…", self) if len(rows) > 1000 else nullcontext():
+            with busy(f"Listing {len(rows):,} images…", self) if len(rows) > 1000 else nullcontext():
                 self._fill_frames_table(plan, rows)
             self._shown_frame_rows = shown
             self._name_ends(plan["times"])
@@ -386,20 +433,17 @@ class FramesTabMixin:
             for column, delegate in self._name_delegates.items():
                 delegate.tell_apart(table.item(row, column).text() for row in range(table.rowCount()))
         self._rows_in = [row for row in used if row not in apart]
-        text = f"{len(self._rows_in):,} of {len(ticks):,} frames in the video"
+        out = len(ticks) - len(used)
+        text = f"{len(self._rows_in):,} of {counted(len(ticks), 'image')} in the video"
         what = Counter(apart[row] for row in used if row in apart)
         if what:
             text += f" ({', '.join(f'{count:,} {APART[words][count > 1]}' for words, count in what.items())})"
-        self.frames_summary_label.setText(text)
+        self.frames_summary_label.setText(f"{text}. Untick an image to leave it out")
+        self._frames_block.set_aside(f"{out:,} left out" if out else "none")
         self._offer_include_all()
 
     def _offer_include_all(self):
-        enable_with_reason(
-            self.include_all_btn,
-            bool(self._excluded_frames),
-            "Tick every frame again",
-            "No frame is unticked",
-        )
+        self.include_all_btn.setVisible(bool(self._excluded_frames))
 
     def _on_frame_ticked(self, item):
         """A frame ticked or unticked, and with it the others selected."""

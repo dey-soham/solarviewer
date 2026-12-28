@@ -1,0 +1,189 @@
+"""
+What lies on the image in every frame: words, the main window's overlays and the
+drawings made there, and how it all looks.
+"""
+
+from PyQt5.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel
+
+from ...core.loading import BEAM_TIP
+from ...tools.sun_overlays import GRID_TIP, SCALE_BAR_TIP, SUN_GRID_TIP
+from ...ui.overlay_row import OverlayRow
+from ...ui.widgets import chips, link_button
+from ..annotations import annotation_counts, annotations_from_viewer, has_annotations
+from .helpers import beside, enable_with_reason, offer
+
+# (the attribute, its name, its icon, the key of its card, what it is)
+OVERLAYS = (
+    ("show_beam_check", "Beam", "beam", "beam", BEAM_TIP),
+    ("show_solar_disk_check", "Solar disk", "solar-disk", "solar_disk",
+     "The Sun's outline: as large as it was at the time of each image, where it was"),
+    ("show_sun_grid_check", "Solar grid", "solar-grid", "sun_grid", SUN_GRID_TIP),
+    ("show_grid_check", "Coordinate grid", "coordinate-grid", "grid", GRID_TIP),
+    ("show_scale_bar_check", "Scale bar", "scale-bar", "scale_bar", SCALE_BAR_TIP),
+)
+
+# How large the letters are, times those of the window of 1.4, which are read on a
+# screen; a video on a slide is seen from afar
+TEXT_SIZES = (("Small", 1.0), ("Medium", 1.3), ("Large, for a slide", 1.6))
+
+OWN_LOOK, OF_WINDOW, CHANGED = "video default", "from the main window", "customized"  # (as settings are kept)
+LOOKS_LIKE = {OWN_LOOK: "the video's own", OF_WINDOW: "as on screen", CHANGED: "changed here"}
+
+
+class OverlaysMixin:
+    """What lies on the image. Mixed into VideoCreationDialog."""
+
+    def _make_in_picture_row(self):
+        """What most videos have, or have not."""
+        for name, text, tip in (
+            ("timestamp_check", "Time",
+             "When each image was observed, and at which frequency or by which\n"
+             "instrument, as the title of an image in the main window"),
+            ("colorbar_check", "Colorbar", "The values of the colours, beside the image"),
+            ("line_plot_check", "Light curve",
+             "Under the image, how its brightness goes in time: drawn on as the video\n"
+             "goes on. What it is of is chosen under Light curve below"),
+        ):
+            check = QCheckBox(text)
+            check.setToolTip(tip)
+            setattr(self, name, check)
+        self.timestamp_check.setChecked(True)
+        self.colorbar_check.setChecked(True)
+        self.add_row("In the picture", chips((self.timestamp_check, self.colorbar_check, self.line_plot_check)), wide=True)
+
+    def _make_overlays_block(self):
+        block = self._overlays_block = self.add_block("Overlays", "overlays")
+        self._overlay_rows = {}
+        for name, text, icon, key, tip in OVERLAYS:
+            row = OverlayRow(
+                text, icon, tip, f"{text} settings",
+                lambda _checked=False, key=key: self._edit_style(key, self._overlay_rows[key].button),
+            )
+            row.switch.toggled.connect(self._say_overlays)
+            setattr(self, name, row.switch)
+            self._overlay_rows[key] = row
+            block.body.addWidget(row)
+            row.show_for(True, "")
+        self.wcs_coords_check.toggled.connect(self._update_grid_check)
+
+        # The main window's shapes, text and arrows, tied to the sky
+        self.annotations = None
+        self.show_annotations_check = QCheckBox("Drawings of the main window")
+        self.annotations_label = QLabel()
+        self.annotations_label.setObjectName("Caption")
+        self._annotations_row = beside(self.show_annotations_check, (self.annotations_label, 1))
+        block.body.addWidget(self._annotations_row)
+        self.frame_number_check, self.filename_check = QCheckBox("Frame number"), QCheckBox("Name of the file")
+        self.frame_number_check.setToolTip("Which frame it is, of how many: Frame 1 of 100")
+        self.filename_check.setToolTip("The name of the image's file")
+        for check in (self.show_annotations_check, self.frame_number_check, self.filename_check):
+            check.toggled.connect(self._say_overlays)
+        block.body.addWidget(self.frame_number_check)
+        block.body.addWidget(self.filename_check)
+
+        self.text_size_combo = QComboBox()
+        offer(self.text_size_combo, TEXT_SIZES)
+        self.text_size_combo.setCurrentIndex(len(TEXT_SIZES) - 1)
+        self.text_size_combo.setToolTip("How large the letters of the axes, the time and the light curve are")
+        block.add_row("Letters", self.text_size_combo)
+
+        self.plot_look_button = link_button("Change…", self._edit_plot_settings)
+        self.plot_look_button.setToolTip("Labels, title, fonts, colours, ticks, borders and padding")
+        self.reset_look_btn = link_button("Reset", lambda: self._set_plot_settings(None, OWN_LOOK))
+        self.reset_look_btn.setToolTip("Back to the video's own look")
+        self.appearance_label = QLabel()
+        self.appearance_label.setObjectName("Label")
+        self.appearance_label.setToolTip("“auto” colours are those of the light theme: black on white")
+        block.add_row("Axes, fonts", beside((self.appearance_label, 1), self.reset_look_btn, self.plot_look_button))
+        self._set_annotations(None)
+        self._set_plot_settings(None, OWN_LOOK)
+
+    def _say_overlays(self, *_):
+        on = [text for name, text, *_rest in OVERLAYS if getattr(self, name).isChecked()]
+        on += [
+            what for check, what in (
+                (self.show_annotations_check, "drawings"), (self.frame_number_check, "frame number"),
+                (self.filename_check, "file name"),
+            ) if check.isChecked()
+        ]
+        said = ", ".join(on[:2]).lower() + (f" and {len(on) - 2} more" if len(on) > 2 else "")
+        self._overlays_block.set_aside(said or "none")
+
+    # ---------- What was drawn in the main window ----------
+
+    def _set_annotations(self, annotations):
+        """The main window's annotations (see video.annotations), or None."""
+        self.annotations = annotations if has_annotations(annotations) else None
+        self._annotations_row.setVisible(self.annotations is not None)
+        self.show_annotations_check.setToolTip(
+            "Shapes, text and arrows drawn in the main window, at the same\n"
+            "places in the sky (and sizes in arcsec) in every frame, or at the same\n"
+            "pixels in cut-outs that follow the Sun's rotation"
+        )
+        self.show_annotations_check.setChecked(self.annotations is not None)
+        self.annotations_label.setText(annotation_counts(self.annotations) if self.annotations else "")
+
+    def _update_grid_check(self, *_):
+        """A coordinate grid belongs to axes that have coordinates."""
+        wcs = self.wcs_coords_check.isChecked()
+        enable_with_reason(
+            self.show_grid_check, wcs, GRID_TIP, "Needs Coordinates on the axes, under Coordinates and unit"
+        )
+        if not wcs:
+            self.show_grid_check.setChecked(False)
+
+    # ---------- How it looks ----------
+
+    def _text_scale(self):
+        return self.text_size_combo.currentData()
+
+    def _set_text_scale(self, scale):
+        """Letters ``scale`` times as large as those of 1.4: the nearest there is."""
+        sizes = [size for _name, size in TEXT_SIZES]
+        self.text_size_combo.setCurrentIndex(min(range(len(sizes)), key=lambda n: abs(sizes[n] - scale)))
+
+    def schedule_plot(self):
+        """(A card of the main window's overlays changed how one looks.)"""
+        self.schedule_preview()
+
+    def _edit_style(self, key, button):
+        from ...dialogs.overlay_cards import show_overlay_card
+
+        show_overlay_card(self, key, button)
+
+    def _edit_plot_settings(self, *_):
+        from ...dialogs.plot_customization import PlotCustomizationDialog
+
+        dialog = PlotCustomizationDialog(self, self.plot_settings)
+        if dialog.exec_() == QDialog.Accepted:
+            self._set_plot_settings(dialog.get_settings(), CHANGED)
+
+    def _set_plot_settings(self, settings, source):
+        """Plot appearance ``settings`` (None: the video's own look), and
+        where they came from, for the label."""
+        self.plot_settings = settings
+        self._plot_settings_source = source
+        self.appearance_label.setText(LOOKS_LIKE.get(source, source))
+        self.reset_look_btn.setVisible(settings is not None)
+        self.schedule_preview()
+
+    def _copy_viewer_look(self, tab):
+        """The overlays and the plot appearance of the main window's ``tab``."""
+        self.solar_disk_style = dict(tab.solar_disk_style)
+        self.beam_style = dict(tab.beam_style)
+        self.grid_style = dict(tab.grid_style)
+        self.sun_grid_style = dict(tab.sun_grid_style)
+        self.scale_bar_style = dict(tab.scale_bar_style)
+        self.show_solar_disk_check.setChecked(tab.show_solar_disk_checkbox.isChecked())
+        self.show_sun_grid_check.setChecked(tab.show_sun_grid_checkbox.isChecked())
+        self.show_scale_bar_check.setChecked(tab.show_scale_bar_checkbox.isChecked())
+        # The main window draws the beam only for images that have one
+        self.show_beam_check.setChecked(
+            tab.show_beam_checkbox.isChecked() and bool(getattr(tab, "psf", None))
+        )
+        self.show_grid_check.setChecked(
+            tab.show_grid_checkbox.isChecked() and self.wcs_coords_check.isChecked()
+        )
+        # (with a tight layout, as videos start; Change… turns it off)
+        self._set_plot_settings(dict(tab.plot_style(), use_tight_layout=True), OF_WINDOW)
+        self._set_annotations(annotations_from_viewer(tab))

@@ -7,6 +7,7 @@ import numpy as np
 from bisect import bisect_left
 from contextlib import contextmanager, suppress
 from functools import lru_cache
+from typing import NamedTuple
 import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
@@ -45,7 +46,7 @@ from ..processing.plot_style import (
     strip_beside,
     title_height,
 )
-from ..processing.ranges import about_no_change, compute_range, display_range
+from ..processing.ranges import about_no_change, compute_range, display_range, range_found
 from ..processing.sky_view import label_sky_axes
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
@@ -163,16 +164,17 @@ def canvas_to_rgb_array(canvas):
         return img_data
 
 
-def _dots_per_inch(width, height):
+def _dots_per_inch(width, height, options):
     """Letters and lines keep their size relative to a frame of ``width`` by
     ``height`` pixels, that of 100 dots per inch for one of 1000 by 1000, but
-    stay legible in a small one."""
-    return 100 * max(0.7, (width * height) ** 0.5 / 1000)
+    stay legible in a small one; options["text_scale"] times larger, for a video
+    that is seen from afar."""
+    return 100 * max(0.7, (width * height) ** 0.5 / 1000) * options.get("text_scale", 1)
 
 
-def _frame_figure_of(width, height):
+def _frame_figure_of(width, height, options):
     """An empty figure ``width`` by ``height`` pixels."""
-    dpi = _dots_per_inch(width, height)
+    dpi = _dots_per_inch(width, height, options)
     # (a bit over the size: a canvas is as many whole pixels as fit in it)
     fig = Figure(figsize=((width + 0.01) / dpi, (height + 0.01) / dpi), dpi=dpi)
     return fig, FigureCanvas(fig)
@@ -195,7 +197,7 @@ def create_error_frame(options, reason, frame_idx=0, name=""):
 
     width, height = options.get("frame_size") or frame_size(options, (1, 1))
     with _frame_style():
-        fig, canvas = _frame_figure_of(width, height)
+        fig, canvas = _frame_figure_of(width, height, options)
         letter = 11 * fig.dpi / 72  # pixels
         fig.text(
             0.5, 0.52, f"Frame {frame_idx + 1} not shown", ha="center", va="bottom",
@@ -265,7 +267,7 @@ def frame_size(options, data_shape, beside=0):
     if height <= 0:
         height = width / aspect
     for _ in range(5 if beside else 0):  # (its letters grow with the frame)
-        key = beside * _dots_per_inch(width, height) / 72
+        key = beside * _dots_per_inch(width, height, options) / 72
         if wide:
             width = height * aspect + key
         elif options.get("height", 0) <= 0:
@@ -405,14 +407,33 @@ def percentile_range(data, options):
     )
 
 
-def _colour_range(data, options, global_range):
-    """(vmin, vmax) of a frame drawing ``data``: as typed (either way round),
-    its own, or that of all frames, ``global_range``."""
+def range_by_rule(whole, options):
+    """(low, high) of the image ``whole`` by options["range_rule"], a rule of the
+    main window for its range, as that has it: of all of the image, whatever part
+    of it is shown, and within its values."""
+    from ..processing.image_data import default_rms_box
+
+    least, most = float(np.nanmin(whole)), float(np.nanmax(whole))
+    box = options.get("rms_box") or default_rms_box(whole.T.shape)
+    low, high = range_found(whole.T, options["range_rule"], box)[:2]
+    low, high = max(float(low), least), min(float(high), most)
+    return (low, high) if high > low else (least, most)
+
+
+def _own_range(data, whole, options):
+    """(low, high) of a frame that has its own: by a rule, of the image ``whole``,
+    or between the percentiles of ``data``, the part of it that is shown."""
+    return range_by_rule(whole, options) if options.get("range_rule") else percentile_range(data, options)
+
+
+def _colour_range(data, whole, options, of_all):
+    """(vmin, vmax) of a frame drawing ``data``, a part of ``whole``: as typed
+    (either way round), its own, or that ``of_all`` frames."""
     mode = options.get("range_mode", 1)
     if mode == 0:
         low, high = np.nanmin(data), np.nanmax(data)
         return display_range(*sorted((options.get("vmin", low), options.get("vmax", high))))
-    low, high = global_range if mode == 2 and global_range else percentile_range(data, options)
+    low, high = of_all[:2] if mode == 2 and of_all else _own_range(data, whole, options)
     return display_range(*_about_no_change(low, high, options))
 
 
@@ -530,14 +551,15 @@ def _draw_frame(
     # (building axes and colorbar is a third of a frame's time)
     frame = _frame_figure(
         (*size, frame_wcs is not None, line_plot["height"] if line_plot else 0, data.shape,
-         bool(options.get("colorbar", False)), painted, repr(settings)),  # (colours and fonts a figure keeps)
+         bool(options.get("colorbar", False)), painted, repr(settings),  # (colours and fonts a figure keeps)
+         options.get("text_scale", 1)),
         frame_wcs,
-        options.get("reuse_figures", True),
+        options,
     )
     fig, ax = frame.fig, frame.ax
     frame.drawing = drawing
 
-    vmin, vmax = (0, 1) if painted else _colour_range(data, options, global_range)
+    vmin, vmax = (0, 1) if painted else _colour_range(data, whole, options, global_range)
     stretch = "linear" if painted else options.get("stretch", "linear").lower()
     # (fitted, where it is, to the whole image as the main window has it, [x, y])
     norm = get_norm(stretch, vmin, vmax, options.get("gamma", 1.0), whole.T)
@@ -712,8 +734,8 @@ class _FrameFigure:
     """A frame's figure, axes, image and colorbar, kept for the next frame
     of the same layout."""
 
-    def __init__(self, width, height, use_wcs, plot_height, frame_wcs):
-        self.fig, self.canvas = _frame_figure_of(width, height)
+    def __init__(self, width, height, use_wcs, plot_height, frame_wcs, options):
+        self.fig, self.canvas = _frame_figure_of(width, height, options)
         # (``place`` puts the axes where they belong)
         self.ax = self.fig.add_axes(
             [0.1, 0.1, 0.8, 0.8], label="image", projection=frame_wcs if use_wcs else None
@@ -903,15 +925,16 @@ class _FrameFigure:
 _frame_figures = {}
 
 
-def _frame_figure(key, frame_wcs, reuse=True):
+def _frame_figure(key, frame_wcs, options):
     """A figure for a frame of layout ``key`` (frame size, WCS axes or not,
     line plot height (0: none), data shape, colorbar, a composite's picture or
-    not, plot settings): the previous frame's, cleared, if it had the same layout,
-    else a new one."""
+    not, plot settings, how large its letters are): the previous frame's, cleared,
+    if it had the same layout, else a new one."""
+    reuse = options.get("reuse_figures", True)
     frame = _frame_figures.get(key) if reuse else None
     if frame is None:
         width, height, use_wcs, plot_height = key[:4]
-        frame = _FrameFigure(width, height, use_wcs, plot_height, frame_wcs)
+        frame = _FrameFigure(width, height, use_wcs, plot_height, frame_wcs, options)
         _frame_figures.clear()
         if reuse:
             _frame_figures[key] = frame
@@ -1027,16 +1050,39 @@ def calculate_global_stats(files, options):
         return None
     if "global_range" not in options:
         results = _scan_frames(files, options, {"range"})
-        options["global_range"] = _global_range(results)
+        options["global_range"] = _global_range(results, bool(options.get("range_rule")))
     return options["global_range"]
 
 
-def _global_range(results):
+class RangeOfAll(NamedTuple):
+    """The one range of all frames, and what is to be said of it."""
+
+    low: float
+    high: float
+    left_out: int = 0  # so many images, which are broken
+    vanish: bool = False  # what is no burst cannot be seen in it, on a linear scale
+
+
+def _global_range(results, by_rule=False):
+    """The RangeOfAll that holds those of the frames, None without any. Found
+    ``by_rule`` it is as in the main window (core/image_range.py): broken images,
+    whose peak stands out of those before and after them, do not count."""
     # (a frame of NaNs has no range, and would blank every other frame)
-    ranges = [r["range"] for r in results if r.get("range") and np.all(np.isfinite(r["range"]))]
-    if not ranges:
+    there = [r for r in results if r.get("range") and np.all(np.isfinite(r["range"]))]
+    if not there:
         return None
-    return (min(low for low, _ in ranges), max(high for _, high in ranges))
+    left_out, vanish = (), False
+    if by_rule:
+        from ..core.image_range import VANISHES
+        from ..core.light_curve import standing_out
+
+        most = np.array([r["most"] for r in there])
+        left_out = standing_out(most, np.ones(len(there), bool))
+        there = [r for place, r in enumerate(there) if place not in left_out]
+    low, high = min(r["range"][0] for r in there), max(r["range"][1] for r in there)
+    if by_rule:
+        vanish = len(there) > 2 and high > VANISHES * max(0.0, float(np.median([r["peak"] for r in there])))
+    return RangeOfAll(low, high, len(left_out), vanish)
 
 
 class _Cancelled(Exception):
@@ -1059,7 +1105,8 @@ _LOOK_OPTIONS = {
     "filename", "fps", "frame_number", "frame_times", "gamma", "grid_style", "height",
     "plot_settings", "quality", "render_in_worker", "scale_bar_style", "show_beam", "show_grid",
     "show_scale_bar", "show_solar_disk", "show_sun_grid", "solar_disk_style", "stretch",
-    "sun_grid_style", "timestamp", "use_multiprocessing", "vmax", "vmin", "wcs_enabled", "width",
+    "sun_grid_style", "text_scale", "timestamp", "use_multiprocessing", "vmax", "vmin", "wcs_enabled",
+    "width",
 }
 _LAYER_LOOK = {
     f"{sign}_{what}" for sign in ("pos", "neg") for what in ("color", "linewidth", "linestyle")
@@ -1093,8 +1140,9 @@ def scan_keys(files, options):
         if layer.get("enabled", True)
     ]
     levels = layers, options.get("contour_level_mode")
+    rule = options.get("range_rule")
     of_their_own = {
-        "range": (options.get("lower_percentile"), options.get("upper_percentile")),
+        "range": rule or (options.get("lower_percentile"), options.get("upper_percentile")),
         "levels": levels,
         "curves": (line_plot["curves"], line_plot["box"], line_plot["box_image"], levels) if line_plot else None,
         "composite": (  # (with the letters of its key, of which it says how wide it is)
@@ -1104,11 +1152,12 @@ def scan_keys(files, options):
     }
     elsewhere = _LOOK_OPTIONS | {
         "composite", "composite_files", "composite_gaps", "composite_shared", "contour_layers",
-        "contour_level_mode", "line_plot", "lower_percentile", "range_mode", "upper_percentile",
+        "contour_level_mode", "line_plot", "lower_percentile", "range_mode", "range_rule", "upper_percentile",
     }
+    of_whole_images = {"levels", "composite", *(["range"] if rule else [])}
     keys = {}
     for need in needs:
-        left_out = elsewhere | _REGION_OPTIONS if need in ("levels", "composite") else elsewhere
+        left_out = elsewhere | _REGION_OPTIONS if need in of_whole_images else elsewhere
         shared = sorted((k, repr(v)) for k, v in options.items() if k not in left_out)
         keys[need] = repr((files, shared, of_their_own[need]))
     return keys
@@ -1197,7 +1246,12 @@ def _scan_one(args):
     if "range" in needs:
         try:
             drawn = frame_values(i, path, options, data, header)[0]
-            result["range"] = percentile_range(crop_region(drawn, options, header)[0], options)
+            if options.get("range_rule"):
+                result["range"] = range_by_rule(drawn, options)
+                least, result["peak"] = float(np.nanmin(drawn)), float(np.nanmax(drawn))
+                result["most"] = max(abs(least), abs(result["peak"]))
+            else:
+                result["range"] = percentile_range(crop_region(drawn, options, header)[0], options)
         except Exception as e:
             logger.warning(f"Range of frame {i + 1}: {e}")
     return i, result
@@ -1593,7 +1647,7 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
         logger.info(f"Reading all {len(files)} frames for: {', '.join(sorted(needs))}")
         results = _scan_frames(files, options, needs, executor, scan_progress)
         if "range" in needs:
-            options["global_range"] = _global_range(results)
+            options["global_range"] = _global_range(results, bool(options.get("range_rule")))
         if "levels" in needs:
             options["contour_level_scales"] = _steady_level_scales(
                 options.get("contour_layers") or [], results, options["contour_level_mode"]
@@ -1727,7 +1781,7 @@ def _convert_frames(files, options, progress_callback=None, status_callback=None
 
     def done(count):
         if status_callback:
-            status_callback(f"{what}: {count:,} of {len(paths):,}", count, len(paths))
+            status_callback(what, count, len(paths))
         return not progress_callback or progress_callback(0, len(files))
 
     if not done(0):
@@ -1773,7 +1827,8 @@ def _convert_one(args):
 
 
 def create_video(
-    files, output_file, options, progress_callback=None, problems=None, status_callback=None
+    files, output_file, options, progress_callback=None, problems=None, status_callback=None,
+    frame_callback=None,
 ):
     """
     Create a video from a list of images.
@@ -1802,7 +1857,11 @@ def create_video(
         - gamma : of the power stretch
         - range_mode : 0: vmin to vmax; 1: each frame's own; 2: all frames'
         - vmin, vmax : the range of mode 0
-        - lower_percentile, upper_percentile : what modes 1 and 2 span
+        - lower_percentile, upper_percentile : what modes 1 and 2 span, of the
+          part of the image that is shown
+        - range_rule : for these in place of the percentiles, a rule of the main
+          window ("minmax", "p1_99"...), found from the whole image; mode 2 then
+          leaves out broken images, as that does
         - region_enabled, x_min, x_max, y_min, y_max : only these pixels
           (inclusive) of the images
         - region_image : the image, a frame or not, whose pixels these are
@@ -1823,6 +1882,7 @@ def create_video(
         - quality : Low, Medium, High or Lossless
         - width, height : frame size in pixels (0: from the other, or the
           longer side 1000)
+        - text_scale : how many times larger letters and lines are (1)
         - use_multiprocessing : draw frames in several processes
         - cpu_count : how many (default: number of cores - 1)
     progress_callback : callable, optional
@@ -1839,6 +1899,9 @@ def create_video(
         converting the images to the video's coordinates, and that the
         file is being finished after them, as (text, done, total); 0, 0
         when how far it got is not known.
+    frame_callback : callable, optional
+        Given each frame that is written, as (its number from 0, rows of RGB
+        pixels).
 
     Returns
     -------
@@ -1849,10 +1912,12 @@ def create_video(
         behind, and an earlier one of that name as it was.
     """
     with conversion_cache(options) as options:
-        return _create_video(files, output_file, options, progress_callback, problems, status_callback)
+        return _create_video(
+            files, output_file, options, progress_callback, problems, status_callback, frame_callback
+        )
 
 
-def _create_video(files, output_file, options, progress_callback, problems, status_callback):
+def _create_video(files, output_file, options, progress_callback, problems, status_callback, frame_callback):
     """create_video, with a folder for converted frames if needed."""
     start_time = time.time()
     try:
@@ -1887,7 +1952,7 @@ def _create_video(files, output_file, options, progress_callback, problems, stat
             try:
                 _render_video(
                     files, staged.path, options, progress_callback, problems, status_callback,
-                    executor, workers,
+                    frame_callback, executor, workers,
                 )
             finally:
                 if executor is not None:
@@ -1907,7 +1972,7 @@ def _create_video(files, output_file, options, progress_callback, problems, stat
 
 
 def _render_video(
-    files, output_file, options, progress_callback, problems, status_callback, executor, workers
+    files, output_file, options, progress_callback, problems, status_callback, frame_callback, executor, workers
 ):
     """Draw the frames, with the worker pool ``executor`` if there is one,
     and write the video's files. Raises _Cancelled."""
@@ -1916,9 +1981,7 @@ def _render_video(
 
     def scan_progress(done, total):
         if status_callback:
-            status_callback(
-                f"Reading frames for the range, line plot and levels: {done:,} of {total:,}", done, total
-            )
+            status_callback("Reading the images", done, total)
         return not progress_callback or progress_callback(0, total)
 
     options = prepare_video_options(files, options, executor, scan_progress)
@@ -1947,6 +2010,8 @@ def _render_video(
                         problems[message] = problems.get(message, 0) + 1
                 if frame is not None:
                     writer.append_data(ensure_even_dimensions(frame))
+                    if frame_callback:
+                        frame_callback(i, frame)
                     written += 1
                     shown += not missing
                     why_not = why_not or (missing[0] if missing else None)
@@ -1960,7 +2025,7 @@ def _render_video(
                 raise NothingToShow(f"None of the frames can be shown: {why_not}")
             # Closing the writer can take as long as a good many frames
             if status_callback:
-                status_callback("Finishing the video file…", 0, 0)
+                status_callback("Finishing the file", 0, 0)
     finally:
         frames.close()
 
@@ -1980,7 +2045,7 @@ def main(argv=None):
     """Command line:
     python -m solar_radio_image_viewer.video.creator OUTPUT FILE.fits [FILE.fits ...]
     python -m solar_radio_image_viewer.video.creator --preset SETTINGS.json OUTPUT
-    (a preset saved from the Create Video window makes the same video)
+    (settings saved in the window Save video make the same video)
     """
     import argparse
     import json
@@ -1995,7 +2060,7 @@ def main(argv=None):
         prog="python -m solar_radio_image_viewer.video.creator",
         description="Make a video from FITS images.",
     )
-    parser.add_argument("--preset", help="settings saved in the Create video window")
+    parser.add_argument("--preset", help="settings saved in the window Save video")
     parser.add_argument("output", help="video file (.mp4, .webm, .gif, .avi or .png frames)")
     parser.add_argument("files", nargs="*", help="FITS images, one per frame")
     args = parser.parse_args(argv)
@@ -2012,7 +2077,7 @@ def main(argv=None):
         if video.get("server"):
             parser.error(
                 f"the preset's images are on {video['server']}: make this video in the "
-                "Create video window (it fetches them)"
+                "window Save video (it fetches them)"
             )
         # (the first 1.4 said beside the options which image the region is of, and the box with it)
         files, options = video["files"], {"region_image": preset.get("region_image"), **video["options"]}
