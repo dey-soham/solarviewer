@@ -461,7 +461,7 @@ class PageHeader(_CanvasBar):
         if paths:
             menu.addSeparator()
         window.look_up_commands()
-        window.offer_in(menu, "connect", "open from server", "download images")
+        window.offer_in(menu, "connect", "open from server", "download images", "download spectra")
         menu.addSeparator()
         window.offer_in(menu, "open session", "reopen session")
 

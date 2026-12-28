@@ -31,8 +31,8 @@ from PyQt5.QtWidgets import (
 
 from . import geometry
 from .popups import RISE, paint_card, popups
-from .styles import CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S
-from .widgets import link_button, quiet_button
+from .styles import CONTROL_HEIGHT, CONTROL_SMALL, SPACE_L, SPACE_M, SPACE_S
+from .widgets import NameLabel, link_button, quiet_button
 
 WIDTH = 300  # of a card, in pixels; 280 to 340 is what reads well
 
@@ -100,10 +100,14 @@ class Popover(QFrame):
         self.of = widget
         at, width, height = widget.mapToGlobal(QPoint(0, 0)), self.width(), self.height()
         along = geometry.edge_along(QRect(at, widget.size()), width, widget.window().geometry())
+        # Beside it, its heading is in line with what was pressed, as far as its foot
+        # stays over the window: on what lies beyond there is no shadow of it
+        window = geometry.window_under(widget).geometry()
+        level = at.y() + (min(widget.height(), CONTROL_HEIGHT) - CONTROL_SMALL) // 2 - SPACE_M
+        level = max(min(level, window.bottom() + 1 - SPACE_S - height), window.top())
         places = {
-            # (its heading in line with what was pressed)
-            "left": QPoint(at.x() - width - apart, at.y() - SPACE_M),
-            "right": QPoint(at.x() + widget.width() + apart, at.y() - SPACE_M),
+            "left": QPoint(at.x() - width - apart, level),
+            "right": QPoint(at.x() + widget.width() + apart, level),
             "below": QPoint(along, at.y() + widget.height() + apart),
             "above": QPoint(along, at.y() - height - apart),
         }
@@ -119,8 +123,9 @@ class Popover(QFrame):
         self._move_to(places[side if fits(side) or not fits(other) else other], height)
 
     def _room(self):
-        """The screen that what it belongs to is on."""
-        return geometry.screen_round(self.of.mapToGlobal(self.of.rect().center()))
+        """The screen that what it belongs to is on, but for its very edge."""
+        screen = geometry.screen_round(self.of.mapToGlobal(self.of.rect().center()))
+        return screen.adjusted(SPACE_S, SPACE_S, -SPACE_S, -SPACE_S)
 
     def _move_to(self, place, height):
         """To ``place``, or as near as it is wholly on the screen."""
@@ -237,8 +242,7 @@ class Card(Popover):
             self._rows.setVerticalSpacing(SPACE_S)
             self._rows.setColumnStretch(1, 1)
             self.body.addLayout(self._rows)
-        label, row = QLabel(name), self._rows.rowCount()
-        label.setObjectName("Label")
+        label, row = NameLabel(name), self._rows.rowCount()
         self._rows.addWidget(label, row, 0)
         if isinstance(field, QWidget):
             label.setBuddy(field)

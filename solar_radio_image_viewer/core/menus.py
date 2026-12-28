@@ -43,6 +43,7 @@ from ..ui.errors import (
     show_error,
 )
 from ..ui.file_facts import Facts, day_text, facts_of, joined
+from ..ui.open_image import MANY_FILES
 from ..ui.product_names import product_name
 from ..ui.recent_files import (
     ask_disk,
@@ -194,9 +195,7 @@ def _group_of_stokes(name):
     return "correlation" if name in CORRELATIONS else "plane" if name in BASE else "product"
 
 
-# Opened at once, more files than this are asked about first. Of those that
-# do not open, this many are said in the window: it has to fit the screen
-MANY_FILES = 12
+# Of the files that do not open, this many are said in the window: it has to fit the screen
 SAID_AT_ONCE = 6
 
 

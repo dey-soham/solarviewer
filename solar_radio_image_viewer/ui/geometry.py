@@ -4,7 +4,7 @@ Window sizes that fit the screen they open on.
 
 import os
 
-from PyQt5.QtCore import QPoint, QSize
+from PyQt5.QtCore import QPoint, QSize, Qt
 from PyQt5.QtWidgets import QApplication, QWidget
 
 # Desktops whose window manager (GNOME's, and those built on it) fastens a
@@ -38,6 +38,14 @@ def edge_along(place, width, window):
     if place.left() + width > window.right() + 1 and place.right() + 1 - width >= window.left():
         return place.right() + 1 - width
     return place.left()
+
+
+def window_under(widget):
+    """The window that ``widget`` is in; if that is a popup, the one it is over."""
+    window = widget.window()
+    while window.windowType() == Qt.Popup and window.parentWidget() is not None:
+        window = window.parentWidget().window()
+    return window
 
 
 COVERED = "covered"  # a property of a widget: how many pixels of its foot something comes over
