@@ -33,6 +33,7 @@ from .spectra_common import (
     dark_in_linear,
     digits_apart,
     log_steepness,
+    time_axis_name,
     utc,
     value_texts,
 )
@@ -81,6 +82,17 @@ def prefers_logarithmic(freqs):
     return bool(freqs.size >= 3 and high > 10 * low and np.median(freqs) - low < 0.4 * (high - low))
 
 
+def round_steps(low, high, most):
+    """Round values from ``low`` to ``high``, evenly spaced, with ``most`` spaces
+    between them at most."""
+    raw = (high - low) / most
+    power = 10.0 ** np.floor(np.log10(raw))
+    step = next(m * power for m in (1, 2, 5, 10) if m * power >= raw)
+    # (a value at an end counts, whatever its last digit)
+    values = np.arange(np.ceil(low / step - 1e-9), np.floor(high / step + 1e-9) + 1) * step
+    return [float(v) for v in values]
+
+
 # Multiples of a power of ten labelled within a decade, from the most to
 # the fewest: the first whose closest two are far enough apart is taken
 _DECADE_TICKS = ((1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 5, 7), (1, 2, 5), (1, 3), (1,))
@@ -95,14 +107,8 @@ def log_ticks(low, high, size, apart=22):
         return []
     if span < 0.5:
         # Less than a factor of three: evenly spaced round values
-        first, last = 10.0**low, 10.0**high
-        wanted = max(2.0, size / (2.0 * apart))
-        raw = (last - first) / wanted
-        power = 10.0 ** np.floor(np.log10(raw))
-        step = next(m * power for m in (1, 2, 5, 10) if m * power >= raw)
-        # (a value at an end of the axis counts, whatever its last digit)
-        values = np.arange(np.ceil(first / step - 1e-9), np.floor(last / step + 1e-9) + 1) * step
-        return [float(v) for v in values if v > 0]
+        values = round_steps(10.0**low, 10.0**high, max(2.0, size / (2.0 * apart)))
+        return [v for v in values if v > 0]
     per_decade = size / span
     decades = range(int(np.floor(low)), int(np.floor(high)) + 1)
     for multiples in _DECADE_TICKS:
@@ -641,21 +647,35 @@ class PyQtGraphSpectrumCanvas(QWidget):
         except Exception as e:
             self.logger.warning(f"Failed to update colorbar: {e}")
 
+    def _named_values(self):
+        """The values to name beside the colorbar: round ones, each at least a
+        tenth of the bar from the next, and zero before any near it."""
+        low, high = float(self._vmin), float(self._vmax)
+        if not high > low:
+            return [low]
+        if self._scale_mode == "Log" and 0 < 10 * low <= high:
+            return log_ticks(math.log10(low), math.log10(high), 1.0, apart=0.15)
+        values = round_steps(low, high, 6)
+        if self._scale_mode != "Linear" and low >= 0:  # (the small ones have more of the bar than their share)
+            top = math.floor(math.log10(high))
+            values += [v for k in range(top - 3, top + 1) for m in (1, 2, 5) if low < (v := m * 10.0**k) < high]
+        zero = float(self._apply_scaling(0.0)) if low <= 0 <= high else -1.0
+        chosen, last = [], 2.0
+        for value in sorted(values, reverse=True):
+            place = float(self._apply_scaling(value))
+            if min(last - place, abs(place - zero) if value else 1.0) > 0.099:
+                chosen.append(value)
+                last = place
+        return chosen
+
     def _update_colorbar_labels(self):
         """Update colorbar Y axis to show vmin/vmax range with correct scale."""
         if not hasattr(self, "colorbar_vb") or self._vmin is None:
             return
         try:
-            # The limits and three values between them, evenly along the bar
-            # (its 0 to 255): those whose colours are there in the scaling shown
-            along = np.linspace(0, 1, 5)
-            if self._scale_mode == "Log":
-                steep = log_steepness(self._vmin, self._vmax)
-                part = np.expm1(along * np.log1p(steep)) / steep
-            else:
-                part = along ** (1 / max({"Sqrt": 0.5, "Gamma": self._gamma}.get(self._scale_mode, 1.0), 0.01))
-            tick_values = self._vmin + part * (self._vmax - self._vmin)
-            ticks = [(float(y) * 255.0, text) for y, text in zip(along, value_texts(tick_values))]
+            values = self._named_values()
+            places = self._apply_scaling(np.array(values))
+            ticks = [(float(place) * 255.0, text) for place, text in zip(places, value_texts(values))]
 
             self.colorbar_axis.setTicks([ticks])
             # As wide as its longest value ("4.18 × 10¹⁰"): pyqtgraph hides a
@@ -1119,14 +1139,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
         ax.numbered = self._time_axis is None
         ax.picture = None  # (drawn again, though the view may stay)
         ax.update()
-        self._date_text = "Number of the sample"
+        self._date_text = "Sample"
         if self._time_axis is not None and len(self._time_axis):
             try:
-                first, last = (utc(self._time_axis[i], 3) for i in (0, -1))
-                days = f"on {first:%Y-%m-%d}"
-                if last.date() != first.date():
-                    days = f"from {first:%Y-%m-%d} to {last:%Y-%m-%d}"
-                self._date_text = f"Time {days} (UTC)"
+                self._date_text = time_axis_name(self._time_axis[0], self._time_axis[-1])
             except (OverflowError, ValueError) as e:
                 self.logger.warning(f"The times are no dates: {e}")
         self._style_date_label()

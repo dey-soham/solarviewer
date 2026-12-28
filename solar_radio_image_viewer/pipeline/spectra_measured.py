@@ -112,7 +112,7 @@ class SpectraMeasuredMixin:
         section.body.addWidget(self._measured_deeds)
 
         self._drift_text = ""  # what Copy copies of a drift
-        self._drift_rate = ""  # "−1.234 MHz/s, 45,000 km/s (0.15 c)"
+        self._drift_rate = ""  # as the tool's card says it
         self._drift_table = {}  # what Save… saves of it
         self._measured = None  # "Drift" or "Profile"
         self._show_measured(None)
@@ -175,7 +175,6 @@ class SpectraMeasuredMixin:
             "start_height_harmonic_rsun": number(heights[2][0], 4), "end_height_harmonic_rsun": number(heights[2][1], 4),
         }
         self._measured_now("Drift")
-        self.statusBar().showMessage(f"Drift: {drift}", 10000)
 
     # ----------------------------------------------------------- the profiles
     def onProfileTaken(self, ti, fi):

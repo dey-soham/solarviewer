@@ -21,11 +21,11 @@ from ..ui.icons import set_icon
 from ..ui.messages import toast
 from ..ui.plot_theme import style_plot
 from ..ui.status_line import StatusLine, Word
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, themed
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import segmented
 from ..ui.work_window import ViewWindow
-from .spectra_common import clock, digits_apart, utc, value_texts, write_replacing
+from .spectra_common import clock, digits_apart, time_axis_name, utc, value_texts, write_replacing
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem
 
 logger = logging.getLogger(__name__)
@@ -216,11 +216,12 @@ class ProfilePlot(pg.PlotWidget):
         x_axis.enableAutoSIPrefix(False)
         super().__init__(viewBox=_View(), axisItems={"bottom": x_axis, "left": _Values()})
         self.profile = None
+        self.plotItem.setContentsMargins(0, SPACE_S, 0, 0)  # (the topmost number, with its power, is as high again)
         self.hideButtons()
         self.setMenuEnabled(False)
         self.curve = self.plot(connect="finite")
         self.line = pg.InfiniteLine(angle=90, movable=False)
-        self.dot = pg.ScatterPlotItem(size=8, pen=None)
+        self.dot = pg.ScatterPlotItem(size=11)
         for item in (self.line, self.dot):
             self.addItem(item, ignoreBounds=True)
             item.hide()
@@ -246,14 +247,12 @@ class ProfilePlot(pg.PlotWidget):
         bottom = self.getAxis("bottom")
         if p.along_time:
             bottom.numbered = not p.has_axis
-            first, last = utc(low, 3), utc(high, 3)
-            days = f"{first:%Y-%m-%d}" + (f" – {last:%Y-%m-%d}" if last.date() != first.date() else "")
-            bottom.setLabel(f"UTC · {days}" if p.has_axis else "Sample")
+            bottom.setLabel(time_axis_name(low, high) if p.has_axis else "Sample")
         else:
             bottom.set_scale(p.logarithmic, 1000.0 if p.kilohertz else 1.0)
             bottom.setLabel(f"Frequency ({'kHz' if p.kilohertz else 'MHz'})" if p.has_axis else "Channel")
         self.getAxis("left").setLabel(p.values_name)
-        self._hide_readout()
+        self.leave()
         box = self.getViewBox()
         box.setLimits(xMin=low, xMax=high, minXRange=min(high - low, 4 * (high - low) / max(1, len(x) - 1)))
         self.whole = (low, high)
@@ -280,7 +279,7 @@ class ProfilePlot(pg.PlotWidget):
     def _on_mouse(self, pos):
         box = self.getViewBox()
         if self.profile is None or not box.sceneBoundingRect().contains(pos):
-            self._hide_readout()
+            self.leave()
             return
         x = self.profile.positions
         i = int(np.nanargmin(np.abs(x - box.mapSceneToView(pos).x())))
@@ -300,13 +299,14 @@ class ProfilePlot(pg.PlotWidget):
             return clock(x, digits_apart(p.x))
         return f"{x * 1000:.6g} kHz" if p.kilohertz else f"{x:.3f} MHz"
 
-    def _hide_readout(self):
+    def leave(self):
+        """The pointer is on no sample of it any more."""
         self.line.hide()
         self.dot.hide()
         self.readoutChanged.emit("", "")
 
     def leaveEvent(self, event):
-        self._hide_readout()
+        self.leave()
         super().leaveEvent(event)
 
     def restyle(self, p):
@@ -314,6 +314,7 @@ class ProfilePlot(pg.PlotWidget):
         style_plot(self, p)
         self.curve.setPen(pg.mkPen(p["curve"], width=1.6))
         self.dot.setBrush(pg.mkBrush(p["curve"]))
+        self.dot.setPen(pg.mkPen(p["surface"], width=2))  # (a ring that parts it from the curve)
         line = QColor(p["text"])
         line.setAlphaF(0.45)
         self.line.setPen(pg.mkPen(line, width=1))
@@ -348,13 +349,6 @@ class ProfileWindow(ViewWindow):
             group.addButton(button, i)
             self.kindButtons.append(button)
         self.head.add_lead(segmented(self.kindButtons))
-        self.followSwitch = Switch("Follow the clicks")
-        self.followSwitch.setChecked(True)
-        self.followSwitch.setToolTip(
-            "The next click on the spectrum is shown here, and so is what cleaning changes.\n"
-            "Off, this window keeps what it has, and the next click opens another beside it"
-        )
-        self.add_step(self.followSwitch)
         self.wholeBtn = QToolButton()
         self.wholeBtn.setObjectName("IconOnlyNBGButton")
         set_icon(self.wholeBtn, "maximize")
@@ -367,12 +361,20 @@ class ProfileWindow(ViewWindow):
 
         self.plots = [ProfilePlot(along_time=True), ProfilePlot(along_time=False)]
         self.stack = QStackedWidget()
-        self.stack.setContentsMargins(SPACE_S, SPACE_M, SPACE_L, SPACE_S)
+        self.stack.setContentsMargins(SPACE_S, SPACE_XS, SPACE_L, SPACE_S)
         for plot in self.plots:
             plot.readoutChanged.connect(self._show_readout)
             self.stack.addWidget(plot)
         self.set_view(self.stack)
+        # At its foot the sample under the pointer, and whether it goes on with the clicks
         self.status_line = StatusLine()
+        self.followSwitch = Switch("Follow the clicks")
+        self.followSwitch.setChecked(True)
+        self.followSwitch.setToolTip(
+            "The next click on the spectrum is shown here, and so is what cleaning changes.\n"
+            "Off, this window keeps what it has, and the next click opens another beside it"
+        )
+        self.status_line.add(self.followSwitch)
         self.setStatusBar(self.status_line)
 
         group.buttonClicked[int].connect(self._show_kind)
@@ -436,6 +438,7 @@ class ProfileWindow(ViewWindow):
 
     def _show_kind(self, i):
         ProfileWindow._last_kind = i
+        self._plot().leave()
         self.stack.setCurrentIndex(i)
         self._name_place()
 
