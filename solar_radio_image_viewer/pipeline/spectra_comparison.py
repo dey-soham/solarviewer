@@ -46,7 +46,7 @@ class ComparisonWindow(PlotWindow):
         canvas.setContentsMargins(0, 0, SPACE_L, 0)
         self.set_plot(canvas, PlotMoves(canvas, together=True))
         self.read_figure()
-        QShortcut(QKeySequence("Esc"), self, self.close)
+        QShortcut(QKeySequence("Esc"), self, self.escape)
         self._axes = axes
         follow_theme(self, figure, canvas)
         themed(self, self._ground)

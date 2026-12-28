@@ -219,7 +219,7 @@ class MenusMixin:
     Host attributes/methods used:
 
     ``_launch_pipeline_tool``, ``_on_theme_changed``, ``_open_preferences_dialog``, ``_shown_state``,
-    ``_pane_to_compare``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
+    ``_pane_to_compare``, ``_say_region_names``, ``_show_difference``, ``_show_region_names``, ``full_screen``, ``leave``,
     ``add_new_tab``, ``annotate_with``, ``annotation_command``, ``choose_regions``, ``choose_session``,
     ``clear_regions``, ``_close_composite``, ``close_current_tab``, ``close_tab``, ``copy_as_python``,
     ``copy_numbers``, ``copy_path``, ``copy_picture``, ``disconnect_remote``, ``export_all_regions``, ``export_casa_region``,
@@ -779,6 +779,7 @@ class MenusMixin:
             menu, "region names", REGION_NAMES,
             "Write the names of the regions beside them where there are several, here and in figures")
         self.region_names_action.toggled.connect(self._show_region_names)
+        self.region_names_action.triggered.connect(self._say_region_names)
         add("load regions", self.choose_regions, "Put the regions of a CASA (.crtf) or DS9 (.reg) file on this image",
             IMAGE_NEEDED)
         menu.addSeparator()

@@ -18,7 +18,9 @@ them, whatever it shows.
 
 from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QImage, QKeySequence
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QShortcut, QStackedWidget, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QShortcut, QStackedWidget, QVBoxLayout, QWidget,
+)
 
 from ..ui.activity import ActivityLabel
 from ..ui.app_keys import show_keys_of
@@ -27,11 +29,11 @@ from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.saving import ask_save_path
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_hand_cursor
-from ..ui.widgets import link_button, with_widest_digits
+from ..ui.widgets import link_button
 from ..ui.tab_order import ReadingOrder
 from ..ui.work_window import ViewWindow
 from ..utils.whole_files import whole_file
-from .widgets import ImageZoomView, icon_button, image_problem, megabytes_text
+from .widgets import ImageZoomView, ZoomRow, image_problem, megabytes_text
 from .workers import ImageLoader, ImageUrlResolver
 
 BAR = 40  # pixels: the line under the picture
@@ -43,17 +45,23 @@ UNREADABLE = "The image could not be read"
 class OwnWindow(ReadingOrder, ViewWindow):
     """A window beside Solar activity, for ``thing`` of its day. ``closed`` is
     sent when it is, ``came_forward`` when it is the one in front again. Esc
-    closes it: what it shows is one click away again."""
+    closes it: what it shows is one click away again. Before that it gives up what
+    the mouse is doing with ``moves``, that which zooms the picture or the plot."""
 
     closed = pyqtSignal()
     came_forward = pyqtSignal()
     least = QSize(560, 400)
+    moves = None
 
     def __init__(self, parent, remembers, thing="", size=(1200, 760)):
         super().__init__("Solar activity", remembers, parent, size)
         self.show_name(thing)
-        for keys, slot in (("Esc", self.close), ("?", lambda: show_keys_of(self))):  # (F1 does it in every window)
+        for keys, slot in (("Esc", self.escape), ("?", lambda: show_keys_of(self))):  # (F1 does it in every window)
             QShortcut(QKeySequence(keys), self, slot)
+
+    def escape(self):
+        if self.moves is None or not self.moves.cancel():
+            self.close()
 
     def show_name(self, thing):
         self.setWindowTitle(f"{thing} — Solar activity" if thing else "Solar activity")
@@ -76,9 +84,8 @@ class LargeView(OwnWindow):
     def __init__(self, parent, remembers, thing="", size=(1200, 760)):
         super().__init__(parent, remembers, thing, size)
         self.image = QImage()
-        picture = ImageZoomView()
+        picture = self.moves = ImageZoomView()
         picture.setProperty("flat", "true")
-        picture.zoom_changed.connect(self._say_scale)
 
         empty = QFrame()
         empty.setObjectName("ImageWell")
@@ -108,10 +115,12 @@ class LargeView(OwnWindow):
         self.save_btn.setToolTip("Save this picture (Ctrl+S)")
         self._with_picture = [self.zoom_row, self.save_btn]
         for keys, slot in (
-            ("F", picture.fit), ("R", picture.fit), ("1", picture.actual_size), ("+", picture.zoom_in), ("=", picture.zoom_in),
-            ("-", picture.zoom_out), ("Ctrl+S", self._save_by_key),
+            ("R", picture.fit), ("Home", picture.fit), ("F", picture.fit), ("1", picture.actual_size),
+            ("+", picture.zoom_in), ("=", picture.zoom_in), ("-", picture.zoom_out), ("Ctrl+S", self._save_by_key),
+            ("Ctrl+C", self.copy),
         ):
             QShortcut(QKeySequence(keys), self, slot)
+        picture.menuRequested.connect(self._show_menu)
         set_hand_cursor(self)
         self.none_came("", again=False)
 
@@ -127,27 +136,9 @@ class LargeView(OwnWindow):
         self.note.setTextFormat(Qt.PlainText)
         self.note.setWordWrap(True)
         row.addWidget(self.note, 1)
-        self.zoom_row = QWidget()
-        zoom = QHBoxLayout(self.zoom_row)
-        zoom.setContentsMargins(0, 0, 0, 0)
-        zoom.setSpacing(0)
-        self.scale_btn = QPushButton("100%")
-        self.scale_btn.setObjectName("GhostButton")
-        self.scale_btn.setAccessibleName("100%")
-        self.scale_btn.setToolTip("One pixel of the picture to one of the screen (1)")
-        self.scale_btn.clicked.connect(picture.actual_size)
-        self.scale_btn.ensurePolished()
-        metrics = self.scale_btn.fontMetrics()
-        self.scale_btn.setFixedWidth(metrics.horizontalAdvance(with_widest_digits(metrics, "0000%")) + 2 * SPACE_S)
-        zoom.addWidget(icon_button("minus", "Zoom out", "-", picture.zoom_out))
-        zoom.addWidget(self.scale_btn)
-        zoom.addWidget(icon_button("plus", "Zoom in", "+", picture.zoom_in))
-        zoom.addWidget(icon_button("maximize", "The whole picture", "F", picture.fit))
+        self.zoom_row = ZoomRow(picture)
         row.addWidget(self.zoom_row, 0, Qt.AlignVCenter)
         return bar
-
-    def _say_scale(self, scale):
-        self.scale_btn.setText(f"{100 * scale:.0f}%")
 
     def add_picture_step(self, *args, **kwargs):
         """As ``add_step``, there with the picture."""
@@ -185,6 +176,23 @@ class LargeView(OwnWindow):
     def _save_by_key(self):
         if not self.image.isNull():
             self.save()
+
+    def _show_menu(self, at):
+        """What a right click offers, at that place of the picture."""
+        menu = QMenu(self)
+        menu.addAction("The whole picture\tR", self.view.fit)
+        menu.addAction("One pixel to one of the screen\t1", self.view.actual_size)
+        menu.addSeparator()
+        menu.addAction("Copy picture\tCtrl+C", self.copy)
+        menu.addAction(f"{self.save_btn.text()}\tCtrl+S", self.save)
+        menu.exec_(self.view.viewport().mapToGlobal(at))
+        menu.deleteLater()
+
+    def copy(self):
+        """The picture as it came, on the clipboard."""
+        if not self.image.isNull():
+            QApplication.clipboard().setImage(self.image)
+            toast(self, "Copied the picture")
 
     # -------------------------------------------------------- for the subclasses
     def try_again(self):

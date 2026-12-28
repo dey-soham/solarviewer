@@ -217,7 +217,7 @@ class PlotMoves(QObject):
         that stays where it is (None: its middle)."""
         def change(number, whole, now, place):
             centre = sum(now) / 2 if place is None else place
-            return _within(whole, tuple(centre + (end - centre) * factor for end in now)) if along[number] else None
+            return within(whole, tuple(centre + (end - centre) * factor for end in now)) if along[number] else None
 
         self._set(ax, change, about or (None, None))
 
@@ -299,11 +299,20 @@ class PlotMoves(QObject):
 
         def change(number, whole, now, _place):
             one, other = ends[number]
-            return _within(whole, tuple(sorted((one, other), reverse=now[0] > now[1]))) if one != other else None
+            return within(whole, tuple(sorted((one, other), reverse=now[0] > now[1]))) if one != other else None
 
         self._remember()
         self._set(ax, change)
         self._come_to_rest()
+
+    def cancel(self):
+        """Give up a drag; True if there was one."""
+        there, self._drag = self._drag is not None, None
+        if there:
+            self.canvas.drawRectangle(None)
+            self.canvas.unsetCursor()
+            self._come_to_rest()
+        return there
 
     def eventFilter(self, canvas, event):
         kind = event.type()
@@ -372,11 +381,15 @@ class AxisMoves(QObject):
     that, for the plot to paint, while it is taken.
 
     ``changed`` and ``menuRequested`` are as those of PlotMoves, but that this has the widget
-    in the place of the axes. ``rested`` is sent when the view stays: after each step, and
-    once for a turn of the wheel or a drag."""
+    in the place of the axes; ``clicked`` is the same for the left button on a plot that is
+    painted, and ``unclicked`` takes it back: it was the first of a double-click, which goes
+    closer. ``rested`` is sent when the view stays: after each step, and once for a turn of
+    the wheel or a drag."""
 
     changed = pyqtSignal()
     rested = pyqtSignal()
+    clicked = pyqtSignal(QPoint, object)
+    unclicked = pyqtSignal()
     menuRequested = pyqtSignal(QPoint, object)
 
     def __init__(self, plot, parent):
@@ -388,7 +401,9 @@ class AxisMoves(QObject):
         self._seen = self._whole = None  # what the plot has shown last, and of what
         self._going = False  # it is told what to show
         self._over = {}  # widget -> how it is listened to (see there)
-        self._pressed = None  # (button, where on the widget)
+        self._pressed = None  # (button, where on the widget, that)
+        self._was_click = False  # the last that was done with a button
+        self._shape = None  # (the cursor that the widget had of its own before a drag, or None)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS)
         self._settle.timeout.connect(self._come_to_rest)
 
@@ -423,7 +438,7 @@ class AxisMoves(QObject):
     @property
     def moving(self):
         """Whether the view is being changed, and has not come to rest."""
-        return self._hold is not None or self._settle.isActive()
+        return self._hold is not None or self._going or self._settle.isActive()
 
     @property
     def pulls(self):
@@ -440,7 +455,7 @@ class AxisMoves(QObject):
 
     def _go(self, low, high):
         """Show that part, as far as there is one."""
-        wanted = _within(self.plot.whole, (low, high), self._least)
+        wanted = within(self.plot.whole, (low, high), self._least)
         if wanted != self.plot.view:
             self._going = True
             self.plot.look_at(*wanted)
@@ -455,6 +470,11 @@ class AxisMoves(QObject):
     def to(self, low, high):
         """Show that part, which can be gone back from."""
         self._remember(self.plot.view)
+        self._go(low, high)
+        self._come_to_rest()
+
+    def along(self, low, high):
+        """Show that part, as it goes along with something else: there is nothing to go back from."""
         self._go(low, high)
         self._come_to_rest()
 
@@ -556,19 +576,38 @@ class AxisMoves(QObject):
         return (part[1] - part[0]) / (high - low) * ground.width()
 
     def cancel(self):
-        """Give up a drag; True if it was taking a part."""
-        there = self.part is not None
+        """Give up a drag; True if there was one."""
+        there, widget = self._hold is not None, self._pressed and self._pressed[2]
+        self._free_cursor()
         self._hold = self.part = self._pressed = None
+        if there:
+            self._come_to_rest()
+            if widget is not None:
+                widget.update()
         return there
 
+    def part_on(self, widget):
+        """The ``part``, if it is taken on that one of several widgets."""
+        return self.part if self._pressed is not None and self._pressed[2] is widget else None
+
+    def _free_cursor(self):
+        """The widget has its own again."""
+        if self._shape is not None:
+            widget, own = self._pressed[2], self._shape[0]
+            if own is None:
+                widget.unsetCursor()
+            else:
+                widget.setCursor(own)
+            self._shape = None
+
     # ------------------------------------------------- the mouse over a widget
-    def listen(self, widget, ground, place, painted=False, wheel=True):
+    def listen(self, widget, ground, place, painted=False, wheel=True, double=True):
         """Hear of a pinch over ``widget``, and of the key for its menu; if it is ``painted``,
         of all that the mouse does there. (pyqtgraph tells of the rest itself.) ``ground()``
         is the QRectF that the plot has on it, and ``place(x)`` where on the axis a column
         of it is. ``wheel``: whether that zooms by itself, or with Ctrl, on a page that it
-        moves."""
-        self._over[widget] = ground, place, painted, wheel
+        moves. ``double``: whether a double-click goes closer, or is the widget's own matter."""
+        self._over[widget] = ground, place, painted, wheel, double
         widget.installEventFilter(self)
         if painted:
             widget.setContextMenuPolicy(Qt.PreventContextMenu)  # (it comes as the button is let go: it may begin a part)
@@ -603,25 +642,30 @@ class AxisMoves(QObject):
         return True
 
     def _press(self, widget, event):
-        if self._pressed is None and self._on_plot(widget, event.pos()):
-            self._pressed = event.button(), event.pos()
+        if self._pressed is None:
+            self._pressed, self._was_click = (event.button(), event.pos(), widget), False
         return False
 
     def _double(self, widget, event):
-        if event.button() != Qt.LeftButton or not self._on_plot(widget, event.pos()):
+        if event.button() != Qt.LeftButton or not self._over[widget][4] or not self._on_plot(widget, event.pos()):
             return False
-        self.double_click(self._place(widget, event.pos()), bool(event.modifiers() & Qt.ShiftModifier))
+        at = self._place(widget, event.pos())
+        if self._was_click:
+            self._was_click = False
+            self.unclicked.emit()
+        self.double_click(at, bool(event.modifiers() & Qt.ShiftModifier))
         return True
 
     def _drag(self, widget, event):
         if self._pressed is None:
             return False
-        button, began = self._pressed
+        button, began, _widget = self._pressed
         if self._hold is None:
-            if abs(event.x() - began.x()) < QApplication.startDragDistance():
+            if abs(event.x() - began.x()) < QApplication.startDragDistance() or not self._on_plot(widget, began):
                 return False
             self.take(button, self._place(widget, began))
             if not self._hold[0]:
+                self._shape = (widget.cursor() if widget.testAttribute(Qt.WA_SetCursor) else None,)
                 widget.setCursor(Qt.ClosedHandCursor)
         self.pull(self._place(widget, event.pos()))
         widget.update()
@@ -630,15 +674,18 @@ class AxisMoves(QObject):
     def _release(self, widget, event):
         if self._pressed is None or event.button() != self._pressed[0]:
             return False
-        button, self._pressed = self._pressed[0], None
+        self._free_cursor()
+        (button, began, _widget), self._pressed = self._pressed, None
         if self._hold is not None:
-            widget.unsetCursor()
             self.let_go()
             widget.update()
             return True
         if button == Qt.RightButton:
             self.menuRequested.emit(event.pos(), widget)
             return True
+        if button == Qt.LeftButton and self._on_plot(widget, began):
+            self._was_click = True
+            self.clicked.emit(began, widget)
         return False
 
 
@@ -701,7 +748,7 @@ def _kept(value, low, high):
     return min(max(value, low), high)
 
 
-def _within(whole, wanted, least=None):
+def within(whole, wanted, least=None):
     """The limits ``wanted`` of an axis, no more than the ``whole`` of it, nor less than
     the ``least`` (None: so little of it that its numbers are all alike)."""
     span, most = wanted[1] - wanted[0], whole[1] - whole[0]
