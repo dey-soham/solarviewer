@@ -434,6 +434,7 @@ class FileList(QAbstractTableModel):
         self.hidden = False  # also those whose names begin with a dot
         self.days = False  # the images are of several days: the times say which
         self.taken = True  # they were taken at a time and a frequency, for which there are columns
+        self._widest = None  # what the columns have room for, once that was asked
 
     # (QAbstractTableModel)
     def rowCount(self, parent=_ROOT):
@@ -490,6 +491,7 @@ class FileList(QAbstractTableModel):
             self.files = files
         self.rows = [file for file in self.files if self._shown(file)]
         self._sort()
+        self._widest = None
         self.endResetModel()
 
     def _shown(self, file):
@@ -535,6 +537,7 @@ class FileList(QAbstractTableModel):
                 file.facts = facts
                 file.kind = facts.kind if facts.kind and file.kind != CASA else file.kind
         self.look_at_days()
+        self._widest = None
         self.tell(TIME, FREQUENCY)
 
     def look_at_days(self):
@@ -545,13 +548,24 @@ class FileList(QAbstractTableModel):
         self.days = len({file.said().date for file in some if file.said().begins}) > 1
 
     def widest(self):
-        """What each column but the names' has to have room for."""
-        kinds = {file.kind for file in self.rows}
+        """What each column has to have room for, "" if none of the files has anything to
+        say in it. (Of 10,000 not to be asked again for each size of the window.)"""
+        self._widest = self._widest or self._look_for_widest()
+        return self._widest
+
+    def _look_for_widest(self):
+        # (Those the filter leaves out count, but for their names: the columns do not come
+        # and go while it is typed)
+        kinds = {file.kind for file in self.files}
+        taken = self.taken and bool(kinds & {CASA, IMAGE, SPECTRUM})
         time = "28 Mar, 28:28:28" if self.days else "28:28–28:28" if SPECTRUM in kinds else "Time (UTC)"
+        at_one = taken or self.taken and any(file.said().source for file in self.files)  # (folders say theirs)
         this_year = datetime(datetime.now().year, 1, 1).timestamp()
-        older = any(file.changed < this_year for file in self.rows)
+        older = any(file.changed < this_year for file in self.files)
         return {
-            TIME: time, FREQUENCY: "888.88 MHz", SIZE: "8,888 images" if FOLDER in kinds else "888.8 MB",
+            NAME: max((file.name for file in self.rows), key=len, default="")[:LONGEST_NAME],
+            TIME: time if taken else "", FREQUENCY: "888.88 MHz" if at_one else "",
+            SIZE: "8,888 images" if FOLDER in kinds else "888.8 MB",
             CHANGED: "28 Mar 2028" if older else "Changed ↓",
         }
 
@@ -678,14 +692,16 @@ class _View(QTreeView):
         """Each column as wide as what it holds. Where the names would be cut, those that
         say least go: when the files were changed, then how large they are."""
         model, metrics = self.model(), QFontMetrics(text_font(FONT_BODY))
-        longest = max((file.name for file in model.rows), key=len, default="")[:LONGEST_NAME]
-        room = self.viewport().width() - (SPACE_L + 16 + SPACE_S + metrics.horizontalAdvance(longest) + SPACE_L)
-        for column, text in model.widest().items():
-            wanted, width = model.taken or column in (SIZE, CHANGED), metrics.horizontalAdvance(text) + SPACE_L
-            room -= width if wanted else 0
+        widest = model.widest()
+        name = SPACE_L + 16 + SPACE_S + metrics.horizontalAdvance(widest[NAME]) + SPACE_L
+        room = self.viewport().width() - name
+        for column in (TIME, FREQUENCY, SIZE, CHANGED):
+            text = widest[column]
+            width = metrics.horizontalAdvance(text) + SPACE_L
+            room -= width if text else 0
             self.header().resizeSection(column, width)
             gives_way = column in (SIZE, CHANGED) and room < 0 and column != model.order[0]
-            self.setColumnHidden(column, gives_way or not wanted)
+            self.setColumnHidden(column, gives_way or not text)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

@@ -54,7 +54,9 @@ ALSO = {
     "Rename tab…": "title caption",
     "Display": "colours brightness histogram contrast range overlays",
     "Measure": "statistics numbers values mean average rms sum std minimum maximum peak position brightest pixel",
-    "Info": "header metadata file path observation date time",
+    "Info": "header metadata file path observation date time telescope beam",
+    "Image": "telescope time exposure frequency bandwidth wavelength unit pixels field pixel size beam",
+    "The Sun at this time": "position centre distance radius size north pole angle p b0 l0 carrington longitude latitude",
     "Range": "brightness scale histogram contrast levels limits intensity vmin vmax min max gamma",
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
@@ -103,7 +105,8 @@ FIRST = {
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
 ELSEWHERE = ("Copy", "Hide timeline", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
-             "Images of the Sun…", "Light curve", "Delete all", "Save regions…", "Move the box…")
+             "Images of the Sun (Helioviewer)…", "Download images of this time…", "Light curve", "Delete all", "Save regions…",
+             "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
