@@ -55,7 +55,6 @@ class Look(NamedTuple):
     filters: tuple  # the radial filter, and whether its background was taken away
     rule: Optional[str]  # how its range was found (range_rule), and
     display: Optional[tuple]  # the range (_shown_display)
-    opened: tuple  # what Reset goes back to: _opened_display, _opened_product
     by_hand: bool = False  # the user set the range (range_by_hand)
 
 
@@ -72,8 +71,7 @@ class DifferenceMixin:
     ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_sun_limit``, ``_loaded_threshold``, ``_looks``,
-    ``note_opened_display``, ``on_visualization_changed``,
-    ``_opened_display``, ``_opened_product``, ``own_preset``, ``place_in_list``,
+    ``on_visualization_changed``, ``own_preset``, ``place_in_list``,
     ``_place_of``, ``plane``, ``plane_count``, ``planes``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_by_hand``, ``range_key``, ``range_locked``, ``range_rule``,
@@ -457,7 +455,6 @@ class DifferenceMixin:
             (self.radial_filter, self.background_subtracted),
             self.range_rule,
             self._shown_display(),
-            (getattr(self, "_opened_display", None), getattr(self, "_opened_product", None)),
             self.range_by_hand,
         )
         self._look_kind = kind
@@ -471,7 +468,6 @@ class DifferenceMixin:
         if not stays or look.display is None or look.display[0] != self.range_key():
             return True, None
         self.show_range_preset(look.rule)
-        self._opened_display, self._opened_product = look.opened
         return True, look.display
 
     def show_in_its_look(self, kept):
@@ -490,8 +486,6 @@ class DifferenceMixin:
                 self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma(),
                 preserve_view=True,
             )
-        if not same or kept is None:  # (else go_over_to_look put back what it opened with)
-            self.note_opened_display(kept and kept[1:])
 
     def _on_colormap_chosen(self, name):
         """The colormap the user chooses for a difference is that of the next

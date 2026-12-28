@@ -28,6 +28,7 @@ from .instruments import colormap_of, detect_instrument, is_browse_image, short_
 from .layer_geometry import Place, needs_casa, place_of
 from .maps import is_kelvin, jansky_per_beam, kelvin_in_beam
 from .planes import header_of, header_planes, image_planes
+from .ranges import PICTURE
 from .resampling import Pyramid, radii
 from .rms import edge_noise
 from .series_frames import CUT_SHORT, LOST, cut_short, why
@@ -44,7 +45,6 @@ from .temp_files import session_id
 
 logger = logging.getLogger(__name__)
 
-PERCENTILES = 1, 99.7  # the range of a picture that fills its frame, of what it has above 0
 ISLAND = 0.15  # a closed contour smaller than this part of the beam is noise
 
 
@@ -354,7 +354,7 @@ def _beam(hdul, channel):
 
 def span(image, ring=(None, None)):
     """(low, high, the median of the disk) of a picture that fills its frame:
-    its range by PERCENTILES of what it has above 0 within the ``ring`` (from
+    its range by ranges.PICTURE of what it has above 0 within the ``ring`` (from
     and to in solar radii). A filtered one has values below 0 as well; the range
     of one that is as much below 0 as above, a magnetogram, is even about 0.
     None if there is nothing in it."""
@@ -370,13 +370,13 @@ def _span(image, ring):
         used &= (away > (ring[0] or -1)) & (away < (ring[1] or math.inf))
     inside, disk = values[used], values[used & (away < 0.95)]
     if not image.filtered and np.count_nonzero(inside < 0) > 0.25 * inside.size:
-        high = float(np.percentile(np.abs(inside), PERCENTILES[1]))
+        high = float(np.percentile(np.abs(inside), PICTURE[1]))
         low = -high
     else:
         inside = inside if image.filtered else inside[inside > 0]
         if not inside.size:
             return ()
-        low, high = (float(value) for value in np.percentile(inside, PERCENTILES))
+        low, high = (float(value) for value in np.percentile(inside, PICTURE))
     return low, high, float(np.median(disk)) if disk.size else math.nan
 
 
