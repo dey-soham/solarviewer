@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PyQt5.QtWidgets import QApplication, QMessageBox
 
 from ..processing.planes import plane_to_show
 from ..tools.roi_stats import Region
@@ -24,11 +24,12 @@ from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, ask, show_error
 from ..ui.messages import toast
+from ..ui.open_image import choose_session
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..ui.saving import ask_save_path
 from ..utils.saved_settings import saved
 from ..version import __version__
-from .compare import MAX_PANES, PANES
+from .compare import IMAGES, MAX_PANES
 from .places import menu_path
 from .session import (
     FORMAT,
@@ -57,7 +58,7 @@ KEEP_EVERY_MS, KEEP_SOON_MS = 60_000, 2_000
 NAMED = 8  # how many of a session's files are named in a tooltip
 
 # What 1.4 called the pages of the inspector, in the sessions it saved
-PAGES_OF_14 = {"Statistics": "Measure", "Compare": PANES}
+PAGES_OF_14 = {"Statistics": "Measure", "Compare": IMAGES}
 
 LAST_SESSION = "the last session"
 SAID_IT_IS_KEPT = "startup/said_it_is_kept"
@@ -153,8 +154,7 @@ class SessionsMixin:
 
     def choose_session(self):
         """File > Open session…"""
-        start = os.path.dirname(self._session_path) if self._session_path else self._session_folder()
-        path, _ = QFileDialog.getOpenFileName(self, "Open session", start, SESSION_FILTER)
+        path = choose_session(self, self._session_path or self._session_folder())
         if path:
             self.open_session(path)
 

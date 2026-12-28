@@ -35,12 +35,12 @@ from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
 from .cache import _noaa_cache, keep
+from .large_view import FullImageViewer
 from .pages import SharedLine
 from .widgets import (
     NOT_LOADED,
     ClickableLabel,
     ElidedLabel,
-    FullImageViewer,
     image_problem,
     megabytes_text,
     source_note,
@@ -55,7 +55,7 @@ MOST_LEFT_BEHIND = 2 * MAX_CONCURRENT  # stalled downloads a change of tiles has
 WAIT_FOR_THREADS_MS = 1000
 LEAST_TILE = 140  # of an image to make out what it shows
 ROOM_TO_SAY = 340  # for how many images there are, of when, and the link to others, in pixels
-CLICK_TILE = "Click to view the high-resolution image"
+CLICK_TILE = "Click to see all of the image, large"
 RECENT_DAYS = 30  # archives can still add to a date this recent, so it is asked again each day
 GROUP_HINTS = {"viewpoints": "Not the Sun as seen from Earth: each caption says where it was seen from"}
 FAR_MINUTES = 60  # an image further than this from the time asked for is flagged
@@ -107,15 +107,15 @@ def are_dated(images):
     return any(ci.image_day(image) is not None for image in images or ())
 
 
+def about(image):
+    """Whose ``image`` it is, and what it shows."""
+    return [f"Instrument: {image.instrument}", image.description, f"Credits: {image.credits}"]
+
+
 def image_details(image, near=None):
     """What a tile leaves out, a line each."""
     moment = ci.image_moment(image)
-    lines = [
-        f"Instrument: {image.instrument}",
-        image.description,
-        f"Credits: {image.credits}",
-        f"{moment:%Y-%m-%d %H:%M:%S} UTC" if moment else f"{ci.image_day(image)}",
-    ]
+    lines = [*about(image), f"{moment:%Y-%m-%d %H:%M:%S} UTC" if moment else f"{ci.image_day(image)}"]
     minutes = minutes_off(image, near)
     if minutes:
         lines.append(f"{span_text(minutes)} {'after' if minutes > 0 else 'before'} {near:%H:%M}")
@@ -1010,6 +1010,10 @@ class ContextImagesTabMixin:
 
         self._open_browser(at=self._cursor_datetime(), instrument=lwa.ALL_BANDS, movie_day=img.proved_day)
 
+    def _open_in_browser(self, img):
+        """Images of the Sun, on the same instrument at the same time."""
+        self._open_browser(at=ci.image_moment(img), instrument=img.title)
+
     def _cursor_datetime(self):
         """The cursor on the day shown, as a naive UTC datetime, or None."""
         cursor = self._cursor_time()
@@ -1044,8 +1048,10 @@ class ContextImagesTabMixin:
         elif img.link:
             menu.addAction("Open the movie", lambda: self._open_image(img))
         else:
-            menu.addAction("View high resolution", lambda: self.show_high_res_image(img))
-            menu.addAction("Save high-res…", lambda: self.save_high_res_image(img))
+            menu.addAction("Open large", lambda: self.show_high_res_image(img))
+            if img.source_id is not None and ci.image_moment(img) is not None:
+                menu.addAction("Open in Images of the Sun", lambda: self._open_in_browser(img))
+            menu.addAction("Save image…", lambda: self.save_high_res_image(img))
         if img.source_page:
             menu.addAction("Open source page", lambda: QDesktopServices.openUrl(QUrl(img.source_page)))
         menu.exec_(tile.mapToGlobal(pos))
@@ -1151,23 +1157,24 @@ class ContextImagesTabMixin:
             self.images_status.stop(f"{self.images_total} image{'' if self.images_total == 1 else 's'}")
 
     def show_high_res_image(self, img_obj):
-        """Open dialog to show full resolution image."""
-        # Use None as parent to make it an independent window
+        """The image large, in a window of its own."""
+        moment = ci.image_moment(img_obj)
         viewer = FullImageViewer(
-            None, img_obj.title, img_obj.page_url, save=lambda: self.save_high_res_image(img_obj),
-            event_date=ci.image_day(img_obj) or self.shown_date,
+            None, img_obj.title, img_obj.page_url, event_date=ci.image_day(img_obj) or self.shown_date,
+            when=f"{moment:%Y-%m-%d %H:%M:%S} UTC" if moment else str(ci.image_day(img_obj) or ""),
+            note=" · ".join(filter(None, about(img_obj))), file_name=self._file_name(img_obj),
         )
-        details = QLabel(" · ".join(image_details(img_obj)))
-        details.setObjectName("Hint")
-        details.setWordWrap(True)
-        viewer.layout().insertWidget(0, details)
-        viewer.setAttribute(Qt.WA_DeleteOnClose)  # Cleanup on close
+        if img_obj.source_id is not None and moment is not None:
+            way = viewer.add_step(link_button("Images of the Sun", lambda: self._open_in_browser(img_obj), flush=True))
+            way.setToolTip(f"{img_obj.title} at this time in Helioviewer, for a movie, or to lie under your image")
+        self._show_window(viewer)
 
-        # Keep reference to prevent GC
+    def _show_window(self, viewer):
+        """``viewer``, a window of its own, kept until it is closed."""
+        viewer.setAttribute(Qt.WA_DeleteOnClose)
         self.image_viewers.append(viewer)
-        viewer.finished.connect(lambda result, v=viewer: self._cleanup_viewer(v))
-
-        viewer.show()  # Non-blocking
+        viewer.closed.connect(lambda: self._cleanup_viewer(viewer))
+        viewer.show()
 
     def _cleanup_viewer(self, viewer):
         """Safely remove viewer reference."""
@@ -1177,18 +1184,20 @@ class ContextImagesTabMixin:
         except RuntimeError:
             pass
 
-    def save_high_res_image(self, img_obj):
-        """Save high resolution image as PNG."""
-        # Ask user for save location, in the archive's own format
+    def _file_name(self, img_obj):
+        """What an image is saved as, in the archive's own format."""
         stamp = f"{self.shown_date:%Y%m%d}"
         moment = ci.image_moment(img_obj)
         if (self.images_when is not None or img_obj.key) and moment is not None:
             stamp = f"{moment:%Y%m%d_%H%M}"  # one image of several from the date
-        suffix, kind = (".jpg", "JPEG Image (*.jpg)") if "ext=jpg" in img_obj.page_url else (".png", "PNG Image (*.png)")
         title = re.sub(r"[^\w.-]+", "_", img_obj.title)  # a title can hold a ?
-        default_name = f"{title}_{stamp}{suffix}"
+        return f"{title}_{stamp}{'.jpg' if 'ext=jpg' in img_obj.page_url else '.png'}"
 
-        file_path, _ = ask_save_path(self, "Save high-resolution image", default_name, kind, suffix)
+    def save_high_res_image(self, img_obj):
+        """The whole image as a file, with no look at it before."""
+        name = self._file_name(img_obj)
+        suffix, kind = (".jpg", "JPEG image (*.jpg)") if name.endswith(".jpg") else (".png", "PNG image (*.png)")
+        file_path, _ = ask_save_path(self, "Save image", name, kind, suffix)
 
         if file_path and file_path not in self.image_savers:
             self._start_saving(img_obj, file_path)

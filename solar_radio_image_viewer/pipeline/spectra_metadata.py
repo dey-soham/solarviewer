@@ -50,6 +50,7 @@ class _HeaderTable(QTableWidget):
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         titles = self.horizontalHeader()
         titles.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        titles.setHighlightSections(False)  # (bold over a chosen row)
         titles.setMinimumSectionSize(48)
         titles.setStretchLastSection(True)
         self._fill(header)
