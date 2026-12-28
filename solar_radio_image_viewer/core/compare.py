@@ -664,7 +664,7 @@ def stays_behind(pane, page):
     if pane.current_image_data is None:
         return said
     if page.sync.on["frames"] and not has_steps(pane):
-        said += "\nIt does not step along: its file list has no other image"
+        said += "\nIt does not step along: there is no other image to step to"
     elif page.sync.on["frames"] and pane._is_remote_mode and not pane.timeline.along_planes:
         said += "\nIt steps along, but does not play along: its images are on a server"
     shared = page.sync.in_range()
