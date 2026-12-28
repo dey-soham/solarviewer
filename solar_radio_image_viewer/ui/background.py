@@ -112,6 +112,12 @@ def run_in_thread(parent, label, fn, *args, **kwargs):
     _stop_if_over()
     if not _gui_thread():
         return fn(*args, **kwargs)
+    return wait_for(parent, label, on_thread(fn, *args, **kwargs))
+
+
+def on_thread(fn, *args, **kwargs):
+    """``fn(*args, **kwargs)`` begun on a thread, as a Future for
+    :func:`wait_for`."""
     future = Future()
 
     def run():
@@ -125,16 +131,20 @@ def run_in_thread(parent, label, fn, *args, **kwargs):
             future.set_result(result)
 
     threading.Thread(target=run, name="wait-in-thread", daemon=True).start()
-    return wait_for(parent, label, future)
+    return future
 
 
-def wait_for(parent, label, future, on_cancel=None):
+def wait_for(parent, label, future, on_cancel=None, so_far=None):
     """Wait for ``future`` (a ``concurrent.futures.Future``) and return its
     result, keeping the window drawing.
 
     If it takes longer than SHOW_AFTER_MS, a dialog shows ``label`` with a
     Stop button, which calls ``on_cancel()`` (if given) and raises
     :class:`Cancelled`.
+
+    ``so_far()``, if given, is asked meanwhile what the pill and the dialog
+    are to say instead of ``label``: ``(label, done, total, words)``, where
+    ``words`` tell the two numbers ("142 of 380 MB"; "": as they are).
     """
     _stop_if_over()
     if not future.done() and _gui_thread():
@@ -147,15 +157,24 @@ def wait_for(parent, label, future, on_cancel=None):
             # an event loop that leaves input waiting spins while input is queued.)
             app = QApplication.instance()
             deadline = time.monotonic() + SHOW_AFTER_MS / 1000
-            with begin_activity(label, parent, blocking=False):
+            with begin_activity(label, parent, blocking=False) as task:
                 while not (future.done() or closed_by_interrupt()) and time.monotonic() < deadline:
+                    if so_far is not None:
+                        _tell(task, *so_far())
                     app.processEvents(QEventLoop.ExcludeUserInputEvents)
                     wait([future], timeout=0.01)
             if closed_by_interrupt():
                 _give_up(on_cancel)
             if not future.done():
-                _wait_with_dialog(parent, label, future, on_cancel)
+                _wait_with_dialog(parent, label, future, on_cancel, so_far)
     return future.result()
+
+
+def _tell(task, label, done, total, words):
+    """The pill of ``task`` says what the work says of itself (see wait_for)."""
+    text = "  ".join(filter(None, (label, words or pill_count(done, total))))
+    if text != task.label:
+        task.update(label=text)
 
 
 def _stop_if_over():
@@ -215,6 +234,7 @@ class _WaitDialog(QDialog):
             note.setObjectName("SecondaryText")
             note.hide()
         self._pace = Pace()
+        self._said = None
 
         head = QHBoxLayout()
         head.setSpacing(SPACE_S)
@@ -238,21 +258,37 @@ class _WaitDialog(QDialog):
         whole.addWidget(self._card)
         self.say(label)
 
-    def say(self, label, done=0, total=0):
-        """The work has come to ``label``, ``done`` of ``total`` before it."""
+    def say(self, label, done=0, total=0, words=""):
+        """The work has come to ``label``, ``done`` of ``total`` before it
+        (in ``words``, if not just the numbers)."""
         self.text.setText(label)
-        self._pace.note(done, time.monotonic())
+        if total:
+            self._pace.note(done, time.monotonic())
+        else:
+            self._pace = Pace()  # (what is counted has not begun)
         left = self._pace.left(total, time.monotonic())
-        for note, text in ((self.far, pill_count(done, total)), (self.left, left)):
+        for note, text in ((self.far, words or pill_count(done, total)), (self.left, left)):
             note.setText(text)
             note.setVisible(bool(text))
         self.progress.setVisible(bool(total))
         self.progress.setRange(0, total or 1)
         self.progress.setValue(done)
         self.setFixedHeight(needed_height(self._card, WIDE))
+        if self.isVisible():
+            self._stand()
+
+    def follow(self, so_far):
+        """Say what ``so_far()`` gives (see wait_for), if that is news."""
+        if so_far is not None and (news := so_far()) != self._said:
+            self._said = news
+            self.say(*news)
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._stand()
+
+    def _stand(self):
+        """Its foot stays where it is, however high it becomes."""
         window = self.parentWidget()
         if window is not None:
             self.move(window.mapToGlobal(foot_of(window, self.size())))
@@ -289,7 +325,7 @@ def only_dialog(dialog):
         app.removeEventFilter(keys)
 
 
-def _wait_with_dialog(parent, label, future, on_cancel):
+def _wait_with_dialog(parent, label, future, on_cancel, so_far=None):
     """Wait handling events, the (modal) dialog holding off other input.
 
     Not with QEventLoop.exec_(): once the application has been told to quit
@@ -305,9 +341,11 @@ def _wait_with_dialog(parent, label, future, on_cancel):
     dialog.rejected.connect(lambda: cancelled.append(True))
     try:
         with only_dialog(dialog):
+            dialog.follow(so_far)
             dialog.show()
             while not (future.done() or cancelled or closed_by_interrupt()):
                 loop.processEvents(QEventLoop.AllEvents | QEventLoop.WaitForMoreEvents)
+                dialog.follow(so_far)
     finally:
         poll.stop()
         in_use = dialog.isActiveWindow()
