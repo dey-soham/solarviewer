@@ -561,8 +561,7 @@ class _WorkParts:
         self.blocks = {}  # name -> its Section
         self._blocks.addLayout(self._rows)
         self._blocks.addStretch(1)
-        self.settings = ScrollPage(self.column, fades=True)
-        self.settings.setFixedWidth(COLUMN + SPACE_L)
+        self.settings = ScrollPage(self.column, fades=True, wide=COLUMN + SPACE_L)
 
         self.foot = _Foot(verb, leave)
         self.main_button, self.cancel_button = self.foot.main_button, self.foot.cancel_button

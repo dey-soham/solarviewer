@@ -340,11 +340,11 @@ class PictureColumn(QFrame):
         something of the same time."""
         super().__init__(parent)
         self.setObjectName("Inspector")
-        self.setFixedWidth(COLUMN)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(1, 0, 0, 0)  # (its line)
         body = QWidget()
-        self.page = ScrollPage(body)
+        self.page = ScrollPage(body, wide=COLUMN - 1)
         outer.addWidget(self.page)
         column = QVBoxLayout(body)
         column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
