@@ -1663,8 +1663,8 @@ SECTIONS = (
             "the errors among them, and **Copy all** copies them for a report; they are also written to "
             "%%~/.solarviewer/logs/solarviewer.log%%, "
             "which the [[calibration-logs|Log files]] window can open. "
-            "After an unexpected error a message says where the crash report is "
-            "(%%~/.solarviewer/crash_reports%%) and how to send it.",
+            "After an unexpected error a window says what is still there; its **Report the problem…** shows the "
+            "crash report that was written (in %%~/.solarviewer/crash_reports%%) and copies it.",
             "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
             "calibration tables and log files) are programs of their own: their messages are not in this "
             "window, but in log files beside SolarViewer's (**Show in folder** there).",
@@ -1685,10 +1685,11 @@ SECTIONS = (
                  "sharper text on a scaled screen, but its windows cannot bring themselves to the "
                  "front). Both change when SolarViewer starts again.",
                  "Edit > Preferences…"),
-            "**Reporting a problem.** {Help > About SolarViewer} has the link **Report a problem**, the "
-            "developer's e-mail address, and what SolarViewer runs on (**Runs on**), to copy into the "
-            "report. Say what you did and what happened, and attach the log file and any crash report; "
-            "look through them first, as they name your files.",
+            "**Reporting a problem.** {Help > Report a problem…} opens a window for it: say what you did and "
+            "what happened; the version and the latest messages go along. Look through them first, as they may "
+            "name your files. **Copy and open GitHub** copies it all, and opens the page to paste it into: "
+            "SolarViewer sends nothing by itself. Without an account there, write to the developer, whose e-mail "
+            "address is in {Help > About SolarViewer}.",
         )),
     )),
 )

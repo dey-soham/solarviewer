@@ -49,6 +49,7 @@ from ..ui.popups import note
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
 from ..ui.timeline import EPOCH, Bubble, moment, time_text
 from ..ui.widgets import as_typed, empty_note, empty_page, link_button, quiet_button, segmented
+from ..utils.saved_settings import saved
 from .figure_toolbar import _CanvasBar
 from .finding import OR, how_chosen
 from .folder_watch import POLL_MS
@@ -63,10 +64,11 @@ from .timeline import frequency_names
 logger = logging.getLogger(__name__)
 
 # The settings, and their first values: the longer side of a picture in pixels, one after
-# the other and in a table (there once the user has chosen one: till then as many are in
-# sight as can be), and whether the frequencies are apart
-SIZE, TABLE_SIZE, BY_FREQUENCY = ("overview/size", 128), ("overview/table_size", 96), ("overview/by_frequency", False)
+# the other and in a table (0 till the user has chosen one: as many are in sight as can be),
+# and whether the frequencies are apart
+SIZE, TABLE_SIZE, BY_FREQUENCY = ("overview/size", 0), ("overview/table_size", 0), ("overview/by_frequency", False)
 SIZES = (6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+USUAL = 128  # px, till there is an image to go by
 LEAST = 4  # px, the shorter side of a picture
 # To have all of them in sight they are no smaller than this, in rows and in a table; where
 # that will not do they are so large and go on out of sight; and of a table all the frequencies
@@ -183,13 +185,10 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._told, self._larger = -1, None  # the picture that the bubble is of; (it, what makes it larger)
         self.looked_at = ""  # the image under the mouse, or that the keys came to, in the words of the status line
 
-        settings = QSettings("SolarViewer", "SolarViewer")
-        self._wants_table = settings.value(*BY_FREQUENCY, type=bool)
-        # The side of the pictures, and what the user has chosen for it, now or another time: 0 for nothing
-        self._chosen = {
-            name: settings.value(name, first, type=int) if settings.contains(name) else 0 for name, first in (SIZE, TABLE_SIZE)
-        }
-        self._side = self._chosen[SIZE[0]] or SIZE[1]
+        self._wants_table = saved(*BY_FREQUENCY)
+        # The side of the pictures, and what the user has chosen for it, now or another time
+        self._chosen = {name: min(max(saved(name, none), none), SIZES[-1]) for name, none in (SIZE, TABLE_SIZE)}
+        self._side = self._chosen[SIZE[0]] or USUAL
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -786,7 +785,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         """The side at which all of them are in sight, or as many as can be."""
         numbers, headings, named = self._standing
         if not numbers.size:
-            return SIZE[1]
+            return USUAL
 
         def fits(side, captioned=False):
             return self.grid.all_fit(self._picture_size(side), numbers, headings, named, captioned)
