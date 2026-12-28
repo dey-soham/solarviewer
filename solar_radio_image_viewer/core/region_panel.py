@@ -100,7 +100,6 @@ class _Name(QLineEdit):
         self.setAccessibleName("Name of the region")
         self.setToolTip("What it is called on the picture, in tables, sessions and region files. Click to change it")
         self.editingFinished.connect(self._take)
-        self.returnPressed.connect(lambda: pane.canvas.setFocus())
 
     def show_name(self, region):
         self._region = region
