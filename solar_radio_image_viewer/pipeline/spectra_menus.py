@@ -220,7 +220,7 @@ class SpectraMenusMixin:
             "Every sample of a server's file", self.onOverviewToggled,
             "So that short bursts show in the strip. It reads the whole file on the server; "
             "off, the strip is made of every few-th sample. Files on this computer always use every sample",
-            checked=QSettings("SolarViewer", "DynamicSpectrumViewer").value("overview_remote", False, type=bool),
+            checked=saved("overview_remote", False, QSettings("SolarViewer", "DynamicSpectrumViewer")),
         )
         self.viewMetaAct = action(
             "Spectrum information…", self.viewMetadata, "What the file says of itself, and the headers of all its parts", "Ctrl+M",

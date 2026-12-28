@@ -1,6 +1,7 @@
 """
 Numbers and paths in words, as every window, message and program writes them: with the
-word for what is counted, how long something lasts, as a power, and from the home folder.
+word for what is counted, how long something lasts, a power, and a path from the home
+folder on. (How large a file is: sizes.py; why something failed: reasons.py.)
 """
 
 import os
