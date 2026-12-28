@@ -56,6 +56,25 @@ class PaneLine(NamedTuple):
     tip: str = ""
 
 
+class Note(QLabel):
+    """A word on why a picture does not go along with the others."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Badge")
+        self.setIndent(0)  # (Qt gives a label on a ground the width of an "x" besides)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.hide()
+
+    def say(self, word, why="", warns=False):
+        """Say ``word``, "" for nothing, and ``why`` in the tooltip. It ``warns`` of what
+        is not as the user chose it."""
+        self.setText(word)
+        self.setToolTip(why)
+        set_tone(self, "warning" if warns else None)
+        self.setVisible(bool(word))
+
+
 class _RowButton(QToolButton):
     """A button at the end of a row, for the mouse: on the row the keys do the same.
     One that is ``at_hand`` is seen while the pointer or the keys are on the row, or
@@ -301,14 +320,12 @@ class PaneRow(_Row):
 
     def __init__(self, rows):
         super().__init__(rows)
-        self.badge, self.words, self.note = QLabel(), ElidedLabel(mode=Qt.ElideRight), QLabel()
+        self.badge, self.words, self.note = QLabel(), ElidedLabel(mode=Qt.ElideRight), Note(self)
         self.badge.setObjectName("PaneBadge")
-        self.note.setObjectName("Badge")
-        self.note.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.close_button = _RowButton(
             self, "x", "Close it", lambda: self.rows.remove_wanted.emit(self.line.number), at_hand=True
         )
-        self.close_button.setToolTip("Close this picture (Delete)")
+        self.close_button.setToolTip("Close this pane (Delete)")
         self._layout.setContentsMargins(LINE, 0, SPACE_XS, 0)
         self._layout.addWidget(self.badge)
         self._layout.addSpacing(SPACE_XS)
@@ -326,10 +343,7 @@ class PaneRow(_Row):
         self.badge.setProperty("letter", line.letter)
         self.badge.style().unpolish(self.badge)
         self.badge.style().polish(self.badge)
-        self.note.setText(line.note)
-        set_tone(self.note, "warning" if line.warns else None)
-        self.note.setToolTip(line.why)
-        self.note.setVisible(bool(line.note))
+        self.note.say(line.note, line.why, line.warns)
         self.setToolTip(as_typed(line.tip))
         self.setAccessibleName(" ".join(filter(None, (line.letter, line.words, line.note))))
 

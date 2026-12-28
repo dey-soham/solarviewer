@@ -44,15 +44,16 @@ from PyQt5.QtWidgets import (
 
 from ..ui.activity import ActivityLabel
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import ask, show_warning
+from ..ui.errors import ask
 from ..ui.icons import add_icon, set_icon
 from ..ui.messages import toast
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, discard, link_button, quiet_button
-from ..ui.work_window import WorkWindow, YouWillGet
+from ..ui.work_window import REACH, WorkWindow, YouWillGet
 from .browser_parts import SmallLink, WrappedLabel, waited
 from .connection_parts import (
     AskDialog,
+    ChangedKeyDialog,
     ImportDialog,
     ServerCard,
     ServerList,
@@ -261,7 +262,7 @@ class ConnectionDialog(WorkWindow):
     _made = weakref.WeakSet()
 
     def __init__(self, parent=None):
-        super().__init__(parent, "Connect to a server", "Connect", "connect", (860, 540))
+        super().__init__(parent, "Connect to a server", "Connect", "connect", (860, 560))
         self._ssh_connection: Optional[SSHConnection] = None
         self._attempt: Optional[_ConnectThread] = None  # connecting now
         self._asking: Optional[AskDialog] = None  # with what the server asks
@@ -319,7 +320,7 @@ class ConnectionDialog(WorkWindow):
             ("Only what you open is copied", "The copy is kept on this computer, so that it opens at once the next time"),
             (
                 "Nothing has to be installed on the server",
-                "You sign in as with ssh: with its address, your user name there and your password",
+                "You sign in as with ssh: its address, your user name there, your password",
             ),
         )
 
@@ -346,7 +347,7 @@ class ConnectionDialog(WorkWindow):
         self.rows_layout = QVBoxLayout(self.rows_host)
         self.rows_layout.setContentsMargins(0, 0, SPACE_L, 0)
         self.rows_layout.setSpacing(SPACE_XS)
-        self.rows_scroll = ScrollPage(self.rows_host, fades=True)
+        self.rows_scroll = ScrollPage(self.rows_host, fades="surface")
         page.addWidget(self.rows_scroll, 1)
 
         self.left = QStackedWidget()
@@ -361,6 +362,7 @@ class ConnectionDialog(WorkWindow):
         self._blocks.setContentsMargins(left, SPACE_M, right, bottom)
         for heading in (self.teach.heading, self.form_heading):  # (in line, as beside the button "New server")
             heading.setFixedHeight(CONTROL_HEIGHT)
+        self.form_heading.setContentsMargins(REACH, 0, 0, 0)  # (over the names of the fields)
 
         self.host_edit = QLineEdit()
         self.host_edit.setPlaceholderText("server.institute.org")
@@ -417,6 +419,7 @@ class ConnectionDialog(WorkWindow):
         self.keep_link = SmallLink("Keep both", self._keep_both)
         self.keep_link.setToolTip("Save this server as another one, and leave that one as it is")
         self.change_note = _beside(self.change_label, self.keep_link)
+        self.change_note.setContentsMargins(REACH, 0, 0, 0)
         self.change_note.hide()
         self._blocks.insertWidget(2, self.change_note)
 
@@ -426,6 +429,9 @@ class ConnectionDialog(WorkWindow):
         self.port_edit.setFixedWidth(72)
         self.more.add_row("Port", _beside(self.port_edit, stretch=1))
         self.gateway_label = ElidedLabel(role="Label")
+        above = (CONTROL_HEIGHT - self.gateway_label.sizeHint().height()) // 2  # (in line with its name, as
+        self.gateway_label.setContentsMargins(0, above, 0, 0)  # what is in a field, and the note close under it)
+        self.gateway_label.setFixedHeight(CONTROL_HEIGHT - above)
         self.more.add_row("Gateway", self.gateway_label, note=WrappedLabel(
             "Another server that this one is reached through. Name it for this server in ~/.ssh/config, as ProxyJump",
             "Hint",
@@ -482,6 +488,18 @@ class ConnectionDialog(WorkWindow):
         its user, that is still there, or None."""
         return next((c for c in ConnectionDialog._made if c.is_connected() and self._is_server(c.connect_params, profile)), None)
 
+    def _signed_in(self):
+        """The connection of this session that is still there to the server in the
+        form, as long as that is as it was saved: who connects to it again, with a
+        click, Enter or the button, signs in as that one did and types nothing."""
+        if self._selected < 0 or self.password_edit.text():
+            return None
+        profile = self._profiles[self._selected]
+        by_key = profile.auth_type != "password"
+        if self._by_key != by_key or (by_key and self.key_path_edit.text().strip() != profile.key_path):
+            return None
+        return self._live(profile) if self._is_server(self._form_server(), profile) else None
+
     def _profile_state(self, profile):
         """"connected" while a connection of this session to that server and
         user is open, "failed" if the last attempt was, else "idle"."""
@@ -532,17 +550,12 @@ class ConnectionDialog(WorkWindow):
             self.rows_scroll.ensureWidgetVisible(self._cards[self._selected], 0, 0)
 
     def _on_card(self, index):
-        """A click on a card: connect to it, signing in as a connection of this
-        session did that is still there, or as it was saved."""
+        """A click on a card: connect to it."""
         if self._attempt is not None:
             return
         self.rows_host.setFocus()
         self._select(index)
-        live = self._live(self._profiles[index])
-        if live is not None:  # (its password is in that connection: nobody has to type it again)
-            self._start(test=False, params={k: v for k, v in live.connect_params.items() if v and k != "timeout"})
-        else:
-            self._connect()
+        self._connect()
 
     def _edit_profile(self, index):
         self._select(index)
@@ -911,7 +924,9 @@ class ConnectionDialog(WorkWindow):
         text = "Connects to " + account(target.hostname, target.port, target.user or getpass.getuser())
         if gate:
             text += f" through {gate}"
-        self._show_target(text + (", as ~/.ssh/config says" if from_config else ""), target, gate)
+        elif from_config:
+            text += ", as ~/.ssh/config says"
+        self._show_target(text, target, gate)
 
     def _show_target(self, text, target=None, gate=""):
         """Where the address leads, with what ~/.ssh/config adds."""
@@ -940,7 +955,7 @@ class ConnectionDialog(WorkWindow):
             return "The port is a number from 1 to 65535", self.port_edit, True
         if self._by_key and self._key_path() and self._key_state in ("missing", "unusable"):
             return "This key cannot be used", self.key_path_edit, True
-        if not self._by_key and not self.password_edit.text() and not self._password_wanted:
+        if not (self._by_key or self.password_edit.text() or self._password_wanted or self._signed_in()):
             return "Type the password", self.password_edit, False
         if not test and self.save_box.isChecked() and self.name_edit.text().strip():
             name, index = self._saved_as()
@@ -956,7 +971,9 @@ class ConnectionDialog(WorkWindow):
             if edit.property("tone") != tone:
                 set_tone(edit, tone)
         port = self._port_value() or self._usual_port
-        self.more.set_aside(f"port {port}" + (f", through {self._gate}" if self._gate else ""))
+        self.more.set_aside("with a gateway" if self._gate else f"port {port}")
+        self.more.aside.setToolTip(f"Port {port}, through {self._gate}" if self._gate else "")
+        self.password_edit.setPlaceholderText("Signed in: not needed again" if self._signed_in() else "")
         self.test_btn.setEnabled(not self._what_is_missing(test=True)[0])
         if why:
             self.cannot(why)
@@ -1403,12 +1420,26 @@ class ConnectionDialog(WorkWindow):
         self._keep_passphrase = dialog.remember_box.isChecked() if keyring is not None else None
         return True
 
+    def _open_key(self):
+        """Whether the key file of the form is there and open."""
+        path = self._key_path()
+        if not os.path.isfile(path):
+            self._on_key_answered(path, "missing", "There is no file at this path.", False)
+            self.key_path_edit.setFocus()
+            return False
+        try:
+            return self._unlock_key(path)
+        except Cancelled:
+            self.stopped()
+            return False
+
     def _start(self, test, params=None):
         """Connect with ``params`` (the form's if None) in a thread; for a
         ``test``, only say whether it works."""
         if params is None:
             self._parse_target()
-            if self._password_wanted and not self._by_key and not self.password_edit.text():
+            before = self._signed_in()
+            if before is None and self._password_wanted and not self._by_key and not self.password_edit.text():
                 # (the saved password is on its way: this goes on when it comes)
                 self._after_keyring = test
                 self.keyring_status.stop()
@@ -1420,19 +1451,12 @@ class ConnectionDialog(WorkWindow):
             if paramiko is None:
                 self.fail(NO_PARAMIKO)
                 return
-            if self._auth() == "key":
-                path = self._key_path()
-                if not os.path.isfile(path):
-                    self._on_key_answered(path, "missing", "There is no file at this path.", False)
-                    self.key_path_edit.setFocus()
-                    return
-                try:
-                    if not self._unlock_key(path):
-                        return
-                except Cancelled:
-                    self.stopped()
-                    return
-            params = self._get_connection_params()
+            if before is not None:  # (its password is in that connection, in memory)
+                params = {k: v for k, v in before.connect_params.items() if v and k != "timeout"}
+            elif self._auth() != "key" or self._open_key():
+                params = self._get_connection_params()
+            else:
+                return
         try:
             thread = _ConnectThread(params, timeout=10.0 if test else 30.0, test=test)
         except SSHConnectionError as e:
@@ -1565,7 +1589,7 @@ class ConnectionDialog(WorkWindow):
             self._show_changed_key(error)
 
     def _show_changed_key(self, error):
-        show_warning(self, "The key of the server has changed", str(error))
+        ChangedKeyDialog(error, self).exec_()
 
     def _change_port(self):
         self.more.put_open(True)

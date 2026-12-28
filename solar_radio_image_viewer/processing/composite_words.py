@@ -57,13 +57,16 @@ def title(facts, over="", tenths=None):
     return f"{when:%Y-%m-%d} {_clock(when, tenths)} UTC · {what}" if when else what
 
 
-def tab_text(facts):
+def tab_text(facts, whole=False):
     """The same for a tab, which has little room: "13:29:49 · 6 frequencies",
-    "13:29:49 · three channels", "13:29:49 · 110.7 MHz + AIA"."""
-    what, count = _what(facts, short=True), len(facts.shown)
+    "13:29:49 · three channels", "13:29:49 · 110.7 MHz + AIA". ``whole``: with what
+    they are of, but for frequencies: "13:29:49 · 110.7 MHz at three times",
+    "13:29:49 · AIA 211, 193 and 171 Å"."""
+    kind, count = facts.composite.kind, len(facts.shown)
+    what = _what(facts, short=not whole or kind == "frequencies")
     if count == 1 and facts.under:  # (the outermost of the pictures)
         what += f" + {_instrument(facts.pictures[facts.under[-1]])}"
-    elif count > 1 and facts.composite.kind == "channels":
+    elif count > 1 and kind == "channels" and not whole:
         alike = len({_instrument(facts.layers[i]) for i in facts.shown}) == 1
         what = f"{_number(count)} {'channels' if alike else 'images'}"
     return f"{facts.time:%H:%M:%S} · {what}" if facts.time else what

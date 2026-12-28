@@ -74,7 +74,7 @@ class Source:
     switch = None
     options = ()
     timeline = False  # the files are shown across the window
-    sooner = ""  # the key of a source that has the last days, where this archive gets them weeks later
+    sooner = ""  # the key of a source that has the last days, where this archive gets them later
 
     @property
     def archive(self):
@@ -478,8 +478,8 @@ class Spacecraft(Source):
         files, _latest = answer
         sizes = {f["url"]: f["mb"] for f in files}  # (two receivers can share a file)
         there = {f["receiver"] for f in files}
-        with_files, without = (
-            [self.config["receivers"][r]["label"] for r in self._receivers(choice) if (r in there) == has] for has in (True, False))
+        chosen = [r for r in self.config["receivers"] if r in self._receivers(choice)]  # (in the order the choice names them)
+        with_files, without = ([self.config["receivers"][r]["label"] for r in chosen if (r in there) == has] for has in (True, False))
         return {"files": len(sizes), "spectra": len(with_files), "size_mb": sum(sizes.values()),
                 "names": sorted(f["name"] for f in files), "labels": with_files, "without": without}
 

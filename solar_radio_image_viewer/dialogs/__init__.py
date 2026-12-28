@@ -11,14 +11,12 @@ _MODULES = {
     "ContourSettingsDialog": "contour_settings",
     "ImageInfoDialog": "image_info",
     "PhaseShiftDialog": "phase_shift",
-    "CoordinateTransformationDialog": "coordinate_transform",
+    "ConvertFiles": "convert_files",
     "PlotCustomizationDialog": "plot_customization",
     "PreferencesDialog": "preferences",
     "RadioCalculatorDialog": "radio_calculator",
     "UpdateDialog": "update_dialog",
     "UpdateCheckThread": "update_dialog",
-    "UnitConversionDialog": "unit_conversion",
-    "FormatConversionDialog": "format_conversion",
     "ShortcutsDialog": "shortcuts",
 }
 
