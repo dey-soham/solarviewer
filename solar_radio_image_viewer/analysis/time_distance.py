@@ -169,7 +169,7 @@ class TimeDistancePage(MapPage):
         return any(len(track.x) > 1 for track in self.model.tracks)
 
     def of_what(self):
-        return "Along the line"
+        return "Along the line" if self.model.subject.line is not None else ""
 
     def how_to(self):
         others = ". Up and Down go to the next frequency" if len(self.model.chosen) > 1 else ""

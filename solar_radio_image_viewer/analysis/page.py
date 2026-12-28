@@ -5,6 +5,7 @@ rest, and in the plot's place, while there is nothing to show, what is missing
 and what brings it.
 """
 
+import math
 import re
 from collections import Counter
 from functools import partial
@@ -57,6 +58,7 @@ LENGTH_UNIT = "timeSeries/lengthUnit", "arcsec"
 SIDE = REACH + COLUMN  # px, the column of what can be set
 NOTE_WIDTH = 440  # px, of the lines that say what is missing
 MANY = 6  # curves: with more there is a button to hide them all
+DIGITS = 5  # of a value: as many as mean something
 WHOLE = "whole"  # the key of the whole image's curve
 DRAW_REGION = "Draw a region"
 
@@ -130,6 +132,23 @@ def column_name(name):
 def within(name):
     """The ``name`` of a curve within a sentence: a region's is as it is."""
     return "the whole image" if name == "Whole image" else name
+
+
+def in_a_column(values):
+    """How ``values`` (NaN: none) are written one under the other: with the same decimals, those of
+    the largest, or more where a small one would have less than three digits. Where they are
+    too far apart for that each is as it is alone."""
+    texts = [readable_number(value, DIGITS) for value in values]
+    sizes = [abs(value) for value in values if value and np.isfinite(value)]
+    if len(sizes) > 1 and not any("×" in text for text in texts):
+        high, low = (math.floor(math.log10(size)) + 1 for size in (max(sizes), min(sizes)))  # (digits before the point)
+        decimals = max(0, DIGITS - high, 3 - low)
+        if high + decimals <= DIGITS + 2:
+            wanted = [f"{value:,.{decimals}f}" if np.isfinite(value) else "" for value in values]
+            spare = min(len(text) - len(text.rstrip("0")) for text in wanted if text) if decimals else 0
+            cut = decimals + 1 if spare >= decimals > 0 else spare  # (with the point, where nothing follows it)
+            texts = [(own[: len(own) - cut] if own else text) for own, text in zip(wanted, texts)]
+    return list(map(true_minus, texts))
 
 
 def _dark_enough(colour):
@@ -528,7 +547,7 @@ class Page(QWidget):
         elif model.timed:
             low, high = model.part or model.whole
             dated = utc(low).date() != utc(high).date()
-            when = f"{self.time_text(low, dated)} to {self.time_text(high, dated)} UTC"
+            when = " to ".join(dict.fromkeys((self.time_text(low, dated), self.time_text(high, dated)))) + " UTC"
         frequency = re.sub(r"(\S+) (\S+) to (\S+) \2", r"\1 to \3 \2", frequency)  # (its unit once)
         return " · ".join(filter(None, [self.of_what(), images(count), frequency, when, rest]))
 
@@ -609,7 +628,7 @@ class Page(QWidget):
                 title, f"{many} a spectrum, but not what changes with time.", "Show the spectrum",
                 lambda: self.turned_to.emit("Spectrum"),
             )
-        pane, one = model.pane, f"There is one image here: a {what} needs several of the same source."
+        pane, one = model.pane, f"There is one image here: a {what} needs several."
         if re.fullmatch(r"\*(\.[^.*?[]+(\.[gf]z)?)?", pane._file_filter_pattern):
             return Missing(title, one, "Open an image…", self.open_image)
         # (the filter asks for more than the kind of file: others may be left out)
@@ -865,16 +884,17 @@ class Page(QWidget):
     def show_values(self, where="", at=None):
         """Say what each curve has at a place on the axis, which is called
         ``where``: ``at(curve)`` is the number of its point there, or None."""
-        texts = [self.text_at(curve, at(curve) if at else None) for *_key, curve in self._entries]
+        texts = self.texts_of([(curve, at(curve) if at else None) for *_key, curve in self._entries])
         notes = list(self.notes()) or [("", "")] * len(self._entries)
         for number, (_key, region, *_rest) in enumerate(self._entries):
             if self.model.is_off(region):
                 notes[number] = "off these images", "It is drawn where none of these images reaches"
         self.list.show_values(where, texts, notes)
 
-    def text_at(self, curve, at):
-        """The value of point ``at`` of ``curve`` (None: "—")."""
-        return self.value_text(np.nan if at is None else curve.values[at])
+    def texts_of(self, points):
+        """The values of ``points``, (a curve, which of its points or None) each, as
+        they are written one under the other."""
+        return in_a_column([np.nan if at is None else float(curve.values[at]) for curve, at in points])
 
     def notes(self):
         """What else is known of each curve, to stand under its value: (the
@@ -1046,7 +1066,7 @@ class Page(QWidget):
         return " · ".join([*said, *filter(None, facts)])
 
     def value_text(self, value):
-        return true_minus(readable_number(value, 5)) if np.isfinite(value) else "—"
+        return true_minus(readable_number(value, DIGITS)) if np.isfinite(value) else "—"
 
     def time_text(self, seconds, dated=False):
         """MJD ``seconds`` as the time of day, with as many digits as tell

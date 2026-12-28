@@ -75,11 +75,12 @@ class Axis:
         place = self.nearest(x)
         if place is None:
             return None
-        lines = []
-        for curve in self.plot.curves:
-            if curve.name:  # (else a line drawn through another's points)
-                at = self.point_of(curve, place)
-                lines.append((curve, np.nan if at is None else float(curve.values[at]), self.page.text_at(curve, at)))
+        # (a curve without a name is a line drawn through another's points)
+        points = [(curve, self.point_of(curve, place)) for curve in self.plot.curves if curve.name]
+        lines = [
+            (curve, np.nan if at is None else float(curve.values[at]), text)
+            for (curve, at), text in zip(points, self.page.texts_of(points))
+        ]
         return Reading(self.x_of(place), self.text_of(place), lines)
 
     def _clicked(self, x, point):

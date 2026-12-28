@@ -185,7 +185,8 @@ class SourcePositionPage(CurvesPage):
     def remarks(self):
         remarks, broken = super().remarks(), self._of_broken(self.regions, "the fit") if self._with_line else None
         if self._cut_at > 1:
-            remarks.append((f"The source is larger than the region at {self._cut_at} of {len(self._entries)} frequencies", CUT, None))
+            some = f"{self._cut_at} of" if self._cut_at < len(self._entries) else "all"
+            remarks.append((f"The source is larger than the region at {some} {len(self._entries)} frequencies", CUT, None))
         return [*remarks, *([broken] if broken else [])]
 
     # ------------------------------------------------------- what is chosen
@@ -459,10 +460,11 @@ class SourcePositionPage(CurvesPage):
             notes.append(("\n".join(texts), "\n".join(tips)))
         return notes
 
-    def text_at(self, curve, at):
-        if at is None or not np.isfinite(curve.values[at]):
-            return "—"
-        return measured(curve.values[at], curve.errors[at])
+    def texts_of(self, points):
+        return [
+            "—" if at is None or not np.isfinite(curve.values[at]) else measured(curve.values[at], curve.errors[at])
+            for curve, at in points
+        ]
 
     # ------------------------------------------------------------ what it shows
     def draw(self):
