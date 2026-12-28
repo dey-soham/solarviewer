@@ -278,7 +278,7 @@ def why_not_opened(name, error):
     if isinstance(error, NotASpectrum):
         return f"{name} cannot be shown as a dynamic spectrum: {error}."
     if isinstance(error, FileNotFoundError):
-        return f"{name} is not there any more."
+        return f"{name} is not there."
     if isinstance(error, IsADirectoryError):
         return f"{name} is a folder. Choose a FITS file in it."
     if isinstance(error, PermissionError):
@@ -507,7 +507,7 @@ class SpectraFilesMixin:
             image, time_dim, total = self._image(), self._time_dim, len(self._full_time_axis)
             try:
                 skip, overview, _ = self._server_work(
-                    "Reading the overview from the server…",
+                    "Reading the strip from the server…",
                     lambda *_: read_view(image, time_dim, total, False),
                 )
             except Exception as e:
@@ -911,7 +911,7 @@ class SpectraFilesMixin:
             if orders[1] is not None:
                 freq_axis = freq_axis[orders[1]]
 
-        progress(stage="Reading the spectrum…" if not is_large else "Reading the overview…")
+        progress(stage="Reading the spectrum…")
         return SimpleNamespace(
             spectrum=spectrum,
             images=images,
