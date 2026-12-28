@@ -28,9 +28,8 @@ class SolarDiskMixin:
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``,
     ``_cached_fits_header``, ``_cached_summary``, ``current_image_data``,
     ``current_wcs``, ``_get_wcs_object``, ``give_shade``, ``imagename``,
-    ``_is_already_hpc``, ``overlay_cards``, ``_refresh_metadata_cache``,
-    ``restyle_overlay``, ``show_solar_disk_checkbox``,
-    ``show_status_message``,
+    ``disk_is_drawn``, ``_is_already_hpc``, ``overlay_cards``,
+    ``_refresh_metadata_cache``, ``restyle_overlay``, ``show_status_message``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
     ``solar_disk_diameter_arcmin``, ``solar_disk_style``, ``with_shade``
     """
@@ -145,7 +144,7 @@ class SolarDiskMixin:
             artist.remove()
         remove_from(ax, PlasmaLevels)
         x, y = self.solar_disk_center
-        if not self.show_solar_disk_checkbox.isChecked():
+        if not self.disk_is_drawn():
             return
         if not (math.isfinite(x) and math.isfinite(y)):
             self.show_status_message("No solar disk drawn: the Sun is not on this image's sky")

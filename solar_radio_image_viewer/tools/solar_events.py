@@ -120,18 +120,14 @@ class SolarEventsMixin:
                 when = self._observation_datetime()
                 if when is not None and not isinstance(when, datetime):
                     when = datetime.combine(when, time())
-                mark = None
-                if when is not None:
-                    mark = ("Radio image", when)
-                    self.show_status_message(f"Opening Images of the Sun around {when:%Y-%m-%d %H:%M:%S} UTC")
-                else:
+                if when is None:
                     self.show_status_message("The image has no observation time: Images of the Sun asks for one")
                 open_helioviewer(
                     self,
                     at=when,
                     span=HELIOVIEWER_SPAN_S if when is not None else None,
                     fov=self.radio_field(),
-                    mark=mark,
+                    mark=("Radio image", when) if when is not None else None,
                     mark_tip=self.shown_name(),
                 )
         except Exception as e:

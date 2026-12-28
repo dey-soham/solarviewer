@@ -1118,7 +1118,9 @@ class MenusMixin:
         finally:
             tab.batch_position = tab.batch_refused = None
         if added and not shown and tab.page in self.tabs:
+            said = self.statusBar().currentMessage()  # (why it goes again)
             self.close_tab(self.tabs.index(tab.page))
             if before in self.tabs:
                 self.tab_widget.setCurrentWidget(before)
+            self.statusBar().showMessage(said)
         return shown

@@ -206,6 +206,10 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
             self.stack.currentWidget().ensureWidgetVisible(row)
             next(part for part in row.findChildren(QWidget) if part.focusPolicy() & Qt.TabFocus).setFocus(Qt.TabFocusReason)
 
+    def step_tab(self, step):
+        """Ctrl+Tab and Ctrl+Shift+Tab (ui/app_keys.py): the next page, or the one before."""
+        self.pages.setCurrentRow((self.pages.currentRow() + step) % self.pages.count())
+
     def _show_page(self, row):
         self.stack.setCurrentIndex(row)
         if self.stack.currentWidget() is self.storage:  # (not before: there may be many files)

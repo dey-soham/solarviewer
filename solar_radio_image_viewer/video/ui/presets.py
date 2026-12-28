@@ -53,7 +53,7 @@ _ANY_IMAGES = (
 )
 
 
-_SINCE_2_0 = "range_rule", "text_scale", "fitted", "named_by_hand"  # what settings of 1.4 do not have
+_SINCE_2_0 = "range_rule", "text_scale", "fitted", "named_by_hand", "edge_on_composites"  # what settings of 1.4 do not have
 _CONTOURS = "contour_layers", "contour_options"
 _REGION = "region_enabled", "x_min_spinbox", "x_max_spinbox", "y_min_spinbox", "y_max_spinbox"
 
@@ -186,6 +186,8 @@ class PresetsMixin:
             return RANGE_MODES[self.range_mode]
         if name == "range_rule":
             return self.range_rule
+        if name == "show_solar_disk_check":
+            return self.disk_is_drawn()
         widget = getattr(self, name)
         if isinstance(widget, QComboBox):
             return kept_text(widget)
@@ -214,6 +216,7 @@ class PresetsMixin:
             "box_image": self._box_image,
             "excluded_frames": sorted(self._excluded_frames),
             "solar_disk_style": self.solar_disk_style,
+            "edge_on_composites": self.edge_on_composites,
             "beam_style": self.beam_style,
             "grid_style": self.grid_style,
             "sun_grid_style": self.sun_grid_style,
@@ -251,6 +254,7 @@ class PresetsMixin:
         elif self.remote is not None:
             self._use_server(None)
         self._offer_composite(state.get("composite"))
+        self.set_edge_on_composites(bool(state.get("edge_on_composites", True)))
         shown = {**self._defaults["widgets"], **_AS_IN_1_4, **state.get("widgets", {})}
         self._apply_values({**shown, "range_rule": state.get("range_rule", "")})
         self._set_text_scale(state.get("text_scale", 1))
@@ -311,6 +315,9 @@ class PresetsMixin:
                 self._set_range_mode(next(
                     (mode for mode, words in enumerate(RANGE_MODES) if words.lower() == value.lower()), PER_FRAME
                 ), values.get("range_rule", self.range_rule))
+                continue
+            if name == "show_solar_disk_check":
+                self.set_disk(bool(value))
                 continue
             widget = getattr(self, name)
             if name == "stokes_combo":
