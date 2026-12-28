@@ -21,7 +21,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import NamedTuple
 
-from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, QSettings, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
@@ -1031,6 +1031,8 @@ class DownloadSide(WorkSide):
 class GetData(WorkSides):
     """The window. ``viewer`` is the main window it is for, None where it runs on
     its own; ``opener`` the window it was opened from."""
+
+    least = QSize(720, 460)  # (nothing scrolls in it as it opens)
 
     def __init__(self, viewer=None, opener=None):
         # A window of its own, not owned by the viewer, so either can be in

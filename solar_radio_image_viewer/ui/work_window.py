@@ -86,7 +86,7 @@ from .icons import icon_pixmap, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
-from .widgets import ElidedLabel, ScrollPage, link_button, segmented
+from .widgets import ElidedLabel, ScrollPage, as_typed, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
@@ -94,6 +94,7 @@ COLUMN = 320  # the settings, in pixels
 NAMES = 88  # and of these their names, at least
 REACH = 2  # how far a block's heading begins before them, for its arrow to be over the boxes to tick and its words over theirs
 HEAD, FOOT = 48, 52
+LEAST_PATH = 60  # px: less of the path of what was made says nothing
 MOST_ROWS = 7
 
 
@@ -275,19 +276,14 @@ class YouWillGet(QFrame):
             self._lines.addWidget(line)
 
 
-class _Foot(QFrame):
-    """The last line: what is going to happen, how far it is, or what came of
-    it, and what to press."""
+class _Done(QWidget):
+    """What came of a job, where that is, and the way there. Without room for all of
+    it the path gives way first."""
 
-    def __init__(self, verb, leave):
+    def __init__(self):
         super().__init__()
-        self.setObjectName("WorkFoot")
-        self.setFixedHeight(FOOT)
-        self.will = ElidedLabel(role="Label", mode=Qt.ElideRight)
-        self.bar = job_bar(self)  # (along its upper edge)
-        self.job = JobLine(bar=self.bar)
-
-        self.done = QWidget()
+        self.path = ""
+        self.setMinimumWidth(1)  # (it gives way before the buttons do)
         sign = QLabel()
         themed(sign, lambda palette: sign.setPixmap(icon_pixmap("circle-check", 16, palette["success"])))
         self.said = ElidedLabel(role="Strong")
@@ -301,15 +297,52 @@ class _Foot(QFrame):
         self.close_line.setFixedSize(24, 24)
         self.close_line.setToolTip("Close this line")
         self.close_line.setAccessibleName("Close this line")
-        self.close_line.clicked.connect(self.ready)
         set_icon(self.close_line, "x", 16)
-        self.path = ""
-        done = QHBoxLayout(self.done)
-        done.setContentsMargins(0, 0, 0, 0)
-        done.setSpacing(SPACE_S)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACE_S)
         for widget in (sign, self.said, self.where, self.folder_link, self.close_line):
-            done.addWidget(widget)
-        done.addStretch(1)
+            row.addWidget(widget)
+        row.addStretch(1)
+
+    def say(self, text, path):
+        self.path = path
+        self.said.setFullText(text)
+        self.where.setFullText(told_path(path))
+        self.folder_link.setVisible(bool(path))
+        self.folder_link.setToolTip(as_typed(path))
+        self._fit()
+
+    def _fit(self):
+        for widget in (self.said, self.folder_link):
+            widget.ensurePolished()  # (their fonts are the style sheet's)
+        whole = min(self.said.sizeHint().width(), COLUMN)
+        rest = 16 + whole + self.folder_link.sizeHint().width() + self.close_line.width() + 4 * SPACE_S
+        shown = bool(self.path) and self.width() - rest >= LEAST_PATH
+        self.where.setVisible(shown)
+        self.said.setMinimumWidth(whole if shown else 0)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+
+class _Foot(QFrame):
+    """The last line: what is going to happen, how far it is, or what came of
+    it, and what to press."""
+
+    def __init__(self, verb, leave):
+        super().__init__()
+        self.setObjectName("WorkFoot")
+        self.setFixedHeight(FOOT)
+        self.will = ElidedLabel(role="Label", mode=Qt.ElideRight)
+        self.bar = job_bar(self)  # (along its upper edge)
+        self.job = JobLine(bar=self.bar)
+
+        self.done = _Done()
+        self.said, self.where = self.done.said, self.done.where
+        self.folder_link, self.close_line = self.done.folder_link, self.done.close_line
+        self.close_line.clicked.connect(self.ready)
 
         self._leave = leave
         self.cancel_button = QPushButton(leave)
@@ -337,8 +370,14 @@ class _Foot(QFrame):
             self._row.addWidget(widget, 1)
         self._before_buttons = QSpacerItem(SPACE_S, 0)
         self._row.addItem(self._before_buttons)
+        self._buttons = QWidget()
+        self._buttons.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)  # (their words stay whole)
+        buttons = QHBoxLayout(self._buttons)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(SPACE_S)
         for button in (self.cancel_button, self.main_button, self.next_button):
-            self._row.addWidget(button)
+            buttons.addWidget(button)
+        self._row.addWidget(self._buttons)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -349,7 +388,8 @@ class _Foot(QFrame):
         button.setProperty("foot", "true")
         button.setAutoDefault(False)
         button.clicked.connect(lambda: slot())
-        self._row.insertWidget(self._row.indexOf(self.cancel_button), button)
+        row = self._buttons.layout()
+        row.insertWidget(row.indexOf(self.cancel_button), button)
         self.actions.append(button)
         return button
 
@@ -372,6 +412,7 @@ class _Foot(QFrame):
         self._leads.setVisible(line is not self.done and self._leads.layout().count() > 0)
         for button in (*self.actions, self.cancel_button, self.main_button, self.next_button):
             button.setVisible(button in buttons)
+        self._buttons.setVisible(bool(buttons))
         self._before_buttons.changeSize(SPACE_S if buttons else 0, 0)  # (the last button ends where the settings do)
         self._row.invalidate()
 
@@ -393,13 +434,7 @@ class _Foot(QFrame):
 
     def finished(self, text, path, go_on):
         self.job.end()
-        self.path = path
-        self.said.setFullText(text)
-        self.said.ensurePolished()  # (its font is the style sheet's)
-        self.said.setMinimumWidth(min(self.said.sizeHint().width(), COLUMN))  # (the path gives way first)
-        self.where.setFullText(told_path(path))
-        for widget in (self.where, self.folder_link):
-            widget.setVisible(bool(path))
+        self.done.say(text, path)
         name, self._deed = go_on or ("", None)
         self.next_button.setText(name)
         self.cancel_button.setText("Close")

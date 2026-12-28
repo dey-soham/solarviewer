@@ -1403,7 +1403,8 @@ class SolarSide(DownloadSide):
         if self._of_observation():
             return _escape(f"The first from {moment:%Y-%m-%d %H:%M:%S} on")
         whose = "your image" if self.image is not None and moment == self.image.time else f"{moment:%H:%M:%S}"
-        text = f"{taken:%Y-%m-%d %H:%M:%S}" + _muted(f" · {apart_text((taken - moment).total_seconds(), whose)}", muted)
+        apart = apart_text((taken - moment).total_seconds(), whose).replace(" ", "\u00a0")  # (never in two lines)
+        text = f"{taken:%Y-%m-%d %H:%M:%S}" + _muted(f" · {apart}", muted)
         if self._picked is not None and self._picked == (moment, taken):
             text += _muted(" · ", muted) + link("nearest", "Take the nearest")
         return text

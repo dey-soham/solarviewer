@@ -74,12 +74,11 @@ from ..ui.styles import (
     SPACE_L,
     SPACE_M,
     SPACE_S,
-    SPACE_XXL,
     set_tone,
     text_font,
     theme_manager,
 )
-from ..ui.widgets import kicker, segmented
+from ..ui.widgets import ElidedLabel, kicker, segmented
 from ..utils.network import plain_reason
 
 logger = logging.getLogger(__name__)
@@ -87,6 +86,8 @@ logger = logging.getLogger(__name__)
 AROUND_IMAGE, DAY, RANGE = 0, 1, 2  # the choices of "When"
 WHENS = ("image", "day", "range")  # as the settings have them
 BURST_MARGIN = timedelta(minutes=5)  # around a burst picked from the list
+MOST_WIDE = 760  # px: in a longer row the eye loses its way from the burst to who saw it
+LEAST_SAID = 90  # px: in less than that nothing is said of what a burst is
 THROUGHPUT_MB_S = 2.0  # assumed, for the time estimate
 SETTINGS_GROUP = "RadioDownloader"
 
@@ -252,13 +253,13 @@ class _BurstRow(QStyledItemDelegate):
         x = inside.left()
         metrics = QFontMetricsF(body)
         kind = burst["type"] if burst["type"] == "CTM" else f"Type {burst['type']}"
-        for text, wide, font, colour in (
-            (span, metrics.horizontalAdvance("00:00–00:00" if len(span) <= 11 else "00-00 00:00–00:00") + SPACE_L, body, "text"),
-            (kind, metrics.horizontalAdvance("Type VIII") + SPACE_M, body, "text"),
-            (BURSTS_ARE.get(burst["type"], ""), room, small, "text_2"),
+        for text, wide, font, colour, least in (
+            (span, metrics.horizontalAdvance("00:00–00:00" if len(span) <= 11 else "00-00 00:00–00:00") + SPACE_L, body, "text", 0),
+            (kind, metrics.horizontalAdvance("Type VIII") + SPACE_M, body, "text", 0),
+            (BURSTS_ARE.get(burst["type"], ""), room, small, "text_2", LEAST_SAID),
         ):
             left = inside.left() + room - x
-            if left < SPACE_XXL:
+            if left < least:
                 break
             painter.setFont(font)
             painter.setPen(QColor(palette[colour]))
@@ -402,6 +403,7 @@ class RadioSide(DownloadSide):
     def _build_more(self, column):
         """The bursts that were reported on the day."""
         self.bursts = QWidget()
+        self.bursts.setMaximumWidth(MOST_WIDE)
         inside = QVBoxLayout(self.bursts)
         inside.setContentsMargins(0, 0, 0, 0)
         inside.setSpacing(SPACE_S)
@@ -410,11 +412,11 @@ class RadioSide(DownloadSide):
         self.bursts_head = kicker("")
         self.bursts_spinner = Spinner(12)
         self.bursts_spinner.setToolTip("Asking the lists of bursts")
-        self.bursts_by = _label(role="Caption")
+        self.bursts_by = ElidedLabel(role="Caption", mode="whole")
+        self.bursts_by.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.bursts_head)
         row.addWidget(self.bursts_spinner, 0, Qt.AlignVCenter)
-        row.addStretch(1)
-        row.addWidget(self.bursts_by)
+        row.addWidget(self.bursts_by, 1)
         inside.addLayout(row)
         self.bursts_label = LinkText("Hint")
         self.bursts_label.linkActivated.connect(self._summary_link)
@@ -756,7 +758,7 @@ class RadioSide(DownloadSide):
         if station == getattr(chosen, "every", None):
             station = ""
         self.bursts_head.setText(f"Radio bursts of {when}")
-        self.bursts_by.setText("reported by the RSTN stations" if rstn else "seen by the e-CALLISTO stations")
+        self.bursts_by.setFullText("reported by the RSTN stations" if rstn else "seen by the e-CALLISTO stations")
         if bursts is None or failed:
             shown, said = [], _escape(f"{failed} could not be reached. ") + link("bursts", "Try again") if failed else "Asking the lists of bursts…"
         else:
