@@ -760,14 +760,15 @@ class _Head(QHeaderView):
         painter.save()
         palette, font = theme_manager.palette, text_font(FONT_CAPTION)
         sorted_by = self.sortIndicatorSection() == column
+        ink = palette["text_off" if not self.isEnabled() else "text_2" if sorted_by else "text_3"]
         painter.setFont(font)
-        painter.setPen(QColor(palette["text_2" if sorted_by else "text_3"]))
+        painter.setPen(QColor(ink))
         inside, text = _inside(rect, column), self.model().headerData(column, Qt.Horizontal)
         painter.drawText(inside, Qt.AlignLeft | Qt.AlignVCenter, text)
         if sorted_by:
             name = "chevron-down" if self.sortIndicatorOrder() == Qt.DescendingOrder else "chevron-up"
             left = inside.left() + QFontMetrics(font).horizontalAdvance(text) + 2
-            draw_icon(painter, name, QRect(left, inside.center().y() - 6, 14, 14), palette["text_2"])
+            draw_icon(painter, name, QRect(left, inside.center().y() - 6, 14, 14), ink)
         painter.restore()
 
     def paintEvent(self, event):
@@ -1465,12 +1466,16 @@ class OpenWindow(QDialog):
         """The path typed, or pasted, is that of a folder: go there. Of a file: open it."""
         path = self.disk.typed(text, self.folder)
         self._forget("complete")  # (what it could go on with, coming later, would hide what is said of it)
-        self._ask("path", (text, path), partial(self.disk.what_is, path), self._enter)
+        written = self.path_bar.edit.text()
+
+        def answer(asked, found):
+            if not self.path_bar.editing or self.path_bar.edit.text() == written:  # (if not, it was typed on since)
+                self._enter(asked, found)
+
+        self._ask("path", (text, path), partial(self.disk.what_is, path), answer)
 
     def _enter(self, asked, found):
         text, path = asked
-        if self.path_bar.editing and self.path_bar.edit.text().strip() != text:
-            return  # (it was typed on since)
         if not found or isinstance(found, Exception):
             self.path_bar.start_editing(text)
             self.path_bar.show_note(
