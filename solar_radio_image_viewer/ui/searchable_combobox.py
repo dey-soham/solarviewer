@@ -15,8 +15,19 @@ from functools import lru_cache
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
-from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRectF, QSettings, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QCursor, QIcon, QImage, QPainter, QPixmap
+from PyQt5.QtCore import (
+    QAbstractListModel,
+    QEvent,
+    QModelIndex,
+    QRect,
+    QRectF,
+    QSettings,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+)
+from PyQt5.QtGui import QBrush, QColor, QCursor, QIcon, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QComboBox,
     QFrame,
@@ -34,7 +45,7 @@ from ..utils.saved_settings import saved
 from .card import Popover
 from .icons import as_search_field
 from .item_delegates import KIND_ROLE, NOTE_ROLE, ROW, ListRows
-from .styles import SPACE_S, SPACE_XS
+from .styles import SPACE_S, SPACE_XS, theme_manager
 from .widgets import link_button
 
 STRIP = QSize(48, 10)
@@ -243,6 +254,12 @@ class ColormapCard(Popover):
         self._rest.setInterval(REST_MS)
         self._rest.timeout.connect(self._see)
         self._list()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.all_button.isVisible():  # (the list goes on under this line)
+            foot = QRect(1, self.view.geometry().bottom() + 1, self.width() - 2, 1)
+            QPainter(self).fillRect(foot, QColor(theme_manager.palette["line"]))
 
     # --- the list
 
