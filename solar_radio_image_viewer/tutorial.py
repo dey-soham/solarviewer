@@ -1551,25 +1551,29 @@ SECTIONS = (
             "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
             "Solutions appended at a time that the table had already are numbered (1 of 2).",
         )),
-        Heading("Log viewer"),
+        Heading("Log files"),
         Bullets((
             Item("{Tools > Log files} shows a log as a table (time, level, source, message), and "
                  "follows it while it is written.", "Tools > Log files"),
             "It reads the logs of the SIMPL pipeline and of CASA, SolarViewer's own solarviewer.log, "
             "and any other text: a line without a time and a level, as those of a traceback, stands "
             "under the line it belongs to.",
-            "The field at the top names the log shown. To open another, type or paste its path there, "
-            "click the icon in it (`Ctrl+O`), or drop the file on the window.",
-            "**Minimum level** hides the lines below a level (INFO at first, so DEBUG lines are "
-            "hidden). **Search…** keeps the lines with a text in their source, level or message, or "
-            "in their time (10:20); typing in the table starts a search too, and **Regex** takes the "
-            "text for a regular expression. **Last** (`Ctrl+T`) keeps the newest lines, and **Clear "
-            "filters** (`Esc`) shows every line again.",
+            "The field at the top has the path of the log. To open another, type or paste its path "
+            "there, click the folder in it (`Ctrl+O`), or drop the file on the window. The arrow at its "
+            "end has those opened lately.",
+            "**All**, **Info**, **Warnings**, **Errors** and **Critical** choose the lowest level that "
+            "is shown (**Info** at first: the DEBUG lines are hidden). **Search the lines** (`Ctrl+F`, or "
+            "just type) keeps those with a text in their source, level or message, or in their time "
+            "(10:20), and marks it. **Show all** (`Esc`) has every line again; the one that is selected "
+            "stays in view, now with the lines around it.",
             "The arrows beside the number of errors (`Ctrl+,` and `Ctrl+.`) go from one error to the "
-            "next. `Ctrl+C` copies the lines selected, and **Export…** (`Ctrl+E`) saves the lines "
-            "shown or the whole log as CSV.",
-            "**Auto-refresh** adds the new lines as the file grows, and **Auto-scroll** goes to them "
-            "as they come, until you scroll up. **Help** (`F1`) lists the rest.",
+            "next, the outer two to the first and the last line (`Home`, `End`).",
+            "**More** has the rest. **Follow** shows new lines as they are written, and **Go to new "
+            "lines** keeps the end of the log in view, until you go to a line further up. **Wrap long "
+            "lines** shows them whole, **Only the last** (`Ctrl+T`) hides all but the newest, and "
+            "**Regular expressions** takes the text searched for as one.",
+            "`Ctrl+C` copies the lines selected, and **Save as CSV…** (`Ctrl+S`) saves those shown, or "
+            "the whole log, as a table.",
         )),
     ), "other"),
     # ------------------------------------------------------------ Reference
@@ -1608,7 +1612,7 @@ SECTIONS = (
             "or a region first, the status bar says so.",
             "**What happened?** {Help > Messages of SolarViewer|Ctrl+L} shows SolarViewer's messages (**Copy "
             "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%, "
-            "which the [[calibration-logs|Log viewer]] can open. "
+            "which the [[calibration-logs|Log files]] window can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
