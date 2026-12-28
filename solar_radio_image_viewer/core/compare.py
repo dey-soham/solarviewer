@@ -1334,10 +1334,11 @@ class ImagePage(QWidget):
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
+            said = said if count else ""  # (there is nothing to say of panes without an image)
             status = self.window().statusBar()
             # (each drawing of a pane comes here, too: what a new one says of
             # its view stays until it, or the panes in sync, change)
-            if said != self._sync_said or status.currentMessage() != (self.sync.note or None):
+            if said != self._sync_said or said and status.currentMessage() != (self.sync.note or None):
                 status.showMessage(said)
             self._sync_said = said
 
