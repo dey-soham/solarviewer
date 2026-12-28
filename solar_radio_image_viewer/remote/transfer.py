@@ -15,6 +15,7 @@ from ..ui import background
 from ..ui.activity import begin_activity
 from ..ui.busy import waiting
 from ..ui.download_parts import _duration_text
+from ..ui.styles import SPACE_M, SPACE_XS
 from ..ui.widgets import button_bar, dialog_layout
 from .browser_parts import ElidedLabel, progress_text
 
@@ -55,9 +56,9 @@ class TransferLine(QWidget):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(5)
+        layout.setSpacing(SPACE_XS)
         line = QHBoxLayout()
-        line.setSpacing(12)
+        line.setSpacing(SPACE_M)
         self.label = ElidedLabel(mode=Qt.ElideMiddle)
         self.label.setObjectName("Meta")
         line.addWidget(self.label, 1)

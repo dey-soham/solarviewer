@@ -40,7 +40,7 @@ from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.icons import set_icon
 from ..ui.plot_theme import figure_toolbar, style_figure
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager, themed
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
+from ..ui.widgets import ElidedLabel, StatusBar, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
 
@@ -534,7 +534,7 @@ class VisualizationApp(QMainWindow):
         central_widget = QWidget(self)
         self.setCentralWidget(central_widget)
         main_layout = QVBoxLayout(central_widget)
-        main_layout.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
+        main_layout.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)
 
         self.bandpass_tab = BandpassTab()
         self.crossphase_tab = CrossphaseTab()
@@ -555,7 +555,8 @@ class VisualizationApp(QMainWindow):
         main_layout.addWidget(self.tab_control)
 
         self.reading_label = ElidedLabel(mode=Qt.ElideRight)  # what the cursor is over
-        self.reading_label.setIndent(SPACE_S)
+        self.reading_label.setIndent(SPACE_L - 2)  # (Qt's layout has the other two)
+        self.setStatusBar(StatusBar())
         self.statusBar().addWidget(self.reading_label, 1)
         self.tab_control.currentChanged.connect(lambda _: self.reading_label.setFullText(""))
 

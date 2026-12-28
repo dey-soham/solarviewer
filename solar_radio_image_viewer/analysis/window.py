@@ -42,7 +42,7 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.tab_order import ReadingOrder
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
+from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, quiet_button, segmented
 from .dynamic_spectrum import DynamicSpectrumPage
 from .light_curves import LightCurvesPage
 from .measuring import images
@@ -155,8 +155,7 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         self.frequency_box.setAccessibleName("Frequency")
         self.frequency_box.setToolTip("Which images are measured and shown: those of one frequency, or all")
         self.frequency_box.activated.connect(lambda _index: self._frequency_chosen())
-        self.whole_button = link_button("Whole range", lambda: self.model.choose_part(None))
-        self.whole_button.setAutoDefault(False)
+        self.whole_button = quiet_button("Whole range", lambda: self.model.choose_part(None))
         self.whole_button.setToolTip("Measure and show the images of all times again (a double-click on the plot does it, too)")
         policy = self.whole_button.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
@@ -205,7 +204,8 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
         foot.addWidget(self.progress)
         self.said = ElidedLabel("", "Meta", mode=Qt.ElideRight)
         foot.addWidget(self.said, 1)
-        self.stop_button = link_button("Stop", self._stop_or_go)
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.clicked.connect(self._stop_or_go)
         self.stop_button.setAutoDefault(False)
         foot.addWidget(self.stop_button)
         box, buttons = button_bar(
