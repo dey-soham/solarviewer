@@ -164,6 +164,11 @@ def set_tip(control, tip):
         control.setProperty("own_tip", tip)
 
 
+def counted(number, thing):
+    """"1 channel", "1,200 channels"."""
+    return f"{number:,} {thing}{'s' * (number != 1)}"
+
+
 def listed(parts):
     """``parts`` in a sentence: "", "a", "a and b", "a, b and c"."""
     return " and ".join(part for part in (", ".join(parts[:-1]), *parts[-1:]) if part)

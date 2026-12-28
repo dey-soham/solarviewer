@@ -167,12 +167,14 @@ class _Times(Locator):
     ROOM, ROOM_OF_MINUTES, ROOM_OF_MORE = 60, 48, 76
 
     def __call__(self):
-        low, high = ((x - DAY0) * 86400 for x in sorted(self.axis.get_view_interval()))
+        ends = sorted(self.axis.get_view_interval())
+        low, high = ((x - DAY0) * 86400 for x in ends)
         points = max(self.axis.axes.get_window_extent().width * 72 / self.axis.axes.figure.dpi, 1)
         step = time_step(low, high, points / self.ROOM, points / self.ROOM_OF_MINUTES)
         if step < 1 or not on_one_day(round_times(low, high, step)):
             step = time_step(low, high, points / self.ROOM_OF_MORE, points / self.ROOM_OF_MINUTES)
-        return DAY0 + round_times(low, high, step) / 86400
+        # (Matplotlib drops one that is the last digit of a number outside)
+        return (DAY0 + round_times(low, high, step) / 86400).clip(*ends)
 
 
 class _TimeNames(Formatter):

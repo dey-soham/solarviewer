@@ -778,7 +778,7 @@ SECTIONS = (
         Heading("Take interference out"),
         Bullets((
             "**Remove interference and background** takes out transmitters on the ground, and the steady background of "
-            "each channel, from **Gentle** to **Strong**.",
+            "each channel, from **Gentle** to **Strong**. The steep front of a burst is left in.",
             "With the tool **Mask** (`M`) drag a box over what to hide. With **Keep** (`K`) drag one over what is no "
             "interference, such as a burst.",
             "{ds:Clean > Compare with the original|Ctrl+Shift+C} has both side by side, and "
