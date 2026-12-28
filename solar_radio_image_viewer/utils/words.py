@@ -1,6 +1,7 @@
 """
 Numbers in words, as every window, message and program writes them: with the word
-for what is counted, how large a file is, how long something lasts, and a power.
+for what is counted, how long something lasts, and a power. (How large a file is:
+sizes.py.)
 """
 
 
