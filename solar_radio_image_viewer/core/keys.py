@@ -40,15 +40,16 @@ class Group(NamedTuple):
 
 
 # The other windows that have keys of their own, by what calls for their keys
-HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, SERVER_FILES, CALIBRATION, LOG_FILES, VIDEO = (
-    "helioviewer", "solar activity", "spectrum", "light curves", "server files", "calibration", "log files", "video")
+HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, OPEN, CONNECT, CALIBRATION, LOG_FILES, VIDEO = (
+    "helioviewer", "solar activity", "spectrum", "light curves", "open", "connect", "calibration", "log files", "video")
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 GET_DATA = "get data"
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
     "HelioviewerBrowser": HELIOVIEWER, "NOAAEventsViewer": SOLAR_ACTIVITY, "MainWindow": SPECTRUM,
-    "TimeSeriesWindow": LIGHT_CURVES, "RemoteFileBrowser": SERVER_FILES, "VisualizationApp": CALIBRATION,
+    "TimeSeriesWindow": LIGHT_CURVES, "OpenWindow": OPEN, "RemoteFileBrowser": OPEN, "ConnectionDialog": CONNECT,
+    "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
@@ -201,14 +202,25 @@ GROUPS = (
         Row(("Ctrl+W",), "Close the window; while something is downloaded it asks"),
         Row(("F1",), "These keys"),
     ), GET_DATA),
-    Group("Images on a server", (
+    Group("The window of Open…", (
+        Row(("Enter",), "Open the file, or go into the folder"),
+        Row(("Ctrl+Enter",), "Open what the main button says: a folder of images as one thing"),
+        Row(("Alt+Up", "Backspace"), "The folder above"),
         Row(("Alt+Left",), "Back to the folder before"),
-        Row(("Alt+Up",), "The folder above"),
         Row(("Alt+Home",), "The home folder"),
-        Row(("Ctrl+L",), "Type a path"),
-        Row(("Ctrl+F",), "Find a file in this folder"),
+        Row(("Ctrl+L", "/", "~"), "Type a path; Tab completes it"),
+        Row(("Ctrl+V",), "Go to the path on the clipboard"),
+        Row(("Ctrl+F",), "Show the names with some letters in them only"),
+        Row(("Ctrl+Tab",), "The files of the server that is connected, or those of this computer", "remote ssh"),
         Row(("F5",), "Read the folder again"),
-    ), SERVER_FILES),
+    ), OPEN),
+    Group("Connect to a server", (
+        Row(("Enter",), "Connect", "remote ssh"),
+        Row(("Up", "Down"), "In the list of the saved servers: the one before or after", "remote ssh"),
+        Row(("F2",), "Give that server another name", "remote ssh rename"),
+        Row(("Delete",), "Take that server out of the list", "remote ssh remove"),
+        Row(("Esc",), "Stop connecting; else close the window", "remote ssh cancel"),
+    ), CONNECT),
     Group("Calibration tables", (
         Row(("T",), "Amplitude or phase"),
         Row(("B",), "Both, the phase under the amplitude"),
