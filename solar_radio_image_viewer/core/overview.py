@@ -99,7 +99,7 @@ NAMED = 12  # lines of a tip: the files that are not shown and why, the ranges o
 # (what the pictures are in the order of; in the menu; its tip)
 ORDERS = (
     ("time", "By time", "In the order they were taken"),
-    ("peak", "By peak", "The brightest first: by the highest value of each, or of the region the timeline's curve is of"),
+    ("peak", "By peak", "The brightest first: by the highest value of each, or of the region the curve in the strip is of"),
     ("change", "By change", "First those whose highest value is furthest from that of the image before"),
 )
 
