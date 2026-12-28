@@ -102,6 +102,21 @@ class _Notes(QTextBrowser):
         document.setTextWidth(self.viewport().width())
         return ceil(document.size().height()) + self.height() - self.viewport().height()
 
+    def without_a_cut_line(self, tall):
+        """``tall`` pixels, or less of them by the line that they would cut. (As wide as
+        ``height_at`` was told.)"""
+        frame, fits = self.height() - self.viewport().height(), tall
+        block = self.document().begin()
+        while block.isValid():
+            top, lines = self.document().documentLayout().blockBoundingRect(block).y(), block.layout()
+            for line in map(lines.lineAt, range(lines.lineCount())):
+                end = ceil(top + line.y() + line.height()) + frame
+                if end > tall:
+                    return fits
+                fits = end
+            block = block.next()
+        return tall
+
 
 class UpdateDialog(SnugDialog):
     """Whether there is a newer version, what is new in it, and the update itself."""
@@ -161,6 +176,7 @@ class UpdateDialog(SnugDialog):
         self.how_block = Block("How it is installed", "", fold="updates/installed")
         self.how_block.add_row("Installed as", self.how_label, wide=True)
         self.command_name = self.how_block.add_row("Updated with", self.command, wide=True)
+        self._say_how_installed("Looking…")
         self.how_block.folded.connect(self._size_notes)
         for block in (self.said_block, self.how_block):
             block.body.setContentsMargins(0, 0, 0, 0)  # (in line with what is new)
@@ -240,10 +256,7 @@ class UpdateDialog(SnugDialog):
 
         self.install, self.update = install, update
         self.how_block.set_aside(KINDS[install.kind])
-        self.how_label.setText(install.describe())
-        self.command.setText(install.command_text())
-        for widget in (self.command_name, self.command):
-            widget.setVisible(bool(self.command.text()))
+        self._say_how_installed(install.describe(), install.command_text())
         blocked = update.blocked or install.blocked
         if update.error:
             logger.warning("Update check failed: %s", update.error)
@@ -263,6 +276,12 @@ class UpdateDialog(SnugDialog):
             # (what kept it from being compared; where it is up to date that is no matter)
             self.status.say(update.headline, update.message, "warning")
             self._show_by_hand(install.by_hand)
+
+    def _say_how_installed(self, text, command=""):
+        self.how_label.setText(text)
+        self.command.setText(command)
+        for widget in (self.command_name, self.command):
+            widget.setVisible(bool(command))
 
     def _show_notes(self, update):
         """What is new, or that the notes do not say; always the way to read more."""
@@ -292,8 +311,8 @@ class UpdateDialog(SnugDialog):
         rest -= block.heightForWidth(width) if block.hasHeightForWidth() else block.sizeHint().height()
         rest += block.open_height() if block.is_open() else block.head.sizeHint().height()
         room = available_size(self).height() - TITLE_BAR - rest
-        says = self.notes_view.height_at(width)
-        self.notes_view.setMinimumHeight(min(says, max(NOTES_LEAST, min(NOTES_HEIGHT, room))))
+        says, tall = self.notes_view.height_at(width), max(NOTES_LEAST, min(NOTES_HEIGHT, room))
+        self.notes_view.setMinimumHeight(says if says <= tall else self.notes_view.without_a_cut_line(tall))
 
     def _show_by_hand(self, by_hand):
         """What to do instead of Update now: its words, then the command if it names one."""

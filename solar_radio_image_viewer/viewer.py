@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QPushButton,
 )
-from PyQt5.QtCore import QByteArray, QEventLoop, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import QByteArray, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
 
 from .ui.styles import (
     SPACE_M,
@@ -105,7 +105,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, is_busy, waiting
+from .ui.busy import busy, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
 from .processing.prefetch import image_prefetcher
@@ -387,7 +387,7 @@ class SolarRadioImageTab(
                 if flush:
                     hint(message)
                     with waiting():  # (a timer that comes now comes in the middle of something)
-                        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+                        show_now()
         except AttributeError:
             pass
 
@@ -462,14 +462,20 @@ class SolarRadioImageTab(
             self.page.pane_renamed(self, os.path.basename(path.rstrip("/")))
 
     def schedule_plot(self, done=None):
-        """Draw from the controls in a moment; then the status bar says
-        ``done``, if given."""
+        """Draw from the controls as soon as what goes on has ended; then the
+        status bar says ``done``, if given."""
         self._plot_done = done
         if not hasattr(self, "_plot_timer"):
             self._plot_timer = QTimer(self)
             self._plot_timer.setSingleShot(True)
-            self._plot_timer.timeout.connect(self.plot_from_controls)
-        self._plot_timer.start(50)
+            self._plot_timer.timeout.connect(self._plot_that_is_due)
+        self._plot_timer.start(0)  # (all that is changed by one click is there then, and is drawn once)
+
+    def _plot_that_is_due(self):
+        if is_showing():  # (all that it is to show may not be set yet)
+            self._plot_timer.start(0)
+        else:
+            self.plot_from_controls()
 
     # ------------------------------------------- what a range is kept by
     @property

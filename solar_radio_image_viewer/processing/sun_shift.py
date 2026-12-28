@@ -31,6 +31,7 @@ class Seen(NamedTuple):
     picture: np.ndarray  # the values round the Sun [row, column], the first row at the bottom
     corner: tuple  # the pixel in the corner of the picture
     step: int  # pixels of the image for each of the picture
+    stands_out: bool  # whether there is more than noise in the image
 
     @property
     def found(self):
@@ -45,43 +46,58 @@ class Seen(NamedTuple):
         return tuple(3600 * (along * x + up * y) for along, up in self.per_pixel)
 
 
-def _measured(image, use_gaussian, sigma):
-    """The shift that the FITS file ``image`` shows."""
-    from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
-
-    if sky_frame(image) is None:
-        raise ValueError(NO_SKY)
-    return SolarPhaseCenter(msname=None).cal_solar_phaseshift(imagename=image, fit_gaussian=use_gaussian, sigma=sigma)
-
-
-def measure_reference(reference, use_gaussian, sigma, export, plane=None):
+def measure_reference(reference, use_gaussian, sigma, export, plane=None, look=None):
     """The shift that the image ``reference`` shows (of a cube its first plane, or the
     ``plane`` with that number), as cal_solar_phaseshift gives it. A CASA image, or a
-    plane, is read as the FITS file ``export``, which is gone afterwards."""
+    plane, is read as the FITS file ``export``, which is gone afterwards: what else is
+    wanted of the image is ``look(FITS file, shift)``, which is returned instead."""
+    from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
+
     try:
         with as_fits(reference, export, plane) as image:
-            return _measured(image, use_gaussian, sigma)
+            if sky_frame(image) is None:
+                raise ValueError(NO_SKY)
+            finder = SolarPhaseCenter(msname=None)
+            shift = finder.cal_solar_phaseshift(imagename=image, fit_gaussian=use_gaussian, sigma=sigma)
+            return look(image, shift) if look else shift
     except Exception as e:
         raise ValueError(reason(e, reference)) from e
 
 
 def see_sun(reference, use_gaussian, sigma, export, plane=None):
     """:func:`measure_reference`, and what there is to see of it: a :class:`Seen`."""
-    try:
-        with as_fits(reference, export, plane) as image:
-            return _seen(image, _measured(image, use_gaussian, sigma))
-    except Exception as e:
-        raise ValueError(reason(e, reference)) from e
+    return measure_reference(reference, use_gaussian, sigma, export, plane, _seen)
+
+
+def _plane_with_the_sun(image):
+    """(header, values) of the FITS file ``image``, the values as the Sun is looked for in them."""
+    from astropy.io import fits
+
+    from ..coordinates.move_phasecenter import _with_the_sun
+
+    data, header = fits.getdata(image, header=True)
+    return header, _with_the_sun(header, data)
+
+
+def _stands_out(values):
+    """Whether anything in the image ``values`` is brighter than its noise, as the fit
+    looks for the Sun (sun_centre.gaussian_centre). Without that it fits the noise."""
+    from scipy.ndimage import gaussian_filter
+
+    from ..coordinates.sun_centre import AREA, SMOOTHING, off_source_noise
+
+    smoothed = gaussian_filter(np.nan_to_num(np.asarray(values, dtype="f8"), nan=0.0, posinf=0.0, neginf=0.0), sigma=SMOOTHING)
+    thin = max(1, max(smoothed.shape) // 300)  # (enough of the pixels for the noise, and ten times as fast)
+    noise = off_source_noise(smoothed[::thin, ::thin])
+    return bool(noise <= 0 or smoothed.max() > AREA * noise)  # (0: it cannot be told)
 
 
 def _seen(image, shift):
-    from astropy.io import fits
     from astropy.wcs import WCS
 
-    from ..coordinates.move_phasecenter import _in_2000, _with_the_sun
+    from ..coordinates.move_phasecenter import _in_2000
 
-    data, header = fits.getdata(image, header=True)
-    values = _with_the_sun(header, data)
+    header, values = _plane_with_the_sun(image)
     sky = WCS(header).celestial
     there = _in_2000(header, shift["true_ra"], shift["true_dec"], back=True)
     place = tuple(float(at) for at in sky.all_world2pix(*there, 0))
@@ -92,7 +108,7 @@ def _seen(image, shift):
     radii = radius / wide, radius / high
     middles = [at for at in (place, (shift["apparent_pix_x"], shift["apparent_pix_y"])) if at and None not in at]
     corner, step, picture = _part(values, middles, radii)
-    return Seen(shift, place, radii, _per_pixel(sky, place), picture, corner, step)
+    return Seen(shift, place, radii, _per_pixel(sky, place), picture, corner, step, _stands_out(values))
 
 
 def _radius(header):
@@ -160,9 +176,13 @@ def shift_by_itself(task):
 
     image, output, stokes, use_gaussian, sigma, centre = task
     with complete(output) as part:
-        shift = measure_reference(image, use_gaussian, sigma, f"{part}.measured.fits")
+        shift, clear = measure_reference(
+            image, use_gaussian, sigma, f"{part}.measured.fits",
+            look=lambda fits, shift: (shift, _stands_out(_plane_with_the_sun(fits)[1])))
         if shift["apparent_pix_x"] is None or shift["apparent_pix_y"] is None:
             raise ValueError(f"The Sun was not found: {shift['not_found']}")
         write_shifted(image, part, shift, stokes, centre)
-    said = "no date: to the middle of its coordinates" if shift["assumed"] else "a burst, perhaps" if shift["warning"] else ""
+    said = (
+        "no date: to the middle of its coordinates" if shift["assumed"]
+        else "only noise, perhaps" if not clear else "a burst, perhaps" if shift["warning"] else "")
     return math.hypot(*way_of(shift)), said
