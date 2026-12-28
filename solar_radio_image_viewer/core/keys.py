@@ -9,7 +9,7 @@ where they are pressed: ``handle_view_key`` (viewer.py: R, 1, +, -, the arrows,
 the tools), the regions' (tools/roi_stats.py ``_on_region_key``), the
 annotations' (tools/annotations.py ``_annot_key``), the ruler's and the profile's
 (tools/measuring.py ``_on_measure_key``), the page's (core/compare.py: [ ] { }),
-the tabs' (core/menus.py ``_create_tab_keys``), those of "All images"
+those of every window (ui/app_keys.py: F1, the tabs'), those of "All images"
 (ui/picture_grid.py), and those of the other windows. tests/test_shortcuts.py
 presses them and holds this list against them.
 """
@@ -42,6 +42,13 @@ class Group(NamedTuple):
 # The other windows that have keys of their own, by what calls for their keys
 HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, SERVER_FILES, CALIBRATION, LOG_FILES, VIDEO = (
     "helioviewer", "solar activity", "spectrum", "light curves", "server files", "calibration", "log files", "video")
+
+# ... and which of them those are, by the name of their class: F1 there shows its keys first
+WINDOWS = {
+    "HelioviewerBrowser": HELIOVIEWER, "NOAAEventsViewer": SOLAR_ACTIVITY, "MainWindow": SPECTRUM,
+    "TimeSeriesWindow": LIGHT_CURVES, "RemoteFileBrowser": SERVER_FILES, "VisualizationApp": CALIBRATION,
+    "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO,
+}
 
 GROUPS = (
     Group("Look closer", (
