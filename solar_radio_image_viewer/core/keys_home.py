@@ -54,6 +54,8 @@ class KeysHome(QObject):
         return pane.canvas.focusProxy() or pane.canvas  # (all images at a glance stand in for it)
 
     def _follow(self, _before, _now):
+        if sip.isdeleted(self._window):
+            return  # (what is in it goes before this does)
         picture, has = self._picture(), self._window.focusWidget()
         away = picture is not None and has is not None and has is not picture
         if away != self._looks:
