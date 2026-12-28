@@ -40,7 +40,7 @@ LINES = {
         "end": "Click where it ends. Shift keeps it level or upright.",
         "there": "Drag an end to change it, or click for another line",
         "centre": "Click on the centre",
-        "round it": "Drag an end or the centre, or click for another centre",
+        "round it": "Drag its centre or an end, or click for another",
     },
     ANNOTATE: {
         "text": "Click where the text goes, and type",
@@ -59,6 +59,7 @@ WAYS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Do
 EDGE = 12  # pixels from the edge of the picture to the card
 NEAR = 24  # the pointer at work this close to the card has it go to the other edge
 PAD = 6  # round the controls: 28 high they make a card of 40
+WORDS = 2 + SPACE_M  # from the left of a row of segments to the words of the first
 NO_LIMIT = 16777215  # (Qt's QWIDGETSIZE_MAX)
 RISE = 4  # pixels it comes up by as the tool is taken
 RISE_MS = 160
@@ -283,10 +284,10 @@ class ToolCard(Floating):
         for rows, room in ((in_one, picture), (in_two, picture), (in_two, pane), (in_three, pane), (folded, pane), (silent, pane)):
             part.make_narrow(rows in (folded, silent))
             self.line.setVisible(rows is not silent)
-            self.line.setAlignment(Qt.AlignVCenter | (Qt.AlignLeft if rows is folded else Qt.AlignHCenter))
+            self.line.setAlignment(Qt.AlignVCenter | (Qt.AlignHCenter if rows is in_one else Qt.AlignLeft))
             self.line.setWordWrap(rows is folded)
-            self.line.setIndent(SPACE_S if rows is folded else 0)  # (under the words of the segments)
-            self.line.setMinimumSize(0 if rows is folded else widest, 0)
+            self.line.setIndent(0 if rows is in_one else WORDS)
+            self.line.setMinimumSize(0 if rows is folded else widest + self.line.indent(), 0)
             self.line.setMaximumSize(NO_LIMIT, NO_LIMIT)
             self._fill(rows)
             if rows is folded and not self._fold(
@@ -326,12 +327,12 @@ class ToolCard(Floating):
         """The line takes two rows of text beside Done, in the width of the ``rest``
         if that will do for all the ``lines`` of the tool, or in a little more of the
         ``room``. False if they would take more of them."""
-        done = SPACE_S + SPACE_M + self.done_button.sizeHint().width()
+        done = WORDS + SPACE_M + self.done_button.sizeHint().width()
         widths, two = range(rest - done, max(rest, room) - done + 1), self._height(NO_LIMIT, ["A\nA"])
         width = next((width for width in widths if self._height(width, lines) <= two), None)
         if width is None:
             return False
-        self.line.setFixedSize(SPACE_S + width, two)
+        self.line.setFixedSize(WORDS + width, two)
         self.layout().activate()
         return True
 
@@ -345,7 +346,7 @@ class ToolCard(Floating):
         other: no word stands alone in the last."""
         spare = 0
         if self.line.wordWrap():
-            width, words = self.line.width() - SPACE_S, [self.line.text()]
+            width, words = self.line.width() - WORDS, [self.line.text()]
             high = self._height(width, words)
             while spare < width // 2 and self._height(width - spare - 1, words) <= high:
                 spare += 1
