@@ -2343,8 +2343,8 @@ class MainWindow(
             self.openFile(message["open"])
         if "images" in message:
             self._on_images(message["images"])
-        if "no_image" in message:  # (of the time it was asked for)
-            self.statusBar().showMessage(str(message["no_image"]), 10000)
+        if "no_image" in message:
+            self._on_no_image(str(message["no_image"]))
         if message.get("raise"):
             if self.isMinimized():
                 self.showNormal()

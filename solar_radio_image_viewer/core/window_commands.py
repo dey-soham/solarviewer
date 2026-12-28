@@ -13,6 +13,7 @@ images of the open folder by their time, their number or a part of their name.
 
 import os
 import re
+from functools import partial
 
 import matplotlib
 from PyQt5.QtCore import QSettings
@@ -94,7 +95,8 @@ PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
 # of the menus see to it themselves.)
-WHILE_IT_PLAYS = ("Timeline", "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
+PAGE_TIME = "Page Time"
+WHILE_IT_PLAYS = ("Timeline", PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
                   "stokes", "move", "play", "composite", "calculator", "about")))
 # Commands about a server, which are there only while there is one
 OF_A_SERVER = ("open from server", "reconnect", "disconnect")
@@ -304,28 +306,31 @@ def _own_tip(action):
 
 # -------------------------------------------------------------- the active pane
 def _of_timeline(page, pane, named):
-    """What the strip under the picture has to choose, but for what the menus
-    of the window have too (``named``)."""
-    strip = pane.timeline.strip
+    """What the strip under the picture and the page Time have to choose, but for
+    what the menus of the window have too (``named``)."""
+    strip, spectrum = pane.timeline.strip, pane.frequencies
     if not strip.isVisibleTo(page):
         return []
-    entries = _of_menu(strip.speed_menu, f"Timeline{BETWEEN}Speed")
+    entries = _of_menu(strip.speed_menu, f"{PAGE_TIME}{BETWEEN}Play")
     for entry in entries:
         entry.also, entry.first = "faster slower fps", ("speed", "fps", "faster", "slower")
-    if strip.frequency_button.isVisibleTo(strip):
-        entries += _of_menu(strip.frequency_menu, f"Timeline{BETWEEN}Frequency")
+    entries += [
+        Entry(name, f"{PAGE_TIME}{BETWEEN}{spectrum.kind}", partial(spectrum.go_to, which),
+              "The image of the same time there", state="in use" if which == spectrum.current() else "")
+        for which, name in enumerate(spectrum.names()) if len(spectrum.names()) > 1
+    ]
     # ("Mean" alone does not say of what)
     curves = {QUANTITIES[name].label for name in CURVES} | {"Of the whole image", "Of the selected region"}
     scales = {text for _name, text, _tip in SCALINGS}
     for entry in _of_menu(strip.more_button.menu(), "Timeline"):
         if entry.text in curves:
-            entry.place, entry.also = f"Timeline{BETWEEN}Curve", "light"
+            entry.place, entry.also = f"{PAGE_TIME}{BETWEEN}Curve in the strip", "light"
         elif entry.text in scales:
-            entry.place = f"Timeline{BETWEEN}Scale of the curve"
+            entry.place = f"{PAGE_TIME}{BETWEEN}Curve in the strip"
         if entry.text not in ELSEWHERE and entry.text not in named:
             entries.append(entry)
     return entries + [
-        Entry(button.text(), f"Page Time{BETWEEN}At the end", button.click, button.toolTip(),
+        Entry(button.text(), f"{PAGE_TIME}{BETWEEN}Play", button.click, button.toolTip(),
               state="in use" if button.isChecked() else "", also="play movie")
         for button in pane._goes_group.buttons()
     ]

@@ -15,6 +15,7 @@ it is looked for again, until its own header says that it is the one
 
 import math
 import os
+from datetime import datetime, timedelta
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -39,6 +40,7 @@ class Found(NamedTuple):
     seconds: float  # between the beginning of its exposure and that time
     frequency: Optional[float]  # MHz
     span: Optional[tuple] = None  # where it is far from that time: the first and the last time of all images
+    when: Optional[datetime] = None  # and that at which its own exposure began
 
 
 def by_names(files, reference, headers):
@@ -196,7 +198,7 @@ class Images:
         that are ``known`` now. Those before it are of frequencies nearer to
         ``freq_mhz`` that have none about then by these; but their own headers, not
         ``sure`` yet, may say that they have: a name can be out by as much."""
-        best = {}  # frequency -> of its nearest image: s outside its exposure, s from its beginning, index
+        best = {}  # frequency -> of its nearest image: s outside its exposure, s from its beginning, index, that beginning
         for freq, places in self._places.items():
             begun, lasts = self._taken(places, known)
             since = np.round(target - begun, 6)  # (to the microsecond, as the times are)
@@ -204,19 +206,20 @@ class Images:
             off[off <= ROUNDED] = 0.0
             near = np.flatnonzero(off == off.min())
             at = near[np.argmin(np.abs(since[near]))]
-            best[freq] = float(off[at]), float(abs(since[at])), int(places[at])
+            best[freq] = float(off[at]), float(abs(since[at])), int(places[at]), float(begun[at])
         least, those = min(best.values())[0], []
 
         def order(freq):
             return (math.inf if freq is None else abs(freq - freq_mhz)) if freq_mhz else 0.0, best[freq]
 
         for freq in sorted(best, key=order):
-            off, seconds, index = best[freq]
+            off, seconds, index, begun = best[freq]
             # (frequencies that take turns: within half a step, each has one of any time)
             about_then = off <= max(least + SAME_TIME, self._steps[freq] / 2)
             if about_then or off <= NAMED and not sure[index]:
                 far = off > max(FAR, FAR_STEPS * self._steps[freq])
-                those.append(Found(index, seconds, freq, (self._first, self._last) if far else None))
+                apart = ((self._first, self._last), self._first + timedelta(seconds=begun)) if far else ()
+                those.append(Found(index, seconds, freq, *apart))
             if about_then:
                 break
         return those
