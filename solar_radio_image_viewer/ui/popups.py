@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
     QApplication,
+    QDialog,
     QFrame,
     QLabel,
     QListView,
@@ -41,6 +42,7 @@ from PyQt5.QtWidgets import (
 
 from . import geometry, tooltips
 from .controls import SliderClicks, SplitButton
+from .free_dialogs import watch_dialog
 from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark, width_of
 from .qt_exit import before_qt_exit
 from .styles import FONT_CAPTION, RADIUS_LG, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, reduce_motion, text_font, theme_manager
@@ -644,6 +646,8 @@ class _Style(QProxyStyle):
             self._popups.dress(what)
         elif isinstance(what, QSlider):
             what.installEventFilter(self._slider_clicks)
+        elif isinstance(what, QDialog):
+            watch_dialog(what)
         return super().polish(what)
 
 
