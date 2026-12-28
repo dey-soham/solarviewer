@@ -274,7 +274,8 @@ class CombineCard(Popover):
     def _place(self):
         """As high as its rows need, at its button."""
         self.layout().activate()
-        self.setFixedHeight(self.layout().heightForWidth(WIDTH))
+        high = self.layout().heightForWidth(WIDTH)
+        self.setFixedHeight(high if high > 0 else self.layout().sizeHint().height())  # (0: nothing in it wraps)
         if self._button is None or sip.isdeleted(self._button):
             return
         if isinstance(self._button, SplitButton):

@@ -42,7 +42,7 @@ from ..ui.errors import say_image_needed
 from ..ui.open_image import choose_image, choose_images
 from ..utils.saved_settings import saved
 from .compare import MAX_PANES
-from .header import without_spacecraft
+from .header import of_cube, without_spacecraft
 from .session import Files
 
 logger = logging.getLogger(__name__)
@@ -299,7 +299,8 @@ class CombineMixin:
         it is looked for, or if it was not found and ``why``. Returns the Offer of each
         part."""
         shown = self._shown_image()
-        subject = " · ".join(filter(None, (shown.clock, without_spacecraft(self.own_name()))))
+        name = " · ".join(of_cube(part) or part for part in without_spacecraft(self.own_name()).split(" · "))
+        subject = " · ".join(filter(None, (shown.clock, name)))
         timeline, one_by_one = self.timeline, not (self._is_remote_mode or self.why_no_overview())
         peak = timeline.strip.track.highest if not timeline.along_planes else -1
         composite = self.composite
