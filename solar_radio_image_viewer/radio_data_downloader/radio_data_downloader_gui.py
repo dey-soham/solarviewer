@@ -48,7 +48,7 @@ from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
 from ..ui.activity import Spinner
 from ..ui.controls import Switch
-from ..ui.download_parts import LinkText, SteadyCombo, _escape, _label, _size_text, ask_in_background
+from ..ui.download_parts import LinkText, SteadyCombo, ask_in_background, escaped, role_label, size_text
 from ..ui.download_window import (
     AROUND,
     CANCELLED,
@@ -396,10 +396,10 @@ class RadioSide(DownloadSide):
                 "Half an hour on both sides of the time of your image", "One spectrum of the whole day", "The part between two times")):
             button.setToolTip(tip)
         self.add_row("When, UTC", self.when, wide=True)
-        self.around_text = _label()
+        self.around_text = role_label()
         self.around_label = self.add_row("Time", self.around_text)
         self.day_edit = self.time_field("Day", self._day_edited, fmt=DAY_FORMAT)
-        self.mode_note = _label(role="Hint")
+        self.mode_note = role_label(role="Hint")
         self.mode_note.setWordWrap(True)
         self.day_label = self.add_row("Day", self.day_edit, note=self.mode_note)
         self._range_fields()
@@ -419,7 +419,7 @@ class RadioSide(DownloadSide):
         self.process_switch = Switch("")
         self.process_switch.toggled.connect(self.on_processing_changed)
         self.processing.body.addWidget(self.process_switch)
-        self.processing_desc = _label(role="Hint")
+        self.processing_desc = role_label(role="Hint")
         self.processing_desc.setWordWrap(True)
         self.processing.body.addWidget(self.processing_desc)
         self.option_boxes = {}
@@ -834,7 +834,7 @@ class RadioSide(DownloadSide):
         self.bursts_head.setText(f"Radio bursts of {when}")
         self.bursts_by.setFullText("reported by the RSTN stations" if rstn else "seen by the e-CALLISTO stations")
         if bursts is None or failed:
-            shown, said = [], _escape(f"{failed} could not be reached. ") + link("bursts", "Try again") if failed else "Asking the lists of bursts…"
+            shown, said = [], escaped(f"{failed} could not be reached. ") + link("bursts", "Try again") if failed else "Asking the lists of bursts…"
         else:
             shown, said = self._bursts_here(bursts, "NOAA" if rstn else "e-CALLISTO", days)
         self.bursts_label.setText(said)
@@ -878,7 +878,7 @@ class RadioSide(DownloadSide):
             start, end = self.image.time - AROUND, self.image.time + AROUND
             self.around_text.setText(f"{start:%H:%M} to {end:%H:%M} on {self.image.time:%Y-%m-%d}")
             own = "range" not in self._by_hand
-            self.range_note.setText(_escape(f"Around your image, {shortened(self.image.name)}") if own
+            self.range_note.setText(escaped(f"Around your image, {shortened(self.image.name)}") if own
                                     else link("back", f"Around your image, {self.image.time:%H:%M:%S}"))
         else:
             self.range_note.setText(link("flare", "Find a day with a flare"))
@@ -926,17 +926,17 @@ class RadioSide(DownloadSide):
         # the count and its line
         tone = None
         if bad:
-            count, said, tone = "Spectra", _escape(bad), "warning"
+            count, said, tone = "Spectra", escaped(bad), "warning"
         elif failed:
             count, said = "Spectra", "Not known until the archive answers"
         elif checking:
             count, said = "Spectra", "Asking the archive what it has…"
         elif not spectra:
-            count, said, tone = "No spectra", _escape(self._no_data_reason()), "warning"
+            count, said, tone = "No spectra", escaped(self._no_data_reason()), "warning"
             said, night = f"{said}{self._ways_out(start, end, night)}", ""  # (that it is night is the reason)
         else:
             count = plural(spectra, self.RESULTS)
-            said = _escape(f"About {_size_text(est['size_mb'])} · {how_long(est['seconds'])}")
+            said = escaped(f"About {size_text(est['size_mb'])} · {how_long(est['seconds'])}")
         self._say_count(count, said, tone, asking=checking)
         # (while the archive is asked all keeps its place: one presses one burst after another)
         self._show_details(est, bool(bad) or spectra == 0)
@@ -948,7 +948,7 @@ class RadioSide(DownloadSide):
             self.timeline.set_times([start + (end - start) * p for p in positions])
 
         trouble = "" if bad or spectra == 0 else self._folder_trouble(est["size_mb"])
-        self._say_note(trouble or (f"{_escape(night)}{self._ways_out(start, end, night)}" if night else ""), "warning" if trouble else None)
+        self._say_note(trouble or (f"{escaped(night)}{self._ways_out(start, end, night)}" if night else ""), "warning" if trouble else None)
 
         # the button (e-CALLISTO with no station listed yet would mean every station)
         nothing = "Nothing to download" if not (bad or failed or checking or spectra) else ""
@@ -997,13 +997,13 @@ class RadioSide(DownloadSide):
 
     def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]
-        self._put("Receivers", _escape(self._receivers(est, nothing)))
+        self._put("Receivers", escaped(self._receivers(est, nothing)))
         if nothing:
             taken = files = ""
         elif self.whole_day():
             taken = f"{self.day():%Y-%m-%d}" + aside(source.day_note(self.choice()))
         else:
-            taken = _escape(window_text(start, end))
+            taken = escaped(window_text(start, end))
         if not nothing:
             known = est["files"] and aside(f"from {plural(est['files'], ('file', 'files'))} of the archive")
             files = "Dynamic spectrum as FITS" + (known or "")
@@ -1097,7 +1097,7 @@ class RadioSide(DownloadSide):
             self.download_error(trouble)
         else:
             start, end = self.times()
-            why = _escape(self._last_said or "The archive has none for this time")
+            why = escaped(self._last_said or "The archive has none for this time")
             self._nothing_came(why + self._ways_out(start, end, self._night(start, end)))
 
     def _nearest_to_image(self, files):

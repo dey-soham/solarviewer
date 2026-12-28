@@ -30,7 +30,7 @@ except ImportError:
 
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
 from ..ui.controls import Switch
-from ..ui.download_parts import LinkText, SteadyCombo, _escape, _label, _muted, _size_text, abandon
+from ..ui.download_parts import LinkText, SteadyCombo, abandon, escaped, in_colour, role_label, size_text
 from ..ui.download_window import (
     AROUND,
     CANCELLED,
@@ -891,7 +891,7 @@ class SolarSide(DownloadSide):
         self.calibrate_checkbox.setChecked(self._setting("prepare", True))
         self.calibrate_checkbox.toggled.connect(self.update_summary)
         self.processing.body.addWidget(self.calibrate_checkbox)
-        self.processing_desc = _label(role="Hint")
+        self.processing_desc = role_label(role="Hint")
         self.processing_desc.setWordWrap(True)
         self.processing.body.addWidget(self.processing_desc)
         self.degradation_checkbox = QCheckBox("Make up for sensitivity lost since launch")
@@ -919,7 +919,7 @@ class SolarSide(DownloadSide):
         self.archives = segmented(["VSO", "JSOC"], stretch=True)
         self.source_buttons = self.archives.findChildren(QPushButton)
         self.archives.chosen.connect(self._archive_picked)
-        self.source_hint = _label(role="Hint")
+        self.source_hint = role_label(role="Hint")
         self.source_hint.setWordWrap(True)
         self.archive_block.add_row("From", self.archives, note=self.source_hint)
         self.email_input = QLineEdit(self._setting("email", ""))
@@ -1249,7 +1249,7 @@ class SolarSide(DownloadSide):
         ):
             if own:
                 name = shortened(image.name)
-                note.setText(_escape(f"The time of your image, {name}" if note is self.at_note else f"Around your image, {name}"))
+                note.setText(escaped(f"The time of your image, {name}" if note is self.at_note else f"Around your image, {name}"))
             elif image is not None:
                 note.setText(link("back", f"{back}, {image.time:%H:%M:%S}"))
             else:
@@ -1305,20 +1305,20 @@ class SolarSide(DownloadSide):
 
         # the count: the archive's once it has answered, the one the cadence
         # gives until then
-        about = ["size varies"] if size is None else [f"about {_size_text(size)}", how_long(est["seconds"])]
+        about = ["size varies"] if size is None else [f"about {size_text(size)}", how_long(est["seconds"])]
         tone = None
         if bad:
-            head, said, tone = plural(1, unit) if self.nearest() else unit[1].capitalize(), _escape(bad), "warning"
+            head, said, tone = plural(1, unit) if self.nearest() else unit[1].capitalize(), escaped(bad), "warning"
         elif why:
-            head, said, tone = f"No {unit[1]}", _escape(why) + self._instead_link(), "warning"
+            head, said, tone = f"No {unit[1]}", escaped(why) + self._instead_link(), "warning"
         elif found is not None and not found:
             head, said, tone = f"No {unit[1]}", self._none_text(est), "warning"
         elif count is None:
-            head, said = unit[1].capitalize(), _escape(about[0].capitalize())
+            head, said = unit[1].capitalize(), escaped(about[0].capitalize())
         else:
             guess = found is None and not self.nearest()
             head = ("≈ " if guess else "") + plural(count, unit)
-            said = _escape(" · ".join(about) + (", by an estimate" if self._failed and guess else ""))
+            said = escaped(" · ".join(about) + (", by an estimate" if self._failed and guess else ""))
         self._say_count(head, first_up(said), tone, asking=self._asking())
         self._show_details(est, found, bad or why)
         self._show_timeline(est, found, bool(bad or why))
@@ -1341,7 +1341,7 @@ class SolarSide(DownloadSide):
         and what may help."""
         why, self._instead = self._why_nothing(timedelta(0))
         if why:
-            return _escape(why) + self._instead_link()
+            return escaped(why) + self._instead_link()
         start, end = self._stretch() if self.nearest() else self.range_times()
         text = f"{first_up(self.archive_name())} has none " + (
             f"on {window_text(start, end)}" if self.nearest() else "in this time range")
@@ -1351,7 +1351,7 @@ class SolarSide(DownloadSide):
         if not self.nearest() and est["window"] < 86399 and (
                 self.source.is_variable(self.channel()) or (est["native"] or 0) > est["window"]):
             ways.append(link("day", "Try the whole day"))
-        return _escape(text) + (". " + "\u00a0· ".join(ways) if ways else "")
+        return escaped(text) + (". " + "\u00a0· ".join(ways) if ways else "")
 
     def _other_archive(self):
         """Whether JSOC may have what the VSO has not, or does not say."""
@@ -1373,15 +1373,15 @@ class SolarSide(DownloadSide):
             if found and len(found) > 1:
                 gaps = sorted((b - a).total_seconds() for a, b in zip(found, found[1:]))
                 often += "" if cadence else f", about {_cadence_text(round(gaps[len(gaps) // 2]))} apart"
-                taken = _escape(times_text(found[0], found[-1])) + aside(often)
+                taken = escaped(times_text(found[0], found[-1])) + aside(often)
             elif found:
                 taken = f"{found[0]:%Y-%m-%d %H:%M:%S}"
             else:
                 often += f", {'usually ' if source.is_variable(self.channel()) else ''}{_cadence_text(native)} apart" if native and not cadence else ""
-                taken = _escape(first_up(often))
+                taken = escaped(first_up(often))
         self._put("Taken", taken)
         what = source.output if self.prepares() else "FITS, as the archive sends them"
-        self._put("Files", "" if impossible or found is not None and not found else _escape(what) + aside(f"from {self.archive_name()}"))
+        self._put("Files", "" if impossible or found is not None and not found else escaped(what) + aside(f"from {self.archive_name()}"))
         start, end = self.times()
         if impossible or start is None:
             self._here_key = None
@@ -1395,9 +1395,9 @@ class SolarSide(DownloadSide):
         was asked for."""
         taken, moment = self.taken(), self.moment()
         if taken is None:
-            return "" if self._failed else _muted(f"Asking {self.archive_name()} for the nearest…", theme_manager.palette["text_3"])
+            return "" if self._failed else in_colour(f"Asking {self.archive_name()} for the nearest…", theme_manager.palette["text_3"])
         if self._of_observation():
-            return _escape(f"The first from {moment:%Y-%m-%d %H:%M:%S} on")
+            return escaped(f"The first from {moment:%Y-%m-%d %H:%M:%S} on")
         whose = "your image" if self.image is not None and moment == self.image.time else f"{moment:%H:%M:%S}"
         apart = apart_text((taken - moment).total_seconds(), whose).replace(" ", "\u00a0")  # (never in two lines)
         text = f"{taken:%Y-%m-%d %H:%M:%S}" + aside(apart)
@@ -1436,10 +1436,10 @@ class SolarSide(DownloadSide):
         """What every image would be, or that what is asked cannot be saved."""
         trouble = text = "" if nothing else self._folder_trouble(est["size_mb"])
         if not trouble and self._failed and self._other_archive():
-            text = _escape("JSOC has these images, too. ") + link("jsoc", "Ask JSOC")
+            text = escaped("JSOC has these images, too. ") + link("jsoc", "Ask JSOC")
         elif not trouble and not nothing and est["native_count"]:
-            size = _size_text(est["native_size_mb"]).replace(" ", "\u00a0")  # (never "3.5" / "GB")
-            text = _escape(f"Every image, {_cadence_text(est['native'])} apart, would be about "
+            size = size_text(est["native_size_mb"]).replace(" ", "\u00a0")  # (never "3.5" / "GB")
+            text = escaped(f"Every image, {_cadence_text(est['native'])} apart, would be about "
                            f"{est['native_count']:,} · {size}. ") + link("native", "Use every image")
         self._say_note(text, "warning" if trouble else None)
 
@@ -1611,7 +1611,7 @@ class SolarSide(DownloadSide):
 
     def _progress_facts(self):
         size_mb = self._fetched * (self.source.size_mb or 0)
-        facts = [f"about {_size_text(size_mb)}"] if size_mb else []
+        facts = [f"about {size_text(size_mb)}"] if size_mb else []
         prepared = self._processed - self._unprepared
         if self.calibrate_checkbox.isChecked() and prepared:
             facts.append(f"{prepared:,} prepared")
@@ -1738,7 +1738,7 @@ class SolarSide(DownloadSide):
         if not kind or kind == ("corona" if self.source.name.split()[-1] in ("LASCO", "COR1", "COR2") else "euv"):
             return ""
         which = "it" if len(self.files) == 1 else "the nearest one"
-        return link("together", f"Put {which} on top of your {'radio ' if kind == 'radio' else ''}image") + _escape(
+        return link("together", f"Put {which} on top of your {'radio ' if kind == 'radio' else ''}image") + escaped(
             f", {shortened(self.image.name)}")
 
     def _show_together(self):
