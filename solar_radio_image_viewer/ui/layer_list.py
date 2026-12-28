@@ -1,424 +1,526 @@
 """
-The Layers block of the inspector: the images of a composite, a row for each
-with its value under the pointer, and how all of them are drawn.
+A composite on the inspector's page Images: a row for each of its images, what can
+be set for the one that is chosen, and how all of them are drawn.
 
 It says what is clicked, by the number of the image among the composite's:
 core/composite_layers.py fills it and does what is asked for.
 """
 
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
-from PyQt5.QtCore import QPoint, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import (
-    QApplication,
-    QButtonGroup,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
+    QSlider,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
-from .controls import Switch
-from .icons import set_icon
-from .styles import CONTROL_SMALL, SPACE_S, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PercentEdit, as_typed, kicker, link_button, segmented
+from .controls import Section
+from .image_rows import BUTTON, VALUES_END, ImageRows, LayerRow
+from .level_chips import LevelChips
+from .looks import GAMMA_MAX, GAMMA_MIN
+from .styles import CONTROL_HEIGHT, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager
+from .widgets import ElidedLabel, NumberEdit, PercentEdit, field_row, keeps_its_room, link_button, quiet_button, segmented
 
-ROW_HEIGHT = 28
-SWATCH = 14
+GAMMA_STEPS = 20  # of its slider, to a gamma of 1
+UNIT_MOST = 56  # pixels that the unit of a range takes beside its two fields
+# The levels that are offered: in parts of a peak, and for Stokes V in times its noise
+OFFERED, OFFERED_OF_V = (0.1, 0.3, 0.5, 0.7, 0.9), (5, 10, 20)
+# How images are drawn, and what that is of a Composite
+WAYS = (
+    ("Colours", {"colour": True, "contours": False}),
+    ("Contour lines", {"colour": False, "contours": True}),
+    ("Both", {"colour": True, "contours": True}),
+)
+WAYS_TIPS = "Each image in its colour", "The lines of each image, in its colour", "Each image in its colour, with its lines"
+WAYS_TIPS_OF_V = (
+    "The light of Stokes I, in the colour of how much of it is V",
+    "The lines of Stokes V, dashed where it is below 0",
+    "The light of Stokes I in the colour of V, with the lines of V",
+)
 
 
-class Line(NamedTuple):
-    """What a row says of an image."""
+def _column(widget, spacing=SPACE_S):
+    layout = QVBoxLayout(widget)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(spacing)
+    return layout
+
+
+def _line(*parts):
+    """``parts`` side by side, the last with the room there is."""
+    widget = QWidget()
+    layout = QHBoxLayout(widget)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(SPACE_S)
+    for part in parts:
+        layout.addWidget(part, part is parts[-1])
+    return widget
+
+
+class One(NamedTuple):
+    """What there is to say of the image that is chosen, and to set for it."""
 
     number: int  # which of the composite's it is
     name: str
-    offset: str = ""  # its time against the others'
-    value: str = ""  # its peak, or why it is not drawn
-    colour: str = ""  # "#rrggbb", for which another can be chosen
-    colours: tuple = ()  # or those it has from its faintest to its brightest, which are given
-    given: str = ""  # and what they say
-    shown: bool = True
-    drawn: bool = True
-    far: bool = False  # the offset is large enough to be a warning
-    own: bool = False  # it is the image of the pane
-    busy: bool = False  # it is on its way
-    tip: str = ""
-    value_tip: str = ""  # what its value is, of one that is drawn
+    clock: str = ""  # when it was taken: "13:26:41 UTC"
+    offset: str = ""  # how far that is from the time of the picture, in words
+    far: bool = False  # further than it should be
+    why: str = ""  # why it is not drawn
+    take_words: str = ""  # what makes it the image of the pane, "" of that one; or what brings one that is not there
+    take_tip: str = ""
+    stays: Optional[bool] = None  # it is this one at every step, not the nearest in time; None: that is no question
+    colour: str = ""  # "#rrggbb", of one that has a colour of its own
+    colormap: str = ""  # of one that is in the colours of a colormap
+    range: tuple = ()  # (where it is black, where it is at its brightest), of one for which that can be set
+    unit: str = ""  # of these
+    gamma: Optional[float] = None
+    top: Optional[float] = None  # how bright its brightest part is, from 0 to 1
+    usual: tuple = (0.5, 0.85)  # the gamma and the brightness it has by itself
+    changed: bool = False  # something of it is not as it was when the composite was made
 
 
-class LayersBlock(QWidget):
-    """The block. ``show_layers``, ``show_values`` and ``show_drawing`` fill it."""
+class ColourTiles(QWidget):
+    """One of a few colours: a tile for each, a ring round the one that is chosen,
+    and "…" for any other. The arrow keys go from one to the next."""
 
-    # What its switches and fields say, by the kind of the composite
-    _TIPS = {
-        "colour": "Each image in its colour",
-        "floor": "From what part of its peak on an image has a colour (wheel, arrow keys). "
-                 "Until it is changed, only what is 5 σ above the noise has one",
-        "contours": "The contours of each image",
-        "levels": "At what part of its peak an image has its contour (wheel, arrow keys). Several with commas: 30, 50, 70",
-    }  # fmt: skip
-    _TIPS_OF_V = {
-        "colour": "The light of Stokes I, in the colour of how much of it is V",
-        "floor": "From what part of its peak on Stokes I is seen (wheel, arrow keys). "
-                 "Until it is changed, only what is 5 σ above the noise is",
-        "contours": "The contours of Stokes V, dashed where it is below 0",
-        "levels": "At how many times its noise Stokes V has its contours (wheel, arrow keys). Several with commas: 5, 10, 20",
-    }  # fmt: skip
-
-    composite_wanted = pyqtSignal(bool)  # the composite on screen, or the one image
-    image_wanted = pyqtSignal(int)  # that of a row, as the image of the pane
-    eye_clicked = pyqtSignal(int, bool)  # hide it or show it; True: it alone, or all again
-    colour_wanted = pyqtSignal(int, QPoint)  # another colour, to be chosen at this place of the screen
-    menu_wanted = pyqtSignal(int, QPoint)
-    remove_wanted = pyqtSignal(int)
-    stop_wanted = pyqtSignal(int)  # it is not to be waited for
-    add_wanted = pyqtSignal()
-    reset_wanted = pyqtSignal()
-    changed = pyqtSignal(str, object)  # how they are drawn: a field of the Composite, what it is to be
+    chosen = pyqtSignal(str)
+    other_wanted = pyqtSignal()
+    TILE, APART, EDGE = 14, 5, 3
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.rows = []
-        self._on, self._folds, self._unfolded = False, False, False
-        self._caption, self._whole = "", 100  # (a field has its numbers in per cent, or in the noise of an image)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
+        self._colours, self._now = (), ""  # ((its name, "#rrggbb") of each), the one it is
+        self.setFixedHeight(CONTROL_HEIGHT)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName("Colour")
+        self.setToolTip("Its colour in the picture")
+        self.more = QToolButton(self)
+        self.more.setObjectName("RowButton")
+        self.more.setText("…")
+        self.more.setFixedSize(BUTTON, BUTTON)
+        self.more.setToolTip("Any other colour…")
+        self.more.setAccessibleName("Any other colour")
+        self.more.clicked.connect(self.other_wanted)
 
-        head = QHBoxLayout()
-        head.setContentsMargins(0, 0, 0, 0)
-        self.composite_button = QPushButton("Composite")
-        self.composite_button.setToolTip("The images below in one picture (C)")
-        self.composite_button.clicked.connect(lambda: self.composite_wanted.emit(True))
-        self.image_button = QPushButton("One image")
-        self.image_button.setToolTip("The image of this tab alone, in its own range and colours (C)")
-        self.image_button.clicked.connect(lambda: self.composite_wanted.emit(False))
-        head.addWidget(kicker("Layers"))
-        head.addStretch()
-        head.addWidget(self._choice(self.composite_button, self.image_button))
-        layout.addLayout(head)
+    def offer(self, colours, now):
+        """The ``colours``, (its name, "#rrggbb") each, and the one it is ``now``: one
+        that is not among them has a tile at the end."""
+        if now.lower() not in [colour.lower() for _name, colour in colours]:
+            colours = [*colours, ("Its own colour", now)]
+        self._colours, self._now = tuple(colours), now
+        self.setAccessibleDescription(self._colours[self._index()][0])
+        self._place()
+        self.update()
 
-        self.fold_button = link_button("", self._fold, flush=True)
-        layout.addWidget(self.fold_button, 0, Qt.AlignLeft)
-        self._body = QWidget()
-        body = QVBoxLayout(self._body)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(SPACE_S)
-        layout.addWidget(self._body)
-        self._rows = QVBoxLayout()
-        self._rows.setSpacing(0)
-        body.addLayout(self._rows)
+    def _index(self):
+        return next(i for i, (_name, colour) in enumerate(self._colours) if colour.lower() == self._now.lower())
 
-        line = QHBoxLayout()
-        line.setContentsMargins(0, 0, 0, 0)
-        self.add_button = link_button("Add image…", self.add_wanted.emit, flush=True)
-        self.add_button.setToolTip("Put more images in it, or take some out")
-        self.reset_button = link_button("Reset", self.reset_wanted.emit)
-        self.reset_button.setAccessibleName("Reset the composite")
-        self.caption = QLabel()  # (what the numbers over it are)
-        self.caption.setObjectName("Meta")
-        self.caption.setContentsMargins(0, 0, 6, 0)
-        line.addWidget(self.add_button)
-        line.addWidget(self.reset_button)
-        line.addStretch()
-        line.addWidget(self.caption)
-        body.addLayout(line)
-        self._drawing = self._drawing_line()
-        body.addWidget(self._drawing)
+    def _step(self):
+        """From one tile to the next: closer where there is less room."""
+        room = self.width() - self.EDGE - BUTTON
+        return min(self.TILE + self.APART, max(room, 1) / max(len(self._colours), 1))
 
-        self.own_button = QPushButton("Each to its own peak")
-        self.own_button.clicked.connect(lambda: self.changed.emit("scale", "own"))
-        self.own_button.setToolTip("Every image is in full colour at its own peak: how strong they are, the key says")
-        self.one_button = QPushButton("One scale")
-        self.one_button.clicked.connect(lambda: self.changed.emit("scale", "one"))
-        self._scales = self._choice(self.own_button, self.one_button, stretch=True)
-        body.addWidget(self._scales)
-        self.fold_button.hide()
-        self._show_fold()
+    def _place(self):
+        end = self.EDGE + round(len(self._colours) * self._step())
+        self.more.move(min(end, self.width() - BUTTON), (self.height() - BUTTON) // 2)
 
-    def _choice(self, *buttons, **look):
-        """Two ``buttons`` of which one is on, side by side."""
-        group = QButtonGroup(self)
-        for button in buttons:
-            button.setCheckable(True)
-            group.addButton(button)
-        return segmented(buttons, **look)
+    def _at(self, x):
+        """The number of the tile at this place, None beside them."""
+        number = int((x - self.EDGE + self.APART / 2) // self._step())
+        return number if 0 <= number < len(self._colours) else None
 
-    def _drawing_line(self):
+    def sizeHint(self):
+        return QSize(self.EDGE + 9 * (self.TILE + self.APART) + BUTTON, CONTROL_HEIGHT)
+
+    def minimumSizeHint(self):
+        return QSize(self.EDGE + 9 * self.TILE + BUTTON, CONTROL_HEIGHT)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place()
+
+    def paintEvent(self, _event):
+        if not self._colours:
+            return
+        painter, now = QPainter(self), self._index()
+        painter.setRenderHint(QPainter.Antialiasing)
+        for number, (_name, colour) in enumerate(self._colours):
+            tile = QRectF(self.EDGE + number * self._step(), (self.height() - self.TILE) / 2, self.TILE, self.TILE)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(colour))
+            painter.drawRoundedRect(tile, 4, 4)
+            if number == now:
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(QPen(QColor(theme_manager.palette["accent_text" if self.hasFocus() else "text"]), 1.5))
+                painter.drawRoundedRect(tile.adjusted(-2.25, -2.25, 2.25, 2.25), 6, 6)
+
+    def event(self, event):
+        if event.type() == event.ToolTip and self._at(event.x()) is not None:
+            QToolTip.showText(event.globalPos(), self._colours[self._at(event.x())][0], self)
+            return True
+        return super().event(event)
+
+    def _choose(self, number):
+        if number is not None and 0 <= number < len(self._colours) and number != self._index():
+            self.chosen.emit(self._colours[number][1])
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._choose(self._at(event.x()))
+
+    def keyPressEvent(self, event):
+        step = {Qt.Key_Left: -1, Qt.Key_Right: 1}.get(event.key())
+        if step is None:
+            super().keyPressEvent(event)
+        else:
+            self._choose(self._index() + step)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
+
+
+class ImageSettings(Section):
+    """What can be set for one image of a composite. ``show_one`` fills it."""
+
+    changed = pyqtSignal(str, object)  # a field of it (as of composite.Layer or Picture), what it is to be
+    colour_wanted = pyqtSignal()  # any other than those that are offered
+    take_wanted = pyqtSignal()  # it is the image of the pane from now on
+    reset_wanted = pyqtSignal()
+
+    def __init__(self):
+        reset = quiet_button("Reset", lambda: self.reset_wanted.emit())
+        reset.setAccessibleName("Reset this image")
+        reset.setToolTip("Its colours and its range as they were when the composite was made")
+        keeps_its_room(reset)
+        super().__init__("", action=reset)
+        self.reset_button, self._filling = reset, False
+
+        self.why = QLabel()
+        self.why.setObjectName("Hint")
+        self.why.setWordWrap(True)
+        self.why.setTextFormat(Qt.PlainText)
+        self.body.addWidget(self.why)
+        self.clock, self.offset = QLabel(), ElidedLabel(role="Meta", mode=Qt.ElideRight)
+        self.when_row = field_row("Taken", _line(self.clock, self.offset))
+        self.follows = segmented(("Nearest in time", "Stays"), stretch=True)
+        self.follows.setProperty("tight", True)
+        for button, tip in zip(self.follows.findChildren(QPushButton), (
+            "At each step the image of its folder that is nearest in time",
+            "This image at every step, whatever the time is",
+        )):
+            button.setToolTip(tip)
+        self.follows.chosen.connect(lambda index: self.changed.emit("stays", index == 1))
+        self.follows_row = field_row("At each step", self.follows)
+        self.take_button = link_button("", self.take_wanted.emit, flush=True)
+
+        self.tiles = ColourTiles()
+        self.tiles.chosen.connect(lambda colour: self.changed.emit("colour", colour))
+        self.tiles.other_wanted.connect(self.colour_wanted)
+        self.colour_row = field_row("Colour", self.tiles)
+        self.colormap = None  # a ColormapSelector, once there is an image in the colours of one
+        self.colormap_row = QWidget()
+        _column(self.colormap_row)
+
+        self.low, self.high, self.unit = NumberEdit(figures=4), NumberEdit(figures=4), ElidedLabel(role="Meta", least=1)
+        for field, name, words, tip in (
+            (self.low, "low", "Range from", "What is as faint as this, or fainter, is black"),
+            (self.high, "high", "Range to", "What is as bright as this, or brighter, is as bright as it gets"),
+        ):
+            field.valueChanged.connect(lambda value, name=name: self._say(name, value))
+            field.setAccessibleName(words)
+            field.setToolTip(tip)
+        to = QLabel("to")
+        to.setObjectName("Label")
+        fields = _line(self.low, to, self.high, self.unit)
+        for part, share in ((self.low, 1), (self.high, 1), (self.unit, 0)):
+            fields.layout().setStretchFactor(part, share)
+        self.range_row = field_row("Range", fields)
+        self.gamma, self.gamma_row = self._slider(
+            "Gamma", GAMMA_MIN * GAMMA_STEPS, GAMMA_MAX * GAMMA_STEPS, "gamma", GAMMA_STEPS,
+            "Below 1 its faint parts are brighter, above 1 darker",
+        )
+        self.top, self.top_row = self._slider(
+            "Brightness", 10, 100, "top", 100, "How bright its brightest part is: dimmed, the colours over it lead",
+        )
+        for row in (
+            self.when_row, self.follows_row, self.colour_row, self.colormap_row, self.range_row, self.gamma_row, self.top_row,
+        ):
+            self.body.addWidget(row)
+        self.body.addWidget(self.take_button, 0, Qt.AlignLeft)
+
+    def _slider(self, name, least, most, field, whole, tip):
+        """A slider for ``field``, in steps of a ``whole``th, with its value beside
+        it. Returns it and its row."""
+        slider, text = QSlider(Qt.Horizontal), QLabel()
+        slider.setRange(round(least), round(most))
+        slider.setAccessibleName(name)
+        slider.setToolTip(f"{tip}. A double-click sets it back")
+        text.setObjectName("Value")
+        text.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        text.setFixedWidth(text.fontMetrics().horizontalAdvance("100%") + SPACE_XS)
+
+        def moved(value):
+            text.setText(f"{value}%" if field == "top" else f"{value / whole:.2f}")
+            self._say(field, value / whole)
+
+        slider.valueChanged.connect(moved)
+        moved(slider.value())
+        return slider, field_row(name, slider, text)
+
+    def _say(self, field, value):
+        if not self._filling:
+            self.changed.emit(field, value)
+
+    def show_one(self, one, colours=()):
+        """What the image ``one`` is and has; ``colours``: those it can have, as
+        ColourTiles.offer takes them."""
+        self._filling = True
+        try:
+            self.set_title(one.name)
+            self.reset_button.setVisible(one.changed)
+            self.why.setText(one.why)
+            self.why.setVisible(bool(one.why))
+            self.when_row.setVisible(bool(one.clock))
+            self.clock.setText(one.clock)
+            self.offset.setFullText(one.offset)
+            set_tone(self.offset, "warning" if one.far else None)
+            self.follows_row.setVisible(one.stays is not None)
+            self.follows.findChildren(QPushButton)[1 if one.stays else 0].setChecked(True)
+            self.take_button.setVisible(bool(one.take_words))
+            self.take_button.setText(one.take_words)
+            self.take_button.setToolTip(one.take_tip)
+            self.colour_row.setVisible(bool(one.colour))
+            if one.colour:
+                self.tiles.offer(colours, one.colour)
+            self.colormap_row.setVisible(bool(one.colormap))
+            if one.colormap:
+                self._show_colormap(one.colormap)
+            self.range_row.setVisible(bool(one.range))
+            for field, value in zip((self.low, self.high), one.range):
+                if field.value() != value:  # (what is typed stays as it is typed)
+                    field.setValue(value)
+            self.unit.setFullText(one.unit)
+            self.unit.setMinimumWidth(min(self.unit.fontMetrics().horizontalAdvance(one.unit) + 1, UNIT_MOST))
+            for slider, row, value, usual, whole in (
+                (self.gamma, self.gamma_row, one.gamma, one.usual[0], GAMMA_STEPS),
+                (self.top, self.top_row, one.top, one.usual[1], 100),
+            ):
+                row.setVisible(value is not None)
+                if value is not None:
+                    slider.setProperty("usual", round(usual * whole))
+                    slider.setValue(round(value * whole))
+        finally:
+            self._filling = False
+
+    def _show_colormap(self, name):
+        if self.colormap is None:
+            from .searchable_combobox import ColormapSelector
+
+            self.colormap = ColormapSelector(preferred_items=[name, "gray"])
+            self.colormap.colormapSelected.connect(lambda name: self._say("colormap", name))
+            self.colormap.colormapSeen.connect(lambda name: self._say("colormap", name))
+            self.colormap_row.layout().addWidget(field_row("Colormap", self.colormap))
+        elif self.colormap.currentText() != name:
+            self.colormap.setCurrentText(name)
+
+
+class LayersBlock(QWidget):
+    """The composite's part of the page. ``show_which``, ``show_layers``,
+    ``show_values``, ``show_drawing`` and ``one.show_one`` fill it; ``list`` says
+    what is done to a row, ``one`` what is set for the image that is chosen."""
+
+    add_wanted = pyqtSignal()
+    place_wanted = pyqtSignal()  # the Sun is not where the file has it
+    reset_wanted = pyqtSignal()
+    changed = pyqtSignal(dict)  # how all are drawn: fields of the Composite, what they are to be
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._caption, self._of_v = "", False  # (the lines of Stokes V are at levels in times its noise)
+        layout = _column(self, SPACE_XL)
+
+        self.waiting = QLabel()  # (what is said while the image is seen without its composite)
+        self.waiting.setObjectName("Hint")
+        self.waiting.setWordWrap(True)
+        layout.addWidget(self.waiting)
+
+        self.add_button = quiet_button("Add an image…", self.add_wanted.emit)
+        self.add_button.setAccessibleName("Add an image")
+        self.add_button.setToolTip(
+            "One more image into this picture: one that is open, one of the Sun then from Helioviewer, a file"
+        )
+        self.images = Section("Images in this picture", action=self.add_button)
+        rows = QWidget()
+        rows_layout = _column(rows, 2)
+        over = QHBoxLayout()
+        self.caption = QLabel()  # (what the numbers under it are)
+        self.caption.setObjectName("Caption")
+        over.addStretch()
+        over.addWidget(self.caption)
+        over.addSpacing(VALUES_END)
+        self.list = ImageRows(LayerRow)
+        rows_layout.addLayout(over)
+        rows_layout.addWidget(self.list)
+        self.images.body.addWidget(rows)
+        layout.addWidget(self.images)
+
+        self.one = ImageSettings()
+        self._place_of_one = QWidget()
+        _column(self._place_of_one).addWidget(self.one)
+        layout.addWidget(self._place_of_one)
+        self.drawing = self._drawing_section()
+        layout.addWidget(self.drawing)
+
+        self.place = QWidget()
+        place = _column(self.place, 0)
+        placed = QLabel("Placed by the coordinates in the files")
+        placed.setObjectName("Hint")
+        placed.setWordWrap(True)
+        self.place_button = link_button("Move the Sun to its place…", self.place_wanted.emit, flush=True)
+        self.place_button.setToolTip(
+            "For a radio image whose Sun is not where its file has it, as without a correction for the ionosphere"
+        )
+        place.addWidget(placed)
+        place.addWidget(self.place_button, 0, Qt.AlignLeft)
+        layout.addWidget(self.place)
+        self.show_which(False)
+
+    @property
+    def rows(self):
+        return self.list.rows
+
+    def _drawing_section(self):
         """From what strength on the images are coloured, and where their
         contours are."""
-        widget = QWidget()
-        line = QHBoxLayout(widget)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(SPACE_XS)
-        self.colour_switch = Switch("Colour from")
-        self.colour_entry = PercentEdit(0, 95)
-        self.contours_switch = Switch("Contours at")
-        self.contours_entry = PercentEdit(1, 99, 5, several=True)
-        for switch, entry, field in (
-            (self.colour_switch, self.colour_entry, "colour"),
-            (self.contours_switch, self.contours_entry, "contours"),
-        ):
-            switch.clicked.connect(lambda on, field=field: self.changed.emit(field, on))
-            line.addWidget(switch)
-            line.addWidget(entry)
-            if entry is self.colour_entry:
-                line.addStretch()
-        self.colour_entry.changed.connect(lambda values: self.changed.emit("floor", values[0] / 100))
-        self.contours_entry.changed.connect(
-            lambda values: self.changed.emit("levels", tuple(value / self._whole for value in values))
-        )
-        return widget
+        self.reset_button = quiet_button("Reset", self.reset_wanted.emit)
+        self.reset_button.setAccessibleName("Reset the composite")
+        self.reset_button.setToolTip("All images shown, in the colours and at the levels they had when it was made")
+        keeps_its_room(self.reset_button)
+        section = Section("How they are drawn", action=self.reset_button)
+        self.meaning = QLabel()  # (what the colours say)
+        self.meaning.setObjectName("Hint")
+        self.meaning.setWordWrap(True)
+        self.ways = segmented([name for name, _fields in WAYS], stretch=True)
+        self.ways.setProperty("tight", True)
+        self.ways.setAccessibleName("How they are drawn")
+        self.ways.chosen.connect(lambda index: self.changed.emit(dict(WAYS[index][1])))
+        self.scales = segmented(("Own peak", "Highest of all"), stretch=True)
+        self.scales.setProperty("tight", True)
+        self.own_button, self.one_button = self.scales.findChildren(QPushButton)
+        self.own_button.setToolTip("Every image is in full colour at its own peak: how strong they are, the key says")
+        self.scales.chosen.connect(lambda index: self.changed.emit({"scale": ("own", "one")[index]}))
+        self.scale_row = field_row("100% is", self.scales)
+        self.floor = PercentEdit(0, 95)
+        self.floor.setAccessibleName("Colour from, in per cent of the peak")
+        self.floor.changed.connect(lambda values: self.changed.emit({"floor": values[0] / 100}))
+        of_it = QLabel("of the peak")
+        of_it.setObjectName("Meta")
+        self.floor_row = field_row("Colour from", _line(self.floor, of_it))
+        self.levels = LevelChips(self._written, self._level_of)
+        self.levels.changed.connect(self._take_levels)
+        self.levels_row = field_row("Lines at, %", self.levels)
+        self.levels_name = self.levels_row.findChild(QLabel)
+        for row in (self.meaning, self.ways, self.scale_row, self.floor_row, self.levels_row):
+            section.body.addWidget(row)
+        return section
+
+    def lend_one(self, place=None):
+        """What can be set for the image that is chosen stands in the layout ``place``,
+        at its top, while that is on the page that is open; None: here again."""
+        place = place or self._place_of_one.layout()
+        if place.indexOf(self.one) < 0:
+            place.insertWidget(0, self.one)
+            self.one.show()  # (Qt would only have it come with the next events)
 
     # ------------------------------------------------------- what it shows
-    def show_which(self, composite):
-        """What is on screen: the composite, or the one image, of which there is
-        no more to say here."""
-        (self.composite_button if composite else self.image_button).setChecked(True)
-        self._on = composite
-        self._show_fold()
+    def show_which(self, composite, waiting=""):
+        """The composite is on screen, or the image alone: then it says no more than
+        that the others are ``waiting``."""
+        self.waiting.setText(waiting)
+        self.waiting.setVisible(bool(waiting) and not composite)
+        for part in (self.images, self._place_of_one, self.drawing, self.place):
+            part.setVisible(composite)
 
-    def show_layers(self, lines, caption="", folded=""):
-        """The rows for ``lines``, from the top down, and what the numbers in
-        them are. ``folded``: the words that stand for all of it, and for how the
-        images are drawn, until they are clicked on; "" has all of that there."""
-        while len(self.rows) > len(lines):
-            row = self.rows.pop()
-            row.hide()
-            self._rows.removeWidget(row)
-            row.deleteLater()
-        while len(self.rows) < len(lines):
-            row = LayerRow(self)
-            self.rows.append(row)
-            self._rows.addWidget(row)
-        for row, line in zip(self.rows, lines):
-            row.show_line(line)
-        self._keep_one_tab_stop()
+    def show_layers(self, lines, caption="", chosen=None):
+        """The rows for ``lines``, from the top down, what the numbers in them are,
+        and the number of the image that is ``chosen``."""
+        self.list.show_lines(lines, chosen)
         self._caption = caption
-        self.caption.setText(caption)
-        self.fold_button.setText(folded)
-        self._folds = bool(folded)
-        self._show_fold()
+        self._say_caption(caption)
 
     def show_values(self, values=None, caption=""):
-        """At the right of the rows the ``values`` of the images, by their
-        numbers, and what they are; without any what stood there before."""
+        """At the right of the rows the ``values`` of the images, by their numbers, and
+        what they are; without any what stood there before."""
         for row in self.rows:
             row.show_value(values and values[row.line.number])
-        self.caption.setText(caption if values else self._caption)
+        self._say_caption(caption if values else self._caption)
 
-    def show_drawing(self, composite, floor, levels, why_no_colour="", why_one="", as_made=False):
-        """How the ``composite`` is drawn, from the part ``floor`` and at the
-        parts ``levels`` of the peaks (of Stokes V, times its noise): as far as
-        there is something to choose, nothing without a ``floor``.
-        ``why_no_colour``: why its images cannot have colours; ``why_one``: why
+    def _say_caption(self, text):
+        self.caption.setText(text)
+        self.caption.setVisible(bool(self._caption))
+
+    def show_drawing(self, composite, floor, levels, meaning="", why_no_colour="", why_one="", as_made=False):
+        """How the ``composite`` is drawn, from the part ``floor`` and at the parts
+        ``levels`` of the peaks (of Stokes V, times its noise): as far as there is
+        something to choose, nothing without a ``floor``. ``meaning``: what its colours
+        say. ``why_no_colour``: why its images cannot have colours; ``why_one``: why
         not one scale; ``as_made``: there is nothing to set back."""
-        kind = composite.kind
-        self._drawing.setVisible(floor is not None)
-        self._scales.setVisible(kind == "frequencies" and len(composite.layers) > 1)
-        of_v = kind == "polarization"
-        tips, self._whole = self._TIPS_OF_V if of_v else self._TIPS, 1 if of_v else 100
-        last = "Colour or contours: one of them has to stay"
-        for switch, on, other, tip, why in (
-            (self.colour_switch, composite.colour, composite.contours, tips["colour"], why_no_colour),
-            (self.contours_switch, composite.contours, composite.colour, tips["contours"], ""),
+        self._of_v = of_v = composite.kind == "polarization"
+        self.meaning.setText(meaning)
+        self.meaning.setVisible(bool(meaning))
+        self.reset_button.setVisible(not as_made)
+        self.ways.setVisible(floor is not None)
+        now = {"colour": composite.colour, "contours": composite.contours}
+        for button, (_name, fields), tip in zip(
+            self.ways.findChildren(QPushButton), WAYS, WAYS_TIPS_OF_V if of_v else WAYS_TIPS
         ):
-            why = why or (last if on and not other else "")
-            switch.setChecked(on)
-            switch.setEnabled(not why)
-            switch.setToolTip(why or tip)
-        self.colour_entry.setEnabled(composite.colour)
-        self.contours_entry.setEnabled(composite.contours)
-        self.colour_entry.set_values([round(100 * (floor or 0), 2)])
-        self.colour_entry.setToolTip(tips["floor"])
-        self.colour_entry.setAccessibleName("Colour from, in per cent of the peak")
-        self.contours_entry.set_steps(*((1, 999, 1, "σ") if of_v else (1, 99, 5, "%")))
-        self.contours_entry.set_values([round(self._whole * level, 2) for level in levels])
-        self.contours_entry.setToolTip(tips["levels"])
-        self.contours_entry.setAccessibleName(f"Contours at, in {'times the noise' if of_v else 'per cent of the peak'}")
+            why = why_no_colour if fields["colour"] else ""
+            button.setChecked(fields == now)
+            button.setEnabled(not why)
+            button.setToolTip(why or tip)
+        self.scale_row.setVisible(composite.kind == "frequencies" and len(composite.layers) > 1)
         (self.one_button if composite.scale == "one" else self.own_button).setChecked(True)
         self.one_button.setEnabled(not why_one)
         self.one_button.setToolTip(
             why_one or "Every image is in full colour at the highest peak of all, in brightness temperature"
         )
-        self.reset_button.setEnabled(not as_made)
-        self.reset_button.setToolTip(
-            "All images are shown, in the colours and at the levels they had when it was made" if as_made
-            else "All images shown, in the colours and at the levels they had when it was made"
+        self.floor_row.setVisible(floor is not None and composite.colour)
+        self.floor.set_values([round(100 * (floor or 0), 2)])
+        self.floor.setToolTip(
+            f"{'Stokes I is seen' if of_v else 'An image has a colour'} from this part of its peak on (wheel, arrow keys). "
+            "Until it is changed: from 5 σ above the noise on"
         )
-
-    def _fold(self):
-        self._unfolded = not self._unfolded
-        self._show_fold()
-
-    def _show_fold(self):
-        self.fold_button.setVisible(self._on and self._folds)
-        self._body.setVisible(self._on and (self._unfolded or not self._folds))
-        set_icon(self.fold_button, "chevron-down" if self._unfolded else "chevron-right", 14, ink="accent_text")
-        self.fold_button.setToolTip(
-            "Hide the images" if self._unfolded else "Show the images, a row for each, and how they are drawn"
+        self.levels_row.setVisible(floor is not None and composite.contours)
+        self.levels_name.setText("Lines at, σ" if of_v else "Lines at, %")
+        self.levels.setToolTip(
+            "At how many times its noise Stokes V has its lines" if of_v else "At what parts of its peak an image has its lines"
         )
+        self.levels.set_levels([round(level, 4) for level in levels], OFFERED_OF_V if of_v else OFFERED)
 
-    # ----------------------------------------------------------- the keys
-    def _keep_one_tab_stop(self, row=None):
-        """Tab comes to one row, the last one that had the keys or that of the
-        pane's image; the arrow keys go from there to the others."""
-        had = next((one for one in self.rows if one.focusPolicy() == Qt.StrongFocus), None)
-        own = next((one for one in self.rows if one.line.own), None)
-        stop = row or had or own or next(iter(self.rows), None)
-        for one in self.rows:
-            one.setFocusPolicy(Qt.StrongFocus if one is stop else Qt.ClickFocus)
+    # ----------------------------------------------------------- the levels
+    def _written(self, level):
+        return f"{level if self._of_v else 100 * level:.4g}"
 
-    def go_from(self, row, step):
-        """The keys go ``step`` rows down (or up) from ``row``."""
-        place = self.rows.index(row) + step
-        if 0 <= place < len(self.rows):
-            self._keep_one_tab_stop(self.rows[place])
-            self.rows[place].setFocus(Qt.TabFocusReason)
+    def _level_of(self, number):
+        """The level that a typed ``number`` is."""
+        return round(min(max(number, 1), 999), 1) if self._of_v else round(min(max(number, 1), 99) / 100, 4)
 
-
-class LayerRow(QFrame):
-    """An image of the composite: the eye that hides it, its colour, its name
-    and its value. A click makes it the image of the pane."""
-
-    marks_focus = True  # (ui.focus_ring lays no ring round it)
-
-    def __init__(self, block):
-        super().__init__(block)
-        self.setObjectName("LayerRow")
-        self.setFixedHeight(ROW_HEIGHT)
-        self.line, self._block = None, block
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 0, 6, 0)
-        layout.setSpacing(SPACE_S)
-        self.eye, self.swatch = QToolButton(), QToolButton()
-        for button, slot in (
-            (self.eye, lambda: self._turn_eye(alone=bool(QApplication.keyboardModifiers() & Qt.AltModifier))),
-            (self.swatch, self._ask_colour),
-        ):
-            button.setObjectName("RowButton")
-            button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
-            button.setFocusPolicy(Qt.NoFocus)  # (Space and the menu key do the same)
-            button.clicked.connect(slot)
-            layout.addWidget(button)
-        self.name, self.offset, self.value = QLabel(), QLabel(), QLabel()
-        self.offset.setObjectName("Meta")
-        self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(self.name)
-        layout.addWidget(self.offset)
-        layout.addWidget(self.value, 1)  # (with room for a longer one: it changes with the pointer)
-        self.stop_button = QToolButton()
-        self.stop_button.setObjectName("RowButton")
-        self.stop_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
-        set_icon(self.stop_button, "x", 14)
-        self.stop_button.setFocusPolicy(Qt.NoFocus)  # (so does its menu)
-        self.stop_button.setAccessibleName("Stop fetching")
-        self.stop_button.setToolTip("Do not wait for it")
-        self.stop_button.clicked.connect(lambda: self._block.stop_wanted.emit(self.line.number))
-        layout.addWidget(self.stop_button)
-        themed(self, lambda _palette: self._draw())
-
-    def show_line(self, line):
-        """The row says what is in ``line``, a :class:`Line`."""
-        before, self.line = self.line, line
-        # (every drawing lights all labels of the page: panels' show_image_context)
-        for label in (self.name, self.offset, self.value):
-            label.setEnabled(line.shown and line.drawn or label is self.value and not line.drawn)
-        self.value.setText(line.value)
-        self.offset.setText(line.offset)
-        if line == before:
-            return
-        self.name.setText(line.name)
-        set_tone(self.offset, "warning" if line.far else None)
-        self.value.setObjectName("" if line.drawn else "Meta")
-        set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
-        self.stop_button.setVisible(line.busy)
-        self.setToolTip(as_typed(line.tip))
-        self.value.setToolTip(line.value_tip)
-        self.setAccessibleName(" ".join(filter(None, (line.name, line.offset, line.value))))
-        self.setProperty("own", line.own)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self._draw()
-
-    def show_value(self, value=None):
-        """At the right the ``value`` of the image; None: what it said before."""
-        text = self.line.value if value is None or not self.line.drawn else value
-        if text != self.value.text():
-            self.value.setText(text)
-
-    def show_other(self, its=None):
-        """Another image is on the screen in the place of this one: ``its`` name,
-        offset and value (a composite_words.Row). None: this one again."""
-        its = its or self.line
-        for label, text in ((self.name, its.name), (self.offset, its.offset), (self.value, its.value)):
-            if text != label.text():
-                label.setText(text)
-
-    def _draw(self):
-        if self.line is None:
-            return
-        shown = self.line.shown
-        set_icon(self.eye, "eye" if shown else "eye-off")
-        self.eye.setToolTip(f"{'Hide' if shown else 'Show'} it (Alt+click: it alone, or all again)")
-        self.swatch.setIcon(_swatch(self.line, self.devicePixelRatioF()))
-        self.swatch.setEnabled(bool(self.line.colour))
-        self.swatch.setToolTip("Another colour…" if self.line.colour else self.line.given)
-
-    # ------------------------------------------------- what is done to it
-    def _turn_eye(self, alone=False):
-        self._block.eye_clicked.emit(self.line.number, alone)
-
-    def _ask_colour(self):
-        self._block.colour_wanted.emit(self.line.number, self.swatch.mapToGlobal(QPoint(0, self.swatch.height())))
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
-            self._block.image_wanted.emit(self.line.number)
-
-    def contextMenuEvent(self, event):
-        self._block.menu_wanted.emit(self.line.number, event.globalPos())
-
-    def keyPressEvent(self, event):
-        key = event.key()
-        if key in (Qt.Key_Return, Qt.Key_Enter):
-            self._block.image_wanted.emit(self.line.number)
-        elif key == Qt.Key_Space:
-            self._turn_eye(alone=bool(event.modifiers() & Qt.AltModifier))
-        elif key == Qt.Key_Delete:
-            self._block.remove_wanted.emit(self.line.number)
-        elif key in (Qt.Key_Down, Qt.Key_Up):
-            self._block.go_from(self, 1 if key == Qt.Key_Down else -1)
-        else:
-            super().keyPressEvent(event)
-
-
-def _swatch(line, ratio):
-    """The colour of an image as a small tile, or those it has from left to
-    right; an outline alone where it is not seen."""
-    side = round(SWATCH * ratio)
-    pixmap = QPixmap(side, side)
-    pixmap.setDevicePixelRatio(ratio)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    fill = QColor(line.colour)
-    if line.colours:
-        fill = QLinearGradient(0, 0, SWATCH, 0)
-        for place, colour in enumerate(line.colours):
-            fill.setColorAt(place / (len(line.colours) - 1), QColor(colour))
-    if line.shown and line.drawn:
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(fill)
-        painter.drawRoundedRect(QRectF(0, 0, SWATCH, SWATCH), 4, 4)
-    else:
-        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_2"]), 1.2))
-        painter.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3.5, 3.5)
-    painter.end()
-    icon = QIcon(pixmap)
-    icon.addPixmap(pixmap, QIcon.Disabled)  # (one that cannot be chosen is no fainter for it)
-    return icon
+    def _take_levels(self):
+        """Others are pressed. Without any there are no lines, if there are colours."""
+        levels = tuple(self.levels.levels())
+        self.changed.emit({"levels": levels} if levels else {"contours": False})

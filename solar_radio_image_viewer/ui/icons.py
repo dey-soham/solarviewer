@@ -13,9 +13,9 @@ they are sharp at any scale and nobody has to set them again.
 - ``draw_icon(painter, "ruler", rect, colour)``: for what paints itself.
 - ``icon_url("check", colour)``: for a style sheet.
 
-16 pixels in buttons, rows and menus, 20 on tools, 14 for chevrons beside words
-and small marks, 32 where there is nothing else yet. ``DRAWINGS`` says what each
-means and where it stands.
+16 pixels in buttons and rows, 20 on tools, 14 for the chevrons and ticks beside
+words, 32 where there is nothing else yet. ``DRAWINGS`` says what each means and
+where it stands.
 """
 
 import os
@@ -41,28 +41,28 @@ DRAWINGS = {
     "folder-plus": "a new folder: Qt's file window",
     "house": "the home folder: lists of files",
     "file": "a file of no kind that SolarViewer opens: lists of files",
-    "image": "an image: lists of files, recent files, the image at a time of a spectrum",
+    "image": "an image: lists of files, recent files; to open it: spectrum, Helioviewer",
     "images": "several images: a folder of them, the example of the start page",
     "spectrum": "a dynamic spectrum: lists of files, recent files",
-    "table": "a table of CASA: lists of files on a server",
+    "table": "a table of CASA: lists of files, its window",
     "scroll-text": "a log: Log files",
     "app-window": "a session: lists of files, recent files",
     "history": "the last session: recent files",
     "server": "a server: start page",
     "cloud-download": "Get data…: start page",
     # what every program has
-    "save": "Save: header, tool bars of plots",
+    "save": "Save: headers, tool bars of plots",
     "copy": "Copy: values of the calculator",
     "search": "find: before the words of every search field",
-    "settings-2": "the settings of one thing: overlays, plots, annotations",
+    "settings-2": "the settings of one thing: overlays, plots, the window Open",
     "ellipsis": "more: what a bar has no room for",
-    "plus": "one more, larger: a tab, the zoom, letters",
-    "minus": "smaller: the zoom, letters; a box ticked for a part",
+    "plus": "one more, larger: a tab, a server, the zoom",
+    "minus": "smaller: the zoom; a box ticked for a part",
     "x": "close, take away: windows, banners, rows, fields",
-    "trash-2": "delete: annotations",
-    "undo-2": "back to the view before: plots",
-    "redo-2": "on to the view after: plots",
-    "refresh-cw": "read or ask again: lists of files, logs",
+    "trash-2": "delete: a region, annotations",
+    "undo-2": "undo: annotations; the view before: plots",
+    "redo-2": "the view after: plots",
+    "refresh-cw": "read or ask again: lists of files, logs, Solar activity",
     "check": "chosen, done: menus, lists, check boxes",
     "dot": "chosen, one of a few: menus, radio buttons",
     "eye": "seen, a click hides it: images in the picture",
@@ -82,7 +82,7 @@ DRAWINGS = {
     "arrow-up": "the folder above: lists of files",
     # what is said
     "info": "news: messages",
-    "circle-check": "done: messages",
+    "circle-check": "done: messages, first steps",
     "triangle-alert": "look here: messages",
     "circle-alert": "wrong: messages",
     "circle-help": "a question: messages",
@@ -110,8 +110,8 @@ DRAWINGS = {
     "contours": "Contours",
     "scale-bar": "Scale bar",
     # several images
-    "combine": "Combine: header",
-    "square": "one image on the page",
+    "combine": "Combine: header; into one picture: Helioviewer",
+    "square": "one image: alone on the page, how far it reaches",
     "columns-2": "two images side by side",
     "columns-3": "three images side by side",
     "grid-2x2": "four images on the page",
@@ -122,13 +122,13 @@ DRAWINGS = {
     # through time
     "play": "Play: strip, videos, Helioviewer",
     "pause": "Pause: strip, videos, Helioviewer",
-    "clock": "a time to go to: dynamic spectrum",
+    "clock": "a time: to go to in a spectrum, written on a picture",
     "calendar": "a day to choose: fields that hold one",
     "chart-line": "Light curves and spectra…: page Time",
-    "film": "Save video…: page Time",
+    "film": "a video: page Time, Helioviewer",
     # other windows
-    "activity": "Solar activity…: page Info",
-    "telescope": "Images of the Sun (Helioviewer)…: page Info",
+    "activity": "Solar activity: page Info, its events on a picture",
+    "telescope": "Images of the Sun (Helioviewer): page Info, its first page",
     # Qt's file window
     "monitor": "this computer",
     "list": "names only",
@@ -313,6 +313,7 @@ def add_clear_button(field):
     cross = field.findChild(QAction, "_q_qlineeditclearaction")
     button = next(widget for widget in cross.associatedWidgets() if widget is not field)
     seen = button.isVisibleTo(field)
+    cross.setText("Clear")
     set_icon(cross, "x")  # (Qt's own is of one grey in both themes)
     button.setVisible(seen)  # (a change of its action shows it)
 

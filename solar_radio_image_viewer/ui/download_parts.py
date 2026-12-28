@@ -1,33 +1,39 @@
-"""Pieces both downloader windows (ui.download_window) are made of: the small
-widgets, the files timeline, the wrapping log, questions asked in the
-background, and the labelled wait for their first import. :func:`abandon` also
-serves the solar events viewer."""
+"""Pieces that the two sides of "Get data" (ui.download_window) are made of: the
+small widgets, the line of time with the images on it, the wrapping log, questions
+asked in the background, and the labelled wait for their first import.
+:func:`abandon` also serves the solar events viewer."""
 
 import importlib
 import os
 import re
 import sys
 import threading
+from bisect import bisect_left
+from datetime import timedelta
 
-from PyQt5.QtCore import QEvent, QObject, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QColor, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor
+from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, pyqtSignal, pyqtSlot
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
     QComboBox,
+    QFrame,
+    QHBoxLayout,
     QLabel,
-    QPushButton,
     QSizePolicy,
     QStyle,
     QStyleOptionComboBox,
     QStylePainter,
-    QToolTip,
+    QTextEdit,
+    QToolButton,
     QWidget,
 )
 
 from .background import Cancelled, run_in_thread
-from .controls import Switch
-from .styles import theme_manager
-from .widgets import segmented
+from .icons import set_icon
+from .item_delegates import KIND_ROLE, NOTE_ROLE
+from .styles import FIELD_INSET, FONT_CAPTION, SPACE_S, SPACE_XS, text_font, theme_manager
+from .timeline import EPOCH, Scale
+from .widgets import elided_path
 
 LOG_LINES_SHOWN = 500  # the full log is in the log file
 
@@ -129,24 +135,6 @@ def _label(text="", role=None):
     return label
 
 
-def _segments(labels):
-    """Checkable buttons for ``labels`` in one segmented group on a filled
-    track (the header look). Returns (group, buttons)."""
-    buttons = []
-    for text in labels:
-        button = QPushButton(text)
-        button.setCheckable(True)
-        button.setAutoDefault(False)
-        buttons.append(button)
-    return segmented(buttons), buttons
-
-
-def _switch(checked=True):
-    switch = Switch()
-    switch.setChecked(checked)
-    return switch
-
-
 def _size_text(mb):
     if mb is None:
         return "size varies"
@@ -192,6 +180,21 @@ class SteadyCombo(QComboBox):
         self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.setMinimumContentsLength(12)
 
+    def add(self, text, value=None, note="", tip="", icon=None):
+        """A choice ``text`` that stands for ``value``; ``note`` is said of it, in
+        small, in the open list alone."""
+        self.addItem(text, value)
+        for role, said in ((NOTE_ROLE, note), (Qt.ToolTipRole, tip), (Qt.DecorationRole, icon)):
+            if said:
+                self.setItemData(self.count() - 1, said, role)
+
+    def add_heading(self, text):
+        """``text`` over the choices that come next; not to be chosen itself."""
+        self.addItem(text)
+        row = self.model().item(self.count() - 1)
+        row.setData("heading", KIND_ROLE)
+        row.setFlags(Qt.NoItemFlags)
+
     def shown_text(self):
         """The choice as it is written, and the option it is drawn with."""
         option = QStyleOptionComboBox()
@@ -210,69 +213,287 @@ class SteadyCombo(QComboBox):
         painter.end()
 
 
+class LinkText(QLabel):
+    """Rich text that wraps. The Tab key reaches the links in it, and passes
+    it by when there are none."""
+
+    def __init__(self, role=""):
+        super().__init__()
+        self.setObjectName(role)
+        self.setTextFormat(Qt.RichText)
+        self.setWordWrap(True)
+        self.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
+        self.setFocusPolicy(Qt.NoFocus)
+
+    def setText(self, text):
+        super().setText(text)
+        self.setFocusPolicy(Qt.StrongFocus if "<a " in text else Qt.NoFocus)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason):  # (Qt would wait for another Tab to come to the link)
+            self.focusNextPrevChild(event.reason() == Qt.TabFocusReason)
+
+
+class FolderField(QFrame):
+    """The folder of a download: the one chosen, and what is added to it in
+    a muted colour. Whole in its tooltip; where that does not fit, what lies
+    between the two ends is left out first. A click chooses another, and so does
+    the button at its end."""
+
+    def __init__(self, choose, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Field")
+        self._choose = choose
+        self._base = self._added = ""
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(FIELD_INSET, 0, 1, 0)
+        layout.setSpacing(SPACE_XS)
+        self.label = QLabel()
+        self.label.setTextFormat(Qt.RichText)
+        self.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        layout.addWidget(self.label)
+        self.button = QToolButton()
+        self.button.setObjectName("RowButton")
+        self.button.setFixedSize(24, 24)
+        self.button.setToolTip("Choose another folder")
+        self.button.setAccessibleName("Choose another folder")
+        self.button.clicked.connect(lambda: self._choose())
+        set_icon(self.button, "folder-open")
+        layout.addWidget(self.button)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def show_folder(self, base, added):
+        self._base, self._added = base, added
+        self.setToolTip(f"{base}{added}\nClick to choose another folder")
+        self._write()
+
+    def _write(self):
+        metrics, room = self.label.fontMetrics(), max(0, self.label.width() - 2)
+        base = _short_home(self._base)
+        for added in (self._added, f"{os.sep}…{os.sep}{os.path.basename(self._added)}"):
+            if metrics.horizontalAdvance(base + added) <= room:
+                break
+        else:
+            shown = elided_path(metrics, base + self._added, room)
+            added = self._added if self._added and shown.endswith(self._added) else ""
+            base = shown[: len(shown) - len(added)]
+        palette = theme_manager.palette
+        # (as dim as the rest while the form is locked)
+        muted = palette["text_3" if self.isEnabled() else "text_off"]
+        self.label.setText(_escape(base) + _muted(added, muted))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._write()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.EnabledChange:
+            self._write()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
+            self._choose()
+
+
 class Timeline(QWidget):
-    """One pill per expected file across the window, a solid bar when there
-    are too many to tell apart; once the archive has answered, a tick
-    where each file it holds falls (gaps show), its time in its tooltip."""
+    """Where in a stretch of time there are images: a tick for each, over the
+    hours, so that gaps are seen. The time of the one under the pointer stands
+    over it.
+
+    ``set_range(start, end)`` is the stretch and ``set_times(times)`` the images
+    in it, in order; till these are known ``expect(step)`` draws a faint one
+    every ``step`` seconds. ``set_mark(when, name)`` names a moment ("your
+    image"). With ``set_taken(number)`` only that one will be got, and another
+    is picked with a click or the arrow keys, which ``picked`` sends."""
+
+    picked = pyqtSignal(int)
+    WORDS, TICKS, HOURS = 18, 16, 24  # px: what is said over the ticks, these, and what is under them
+    REACH = 8  # px: so near to a tick the pointer is on it
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.count = 0
-        self.positions = None
-        self.names = []
-        self.setFixedHeight(12)
+        self.start = self.end = None
+        self.times = None
+        self.step = None
+        self.taken = None
+        self.mark = None  # (when, name)
+        self._under = None  # the one the pointer is on
+        self.setMouseTracking(True)
+        self.setFixedHeight(self.WORDS + self.TICKS + self.HOURS)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setAccessibleName("The images across the time")
 
-    def set_count(self, count):
-        self.count = count or 0
-        self.positions = None
+    def set_range(self, start, end):
+        self.start, self.end = start, end
         self.update()
 
-    def set_positions(self, positions, names=()):
-        """Ticks at ``positions``, fractions (0 to 1) of the window, each
-        with its name."""
-        self.positions = [min(max(p, 0.0), 1.0) for p in positions]
-        self.names = list(names)
-        self.count = len(self.positions)
+    def set_times(self, times):
+        self.times, self.step, self._under = list(times), None, None
+        self._changed()
+
+    def expect(self, step):
+        self.times, self.step, self._under = None, step, None
+        self._changed()
+
+    def set_mark(self, when, name=""):
+        self.mark = (when, name) if when is not None else None
         self.update()
 
-    def name_at(self, x):
-        """The name of the tick nearest ``x`` pixels, None away from any."""
-        if not self.positions or not self.names:
+    def set_taken(self, number):
+        self.taken = number
+        self._changed()
+
+    def _changed(self):
+        self.setFocusPolicy(Qt.StrongFocus if self.taken is not None else Qt.NoFocus)
+        said = f"{len(self.times)}, from {self._text(self.times[0])} to {self._text(self.times[-1])}" if self.times else ""
+        if said and self.taken is not None:
+            said = f"{self._text(self.times[self.taken])} is taken, of {said}"
+        self.setAccessibleDescription(said)
+        self.update()
+
+    # ------------------------------------------------------- where things are
+    def x_of(self, when):
+        """The middle of the tick of ``when``: whole at both ends."""
+        share = (when - self.start).total_seconds() / max((self.end - self.start).total_seconds(), 1)
+        return 1.5 + min(max(share, 0.0), 1.0) * (self.width() - 3)
+
+    def number_at(self, x):
+        """The image whose tick is nearest to ``x`` pixels, None away from any."""
+        if not self.times:
             return None
-        middles = [self._left_of(p) + 2 for p in self.positions]
-        nearest = min(range(self.count), key=lambda i: abs(middles[i] - x))
-        return self.names[nearest] if abs(middles[nearest] - x) <= 8 else None
+        moment = self.start + (self.end - self.start) * ((x - 1.5) / max(self.width() - 3, 1))
+        after = bisect_left(self.times, moment)
+        near = [number for number in (after - 1, after) if 0 <= number < len(self.times)]
+        nearest = min(near, key=lambda number: abs(self.x_of(self.times[number]) - x))
+        return nearest if abs(self.x_of(self.times[nearest]) - x) <= self.REACH else None
 
-    def _left_of(self, position):
-        """Where a tick, 4 px wide, begins: whole at both ends of the window."""
-        return 1 + int(round(position * (self.width() - 6)))
+    def _text(self, when):
+        """The time of an image, with its day where there are several."""
+        return f"{when:%H:%M:%S}" if self.start.date() == self.end.date() else f"{when.day} {when:%b %H:%M:%S}"
 
-    def event(self, event):
-        if event.type() == QEvent.ToolTip:
-            QToolTip.showText(event.globalPos(), self.name_at(event.pos().x()) or "", self)
-            return True
-        return super().event(event)
+    # ---------------------------------------------------- the mouse and the keys
+    def _point_at(self, x):
+        under = self.number_at(x) if x is not None else None
+        if under != self._under:
+            self._under = under
+            self.setCursor(Qt.PointingHandCursor if under is not None and self.taken is not None else Qt.ArrowCursor)
+            self.update()
 
-    def paintEvent(self, event):
-        if not self.count:
+    def mouseMoveEvent(self, event):
+        self._point_at(event.x())
+
+    def leaveEvent(self, event):
+        self._point_at(None)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        number = self.number_at(event.x())
+        if event.button() == Qt.LeftButton and self.taken is not None and number is not None:
+            self.picked.emit(number)
+
+    def keyPressEvent(self, event):
+        steps = {Qt.Key_Left: self.taken and self.taken - 1, Qt.Key_Right: self.taken is not None and self.taken + 1,
+                 Qt.Key_Home: 0, Qt.Key_End: len(self.times or ()) - 1}
+        if self.taken is None or not self.times or event.key() not in steps:
+            super().keyPressEvent(event)
             return
+        number = min(max(steps[event.key()], 0), len(self.times) - 1)
+        if number != self.taken:
+            self.picked.emit(number)
+
+    # --------------------------------------------------------------- the drawing
+    def _columns(self):
+        """(the columns of pixels with a tick, how wide each is): they touch
+        where there are too many to be told apart."""
+        if self.times is None and self.step:
+            number = int((self.end - self.start).total_seconds() // self.step) + 1
+            if number * 4 > self.width():
+                return [], 0
+            return [int(self.x_of(self.start + timedelta(seconds=self.step * at))) for at in range(number)], 3
+        columns = sorted({int(self.x_of(when)) for when in self.times or ()})
+        return columns, 3 if len(columns) * 6 <= self.width() else 2 if len(columns) * 4 <= self.width() else 1
+
+    def paintEvent(self, _event):
+        if self.start is None:
+            return
+        palette = theme_manager.palette
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        painter.setFont(text_font(FONT_CAPTION))
+        foot = self.WORDS + self.TICKS
+        self._paint_hours(painter, palette, foot + SPACE_XS)
+        columns, wide = self._columns()
+        colour = "text_3" if self.taken is not None else "accent_text"
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme_manager.palette["curve"]))
-        width, y, h, gap = self.width(), 3, 6, 3
-        if self.positions is not None:
-            for p in self.positions:
-                painter.drawRoundedRect(self._left_of(p), y, 4, h, 2, 2)
-        elif self.count * (gap + 4) > width:  # too many to tell apart: one bar
-            painter.drawRoundedRect(0, y, width, h, 3, 3)
-        else:
-            pill = (width - gap * (self.count - 1)) / float(self.count)
-            for i in range(self.count):
-                x = int(round(i * (pill + gap)))
-                painter.drawRoundedRect(x, y, int(round(pill)), h, 3, 3)
+        painter.setBrush(QColor(palette["line" if self.times is None else colour]))
+        for x in columns:
+            painter.drawRect(QRectF(x - wide // 2, self.WORDS, wide, self.TICKS))
+        if self.times is None and self.step and not columns:  # (too many: a band)
+            painter.drawRect(QRectF(0, self.WORDS, self.width(), self.TICKS))
+        if self.taken is not None and self.times:
+            painter.setBrush(QColor(palette["accent_text"]))
+            painter.drawRect(QRectF(int(self.x_of(self.times[self.taken])) - 2, self.WORDS - 2, 5, self.TICKS + 4))
+        said = None
+        if self._under is not None:
+            x = self.x_of(self.times[self._under])
+            painter.setBrush(QColor(palette["text"]))
+            painter.drawRect(QRectF(int(x) - 1, self.WORDS - 2, 3, self.TICKS + 4))
+            said = self._write(painter, palette["text"], x, self._text(self.times[self._under]))
+        if self.mark is not None and self.start <= self.mark[0] <= self.end:
+            x = self.x_of(self.mark[0])
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(palette["text_2"]))
+            painter.drawRect(QRectF(int(x), self.WORDS - 4, 1, self.TICKS + 4 + SPACE_XS))
+            self._write(painter, palette["text_2"], x, self.mark[1], beside=said)
         painter.end()
+
+    def _write(self, painter, colour, x, text, beside=None):
+        """``text`` over ``x``, within the line; not where that would run into
+        ``beside``. Returns where it is."""
+        wide = QFontMetricsF(painter.font()).horizontalAdvance(text) + 2
+        place = QRectF(min(max(x - wide / 2, 0), self.width() - wide), 0, wide, self.WORDS - 4)
+        if beside is None or not place.adjusted(-SPACE_S, 0, SPACE_S, 0).intersects(beside):
+            painter.setPen(QColor(colour))
+            painter.drawText(place, Qt.AlignLeft | Qt.AlignVCenter, text)
+        return place
+
+    def _paint_hours(self, painter, palette, y):
+        painter.setPen(QPen(QColor(palette["line"]), 1))
+        painter.drawLine(QPointF(0, y + 0.5), QPointF(self.width(), y + 0.5))
+        ends = [(when - EPOCH).total_seconds() for when in (self.start, self.end)]
+        metrics, before = QFontMetricsF(painter.font()), -SPACE_S
+        for x, text in Scale(2, self.width() - 3, ends).ticks():
+            x, wide = x + 1.5, metrics.horizontalAdvance(text) + 2
+            painter.setPen(QPen(QColor(palette["edge"]), 1))
+            painter.drawLine(QPointF(x, y + 0.5), QPointF(x, y + 4))
+            place = QRectF(min(max(x - wide / 2, 0), self.width() - wide), y + 5, wide, self.HOURS - SPACE_XS - 5)
+            if place.left() >= before + SPACE_S:
+                painter.setPen(QColor(palette["text_3"]))
+                painter.drawText(place, Qt.AlignLeft | Qt.AlignVCenter, text)
+                before = place.right()
+
+
+class QuietText(QTextEdit):
+    """Small text without a frame that asks for ``lines`` lines and takes
+    what more room there is."""
+
+    def __init__(self, lines, parent=None):
+        super().__init__(parent)
+        self._lines = lines
+        self.setObjectName("QuietLog")
+        self.setReadOnly(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setLineWrapMode(QTextEdit.WidgetWidth)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setUndoRedoEnabled(False)  # (or every line ever shown is kept)
+        self.document().setDocumentMargin(0)  # (in line with what is above)
+
+    def sizeHint(self):
+        return QSize(100, int((self._lines + 0.5) * self.fontMetrics().lineSpacing()))
+
+    minimumSizeHint = sizeHint
 
 
 def render_log(view, lines):

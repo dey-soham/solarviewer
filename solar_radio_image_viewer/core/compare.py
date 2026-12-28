@@ -45,13 +45,10 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QShortcut,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
-    QTableWidget,
-    QTableWidgetItem,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -59,37 +56,34 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.differences import in_words
-from ..processing.regions import STATISTICS
-from ..tools.image_stats import IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, names_of
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
-from ..ui.controls import Switch
+from ..ui.empty_canvas import Small, SmallForm, Start
+from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import CONTROL_SMALL, _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
     discard,
-    kicker_row,
     link_button,
-    toggle_row,
     with_widest_digits,
 )
 from ..utils.saved_settings import saved
 from .compare_sync import (
     FRAME_NAMES,
     PaneSync,
-    SyncPopover,
     apart,
     format_angle,
     frame_kind,
     has_steps,
-    sync_button,
 )
 from .header import PageHeader, clock_text, without_spacecraft
+from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
+from .start_page import images_elsewhere
 from .status_line import PaneValues
 from .timeline import timeline_shown
 
@@ -117,21 +111,21 @@ VEIL_HOLD_MS = 900
 SPINNER_SIZE = 36  # the spinner's diameter, in points
 
 
-# The pages of the inspector for one image, and the pane's attribute with each
+# The pages of the inspector, and the pane's attribute with its part of each
+IMAGES = "Images"  # the page of more than one image (images_page.py): it has a part that is of all panes, too
 PAGES = (
     ("Display", "display_page"),
     ("Measure", "measure_page"),
     ("Time", "time_page"),
     ("Info", "info_page"),
-    ("Layers", "layers_page"),
+    (IMAGES, "layers_block"),
 )
-PANES = "Panes"  # the one of all of them, with more than one slot
 
 # How wide the inspector is, as it was left last, and between what it can be
 INSPECTOR_WIDTH = "main/inspector_width"
 INSPECTOR_PAGE = "main/inspector_page"
 INSPECTOR_SHOWN = "main/inspector_shown"
-WIDTH, NARROWEST, WIDEST = 336, 300, 440
+WIDTH, NARROWEST, WIDEST = 336, 316, 440  # (all of its tabs stand beside each other in the narrowest)
 PICTURE_LEAST = 400  # pixels that the image always has
 
 
@@ -446,234 +440,6 @@ def _repolish(widget):
     widget.style().polish(widget)
 
 
-def _stats_table(rows, letters):
-    """A table of ``rows`` with a column per pane, headed by the panes'
-    letters, in the KeyValue role; as tall as its rows."""
-    table = QTableWidget(len(rows), 1 + len(letters))
-    table.setObjectName("KeyValue")
-    table.verticalHeader().setVisible(False)
-    table.setHorizontalHeaderLabels([""] + list(letters))
-    table.setEditTriggers(QTableWidget.NoEditTriggers)
-    table.setSelectionMode(QTableWidget.NoSelection)
-    table.setFocusPolicy(Qt.NoFocus)
-    table.setShowGrid(False)
-    header = table.horizontalHeader()
-    header.setSectionResizeMode(0, header.ResizeToContents)
-    for column in range(1, 1 + len(letters)):
-        header.setSectionResizeMode(column, header.Stretch)
-    table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    row_height = table.fontMetrics().height() + 8
-    for row, label in enumerate(rows):
-        table.setItem(row, 0, QTableWidgetItem(label))
-        for column in range(1, 1 + len(letters)):
-            item = QTableWidgetItem("—")
-            item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            table.setItem(row, column, item)
-        table.setRowHeight(row, row_height)
-    table.setFixedHeight(row_height * len(rows) + header.sizeHint().height() + 2 * table.frameWidth())
-    table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-    return table
-
-
-class ComparePanel(QWidget):
-    """The inspector's Compare tab: the panes of the page, and what is
-    done to all of them at once."""
-
-    def __init__(self, page, parent=None):
-        super().__init__(parent)
-        self._page = page
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 16, 14, 16)
-        layout.setSpacing(20)
-
-        # The panes
-        block = QWidget()
-        block_layout = QVBoxLayout(block)
-        block_layout.setContentsMargins(0, 0, 0, 0)
-        block_layout.setSpacing(10)
-        row, self.panes_meta = kicker_row("Panes", "")
-        block_layout.addWidget(row)
-        self._rows = QVBoxLayout()
-        self._rows.setContentsMargins(0, 0, 0, 0)
-        self._rows.setSpacing(4)
-        block_layout.addLayout(self._rows)
-        layout.addWidget(block)
-
-        # The display of every pane
-        block = QWidget()
-        block_layout = QVBoxLayout(block)
-        block_layout.setContentsMargins(0, 0, 0, 0)
-        block_layout.setSpacing(10)
-        row, _aside = kicker_row("Display", "")
-        block_layout.addWidget(row)
-        self.full_axes_switch = Switch()
-        self.full_axes_switch.setToolTip(
-            "Show every pane's plot with its ticks and labels; off, each pane is "
-            "the image alone"
-        )
-        self.full_axes_switch.toggled.connect(page.set_full_axes)
-        self.colorbar_switch = Switch()
-        self.colorbar_switch.setToolTip(
-            "Show a colorbar under every pane's image, marked with the ends of its range"
-        )
-        self.colorbar_switch.toggled.connect(page.set_colorbar)
-        # Every pane's own overlay switches at once; on while all panes have it
-        self.overlay_switches = {}
-        self._following = False
-        for name, tip in (
-            ("solar_disk", "Draw the solar disk on every pane"),
-            ("grid", "Draw the coordinate grid on every pane"),
-            ("sun_grid", "Draw the Sun's longitudes and latitudes on every pane"),
-            ("scale_bar", "Draw a scale bar and a compass on every pane"),
-        ):
-            switch = Switch()
-            switch.setToolTip(tip)
-            switch.toggled.connect(
-                lambda on, name=name: self._following or page.set_overlay(name, on)
-            )
-            self.overlay_switches[name] = switch
-        switches = QGridLayout()
-        switches.setContentsMargins(0, 0, 0, 0)
-        switches.setHorizontalSpacing(6)
-        switches.setVerticalSpacing(6)
-        for index, (switch, label) in enumerate((
-            (self.full_axes_switch, "Axes"),
-            (self.colorbar_switch, "Colorbar"),
-            (self.overlay_switches["solar_disk"], "Solar disk"),
-            (self.overlay_switches["grid"], "Coordinate grid"),
-            (self.overlay_switches["sun_grid"], "Sun grid"),
-            (self.overlay_switches["scale_bar"], "Scale bar"),
-        )):
-            switch.setText(label)
-            switches.addWidget(toggle_row(switch), index // 2, index % 2)
-        block_layout.addLayout(switches)
-        apply_row = QHBoxLayout()
-        apply_row.setContentsMargins(0, 0, 0, 0)
-        apply_row.setSpacing(8)
-        self.apply_hint = QLabel("Colormap, stretch, gamma, range, overlays")
-        self.apply_hint.setObjectName("Hint")
-        self.apply_hint.setWordWrap(True)  # (gives way, rather than widening the tab)
-        apply_row.addWidget(self.apply_hint)
-        apply_row.addStretch()
-        self.apply_button = link_button("Apply to all panes", page.apply_display_to_all)
-        self.apply_button.setToolTip(
-            "Give every pane the active pane's colormap, stretch, gamma and "
-            f"overlays, and its range where the Stokes product and unit match.\n{OWN_COLOURS}"
-        )
-        apply_row.addWidget(self.apply_button)
-        block_layout.addLayout(apply_row)
-        layout.addWidget(block)
-
-        # The statistics of every pane: the region's, the image's
-        self._region_block, self._region_layout, self._region_hint = self._stats_block(
-            "Region", "Draw a rectangle or ellipse on a pane: the panes following it take it too"
-        )
-        layout.addWidget(self._region_block)
-        self._image_block, self._image_layout, self._image_hint = self._stats_block(
-            "Image", "Loads with the images"
-        )
-        layout.addWidget(self._image_block)
-        self._region_table = self._image_table = None
-        self._letters = None  # of the panes the tables have a column for
-        layout.addStretch()
-
-    @staticmethod
-    def _stats_block(title, hint):
-        """The block, its layout, and the hint that stands there until its table does."""
-        block = QWidget()
-        block_layout = QVBoxLayout(block)
-        block_layout.setContentsMargins(0, 0, 0, 0)
-        block_layout.setSpacing(10)
-        row, _aside = kicker_row(title, "")
-        block_layout.addWidget(row)
-        label = QLabel(hint)
-        label.setObjectName("Hint")
-        label.setWordWrap(True)
-        block_layout.addWidget(label)
-        return block, block_layout, label
-
-    def refresh_stats(self):
-        """The tables again, a column per pane, from each pane's own tables."""
-        page = self._page
-        if page.layout_size == 1:
-            return  # (this page is not there then, and tables take a while)
-        letters = [page.letter(pane) for pane in page.panes]
-        # (the names and the order of the page Measure, of what every image has)
-        of_region = [key for key in IN_A_REGION if key in STATISTICS]
-        of_image = [key for key in (*IN_AN_IMAGE, *IN_THE_BOX) if key in IMAGE_STATISTICS]
-        if letters != self._letters:
-            # (made anew at each image of a series they would take longer than it does)
-            for old in (self._region_table, self._image_table):
-                if old is not None:
-                    discard(old)
-            self._region_table = _stats_table(names_of(of_region).values(), letters)
-            self._image_table = _stats_table(names_of(of_image).values(), letters)
-            self._region_layout.addWidget(self._region_table)
-            self._image_layout.addWidget(self._image_table)
-            self._letters = letters
-        for table, hint, keys, own in (
-            (self._region_table, self._region_hint, of_region, lambda pane: (pane.stats_table,)),
-            (self._image_table, self._image_hint, of_image, lambda pane: (pane.image_stats_table, pane.noise_box.table)),
-        ):
-            shown = [not own(pane)[0].isHidden() for pane in page.panes]
-            for column, (pane, there) in enumerate(zip(page.panes, shown), start=1):
-                for row, key in enumerate(keys):
-                    text = next(rows.text(key) for rows in own(pane) if key in rows) if there else "—"
-                    table.item(row, column).setText(text)
-            table.setVisible(any(shown))
-            hint.setVisible(not any(shown))
-
-    def refresh(self):
-        """The rows follow the page's panes: letter, name, what it shows."""
-        if self._page.layout_size == 1:
-            return
-        while self._rows.count():
-            widget = self._rows.takeAt(0).widget()
-            if widget is not None:
-                discard(widget)
-        page = self._page
-        self.panes_meta.setText(f"{len(page.panes)} of {page.layout_size}")
-        for pane in page.panes:
-            letter = page.letter(pane)
-            row = QFrame()
-            row.setObjectName("Surface")
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(9, 5, 9, 5)
-            row_layout.setSpacing(8)
-            badge = QLabel(letter)
-            badge.setObjectName("PaneBadge")
-            badge.setProperty("letter", letter)
-            row_layout.addWidget(badge)
-            name = _Name()
-            name.setFullText(pane_name(pane) or "No image")
-            row_layout.addWidget(name)
-            caption = _Caption()
-            caption.setFullText(pane_caption(pane), _caption_tip(pane))
-            row_layout.addWidget(caption)
-            row_layout.addStretch()
-            if pane is page.active_pane:
-                editing = QLabel("editing")
-                editing.setObjectName("Meta")
-                row_layout.addWidget(editing)
-            self._rows.addWidget(row)
-        self.refresh_overlays()
-        self.refresh_stats()
-
-    def refresh_overlays(self):
-        """The overlay switches are on while every pane has the overlay."""
-        panes = self._page.panes
-        for name, switch in self.overlay_switches.items():
-            on = bool(panes) and all(overlay_box(pane, name).isChecked() for pane in panes)
-            if switch.isChecked() != on:
-                # (the row's look follows; the panes are not told)
-                self._following = True
-                try:
-                    switch.setChecked(on)
-                finally:
-                    self._following = False
-
-
 class PaneFrame(QFrame):
     """One pane of a page, with a header over it while the page shows
     more than one: the pane's letter on its colour, what the image is, the
@@ -700,7 +466,7 @@ class PaneFrame(QFrame):
         self.header.setObjectName("PaneHeader")
         self.header.setToolTip("Double-click: this image alone, and all of them again")
         self.header.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.header.customContextMenuRequested.connect(self._open_name_menu)
+        self.header.customContextMenuRequested.connect(lambda at: self.open_menu(self.header.mapToGlobal(at)))
         row = QHBoxLayout(self.header)
         row.setContentsMargins(8, 0, 4, 0)
         row.setSpacing(8)
@@ -720,18 +486,26 @@ class PaneFrame(QFrame):
         self.notice.hide()
         row.addWidget(self.notice)
         self.link_button = QToolButton()
+        self.link_button.setObjectName("RowButton")
+        self.link_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         self.link_button.setCheckable(True)
         self.link_button.setChecked(True)
         self.link_button.setAccessibleName("Follow the other panes")
         self.link_button.setAutoRaise(True)
         self.link_button.toggled.connect(lambda on: self._page.set_linked(self.pane, on))
         row.addWidget(self.link_button)
+        self.all_button = link_button("", lambda: self._page.enlarge(self.pane))
+        self.all_button.setToolTip("Show the images side by side again (a double-click on this line, too)")
+        self.all_button.hide()
+        row.addWidget(self.all_button)
         self.close_button = QToolButton()
+        self.close_button.setObjectName("RowButton")
+        self.close_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         self.close_button.setToolTip("Close this pane")
         self.close_button.setAccessibleName("Close pane")
-        set_icon(self.close_button, "x", 14)
+        set_icon(self.close_button, "x")
         self.close_button.setAutoRaise(True)
-        self.close_button.clicked.connect(lambda: self._page.remove_pane(self.pane))
+        self.close_button.clicked.connect(lambda: self._page.close_pane(self.pane))
         row.addWidget(self.close_button)
         self._layout.addWidget(self.header)
         self._layout.addWidget(pane, 1)
@@ -751,17 +525,19 @@ class PaneFrame(QFrame):
             self._page.enlarge(self.pane)
         return False
 
-    def _open_name_menu(self, at):
-        """What one wants with the image of this pane, or with its place."""
+    def open_menu(self, at):
+        """What one wants with the image of this pane, or with its place: a menu at the
+        place ``at`` of the screen."""
         self._page.player.stop()  # (it is of the image on screen)
         menu = self.pane.name_menu(self.header)
         menu.addSeparator()
         follows = menu.entry("Follow the other panes", self.link_button.click)
         follows.setCheckable(True)
         follows.setChecked(self.link_button.isChecked())
-        menu.entry("All images again" if self._page.enlarged() else "This image alone", lambda: self._page.enlarge(self.pane))
+        alone = self._page.enlarged is self.pane
+        menu.entry("All images again" if alone else "This image alone", lambda: self._page.enlarge(self.pane))
         menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
-        menu.popup(self.header.mapToGlobal(at))
+        menu.popup(at)
 
     def set_letter(self, letter):
         self.badge.setText(letter)
@@ -777,6 +553,14 @@ class PaneFrame(QFrame):
         # pane that was alone and one added to it had images of two sizes
         QApplication.sendEvent(self, QEvent(QEvent.StyleChange))
 
+    def set_enlarged(self, count):
+        """It has the room of all ``count`` panes, and offers the way back to
+        them; 0: it is one among the others."""
+        self.all_button.setText("Both images" if count == 2 else f"All {count} images")
+        self.all_button.setVisible(bool(count))
+        for button in (self.link_button, self.close_button):
+            button.setVisible(not count)
+
     def set_active(self, active):
         self.setProperty("active", "true" if active else "false")
         _repolish(self)
@@ -789,9 +573,10 @@ class PaneFrame(QFrame):
 
     def refresh(self):
         """The header follows the pane's image."""
-        name, words = pane_name(self.pane), pane_words(self.pane)
-        self.caption.setFullText(words or name or "No image", _caption_tip(self.pane))
-        self.name.setFullText(name if words else "")
+        words, name = self._page.told(self.pane)
+        tips = _caption_tip(self.pane), pane_name(self.pane), self.header.toolTip()
+        self.caption.setFullText(words, "\n".join(filter(None, tips)))
+        self.name.setFullText(name)
 
     def refresh_link(self):
         """The link toggle: on, off, or dimmed with the reason it cannot
@@ -803,7 +588,7 @@ class PaneFrame(QFrame):
         self.link_button.blockSignals(True)
         self.link_button.setChecked(on)
         self.link_button.blockSignals(False)
-        set_icon(self.link_button, "link-2" if on else "link-2-off", 14)
+        set_icon(self.link_button, "link-2" if on else "link-2-off")
         reason, badge = unfollowed(pane, page)
         opacity = 0.45 if reason else 1.0
         if getattr(self, "_link_opacity", None) != opacity:
@@ -880,32 +665,56 @@ def stays_behind(pane, page):
 
 
 class EmptySlot(QFrame):
-    """A slot of the grid without an image: offers to add one (``addRequested``)."""
+    """A slot of the grid without an image: it asks for one to be chosen
+    (``addRequested``), and offers the images that ``elsewhere()`` says are open in the
+    other tabs, as (path, what it is) (``pathRequested``)."""
 
     addRequested = pyqtSignal(int)  # the slot's index
+    pathRequested = pyqtSignal(int, str)  # ... and the path
 
-    def __init__(self, letter, index=0, parent=None):
+    def __init__(self, letter, index=0, elsewhere=tuple, parent=None):
         super().__init__(parent)
         self.setObjectName("EmptySlot")
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
-        layout.addStretch()
-        self.letter = letter
-        self.index = index
-        badge = QLabel(letter)
-        badge.setObjectName("PaneBadge")
-        badge.setProperty("letter", letter)
-        layout.addWidget(badge, 0, Qt.AlignHCenter)
-        self.add_button = QPushButton("Add image…")
-        self.add_button.setToolTip("Open a FITS file or CASA image in this pane")
-        self.add_button.clicked.connect(lambda: self.addRequested.emit(self.index))
-        layout.addWidget(self.add_button, 0, Qt.AlignHCenter)
-        hint = QLabel("or drop a file here")
-        hint.setObjectName("Hint")
-        layout.addWidget(hint, 0, Qt.AlignHCenter)
-        layout.addStretch()
+        self.letter, self.index, self._elsewhere, self._offered = letter, index, elsewhere, None
+        self.badge = QLabel(letter, self)
+        self.badge.setObjectName("PaneBadge")
+        self.badge.setProperty("letter", letter)
+        self._form = SmallForm(self)
+        self._form.pathRequested.connect(lambda path: self.pathRequested.emit(self.index, path))
+        self.offer()
+
+    @property
+    def add_button(self):
+        return self._form.button
+
+    @property
+    def others(self):
+        """The buttons of the images that are open in other tabs."""
+        return self._form.others
+
+    def offer(self):
+        """What can come here, as it is now."""
+        others = tuple(self._elsewhere())
+        if others != self._offered:
+            self._offered = others
+            start = Start("", "Open…", "An image to show here", lambda: self.addRequested.emit(self.index))
+            self._form.offer(Small("image", "No image here yet", "", start, "or drop an image here", others))
+            set_hand_cursor(self)
+            self._fit()
+
+    def _fit(self):
+        self.badge.adjustSize()
+        self.badge.move(9, 7)  # (where the header of a pane has it, which would have as much room)
+        self._form.fit(self.size() - QSize(0, 1), 2 * self.badge.y() + self.badge.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.offer()  # (others are open, or there is a pane less)
 
 
 class ImagePage(QWidget):
@@ -973,9 +782,6 @@ class ImagePage(QWidget):
         column.setMinimumWidth(PICTURE_LEAST)
         splitter.addWidget(column)
 
-        self.sync_popover = SyncPopover(self, self)  # (it goes with the page)
-        self._sync_button = sync_button(self)
-        self._sync_button.setAccessibleName("How the panes follow each other")
         self.inspector = self._build_inspector()
         self.inspector.setMinimumWidth(NARROWEST)
         self.inspector.setMaximumWidth(WIDEST)
@@ -1020,6 +826,7 @@ class ImagePage(QWidget):
             self._place_strip(alone)
         finally:
             self.layout().setEnabled(True)
+        self.cursor_values.refresh()
         if framed:
             self.header.refresh()
             self.lay_out()
@@ -1036,12 +843,22 @@ class ImagePage(QWidget):
     def _place_strip(self, alone):
         """The strip stands under the images, or, while they are ``alone``, over
         their foot when it is wanted."""
+        self._keep_foot_free()
         if alone:
             self._column.removeWidget(self._timelines)
             self._timelines.hide()
         else:
             self._column.addWidget(self._timelines)  # (which moves one that it has)
             self._timelines.setVisible(self._strip_wanted())
+
+    def _strip_height(self):
+        return self._timelines.sizeHint().expandedTo(self._timelines.minimumSizeHint()).height()
+
+    def _keep_foot_free(self):
+        """What lies over the images stands above the place where the strip comes."""
+        self._grid_host.setProperty(
+            COVERED, self._strip_height() if self.stands_alone() and self._strip_wanted() else 0
+        )
 
     def _strip_wanted(self):
         """Whether there are images to go through in any pane (so that the strip
@@ -1052,7 +869,7 @@ class ImagePage(QWidget):
         """The strip over the foot of images that are alone, or not."""
         strip, shown = self._timelines, shown and self._strip_wanted()
         if shown:
-            room, high = strip.parentWidget().rect(), strip.sizeHint().height()
+            room, high = strip.parentWidget().rect(), self._strip_height()
             strip.setGeometry(0, room.height() - high, room.width(), high)
             strip.raise_()
         strip.setVisible(shown)
@@ -1091,6 +908,8 @@ class ImagePage(QWidget):
     def _build_inspector(self):
         """The column at the right: which pane it is about while there are
         several, and its pages (each the active pane's)."""
+        from .images_page import ImagesPage
+
         inspector = QFrame()
         inspector.setObjectName("Inspector")
         layout = QVBoxLayout(inspector)
@@ -1103,15 +922,18 @@ class ImagePage(QWidget):
         self.inspector_tabs = QTabWidget()
         self.inspector_tabs.setObjectName("InspectorTabs")
         self.inspector_tabs.tabBar().setFocusPolicy(Qt.TabFocus)
-        self._page_stacks = {name: QStackedWidget() for name, _attribute in PAGES}
+        self.images_page = ImagesPage(self)
+        self._compare_panel = self.images_page.panes
+        self._page_stacks = {name: QStackedWidget() for name, _attribute in PAGES if name != IMAGES}
         for name, stack in self._page_stacks.items():
             self.inspector_tabs.addTab(stack, name)
-        self._compare_panel = ComparePanel(self)
-        self.inspector_tabs.addTab(ScrollPage(self._compare_panel, fades=True), PANES)
-        for name in ("Time", "Layers", PANES):
-            self.offer_page(name, False)  # (until there are several images, a composite, several panes)
+        self._page_stacks[IMAGES] = self.images_page.composites
+        self.inspector_tabs.addTab(ScrollPage(self.images_page, fades=True), IMAGES)
+        for name in ("Time", IMAGES):
+            self.offer_page(name, False)  # (until there are several to go through, or in sight)
         self.show_page(saved(INSPECTOR_PAGE, "Display"))
         self.inspector_tabs.tabBarClicked.connect(self._keep_page)
+        self.inspector_tabs.currentChanged.connect(self._page_shown)
         layout.addWidget(self.inspector_tabs, 1)
         self.cursor_values = PaneValues(self)
         return inspector
@@ -1120,6 +942,11 @@ class ImagePage(QWidget):
         """The page the user went to is the one a new tab begins with."""
         if index >= 0:
             QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_PAGE, self.inspector_tabs.tabText(index))
+
+    def _page_shown(self, _index):
+        """What the pages share is on the one that is open now."""
+        if self._active is not None:
+            self._active.place_settings()
 
     def _page_index(self, name):
         """The tab of the inspector's page ``name``, or None."""
@@ -1144,11 +971,13 @@ class ImagePage(QWidget):
 
     def refresh_pages(self):
         """The inspector has the pages the active pane needs: Time with images
-        to go through, Layers with a composite."""
+        to go through, Images with a composite, or with several panes."""
         pane = self._active
         if pane is not None:
             self.offer_page("Time", pane.timeline.wanted)
-            self.offer_page("Layers", pane.composite is not None)
+            self.offer_page(IMAGES, self.layout_size > 1 or pane.composite is not None)
+            self.images_page.refresh()
+            pane.place_settings()
 
     def _layout_choices(self):
         """The commands that give the page so many slots as LAYOUTS has them."""
@@ -1175,13 +1004,10 @@ class ImagePage(QWidget):
         self._editing_badge = QLabel("A")
         self._editing_badge.setObjectName("PaneBadge")
         layout.addWidget(self._editing_badge)
-        editing = QLabel("Editing")
-        editing.setObjectName("Label")
-        layout.addWidget(editing)
-        self._editing_name = _Name()
+        self._editing_name = _Words()
+        self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
         layout.addWidget(self._editing_name)
         layout.addStretch()
-        layout.addWidget(self._sync_button)
         self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
         layout.addWidget(self._editing_apply)
         row.hide()
@@ -1197,7 +1023,7 @@ class ImagePage(QWidget):
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
         name = pane_name(pane)
-        self._editing_name.setFullText(name or "No image")
+        self._editing_name.setFullText(pane_words(pane) or name or "No image", name)
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
             "Give every pane this pane's colormap, stretch, gamma and overlays, "
@@ -1296,6 +1122,23 @@ class ImagePage(QWidget):
             self._active.canvas.setFocus()
         self._place_panes()
         self.refresh_timelines()
+        share_anew(self)
+
+    def close_pane(self, pane):
+        """The user closes ``pane``: the last one that is left has the page alone."""
+        self.remove_pane(pane)
+        if len(self.panes) == 1:
+            self.set_layout(1)
+
+    def move_pane(self, start, end):
+        """The pane that is at the place ``start`` among the panes goes to the place
+        ``end``: the others move up, and an empty slot stays where it is."""
+        there = [index for index, pane in enumerate(self.slots) if pane is not None]
+        panes = self.panes
+        panes.insert(end, panes.pop(start))
+        for index, pane in zip(there, panes):
+            self.slots[index] = pane
+        self._place_panes()
 
     def series_changed(self):
         """The images a pane goes through are others: its timeline may come
@@ -1310,6 +1153,7 @@ class ImagePage(QWidget):
         """The strip under the images comes and goes with what there is to go
         through."""
         self.refresh_pages()
+        self._keep_foot_free()
         wanted = self._strip_wanted()
         if wanted != self._timelines.isVisibleTo(self) and not self.stands_alone():
             self._timelines.setVisible(wanted)
@@ -1396,6 +1240,13 @@ class ImagePage(QWidget):
         """Where the panes are in the grid: pane -> (row, column)."""
         return {pane: place for pane, place in zip(self.slots, _positions(self.layout_size)) if pane is not None}
 
+    def told(self, pane):
+        """(what the image of ``pane`` is, the name of its file where another pane
+        says the same of its own: two versions of one image)."""
+        name, words = pane_name(pane), pane_words(pane)
+        alike = words and any(pane_words(other) == words for other in self.panes if other is not pane)
+        return words or name or "No image", name if alike else ""
+
     def letter(self, pane):
         """The letter of ``pane``'s slot (its badge)."""
         return LETTERS[self.slots.index(pane)]
@@ -1416,7 +1267,8 @@ class ImagePage(QWidget):
         self.refresh_pages()
         for other, frame in self.frames.items():
             frame.set_active(other is pane)
-        self._compare_panel.refresh()
+        self._compare_panel.refresh_overlays()
+        self._compare_panel.refresh_stats()
         self.refresh_sync()
         self.header.refresh()
         self.update_title()
@@ -1426,10 +1278,10 @@ class ImagePage(QWidget):
 
     def pane_changed(self, pane):
         """``pane``'s image changed: its header and the title follow."""
-        frame = self.frames.get(pane)
-        if frame is not None:
-            frame.refresh()
-        self._compare_panel.refresh()
+        for frame in self.frames.values():
+            frame.refresh()  # (two that say the same say their files' names)
+        self._compare_panel.refresh_overlays()
+        self._compare_panel.refresh_stats()
         self._show_editing()
         self.refresh_sync()
         self.header.refresh()
@@ -1463,6 +1315,7 @@ class ImagePage(QWidget):
         if on:
             pane.take_range_switch()
             self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def sync_all(self):
@@ -1473,35 +1326,33 @@ class ImagePage(QWidget):
         for pane in self.panes:
             if pane is not self._active:
                 self.sync.linked(pane)
+        share_anew(self)
         self.refresh_sync()
 
     def refresh_sync(self):
-        """The Synced button, the popover, the headers' link toggles and
-        the status bar say which panes are in sync."""
+        """The page Images, the headers' link toggles and the status bar say
+        which panes are in sync."""
         shared = [(what, " ".join(map(self.letter, panes))) for what, panes in self.sync.shared()]
-        self._sync_button.setText(shared[0][1] if shared else "")
-        set_icon(self._sync_button, "link-2" if shared else "link-2-off")
-        said = [f"Panes {letters} follow each other on {what}" for what, letters in shared]
-        self._sync_button.setToolTip(
-            "\n".join([*(said or ["The panes go their own way"]), "Click for how the panes follow each other"])
-        )
+        everyone = " ".join(map(self.letter, self.panes))
         for frame in self.frames.values():
             frame.refresh_link()
-        if self.sync_popover.isVisible():
-            self.sync_popover.refresh()
+        self._compare_panel.refresh_rows()
+        self._compare_panel.refresh_following()
         self.cursor_values.clear()
         # (a page behind the one shown is drawn, too, and has no say then)
         if self.layout_size > 1 and self.isVisibleTo(self.window()):
             count = len([pane for pane in self.panes if pane.current_image_data is not None])
             said = f"{count} image{'s' if count != 1 else ''}"
-            said += "".join(f" · {what} synced on {letters}" for what, letters in shared)
+            said += "".join(
+                f" · {'all' if letters == everyone else letters} follow each other on {what}" for what, letters in shared)
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
+            said = said if count else ""  # (there is nothing to say of panes without an image)
             status = self.window().statusBar()
             # (each drawing of a pane comes here, too: what a new one says of
             # its view stays until it, or the panes in sync, change)
-            if said != self._sync_said or status.currentMessage() != (self.sync.note or None):
+            if said != self._sync_said or said and status.currentMessage() != (self.sync.note or None):
                 status.showMessage(said)
             self._sync_said = said
 
@@ -1517,7 +1368,7 @@ class ImagePage(QWidget):
         )
 
     def regions_changed(self):
-        """A region drawn (or mirrored): the Compare tab's tables follow,
+        """A region drawn (or mirrored): the tables of the page Images follow,
         and the window's commands on a region."""
         self._compare_panel.refresh_stats()
         window = self.window()
@@ -1546,12 +1397,13 @@ class ImagePage(QWidget):
 
     def _apply_compact(self):
         """Each pane drawn the way the layout wants: compact (no title)
-        with more than one slot, with the axes and the colorbar the page's
-        switches ask for. Returns the panes that will draw again."""
-        compact = self.layout_size > 1
-        wanted = (compact, compact and self.full_axes, compact and self.colorbar)
+        beside others, with the axes and the colorbar the page's switches ask
+        for; one that has the room of all as an image alone. Returns the panes
+        that will draw again."""
         redrawing = []
         for pane in self.panes:
+            compact = self.layout_size > 1 and pane is not self._enlarged
+            wanted = (compact, compact and self.full_axes, compact and self.colorbar)
             if (pane.compact_plot, pane.pane_axes, pane.pane_colorbar) != wanted:
                 pane.compact_plot, pane.pane_axes, pane.pane_colorbar = wanted
                 if pane.current_image_data is not None:
@@ -1660,12 +1512,12 @@ class ImagePage(QWidget):
     def combined(self):
         """How more than one image is looked at here, in a word or two; "" while
         an image is shown alone."""
-        pane = self._active
-        if self.layout_size > 1:
-            return "Side by side"
+        pane, beside = self._active, "Side by side" if self.layout_size > 1 else ""
+        if beside and self.enlarged is None:
+            return beside
         if pane.shown_composite() is not None:
             return "Composite"
-        return "Difference" if pane.compared_on_screen() is not None else ""
+        return "Difference" if pane.compared_on_screen() is not None else beside
 
     def show_alone(self):
         """The image of the active pane alone: the other panes go, a composite
@@ -1681,6 +1533,11 @@ class ImagePage(QWidget):
         elif pane.compared is not None:
             pane.show_difference("")
 
+    @property
+    def enlarged(self):
+        """The pane that has the room of all while the others wait unseen, or None."""
+        return self._enlarged
+
     def enlarge(self, pane):
         """``pane`` has the room of all, the others wait unseen; or all are in
         sight again."""
@@ -1688,9 +1545,20 @@ class ImagePage(QWidget):
         self.set_active_pane(pane)
         self._place_panes()
 
-    def enlarged(self):
-        """Whether one pane has the room of all."""
-        return self._enlarged is not None
+    def _images_elsewhere(self):
+        """The images of the other tabs, for a slot without one."""
+        return images_elsewhere(self.window(), self.panes)
+
+    def _open_beside_others(self, slot, path):
+        """The image ``path``, open in another tab, comes into ``slot``: of a folder of
+        which no pane here has an image, the one nearest in time to that of the active
+        pane, as its button says."""
+        active = self._active
+        folders = {os.path.dirname(pane.source_path()) for pane in self.panes if pane.imagename}
+        if active is not None and active.imagename and os.path.dirname(path) not in folders:
+            path = active.nearest_in_its_folder(path)
+        if path:
+            self.open_in_new_pane(path, slot)
 
     @staticmethod
     def _fitting_layout(count):
@@ -1798,12 +1666,13 @@ class ImagePage(QWidget):
                 frame.set_letter(LETTERS[index])
                 frame.set_single(single)
                 frame.set_closable(len(self.panes) > 1)
+                frame.set_enlarged(len(self.panes) if pane is self._enlarged else 0)
                 self._grid.addWidget(frame, row, column)
                 frame.show()  # (only what is shown takes its room in the grid)
             else:
-                slot = EmptySlot(LETTERS[index], index)
+                slot = EmptySlot(LETTERS[index], index, self._images_elsewhere)
                 slot.addRequested.connect(self.add_image)
-                set_hand_cursor(slot)
+                slot.pathRequested.connect(self._open_beside_others)
                 self._grid.addWidget(slot, row, column)
                 slot.show()
                 self._slots.append(slot)
@@ -1814,7 +1683,7 @@ class ImagePage(QWidget):
         for column in range(3):
             self._grid.setColumnStretch(column, 1 if column < columns else 0)
         self.setAcceptDrops(not single)
-        self.offer_page(PANES, not single)
+        self.refresh_pages()
         self._editing_row.setVisible(not single)
         self.cursor_values.clear()
         self.show_frame()
@@ -1942,6 +1811,8 @@ class ImagePage(QWidget):
         """``pane`` now shows the image called ``name``: the tab follows."""
         self._pane_names[pane] = name
         self.update_title()
+        for slot in self._slots:
+            slot.offer()  # (of the folder of this one another image is no longer its nearest)
 
     def pane_passes(self, pane):
         """Another image is on the screen of ``pane``, before its own: its

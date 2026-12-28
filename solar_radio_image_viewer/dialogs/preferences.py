@@ -69,7 +69,7 @@ LONGEST = "Window system"  # the longest row name of the tabs, so that their fie
 
 # The tabs, and what somebody who looks for one in the finder may call what it has
 TABS = {
-    "Appearance": "theme dark light size bigger smaller text font zoom of everything ui scale window system x11 wayland",
+    "Appearance": "theme dark light size bigger larger smaller text letters font zoom of everything ui scale window system x11 wayland",
     "Images": "usual look colormap stretch gamma instruments presets scroll zoom timeline strip",
     "Startup": "start last session reopen updates casa data newer download",
     "Storage": "cache clear delete free disk full space downloads kept copies previews masks",

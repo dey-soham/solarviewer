@@ -133,14 +133,15 @@ ROLES = {
     # What is pressed
     "PrimaryButton": "the one main action of a window or dialog, filled with the accent",
     "GhostButton": "a quiet button, no ground until the pointer is on it: Cancel, Reset, \"Run in background\"",
-    "LinkButton": "a text button that goes somewhere (\"RMS box…\"; flush=\"true\": its text lines up "
+    "LinkButton": "a text button that goes somewhere (\"Show folder\"; flush=\"true\": its text lines up "
     "with the text above and below it; inline=\"true\": no higher than its text)",
-    "SmallLink": "the same in small type (\"Clear cache\")",
+    "SmallLink": "the same in small type, in a line of text (\"Clear cache\")",
     "IconOnlyNBGButton": "a quiet button that is an icon",
     "RowButton": "a small one, in a row of a list",
     "AloneButton": "an icon by itself in the main window's header (on=\"true\": part of the button that says how "
     "images are combined, tinted as that)",
-    "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text; "
+    "NavButton": "a quiet button in a bar (opens=\"true\": a menu, with an arrow after its text, or "
+    "after its colour, swatch=\"true\"; "
     "opens=\"bare\": without one, \"…\")",
     "PlayButton": "the round button that plays a series (playing=\"true\": while it does)",
     "StripButton": "a quiet button of the strip under the picture: words, or two lines of them",
@@ -162,7 +163,6 @@ ROLES = {
     "HeadingField": "a QLineEdit that is a heading in the same way: the name of what is under it",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch (it paints itself)",
-    "SmallCheck": "a QCheckBox in small type",
     "Chip": "a QCheckBox on a ground of its own: one of a row where any number can be on (ui.widgets.chips)",
     "Segmented": "a QWidget holding a row of checkable buttons, one of them on (ui.widgets.segmented)",
     "LevelChip": "a QPushButton, a level of contours that is drawn or not, and the \"+\" after them (ui/level_chips.py)",
@@ -191,7 +191,8 @@ ROLES = {
     "WorkResult": "the large part of such a window, with what it makes",
     "WorkFoot": "its last line: what is going to happen, and the main button (a line above)",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
-    "tone=\"info\", \"success\", \"warning\" or \"error\"; under=\"line\": it keeps away from the one over it)",
+    "tone=\"info\", \"success\", \"warning\" or \"error\"; under=\"line\": it keeps away from the one over it, "
+    "over=\"edges\": and from what is under it, which goes from edge to edge)",
     # What lies over the page
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
@@ -218,7 +219,7 @@ ROLES = {
     "OtherImage": "a QPushButton: an image that is open elsewhere, in the small form of the page",
     # Rows of cards
     "ChoiceRow": "a QFrame row of the card that starts a composite (live=\"true\": it can be made)",
-    "LayerRow": "a QFrame row of an image in a composite (own=\"true\": that of the pane)",
+    "LayerRow": "a QFrame row of the page Images (chosen=\"true\": what stands under the rows is about it)",
     # Panes side by side
     "PaneFrame": "a QFrame round one pane of a compare page (active=\"true\": its controls are at the right)",
     "PaneHeader": "the row over a pane: its badge, name, facts and buttons",
@@ -507,6 +508,9 @@ def _grounds(p):
     QFrame#ImageWell QLabel {{
         color: {DARK_TOKENS['text_3']};
     }}
+    QFrame#ImageWell QLabel#Heading {{
+        color: {DARK_TOKENS['text']};
+    }}
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_TOKENS['accent_text']};
     }}
@@ -522,6 +526,10 @@ def _grounds(p):
     }}
     QFrame#MessageBanner[under="line"] {{
         margin-top: {SPACE_M}px;
+    }}
+    /* (what is under it goes from edge to edge) */
+    QFrame#MessageBanner[over="edges"] {{
+        margin-bottom: {SPACE_M}px;
     }}
     QFrame#MessageBanner[tone="success"] {{
         background-color: {p['success_soft']};
@@ -819,6 +827,10 @@ def _buttons(p):
     QPushButton#GhostButton {{
         padding: 0px 10px;
     }}
+    /* (beside a heading: ui.controls.Section) */
+    QPushButton#GhostButton[dense="true"] {{
+        min-height: {CONTROL_SMALL}px;
+    }}
     QPushButton#NavButton {{
         padding: 0px {SPACE_S}px;
         min-width: 0px;
@@ -832,6 +844,9 @@ def _buttons(p):
     QPushButton#NavButton[opens="bare"]::menu-indicator {{
         image: none;
         width: 0px;
+    }}
+    QPushButton#NavButton[swatch="true"] {{
+        text-align: left;
     }}
     /* (a push button gives its icon 4 px more: 28 by 28 round one of 16) */
     QPushButton#IconOnlyNBGButton {{
@@ -872,7 +887,7 @@ def _buttons(p):
     QToolButton {{
         padding: 5px 4px 4px 5px;
     }}
-    QToolButton#RowButton, QToolButton#IconOnlyNBGButton {{
+    QToolButton#RowButton {{
         padding: 0px;
         min-width: {CONTROL_SMALL}px;
         min-height: {CONTROL_SMALL}px;
@@ -999,7 +1014,7 @@ def _buttons(p):
     QToolButton#FoldHeading {{
         border-radius: {RADIUS_S}px;
         padding: 0px {SPACE_XS}px 0px 0px;
-        min-height: 24px;
+        min-height: {CONTROL_SMALL - 3}px;
         color: {p['text']};
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
@@ -1271,7 +1286,7 @@ def _fields(p):
         color: {p['text']};
         border: none;
         border-radius: {RADIUS}px;
-        padding: 0px {SPACE_S}px 0px {FIELD_INSET}px;
+        padding: 0px {SPACE_S + 6}px 0px {FIELD_INSET}px;  /* (as wide as its list, which has a column of ticks) */
     }}
     QComboBox:!editable:hover {{
         background-color: {p['fill_hover']};
@@ -1385,10 +1400,6 @@ def _ticks(p):
     QRadioButton::indicator:checked:disabled {{
         image: {tick('dot', 'text_off')};
     }}
-    QCheckBox#SmallCheck {{
-        font-size: {FONT_CAPTION}pt;
-        color: {p['text_2']};
-    }}
 
     /* One of a row where any number can be on: a tick of its own on a ground of its own */
     QCheckBox#Chip {{
@@ -1411,9 +1422,6 @@ def _ticks(p):
     }}
     QCheckBox#Chip:checked:hover {{
         background-color: {p['accent_soft_press']};
-    }}
-    QCheckBox#SmallCheck:disabled {{
-        color: {p['text_off']};
     }}
     QCheckBox#Chip:disabled, QCheckBox#Chip:checked:disabled {{
         color: {p['text_off']};
@@ -1573,13 +1581,13 @@ def _tabs(p):
         background-color: {p['fill_hover']};
     }}
     QTabBar#DocumentTabs::close-button {{
-        image: url({icon_url('x', p['text_2'], 14)});
+        image: url({icon_url('x', p['text_2'], 16)});
         subcontrol-position: right;
         subcontrol-origin: padding;
         margin-left: 2px;
-        width: 12px;  /* (which draws it as large as on a button) */
-        height: 12px;
-        padding: 2px;
+        width: 16px;
+        height: 16px;
+        padding: 1px;  /* (Qt draws it in a box of 20: 16 are left, as on a button) */
     }}
     QTabBar#DocumentTabs::close-button:hover {{
         background-color: {p['fill_press']};
@@ -1623,6 +1631,12 @@ def _lists(p):
     QAbstractItemView::item:selected {{
         background-color: {p['accent_soft']};
         color: {p['text']};
+    }}
+    QAbstractItemView::item:disabled {{
+        color: {p['text_off']};
+    }}
+    QAbstractItemView::item:selected:disabled {{
+        background-color: {p['fill']};
     }}
     /* (as large as the step from a row to those under it, 16 px: SourceTree) */
     QTreeView::branch {{
@@ -1717,7 +1731,7 @@ def _rows(p):
     QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{
         background-color: {p['fill']};
     }}
-    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[own="true"], QFrame#ServerRow[selected="true"],
+    QFrame#ChoiceRow[chosen="true"], QFrame#LayerRow[chosen="true"], QFrame#ServerRow[selected="true"],
     QPushButton#PlaceRow[current="true"] {{
         background-color: {p['accent_soft']};
     }}
@@ -1760,7 +1774,6 @@ def _start_page(p):
         border: none;
         padding: 0px {SPACE_S}px;
         min-height: {CONTROL_HEIGHT}px;
-        text-align: left;
         font-weight: 400;
     }}
     QPushButton#StartCard:hover, QPushButton#RecentTile:hover, QPushButton#OtherImage:hover {{
@@ -1816,10 +1829,6 @@ def _panes(p):
     QFrame#PaneHeader {{
         border-top-left-radius: {RADIUS - 1}px;
         border-top-right-radius: {RADIUS - 1}px;
-    }}
-    QFrame#PaneHeader QToolButton {{
-        padding: {SPACE_XS}px;
-        border-radius: {RADIUS_S}px;
     }}
     QLabel#PaneBadge {{
         font-size: {FONT_CAPTION}pt;
@@ -1966,6 +1975,7 @@ def _bars_of_progress(p):
         border-radius: 2px;
         min-height: 4px;
         max-height: 4px;
+        color: transparent;  /* (Qt writes "40%" over it, of which 4 px are seen) */
     }}
     QProgressBar::chunk, QProgressBar#ThinProgress::chunk, QProgressBar#JobBar::chunk {{
         background-color: {p['accent_text']};
@@ -1974,6 +1984,9 @@ def _bars_of_progress(p):
     QStatusBar {{
         background-color: {p['window']};
         border-top: 1px solid {p['line']};
+    }}
+    QStatusBar[bare="true"] {{
+        border-top-color: {p['window']};
     }}
     QStatusBar, QStatusBar QLabel {{
         color: {p['text_3']};

@@ -161,14 +161,19 @@ def radio_type(text):
     return found.group(1) if found else ""
 
 
-def _radio_title(event_type, class_text, frequency):
+def burst_name(class_text):
+    """What a radio burst of the class "III/2", or one of none, is called."""
     kind = radio_type(class_text)
     if kind == "CTM":
         return "Radio continuum"
-    if kind:
-        return f"Type {kind} burst{'' if kind in ('II', 'IV', 'V') else 's'}"
-    name = "Radio noise storm" if event_type == "RNS" else "Radio burst"
-    return f"{name} at {frequency}" if event_type in ("RBR", "RNS") and frequency != "—" else name
+    return f"Type {kind} burst{'' if kind in ('II', 'IV', 'V') else 's'}" if kind else "Radio burst"
+
+
+def _radio_title(event_type, class_text, frequency):
+    if radio_type(class_text) or event_type not in ("RBR", "RNS"):
+        return burst_name(class_text)
+    name = "Radio noise storm" if event_type == "RNS" else burst_name("")
+    return f"{name} at {frequency}" if frequency != "—" else name
 
 
 def day_rows(events, bursts, cmes, day):

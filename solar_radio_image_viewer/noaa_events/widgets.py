@@ -1,9 +1,8 @@
 """
 Widgets of the solar events viewer: clickable thumbnails, the zoomable image
-view, the full-size image viewer and the events table.
+view, a line that gives way and the events table.
 """
 
-import logging
 import re
 from contextlib import contextmanager
 from PyQt5.QtWidgets import (
@@ -12,39 +11,33 @@ from PyQt5.QtWidgets import (
     QGraphicsPixmapItem,
     QGraphicsScene,
     QGraphicsView,
-    QStackedLayout,
     QLabel,
     QTableWidget,
     QTableWidgetItem,
     QHeaderView,
-    QScrollArea,
+    QPushButton,
     QSizePolicy,
     QStyle,
     QStyleOption,
-    QDialog,
 )
 from PyQt5.QtCore import QLineF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFontMetrics, QPainter, QPen, QPixmap
 from ..ui.activity import ActivityLabel
-from ..ui.download_parts import abandon
+from ..ui.icons import set_icon
 from ..ui.styles import (
     CONTROL_HEIGHT,
+    DARK_TOKENS,
     FONT_CAPTION,
     SPACE_L,
     SPACE_S,
     SPACE_XS,
-    set_hand_cursor,
     text_font,
     theme_manager,
     themed,
 )
-from ..ui.widgets import button_bar, dialog_layout, empty_note
+from ..ui.widgets import empty_note
 
-from .workers import MOVIE_NO_STILL, NO_ANSWER, ImageLoader, ImageUrlResolver
-logger = logging.getLogger(__name__)
-
-
-from ..ui.geometry import fit_to_screen
+from .workers import MOVIE_NO_STILL, NO_ANSWER
 
 TONE_ROLE = Qt.UserRole + 1  # the palette key of a table cell's text
 SORT_ROLE = Qt.UserRole + 2  # what a cell sorts by, when not its text
@@ -116,6 +109,20 @@ def megabytes_text(done, total):
     if total:
         return f"{done / 1e6:.1f} of {total / 1e6:.1f} MB"
     return f"{done / 1e6:.1f} MB"
+
+
+def icon_button(icon, name, keys, slot):
+    """A quiet button that is an ``icon``: its tooltip has the ``name`` of what
+    it does and the ``keys`` for it."""
+    button = QPushButton()
+    button.setObjectName("IconOnlyNBGButton")
+    button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+    set_icon(button, icon)
+    button.setAccessibleName(name)
+    button.setToolTip(f"{name} ({keys})")
+    button.setAutoDefault(False)
+    button.clicked.connect(lambda: slot())
+    return button
 
 
 def bring_up(window):
@@ -223,11 +230,24 @@ class ClickableLabel(QLabel):
             self.loading.move(self.rect().center() - self.loading.rect().center())
 
 
+class _TimeLine(QGraphicsLineItem):
+    """A line down a picture that can have any colour: light, with a dark edge,
+    in both themes as the well is black in both."""
+
+    def paint(self, painter, _option, _widget=None):
+        for colour, width in ((QColor(0, 0, 0, 160), 3), (QColor(DARK_TOKENS["accent_text"]), 1)):
+            pen = QPen(colour, width)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.drawLine(self.line())
+
+
 class ImageZoomView(QGraphicsView):
     """One image on the black well: it opens fitted and stays fitted through
     resizes until it is zoomed. The wheel zooms at the pointer, a drag pans."""
 
     hovered = pyqtSignal(float, float)  # image pixels
+    zoom_changed = pyqtSignal(float)  # its scale, 1.0 = one image pixel per screen pixel
     MAX_SCALE = 16.0
 
     def __init__(self, parent=None):
@@ -246,10 +266,9 @@ class ImageZoomView(QGraphicsView):
         self._marker = self._new_line()
         self._marker_rest = []  # the lines of a figure with more than one time axis
         self._fitted = True
-        themed(self, self._style_marker)
 
     def _new_line(self):
-        line = QGraphicsLineItem()
+        line = _TimeLine()
         line.setZValue(1)
         line.hide()
         self.scene().addItem(line)
@@ -257,12 +276,6 @@ class ImageZoomView(QGraphicsView):
 
     def _lines(self):
         return [self._marker, *self._marker_rest]
-
-    def _style_marker(self, palette):
-        pen = QPen(QColor(palette["accent_text"]), 1)
-        pen.setCosmetic(True)
-        for line in self._lines():
-            line.setPen(pen)
 
     def set_image(self, image):
         """Show the QImage ``image`` at Fit."""
@@ -275,11 +288,35 @@ class ImageZoomView(QGraphicsView):
         """The whole image in view, and so it stays through resizes."""
         self._fitted = True
         self.fitInView(self._picture, Qt.KeepAspectRatio)
+        self._note_zoom()
 
     def actual_size(self):
         """One image pixel to one screen pixel."""
         self._fitted = False
         self.resetTransform()
+        self._note_zoom()
+
+    def zoom_in(self):
+        self._zoom_by(1.25)
+
+    def zoom_out(self):
+        self._zoom_by(1 / 1.25)
+
+    def _zoom_by(self, factor):
+        rect = self._picture.boundingRect()
+        if rect.isEmpty():
+            return
+        scale = self.transform().m11()
+        wanted = min(self.MAX_SCALE, scale * factor)
+        if wanted <= min(self.viewport().width() / rect.width(), self.viewport().height() / rect.height()):
+            self.fit()  # nothing outside it left to see
+            return
+        self._fitted = False
+        self.scale(wanted / scale, wanted / scale)
+        self._note_zoom()
+
+    def _note_zoom(self):
+        self.zoom_changed.emit(self.transform().m11())
 
     def set_marker(self, image_x):
         """A vertical line at ``image_x``, ``None`` removes it."""
@@ -290,7 +327,6 @@ class ImageZoomView(QGraphicsView):
         being the image's own edges, and no others."""
         while len(self._lines()) < len(marks):
             self._marker_rest.append(self._new_line())
-            self._style_marker(theme_manager.palette)
         height = self._picture.boundingRect().height()
         lines = self._lines()
         for line, (image_x, top, bottom) in zip(lines, marks):
@@ -304,17 +340,8 @@ class ImageZoomView(QGraphicsView):
 
     def wheelEvent(self, event):
         steps = event.angleDelta().y() / 120
-        if not steps or self._picture.pixmap().isNull():
-            return
-        rect = self._picture.boundingRect()
-        least = min(self.viewport().width() / rect.width(), self.viewport().height() / rect.height())
-        scale = self.transform().m11()
-        wanted = min(self.MAX_SCALE, scale * 1.25 ** steps)
-        if wanted <= least:
-            self.fit()  # nothing outside it left to see
-            return
-        self._fitted = False
-        self.scale(wanted / scale, wanted / scale)
+        if steps:
+            self._zoom_by(1.25 ** steps)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -326,111 +353,6 @@ class ImageZoomView(QGraphicsView):
         where = self.mapToScene(event.pos())
         if self.scene().sceneRect().contains(where):
             self.hovered.emit(where.x(), where.y())
-
-
-class FullImageViewer(QDialog):
-    """Dialog to view high-resolution image. ``save``, if given, is what its
-    Save high-res… button calls."""
-
-    def __init__(self, parent, title, page_url, save=None, event_date=None):
-        super().__init__(parent)
-        self.event_date = event_date  # what a file naming its own date has to agree with
-        self.setWindowTitle(f"{title}: high resolution")
-        self.setWindowFlags(
-            Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
-        )
-        fit_to_screen(self, 1920, 1080)
-        self.page_url = page_url
-        set_hand_cursor(self)
-
-        layout = dialog_layout(self)
-
-        # The spinner and messages until the image is here, then the image
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setObjectName("ImageWell")
-
-        self.img_label = ClickableLabel()
-        self.img_label.setAlignment(Qt.AlignCenter)
-        self.img_label.start_loading("Finding the high-resolution image…")
-        self.scroll.setWidget(self.img_label)
-
-        self.zoom_view = ImageZoomView()
-        self.well = QStackedLayout()
-        self.well.addWidget(self.scroll)
-        self.well.addWidget(self.zoom_view)
-        layout.addLayout(self.well, 1)
-
-        extras = [("Save high-res…", save)] if save else []
-        buttons, _ = button_bar(secondary=("Close", self.accept), extras=extras)
-        layout.addWidget(buttons)
-
-        # Close, the window's X and Escape all end here
-        self.finished.connect(self._leave_workers)
-        self.downloader = None
-
-        # Start Resolve
-        self.resolve_url()
-
-    def resolve_url(self):
-        self.resolver = ImageUrlResolver(self.page_url)
-        self.resolver.found.connect(self.on_url_found)
-        self.resolver.start()
-
-    def _leave_workers(self):
-        """The image is no longer wanted: nobody waits for what is under way."""
-        for worker in (self.resolver, self.downloader):
-            if worker is not None:
-                abandon(worker)
-
-    def on_url_found(self, full_url):
-        try:
-            if not self.isVisible() and not self.parent():
-                return
-
-            if not full_url:
-                self.img_label.stop_loading()
-                self.img_label.setText("Could not find the high-resolution image.")
-                return
-
-            self.img_label.start_loading("Downloading the image…")
-
-            # Download
-            self.downloader = ImageLoader(full_url, event_date=self.event_date)
-            self.downloader.loaded.connect(self.on_image_loaded)
-            self.downloader.error.connect(self.on_image_error)
-            self.downloader.received.connect(self.on_image_received)
-            self.downloader.start()
-        except RuntimeError:
-            pass
-
-    def on_image_received(self, done, total):
-        self.img_label.start_loading(f"Downloading the image… {megabytes_text(done, total)}")
-
-    def on_image_error(self, error_msg):
-        """Handle image download error safely."""
-        try:
-            if self.isVisible():
-                self.img_label.stop_loading()
-                self.img_label.setText(image_problem(error_msg))
-        except RuntimeError:
-            pass  # Widget was deleted
-
-    def on_image_loaded(self, data):
-        try:
-            if not self.isVisible():
-                return
-
-            self.img_label.stop_loading()
-            pixmap = QPixmap()
-            if pixmap.loadFromData(data):
-                self.img_label.setPixmap(pixmap)
-                self.zoom_view.set_image(pixmap.toImage())
-                self.well.setCurrentWidget(self.zoom_view)
-            else:
-                self.img_label.setText("The image could not be read.")
-        except RuntimeError:
-            pass
 
 
 def _sort_key(text):
@@ -483,6 +405,7 @@ class EventTable(QTableWidget):
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.horizontalHeader().setHighlightSections(False)  # (bold over a chosen row, and wider than its column)
         self._filling = False
+        self._to_fit = False  # its columns, once it is on show
         self.give_way = ()  # the columns that are cut short when the width runs out, one after the other
         self.verticalHeader().setVisible(False)
         self.setAlternatingRowColors(True)
@@ -568,7 +491,11 @@ class EventTable(QTableWidget):
 
     def fit_columns(self):
         """Each column as wide as what it holds, and what is left of the width
-        shared out, so a scroll bar only shows when they do not fit."""
+        shared out, so a scroll bar only shows when they do not fit. That takes
+        a while: a table that is not on show has it done once it is."""
+        self._to_fit = not self.isVisible()
+        if self._to_fit:
+            return
         self.resizeColumnsToContents()
         header = self.horizontalHeader()
         if header.length() > self.viewport().width():
@@ -594,6 +521,11 @@ class EventTable(QTableWidget):
         super().resizeEvent(event)
         self.empty_note.setGeometry(self.viewport().rect().adjusted(SPACE_L, 0, -SPACE_L, 0))
         self.fit_columns()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._to_fit:
+            self.fit_columns()
 
     @contextmanager
     def filling(self):

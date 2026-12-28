@@ -188,15 +188,15 @@ class WindowDialogsMixin:
         """Light curves and more of the images of the folder, beside them:
         the one window of it, on the ``page`` of that name if there is one."""
         try:
-            with busy("Opening the time series…", self):
+            with busy("Opening Light curves and spectra…", self):
                 from ..analysis.window import PAGES, TimeSeriesWindow
             self._show_one(TimeSeriesWindow)
             names = [one.name for one in PAGES]
             if page in names:
                 next(one for one in self._open_dialogs if isinstance(one, TimeSeriesWindow)).show_page(names.index(page))
         except Exception:
-            logger.exception("Could not open Time series")
-            show_error(self, "Could not open Time series", OPEN_FAILED, traceback.format_exc())
+            logger.exception("Could not open Light curves and spectra")
+            show_error(self, "Could not open Light curves and spectra", OPEN_FAILED, traceback.format_exc())
 
     def show_format_conversion_dialog(self):
         """Show the dialog for batch format conversion (CASA \u2194 FITS)"""

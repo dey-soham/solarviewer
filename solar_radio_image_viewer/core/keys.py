@@ -42,12 +42,14 @@ class Group(NamedTuple):
 # The other windows that have keys of their own, by what calls for their keys
 HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, SERVER_FILES, CALIBRATION, LOG_FILES, VIDEO = (
     "helioviewer", "solar activity", "spectrum", "light curves", "server files", "calibration", "log files", "video")
+LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
     "HelioviewerBrowser": HELIOVIEWER, "NOAAEventsViewer": SOLAR_ACTIVITY, "MainWindow": SPECTRUM,
     "TimeSeriesWindow": LIGHT_CURVES, "RemoteFileBrowser": SERVER_FILES, "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO,
+    "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
 GROUPS = (
@@ -123,7 +125,7 @@ GROUPS = (
         Row(("Esc",), "Tool Pan again"),
         Row(("Delete", "Backspace"), "Remove the box that is selected"),
         Row(("[", "]"), "Previous or next page of a long spectrum"),
-        Row(("+", "=", "Ctrl++"), "Zoom in"),
+        Row(("+", "Ctrl++"), "Zoom in", "="),
         Row(("-", "Ctrl+-"), "Zoom out"),
         Row(("R",), "The whole spectrum"),
         Row(("Arrow keys",), "Move the view"),
@@ -137,20 +139,24 @@ GROUPS = (
         Row(("Ctrl+Z",), "Undo the last mask, Keep box or Revert; with Shift, make it again"),
     ), SPECTRUM),
     Group("Images of the Sun (Helioviewer)", (
-        Row(("Space", "P"), "Play the frames, or stop"),
-        Row(("[", "]"), "Previous or next frame"),
-        Row(("{", "}", "Home", "End"), "First or last frame"),
-        Row(("Alt+[", "Alt+]"), "Previous or next flare"),
-        Row(("<", ">"), "Slower or faster"),
+        Row(("[", "]"), "The image before or after; Left and Right do it too while the whole picture is shown", "previous next step"),
+        Row(("Alt+Left", "Alt+Right"), "Earlier or later by as much as is looked through"),
+        Row(("Enter", "Ctrl+L"), "Look again, for newer images too", "load"),
+        Row(("Ctrl+F",), "Find an instrument; Ctrl+Click on one lays it over the picture"),
         Row(("+", "-"), "Zoom in or out"),
         Row(("R",), "The whole picture"),
-        Row(("D",), "Running difference, base difference, or none"),
-        Row(("G",), "Choose another part of the Sun"),
-        Row(("Alt+Left", "Alt+Right"), "The times before or after"),
-        Row(("Enter", "Ctrl+L"), "Load the frames"),
-        Row(("Ctrl+F",), "Find an instrument"),
-        Row(("Ctrl+S",), "Save this frame"),
-        Row(("Ctrl+E",), "Save the frames as a video"),
+        Row(("1",), "One pixel of it to one of the screen"),
+        Row(("G",), "Draw a box round the part to show", "region field"),
+        Row(("D",), "Subtract another image: the next choice", "running base difference"),
+        Row(("Space", "P"), "Make a movie, play it, or stop"),
+        Row(("<", ">"), "Slower or faster"),
+        Row(("{", "}", "Home", "End"), "The first or last image of the movie"),
+        Row(("Alt+[", "Alt+]"), "The flare before or after"),
+        Row(("Esc",), "Leave the box, the words to find, or the zoom of the times"),
+        Row(("Ctrl+S",), "Save the picture"),
+        Row(("Ctrl+E",), "Save the movie", "video export"),
+        Row(("Ctrl+W",), "Close the window"),
+        Row(("F1",), "These keys"),
     ), HELIOVIEWER),
     Group("Solar activity", (
         Row(("Alt+Left", "Alt+Right"), "The day before or after"),
@@ -167,6 +173,16 @@ GROUPS = (
         Row(("Ctrl+W",), "Close the window"),
         Row(("F1", "?"), "These keys"),
     ), SOLAR_ACTIVITY),
+    Group("Solar activity: a picture, large", (
+        Row(("F", "R"), "The whole picture"),
+        Row(("1",), "One pixel of it to one of the screen"),
+        Row(("+", "-"), "Zoom in or out"),
+        Row(("Scroll", "Drag"), "Zoom about the pointer, and move it"),
+        Row(("Left", "Right"), "The radio spectrum before or after"),
+        Row(("Ctrl+S",), "Save it"),
+        Row(("Esc", "Ctrl+W"), "Close the window"),
+        Row(("F1", "?"), "These keys"),
+    ), LARGE_PICTURE),
     Group("Images on a server", (
         Row(("Alt+Left",), "Back to the folder before"),
         Row(("Alt+Up",), "The folder above"),

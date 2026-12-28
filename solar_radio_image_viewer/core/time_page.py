@@ -18,39 +18,22 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
-from ..ui.controls import Choice, Section, Segments, Switch
+from ..ui.controls import Choice, Section, Switch
 from ..ui.icons import set_icon
-from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS
+from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.timeline import Arrows
-from ..ui.widgets import ElidedLabel, as_typed, link_button, segmented
-from .display_page import FIELDS_AT
+from ..ui.widgets import FIELDS_AT, ElidedLabel, as_typed, field_row, link_button, segmented
 from .playback import APART
 
 LINE = 26  # px, the height of a line of text, with or without a link in it
 IN_SIGHT = 6  # frequencies, or channels
+ALL_IMAGES_TIP = "Small pictures of all of them, in the place of this one (O)"
 # Where a movie goes at its end (as playback.GOES), its word, and what that means
 AT_THE_END = (
     ("loop", "Loop", "After the last image the first comes again"),
     ("back", "Back and forth", "After the last image it plays back to the first, and on again"),
     ("once", "Once", "It stops at the last image"),
 )
-
-
-def _row(name, field):
-    """``field`` after its ``name``, from where the fields of all pages begin to
-    the right edge."""
-    row, label = QHBoxLayout(), QLabel(name)
-    row.setSpacing(0)
-    row.addStrut(CONTROL_HEIGHT)
-    label.setObjectName("Label")
-    label.setFixedWidth(FIELDS_AT)
-    row.addWidget(label)
-    if field.sizePolicy().expandingDirections() & Qt.Horizontal or isinstance(field, Segments):
-        row.addWidget(field, 1)
-    else:
-        row.addWidget(field)
-        row.addStretch()
-    return row
 
 
 def _segments(buttons):
@@ -184,15 +167,19 @@ class TimePageMixin:
     ``_first_file_btn``, ``_folder_name``, ``frequencies``,
     ``_is_remote_mode``, ``_last_file_btn``, ``page``, ``planes``, ``_remote_base_dir``, ``setup_navigation``,
     ``shown_name``, ``source_path``, ``timeline``, ``toggle_overview``, ``_update_nav_buttons``, ``which_files``,
-    ``window``
+    ``why_no_overview``, ``window``
     """
 
     def _time_page(self):
         self.setup_navigation()
         page, layout = self._blank_page()
         page.setProperty(APART, True)  # (a movie goes on, whatever is said of how)
-        for section in (self._series_section(), self._play_section(), self._curve_section(), self._make_section()):
+        images, play, curve, make = (
+            self._series_section(), self._play_section(), self._curve_section(), self._make_section()
+        )
+        for section in (images, play, curve, make):
             layout.addWidget(section)
+        self._not_on_a_server = play, curve  # (whose images are fetched one at a time)
         layout.addStretch()
         self._time_layout, self._across = layout, {}  # the SpectrumSection of each spectrum that had a choice
         self._update_nav_buttons()  # (they are there now)
@@ -211,11 +198,13 @@ class TimePageMixin:
         lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label, apart=0))
         self._highest_label = FittingLabel(mode=Qt.ElideRight, least=12)
         self.highest_button = link_button("Go there", self._go_to_highest)
-        highest = QHBoxLayout()
+        self._highest_line = QWidget()
+        highest = QHBoxLayout(self._highest_line)
+        highest.setContentsMargins(0, 0, 0, 0)
         highest.addStrut(LINE)
         highest.addWidget(self._highest_label, 1)
         highest.addWidget(self.highest_button)
-        lines.addLayout(highest)
+        lines.addWidget(self._highest_line)
         section.body.addLayout(lines)
 
         self._playlist_btn = QPushButton("Find an image…")
@@ -243,7 +232,7 @@ class TimePageMixin:
     def _play_section(self):
         section = Section("Play")
         speeds = _of_actions(self.timeline.strip.speeds.actions())
-        section.body.addLayout(_row("Images/s", speeds))
+        section.body.addWidget(field_row("Images/s", speeds))
         self._goes_group, buttons = QButtonGroup(self), []
         for number, (goes, word, tip) in enumerate(AT_THE_END):
             button = QPushButton(word)
@@ -254,6 +243,7 @@ class TimePageMixin:
             buttons.append(button)
         section.body.addWidget(_segments(buttons))
         self.part_switch = Switch("Play a part only")
+        self.part_switch.setToolTip("Shift+drag along the strip marks it, and its ends can be dragged there")
         self.part_switch.clicked.connect(self.timeline.mark_part_here)
         section.body.addWidget(self.part_switch)
         self._part_fields = PartFields(self.timeline.mark_part_typed)
@@ -266,9 +256,9 @@ class TimePageMixin:
         self._curve_choice = Choice(menu=QMenu(self))
         self._curve_choice.menu().setToolTipsVisible(True)
         self._curve_choice.menu().addActions(line.curves.values())
-        section.body.addLayout(_row("Value", self._curve_choice))
-        section.body.addLayout(_row("Measured", _of_actions(line.measured_in.values())))
-        section.body.addLayout(_row("Scale", _of_actions(line.scalings.values())))
+        section.body.addWidget(field_row("Value", self._curve_choice))
+        section.body.addWidget(field_row("Measured", _of_actions(line.measured_in.values())))
+        section.body.addWidget(field_row("Scale", _of_actions(line.scalings.values())))
         return section
 
     def _make_section(self):
@@ -278,16 +268,16 @@ class TimePageMixin:
              "Light curves of several regions, spectra, time–distance maps and source positions from these images "
              "(Ctrl+Shift+T)", lambda: self.window().show_time_series()),
             ("Save video…", "film", "", lambda: self.window().show_create_video_dialog()),
-            ("All images", "layout-grid", "Small pictures of all of them, in the place of this one (O)", self.toggle_overview),
+            ("All images", "layout-grid", ALL_IMAGES_TIP, self.toggle_overview),
         ):
             button = QPushButton(text)
             button.setToolTip(tip)
             button.clicked.connect(lambda _on, does=does: does())
             set_icon(button, icon)
             buttons.append(button)
-        curves, self.video_button, images = buttons
+        curves, self.video_button, self.all_images_button = buttons
         section.body.addLayout(self._line(curves))
-        section.body.addLayout(self._line(self.video_button, images, apart=SPACE_S))
+        section.body.addLayout(self._line(self.video_button, self.all_images_button, apart=SPACE_S))
         return section
 
     def _show_across(self):
@@ -333,6 +323,7 @@ class TimePageMixin:
             self._highest_label.setTexts(f"{value} {line.unit}".strip(), value, f"{word} {when}")
         else:
             self._highest_label.setTexts(f"{word}: being measured" if line.measures else "")
+        self._highest_line.setVisible(not line.on_server)  # (of theirs there is no curve)
 
         self.follow_switch.setChecked(line.following)
         why_not = line.why_not_follow()
@@ -341,14 +332,17 @@ class TimePageMixin:
             why_not or "Images written into the folder come onto the strip, and each is shown while the last one is on screen"
         )
 
+        for section in self._not_on_a_server:
+            section.setVisible(not line.on_server)
+        why_no_overview = self.why_no_overview()
+        self.all_images_button.setEnabled(not why_no_overview)
+        self.all_images_button.setToolTip(why_no_overview or ALL_IMAGES_TIP)
+
         player = self.page.player
         goes = [goes for goes, _word, _tip in AT_THE_END].index(player.goes)
         self._goes_group.button(goes).setChecked(True)
         self.part_switch.setChecked(track.part is not None)
-        self.part_switch.setEnabled(count > 2 and not self._is_remote_mode)
-        self.part_switch.setToolTip(
-            "Shift+drag along the strip marks it, and its ends can be dragged there"
-        )
+        self.part_switch.setEnabled(count > 2)
         if track.part is not None:
             ends = [strip.when_text(place) if named else f"{place + 1:,}" for place in track.part]
             self._part_fields.show_ends(*ends, strip.over_days or named and not strip.timed)

@@ -78,6 +78,10 @@ class PointerReadout:
         if line is not None:
             line.pointer_left(self)
 
+    def forget(self):
+        """What was under the pointer is not that of the next image too."""
+        self.pane._no_cursor()
+
     def text(self, what):
         """The "Pixel", the "World" position or the "Value" as it was said
         last, "—" for nothing."""
@@ -135,9 +139,13 @@ class PaneValues:
         """``values``: pane -> value, None where it does not have the place."""
         self._values = values
         if self._page.layout_size > 1:
-            line = _line_of(self._page)
-            if line is not None:
-                line.refresh()
+            self.refresh()
+
+    def refresh(self):
+        """The status line says what is to be said now."""
+        line = _line_of(self._page)
+        if line is not None:
+            line.refresh()
 
     def clear(self):
         self._values = {}
@@ -162,30 +170,53 @@ class StatusLine(status_line.StatusLine):
         self._pane = pane
         self._readout = None  # that of the pane the pointer is over
         self._left = QTimer(self, singleShot=True, interval=READ_ON_MS)  # it runs once the pointer has left that
-        self._left.timeout.connect(lambda: self.point_at(self._readout, False))
+        self._left.timeout.connect(self._time_is_up)
+        self.setProperty("bare", False)
 
     def point_at(self, readout, there):
         """The pointer is ``there``, over the image that ``readout`` is of, or
         no longer. (With the pointer gone there is another image at its place.)"""
         if there:
+            gone, before = readout.pane.mouse_position() is None, self._readout
+            if gone and before not in (None, readout):
+                return  # (it is over the image of another pane now)
             self._readout = readout
             if self._left.isActive():
-                (self._left.start if readout.pane.mouse_position() is None else self._left.stop)()
+                (self._left.start if gone else self._left.stop)()
+            if before not in (None, readout):
+                before.forget()
         elif readout is self._readout:
             self._readout = None
             self._left.stop()
         self.refresh()
+
+    def _time_is_up(self):
+        readout, pane = self._readout, self._pane()
+        if readout is not None and pane is not None and readout.pane in pane.page.panes:
+            readout.forget()
+        else:
+            self._readout = None
+            self.refresh()
 
     def pointer_left(self, readout):
         if readout is self._readout:
             self._left.start()
             self.refresh()
 
+    def _show_edge(self, shown):
+        """The line over it is between it and what stands round an image."""
+        bare = not shown
+        if self.property("bare") != bare:
+            self.setProperty("bare", bare)
+            self.style().unpolish(self)
+            self.style().polish(self)
+
     def refresh(self):
         """What is there now: another image, or another tool."""
         readout, pane = self._readout, self._pane()
-        if readout is not None and (pane is None or readout.pane.page is not pane.page):
-            readout = self._readout = None  # (it is in a tab behind)
+        self._show_edge(pane is not None and pane.page.framed())
+        if readout is not None and (pane is None or readout.pane not in pane.page.panes):
+            readout = self._readout = None  # (it is in a tab behind, or closed)
         if readout is None or self._left.isActive() and readout.pane.page.player.playing:
             self.pointed.show_line(tool_line(pane))
         else:

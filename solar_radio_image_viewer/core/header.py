@@ -354,7 +354,7 @@ class PageHeader(_CanvasBar):
         self.alone_button.setObjectName("AloneButton")
         self.alone_button.setAccessibleName("Show this image alone")
         self.alone_button.setProperty("on", True)
-        set_icon(self.alone_button, "x", 14)
+        set_icon(self.alone_button, "x")
         self.alone_button.clicked.connect(self._show_alone)
         self.alone_button.hide()
         combine = QHBoxLayout()
@@ -461,7 +461,7 @@ class PageHeader(_CanvasBar):
         if paths:
             menu.addSeparator()
         window.look_up_commands()
-        window.offer_in(menu, "connect", "open from server", "download images")
+        window.offer_in(menu, "connect", "open from server", "download images", "download spectra")
         menu.addSeparator()
         window.offer_in(menu, "open session", "reopen session")
 

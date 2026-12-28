@@ -13,12 +13,11 @@ from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QFontMetricsF
 from PyQt5.QtWidgets import QLineEdit
 
-from ..core.display_page import FIELDS_AT
 from ..core.spectrum import heights
 from ..ui.icons import as_search_field
 from ..ui.row_list import ONE_LINE, Row, RowList
 from ..ui.styles import FONT_BODY, FONT_CAPTION, SPACE_M, SPACE_S, set_tone, text_font
-from ..ui.widgets import ElidedLabel
+from ..ui.widgets import FIELDS_AT, ElidedLabel
 from .find_image import ROWS_KEYS, StripCard
 from .form import readable_number
 

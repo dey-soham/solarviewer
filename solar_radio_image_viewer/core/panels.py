@@ -1,47 +1,20 @@
 """
 The inspector of one image: its pages (each in a file of its own: Display in
 core/display_page.py, Measure in core/measure_page.py, Time in core/time_page.py,
-Info in core/info_page.py, a composite's Layers in core/composite_layers.py).
+Info in core/info_page.py, a composite's part of Images in core/composite_layers.py).
 What stands over the image is in core/header.py, what is under the pointer in
 core/status_line.py, the page before an image in core/start_page.py.
 """
 
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..ui.styles import SPACE_L, SPACE_XL
-from ..ui.widgets import ScrollPage, kicker, kicker_row
+from ..ui.widgets import ScrollPage
 from .loading import BEAM_TIP
 from .status_line import PointerReadout
 
 STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
 NO_IMAGE = "Open an image first"  # why a control is greyed
-
-
-def titled_block(title, aside=None, actions=()):
-    """A block of the inspector: a kicker over a layout to fill, with
-    ``actions`` (link buttons) at the right end of the kicker's line.
-    Returns (widget, layout, aside label or None)."""
-    widget = QWidget()
-    layout = QVBoxLayout(widget)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(10)
-    if actions:
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
-        row.addWidget(kicker(title))
-        row.addStretch()
-        for action in actions:
-            row.addWidget(action)
-        layout.addLayout(row)
-        label = None
-    elif aside is None:
-        layout.addWidget(kicker(title))
-        label = None
-    else:
-        row, label = kicker_row(title, aside)
-        layout.addWidget(row)
-    return widget, layout, label
 
 
 def without_image(tip):
@@ -59,9 +32,9 @@ class PanelsMixin:
     Host attributes/methods used:
 
     ``_apply_gamma_change``, ``_on_threshold_edited``,
-    ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
+    ``_toggle_tb_mode``, ``apply_auto_range``,
     ``_on_colormap_chosen``, ``contour_note``, ``current_image_data``, ``imagename``,
-    ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
+    ``init_page_menus``, ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
     ``offer_tools``, ``on_checkbox_changed``, ``on_contours_switched``,
     ``prepare_contours``, ``_contours_cancelled``, ``on_stokes_changed``,
     ``on_stretch_changed``, ``on_visualization_changed``,
@@ -85,7 +58,7 @@ class PanelsMixin:
         self.measure_page = ScrollPage(self._measure_page(), fades=True)
         self.time_page = ScrollPage(self._time_page(), fades=True)
         self.info_page = ScrollPage(self._info_page(), fades=True)
-        self.layers_page = ScrollPage(self._layers_page(), fades=True)
+        self.setup_layers_block()
         self.cursor_readout = PointerReadout(self)
         self.cursor_readout.follow_tools(self._tool_tips)
         self.inspector_tabs = None  # the tabs of the inspector's pages
@@ -93,11 +66,11 @@ class PanelsMixin:
         self._image_button_tips = {
             control: control.toolTip()
             for control in (
-                self.stokes_combo, self.reset_display_btn, self.rms_settings_btn, self.plot_button,
-                self.plot_style_btn, self.keep_range_switch,
-                self.stretch_combo, self.cmap_combo,
+                self.stokes_combo, self.reset_display_btn, self.plot_button, self.plot_style_btn,
+                self.keep_range_switch, self.stretch_combo, self.cmap_combo,
             )
         }
+        self.init_page_menus()
         self.show_image_context(None)
 
     def show_image_context(self, time):
@@ -146,8 +119,3 @@ class PanelsMixin:
         layout.setSpacing(SPACE_XL)
         return page, layout
 
-    def _layers_page(self):
-        page, layout = self._blank_page()
-        layout.addWidget(self.setup_layers_block())  # (where there is a composite)
-        layout.addStretch()
-        return page

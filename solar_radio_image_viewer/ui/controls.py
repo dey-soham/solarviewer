@@ -686,7 +686,9 @@ class Section(QWidget):
         head.addWidget(self.aside)
         self.action = action
         if action is not None:
+            action.setProperty("dense", "true")
             head.addWidget(action)
+        head.addStrut(CONTROL_SMALL)  # (the same with a button in it and without)
         outer.addLayout(head)
         self.content = QWidget()
         self.body = QVBoxLayout(self.content)
@@ -710,9 +712,17 @@ class Section(QWidget):
     def is_open(self):
         return not self._fold or self.heading.isChecked()
 
-    def set_open(self, opened):
-        if self._fold:
-            self.heading.setChecked(opened)
+    def set_open(self, opened, remember=True):
+        """As a click on its heading does. Not to ``remember`` it is for the
+        program, which shows what is needed now: the next time it is as the user
+        left it."""
+        if not self._fold or opened == self.is_open():
+            return
+        self.heading.blockSignals(not remember)
+        self.heading.setChecked(opened)
+        self.heading.blockSignals(False)
+        if not remember:
+            self._show_body(opened, remember=False)
 
     def left_open(self, otherwise):
         """Whether the user left it open; ``otherwise`` if nobody ever did either."""
