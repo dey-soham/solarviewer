@@ -450,14 +450,14 @@ SECTIONS = (
                  "and if you like **Time**, to step and play together, and **Range**. The link in the line over a "
                  "picture lets it go its own way.", "Page Images > Follow each other on"),
             "{Page Images > On every picture} switches the axes, the colorbar, the grids and the like on or off in all "
-            "of them. **Apply to all panes**, at the head of the panel, gives them the colours of the one that is "
+            "of them. **Apply to all pictures**, at the head of the panel, gives them the colours of the one that is "
             "chosen, too.",
             "A region drawn in one is drawn at the same place in the others, and the page **Images** has the numbers of "
             "all of them beside each other.",
         )),
     ), also="comparing images compare layout panes pane split sync sync all link zoom & pan cursor crosshair frame stepping intensity "
             "range one two three four six images grid other frame no overlap editing",
-        places=("Page Images > Images side by side", "The head of a pane", "An empty pane", "Combine > One image", "Combine > Two",
+        places=("Page Images > Images side by side", "The head of a picture", "An empty place", "Combine > One image", "Combine > Two",
                 "Combine > Three", "Combine > Four", "Combine > Six")),
     Section("differences", "Combine images", "Difference", (
         Para("What has changed: the image minus another one, or divided by it."),
@@ -579,7 +579,7 @@ SECTIONS = (
             "along it, and its slope is the speed, in km/s.",
             "Drag an end of a speed, or a point of the line, to put it right.",
         )),
-        Para("Under **Value**, **Running difference** brings out what moves. Under **Line**, **Width** takes the mean "
+        Para("Under **Value**, **Minus the image before** brings out what moves. Under **Line**, **Width** takes the mean "
              "across it, for less noise."),
         Heading("Position of the source"),
         Steps((
@@ -659,7 +659,7 @@ SECTIONS = (
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
                  "strip that is marked.", "File > Save video…"),
             "What most videos need is at the right: the **Times**, the part that it **Shows**, the **Brightness** "
-            "(**Same for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **In the picture**.",
+            "(**Same for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
             "Press **Save video**. The name and the format, MP4 or GIF among them, are chosen under **Save as**.",
         )),
         Bullets((
@@ -701,10 +701,10 @@ SECTIONS = (
             "temperature helioprojective split stokes overwrite skip"),
     # ------------------------------------------------------------ Other windows
     Section("downloads", "Other windows", "Get data", (
-        Para("One window with two sides, **Images of the Sun** and **Radio spectra**. At the right it asks what, when "
+        Para("One window with two sides, **Solar images** and **Dynamic spectra**. At the right it asks what, when "
              "and where to; at the left it says what you will get, before anything is downloaded. Only to look at what "
              "there was, see [[activity]] and [[helioviewer]]."),
-        Heading("Images of the Sun"),
+        Heading("Solar images"),
         Steps((
             Item("{File > Get data > Download solar images…}: with an image open, it asks for the one taken nearest to "
                  "that time.", "File > Get data > Download solar images…"),
@@ -712,7 +712,7 @@ SECTIONS = (
             "when the images were taken; a click on another one takes that.",
             "Press **Download**. While **Open when done** is on, the image nearest to yours opens then.",
         )),
-        Heading("Radio spectra"),
+        Heading("Dynamic spectra"),
         Item("{File > Get data > Download dynamic spectra…} has the stations on the ground and the instruments in space: "
              "around your image, for a **Whole day**, or for a **Range**. The bursts that were reported on the day are "
              "in a list; press one to have its time.", "File > Get data > Download dynamic spectra…"),

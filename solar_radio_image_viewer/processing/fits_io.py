@@ -26,6 +26,7 @@ import time
 import zlib
 from contextlib import contextmanager, suppress
 
+from ..utils.sizes import size_text
 from .solar_axes import standard_axes, use_standard_axes
 from .temp_files import session_folder, session_id
 
@@ -584,7 +585,7 @@ def what_is_wrong(path):
         lacks = (_bytes_it_needs(path) or 0) - size
         if lacks <= 0:
             return "", ""
-        missing = f"{_of_bytes(lacks)} of {_of_bytes(size + lacks)}"
+        missing = f"{size_text(lacks)} of {size_text(size + lacks)}"
         if still_being_written(path):
             return f"The file is still being written: {missing} are to come.", ""
         return f"The file is cut short: the last {missing} are missing.", GET_IT_AGAIN
@@ -606,14 +607,6 @@ def _why_not_unpacked(path):
     except (gzip.BadGzipFile, zlib.error):
         return "The file is damaged: it cannot be unpacked.", GET_IT_AGAIN
     return "", ""
-
-
-def _of_bytes(count):
-    """So many bytes, to be read: "12.3 MB"."""
-    for size, unit in ((1e9, "GB"), (1e6, "MB"), (1e3, "kB")):
-        if count >= size:
-            return f"{count / size:.1f} {unit}"
-    return f"{count} bytes"
 
 
 def _axis_kind(ctype):

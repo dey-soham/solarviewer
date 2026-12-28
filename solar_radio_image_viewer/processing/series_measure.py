@@ -366,7 +366,7 @@ class _Image:
 
     @cached_property
     def noise(self):
-        """The RMS in the RMS box, or where the viewer measures it when that
+        """The RMS in the noise box, or where the viewer measures it when that
         is blank; NaN when it cannot be measured."""
         box, note = noise_box(self.pix, self.rms_box)
         if note:
@@ -376,7 +376,7 @@ class _Image:
     @property
     def least_noise(self):
         """How much its values are apart where there is nothing to see. (Of an
-        image of light those in the RMS box are the quiet Sun's, as they are
+        image of light those in the noise box are the quiet Sun's, as they are
         where that fills the field of a radio image: that is no noise. See
         differences.pixels_compared.)"""
         return calm_noise(self.pix) if self.frame.of_light else least_noise(self.pix, self.rms_box)

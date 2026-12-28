@@ -244,11 +244,11 @@ class SolarRadioImageTab(
         # Grid style properties
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
 
-        # The Sun grid's and the scale bar's
+        # The solar grid's and the scale bar's
         self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
         self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
 
-        # Initialize RMS box values
+        # Initialize noise box values
         self.current_rms_box = [0, 200, 0, 130]
         self._boxes_in_full = {}  # {(downsample factor, a box in its pixels): what it was made of, in all pixels}
 
@@ -812,7 +812,7 @@ class SolarRadioImageTab(
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range(self.usual_range())
             elif reload_data and self.range_rule:
-                # Other pixels may be there now (another threshold, RMS box
+                # Other pixels may be there now (another threshold, noise box
                 # or resolution): a range found from them is found again
                 self.apply_auto_range(self.range_rule)
             else:
@@ -1433,7 +1433,7 @@ class SolarRadioImageViewerApp(
         """Toggle between dark and light themes."""
         with busy("Applying the theme…", self):
             new_theme = theme_manager.toggle_theme()
-        self.statusBar().showMessage(f"Switched to {new_theme} mode")
+        self.statusBar().showMessage(f"Switched to the {new_theme} theme")
 
     def _open_preferences_dialog(self, page="", setting=""):
         """Open the preferences (not modal), at a ``page`` of theirs and one ``setting`` there."""
@@ -1590,7 +1590,7 @@ class SolarRadioImageViewerApp(
         self._drop_connection()  # (what still fetches from a server ends, not the process after it)
         super().closeEvent(event)
 
-        # Ensure the entire application (including the log console) quits
+        # Ensure the entire application (including Messages of SolarViewer) quits
         if self._restarting:
             start_again_at_exit()
         QApplication.instance().quit()

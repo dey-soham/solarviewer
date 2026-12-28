@@ -90,26 +90,6 @@ def kind_of(entry):
     return OTHER
 
 
-_UNITS = (("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024))
-
-
-def size_text(size):
-    """``size`` bytes as "6.3 MB", "380 MB"."""
-    for unit, scale in _UNITS:
-        if size >= scale:
-            value = size / scale
-            return f"{value:.1f} {unit}" if value < 10 else f"{value:.0f} {unit}"
-    return f"{size} B"
-
-
-def progress_text(done, total):
-    """``done`` of ``total`` bytes as "142 of 380 MB", or "1.2 of 11.7 GB"
-    (a whole GB can take minutes to come)."""
-    unit, scale = next(((u, s) for u, s in _UNITS if total >= s), ("B", 1))
-    digits = 1 if scale >= 1024**3 or (total / scale < 10 and scale > 1) else 0
-    return f"{done / scale:.{digits}f} of {total / scale:.{digits}f} {unit}"
-
-
 def waited(text, since, after=3):
     """``text``, with how long it has gone on (since ``since``, a
     time.monotonic()) once that is worth saying: "Connecting to x… 7 s"."""
