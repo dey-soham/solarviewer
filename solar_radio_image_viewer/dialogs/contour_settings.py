@@ -1012,6 +1012,8 @@ class ContourSettingsDialog(LiveWindow):
         if self.for_video:
             settings["series_dir"] = self.series_dir_edit.text().strip()
             settings["series_pattern"] = self.series_pattern_edit.text().strip() or "*.fits"
+            if settings["series_pattern"] != layer.get("series_pattern"):
+                settings.pop("series_like", None)  # (which of them, the user says now)
         settings.update(self._levels_from_fields(layer, kind))
         for what, field in (("color", self.neg_color_combo.currentData()), ("linewidth", self.neg_linewidth_spin.value())):
             # (those below zero go with those above, unless they have a look of their own)

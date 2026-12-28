@@ -25,7 +25,7 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
-from ...processing.companions import HERE, OnServer, files_of, look
+from ...processing.companions import HERE, OnServer, files_of, look, of_the_kind
 from ...processing.composite import from_saved
 from ...processing.fits_io import is_casa_image, is_spectrum
 from ...processing.image_meta import observation_time
@@ -433,8 +433,10 @@ class FramePlanner(QObject):
                         return result
                     layer["series_files"] = self._sorted_by_time(job, found)
                 else:
-                    path = os.path.join(glob.escape(folder), pattern)
-                    layer["series_files"] = self._sorted_by_time(job, glob.glob(path))
+                    found = glob.glob(os.path.join(glob.escape(folder), pattern))
+                    if os.path.dirname(layer.get("series_like", "")) == folder:
+                        found = of_the_kind(layer["series_like"], found)
+                    layer["series_files"] = self._sorted_by_time(job, found)
                 if layer.get("enabled", True) and not layer["series_files"]:
                     path = posixpath.join(folder, pattern)
                     result.problem = ("No contour files", f"No files match {path}")
