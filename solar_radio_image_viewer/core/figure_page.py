@@ -53,6 +53,7 @@ CORNER = 0.58, -0.5  # how far from the corner of its image a letter is, of its 
 # What is in the corner of an image is written so much smaller for it to stay on
 # one line; and no smaller than this if a word alone is too long
 A_LITTLE_SMALLER, SMALLEST_TEXT = 0.85, 0.6
+HARDLY_SMALLER = 0.95  # what is said of images is not said where it leaves them less of their size
 
 WORDS = re.compile(r"(?<!\d) | (?=\d)")  # where a title may be broken: a number keeps its unit
 
@@ -246,7 +247,7 @@ class _Panel:
         self.shape = abs((y1 - y0) / (x1 - x0))  # the height of the image, of its width
         self._title = self.axes.get_title().strip()
         self.axes.title.set_text(self._title)  # (one left out is a space, which has a height)
-        self._letter, self._facts, self.corner = "", (), None  # see write_corner
+        self.letter, self._facts, self.corner = "", (), None  # see write_corner
         self._without = {}  # side -> whether its numbers are left out, too
         # (the ground of a WCSAxes is at the image's first pixel until it is drawn)
         self.axes.patch.set_in_layout(False)
@@ -263,7 +264,7 @@ class _Panel:
         if self.key:
             self.key.corners = "upper right", "lower right"
         line, shadow = contrast_colors(self.drawing)
-        self._letter, self._facts = letter, facts
+        self.letter, self._facts = letter, facts
         self.corner = self.axes.annotate(
             f"{letter} {' · '.join(facts)}".strip(), (0, 1), xycoords="axes fraction",
             xytext=np.multiply(CORNER, size), textcoords="offset points", ha="left", va="top",
@@ -279,10 +280,10 @@ class _Panel:
             return self.room_in_corner(renderer) < 1
 
         lines = _in_lines(self._facts, too_wide)
-        if self._letter and lines and not apart and not too_wide(f"{self._letter} {lines[0]}"):
-            lines[0] = f"{self._letter} {lines[0]}"
-        elif self._letter:
-            lines, apart = [self._letter, *lines], bool(lines)
+        if self.letter and lines and not apart and not too_wide(f"{self.letter} {lines[0]}"):
+            lines[0] = f"{self.letter} {lines[0]}"
+        elif self.letter:
+            lines, apart = [self.letter, *lines], bool(lines)
         self.corner.set_text("\n".join(lines))
         return apart
 
@@ -496,10 +497,11 @@ class _Layout:
         self.wide, self.tall, self.on_screen, self.tallest = wide, tall, on_screen, tallest
         self.columns, self.rows = (1 + max(getattr(panel, at) for panel in panels) for at in ("column", "row"))
         self.shapes = np.array([max(panel.shape for panel in panels if panel.row == row) for row in range(self.rows)])
-        # The texts for the axes of all the panels, by their side ("b", "l"), and for them all ("t")
+        # The texts for the axes of all the panels, by their side ("b", "l"), and for them all: over
+        # them ("t"), and under them what their keys do not say ("k")
         self.names = {}
         self.heads, self.sides = [], []  # and over each column, beside each row
-        self._title, self._strips = "", None  # see _measure_names
+        self._title, self._told, self._strips = "", "", None  # see _measure_names
 
     def write_names(self, title, heads, sides):
         """The ``title`` of them all, the ``heads`` of the columns and what
@@ -521,7 +523,7 @@ class _Layout:
         it does a bit of it each time."""
         out = np.array([USUAL] * (len(self.panels) + len(self.bars)))
         self._fit_keys(out)
-        out = yield from self._settle_images(out)
+        out = yield from self._settle_and_tell(out)
         self._mark_composites()
         # A composite whose image came out too small for any key on it has the
         # names of its colours beside it, if that leaves room for the images
@@ -608,6 +610,48 @@ class _Layout:
             elif panel.key:  # (of contours alone: beside the image is its colorbar)
                 panel.key.stand(3 if alone else 0, below=alone)
 
+    def _settle_and_tell(self, out):
+        """Settle the images with what the keys of composites among several of them have
+        no room for, as at what levels the contours are: once under all of them, as far as
+        it is the same. Without it where it would take from the images, as it may on a page
+        of a height chosen."""
+        keys = [panel.key for panel in self.panels if panel.key and panel.key.columns < 3]
+        if not self._tell_below(keys):
+            return (yield from self._settle_images(out))
+        try:
+            settled = yield from self._settle_images(out)
+            image = self._width_of_images(settled)
+        except NoRoom:
+            settled, image = out, 0
+        text = self.names.pop("k")
+        self._measure_names()
+        if image > HARDLY_SMALLER * self._width_of_images(settled):
+            self.names["k"] = text
+            self._measure_names()
+            return settled
+        text.remove()
+        for key in keys:
+            key.leave_out("")
+        return (yield from self._settle_images(out))
+
+    def _tell_below(self, keys):
+        """Write that, for the ``keys``. Whether there is anything to say."""
+        if len(self.panels) < 2 or not keys:
+            return False
+        from ..processing.composite_words import foot_of_all
+
+        self._told = foot_of_all([key.drawing.facts for key in keys], keys[0].kelvin)
+        if not self._told:
+            return False
+        for key in keys:
+            key.leave_out(self._told)
+        if len(keys) < len(self.panels):  # (whose it is)
+            letters = [panel.letter for panel in self.panels if panel.key in keys and panel.letter]
+            self._told = f"{', '.join(letters)} {self._told}".lstrip()
+        self.names["k"] = self.figure.text(0, 0, self._told, ha="left", va="bottom", **keys[0].small_print)
+        self._measure_names()
+        return True
+
     def _measure(self):
         renderer, out = self.figure.canvas.get_renderer(), []
         for part in (*self.panels, *self.bars):
@@ -668,6 +712,10 @@ class _Layout:
             width = ((self.wide or page) - 2 * EDGE) * self.figure.dpi
             _fit_text(self.names["t"], self._title, width, renderer)
             changed |= self._size_of(self.names["t"])[1] != before
+        if "k" in self.names:  # (from the left edge of the images on)
+            before = self._size_of(self.names["k"])[1]
+            _fit_text(self.names["k"], self._told, (page - 2 * EDGE - lefts[0]) * self.figure.dpi, renderer)
+            changed |= self._size_of(self.names["k"])[1] != before
         # What is written over a column or beside a row, no longer than that is
         self._shrink(self.heads, [image + GAP] * len(self.heads), 0)
         self._shrink(self.sides, image * self.shapes + GAP, 1)
@@ -690,13 +738,13 @@ class _Layout:
     def _measure_names(self):
         """How wide the strips are that what is written round the panels takes,
         outwards from them: at the left, over them and under them."""
-        across = {"b": 1, "l": 0, "t": 1}
+        across = {"b": 1, "l": 0, "t": 1, "k": 1}
         names = {side: self._size_of(text)[across[side]] + NAME_GAP for side, text in self.names.items()}
         heads, sides = (
             max(self._size_of(text)[at] for text in texts) + NAME_GAP if texts else 0
             for texts, at in ((self.heads, 1), (self.sides, 0))
         )
-        self._strips = (names.get("l", 0), sides), (heads, names.get("t", 0)), (names.get("b", 0),)
+        self._strips = (names.get("l", 0), sides), (heads, names.get("t", 0)), (names.get("b", 0), names.get("k", 0))
 
     def _round(self, out, image):
         """The room for what stands round images ``image`` wide: left and right
@@ -782,7 +830,7 @@ class _Layout:
     def _place_names(self, boxes, size, margin, top):
         """Put what is written round the panels in the strips there are for it.
         ``boxes`` are those of the images, and ``top`` is the room over them."""
-        (_name, side), (head, title), _under = self._strips
+        (_name, side), (head, title), (_axis, told) = self._strips
         x, y, right = boxes[:, 0], boxes[:, 1], boxes[:, 0] + boxes[:, 2]
         over = y + boxes[:, 3]
         middle = {"b": (x.min() + right.max()) / 2, "l": (y.min() + over.max()) / 2}
@@ -792,8 +840,10 @@ class _Layout:
             # Along the middle of the images, but not beyond the page
             half = self._size_of(text)[along] / 2 + EDGE
             at = np.zeros(2)
-            at[along] = np.clip(middle[name], half, max(size[along] - half, half))
-            at[across] = {"b": margin[1], "l": margin[0] + side, "t": size[1] - margin[1] - title + NAME_GAP}[name]
+            at[along] = x.min() if name == "k" else np.clip(middle[name], half, max(size[along] - half, half))
+            at[across] = {
+                "b": margin[1] + told, "l": margin[0] + side, "t": size[1] - margin[1] - title + NAME_GAP, "k": margin[1],
+            }[name]
             text.set_position(at / size)
         for column, text in enumerate(self.heads):
             here = next(at for at, panel in enumerate(self.panels) if panel.column == column)
