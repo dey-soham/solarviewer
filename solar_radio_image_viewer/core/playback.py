@@ -1399,7 +1399,7 @@ class PlaybackMixin:
 
     Host attributes/methods used:
 
-    ``background_subtracted``, ``canvas``, ``composite_to_come``, ``converted_to``,
+    ``background_subtracted``, ``canvas``, ``converted_to``,
     ``current_rms_box``, ``cursor_readout``, ``curtain``, ``difference``, ``difference_of``, ``dir_entry``,
     ``figure``, ``_file_list``, ``_file_list_index``, ``image_plot``, ``image_summary_meta``,
     ``info_of_label``, ``_last_norm_params``, ``levels``, ``_load_target_size``, ``look_to_come``, ``name_layers``,
@@ -1421,7 +1421,7 @@ class PlaybackMixin:
         is drawn now (the methods of FolderPictures): from where they came
         ``before``, renewed, if it still shows the like."""
         kind = FolderPictures
-        if self.shown_composite() is not None or self.composite_to_come():
+        if self.shown_composite() is not None:
             from .composite_playback import CompositePictures as kind
         if type(before) is kind:
             before.renew()

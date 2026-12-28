@@ -151,11 +151,11 @@ class PlanesMixin:
         self._planes = planes
         self._plane_asked = plane if of == len(planes) else 0, len(planes)
 
-    def _take_plane(self, imagename, read):
-        """``read``, an ImageRead of ``imagename``, is what the pane shows
-        from now on."""
-        own = self.source_path(imagename) == imagename
-        plane = read.plane if own else self._plane_to_read()[0]
+    def _take_plane(self, read, own):
+        """``read``, an ImageRead, is what the pane shows from now on. ``own``: that
+        of the file as it is, the same one unless a converted copy is shown; None
+        where only the copy was read."""
+        plane = self._plane_to_read()[0] if own is None else own.plane
         if plane != self.plane:
             self.end_passing()  # (of another image are the numbers that waited until a movie stops)
             for layer in self.contour_layers:  # (those of the image itself are of its plane)
@@ -163,9 +163,9 @@ class PlanesMixin:
                     forget_loaded(layer)
         self.plane = plane
         self._plane_read = read.planes, read.plane
-        if own:
-            self._planes = read.planes
-        self.timeline.take_planes(read.signature if own else None)
+        if own is not None:
+            self._planes = own.planes
+        self.timeline.take_planes(None if own is None else own.signature)
         self.show_channel()
 
     def show_channel(self):
