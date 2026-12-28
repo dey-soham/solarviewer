@@ -269,7 +269,9 @@ class PanesBlock(QWidget):
                 button.setDefaultAction(action)  # (its icon, its tooltip, whether it can be)
                 button.setAccessibleName(f"Room for {size} images")
                 self.places.append(button)
-        self.layout_row = field_row("Layout", segmented(self.places, stretch=True))
+        layouts = segmented(self.places, stretch=True)
+        layouts.glides = False
+        self.layout_row = field_row("Layout", layouts)
         section.body.addWidget(self.layout_row)
         return section
 

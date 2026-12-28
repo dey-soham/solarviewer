@@ -97,10 +97,11 @@ def title_of(facts, header, when, stokes, tenths):
 
 
 def draw_composite(ax, drawing, options):
-    """The contours, and the Sun's limb if no overlay has it."""
+    """The contours, and the Sun's limb if no overlay has it and it was not
+    switched off."""
     grid = {**DEFAULT_SUN_GRID_STYLE, **(options.get("sun_grid_style") or {})}
     limb = options.get("show_solar_disk") or (options.get("show_sun_grid") and grid["limb"])
-    draw_over(ax, drawing, limb=not limb)
+    draw_over(ax, drawing, limb=options.get("edge_on_composites", True) and not limb)
 
 
 def draw_beams(ax, drawing):

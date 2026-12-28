@@ -134,7 +134,7 @@ class ContoursMixin:
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``contour_layers``,
     ``contour_options``, ``current_image_data``, ``current_rms_box``,
     ``imagename``, ``_load_target_size``, ``_observation_datetime``,
-    ``on_checkbox_changed``, ``_overlay_rows``, ``own_label``, ``own_name``,
+    ``on_checkbox_changed``, ``own_label``, ``own_name``, ``refresh_overlay_rows``,
     ``_plane_read``, ``settings_window``, ``settings_windows``,
     ``show_contours_checkbox``, ``show_status_message``, ``shown_composite``,
     ``window``
@@ -198,8 +198,7 @@ class ContoursMixin:
         box.blockSignals(True)
         box.setChecked(False)
         box.blockSignals(False)
-        for row in self._overlay_rows:
-            row.refresh()
+        self.refresh_overlay_rows()
         self.show_status_message("Contours cancelled")
 
     def on_contours_switched(self, state):
