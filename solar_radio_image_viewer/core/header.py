@@ -317,10 +317,9 @@ class PageHeader(_CanvasBar):
         self.panes.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addWidget(self.panes)
         row.addStretch(1)
-        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, QMenu(self), quiet=True)
+        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, quiet=True)
         self.combine_button.button.setCheckable(True)
-        self.combine_button.arrow.setToolTip("Side by side, differences")
-        self.combine_button.arrow.menu().aboutToShow.connect(self._fill_combine_menu)
+        self.combine_button.opened.connect(self.open_combine_card)  # (its arrow says that something opens)
         self.alone_button = QToolButton()  # (while several images are combined)
         self.alone_button.setObjectName("AloneButton")
         self.alone_button.setAccessibleName("Show this image alone")
@@ -403,6 +402,7 @@ class PageHeader(_CanvasBar):
             else "Combine (C): this image with others, in one picture, side by side or as a difference"
         )
         for part in (button, self.combine_button.arrow):  # (the three are one while it is on)
+            part.setToolTip(button.toolTip())
             part.setProperty("on", bool(state))
             self.style().unpolish(part)
             self.style().polish(part)
@@ -462,18 +462,7 @@ class PageHeader(_CanvasBar):
         ``button``."""
         self.refresh()  # (the press has turned it on)
         self._page.player.stop()
-        self._page.active_pane.offer_composites()
-
-    def _fill_combine_menu(self):
-        page, menu, window = self._page, self.combine_button.arrow.menu(), self._window()
-        page.player.stop()
-        menu.clear()
-        menu.addAction("Composite…\tC").triggered.connect(lambda: self.open_combine_card())
-        menu.addSection("Side by side")
-        menu.addActions(list(page._layout_actions.values()))
-        menu.addSection("Difference")
-        window._check_difference_action()
-        menu.addActions(window.difference_menu.actions())
+        self._page.active_pane.open_combine_card()
 
     def _show_alone(self):
         self._page.player.stop()

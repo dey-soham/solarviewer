@@ -362,6 +362,8 @@ class FileNavigationMixin:
         Enter to try once more (a file still being copied)."""
         if self.current_image_data is None:
             self.dir_entry.setText(path)
+            if self.no_image is not None:  # (of a server's it names the copy as yet)
+                self.no_image = self.no_image._replace(path=path)
             self._file_list, self._file_list_index = [], -1
             self._update_nav_buttons()
         else:

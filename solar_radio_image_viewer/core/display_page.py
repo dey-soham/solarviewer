@@ -9,7 +9,6 @@ a pane reads them, by their names here.
 import logging
 import math
 
-import matplotlib.pyplot as plt
 from PyQt5.QtCore import QPoint, Qt, QTimer
 from PyQt5.QtWidgets import (
     QButtonGroup,
@@ -36,6 +35,7 @@ from ..ui.histogram import LevelsHistogram
 from ..ui.icons import set_icon
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, RADIO_COLORMAPS
 from ..ui.overlay_row import OverlayRow
+from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL, set_tone
@@ -166,11 +166,11 @@ class DisplayPageMixin:
 
     def _follow_threshold_use(self, stokes):
         """The threshold and the limit round the Sun are there for the products
-        they act on (Lfrac, Vfrac, Q/I, U/I, U/V, PANG)."""
+        they act on: the ratios and the polarization angle."""
         loaded = self.current_image_data is not None
         used = loaded and uses_rms(stokes)
         self.polarization_block.setVisible(used)
-        note = f"Not used for {stokes}: it is shown as it is." if loaded else NO_IMAGE
+        note = f"Not used for {product_words(stokes)}: it is shown as it is." if loaded else NO_IMAGE
         for widget, tip in self._threshold_controls.items():
             widget.setEnabled(used)
             widget.setToolTip(tip if used else f"{note}\n\n{tip}")
@@ -185,7 +185,7 @@ class DisplayPageMixin:
         section = Section("Colours", action=self.reset_display_btn)
 
         # Colormap and stretch (as take_usual_look sets them)
-        self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps()))
+        self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSelected.connect(self.update_display)
@@ -199,6 +199,7 @@ class DisplayPageMixin:
         self.gamma_slider = QSlider(Qt.Horizontal)
         self.gamma_slider.setRange(round(GAMMA_MIN * GAMMA_STEPS), round(GAMMA_MAX * GAMMA_STEPS))
         self.gamma_slider.setValue(GAMMA_STEPS)
+        self.gamma_slider.setProperty("usual", GAMMA_STEPS)  # (a double click goes back to it)
         self.gamma_slider.valueChanged.connect(self.update_gamma_value)
         self.gamma_slider.sliderReleased.connect(self._on_gamma_let_go)
         self.gamma_entry = QLineEdit("1.0")
@@ -372,8 +373,8 @@ class DisplayPageMixin:
             widget.setEnabled(loaded and has_gamma)
             widget.setToolTip(
                 NO_IMAGE if not loaded
-                else "The power that the values are raised to: below 1 brings out faint features, "
-                "above 1 subdues them, and 1 is Linear"
+                else "Gamma: the power that the values are raised to. Below 1 brings out what is faint, "
+                "above 1 subdues it. A double click sets it back to 1, which is Linear"
                 if has_gamma else "Only Linear and Power have a gamma"
             )
         uses_range = loaded and stretch != ZSCALE
@@ -689,7 +690,7 @@ class DisplayPageMixin:
         if key == "beam" and self.shown_composite() is None:
             self._update_beam_position(ax)
         elif key == "grid" and hasattr(ax, "coords"):
-            ax.coords.grid(True, **self.grid_style)
+            ax.coords.grid(True, **self.grid_lines())
         elif key == "solar_disk":
             self._draw_solar_disk(ax)
             self._draw_sun_overlays(ax)  # (the solar grid lies on the disk)

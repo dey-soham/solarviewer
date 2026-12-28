@@ -35,6 +35,7 @@ from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, say_region_needed, show_error, show_warning
 from ..ui.messages import notice_of, toast
+from ..ui.product_names import product_words
 from ..ui.saving import may_replace, remember_folder, save_folder, telling_name
 from ..ui.work_window import WorkWindow
 
@@ -282,7 +283,7 @@ def _all_planes(tab, alone):
     and of a cube all planes (or ``alone`` the one shown), if that is more
     than the user sees, or less than the file has or than a composite shows."""
     if tab.compared is not None:
-        what = f"Stokes {tab.stokes_combo.currentText()}, {tab.difference_title()}"
+        what = f"{product_words(tab.stokes_combo.currentText())}, {tab.difference_title()}"
         return f"It is the {tab.difference_name()} shown: {what}."
     more = ["all the Stokes planes"] if _has_other_planes(tab) else []
     if tab.plane_count > 1 and not alone:

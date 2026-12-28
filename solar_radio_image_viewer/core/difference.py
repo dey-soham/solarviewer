@@ -164,11 +164,13 @@ class DifferenceMixin:
         folder = self._remote_base_dir if self._is_remote_mode else os.path.abspath(self._file_base_dir or ".")
         return self._is_remote_mode, folder
 
-    def compare_with(self, path, plane=0):
+    def compare_with(self, path, plane=0, ratio=None):
         """Make the image ``path``, of a cube its ``plane``, the base of those
-        stepped through, and show the image minus it, or divided by it if a
-        ratio is shown. As set_difference returns."""
-        ratio = self.difference is not None and self.difference.kind == "ratio"
+        stepped through ("": the first of them in time), and show the image minus
+        it, or divided by it (``ratio``; None: if a ratio is shown). As
+        set_difference returns."""
+        if ratio is None:
+            ratio = self.difference is not None and self.difference.kind == "ratio"
         before = self.base, self._base_folder
         self.base, self._base_folder = (path, plane), self._folder_stepped_through()
         shown = self.show_difference("ratio" if ratio else "base")
@@ -176,12 +178,13 @@ class DifferenceMixin:
             self.base, self._base_folder = before
         return shown
 
-    def use_as_base(self):
-        """Compare the images stepped through with the one shown now."""
+    def use_as_base(self, ratio=None):
+        """Compare the images stepped through with the one shown now; ``ratio`` as
+        compare_with has it."""
         if self.current_image_data is None:
             say_image_needed(self)
             return False
-        shown = self.compare_with(self.source_path(), self.plane)
+        shown = self.compare_with(self.source_path(), self.plane, ratio)
         if shown:
             how = WORDS[self.difference.kind]
             self.show_status_message(f"{self.shown_name()} is the base: the others are shown {how} it")
