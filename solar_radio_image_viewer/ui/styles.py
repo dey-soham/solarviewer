@@ -1099,6 +1099,9 @@ def _choices(p):
         max-height: 24px;
         font-weight: {WEIGHT_MEDIUM};
     }}
+    QWidget#Segmented QPushButton#IconOnlyNBGButton {{
+        padding: 0px {SPACE_XS}px;  /* (as wide as any icon button) */
+    }}
     {_of(words, ":hover")} {{
         color: {p['text']};
         background-color: transparent;
