@@ -179,11 +179,11 @@ class Shade(QWidget):
 
 
 class _Open:
-    """A popup that is open: how much of it is seen yet, its shades, and for a
-    tooltip the ``card`` that is painted in it."""
+    """A popup that is open: how much of it is seen yet, where it came up, its
+    shades, and for a tooltip the ``card`` that is painted in it."""
 
     def __init__(self, popup, card=None):
-        self.popup, self.card, self.shades, self.seen = popup, card, [], 1.0
+        self.popup, self.card, self.at, self.shades, self.seen = popup, card, popup.pos(), [], 1.0
 
 
 class Popups(QObject):
@@ -230,7 +230,7 @@ class Popups(QObject):
         elif kind == QEvent.Hide:
             self._closed(popup)
         elif kind in (QEvent.Move, QEvent.Resize):
-            self._moved(popup)
+            self._moved(popup, kind == QEvent.Move)
         elif kind == QEvent.Paint and (_is_list(popup) or _is_tip(popup)):
             return self._paint(popup)
         return False
@@ -242,7 +242,7 @@ class Popups(QObject):
         if found is None:
             return False
         if found.card is not None and found.card.text != popup.text():  # (another one of the same size)
-            self._moved(popup)
+            found.card = self._lay_out(popup)
         painter = QPainter(popup)
         painter.setOpacity(found.seen)
         paint_card(painter, popup.rect(), popup.testAttribute(Qt.WA_TranslucentBackground))
@@ -251,12 +251,16 @@ class Popups(QObject):
         painter.end()
         return True
 
-    def _moved(self, popup):
+    def _moved(self, popup, to_another_place):
         found = self._open.get(sip.unwrapinstance(popup))
         if found is None or self._placing:
             return
         if found.card is not None:  # (Qt has put the tooltip of the next control in the same window)
             found.card = self._lay_out(popup)
+            if to_another_place and popup.pos() != found.at and geometry.on_wayland():  # (it stays there where it came up)
+                popup.hide()
+                popup.show()
+                return
             popup.update()
         for shade in found.shades:
             if not sip.isdeleted(shade):
@@ -271,6 +275,9 @@ class Popups(QObject):
 
     def _opened(self, popup):
         self._closed(popup)
+        _belong(popup)
+        if not _is_tip(popup):
+            self._put_tips_away()
         if isinstance(popup, QMenu):
             _stand_apart(popup)
         elif _is_list(popup):
@@ -289,6 +296,13 @@ class Popups(QObject):
         self._show_more(0.0)
         self._fade.setDuration(RISE_MS if hasattr(popup, "come") else FADE_MS)
         self._fade.start()
+
+    def _put_tips_away(self):
+        """A tooltip goes as something else comes up, and before it does: on Wayland Qt 5
+        takes everything off the screen that came up after the one that goes."""
+        for found in list(self._open.values()):
+            if found.card is not None and not sip.isdeleted(found.popup):
+                found.popup.hide()
 
     def _closed(self, popup):
         found = self._open.pop(sip.unwrapinstance(popup), None)
@@ -417,6 +431,20 @@ def note(action, words):
     """Say in a few ``words``, small beside its name, what the ``action`` of a
     menu is for."""
     action.setProperty("note", words)
+
+
+def _belong(popup):
+    """Tell the desktop which window the ``popup`` came out of, where Qt does not: one
+    without a parent is of the window in front, and a tooltip of that of its control (Qt
+    makes it for one, and shows it for the next). Wayland knows no popup that belongs to
+    none: it becomes a window of its own, wherever the desktop has room for one."""
+    own, is_tip = popup.windowHandle(), _is_tip(popup)
+    of = tooltips.control_of(popup) if is_tip else popup.parentWidget()
+    if own is None or of is not None and own.transientParent() is not None and not is_tip:
+        return
+    window = of.window() if of is not None else QApplication.activePopupWidget() or QApplication.activeWindow()
+    if window is not None and window is not popup:
+        own.setTransientParent(window.windowHandle())
 
 
 def _source_of(menu):

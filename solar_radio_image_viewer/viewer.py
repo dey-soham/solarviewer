@@ -252,6 +252,7 @@ class SolarRadioImageTab(
 
         # Initialize RMS box values
         self.current_rms_box = [0, 200, 0, 130]
+        self._boxes_in_full = {}  # {(downsample factor, a box in its pixels): what it was made of, in all pixels}
 
         # File navigation state
         self._file_list = []  # List of file paths in current directory
@@ -755,6 +756,8 @@ class SolarRadioImageTab(
                     on_read=go_over if path else None,
                 )
                 self._range_stokes = stokes
+                if self._step_given is not None:
+                    self.give_again(*self._step_given)
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:
                     stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()

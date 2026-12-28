@@ -81,8 +81,10 @@ def images_as_named(path, entries):
 
 def images_beside(path, pattern=""):
     """The images in the folder of ``path`` that the glob ``pattern`` lets
-    through; without one, those that are named like it."""
-    return _images_in_folder(os.path.dirname(path) or ".", pattern or _own_pattern(path))
+    through; without one, those that are named like it. It is one itself, whatever
+    it is called."""
+    folder, name = os.path.split(path)
+    return _images_in_folder(folder or ".", pattern or _own_pattern(path), {os.path.join(folder or ".", name)})
 
 
 def _images_in_folder(folder, pattern, known=()):
@@ -258,14 +260,14 @@ class FileNavigationMixin:
     ``_against``, ``canvas``, ``closed``, ``close_overview``, ``compared``, ``composite_waits``,
     ``content_changed``, ``converted_to``, ``current_image_data``, ``current_rms_box``, ``dir_entry``,
     ``display_to_hold``, ``end_passing``, ``figure``, ``_filter_btn``,
-    ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
+    ``_first_file_btn``, ``given_in_unit``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
     ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``,
     ``offer_highest``, ``on_visualization_changed``, ``overview_asked``, ``own_name``, ``page``, ``place_in_list``,
     ``place_on_screen``, ``plane``, ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
-    ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
+    ``range_by_hand``, ``range_rule``, ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
     ``show_status_message``, ``show_time_page``, ``show_view``, ``source_folder``, ``source_path``,
     ``steps_in_time``, ``stokes_combo``, ``sun_limit``, ``threshold_entry``, ``timeline``,
-    ``update_tab_name_from_path``, ``_view_left``, ``window``, ``with_range_note``
+    ``update_tab_name_from_path``, ``_view_kind``, ``_view_left``, ``window``, ``with_range_note``
     """
 
     # Remote folder listings still running (one replaced by a newer listing
@@ -280,6 +282,7 @@ class FileNavigationMixin:
     _step_view = None  # what the pane showed when the step under way began (a sky_view.KeptView)
     _step_display = None  # the display that a step under way keeps (a _shown_display)
     _step_rule = None, False  # ...and how its range was found: range_rule, range_by_hand
+    _step_given = None  # the unit it began in, and what was given in that (given_in_unit)
     _view_due = None  # (the file shown, the sky frame and unit it could not be converted to: the next ones are)
     _passing_image = False  # the marks wait for the converted image (MarksMixin._carry_marks)
     state_before = None  # ...and all of it, as a session has it, if that ends in a converted view
@@ -1060,6 +1063,7 @@ class FileNavigationMixin:
         self._step_view = self._view_left(listed_path, turned=frame is not None)
         self._step_display = display or self.display_to_hold(listed_path)
         self._step_rule = self.range_rule, self.range_by_hand
+        self._step_given = self._view_kind()[1], self.given_in_unit()
         # The file as it is stays unseen when a converted view follows it
         held = (frame or unit) and self.canvas.updatesEnabled()
         if held:
@@ -1088,7 +1092,7 @@ class FileNavigationMixin:
         finally:
             self.composite_waits, self.state_before = False, None
             view, self._step_view = self._step_view, None
-            self._step_display = None
+            self._step_display = self._step_given = None
             self._marks_carried = None
             # (still on the file as it is: its conversion did not come)
             unconverted, self._passing_image = self._passing_image, False
@@ -1121,7 +1125,7 @@ class FileNavigationMixin:
             folder = os.path.dirname(path)
             try:
                 files = run_in_thread(
-                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along
+                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along, {path}
                 )
             except (Cancelled, OSError) as e:
                 why = "cancelled" if isinstance(e, Cancelled) else f"could not be listed: {e.strerror or e}"

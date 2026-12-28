@@ -20,8 +20,6 @@ from ..shape_annotations import pixel_scales_deg
 
 logger = logging.getLogger(__name__)
 
-EARTH_CENTRE = "the centre of the Earth"  # from where the Sun is seen, for an image that does not say where its telescope was
-
 
 def _find_the_sun(header, path):
     with suppress(ValueError):  # (the image has no coordinates, or none that can be used)
@@ -58,12 +56,6 @@ class SolarDiskMixin:
             known = self._sun_found = (self.imagename, self.current_wcs, self._find_sun())
         return known[2]
 
-    def says_enough_for_solar_xy(self):
-        """Whether the image shown can be turned to Solar XY: it says where on the sky it
-        is, when it was taken, and where the telescope was."""
-        centre, _diameter, words = self.sun_on_image()
-        return centre is not None and EARTH_CENTRE not in words
-
     def _find_sun(self):
         self._refresh_metadata_cache()
         header = self._cached_fits_header or {}
@@ -97,7 +89,7 @@ class SolarDiskMixin:
             # XY view of this image has its (0, 0))
             ra, dec, seen_from = sun_radec(self.imagename, header, when)
             centre = tuple(float(v) for v in wcs.wcs_world2pix(ra, dec, 0))
-            seen_from = seen_from or EARTH_CENTRE
+            seen_from = seen_from or "the centre of the Earth"
             place = f"Sun RA {ra:.4f}°, Dec {dec:.4f}°".replace("-", "−")
             return centre, diameter, f"{place} (seen from {seen_from})\n{size}"
         except Exception as e:

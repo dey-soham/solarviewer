@@ -41,6 +41,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.figure_colours import colour_figure, figure_palette, look
 from ..processing.figure_files import ALSO, INCH, KINDS, MOST_PIXELS, OF_PIXELS, NoRoom, Page, kind_of
+from ..processing.figure_names import break_titles
 from ..processing.workers import reason
 from ..ui.activity import begin_activity
 from ..ui.busy import busy, is_busy
@@ -252,16 +253,7 @@ class OfPlot(Subject):
         if not self.choices.shown["title"] and figure._suptitle is not None:
             figure._suptitle.set_text(" " if figure.legends else "")  # (what stands at its right keeps the line)
         enough = MAP_TALL if self._picture else max(CURVES_TALL, COLUMN_TALL / self._rows)
-        for _ in range(4):  # (of a page with no room at all it is not known how much is missing)
-            yield
-            narrowest, lowest = lay_out(figure)
-            if height or not width or lowest >= enough:
-                break
-            tall += (enough + 0.01 - lowest) * self._rows
-            figure.set_size_inches(wide, tall)
-        if min(narrowest, lowest) < TOO_SMALL:
-            raise NoRoom
-        figure.set_layout_engine("none")  # (it is laid out once, for all resolutions)
+        yield from _laid_out(figure, enough if width and not height else 0, self._rows)
         return Page(figure, scale, dark)
 
 
@@ -309,21 +301,37 @@ class Drawn(Subject):
         self.draw(figure, dark, **self.choices.shown)
         if height:  # (a drawing with much to say makes itself taller, but not than somebody chose)
             figure.set_figheight(tall / scale)
-        yield
-        if min(lay_out(figure)) < TOO_SMALL:
-            raise NoRoom
-        figure.set_layout_engine("none")  # (it is laid out once, for all resolutions)
+        yield from _laid_out(figure, 0 if height else MAP_TALL if self.picture() else COLUMN_TALL)
         return Page(figure, scale, dark, self.title())
+
+
+def _laid_out(figure, enough=0, rows=1):
+    """Lay out the ``figure`` for its page, bit by bit. It is made taller until its lowest
+    plot, of so many ``rows`` over each other, is as tall as is ``enough``. Raises NoRoom."""
+    for _ in range(4):  # (of a page with no room at all it is not known how much is missing)
+        yield
+        narrowest, lowest = lay_out(figure)
+        if lowest >= enough:
+            break
+        figure.set_figheight(figure.get_figheight() + (enough + 0.01 - lowest) * rows)
+    if min(narrowest, lowest) < TOO_SMALL:
+        raise NoRoom
+    figure.set_layout_engine("none")  # (it is laid out once, for all resolutions)
 
 
 def lay_out(figure):
     """Place the plots of ``figure``. Returns how wide the narrowest and how tall the
     lowest of them is, in inches, both 0 if there is no room for them."""
     layout = figure.get_layout_engine()
+    for ax in figure.axes:  # (the name of an axis may be longer than a low plot, and no page is wider for it)
+        ax.xaxis.label.set_wrap(True)
+        ax.yaxis.label.set_wrap(True)
     with warnings.catch_warnings(record=True) as said:
         warnings.simplefilter("always")
         if layout is not None:
             layout.execute(figure)
+            if break_titles(figure):
+                layout.execute(figure)
     # (Matplotlib's own warns of it; one of ours, pipeline/caltable_plots.PlotLayout, knows it)
     if getattr(layout, "collapsed", False) or any("collapsed" in str(one.message) for one in said):
         return 0, 0
@@ -720,9 +728,9 @@ class FigureWindow(WorkWindow):
 
     # ------------------------------------------------------------ what it does
     def _up_to_date(self):
-        """The page as chosen, drawn now if that was still to come."""
+        """The page as chosen, drawn now if that was still to come, or went wrong."""
         if self._out_of_date:
-            if self._page_timer.isActive():
+            if self._steps is None:
                 self._draw_page()
             with busy("Drawing the figure", self), look(self.choices.dark):
                 while self._out_of_date:

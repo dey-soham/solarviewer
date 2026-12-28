@@ -7,7 +7,6 @@ They show what they are given and say what was clicked; the window does the list
 reading and fetching.
 """
 
-import logging
 import os
 import posixpath
 import re
@@ -25,7 +24,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QShortcut,
@@ -47,8 +45,6 @@ from ..ui.icons import as_search_field, draw_icon
 from ..ui.messages import toast
 from ..ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import as_typed, empty_note
-
-logger = logging.getLogger(__name__)
 
 
 def no_key(name):
@@ -924,12 +920,14 @@ class ColumnSplitter(QSplitter):
 
 class HeaderDialog(QDialog):
     """The whole FITS header ``text`` of the file ``name``, as the window Image
-    information has it: a table, a field to find lines in it, and all of it to copy.
-    One that is no header to astropy is shown as it is."""
+    information has it: a table, a field to find lines in it, and all of it to copy."""
 
     def __init__(self, name, text, parent=None):
         super().__init__(parent)
+        from astropy.io import fits
+
         from ..ui.geometry import fit_to_screen
+        from ..ui.header_table import HeaderTable
         from ..ui.work_window import WindowHead, closes_with_its_key
 
         self.setWindowTitle(f"{name} — Header")
@@ -946,7 +944,7 @@ class HeaderDialog(QDialog):
         self.search.textChanged.connect(self._show_matching)
         self.head.add_step(self.search)
         self.head.add_step("Copy all", self._copy).setToolTip("Copy the header as the file has it")
-        self.table = self._as_table()
+        self.table = HeaderTable(fits.Header.fromstring(self._lines, sep="\n"))
         self.nothing = empty_note("")
         self._pages = QStackedWidget()
         self._pages.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
@@ -961,22 +959,6 @@ class HeaderDialog(QDialog):
         closes_with_its_key(self)
         fit_to_screen(self, 760, 560)
         self.search.setFocus()
-
-    def _as_table(self):
-        from astropy.io import fits
-
-        from ..ui.header_table import HeaderTable
-
-        try:
-            return HeaderTable(fits.Header.fromstring(self._lines, sep="\n"))
-        except Exception as e:  # (astropy reads the value of a line when it is asked for it)
-            logger.debug(f"A header is shown as it is: {e}")
-        self.search.hide()
-        view = QPlainTextEdit(self._lines)
-        view.setObjectName("Console")
-        view.setReadOnly(True)
-        view.setLineWrapMode(QPlainTextEdit.NoWrap)
-        return view
 
     def _show_matching(self, text):
         self.nothing.setText(f"No line has “{text.strip()}” in it.")
