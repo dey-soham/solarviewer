@@ -188,6 +188,7 @@ class OneRange(QObject):
         self._series = []  # the images it is of
         self._answers = {}  # rule -> (low, high, how many images, [the names of those left out as broken])
         self._given = None  # (rule, low, high): what they are in, till all are read
+        self._closed = False
         self._show_soon = QTimer(self, singleShot=True, interval=SOON_MS)
         self._show_soon.timeout.connect(self._show)
         self._go_on = QTimer(self, singleShot=True, interval=GIVE_WAY_MS)
@@ -197,10 +198,12 @@ class OneRange(QObject):
         pane.timeline.changed.connect(self.follow)
 
     def close(self):
-        """The pane is closed."""
+        """The pane is closed: this is told again when its window is."""
         self._leave()
-        pictures.made.disconnect(self._made)
-        pictures.cleared.disconnect(self._forget)
+        if not self._closed:
+            self._closed = True
+            pictures.made.disconnect(self._made)
+            pictures.cleared.disconnect(self._forget)
 
     # ------------------------------------------------------------ what it is of
     def _panes(self):
