@@ -79,7 +79,7 @@ def paint_card(painter, card, round_corners=True):
     painter.drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5)
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=6)  # (of those that are open at once: at twice the pixels one takes up to 5 MB)
 def _shadow(width, height, ratio, tint):
     """The shadow of a card ``width`` by ``height`` as a picture, BLUR pixels
     larger than the card on every side. (A shadow this soft does not show that
