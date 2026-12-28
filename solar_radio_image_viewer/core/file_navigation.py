@@ -24,6 +24,7 @@ from ..processing.fits_io import (
     casa_table_type,
     fits_kind,
     is_casa_image,
+    is_folder,
     named_as_fits,
     still_being_written,
 )
@@ -46,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 # A key's step this soon after the last one ended (s) came in behind it
 STEP_BEHIND_S = 0.015
+SUN_AHEAD_MS = 1000  # an image is opened and drawn: time to find the Sun for whatever asks where it is
 # What a step gets from _load_file_index for a file that holds no image to show
 PASSED_OVER = "passed over"
 KIND_ALONE = re.compile(r"\*(\.[^.*?[]+(\.[gf]z)?)?")  # *.fits, *.fits.fz or *: a filter by the kind of file
@@ -104,9 +106,18 @@ def _find_images(folder, pattern, known=()):
             # (which are folders comes with the listing: nothing more is
             # asked of the disk for a file, nor for an image known)
             if entry.path in known or (
-                is_casa_image(entry.path) if entry.is_dir() else named_as_fits(entry.name)
+                is_casa_image(entry.path) if is_folder(entry) else named_as_fits(entry.name)
             ):
                 yield entry.path
+
+
+def _has_images(folder):
+    """Whether there are any in ``folder``: in one that is closed to the user there
+    are none for it."""
+    try:
+        return any(_find_images(folder, "*"))
+    except OSError:
+        return False
 
 
 # What opens the CASA tables that hold no image, by their type
@@ -145,7 +156,7 @@ def what_to_open(path):
     try:
         images = _images_in_folder(path, "*")
         with os.scandir(path) as entries:
-            folders = any(entry.is_dir() for entry in entries)
+            folders = any(map(is_folder, entries))
     except OSError as e:
         return None, f"The folder {name} could not be read: {e.strerror or e}."
     others = {}
@@ -157,7 +168,7 @@ def what_to_open(path):
     for kind in (SPECTRUM, IMAGE):
         if kind in others:
             return kind, others[kind]
-    of_frequencies = [folder for _mhz, folder in sorted(frequency_folders(path)) if any(_find_images(folder, "*"))]
+    of_frequencies = [folder for _mhz, folder in sorted(frequency_folders(path)) if _has_images(folder)]
     if of_frequencies:
         return what_to_open(of_frequencies[len(of_frequencies) // 2])
     return None, f"The folder {name} holds no FITS files or CASA images" + (
@@ -248,7 +259,7 @@ class FileNavigationMixin:
     ``display_to_hold``, ``end_passing``, ``figure``, ``_file_pos_label``, ``_filter_btn``,
     ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
     ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``,
-    ``offer_highest``, ``on_visualization_changed``, ``overview_open``, ``own_name``, ``page``, ``place_in_list``,
+    ``offer_highest``, ``on_visualization_changed``, ``overview_asked``, ``own_name``, ``page``, ``place_in_list``,
     ``place_on_screen``, ``plane``, ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
     ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
     ``show_status_message``, ``show_time_page``, ``show_view``, ``source_folder``, ``source_path``,
@@ -321,13 +332,13 @@ class FileNavigationMixin:
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
         self.timeline.look_beside(path)
-        glance = self.overview_open()
+        asked = self.overview_asked
         # (one piece of work till its folder is listed: what waits for the end
         # of that would take the image for one of the folder before)
         with page.sync.joining(self) if page is not None else nullcontext(), waiting():
             loaded = self._open_from(path)
             if loaded:
-                if glance:  # (what was picked is to be seen; asked for meanwhile, it stays)
+                if self.overview_asked == asked:  # (what was picked is to be seen; asked for meanwhile, it stays)
                     self.close_overview()
                 self.canvas.setFocus()  # (for Space, the arrows and the letters)
                 remember_image(path)
@@ -338,6 +349,7 @@ class FileNavigationMixin:
                 ))
                 # The other images of its folder, to step through
                 self._scan_directory_files()
+                QTimer.singleShot(SUN_AHEAD_MS, self.find_the_sun_ahead)
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:

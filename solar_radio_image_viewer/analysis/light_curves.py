@@ -98,7 +98,7 @@ class LightCurvesPage(CurvesPage):
         self.scale_buttons[self.logarithmic].setChecked(True)
         self._entries = self._find_entries()
         self.plot.name_values(self.values_name, self.unit, self.logarithmic)
-        self.plot.show_curves(self._shown(self._entries), model.whole, model.part)
+        self.plot.show_curves(self._shown(self._entries), model.whole, model.part or model.whole)
         self.plot.getAxis("bottom").numbered = not model.timed
         self.plot.name_axis(self.axis.name())
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, _track, curve in self._entries])

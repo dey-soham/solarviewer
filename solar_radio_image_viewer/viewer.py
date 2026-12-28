@@ -1397,16 +1397,20 @@ class SolarRadioImageViewerApp(
         self.tab_widget.setTabText(index, title, caption)
         self.update_window_title()
 
-    def update_window_title(self, *args):
+    def name_window(self):
         """Window title: the current tab's image as the header has it, or the
-        name the user gave the tab, then the app name. The menus follow the
-        image too, and the tools are told of it."""
+        name the user gave the tab, then the app name."""
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
             given = self.tab_widget.tabBar().given_name(self.tab_widget.currentIndex())
             self.setWindowTitle(f"{given or what_is_shown(tab).first} — SolarViewer")
         else:
             self.setWindowTitle("SolarViewer")
+
+    def update_window_title(self, *args):
+        """The window is named after another image. The menus follow it too, and
+        the tools are told of it."""
+        self.name_window()
         self.refresh_commands()
         link = getattr(self, "_tool_link", None)
         if link is not None:

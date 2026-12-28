@@ -4,6 +4,8 @@ Solar disk overlay: where the Sun is on the image shown, and its drawing.
 
 import logging
 import math
+import threading
+from contextlib import suppress
 
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle
@@ -11,11 +13,18 @@ from matplotlib.patches import Circle
 from ..coordinates.sun_globe import sun_radius
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import casa_obs_time, plane_frequency
+from ..processing.layer_geometry import needs_casa, place_of
 from ..processing.plot_style import USUAL_DIAMETER
 from ..processing.sun_artists import PlasmaLevels, remove_from
 from ..shape_annotations import pixel_scales_deg
 
 logger = logging.getLogger(__name__)
+
+
+def _find_the_sun(header, path):
+    with suppress(ValueError):  # (the image has no coordinates, or none that can be used)
+        if not needs_casa(header):  # (which may not be asked on a thread)
+            place_of(header, path=path)
 
 
 class SolarDiskMixin:
@@ -86,6 +95,15 @@ class SolarDiskMixin:
         except Exception as e:
             logger.warning(f"The Sun on {self.imagename}: {e}")
             return None, diameter, f"finding the Sun failed: {e}"
+
+    def find_the_sun_ahead(self):
+        """Works out on a thread what the place of a region, a composite and the contours
+        of another image ask of the image shown: where the Sun was, as its telescope saw
+        it. For the first image of an hour that takes a tenth of a second, for the first
+        of all a third; once it is known, nothing."""
+        header = self._cached_fits_header
+        if header:
+            threading.Thread(target=_find_the_sun, args=(header, self.imagename), name="find-the-sun", daemon=True).start()
 
     def _observed_at(self, header):
         """When the image was observed (a Time; the start of the day if it

@@ -353,6 +353,16 @@ def is_casa_image(path):
     return "Image" in casa_table_type(path)
 
 
+def is_folder(entry):
+    """Whether the ``entry`` that os.scandir gave is a folder, or a link to one. (Asked
+    itself, it raises an error for a link that leads round in a circle or into a closed
+    folder: one such would keep a whole folder from being read.)"""
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
+
+
 FITS_EXTENSIONS = (".fits", ".fts", ".fit")
 
 

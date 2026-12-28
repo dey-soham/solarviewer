@@ -71,6 +71,7 @@ from ..ui.widgets import (
     as_typed,
     discard,
     link_button,
+    quiet_button,
     with_widest_digits,
 )
 from ..utils.saved_settings import saved
@@ -1053,16 +1054,17 @@ class ImagePage(QWidget):
         row = QFrame()
         row.setObjectName("EditingRow")
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 0, SPACE_L, 0)
+        layout.setContentsMargins(14, 0, SPACE_L - 10, 0)  # (the button's words end where the fields of the pages do)
         layout.setSpacing(8)
         self._editing_badge = QLabel("A")
         self._editing_badge.setObjectName("PaneBadge")
         layout.addWidget(self._editing_badge)
         self._editing_name = _Words()
         self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
+        self._editing_name.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)  # (beside its letter, also alone)
         layout.addWidget(self._editing_name)
-        layout.addStretch()
-        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all, flush=True)
+        self._editing_apply = quiet_button("Apply to all panes", self.apply_display_to_all)
+        self._editing_apply.setProperty("dense", "true")
         layout.addWidget(self._editing_apply)
         row.hide()
         return row
@@ -1212,6 +1214,7 @@ class ImagePage(QWidget):
         self.header.refresh()  # (it says which of them is shown)
         window = self.window()
         if hasattr(window, "refresh_commands"):
+            window.name_window()
             window.refresh_commands()
 
     def refresh_timelines(self):
@@ -1745,12 +1748,14 @@ class ImagePage(QWidget):
                 frame.set_enlarged(pane is self._enlarged)
                 self._grid.addWidget(frame, row, column)
                 frame.show()  # (only what is shown takes its room in the grid)
+                frame.lower()  # (the card of a profile may reach over the next pane)
             else:
                 slot = EmptySlot(LETTERS[index], index, self._images_elsewhere)
                 slot.addRequested.connect(self.add_image)
                 slot.pathRequested.connect(self._open_beside_others)
                 self._grid.addWidget(slot, row, column)
                 slot.show()
+                slot.lower()
                 self._slots.append(slot)
         rows = 1 + max(row for row, _column in positions)
         columns = 1 + max(column for _row, column in positions)

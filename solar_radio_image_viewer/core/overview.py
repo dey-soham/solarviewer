@@ -105,6 +105,10 @@ class _Part:
         self._widgets, self._wanted, self._room, self._changed = widgets, True, True, changed
 
     @property
+    def wanted(self):
+        return self._wanted
+
+    @property
     def lacks_room(self):
         return self._wanted and not self._room
 
@@ -406,6 +410,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._more_part.want(count == 1)
         self._range_part.want(not count)
         self._tell_ranges()
+        _fit_anew(self._foot)
 
     # ------------------------------------------------------- the images there are
     def _number(self, path):
@@ -526,7 +531,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             if self._both.isChecked() and not self._waits:
                 if self._table is None:  # (it was asked for, or there are fewer images now)
                     self._times.setChecked(True)
-                    say(self._pane, self._why_no_table)
+                    if self._steps:  # (without an image the page says why)
+                        say(self._pane, self._why_no_table)
                 self._arrange()
         if self._waits:
             self._wait_no_more()
@@ -849,7 +855,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
 
     def _tell_ranges(self):
         """In which range they are; and where the quiet Sun cannot be seen in it what shows it."""
-        texts, tip = self._words_for_range()
+        (texts, tip), before = self._words_for_range(), (self._range_said.fullText(), self._log_part.wanted)
         short = texts[-1].partition(": ")[2]
         self._range_said.setTexts(*dict.fromkeys([*texts, short[:1].upper() + short[1:], ""]))
         self._range_said.setToolTip(tip)
@@ -861,7 +867,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         )
         if table:
             self._tell_marks()
-        _fit_anew(self._foot)
+        if (self._range_said.fullText(), self._log_part.wanted) != before:  # (it is asked for whenever more is known)
+            _fit_anew(self._foot)
 
     def _words_for_range(self):
         """([what is said of the range of the pictures, the longest first], what more there is to say)."""
@@ -1182,6 +1189,7 @@ class OverviewMixin:
     """
 
     _overview = None
+    overview_asked = 0  # how often it was, for who closes it later
 
     def overview_open(self):
         """Whether the overview is in the place of the canvas."""
@@ -1229,6 +1237,7 @@ class OverviewMixin:
             self._canvas_stack.currentChanged.connect(self._overview_came_or_went)
             for tool in self._tool_tips:  # (they work on the image)
                 tool.triggered.connect(lambda _on: self.close_overview())
+        self.overview_asked += 1
         self._canvas_stack.setCurrentWidget(self._overview)
         self._overview.begin()
 

@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -26,6 +27,7 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.messages import JobLine, job_bar, toast
+from ..ui.plot_window import MovesOnTop, add_files, add_moves, zoom_buttons, zoom_keys
 from ..ui.saving import why_not_written
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.tab_order import ReadingOrder
@@ -120,12 +122,12 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         column = QVBoxLayout(body)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
-        column.addWidget(self._build_choice())
         self.stack = QStackedWidget()
         for page in self.pages:
             self.stack.addWidget(page)
             page.turned_to.connect(self.show_page_called)
             page.changed.connect(self._page_changed)
+        column.addWidget(self._build_choice())
         column.addWidget(self.stack, 1)
         self.foot = _Foot()
         column.addWidget(self.foot)
@@ -167,12 +169,18 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         group.idClicked.connect(self.show_page)
         self._switch = segmented(self.page_buttons)
         keeps_its_room(self._switch)
-        self.whole_button = way(
-            "Show all times", lambda: self.model.choose_part(None), "The images of all times again (as a double-click on the plot)"
-        )
+        # The plot of the page is moved by the same buttons as every other (R shows all times
+        # again). Of one that is not along time that is said by itself
+        self.moves = MovesOnTop([plot.moves for page in self.pages for plot in page.plots], lambda: self.page.plot.moves, self)
+        self.moves.menuRequested.connect(self._show_menu)
+        self.moves.rested.connect(self._say_progress)
+        zoom_keys(self, self.moves, but=("Home", "Backspace"))
+        self.zoom = zoom_buttons(self.moves)
+        self.whole_button = way("Show all times", lambda: self.model.choose_part(None), "The images of all times again")
         row.addWidget(self._switch)
         row.addStretch()
         row.addWidget(self.whole_button)
+        row.addWidget(self.zoom)
         return line
 
     @property
@@ -194,6 +202,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             self._over("saving")  # (its way out would save what is on the other page)
         self.stack.setCurrentIndex(number)
         self.page_buttons[number].setChecked(True)
+        self.moves.changed.emit()
 
     def show_curve_of(self, region=None, quantity=None):
         """Show the light curve of ``region`` (its key, or page.WHOLE) and of no
@@ -240,7 +249,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         for page, button, possible in zip(self.pages, self.page_buttons, there):
             button.setVisible(possible or page is self.page)
         self._switch.setVisible(sum(there) > 1 or any(there) and not self.page.possible())
-        self.whole_button.setVisible(self.model.part is not None and any(there))
+        self.whole_button.setVisible(self.model.part is not None and any(there) and not self.page.plot.along_time)
 
     def _show_head(self):
         """The first line, which says what is measured, and its card."""
@@ -318,6 +327,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
     def _say_what_to_take(self):
         """The buttons at the right of the head are there with the numbers."""
         there = self.page.has_numbers()
+        self.zoom.setVisible(there)
         for button, says in self.taking.items():
             button.setVisible(there)
             button.setToolTip(getattr(self.page, says))
@@ -327,6 +337,18 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         return self.page.plot_area
 
     # ------------------------------------------------- what is taken along
+    def _show_menu(self, at, plot):
+        """What there is to do with the ``plot``, at that place of it."""
+        menu = QMenu(self)
+        add_moves(menu, self.moves)
+        add_files(menu, self._copy_picture, self.export_figure, self.copy, self.save_data)
+        menu.exec_(plot.mapToGlobal(at))
+        menu.deleteLater()
+
+    def _copy_picture(self):
+        QApplication.clipboard().setPixmap(self.page.plot.grab())
+        toast(self, "Copied the picture")
+
     def copy(self):
         """The numbers shown, on the clipboard."""
         if self.page.has_numbers():
@@ -393,6 +415,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             Qt.Key_Home: lambda: model.go_to_end(False),
             Qt.Key_End: lambda: model.go_to_end(True),
             Qt.Key_Space: model.play,
+            Qt.Key_Backspace: self.moves.go_back,
             Qt.Key_Escape: self.close,
         }.get(key)
         if event.matches(QKeySequence.Copy):
