@@ -74,6 +74,7 @@ class Small(NamedTuple):
     start: Optional[Start] = None  # its button
     drop: str = ""  # what can be dropped here
     others: tuple = ()  # (path, tab) of each image open elsewhere, to have here too
+    called: str = "Or an image that is open"  # what these are
     more: str = ""  # what can be said besides the line, where there is room
     links: tuple = ()  # (Start) the other ways, in words under the button
 
@@ -723,7 +724,7 @@ class SmallForm(QWidget):
         self._layout.setSpacing(0)
         self._parts = QWidget()
         self._layout.addWidget(self._parts)
-        self.button = None
+        self.button, self.links = None, []
 
     def offer(self, small):
         """Show ``small`` from now on."""
@@ -784,7 +785,7 @@ class SmallForm(QWidget):
         lines = QVBoxLayout(self._open)
         lines.setContentsMargins(0, SPACE_XL, 0, 0)
         lines.setSpacing(0)
-        word = QLabel("Or an image that is open")
+        word = QLabel(small.called)
         word.setObjectName("Caption")
         word.setContentsMargins(SPACE_S, 0, 0, SPACE_XS)
         lines.addWidget(word)

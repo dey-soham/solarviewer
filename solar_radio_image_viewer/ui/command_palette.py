@@ -83,6 +83,7 @@ class Entry:
     lasting: bool = True  # whether it comes first once used: not a file or a tab
     name: str = ""  # what it is always called, if its text changes ("Undo", of "Undo delete region")
     shows: bool = False  # where it is, and does nothing: after what does something
+    often: bool = False  # among the first before anything is typed
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
 
@@ -219,15 +220,16 @@ def _points(words, entry):
 
 def found(query, entries, used=(), files=None):
     """The ``entries`` that ``query`` finds, the best first; with nothing typed
-    all of them, those ``used`` lately (their keys, the last one first) at the
-    front. ``files``, if given, is a ``FolderFiles`` to look in too. Where
+    all of them: those ``used`` lately (their keys, the last one first), what is
+    done often, the others, and at the end what cannot act now. ``files``, if given, is a ``FolderFiles`` to look in too. Where
     nothing is called that, those that say it of what they do ("theme"), and
     those of which it is a slip ("contuors"), come before those that merely have
     its letters."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
-        return _once_each(sorted(entries, key=lambda entry: lately.get(entry.key, len(lately))))
+        return _once_each(sorted(entries, key=lambda entry: (
+            lately.get(entry.key, len(lately)), bool(entry.why_not), not entry.often)))
     fits = [_points(words, entry) for entry in entries]
     in_folder = list(files.found(words)) if files is not None else []
     if not in_folder and not any(typed for _points, typed in fits):

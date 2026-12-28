@@ -25,6 +25,7 @@ from .. import NO_CASA_LOOK, configure_casa
 from ..processing.casa_data import LOOK_FOR_NEWER
 from ..utils.saved_settings import saved
 from .activity import start_indicator
+from .app_keys import start_app_keys
 from .focus_ring import start_focus_ring
 from .free_dialogs import watch_dialogs
 from .garbage import start_collecting
@@ -292,6 +293,7 @@ def create_app(theme=None, argv=None):
     start_collecting(app)
     start_indicator()
     start_focus_ring(app)
+    start_app_keys(app)
     watch_dialogs(app)
     return app
 

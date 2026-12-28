@@ -45,6 +45,7 @@ DARK = {
     "plot_text": "#e9e9ed",
     "plot_grid": "#3f424d",
 }
+MARKS_TEXT = 8  # points: how large the marks on a picture from Helioviewer are written
 
 
 def figure_palette(dark):
