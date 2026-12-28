@@ -1201,8 +1201,8 @@ class PaneTimeline(QObject):
     def _show_caption(self):
         """What the curve is of, at its beginning."""
         strip, pane, curve = self.strip, self._pane, None if self._of is None else self._curve.of(self._of, self.steps)
-        if self.on_server:
-            strip.set_caption("")  # (there is none)
+        if self.on_server or not self.steps:
+            strip.set_caption("")  # (there is none; a folder's only file may be one still being written)
             return
         (name, of), tip = self.curve_words, CURVES[self.quantity]
         if curve and curve.done.all() and not np.isfinite(strip.track.values).any():

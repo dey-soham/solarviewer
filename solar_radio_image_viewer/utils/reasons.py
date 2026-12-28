@@ -35,7 +35,10 @@ NOT_SECURE = "there is no secure connection to it"
 # Those of the way to a server
 OF_THE_WAY = OFFLINE, NO_ANSWER, BROKE_OFF, NO_CONNECTIONS, NO_WAY, NOT_SECURE
 # These say all there is to say: the details of the error tell nobody more
-_ENOUGH = re.compile("|".join((GONE[2:], NO_READING[:-2], NO_WRITING, NO_FOLDER, FULL, *OF_THE_WAY)))
+_ENOUGH = re.compile("|".join((
+    GONE[2:], NO_READING[:-2], NO_WRITING, NO_FOLDER, FULL, *OF_THE_WAY,
+    "file is (still being written|cut short|empty|a web page)", "not a FITS file",  # (processing/fits_io.py: what_is_wrong)
+)))
 
 _BY_NUMBER = {
     errno.ENOENT: GONE,

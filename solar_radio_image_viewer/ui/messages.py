@@ -21,6 +21,7 @@ import logging
 import sys
 import time
 import traceback
+import weakref
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QPixmap
@@ -54,7 +55,7 @@ NOT_SAVED = "Stopped: nothing was saved"
 AS_BEFORE = "Stopped: the image is shown as before"
 # What a fault is about: a file saved after all, or another image shown, takes it away
 SAVING, THE_IMAGE = "saving", "the image"
-THE_PICTURE = "the picture"  # ...or the same image, read, filtered or put together after all
+THE_PICTURE = "the picture"  # ...or the same image, read, filtered or put together after all, in the same pane
 A_REGIONS_FILE, A_SESSION = "regions", "session"  # ...or another such file
 KEEPING = "keeping"  # ...but not this one: what is open is not kept for the next start
 THE_PAGE = "the page"  # (of a spectrum)
@@ -104,6 +105,7 @@ def fault(widget, what, why="", link=None, advice="", detail=None, about="", sta
     banner = _banner_of(widget)
     if banner is not None:
         banner.say(together(text, advice), "error", link, stays, about)
+        banner.whose = weakref.ref(widget)
     else:
         toast(widget, what, sentence(why), advice, link=link, tone="error")
 
@@ -124,9 +126,10 @@ def not_opened(widget, window):
 
 def clear_fault(widget, about):
     """What the banner where ``widget`` is says went wrong ``about`` something is
-    put right, or no longer matters."""
+    put right, or no longer matters. (THE_PICTURE: that of ``widget``, not of the pane
+    beside it.)"""
     banner = _banner_of(widget)
-    if banner is not None and banner.about == about:
+    if banner is not None and banner.about == about and (about != THE_PICTURE or banner.whose and banner.whose() is widget):
         banner.hide()
 
 
@@ -196,7 +199,7 @@ class Banner(QFrame):
             row.addWidget(widget, stretch)
         self._deed, self._stays = None, False
         self._told = 0  # so many things
-        self.about = ""  # what it says something of (as ``fault`` has it)
+        self.about, self.whose = "", None  # what it says something of (as ``fault`` has it), and for which widget
         self.hide()
 
     def say(self, text, tone="warning", link=None, stays=False, about=""):
@@ -212,7 +215,7 @@ class Banner(QFrame):
         self._icon.show_icon(TONE_ICONS[tone], ink=tone)
         self.text.setText(text)
         name, self._deed = link or ("", None)
-        self._stays, self.about = stays, about
+        self._stays, self.about, self.whose = stays, about, None
         self.link.setText(name)
         self.link.setVisible(link is not None)
         self.setAccessibleName(text)

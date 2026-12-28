@@ -1904,9 +1904,7 @@ class ImagePage(QWidget):
             toast(self, f"A {room}", way, tone="warning")
         elif full:
             outcome = f"Opened {opened} of {len(paths)} files: a {room}"
-        elif not outcome and not refused and len(paths) > 1:
-            outcome = f"{opened} files opened"
-        if outcome:
+        if outcome:  # (else the status line says how many images there are now, and what of them goes together)
             self.window().statusBar().showMessage(outcome)
 
     def _target_at(self, pos):

@@ -748,7 +748,8 @@ class SolarRadioImageTab(
                     on_read=go_over if path else None,
                     view=view or (None, None),
                 )
-                clear_fault(self, THE_PICTURE)
+                if self._converting is None:  # (else show_view does, which may only go back to what was shown)
+                    clear_fault(self, THE_PICTURE)
                 self._range_stokes = stokes
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:

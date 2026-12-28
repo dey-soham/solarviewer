@@ -65,9 +65,9 @@ class CopyingMixin:
         except CannotWrite as why:
             toast(self, "This cannot be copied as Python", str(why), tone="warning")
         except OSError as e:
-            fault(self, f"{os.path.basename(path)} could not be read", reason(e), about=THE_PICTURE)
+            fault(pane, f"{os.path.basename(path)} could not be read", reason(e), about=THE_PICTURE)
         else:
-            clear_fault(self, THE_PICTURE)
+            clear_fault(pane, THE_PICTURE)
             QApplication.clipboard().setText(script)
             toast(self, f"Python script copied, {len(script.splitlines())} lines", "Paste it into a file or a notebook: it draws this figure.")
 

@@ -93,7 +93,7 @@ class WindowDialogsMixin:
                 get_image_metadata,
                 current_tab.source_path(),
             )
-            clear_fault(self, THE_PICTURE)
+            clear_fault(current_tab, THE_PICTURE)
             from ..dialogs import ImageInfoDialog
 
             # (what is shown may be the file converted, one plane of it, a difference)
@@ -116,7 +116,7 @@ class WindowDialogsMixin:
             name = current_tab.shown_name()
             away = lost(current_tab.source_path(), name)
             what = "The header could not be read" if away else f"The header of {name} could not be read"
-            fault(self, what, away or reason(e), detail=traceback.format_exc(), about=THE_PICTURE)
+            fault(current_tab, what, away or reason(e), detail=traceback.format_exc(), about=THE_PICTURE)
 
     def plane_on_screen(self):
         """The Plane (processing/planes.py) of the image in the current tab that is shown."""

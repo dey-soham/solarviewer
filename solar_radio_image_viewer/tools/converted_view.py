@@ -19,6 +19,7 @@ from typing import NamedTuple, Optional
 from ..processing.image_meta import (
     brightness_unit, casa_obs_time, file_signature, fits_header, is_fits, own_view, sky_frame
 )
+from ..processing.fits_io import COMING
 from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, in_other_unit, why_not_in
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
@@ -27,7 +28,7 @@ from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
 from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
-from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
+from ..ui.messages import AS_BEFORE, THE_PICTURE, clear_fault, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
 from ..utils.reasons import because, clause, ended, lost
 from ..utils.words import told_path
@@ -201,6 +202,7 @@ class ConvertedViewMixin:
                 keep = Kept(self._display_times(factor, path), view[0] == shown[0])
                 loaded = self._load_view(path, factor, keep)
                 if loaded:
+                    clear_fault(self, THE_PICTURE)
                     self._drop_copies(view)
                     self.show_status_message(f"Shown {SHOWN[to]}" if back else self._said_of(to))
                     return True
@@ -213,7 +215,7 @@ class ConvertedViewMixin:
             self.show_status_message(AS_BEFORE)
             return None
         if error is not None:
-            self._conversion_failed(FAILED[to], error, quiet)
+            self._conversion_failed(FAILED[to], error, quiet, again=lambda: self.show_view(frame, unit))
         return False
 
     def open_converted(self, path, frame, unit, server_image=None):
@@ -299,7 +301,7 @@ class ConvertedViewMixin:
                 self.show_status_message(AS_BEFORE)
                 return
             except Exception as e:
-                self._conversion_failed(FAILED[to], e, quiet=False)
+                self._conversion_failed(FAILED[to], e, quiet=False, again=self.reload_image)
                 return
         self._cached_imagename = None  # (its header, as drawn)
         self.invalidate_contours()
@@ -440,14 +442,15 @@ class ConvertedViewMixin:
         while self._copies_before:
             _remove_copy(self._copies_before.pop())
 
-    def _conversion_failed(self, text, error, quiet):
-        """Say that a conversion failed (``text``), and why."""
+    def _conversion_failed(self, text, error, quiet, again=None):
+        """Say that a conversion failed (``text``), and why; with a link to have it done
+        once more, by ``again``, if the file is still being written."""
         logger.error(text, exc_info=error)
         source = self.source_path()
         why = (source and lost(source, self.shown_name())) or reason(error, source or None)
-        self._say_it_cannot(text, why, quiet, "".join(traceback.format_exception(error)))
+        self._say_it_cannot(text, why, quiet, "".join(traceback.format_exception(error)), again if COMING in why else None)
 
-    def _say_it_cannot(self, text, why, quiet, detail=""):
+    def _say_it_cannot(self, text, why, quiet, detail="", again=None):
         if quiet:
             self.show_status_message(because(text, clause(why)))
             return
@@ -455,7 +458,7 @@ class ConvertedViewMixin:
             self.show_status_message(text)
             self.batch_refused.append((ended(because(text, clause(why))), detail))
             return
-        fault(self, text, why, detail=detail, about=THE_IMAGE)
+        fault(self, text, why, again and ("Try again", again), detail=detail, about=THE_PICTURE)
 
     def _reset_hpc_state(self, unit=None, coming=None):
         """Another image is to be shown, in ``unit``: forget the views of this one, whose
