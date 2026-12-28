@@ -463,7 +463,8 @@ def start_clean_copies(app):
 
 class WrappedLabel(QLabel):
     """Plain text that wraps, inside its long words too: an address or a path
-    has no space to end a line at, and was cut at the label's edge."""
+    has no space to end a line at, and was cut at the label's edge. A number
+    stays with its unit."""
 
     def __init__(self, text="", role=None, parent=None):
         super().__init__(parent)
@@ -475,6 +476,7 @@ class WrappedLabel(QLabel):
 
     def setText(self, text):
         self._full = text
+        text = re.sub(r"(?<=\d) (?=[^\W\d]{1,3}\b|[×%])|(?<=×) (?=\d)", "\u00a0", text)
         super().setText(re.sub(r"\S{25,}", lambda word: breakable(word[0], "/@:_.-"), text))
 
     def text(self):
