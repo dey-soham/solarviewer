@@ -228,9 +228,8 @@ class MainWindowMixin:
         except ValueError:
             pass
         self.sun_radius_edit.setValue(tab.sun_limit())
-        box, factor = tuple(tab.current_rms_box), getattr(tab, "_downsample", 1) or 1
-        usual = box == tuple(default_rms_box(tab.current_image_data.shape))
-        self._set_rms_box(None if usual else [v * factor for v in box])  # (in the file's pixels)
+        usual = list(tab.current_rms_box) == default_rms_box(tab.current_image_data.shape)
+        self._set_rms_box(None if usual else list(tab.noise_box_in_full()))
 
         self.radial_combo.setCurrentIndex(max(0, self.radial_combo.findData(tab.radial_filter)))
         self.background_check.setChecked(tab.background_subtracted and tab.has_background())
