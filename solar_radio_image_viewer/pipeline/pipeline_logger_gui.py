@@ -33,6 +33,7 @@ from PyQt5.QtCore import (
     QRect,
     QRectF,
     QSettings,
+    QSize,
     Qt,
     QThread,
     QTimer,
@@ -187,8 +188,10 @@ class LogFileLoader(QThread):
 
     def run(self):
         try:
-            megabytes = max(1, os.path.getsize(self.path) // 1000000)
-            self.task.update(label=f"Reading {os.path.basename(self.path)}, {megabytes:,} MB…", done=0, total=megabytes)
+            megabytes = os.path.getsize(self.path) // 1000000
+            if megabytes > 1:
+                name = os.path.basename(self.path)
+                self.task.update(label=f"Reading {name}, {megabytes:,} MB…", done=0, total=megabytes)
             entries = []
             count = 0
             with open(self.path, "rb") as f:
@@ -386,11 +389,16 @@ class LineNumbers(QHeaderView):
         self.setMinimumSectionSize(ROW_HEIGHT)
         self.setDefaultSectionSize(ROW_HEIGHT)
 
+    def sizeHint(self):
+        """Room for the number of the last line of the log, shown or not: the lines
+        stay where they are as the filters change."""
+        lines = len(self.model().log_model.logs) if self.model() is not None else 0
+        digits = max(3, len(str(lines)))
+        return QSize(QFontMetrics(text_font(FONT_CAPTION)).horizontalAdvance("0" * digits) + 2 * SPACE_S, ROW_HEIGHT)
+
     def paintSection(self, painter, rect, row):
         palette = theme_manager.palette
         painter.save()
-        painter.setPen(QColor(palette["line"]))
-        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
         painter.setFont(text_font(FONT_CAPTION))
         painter.setPen(QColor(palette["text_3"]))
         number = str(self.model().headerData(row, Qt.Vertical))
@@ -451,8 +459,12 @@ class LogTableWidget(QTableView):
             self._fit_message_column()
 
     def resizeEvent(self, event):
+        bar = self.verticalScrollBar()
+        at_end = 0 < bar.maximum() == bar.value()
         super().resizeEvent(event)
         self._fit()
+        if at_end:  # (which stays in view as the window gets smaller)
+            self.scrollToBottom()
 
     def rowCount(self):
         return self.model().rowCount()
