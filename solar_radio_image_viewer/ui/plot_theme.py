@@ -11,7 +11,6 @@ that lives through a theme change calls ``follow_theme``.
 
 from PyQt5.QtGui import QColor, QPalette
 
-from .icons import set_icon
 from .styles import FONT_BODY, FONT_CAPTION, text_font, theme_manager, themed
 
 
@@ -63,6 +62,7 @@ def style_axes(ax, palette=None, font_size=FONT_CAPTION):
         legend.get_frame().set_edgecolor(p["line"])
         for text in legend.get_texts():
             text.set_color(p["text_2"])
+            text.set_fontsize(font_size)
 
 
 def style_figure(figure, palette=None, font_size=FONT_CAPTION):
@@ -103,43 +103,3 @@ def _letters_as_drawn_by_qt(draw):
             draw()
 
     return drawn
-
-
-# What the toolbar's buttons call, and the application's icon for each
-# (Matplotlib's own are much heavier)
-_TOOLBAR_ICONS = {
-    "home": "maximize",
-    "back": "undo-2",
-    "forward": "redo-2",
-    "pan": "hand",
-    "zoom": "zoom-in",
-    "configure_subplots": "frame",
-    "edit_parameters": "settings-2",
-    "save_figure": "save",
-}
-
-
-def figure_toolbar(canvas, parent=None, coordinates=True):
-    """Matplotlib's navigation toolbar with the application's icons, which
-    follow the theme. ``coordinates``: whether it shows where the cursor is,
-    at its right end. What it saves has the colours of files."""
-    from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
-    from PyQt5.QtCore import QSize
-
-    from ..processing.figure_colours import figure_palette
-
-    class Toolbar(NavigationToolbar2QT):
-        def save_figure(self, *args):
-            style_figure(canvas.figure, figure_palette(theme_manager.is_dark))
-            try:
-                return super().save_figure(*args)
-            finally:
-                style_figure(canvas.figure)
-                canvas.draw_idle()
-
-    toolbar = Toolbar(canvas, parent, coordinates)
-    toolbar.setIconSize(QSize(16, 16))
-
-    for called, name in _TOOLBAR_ICONS.items():
-        set_icon(toolbar._actions[called], name)
-    return toolbar

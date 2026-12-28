@@ -23,7 +23,7 @@ import struct
 from functools import lru_cache
 
 from PyQt5.QtCore import QByteArray, QPointF, QRectF, QSize, QSizeF, Qt, qRegisterResourceData
-from PyQt5.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPixmap
+from PyQt5.QtGui import QColor, QGuiApplication, QIcon, QIconEngine, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QAbstractButton, QAction, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 from .icon_fit import best_move
@@ -210,6 +210,85 @@ def _put(painter, pixmap, middle):
     corner = to_screen.map(QPointF(middle.x() - size.width() / 2, middle.y() - size.height() / 2))
     corner = QPointF(round(corner.x()), round(corner.y()))
     painter.drawPixmap(to_screen.inverted()[0].map(corner), pixmap)
+
+
+TILE = 14  # pixels: a tile of colour, in a row and in a list
+RING = 3  # pixels from there to the outside of the ring round the one that is chosen
+
+
+def draw_tile(painter, rect, colours, outline=None, ring=None, seen=1):
+    """A tile of colour with round corners in ``rect``, sharp on any screen. ``colours``
+    are one, or those it goes through from left to right, or none; ``outline`` is the
+    colour of a thin line round it, inside; ``ring`` that of one outside, with a gap
+    (it is the one chosen); ``seen``: how strong all this is (1: fully)."""
+    ratio = painter.deviceTransform().m11()
+    pixels, line = max(1, round(rect.width() * ratio)), max(1, round(ratio))
+    pixmap = QPixmap(_tile(tuple(colours), outline, ring, pixels, line, round(RING * ratio) if ring else 0))
+    pixmap.setDevicePixelRatio(ratio)
+    painter.save()
+    painter.setOpacity(seen)
+    _put(painter, pixmap, QRectF(rect).center())
+    painter.restore()
+
+
+@lru_cache(maxsize=256)
+def _tile(colours, outline, ring, pixels, line, out):
+    whole = pixels + 2 * out
+    pixmap = QPixmap(whole, whole)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+
+    def shape(side, ink):
+        """One with round corners in the middle, ``side`` pixels wide and high."""
+        inside = line / 2 if ink else 0
+        at, corner = (whole - side) / 2 + inside, side * 4 / TILE - inside
+        painter.setPen(QPen(QColor(ink), line) if ink else Qt.NoPen)
+        painter.drawRoundedRect(QRectF(at, at, side - 2 * inside, side - 2 * inside), corner, corner)
+
+    if ring:
+        shape(whole, ring)
+    if colours:
+        fill = QLinearGradient(out, 0, out + pixels, 0)
+        for place, colour in enumerate(colours):
+            fill.setColorAt(place / max(1, len(colours) - 1), QColor(colour))
+        painter.setBrush(fill)
+    shape(pixels, outline)
+    painter.end()
+    return pixmap
+
+
+class _Tile(QIconEngine):
+    """A tile of colour as the icon of an entry of a list, which is 16 pixels large."""
+
+    def __init__(self, colour, outline):
+        super().__init__()
+        self._what = colour, outline
+
+    def paint(self, painter, rect, mode, _state):
+        colour, outline = self._what
+        side = min(rect.width(), rect.height()) * TILE / 16
+        tile = QRectF(0, 0, side, side)
+        tile.moveCenter(QRectF(rect).center())
+        draw_tile(painter, tile, [colour], outline, seen=0.4 if mode == QIcon.Disabled else 1)
+
+    def pixmap(self, size, mode, state):
+        pixmap = QPixmap(size)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        self.paint(painter, pixmap.rect(), mode, state)
+        painter.end()
+        return pixmap
+
+    def clone(self):
+        return _Tile(*self._what)
+
+
+@lru_cache(maxsize=256)
+def tile_icon(colour, outline):
+    """A tile of ``colour`` as the icon of an entry, with an ``outline``: white and
+    black are seen on any ground."""
+    return QIcon(_Tile(colour, outline))
 
 
 def draw_icon(painter, name, rect, colour):

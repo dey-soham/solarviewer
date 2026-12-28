@@ -16,10 +16,10 @@ from PyQt5.QtCore import QObject, Qt, pyqtSignal
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import QColorDialog, QMenu, QVBoxLayout, QWidget
 
-from ..dialogs.form import swatch_icon
 from ..processing.stokes import product_title
 from ..tools.geometry import pixel_at
 from ..ui.errors import ONE_IMAGE_NEEDED
+from ..ui.icons import tile_icon
 from ..ui.image_rows import Line
 from ..ui.layer_list import LayersBlock, One
 from ..ui.messages import toast
@@ -684,7 +684,7 @@ class CompositeLayersMixin:
         def swatches(theme):
             for action in menu.actions():
                 if action.data():
-                    action.setIcon(swatch_icon(action.data(), theme["text_3"]))
+                    action.setIcon(tile_icon(action.data(), theme["text_3"]))
 
         themed(menu, swatches)
 
