@@ -975,7 +975,7 @@ def _frame_geometry(fig, ax, header, options, region_origin, shape):
 def _extent(header, options):
     """What there is of the image with ``header``: its "image_shape" (rows and
     columns), "whole", the first and the last pixels, across and up, of all there
-    is to see, and the "pixel_scale_deg" (None without sky coordinates)."""
+    is to see, the "pixel_scale_deg" (None without sky coordinates), and the "header"."""
     columns, rows = header["NAXIS1"], header["NAXIS2"]
     whole, scale = None, None
     with suppress(ValueError):  # (it is not known where that of a composite is on this image)
@@ -992,6 +992,7 @@ def _extent(header, options):
         "image_shape": (rows, columns),
         "whole": whole or (0, columns - 1, 0, rows - 1),
         "pixel_scale_deg": scale,
+        "header": header,
     }
 
 

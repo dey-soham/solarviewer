@@ -348,7 +348,7 @@ def on_the_network(folder):
 
 def what_it_holds(folder):
     """What is in ``folder``, by the names there, in two words."""
-    images = folders = files = 0
+    images = spectra = folders = files = 0
     try:
         with os.scandir(folder) as found:
             for entry in found:
@@ -356,14 +356,15 @@ def what_it_holds(folder):
                     continue
                 within = is_folder(entry)
                 if (named_as_casa_image if within else named_as_fits)(entry.name):
-                    images += 1
+                    of_time = not within and named_as_spectrum(entry.name)
+                    images, spectra = images + (not of_time), spectra + of_time
                 elif within:
                     folders += 1
                 else:
                     files += 1
     except OSError:
         return ""
-    return in_two_words(images, folders, files)
+    return in_two_words(images, spectra, folders, files)
 
 
 def how_large(image):
@@ -381,11 +382,15 @@ def bytes_of(file):
     return None if file.kind == FOLDER or (file.kind == CASA and not file.holds) else file.size
 
 
-def in_two_words(images, folders, files):
-    """What there is in a folder: "208 images", "48 folders", "empty"."""
-    for count, one in ((images, "image"), (folders, "folder"), (files, "file")):
+def in_two_words(images, spectra, folders, files):
+    """What there is in a folder: "208 images", "2 dynamic spectra", "48 folders", "empty"."""
+    if images and spectra:
+        return f"{counted(images, 'image')}, {counted(spectra, 'spectrum', 'spectra')}"
+    for count, *one in (
+        (images, "image"), (spectra, "dynamic spectrum", "dynamic spectra"), (folders, "folder"), (files, "file")
+    ):
         if count:
-            return counted(count, one)
+            return counted(count, *one)
     return "empty"
 
 

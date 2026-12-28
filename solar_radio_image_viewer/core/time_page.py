@@ -337,6 +337,7 @@ class TimePageMixin:
         self.follow_switch.setChecked(line.following)
         why_not = line.why_not_follow()
         self.follow_switch.setEnabled(line.following or not why_not)
+        self.follow_switch.setVisible(self.follow_switch.isEnabled())
         self.follow_switch.setToolTip(
             why_not or "Images written into the folder come onto the strip, and each is shown while the last one is on screen"
         )

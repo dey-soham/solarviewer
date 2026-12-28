@@ -11,9 +11,9 @@ import logging
 import os
 from functools import partial
 
-from PyQt5.QtCore import QSettings, Qt, QTimer
+from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMessageBox
+from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMenu, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
@@ -224,6 +224,42 @@ def _group_of_stokes(name):
 
 # Of the files that do not open, this many are said in the window: it has to fit the screen
 SAID_AT_ONCE = 6
+
+
+class RecentMore(QObject):
+    """Of a ``menu`` that has recent files: the right button on one opens what else can be
+    done with it. (A menu itself takes that for a choice, as it does the left one.)
+    ``open_apart(path)`` opens a file in a tab of its own."""
+
+    def __init__(self, menu, open_apart):
+        super().__init__(menu)
+        self._menu, self._open_apart = menu, open_apart
+        self.more = None  # while it is open
+        menu.installEventFilter(self)
+
+    def eventFilter(self, _menu, event):
+        if event.type() not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease) or event.button() != Qt.RightButton:
+            return False
+        action = self._menu.actionAt(event.pos())
+        path = action.data() if action is not None else None
+        if path and event.type() == QEvent.MouseButtonRelease:
+            self._offer(path, event.globalPos())
+        return bool(path)
+
+    def _offer(self, path, at):
+        self.more = more = QMenu(self._menu)
+        apart = more.addAction("Open in a new tab")
+        try:
+            chosen = more.exec_(at)
+        finally:
+            self.more = None
+            more.deleteLater()
+        if chosen is apart:
+            for _ in range(5):  # (this menu, and those it hangs on)
+                if QApplication.activePopupWidget() is None:
+                    break
+                QApplication.activePopupWidget().close()
+            QTimer.singleShot(0, partial(self._open_apart, path))
 
 
 class MenusMixin:
@@ -983,9 +1019,12 @@ class MenusMixin:
             wide = (34 if what else 60) * letters.averageCharWidth()
             line = "\t".join(filter(None, (what, letters.elidedText(name, Qt.ElideMiddle, wide))))
             action = menu.addAction(line.replace("&", "&&"))
-            action.setToolTip(as_typed(path))
-            action.setStatusTip(path)
+            action.setData(path)
+            action.setToolTip(as_typed(f"{path}\nRight click: open it in a new tab"))
+            action.setStatusTip(f"{path} · right click: open it in a new tab")
             action.triggered.connect(lambda _=False, path=path: self.open_recent_image(path))
+        if menu.findChild(RecentMore) is None:
+            RecentMore(menu, partial(self.open_path, new_tab=True))
 
     def _fill_recent_menu(self):
         """File > Open recent: the images opened lately, newest first."""

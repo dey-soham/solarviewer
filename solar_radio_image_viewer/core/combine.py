@@ -524,10 +524,12 @@ class CombineMixin:
                 return  # (the pane went to another image in between)
             found = [around.spectrum()[i] for i in choice.chosen] if choice.kind == "spectrum" else option.layers
             cube = len({one.path for one in found}) < len(found)
-            window.open_beside(
+            count = window.open_beside(
                 self, [Placed(one.path, True, one.plane if cube else None) for one in found],
                 one_range=choice.kind != "spectrum", anew=True,
             )
+            if count and choice.kind == "spectrum" and not cube:  # (one moment: they go on to the next one together)
+                window.tab_widget.currentWidget().page.set_sync("frames", True)
 
     # --- a difference
     def _show_less(self, choice):

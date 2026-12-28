@@ -9,7 +9,10 @@ from PyQt5.QtWidgets import QComboBox, QLineEdit
 from ...ui.indicator import pill_text
 from ...ui.messages import toast
 from ...ui.widgets import as_typed
+from ...processing.image_meta import plane_frequency
+from ...processing.plot_style import RADIO_SUN, SUN_RADII
 from ..creator import NOT_SHOWN
+from ..overlays import solar_disk_pixels
 from ..titles import has_tenths, of_one_day, time_text
 from .colours import GLOBAL, PER_FRAME
 from .preview import AT_ONCE, frame_point_to_region, zoom_region
@@ -331,16 +334,27 @@ class PreviewMixin:
             region, of, image = self._region_to_zoom(geometry)
             self._set_region(zoom_region(region, image["whole"], factor=factor), of)
 
-    def _zoom_one_degree(self, *_):
+    def _zoom_to_the_sun(self, *_):
+        """The Sun as the button of that name shows it in the main window (core/rail.py)."""
         geometry = self._preview_geometry
         if not geometry:
             return
-        region, of, image = self._region_to_zoom(geometry)
-        scale = image["pixel_scale_deg"]
+        _region, of, image = self._region_to_zoom(geometry)
+        scale, whole, header = image["pixel_scale_deg"], image["whole"], image["header"]
         if not scale:
             return
-        size = (1.0 / scale[0], 1.0 / scale[1])
-        self._set_region(zoom_region(region, image["whole"], size=size), of)
+        at, reach, said = whole, RADIO_SUN / 60, "The image does not say where the Sun is: 1° × 1° round its middle"
+        try:
+            x, y, radius = solar_disk_pixels(header, of)
+        except Exception:  # (without a time, say)
+            pass
+        else:
+            said = "The Sun is not on this image: 1° × 1° round its middle"
+            if whole[0] - radius < x < whole[1] + radius and whole[2] - radius < y < whole[3] + radius:
+                at, said = (x, x, y, y), "Zoomed to the Sun"
+                reach = max(SUN_RADII * radius * scale[0], reach if plane_frequency(header) is not None else 0)
+        self._set_region(zoom_region(at, whole, size=tuple(2 * reach / each for each in scale)), of)
+        self.show_status_message(said)
 
     # ---------- Going through the frames ----------
 
