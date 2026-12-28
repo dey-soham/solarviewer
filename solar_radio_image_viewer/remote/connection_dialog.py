@@ -345,12 +345,6 @@ class ConnectionDialog(SnugDialog):
         fit_to_screen(self, 760, self.sizeHint().height())
         _in_background(self._ask_agent)
 
-        try:
-            from ..ui.styles import set_hand_cursor
-            set_hand_cursor(self)
-        except ImportError:
-            pass
-
     # ------------------------------------------------------------------ UI
 
     def _build(self):
@@ -369,7 +363,7 @@ class ConnectionDialog(SnugDialog):
     def _build_sidebar(self):
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(208)
+        self.sidebar.setFixedWidth(216)
         layout = QVBoxLayout(self.sidebar)
         layout.setContentsMargins(10, SPACE_L, 10, 14)
         layout.setSpacing(6)

@@ -18,6 +18,7 @@ Tab to Cancel and Enter had the settings applied, or the download begun.
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QRect, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
+    QAbstractItemView,
     QAbstractScrollArea,
     QAbstractSpinBox,
     QApplication,
@@ -44,6 +45,8 @@ REACH = 4  # pixels from a control's edge to the ring's outer one: its line of t
 
 def marks_itself(widget):
     """Whether ``widget`` shows that it has the keys without the ring."""
+    if isinstance(widget, QAbstractItemView) and widget.window().windowType() == Qt.Popup:
+        return True  # (a list that has dropped down: the row the keys are on has its ground)
     if isinstance(widget, (QTextEdit, QPlainTextEdit)):
         return not widget.isReadOnly()
     if isinstance(widget, QComboBox):  # (one that only drops down is a button)

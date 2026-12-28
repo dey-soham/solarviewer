@@ -23,8 +23,9 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QPainter, QTextLayout, QTextOption
-from PyQt5.QtWidgets import QAbstractButton, QAbstractItemView, QApplication, QMenu, QTabBar, QToolButton, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QAbstractItemView, QMenu, QTabBar, QToolButton, QWidget
 
+from . import geometry
 from .styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, text_font, theme_manager
 
 WIDEST = 300  # pixels, of the card
@@ -286,7 +287,7 @@ def lay_out(label):
     card.text = label.text()
     wide, high = card.size.width(), card.size.height()
     thing, side = _place_of(control, mouse)
-    room = (QApplication.screenAt(mouse) or QApplication.primaryScreen()).availableGeometry()
+    room = geometry.screen_round(mouse)
     if side == "right":
         x, y = thing.right() + 1 + APART, thing.top()
         if x + wide > room.right() + 1:

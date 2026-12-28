@@ -38,12 +38,13 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from . import tooltips
+from . import geometry, tooltips
 from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark
 from .qt_exit import before_qt_exit
 from .styles import FONT_CAPTION, RADIUS_LG, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, reduce_motion, text_font, theme_manager
 
 FADE_MS = 100
+RISE, RISE_MS = 4, 160  # a card comes up by so many pixels as well, and takes a little longer
 INSET = 5  # pixels from the edge of a menu or a list to its rows: the line, and 4 free
 ROWS = 14  # that a list shows at once, unless its box says how many
 LEAST_WIDTH = 160  # of a menu
@@ -118,6 +119,7 @@ class Shade(QWidget):
         self.setFocusPolicy(Qt.NoFocus)
         self._card = QRect()  # where the popup is, in the coordinates of the window
         self.seen = 1.0
+        self.lower = 0.0  # pixels that a card has still to rise
 
     def lie_under(self, card):
         """Lie round ``card``, where the popup is on the screen."""
@@ -132,7 +134,7 @@ class Shade(QWidget):
         painter = QPainter(self)
         painter.setOpacity(self.seen)
         window = self.parentWidget()
-        painter.translate(-self.pos())
+        painter.translate(-self.x(), self.lower - self.y())
         if window.windowType() == Qt.Popup:  # (a card itself, round and clear at its corners)
             shape = QPainterPath()
             shape.addRoundedRect(QRectF(window.rect()), RADIUS_LG, RADIUS_LG)
@@ -193,13 +195,13 @@ class Popups(QObject):
             self._closed(popup)
         elif kind in (QEvent.Move, QEvent.Resize):
             self._moved(popup)
-        elif kind == QEvent.Paint and not isinstance(popup, QMenu):
+        elif kind == QEvent.Paint and (_is_list(popup) or _is_tip(popup)):
             return self._paint(popup)
         return False
 
     def _paint(self, popup):
-        """The ground of a list or a tooltip, and what a tooltip says. (A menu's
-        style draws all of it.)"""
+        """The ground of a list or a tooltip, and what a tooltip says. (A menu is
+        drawn by its style, a card paints itself.)"""
         found = self._open.get(sip.unwrapinstance(popup))
         if found is None:
             return False
@@ -241,11 +243,14 @@ class Popups(QObject):
         self._open[sip.unwrapinstance(popup)] = opened
         for shade in opened.shades:
             shade.lie_under(popup.geometry())
-        if reduce_motion():
+        self._fade.stop()
+        self._show_more(1.0)  # (the one before is all there)
+        self._coming = None
+        if reduce_motion() or not popup.testAttribute(Qt.WA_TranslucentBackground):
             return
-        self._come(1.0)  # (the one before is all there)
         self._coming = opened
         self._show_more(0.0)
+        self._fade.setDuration(RISE_MS if hasattr(popup, "come") else FADE_MS)
         self._fade.start()
 
     def _closed(self, popup):
@@ -260,24 +265,25 @@ class Popups(QObject):
                 shade.hide()
                 shade.deleteLater()
 
-    def _come(self, seen):
-        if self._coming is not None:
-            self._show_more(seen)
-
     def _show_more(self, seen):
         found = self._coming
         if found is None or sip.isdeleted(found.popup):
             return
-        found.seen = seen
+        found.seen, popup = seen, found.popup
+        card = hasattr(popup, "come")  # (ui.card.Popover)
         for shade in found.shades:
             if not sip.isdeleted(shade):
-                shade.seen = seen
+                shade.seen, shade.lower = seen, RISE * (1 - seen) if card else 0.0
                 shade.update()
-        view = found.popup.findChild(QAbstractItemView)
-        if view is not None and isinstance(view.itemDelegate(), ListRows):
-            view.itemDelegate().shown = seen
-            view.viewport().update()
-        found.popup.update()
+        if card:
+            popup.come(seen)
+            return
+        if _is_list(popup):
+            view = popup.findChild(QAbstractItemView)
+            if isinstance(view.itemDelegate(), ListRows):
+                view.itemDelegate().shown = seen
+                view.viewport().update()
+        popup.update()
 
     def _windows_under(self, popup):
         """The windows of ours that the shadow of ``popup`` falls on: the one it
@@ -347,8 +353,7 @@ def _place_list(container):
     if rows < box.count():
         width += view.verticalScrollBar().sizeHint().width()
     at = box.mapToGlobal(QPoint(0, 0))
-    screen = QApplication.screenAt(at + QPoint(box.width() // 2, box.height() // 2)) or QApplication.primaryScreen()
-    room = screen.availableGeometry()
+    room = geometry.screen_round(at + QPoint(box.width() // 2, box.height() // 2))
     width = min(max(width, box.width()), room.width())
     x = max(min(at.x(), room.right() + 1 - width), room.left())
     below, above = at.y() + box.height() + SPACE_XS, at.y() - SPACE_XS

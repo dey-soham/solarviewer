@@ -227,6 +227,8 @@ class _FittingBar(QFrame):
         self.layout().setSpacing(SPACE_M if tight else SPACE_L)
         self.setProperty("tight", "true" if tight else "false")
         for button in self.findChildren(QPushButton):
+            if button.text() and not button.icon().isNull():  # (an icon with its distance from the words: set_icon)
+                button.setIconSize(QSize(16 if tight else 20, 16))
             button.style().unpolish(button)
             button.style().polish(button)
             # (it keeps the size it worked out until told its style changed)
@@ -1198,7 +1200,7 @@ class MainWindow(
         # to set the range by eye (as in SolarViewer's inspector); the
         # spectrum follows a drag every so often, and in full on release
         self.levels = LevelsHistogram()
-        self.levels.canvas.setToolTip(
+        self.levels.setToolTip(
             "Drag the markers to set the limits.\nDouble-click for the lowest to the highest value (Auto)."
         )
         self.levels.rangeEdited.connect(self._on_levels_dragged)
@@ -1770,26 +1772,6 @@ class MainWindow(
         self._set_page_label(self._current_page + 1, self._total_pages)
         self.canvas._apply_canvas_theme_colors()
         self.minimap.update()
-
-        # Set hand cursor for all interactive elements programmatically
-        self._setHandCursorRecursive(self)
-
-    def _setHandCursorRecursive(self, widget):
-        """Recursively set PointingHandCursor for all buttons and interactive widgets."""
-        from PyQt5.QtWidgets import QAbstractButton, QComboBox, QTabBar, QMenu, QMenuBar
-
-        # Check if this widget should have a hand cursor
-        if isinstance(widget, (QAbstractButton, QComboBox, QMenu, QMenuBar)):
-            widget.setCursor(Qt.PointingHandCursor)
-
-        # For QTabWidget, we need to set it on the bar
-        if isinstance(widget, QTabBar):
-            widget.setCursor(Qt.PointingHandCursor)
-
-        # Recurse into children
-        for child in widget.children():
-            if isinstance(child, QtWidgets.QWidget):
-                self._setHandCursorRecursive(child)
 
     def activity_area(self):
         """Where a pill says what is going on (ui.activity): over the spectrum."""

@@ -708,8 +708,11 @@ class FileNavigationMixin:
         except (ValueError, AttributeError):
             return
         passed_over = self._unreadable or {}
-        following = (self._file_list[index + 1 :], reversed(self._file_list[:index])) if listed else ()
-        neighbours = [next((path for path in files if path not in passed_over), None) for files in following]
+        following = [self._places_ahead(kind) for kind in ("next", "prev")] if listed else ()
+        neighbours = [
+            next((self._file_list[place] for place in places if self._file_list[place] not in passed_over), None)
+            for places in following
+        ]
         image_prefetcher.schedule(
             [path for path in neighbours if path and self._known_beside(path)],
             stokes,
@@ -726,7 +729,7 @@ class FileNavigationMixin:
     def _neighbours(self):
         """The places in the file list before and after the image on screen
         (-1 and the list's length where it has none). An image the list leaves
-        out, by the filter, is between the two its name would be between."""
+        out, by its pattern, is between the two its name would be between."""
         place = self.place_on_screen()
         if place >= 0:
             return place - 1, place + 1
@@ -741,61 +744,47 @@ class FileNavigationMixin:
         the file list and the place in it of the image shown."""
         if not hasattr(self, "_prev_file_btn"):
             return
-        total = len(self._file_list)
-        place = self.place_on_screen()
-        before, after = self._neighbours()
-        opened = bool(self._shown_path())
+        total, line = len(self._file_list), self.timeline
+        place, opened = self.place_on_screen(), bool(self._shown_path())
+        # Which image is the first, and the last: on the strip, where that has an order of its own
+        own = line.own_order
+        at, count = (line.place_on_screen(), len(line.steps)) if own else (place, total)
+        before, after = (at - 1, at + 1) if own else self._neighbours()
+        planes = self.planes().kind.lower() if line.along_planes else ""
         # Nothing to step to while the server of the images is not connected
-        away = self._why_away() if self._is_remote_mode and self._server_connection() is None else ""
-        looks = self._steps_look_again()  # ... at the end of the folder
-        for button, key, there in (
-            (self._first_file_btn, "{", total > 0 and place != 0),
-            (self._prev_file_btn, "[", before >= 0),
+        away = self._why_away() if self._is_remote_mode and not planes and self._server_connection() is None else ""
+        looks = self._steps_look_again() and not planes  # ... at the end of the folder
+        for button, name, keys, there, end in (
+            (self._first_file_btn, "First", "{", count > 0 and at != 0, "first"),
+            (self._prev_file_btn, "Previous", "[,", before >= 0, "first"),
+            (self._next_file_btn, "Next", "].", after < count, "last"),
+            (self._last_file_btn, "Last", "}", count > 0 and at != count - 1, "last"),
         ):
-            button.setEnabled(there and not away)
-            tip = f"{button.accessibleName()} ({key})"
+            of_planes = planes and len(keys) > 1  # (the buttons on the strip: these keys go through the files still)
+            name = f"{name} {planes if of_planes else 'image'}"
+            more = looks and end == "last"  # (there may be images written since)
+            button.setEnabled((there or more) and not away)
+            button.setAccessibleName(name)
+            tip = f"{name} ({keys[-1] if of_planes else keys[0]})"
             if not there:
-                tip += ": this is the first one" if total else ", once an image is open"
-            button.setToolTip(away or tip)
-        for button, key, there in (
-            (self._next_file_btn, "]", after < total),
-            (self._last_file_btn, "}", total > 0 and place != total - 1),
-        ):
-            button.setEnabled((there or looks) and not away)
-            tip = f"{button.accessibleName()} ({key})"
-            if not there:
-                tip += (
-                    ": looks for files written after this one" if looks
-                    else ": this is the last one" if total else ", once an image is open"
+                tip += ", once an image is open" if not count else (
+                    ": looks for files written after this one" if more else f": this is the {end} one"
                 )
             button.setToolTip(away or tip)
 
-        for button, use in (
-            (self._filter_btn, f"which files to step through (now {self._file_filter_pattern})"),
-            (self._playlist_btn, "the files stepped through, to pick one"),
+        for button, name, use in (
+            (self._filter_btn, "Which files…", f"which files of the folder to go through (now {self._file_filter_pattern})"),
+            (self._playlist_btn, "Find an image… (Ctrl+F)", "by its time, its number, its frequency or a part of its name"),
         ):
             button.setEnabled(opened)
-            name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
         self._refresh_overview_button()
         self.timeline.show_place()
         self.content_changed.emit()
 
-        folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
-        where = f"{folder}\nFilter: {self._file_filter_pattern}" + (f"\n\n{away}" if away else "")
-        if place >= 0:
-            self._file_pos_label.setText(f"{place + 1:,}/{total:,}")
-            self._file_pos_label.setToolTip(
-                as_typed(f"File {place + 1:,} of {total:,}: {os.path.basename(self._file_list[place])}\n{where}")
-            )
-        elif opened:
-            self._file_pos_label.setText(f"—/{total:,}")
-            self._file_pos_label.setToolTip(
-                as_typed((f"The image shown is not in the list of {total:,}" if total else "No file listed") + f"\n{where}")
-            )
-        else:
-            self._file_pos_label.setText("—/—")
-            self._file_pos_label.setToolTip("Which file of its folder the image is, once one is open")
+        said = f"{place + 1:,}" if place >= 0 else "—"
+        self._file_pos_label.setText(f"{said}/{total:,}" if opened else "—/—")
+        self.show_time_page()
         self._show_in_file_list()
 
     def _server_connection(self):
@@ -1198,7 +1187,7 @@ class FileNavigationMixin:
             )
         elif forward and self._steps_look_again():
             why = f"No newer file in {folder}"
-        elif self.steps_in_time():
+        elif self.steps_in_time() or self.timeline.own_order:
             from ..processing.composite_rules import frequency_text
 
             mhz = self.image_frequency()
@@ -1213,7 +1202,13 @@ class FileNavigationMixin:
     def _places_ahead(self, kind):
         """The places in the file list a step looks for an image at, in its
         order: from the image's neighbour or the list's end, short of the
-        image itself."""
+        image itself. The strip can have an order of its own (by the time, of
+        the images at one frequency): that is theirs then."""
+        line = self.timeline
+        if line.own_order and not line.along_planes and line.place_on_screen() >= 0:
+            steps, at = line.steps, line.place_on_screen()
+            ahead = {"prev": steps[:at][::-1], "next": steps[at + 1 :], "first": steps[:at], "last": steps[:at:-1]}
+            return [self.place_in_list(step) for step in ahead[kind]]
         before, after = self._neighbours()
         total = len(self._file_list)
         shown = self.place_on_screen()
@@ -1368,7 +1363,7 @@ class FileNavigationMixin:
         """Load the last file in the file list"""
         return self._step_and_tell("last", "Loaded last file:")
 
-    def _show_filter_dialog(self):
+    def which_files(self):
         """Ask which files of the folder to step through"""
         from ..dialogs.file_list import FileFilterDialog
 
@@ -1407,7 +1402,7 @@ class FileNavigationMixin:
             f"match{'es' if found == 1 else ''} {self._file_filter_pattern}"
         )
 
-    def _show_playlist_dialog(self):
+    def find_image(self):
         """The File list window: the files stepped through, to pick one"""
         from ..dialogs.file_list import FileListWindow
 

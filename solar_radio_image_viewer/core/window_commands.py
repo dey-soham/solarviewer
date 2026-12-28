@@ -19,14 +19,17 @@ from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton
 
 from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FolderFiles
+from ..ui.controls import Section
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
+from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
 from .light_curve import CURVES
 from .session import SUFFIX
+from .timeline import SCALINGS
 
 # The settings' name of what was used last, by the entries' keys, and how many
 LAST_USED = "palette/last_used"
@@ -69,18 +72,23 @@ ALSO = {
     "Pixels one to one": "zoom 1:1 actual size",
     "Back to the view before": "zoom undo previous",
     "Move": "pan hand drag",
-    "First file in the folder": "image start",
-    "Last file in the folder": "image end",
-    "Next file in the folder": "image",
-    "Previous file in the folder": "image back",
+    "First image": "file start",
+    "Last image": "file end",
+    "Next image": "file",
+    "Previous image": "file back",
     "Next plane": "cube channel frequency",
     "Previous plane": "cube channel frequency back",
     "Go to plane…": "cube channel frequency",
-    "Follow the folder": "live watch new images",
+    "Show new images as they are written": "live watch follow the folder",
     "One range": "play each image own brightness scale movie",
-    "File list": "playlist",
-    "Keep for next images": "lock the range",
-    "Reload": "refresh",
+    "Find an image…": "file list playlist search",
+    "Which files…": "file filter pattern",
+    "Same range for all images": "keep lock the range for the next images brightness",
+    "Read again": "refresh reload",
+    "Read large images at a lower resolution": "fast load preview downsample",
+    "Reset the display": "usual look colours range",
+    "Title and labels…": "plot style font text size axis background margins ticks",
+    "Solar grid": "sun heliographic stonyhurst carrington longitude latitude",
     "Image metadata…": "wcs info properties",
     "Solar phase centre shift…": "center",
     "Transform coordinates…": "convert",
@@ -111,7 +119,7 @@ ALSO = {
     "Max": "maximum highest",
 }
 # In the timeline's menu, but the menus of the window have them by other names
-ELSEWHERE = ("Create video from these images…", "Hide timeline")
+ELSEWHERE = ("Hide timeline",)
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py)
 WHILE_IT_PLAYS = ("Timeline", "Zoom", "Files of the folder", "Open tab", "Inspector", "View")
@@ -243,19 +251,26 @@ def _of_timeline(page, pane, in_menus):
     strip = pane.timeline.strip
     if not strip.isVisibleTo(page):
         return []
-    entries = _of_menu(strip.speed_button.menu(), "Timeline › Speed")
+    entries = _of_menu(strip.speed_menu, "Timeline › Speed")
     for entry in entries:
         entry.also = "faster slower"
     if strip.frequency_button.isVisibleTo(strip):
         entries += _of_menu(strip.frequency_menu, "Timeline › Frequency")
     # ("Mean" alone does not say of what)
-    curves = {QUANTITIES[name].label for name in CURVES} | {"Of the selected region"}
+    curves = {QUANTITIES[name].label for name in CURVES} | {"Of the whole image", "Of the selected region"}
+    scales = {text for _name, text, _tip in SCALINGS}
     for entry in _of_menu(strip.more_button.menu(), "Timeline"):
         if entry.text in curves:
             entry.place, entry.also = "Timeline › Curve", "light"
+        elif entry.text in scales:
+            entry.place = "Timeline › Scale of the curve"
         if entry.text not in ELSEWHERE and entry.text not in in_menus:
             entries.append(entry)
-    return entries
+    return entries + [
+        Entry(button.text(), "Time › At the end", button.click, button.toolTip(), state="in use" if button.isChecked() else "",
+              also="play movie")
+        for button in pane._goes_group.buttons()
+    ]
 
 
 def _of_tools(pane):
@@ -272,7 +287,7 @@ def _of_tools(pane):
         for widget in widgets:
             lines = _said(widget.toolTip())
             name, _, tip = lines[0].partition(": ")
-            named = re.fullmatch(r"(.*) \((.{1,2})\)", name.removesuffix(", once an image is open"))
+            named = re.fullmatch(r"(.*) \((.{1,2}|Ctrl\+.)\)", name.removesuffix(", once an image is open"))
             name, keys = named.groups() if named else (name.removesuffix(", once an image is open"), "")
             button = isinstance(widget, QAbstractButton)
             if button and name != widget.accessibleName():  # (it says only that its server is not connected)
@@ -328,7 +343,7 @@ def _of_choices(pane):
             state="in use" if name == combo.currentText() else ""))
     for key, (name, tip) in STRETCHES.items():
         entries.append(Entry(
-            name, "Stretch", lambda key=key: pane.stretch_combo.setCurrentText(key), tip, why_not=needed,
+            name, "Stretch", lambda key=key: pane.choose_stretch(key), tip, why_not=needed,
             state="in use" if key == pane.stretch_combo.currentText() else ""))
     return entries
 
@@ -338,20 +353,20 @@ def _of_fields(page, pane):
     selected."""
 
     def type_in(field):
-        if field in (pane.vmin_entry, pane.vmax_entry, pane.gamma_entry):
-            page.show_page("Display")
+        page.show_page("Display")
         field.setFocus()
         field.selectAll()
 
-    levels = "Display › Intensity range"
+    polarization, levels = "Display › Polarization", "Display › Range"
     return [
         # (a composite has its own ranges: those of the image are not even shown then)
         Entry(name, place, lambda field=field: type_in(field), " ".join(_said(field.toolTip())),
               why_not=_why_greyed(pane, field, 0) or pane.why_no_colours(), state=f"{field.text()}{unit}")
         for name, place, field, unit in (
-            ("Threshold", "Top bar", pane.threshold_entry, " σ"), ("Within", "Top bar", pane.sun_limit_entry, "′"),
+            ("Threshold", polarization, pane.threshold_entry, " σ"),
+            ("Within", polarization, pane.sun_limit_entry, "′"),
             ("Min", levels, pane.vmin_entry, ""), ("Max", levels, pane.vmax_entry, ""),
-            ("Gamma", levels, pane.gamma_entry, ""),
+            ("Gamma", "Display › Colours", pane.gamma_entry, ""),
         )
     ]
 
@@ -378,8 +393,8 @@ def _of_synced(page):
 
 
 def _of_colormaps(pane):
-    """Every colormap there is, those of the top bar's list first. (Sunpy's
-    are there a moment after the start.)"""
+    """Every colormap there is, the usual ones first. (Sunpy's are there a
+    moment after the start.)"""
     needed = IMAGE_NEEDED if pane.current_image_data is None else pane.why_no_colours()
     now, usual = pane.cmap_combo.currentText(), pane.cmap_combo.preferred_items
     return [
@@ -396,9 +411,9 @@ def _of_inspector(root, tab):
     entries = []
     for widget in root.findChildren(QAbstractButton):
         switch = isinstance(widget, QCheckBox)
-        if not widget.isVisibleTo(root) or not (switch or (
+        if not _is_there(widget, root) or not (switch or (
             isinstance(widget, QPushButton) and not widget.isCheckable() and widget.menu() is None
-        )):
+        )) or isinstance(widget.parentWidget(), ColormapSelector):  # (every colormap is an entry of its own)
             continue
         lines = _said(widget.toolTip()) or [""]
         # (a settings button is a mark alone: "Grid settings: its colour and lines")
@@ -412,11 +427,23 @@ def _of_inspector(root, tab):
     return entries
 
 
+def _is_there(widget, root):
+    """Whether ``root`` shows the ``widget``, or would with its section open."""
+    while widget is not root:
+        parent = widget.parentWidget()
+        if widget.isHidden() and not (isinstance(parent, Section) and widget is parent.content):
+            return False
+        widget = parent
+    return True
+
+
 def _heading(widget, root):
     """The heading of the block of ``root`` that ``widget`` is in."""
     block = widget.parentWidget()
-    while block is not root and not block.findChild(QLabel, "Heading"):
+    while block is not root and not isinstance(block, Section) and not block.findChild(QLabel, "Heading"):
         block = block.parentWidget()
+    if isinstance(block, Section):
+        return block.heading.text()
     heading = block.findChild(QLabel, "Heading")
     return heading.text() if heading is not None else ""
 

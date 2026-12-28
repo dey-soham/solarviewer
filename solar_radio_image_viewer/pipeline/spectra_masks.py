@@ -24,7 +24,6 @@ from PyQt5.QtWidgets import (
 
 from ..ui.activity import track_thread
 from ..ui.errors import show_error
-from ..ui.styles import SPACE_M, SPACE_XS
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout
 from .rfi_flagging import FILL_METHODS, channels_alone, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
@@ -498,7 +497,7 @@ class SpectraMasksMixin:
         layout = dialog_layout(dialog)
         detectors = QGroupBox("Detectors")
         dl = QVBoxLayout(detectors)
-        dl.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
+        dl.setContentsMargins(0, 0, 0, 0)
         convrfi = QCheckBox("Spikes and narrow lines (ConvRFI)")
         convrfi.setToolTip(
             "Brighter than their neighbours for one sample at many channels, or in one channel for many samples"
@@ -549,7 +548,7 @@ class SpectraMasksMixin:
 
         after = QGroupBox("Extend the flags")
         al = QFormLayout(after)
-        al.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
+        al.setContentsMargins(0, 0, 0, 0)
         gaps = DecimalSpinBox()
         gaps.setRange(0.0, 0.5)
         gaps.setSingleStep(0.05)
@@ -576,7 +575,7 @@ class SpectraMasksMixin:
 
         pixels = QGroupBox("Flagged pixels")
         pl = QFormLayout(pixels)
-        pl.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
+        pl.setContentsMargins(0, 0, 0, 0)
         fillCombo = QComboBox()
         for text, value in (
             ("Blank", "blank"),
@@ -599,7 +598,7 @@ class SpectraMasksMixin:
 
         show = QGroupBox("Show")
         sl = QVBoxLayout(show)
-        sl.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
+        sl.setContentsMargins(0, 0, 0, 0)
         tint = QCheckBox("Flags as a tint over the data")
         tint.setToolTip("See what is flagged. Off, flagged pixels are blank or filled, as they are saved")
         share = QCheckBox("Each channel's flagged share, beside the spectrum")
