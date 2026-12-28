@@ -41,6 +41,7 @@ import re
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QAbstractSpinBox,
     QApplication,
     QButtonGroup,
@@ -473,7 +474,8 @@ def linked(text, links):
 
 class NameLabel(QLabel):
     """What a field beside it is called, its buddy. Who does not know the word
-    points at the word, not at the field: it has the field's tooltip."""
+    points at the word, not at the field: it has the field's tooltip, or that of the
+    one of its buttons that is chosen."""
 
     def __init__(self, name, field=None, parent=None):
         super().__init__(name, parent)
@@ -483,7 +485,9 @@ class NameLabel(QLabel):
 
     def event(self, event):
         if event.type() == QEvent.ToolTip and not self.toolTip() and self.buddy() is not None:
-            QToolTip.showText(event.globalPos(), self.buddy().toolTip(), self)
+            chosen = (button for button in self.buddy().findChildren(QAbstractButton) if button.isChecked())
+            tips = (field.toolTip() for field in (self.buddy(), *chosen))
+            QToolTip.showText(event.globalPos(), next(filter(None, tips), ""), self)
             return True
         return super().event(event)
 

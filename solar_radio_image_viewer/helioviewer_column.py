@@ -233,7 +233,7 @@ class SecondBlock(Block):
         self.box = _box("Second instrument", "Its image nearest in time is laid over the one shown (or Ctrl+click it in the list)")
         self.box.activated.connect(lambda _i: self.chosen.emit(self.box.currentData()))
         self.add_row("Lay over it", self.box)
-        self.slider = SliderField(20, 100, 5, "%", "Strength")
+        self.slider = SliderField(20, 100, 5, "%", "Strength", usual=OVERLAY_OPACITY)
         self.slider.set_value(OVERLAY_OPACITY)
         self.slider.setToolTip("How strongly the second instrument shows")
         self.slider.changed.connect(self.strength)
