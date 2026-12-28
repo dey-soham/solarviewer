@@ -23,23 +23,23 @@ class ConversionControl(QWidget):
 
     clicked = pyqtSignal(bool)
 
-    def __init__(self, segments, actions, tip, reason, parent=None):
-        """``tip`` says what the control converts; ``reason`` is the
-        tooltip while the conversion is unavailable."""
+    def __init__(self, segments, actions, tips, reason, parent=None):
+        """``tips`` says what each state is; ``reason`` is the tooltip while
+        the conversion is unavailable."""
         super().__init__(parent)
         self._actions = actions
         self._available = True
         self._text = ""
         self._index = None  # the state on (None: no image); the clicked
         # button is checked by the group before the control sees the click
-        self._tip = tip
+        self._tips = tips
         self._reason = reason
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
         self._buttons = []
-        for index, label in enumerate(segments):
+        for index, (label, tip) in enumerate(zip(segments, tips)):
             button = QPushButton(label)
             button.setCheckable(True)
             button.setToolTip(tip)
@@ -69,8 +69,8 @@ class ConversionControl(QWidget):
         undo the header's), and the tooltip says why."""
         self._available = bool(enabled)  # (isEnabled() is the window's as well)
         super().setEnabled(enabled)
-        for button in self._buttons:
-            button.setToolTip(self._tip if enabled else self._reason)
+        for button, tip in zip(self._buttons, self._tips):
+            button.setToolTip(tip if enabled else self._reason)
         if not enabled:
             self.clear()
 
@@ -102,7 +102,6 @@ class ConversionControl(QWidget):
         return getattr(self, "_checked", False)
 
     def setToolTip(self, tip):
-        """The hosts' action tips ("Convert to ...") are not shown: the
-        control's own tip says what it converts, the segments say which
-        way."""
+        """The hosts' action tips ("Convert to ...") are not shown: each
+        segment has its own, which says what the image is then."""
         self._action_tip = tip
