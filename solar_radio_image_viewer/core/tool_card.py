@@ -264,8 +264,10 @@ class ToolCard(Floating):
             for row in (part.options, part.look, part.deeds):
                 row.setParent(self)
             set_hand_cursor(self)
-            for button in self.findChildren(QAbstractButton):
-                button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
+            its = [button for row in (part.options, part.look, part.deeds) for button in row.findChildren(QAbstractButton)]
+            for button in (*its, self.done_button):  # (a click leaves the keys to the picture)
+                button.setFocusPolicy(Qt.FocusPolicy(button.focusPolicy() & Qt.TabFocus))
+            self.setTabOrder(its[-1], self.done_button)  # (last for Tab, as it stands)
         if taken:
             part.taken(pane)
         part.refresh(pane)
