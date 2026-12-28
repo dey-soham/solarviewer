@@ -499,7 +499,7 @@ class Around:
         if len(self.series.frequencies) < 2:
             from .composite_rules import frequency_text  # (much is imported with it, and this module at the start)
 
-            own = frequency_text(self.own.frequency)
+            own = frequency_text(self.own.frequency, 2)  # (as the header has it)
             return f"The folder has one frequency, {own}, and no FREQ_…MHz folders beside it"
         if self.own.time is None:
             return "No time in its header to find the other frequencies by"
