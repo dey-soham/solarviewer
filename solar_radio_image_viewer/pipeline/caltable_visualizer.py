@@ -672,9 +672,9 @@ class VisualizationApp(FileViewer):
 
         each = [(window.label(), at) for at, window in enumerate(table.windows)]
         all_windows, all_times = way.all_windows and self._all_windows, way.times == "any" and self._all_times
-        _fill(self.window_combo, way.all_windows, each, None if all_windows else self._window, table)
+        _fill(self.window_combo, way.all_windows, each, None if all_windows else self._window)
         times = [] if way.times == "all" else [(table.time_label(at) + table.which(at), at) for at in range(len(table.times))]
-        _fill(self.time_combo, way.times == "any", times, None if all_times else self._solution, table)
+        _fill(self.time_combo, way.times == "any", times, None if all_times else self._solution)
         for label, combo in ((self.window_label, self.window_combo), (self.time_label, self.time_combo)):
             label.setVisible(combo.count() > 1)
             combo.setVisible(combo.count() > 1)
@@ -771,18 +771,18 @@ def _press(track, at):
     track.follow(at_once=True)  # (the plots are drawn next)
 
 
-def _fill(combo, together, each, chosen, table):
-    """``combo`` with ``each`` (text, number) of what the ``table`` has several of,
+def _fill(combo, together, each, chosen):
+    """``combo`` with ``each`` (text, number) of what the table has several of,
     after "All" if they can be shown ``together``, and the one that is ``chosen``
     by its number (None: all of them)."""
     together = together and len(each) > 1
-    holds = (id(table), together, len(each))
+    choices = [("All", None)] * together + each
     combo.blockSignals(True)
-    if getattr(combo, "holds", None) != holds:
+    if getattr(combo, "holds", None) != choices:
         combo.clear()
-        for text, number in [("All", None)] * together + each:
+        for text, number in choices:
             combo.addItem(text, number)
-        combo.holds = holds
+        combo.holds = choices
     combo.setCurrentIndex(0 if chosen is None else chosen + together)
     combo.blockSignals(False)
 

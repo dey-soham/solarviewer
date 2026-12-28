@@ -30,7 +30,7 @@ class ComparisonWindow(PlotWindow):
     figure_tip = "both, over the times and frequencies in view, for a paper, a slide or the web"
 
     def __init__(self, viewer, picture, pair):
-        self._file = os.path.basename(viewer.current_filename)
+        self._file, self._stem = os.path.basename(viewer.current_filename), viewer._shown_stem()
         super().__init__(f"{self._file} — {NAME}", "spectrum_comparison", size=(1120, 560))
         self._viewer, self._picture, self._pair = viewer, picture, pair
         self._times, self._freqs = viewer.canvas._time_axis, viewer.canvas._freq_axis  # (it may open another file)
@@ -83,4 +83,4 @@ class ComparisonWindow(PlotWindow):
             pair = [(title, in_view(parts, picture.view), *colours) for title, parts, *colours in self._pair]
         what = f"{self._file} · {' and '.join(title.lower() for title, *_ in pair)}"
         subject = OfComparison(self.canvas, what, f"Dynamic spectrum · {self._file}", picture, pair)
-        save_plot(self, subject, self._viewer.path_to_save("_comparison"))
+        save_plot(self, subject, self._viewer.path_to_save("_comparison", self._stem))

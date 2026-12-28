@@ -45,6 +45,7 @@ class Profile:
     values_name: str  # "Intensity (Jy)", "Intensity / background"
     source: str  # the file's name
     gaps: np.ndarray  # of the steps from a sample to the next: nothing was measured there
+    stem: str = ""  # what files made of it are named after (the viewer may show another by then)
     kilohertz: bool = False  # a spectrum's frequencies read in kHz ...
     logarithmic: bool = False  # ... and are on a logarithmic axis, as shown
 
@@ -100,7 +101,10 @@ def profiles_at(canvas, ti, fi):
     when, frequency = canvas._sample_labels(ti, fi)
     dated = when if times is None else f"{utc(times[ti], 3).isoformat(sep=' ', timespec='milliseconds')} UTC"
     viewer = canvas.main_window
-    shared = {"values_name": viewer._values_name(), "source": os.path.basename(viewer.current_filename)}
+    shared = {
+        "values_name": viewer._values_name(), "source": os.path.basename(viewer.current_filename),
+        "stem": viewer._shown_stem(),
+    }
 
     def gaps(axis, n):
         return np.zeros(max(0, n - 1), bool) if axis is None else canvas._layouts[0]._gaps(np.abs(np.diff(axis)))[0]
@@ -461,8 +465,8 @@ class ProfileWindow(ViewWindow):
 
     # --------------------------------- Files ------------------------------------
     def _name_of_file(self):
-        """What files of the curve shown are named after: the spectrum, and where
-        the curve was taken."""
+        """What the name of a file of the curve shown ends with, after that of the
+        spectrum: where the curve was taken."""
         profile = self._plot().profile
         place = "".join(c for c in profile.place if c.isalnum() or c in ".-")
         return f"_{profile.kind.lower().replace(' ', '')}_{place}"
@@ -473,8 +477,10 @@ class ProfileWindow(ViewWindow):
         from .spectra_save_figure import OfProfile
 
         plot = self._plot()
+        profile = plot.profile
         save_plot(
-            self, OfProfile(plot, plot.profile, plot.viewRange()[0]), self._viewer.path_to_save(self._name_of_file())
+            self, OfProfile(plot, profile, plot.viewRange()[0]),
+            self._viewer.path_to_save(self._name_of_file(), profile.stem),
         )
 
     def save_csv(self):
@@ -482,7 +488,7 @@ class ProfileWindow(ViewWindow):
         profile = self._plot().profile
         kind = profile.kind.lower()
         path = self._viewer._ask_save_path(
-            self, f"Save {kind} as CSV", f"{self._name_of_file()}.csv", "CSV (*.csv)", (".csv",)
+            self, f"Save {kind} as CSV", f"{self._name_of_file()}.csv", "CSV (*.csv)", stem=profile.stem
         )
         if not path:
             return
