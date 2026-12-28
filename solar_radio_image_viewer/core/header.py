@@ -48,9 +48,10 @@ from .figure_toolbar import _CanvasBar
 
 HEADER_HEIGHT = 48
 TITLE_HEIGHT = 40
-# Pixels that what is shown has, if it needs them: a long name is shortened to the
-# first, and to the second once nothing else can give way
-TITLE_LEAST, TITLE_CUT = 320, 104
+# Pixels that what is shown has, if it needs them, where that has the name of a file
+# in it, which can be shortened, and once nothing else can give way
+TITLE_LEAST, NAMED_LEAST, TITLE_CUT = 320, 240, 104
+NAME_LETTERS = 12  # of a name in less than that nothing is left to read
 RECENT = 8  # files at the arrow of Open
 MONTHS = (
     "January", "February", "March", "April", "May", "June",
@@ -68,6 +69,7 @@ class Shown(NamedTuple):
     second: str = ""  # "10 March 2023 · image 21 of 59"
     shorter: tuple = ()  # the first in ever less room: "13:26:41 UTC · 111 MHz", ... "13:26:41"
     whole: str = ""  # where it is, for the tooltip
+    name: str = ""  # that of its file, where the first line has it
 
 
 def day_text(time):
@@ -123,8 +125,11 @@ def what_is_shown(pane):
         waiting = pane.session_waiting
         if waiting is not None:  # (an image of a session, on a server)
             place = waiting["file"]
-            return Shown(os.path.basename(place["path"]), f"Waits for {place['server']}", whole=place["path"])
-        return Shown(name, "Loading…", whole=str(path)) if name else Shown("No image", "Open one, or drop it here")
+            its = os.path.basename(place["path"])
+            return Shown(its, f"Waits for {place['server']}", whole=place["path"], name=its)
+        if name:
+            return Shown(name, "Loading…", whole=str(path), name=name)
+        return Shown("No image", "Open one, or drop it here")
     place, total = pane.place_on_screen(), len(pane._file_list)
     at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
     when = str(time).replace("T", " ", 1)
@@ -150,11 +155,13 @@ def what_is_shown(pane):
         first = [clock, *(of_what or [name])]  # (one whose header says no frequency goes by its name)
     else:
         height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
-        return Shown(name, " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at])), whole=str(path))
+        second = " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at]))
+        return Shown(name, second, whole=str(path), name=name)
     if is_made_up(pane.current_header):
         kind = MADE_UP
     first = " · ".join(filter(None, first)) or name
-    return Shown(first, " · ".join(filter(None, [kind, day, cube, at])), shorter_forms(first), str(path))
+    second = " · ".join(filter(None, [kind, day, cube, at]))
+    return Shown(first, second, shorter_forms(first), str(path), name if first.endswith(name) else "")
 
 
 def _width(text, font):
@@ -167,9 +174,9 @@ def _width(text, font):
 class ShownTitle(QAbstractButton):
     """What is shown, in two lines: when and what, and under that the day and
     which of the images of its folder it is. A press opens what else there is to
-    know of it. Too little room for all, the line under it goes, then its
-    frequency is rounded, and last it is as short as it can be: the bar it is in
-    says when."""
+    know of it. Too little room for all, the name of a file is shortened, the line
+    under it goes, its frequency is rounded, and last it is as short as it can be:
+    the bar it is in says when."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -217,13 +224,24 @@ class ShownTitle(QAbstractButton):
     def _lines(self):
         """(text, its font, its colour) of what there is room for."""
         room, font = self.width() - 2 * SPACE_S, text_font(FONT_BODY, "medium")
-        forms = self._forms()
-        first = next((form for form in forms if _width(form, font) <= room), "")
-        lines = [(first or QFontMetricsF(font).elidedText(forms[-1], Qt.ElideMiddle, room), font, "text")]
+        lines = [(self._first(room, font), font, "text")]
         if self._shown.second and self._line:
             font = text_font(FONT_CAPTION)
             lines.append((QFontMetricsF(font).elidedText(self._shown.second, Qt.ElideMiddle, room), font, "text_3"))
         return lines
+
+    def _first(self, room, font):
+        """The first line in its longest form for ``room``, the name of a file
+        without its middle where that is enough."""
+        metrics, forms, name = QFontMetricsF(font), self._forms(), self._shown.name
+        for form in forms:
+            if _width(form, font) <= room:
+                return form
+            if name and name in form:
+                left = metrics.elidedText(name, Qt.ElideMiddle, room - _width(form.replace(name, ""), font))
+                if len(left) >= NAME_LETTERS:
+                    return form.replace(name, left)
+        return metrics.elidedText(forms[-1], Qt.ElideMiddle, room)
 
     def _widths(self):
         """What the first line needs in its longest form and in its shortest,
@@ -240,8 +258,8 @@ class ShownTitle(QAbstractButton):
 
     def minimumSizeHint(self):
         whole, shortest = self.sizeHint().width(), int(self._widths()[1]) + 2 * SPACE_S + 1
-        least = min(whole, TITLE_LEAST) if self._uncut else min(shortest, TITLE_CUT)
-        return QSize(least, TITLE_HEIGHT)
+        room = NAMED_LEAST if self._shown.name else TITLE_LEAST
+        return QSize(min(whole, room) if self._uncut else min(shortest, TITLE_CUT), TITLE_HEIGHT)
 
     def enterEvent(self, event):
         self.update()
