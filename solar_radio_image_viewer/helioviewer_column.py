@@ -99,8 +99,8 @@ class FieldSection(Section):
 
     chosen = pyqtSignal(object)
 
-    def __init__(self):
-        super().__init__("View")
+    def __init__(self, parent=None):
+        super().__init__("View", parent=parent)
         self.box = _box("Field of view", "How much of the Sun and its corona is in the picture")
         self._shown = 0
         self.box.activated.connect(lambda _i: self._activated())
@@ -142,18 +142,18 @@ class OverlaySection(Section):
     """What lies on the picture, a switch each, for ``view`` (a FrameView). What
     cannot be on the frames shown is not there."""
 
-    def __init__(self, view):
-        super().__init__("On the picture")
+    def __init__(self, view, parent=None):
+        super().__init__("On the picture", parent=parent)
         self._view = view
         self.body.setSpacing(0)  # (one row right under the other)
         self.rows, self.switches = {}, {}
         for name, called, icon, tip in SHOWN:
-            row = OverlayRow(called, icon, tip, called, lambda: None)
+            row = OverlayRow(called, icon, tip, called, lambda: None, parent=self.content)
+            self.body.addWidget(row)  # (before it is shown: it would be a window for a moment)
             row.button.hide()
             row.switch.setChecked(view.overlays[name])
             row.switch.toggled.connect(lambda on, name=name: view.set_overlay(name, on))
             row.show_for(True, "")
-            self.body.addWidget(row)
             self.rows[name], self.switches[name] = row, row.switch
 
     def offer(self, contours, field, earth_view, known=True):
@@ -174,8 +174,8 @@ class DifferenceBlock(Block):
     chosen = pyqtSignal(str)
     base_wanted = pyqtSignal()
 
-    def __init__(self):
-        super().__init__("Difference", "none", "helioviewer_difference")
+    def __init__(self, parent=None):
+        super().__init__("Difference", "none", "helioviewer_difference", parent)
         self.box = _box("Subtract", "What is subtracted from each image: brighter than it shows light, darker shows dark (D goes through them)")
         self.box.activated.connect(lambda _i: self._activated())
         self.add_row("Subtract", self.box)
@@ -228,8 +228,8 @@ class SecondBlock(Block):
     chosen = pyqtSignal(object)
     strength = pyqtSignal(int)
 
-    def __init__(self):
-        super().__init__("Second instrument", "none", "helioviewer_second")
+    def __init__(self, parent=None):
+        super().__init__("Second instrument", "none", "helioviewer_second", parent)
         self.box = _box("Second instrument", "Laid over the one shown, at the image nearest in time (or Ctrl+click it in the list)")
         self.box.activated.connect(lambda _i: self.chosen.emit(self.box.currentData()))
         self.add_row("Lay over it", self.box)
@@ -270,8 +270,8 @@ class MovieBlock(Block):
     speed_chosen = pyqtSignal(int)
     go = pyqtSignal()
 
-    def __init__(self, start_edit: QLineEdit, end_edit: QLineEdit):
-        super().__init__("Movie", "", "helioviewer_movie")
+    def __init__(self, start_edit: QLineEdit, end_edit: QLineEdit, parent=None):
+        super().__init__("Movie", "", "helioviewer_movie", parent)
         self.span = _box("Span", "How far the movie reaches, before and after the image you look at")
         for name, _said, seconds in SPANS:
             _add(self.span, name, seconds)
@@ -334,25 +334,29 @@ class MovieBlock(Block):
 class PictureColumn(QFrame):
     """The column itself."""
 
-    def __init__(self, view, start_edit, end_edit, ways):
+    def __init__(self, parent, view, start_edit, end_edit, ways):
         """``ways``: (words, tip, what it does) of each other window with
         something of the same time."""
-        super().__init__()
+        super().__init__(parent)
         self.setObjectName("Inspector")
         self.setFixedWidth(COLUMN)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(1, 0, 0, 0)  # (its line)
         body = QWidget()
+        self.page = ScrollPage(body)
+        outer.addWidget(self.page)
         column = QVBoxLayout(body)
         column.setContentsMargins(SPACE_L - REACH, SPACE_L, SPACE_L, SPACE_L)
         column.setSpacing(SPACE_L)
-        self.field, self.shown = FieldSection(), OverlaySection(view)
-        self.difference, self.movie, self.second = DifferenceBlock(), MovieBlock(start_edit, end_edit), SecondBlock()
+        self.field, self.shown = FieldSection(body), OverlaySection(view, body)
+        self.difference, self.movie, self.second = DifferenceBlock(body), MovieBlock(start_edit, end_edit, body), SecondBlock(body)
         for part in (self.field, self.shown):
             part.setContentsMargins(REACH, 0, 0, 0)  # (in line with the words of the blocks, whose arrows stand before them)
             column.addWidget(part)
         for part in (self.difference, self.movie, self.second):
             column.addWidget(part)
         column.addStretch(1)
-        self.ways = Section("At this time")
+        self.ways = Section("At this time", parent=body)
         self.ways.setContentsMargins(REACH, 0, 0, 0)
         row = QHBoxLayout()
         row.setSpacing(SPACE_M)  # (all three in one line)
@@ -365,7 +369,3 @@ class PictureColumn(QFrame):
         row.addStretch(1)
         self.ways.body.addLayout(row)
         column.addWidget(self.ways)
-        self.page = ScrollPage(body)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(1, 0, 0, 0)  # (its line)
-        outer.addWidget(self.page)
