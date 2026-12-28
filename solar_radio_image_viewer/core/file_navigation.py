@@ -231,7 +231,7 @@ class FileNavigationMixin:
     ``display_to_hold``, ``end_passing``, ``figure``, ``_file_pos_label``, ``_filter_btn``,
     ``_first_file_btn``, ``image_frequency``, ``image_plot``, ``imagename``, ``invalidate_contours``, ``is_in_time``,
     ``_known_beside``, ``_last_file_btn``, ``load_label``, ``_load_target_size``, ``_next_file_btn``,
-    ``on_visualization_changed``, ``own_name``, ``page``, ``place_in_list``, ``place_on_screen``, ``plane``,
+    ``offer_highest``, ``on_visualization_changed``, ``own_name``, ``page``, ``place_in_list``, ``place_on_screen``, ``plane``,
     ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_playlist_btn``, ``_prev_file_btn``,
     ``_refresh_overview_button``, ``_reset_hpc_state``, ``_server_image``, ``settle_composite``, ``_settle_marks``,
     ``show_status_message``, ``show_time_page``, ``show_view``, ``source_folder``, ``source_path``,
@@ -764,9 +764,9 @@ class FileNavigationMixin:
         self.show_time_page()
 
     def refresh_step_buttons(self):
-        """The buttons that step, and the links to the first image and to the
-        last, are as the place of the image on screen has it: all can be pressed
-        while images play, in which that is another at every moment."""
+        """The buttons that step, and the links to the first image, the last and
+        the brightest, are as the place of the image on screen has it: all can be
+        pressed while images play, in which that is another at every moment."""
         if not hasattr(self, "_prev_file_btn"):
             return
         # Which image is the first, and the last: on the strip, where that has an order of its own
@@ -795,6 +795,7 @@ class FileNavigationMixin:
                     ": looks for files written after this one" if more else f": this is the {end} one"
                 )
             button.setToolTip(away or tip)
+        self.offer_highest()
 
     def _server_connection(self):
         """The window's connection if it is to the server whose images this
