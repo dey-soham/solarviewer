@@ -142,9 +142,12 @@ class _Fitting(FittingLabel):
 class _Told(Bubble):
     """The bubble beside a picture of the page."""
 
+    WIDE = 360  # px: the peak of a difference, and why there is none, are to be read whole
+
     def show_beside(self, cell, area, lines, image, pictured):
         """Over the ``cell`` in the ``area`` (QRects of the page) of the pictures, or
         under it, or, where there is room for neither, beside it."""
+        self.WIDEST = min(self.WIDE, area.width() - 2 * (SPACE_XS + SPACE_S))
         self.show_at(cell.center(), lines, image, pictured)
         room = area.adjusted(-self.SHADOW, -self.SHADOW, self.SHADOW, self.SHADOW)
         x, over, under = self.x(), cell.top() - SPACE_XS + self.SHADOW - self.height(), cell.bottom() + SPACE_XS - self.SHADOW
@@ -969,7 +972,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         when, frequency = self._time_and_frequency(path)
         name = os.path.basename(path.rstrip("/"))
         said = [name if when is None else f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC"]
-        said += self._its_peak(number)
+        said += (text[:1].upper() + text[1:] for text in self._its_peak(number))  # (a reason can begin small)
         if frequency is not None:
             said += frequency_names([frequency])
         if number in marks.apart:
