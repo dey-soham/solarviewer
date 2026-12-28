@@ -279,8 +279,10 @@ def shows_for(instrument: str, detector: str, measurement: str, observatory: str
 
 
 def _parse_time(text) -> Optional[datetime]:
+    """``text`` is as in 2010-06-02 00:05:39 (strptime takes 0.1 ms for each,
+    and there are 262 of them each time that the window opens)."""
     try:
-        return datetime.strptime(str(text), TIME_FORMAT)
+        return datetime.fromisoformat(text) if len(text) == len("2010-06-02 00:05:39") else None
     except (TypeError, ValueError):
         return None
 

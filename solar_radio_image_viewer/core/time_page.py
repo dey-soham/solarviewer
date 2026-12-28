@@ -271,7 +271,7 @@ class TimePageMixin:
         for text, icon, tip, does in (
             ("Light curves and spectra…", "chart-line",
              "Light curves of several regions, spectra, time–distance maps and source positions from these images "
-             "(Ctrl+Shift+T)", lambda: self.window().show_time_series()),
+             "(Ctrl+Shift+T)", lambda: self.timeline.show_in_window()),
             ("Save video…", "film", "", lambda: self.window().show_create_video_dialog()),
             ("All images", "layout-grid", ALL_IMAGES_TIP, self.toggle_overview),
         ):

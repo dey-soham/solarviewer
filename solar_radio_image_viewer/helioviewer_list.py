@@ -8,7 +8,7 @@ with Ctrl lays it over the one that is shown.
 from datetime import date
 from typing import Optional
 
-from PyQt5.QtCore import QEvent, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter
 from PyQt5.QtWidgets import (
     QAbstractItemView,
@@ -92,6 +92,14 @@ class SourceTree(QTreeWidget):
 
     def mouseDoubleClickEvent(self, event):
         self.mousePressEvent(event)  # (the second of two clicks: nothing of its own)
+
+    def resizeEvent(self, event):
+        """The row chosen stays in view when a movie's strip takes some of the room."""
+        before = QRect(QPoint(0, 0), event.oldSize())
+        seen = [item for item in self.selectedItems() if self.visualItemRect(item).intersects(before)]
+        super().resizeEvent(event)
+        for item in seen:
+            self.scrollToItem(item, QAbstractItemView.EnsureVisible)
 
 
 class SourceRows(QStyledItemDelegate):

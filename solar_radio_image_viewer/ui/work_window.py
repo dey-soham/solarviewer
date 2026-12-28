@@ -163,11 +163,11 @@ class Block(Section):
     """Settings under a heading, closed until somebody opens it, which ``says``
     beside its title what is set in it."""
 
-    def __init__(self, title, says, fold):
+    def __init__(self, title, says, fold, parent=None):
         said = ElidedLabel(says, role="Caption", mode=Qt.ElideRight)
         said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-        super().__init__(title, action=said, fold=fold)
+        super().__init__(title, action=said, fold=fold, parent=parent)
         self.body.setContentsMargins(REACH, 0, 0, 0)
         self.aside = said
         self._rows = None

@@ -114,7 +114,7 @@ def advice(e: Exception) -> str:
 
     if _timed_out(e):
         return "It may be busy: try again in a moment, or ask for a shorter range."
-    if isinstance(e, (WebPage, requests.exceptions.SSLError)):
+    if may_want_login(e):
         return "This network may ask you to log in first: open any page in a web browser, then try again."
     if isinstance(e, requests.ConnectionError):
         return "Check the internet connection, then try again."
@@ -131,6 +131,13 @@ def advice(e: Exception) -> str:
 def explained(e: Exception) -> str:
     """What went wrong and what to do about it, for a message box."""
     return f"{plain_error(e)}. {advice(e)}"
+
+
+def may_want_login(e: Exception) -> bool:
+    """Whether ``e`` is what a network says that wants its guests to log in."""
+    import requests
+
+    return isinstance(e, (WebPage, requests.exceptions.SSLError))
 
 
 def no_way_there(e: Exception) -> bool:
