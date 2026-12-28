@@ -122,7 +122,8 @@ class LevelsHistogram(QWidget):
         if not high > low:
             high = low + 1.0
         self._span, self._strip = (float(low), float(high)), None
-        self._counts = np.histogram(self._values, bins=self._places()[2], range=self._span)[0]
+        # (in double precision: from 1234567 to 1234577 there are fewer single ones than bars, and NumPy refuses)
+        self._counts = np.histogram(self._values.astype(float), bins=self._places()[2], range=self._span)[0]
         self.update()
 
     def _fit(self, widen_only=False):
