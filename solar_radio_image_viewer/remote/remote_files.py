@@ -309,14 +309,15 @@ class RemoteFiles:
     def _save_headers(self):
         with self._lock:
             data = {json.dumps(list(k)): v for k, v in self._headers.items()}
+        partial = partial_path(self._headers_file)  # (each thread's own: two can be at this at once)
         try:
             os.makedirs(os.path.dirname(self._headers_file), exist_ok=True)
-            partial = f"{self._headers_file}.{os.getpid()}"
             with open(partial, "w") as f:
                 json.dump(data, f)
-            os.replace(partial, self._headers_file)
+            put_in_place(partial, self._headers_file)
         except OSError as e:
             logger.debug(f"Headers not saved: {e}")
+            discard(partial)
 
     def header(self, path, cancelled=None):
         """The FITS header of image ``path`` on the server (with the image

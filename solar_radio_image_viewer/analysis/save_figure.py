@@ -24,7 +24,12 @@ class OfPage(Drawn):
         self._page = page
 
     def draw(self, figure, dark, **shown):
-        draw_figure(figure, self._page.drawing(dark), dark, **shown)
+        draw_figure(figure, self._page.drawing(dark), dark, grows=not self.sides()[1], **shown)
+
+    def no_room(self):
+        what, instead = super().no_room()
+        names = NAMES in self.there() and self.choices.shown[NAMES]
+        return what, "Choose a larger size, smaller text, or leave out the names of the curves." if names else instead
 
     def title(self):
         return f"{self._page.name}: {self._page.sentence()}"

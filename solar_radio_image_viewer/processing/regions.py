@@ -146,12 +146,12 @@ def statistics(values):
         return dict.fromkeys(STATISTICS, math.nan), 0
     if count < values.size:
         values = values[measured]
-    total = float(values.sum())
+    total, least, most = float(values.sum()), float(values.min()), float(values.max())
     found = (
-        float(values.min()),
-        float(values.max()),
+        least,
+        most,
         total / count,
-        float(values.std()),
+        float(values.std()) if most > least else 0.0,  # (rounding has a little more than that)
         total,
         math.sqrt(float(np.square(values).sum()) / count),
     )
