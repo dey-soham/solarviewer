@@ -55,7 +55,7 @@ from .finding import OR, how_chosen
 from .folder_watch import POLL_MS
 from .image_range import SAME_RANGE_WORDS, VANISHES
 from .overview_deeds import DeedsMixin
-from .overview_pictures import RANGE_MS, PicturesMixin
+from .overview_pictures import COME_MS, RANGE_MS, PicturesMixin
 from .overview_table import by_headers, by_names
 from .playback import APART, pictures
 from .time_page import FittingLabel
@@ -224,12 +224,14 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._settle = timer(SETTLE_MS, self.follow)
         self._range_soon = timer(RANGE_MS, self._find_ranges)
         self._colour_soon = timer(0, self._colour_on)
+        self._come_soon = timer(COME_MS, self._show_come)
         self._wait = timer(LOOK_MS, self._wait_on)
         self._foot_soon = timer(QApplication.doubleClickInterval(), self._show_foot)
         self._tell_soon = timer(HOVER_MS, self._show_bubble)
         self._on = timer(POLL_MS, self._look_on, once=False)
         self._timers = (
-            self._settle, self._range_soon, self._colour_soon, self._wait, self._foot_soon, self._tell_soon, self._on
+            self._settle, self._range_soon, self._colour_soon, self._come_soon, self._wait, self._foot_soon,
+            self._tell_soon, self._on,
         )
         self._found.connect(self._take_table, Qt.QueuedConnection)
         self._placed.connect(self._take_sky, Qt.QueuedConnection)
@@ -458,7 +460,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self.grid.set_marks(Marks())
         for of_images in (
             self._numbers, self._paths, self._in_time, self._known, self._ends, self._to_know, self._ranges, self._broken,
-            self._painted, self._fresh, self._line, self._late,
+            self._painted, self._fresh, self._line, self._late, self._come,
         ):
             of_images.clear()
         self._table, self._why_no_table = None, LOOKING

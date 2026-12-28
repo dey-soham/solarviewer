@@ -343,6 +343,12 @@ class PictureGrid(QAbstractScrollArea):
             if self.cells.holds(number):
                 self.viewport().update(self._on_view(self.cells.rect(number)).adjusted(-3, -3, 3, 3))
 
+    def refresh_rows(self, rows):
+        """Paint the pictures of these rows again."""
+        for row in rows:
+            down = self._on_view(QRect(0, self.cells.corner[1] + row * self.cells.step[1], 1, 1)).y()
+            self.viewport().update(QRect(0, down - 3, self.viewport().width(), self.cells.size[1] + 6))
+
     def _refresh(self, numbers):
         """Paint these again, and what is written beside and over them."""
         if numbers:

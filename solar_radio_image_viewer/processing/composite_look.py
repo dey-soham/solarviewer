@@ -109,6 +109,16 @@ def _whole_pixels(axes, magnification):
 # ------------------------------------------------------------------- the artists
 
 
+def needs_limb(drawing):
+    """Whether it is known where the Sun is on the picture of a composite, and
+    none of the images in it shows its disk: ``draw_over`` draws the limb."""
+    facts = drawing.facts
+    if not drawing.paints or not drawing.place.shows_the_sun:
+        return False
+    disk_seen = any(facts.composite.pictures[i].ring[0] is None for i in facts.under)
+    return not (disk_seen or any(not facts.layers[i].radio for i in facts.coloured))
+
+
 def draw_over(axes, drawing, limb=True):
     """The contours of a composite, and the Sun's ``limb`` on a picture that
     does not show it. Returns the artists."""
@@ -124,10 +134,7 @@ def draw_over(axes, drawing, limb=True):
         casing = Stroke(linewidth=CASING * line.width, foreground="black", alpha=CASING_ALPHA)
         artist.set_path_effects([casing, Normal()])
         made.append(axes.add_collection(artist, autolim=False))
-    facts = drawing.facts
-    disk_seen = any(facts.composite.pictures[i].ring[0] is None for i in facts.under)
-    disk_seen |= any(not facts.layers[i].radio for i in facts.coloured)
-    if limb and drawing.paints and drawing.place.shows_the_sun and not disk_seen:
+    if limb and needs_limb(drawing):
         style = dict(color="white", linestyle=(0, (5, 4)), linewidth=1.2, alpha=0.6, zorder=2.9)
         made += axes.plot(*drawing.place.limb(), scalex=False, scaley=False, **style)
     return _of_a_composite(made)
