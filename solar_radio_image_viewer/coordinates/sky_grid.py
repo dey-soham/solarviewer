@@ -169,13 +169,13 @@ def resample(planes, source, target, turn, shape):
         def positions(rows):
             return place(*np.meshgrid(columns, rows))
 
-    prepared = []
+    prepared, resampled = [], []
     for plane in planes:
         plane, blank = _without_blanks(plane)
-        nothing = blank is not None and blank.all()
-        coefficients = None if nothing else spline_filter(plane, 3, output=plane.dtype, mode="mirror")
-        prepared.append((plane, blank, coefficients))
-    resampled = [np.full(shape, np.nan, plane.dtype) for plane, _, _ in prepared]
+        resampled.append(np.full(shape, np.nan, plane.dtype))
+        if blank is None or not blank.all():
+            coefficients = spline_filter(plane, 3, output=plane.dtype, mode="mirror")
+            prepared.append((coefficients, plane.min(), plane.max(), blank, resampled[-1]))
 
     def fill(first):
         rows = np.arange(first, min(first + BLOCK_ROWS, shape[0]))
@@ -186,13 +186,11 @@ def resample(planes, source, target, turn, shape):
             return
         # (a position on the very edge must not round to the pixel past it)
         nearest = np.rint(y).astype(int).clip(0, height - 1), np.rint(x).astype(int).clip(0, width - 1)
-        for (plane, blank, coefficients), new in zip(prepared, resampled):
-            if coefficients is None:
-                continue
+        for coefficients, lowest, highest, blank, new in prepared:
             values = map_coordinates(
-                coefficients, (y, x), order=3, prefilter=False, mode="mirror", output=plane.dtype
+                coefficients, (y, x), order=3, prefilter=False, mode="mirror", output=new.dtype
             )
-            np.clip(values, plane.min(), plane.max(), out=values)
+            np.clip(values, lowest, highest, out=values)
             if blank is not None:
                 values[blank[nearest]] = np.nan
             new[first : first + BLOCK_ROWS][on_image] = values
