@@ -1,6 +1,6 @@
 """
-The preferences window (File > Preferences…): how the windows look, how
-images open, and what is looked for at the start.
+The preferences window (Edit > Preferences…): how the windows look, how
+images open, what is looked for at the start, and what is kept on this computer.
 """
 
 import os
@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.places import menu_path
 from ..processing.casa_data import LOOK_FOR_NEWER, looks_by_itself
 from ..ui.app import LARGEST_UI_SCALE, SETTINGS, display_scale, saved_window_system, smallest_ui_scale
 from ..ui.busy import busy
@@ -66,6 +67,14 @@ SCALES = (75, 100, 125, 150, 175)  # the quick choices, %
 
 LONGEST = "Window system"  # the longest row name of the tabs, so that their fields line up
 
+# The tabs, and what somebody who looks for one in the finder may call what it has
+TABS = {
+    "Appearance": "theme dark light size bigger smaller text font zoom of everything ui scale window system x11 wayland",
+    "Images": "usual look colormap stretch gamma instruments presets scroll zoom timeline strip",
+    "Startup": "start last session reopen updates casa data newer download",
+    "Storage": "cache clear delete free disk full space downloads kept copies previews masks",
+}
+
 
 class PreferencesDialog(QDialog):
     """SolarViewer's preferences, over its main window (``parent``).
@@ -85,9 +94,9 @@ class PreferencesDialog(QDialog):
 
         layout = dialog_layout(self)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._appearance_tab(), "Appearance")
-        self.tabs.addTab(self._images_tab(), "Images")
-        self.tabs.addTab(self._startup_tab(), "Startup")
+        for name, make in zip(TABS, (self._appearance_tab, self._images_tab, self._startup_tab, self._storage_tab)):
+            self.tabs.addTab(make(), name)
+        self.tabs.currentChanged.connect(self._tab_shown)
         layout.addWidget(self.tabs, 1)
         box, _ = button_bar(primary=("OK", self._save_and_close), secondary=("Cancel", self.reject))
         layout.addWidget(box)
@@ -111,6 +120,10 @@ class PreferencesDialog(QDialog):
             height = room
         self.setMinimumHeight(height)
         self.resize(self.width(), height)
+
+    def show_tab(self, name):
+        """Show the tab ``name``, one of TABS."""
+        self.tabs.setCurrentIndex(list(TABS).index(name))
 
     # --------------------------------------------------------------- the tabs
 
@@ -259,19 +272,19 @@ class PreferencesDialog(QDialog):
     def _images_tab(self):
         tab, layout = self._tab()
         stretch, cmap, gamma = usual_look()
-        grid = form_block(layout, "Images without a preset", longest=LONGEST)
+        grid = form_block(layout, "How an image opens", longest=LONGEST)
 
         grid.addWidget(field_label("Colormap"), 0, 0)
         self.cmap = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap.setCurrentText(cmap)
-        self.cmap.setToolTip("The colormap such an image opens with")
+        self.cmap.setToolTip("The colormap an image opens with")
         grid.addWidget(self.cmap, 0, 1)
         self._keep(USUAL_CMAP[0], self.cmap.currentText)
 
         grid.addWidget(field_label("Stretch"), 1, 0)
         self.stretch = StretchCombo()
         self.stretch.setCurrentText(stretch)
-        self.stretch.setToolTip("The stretch such an image opens with")
+        self.stretch.setToolTip("The stretch an image opens with")
         self._keep(USUAL_STRETCH[0], self.stretch.currentText)
         self.gamma = DecimalSpinBox()
         self.gamma.setRange(GAMMA_MIN, GAMMA_MAX)
@@ -301,7 +314,7 @@ class PreferencesDialog(QDialog):
         row.addWidget(self.gamma)
         grid.addLayout(row, 1, 1)
         grid.addWidget(self._hint(
-            "How an image opens in a new tab, or after one with a preset. The next images of a "
+            "In a new tab, or after an image that had the look of its instrument. The next images of a "
             "tab keep what the tab shows."
         ), 2, 1)
 
@@ -345,7 +358,7 @@ class PreferencesDialog(QDialog):
             CHECK_AT_STARTUP,
             "Check for updates when SolarViewer starts",
             "One short question to PyPI (or, for a copy from git, to its remote) at each start. "
-            "Off: nothing is asked; Help > Check for updates… still looks.",
+            f"Off: nothing is asked; {menu_path('updates')} still looks.",
         )
         itself = looks_by_itself()
         self.look_for_casa_data = self._switch(
@@ -364,6 +377,41 @@ class PreferencesDialog(QDialog):
         self.look_for_casa_data.setEnabled(bool(itself))
         layout.addStretch()
         return tab
+
+    def _storage_tab(self):
+        tab, layout = self._tab()
+        grid = form_block(layout, longest=LONGEST)
+        grid.addWidget(field_label("Space in use"), 0, 0)
+        self.space = QLabel()
+        clear = QPushButton("See what it is…")
+        clear.setToolTip("What is kept, how much each of it takes, and to clear some or all of it")
+        clear.setAutoDefault(False)
+        clear.clicked.connect(self.parent().show_cache_manager)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_M)
+        row.addWidget(self.space)
+        row.addWidget(clear)
+        row.addStretch()
+        grid.addLayout(row, 0, 1)
+        grid.addWidget(self._hint(
+            "Files opened from servers, pictures of the Sun and other downloads, previews, and the masks drawn on "
+            "dynamic spectra are kept on this computer: the next time they are there at once. What is cleared is "
+            "fetched or made again when it is needed. Only masks are gone for good."
+        ), 1, 1)
+        layout.addStretch()
+        return tab
+
+    def _tab_shown(self, index):
+        if self.tabs.tabText(index) == "Storage":  # (not before: there may be many files)
+            self.measure_space()
+
+    def measure_space(self):
+        """Say how much is kept, once it is known."""
+        self.space.setText(self.space.text() or "Measuring…")
+        self.parent().measure_caches(self._say_space)
+
+    def _say_space(self, size):
+        self.space.setText(size or "Could not be measured")
 
     def _switch(self, layout, setting, text, hint, on=None):
         """A switch added to ``layout`` with what it does under it; ``on``: as

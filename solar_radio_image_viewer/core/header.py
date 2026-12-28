@@ -48,9 +48,10 @@ from .figure_toolbar import _CanvasBar
 
 HEADER_HEIGHT = 48
 TITLE_HEIGHT = 40
-# Pixels that what is shown has, if it needs them: a long name is shortened to the
-# first, and to the second once nothing else can give way
-TITLE_LEAST, TITLE_CUT = 320, 104
+# Pixels that what is shown has, if it needs them, where that has the name of a file
+# in it, which can be shortened, and once nothing else can give way
+TITLE_LEAST, NAMED_LEAST, TITLE_CUT = 320, 240, 104
+NAME_LETTERS = 12  # of a name in less than that nothing is left to read
 RECENT = 8  # files at the arrow of Open
 MONTHS = (
     "January", "February", "March", "April", "May", "June",
@@ -68,6 +69,7 @@ class Shown(NamedTuple):
     second: str = ""  # "10 March 2023 · image 21 of 59"
     shorter: tuple = ()  # the first in ever less room: "13:26:41 UTC · 111 MHz", ... "13:26:41"
     whole: str = ""  # where it is, for the tooltip
+    name: str = ""  # that of its file, where the first line has it
 
 
 def day_text(time):
@@ -123,18 +125,22 @@ def what_is_shown(pane):
         waiting = pane.session_waiting
         if waiting is not None:  # (an image of a session, on a server)
             place = waiting["file"]
-            return Shown(os.path.basename(place["path"]), f"Waits for {place['server']}", whole=place["path"])
-        return Shown(name, "Loading…", whole=str(path)) if name else Shown("No image", "Open one, or drop it here")
+            its = os.path.basename(place["path"])
+            return Shown(its, f"Waits for {place['server']}", whole=place["path"], name=its)
+        if name:
+            return Shown(name, "Loading…", whole=str(path), name=name)
+        return Shown("No image", "Open one, or drop it here")
     line = pane.timeline  # (its places are those of the strip, at one frequency of several)
-    place, total = line.place_on_screen(), len(line.steps)
-    if line.along_planes:
+    place, total, of_times = line.place_on_screen(), len(line.steps), line.along_planes and line.kind == "image"
+    if line.along_planes and not of_times:
         place, total = pane.place_on_screen(), len(pane._file_list)
     at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
     when = str(time).replace("T", " ", 1)
     parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]
     cube = [_of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
-    cube, day, clock = " · ".join(filter(None, cube)), day_text(time), clock_text(time)
+    cube = "" if of_times else " · ".join(filter(None, cube))
+    day, clock = day_text(time), clock_text(time)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()
@@ -153,11 +159,13 @@ def what_is_shown(pane):
         first = [clock, *(of_what or [name])]  # (one whose header says no frequency goes by its name)
     else:
         height = " × ".join(f"{size:,}" for size in pane._full_image_shape[:2])
-        return Shown(name, " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at])), whole=str(path))
+        second = " · ".join(filter(None, [*of_what, f"{height} pixels", cube, at]))
+        return Shown(name, second, whole=str(path), name=name)
     if is_made_up(pane.current_header):
         kind = MADE_UP
     first = " · ".join(filter(None, first)) or name
-    return Shown(first, " · ".join(filter(None, [kind, day, cube, at])), shorter_forms(first), str(path))
+    second = " · ".join(filter(None, [kind, day, cube, at]))
+    return Shown(first, second, shorter_forms(first), str(path), name if first.endswith(name) else "")
 
 
 def _width(text, font):
@@ -170,9 +178,9 @@ def _width(text, font):
 class ShownTitle(QAbstractButton):
     """What is shown, in two lines: when and what, and under that the day and
     which of the images of its folder it is. A press opens what else there is to
-    know of it. Too little room for all, the line under it goes, then its
-    frequency is rounded, and last it is as short as it can be: the bar it is in
-    says when."""
+    know of it. Too little room for all, the name of a file is shortened, the line
+    under it goes, its frequency is rounded, and last it is as short as it can be:
+    the bar it is in says when."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -220,13 +228,24 @@ class ShownTitle(QAbstractButton):
     def _lines(self):
         """(text, its font, its colour) of what there is room for."""
         room, font = self.width() - 2 * SPACE_S, text_font(FONT_BODY, "medium")
-        forms = self._forms()
-        first = next((form for form in forms if _width(form, font) <= room), "")
-        lines = [(first or QFontMetricsF(font).elidedText(forms[-1], Qt.ElideMiddle, room), font, "text")]
+        lines = [(self._first(room, font), font, "text")]
         if self._shown.second and self._line:
             font = text_font(FONT_CAPTION)
             lines.append((QFontMetricsF(font).elidedText(self._shown.second, Qt.ElideMiddle, room), font, "text_3"))
         return lines
+
+    def _first(self, room, font):
+        """The first line in its longest form for ``room``, the name of a file
+        without its middle where that is enough."""
+        metrics, forms, name = QFontMetricsF(font), self._forms(), self._shown.name
+        for form in forms:
+            if _width(form, font) <= room:
+                return form
+            if name and name in form:
+                left = metrics.elidedText(name, Qt.ElideMiddle, room - _width(form.replace(name, ""), font))
+                if len(left) >= NAME_LETTERS:
+                    return form.replace(name, left)
+        return metrics.elidedText(forms[-1], Qt.ElideMiddle, room)
 
     def _widths(self):
         """What the first line needs in its longest form and in its shortest,
@@ -243,8 +262,8 @@ class ShownTitle(QAbstractButton):
 
     def minimumSizeHint(self):
         whole, shortest = self.sizeHint().width(), int(self._widths()[1]) + 2 * SPACE_S + 1
-        least = min(whole, TITLE_LEAST) if self._uncut else min(shortest, TITLE_CUT)
-        return QSize(least, TITLE_HEIGHT)
+        room = NAMED_LEAST if self._shown.name else TITLE_LEAST
+        return QSize(min(whole, room) if self._uncut else min(shortest, TITLE_CUT), TITLE_HEIGHT)
 
     def enterEvent(self, event):
         self.update()
@@ -311,15 +330,16 @@ class PageHeader(_CanvasBar):
         row.addWidget(self.open_button)
         self.title = ShownTitle()
         self.title.clicked.connect(lambda: page.show_page("Info"))
+        self.title.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.title.customContextMenuRequested.connect(self._open_name_menu)
         row.addWidget(self.title)
         self.panes = ShownOnly()
         self.panes.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addWidget(self.panes)
         row.addStretch(1)
-        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, QMenu(self), quiet=True)
+        self.combine_button = SplitButton("Combine", "combine", self.open_combine_card, quiet=True)
         self.combine_button.button.setCheckable(True)
-        self.combine_button.arrow.setToolTip("Side by side, differences")
-        self.combine_button.arrow.menu().aboutToShow.connect(self._fill_combine_menu)
+        self.combine_button.opened.connect(self.open_combine_card)  # (its arrow says that something opens)
         self.alone_button = QToolButton()  # (while several images are combined)
         self.alone_button.setObjectName("AloneButton")
         self.alone_button.setAccessibleName("Show this image alone")
@@ -402,6 +422,7 @@ class PageHeader(_CanvasBar):
             else "Combine (C): this image with others, in one picture, side by side or as a difference"
         )
         for part in (button, self.combine_button.arrow):  # (the three are one while it is on)
+            part.setToolTip(button.toolTip())
             part.setProperty("on", bool(state))
             self.style().unpolish(part)
             self.style().polish(part)
@@ -409,6 +430,11 @@ class PageHeader(_CanvasBar):
         self.alone_button.setToolTip("Show this image alone")
 
     # ------------------------------------------------------------ its menus
+    def _open_name_menu(self, at):
+        """What one wants with the file of the image, at its name."""
+        self._page.player.stop()  # (it is of the image on screen)
+        self._page.active_pane.name_menu(self.title).popup(self.title.mapToGlobal(at))
+
     def _window(self):
         return self._page.window()
 
@@ -423,19 +449,10 @@ class PageHeader(_CanvasBar):
         window.add_recent(menu, paths)
         if paths:
             menu.addSeparator()
-        connection = window.remote_connection
-        if connection is not None and connection.is_connected():
-            menu.addAction(f"From {connection.connection_info}…").triggered.connect(window.show_remote_file_browser)
-        else:
-            menu.addAction("From a server…").triggered.connect(window.show_remote_connection_dialog)
-        menu.addAction("Download solar images…").triggered.connect(window.launch_data_downloader_gui)
+        window.look_up_commands()
+        window.offer_in(menu, "connect", "open from server", "download images")
         menu.addSeparator()
-        menu.addAction("Open session…").triggered.connect(window.choose_session)
-        window.offer_sessions()
-        again = menu.addAction("Reopen last session")
-        again.setEnabled(window.reopen_session_act.isEnabled())
-        again.setToolTip(window.reopen_session_act.toolTip())
-        again.triggered.connect(window.reopen_last_session)
+        window.offer_in(menu, "open session", "reopen session")
 
     def _save(self):
         self._window().export_data()
@@ -443,17 +460,12 @@ class PageHeader(_CanvasBar):
     def _fill_save_menu(self):
         menu, window = self.save_button.arrow.menu(), self._window()
         menu.clear()
-        menu.addAction("Save figure…\tCtrl+S").triggered.connect(window.export_data)
+        window.look_up_commands()
+        window.offer_in(menu, "save figure")
         menu.addSeparator()
-        menu.addAction("Copy picture\tCtrl+C").triggered.connect(window.copy_picture)
-        menu.addAction("Copy as Python").triggered.connect(window.copy_as_python)
+        window.offer_in(menu, "copy picture", "copy as python")
         menu.addSeparator()
-        for text, commands in (("Save image data", window.image_data_menu), ("Save regions", window.region_data_menu)):
-            inner = menu.addMenu(text)
-            inner.setToolTipsVisible(True)
-            inner.addActions(commands.actions())
-            inner.menuAction().setEnabled(commands.menuAction().isEnabled())
-        menu.addAction("Save video…").triggered.connect(window.show_create_video_dialog)
+        window.offer_in(menu, "save image data", "save region files", "save video")
 
     # ----------------------------------------------- several images in one
     def open_combine_card(self, button=None):
@@ -461,18 +473,7 @@ class PageHeader(_CanvasBar):
         ``button``."""
         self.refresh()  # (the press has turned it on)
         self._page.player.stop()
-        self._page.active_pane.offer_composites()
-
-    def _fill_combine_menu(self):
-        page, menu, window = self._page, self.combine_button.arrow.menu(), self._window()
-        page.player.stop()
-        menu.clear()
-        menu.addAction("Composite…\tC").triggered.connect(lambda: self.open_combine_card())
-        menu.addSection("Side by side")
-        menu.addActions(list(page._layout_actions.values()))
-        menu.addSection("Difference")
-        window._check_difference_action()
-        menu.addActions(window.difference_menu.actions())
+        self._page.active_pane.open_combine_card()
 
     def _show_alone(self):
         self._page.player.stop()
@@ -511,8 +512,8 @@ class HeaderMixin:
         self.tb_btn = ConversionControl(
             ("Jy/beam", "K"),
             {"TB": 0, "FLUX": 1},
-            "Convert the image between flux density (Jy/beam) and brightness "
-            "temperature (K). Needs beam information.",
+            ("The values as flux density for each beam (Jy/beam)",
+             "The values as brightness temperature (K), worked out with the size of the beam"),
             "This needs an image in Jy/beam or K, with beam information",
         )
         self.tb_btn.setEnabled(False)  # enabled when the units are Jy/beam or K
@@ -521,8 +522,8 @@ class HeaderMixin:
         self.hpc_btn = ConversionControl(
             ("RA/Dec", "Solar XY"),
             {"HPC": 0, "RA/DEC": 1},
-            "Reproject the image between equatorial (RA/Dec) and helioprojective "
-            "(Solar XY) coordinates.",
+            ("As on the sky, in right ascension and declination",
+             "As on the Sun, in arcseconds from the middle of its disk, solar north up (helioprojective)"),
             "This needs an image with sky coordinates" if CASA_AVAILABLE else f"This needs CASA, which {NO_CASA}",
         )
         self.hpc_btn.setEnabled(False)  # enabled with an image (loading)

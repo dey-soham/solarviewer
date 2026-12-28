@@ -80,7 +80,7 @@ from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.icons import add_clear_button
-from ..ui.styles import SPACE_M, SPACE_XL, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     DecimalSpinBox,
     ElidedLabel,
@@ -89,7 +89,7 @@ from ..ui.widgets import (
     button_bar,
     dialog_layout,
     kicker,
-    link_button,
+    quiet_button,
     segmented,
 )
 from ..utils.own_process import own_environment
@@ -1680,8 +1680,8 @@ class DynamicSpectraDialog(QDialog):
         frame = QFrame()
         frame.setObjectName("Card")
         lay = QVBoxLayout(frame)
-        lay.setContentsMargins(12, 10, 12, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
+        lay.setSpacing(SPACE_S)
         lay.addWidget(kicker(title))
         return frame, lay
 
@@ -1702,7 +1702,7 @@ class DynamicSpectraDialog(QDialog):
 
         # --- Run on
         row = QHBoxLayout()
-        row.setSpacing(10)
+        row.setSpacing(SPACE_S)
         row.addWidget(QLabel("Run on"))
         self.local_btn = QPushButton("This computer")
         self.local_btn.setToolTip("The data is on this computer, or on a disk it can reach, and is read here.")
@@ -1719,14 +1719,14 @@ class DynamicSpectraDialog(QDialog):
         row.addWidget(self.conn_spinner)
         self.conn_label = ElidedLabel(role="Hint")
         row.addWidget(self.conn_label, 1)
-        self.connect_btn = link_button("Connect…")
+        self.connect_btn = quiet_button("Connect…")
         row.addWidget(self.connect_btn)
         outer.addLayout(row)
 
         self.resume_bar = QFrame()
         self.resume_bar.setObjectName("Card")
         rl = QHBoxLayout(self.resume_bar)
-        rl.setContentsMargins(12, 6, 12, 6)
+        rl.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
         self.resume_label = QLabel("")
         self.resume_label.setWordWrap(True)
         rl.addWidget(self.resume_label, 1)
@@ -1761,8 +1761,8 @@ class DynamicSpectraDialog(QDialog):
             """A label | field grid; ``ranges`` adds "to" and a second
             field (label | from | to | to)."""
             grid = QGridLayout()
-            grid.setHorizontalSpacing(10)
-            grid.setVerticalSpacing(8)
+            grid.setHorizontalSpacing(SPACE_M)
+            grid.setVerticalSpacing(SPACE_S)
             grid.setColumnStretch(1, 1)
             if ranges:
                 grid.setColumnStretch(3, 1)
@@ -1812,13 +1812,13 @@ class DynamicSpectraDialog(QDialog):
         self.scan_label.setWordWrap(True)
         self.scan_spinner = Spinner(14)
         scan_row = QHBoxLayout()
-        scan_row.setSpacing(6)
+        scan_row.setSpacing(SPACE_S)
         scan_row.addWidget(self.scan_spinner, 0, Qt.AlignTop)
         scan_row.addWidget(self.scan_label, 1)
         left.addLayout(scan_row)
         self.summary_grid = QGridLayout()
-        self.summary_grid.setHorizontalSpacing(12)
-        self.summary_grid.setVerticalSpacing(4)
+        self.summary_grid.setHorizontalSpacing(SPACE_M)
+        self.summary_grid.setVerticalSpacing(SPACE_XS)
         self.summary_grid.setColumnStretch(1, 1)
         left.addLayout(self.summary_grid)
         left.addStretch()
@@ -1841,7 +1841,7 @@ class DynamicSpectraDialog(QDialog):
         self.download_box = QWidget()
         dl = QVBoxLayout(self.download_box)
         dl.setContentsMargins(0, 0, 0, 0)
-        dl.setSpacing(6)
+        dl.setSpacing(SPACE_S)
         self.download_check = QCheckBox("Download the result to this computer when done")
         self.download_check.setChecked(True)
         dl.addWidget(self.download_check)
@@ -1946,8 +1946,8 @@ class DynamicSpectraDialog(QDialog):
         self.server_run_box = QWidget()  # (only on a server)
         sr = QGridLayout(self.server_run_box)
         sr.setContentsMargins(0, 0, 0, 0)
-        sr.setHorizontalSpacing(10)
-        sr.setVerticalSpacing(6)
+        sr.setHorizontalSpacing(SPACE_M)
+        sr.setVerticalSpacing(SPACE_S)
         sr.setColumnStretch(1, 1)
         self._forms.append(sr)
         sr.addWidget(QLabel("Run as"), 0, 0)
@@ -2011,7 +2011,7 @@ class DynamicSpectraDialog(QDialog):
 
         # --- How a run is going and how it ended, over the whole width
         told = QVBoxLayout()
-        told.setSpacing(6)
+        told.setSpacing(SPACE_S)
         self.progress_bar = QProgressBar()
         self.progress_bar.setObjectName("ThinProgress")
         self.progress_bar.setRange(0, 1000)
@@ -2069,7 +2069,7 @@ class DynamicSpectraDialog(QDialog):
         bottom.addWidget(self.folder_btn)
         bottom.addWidget(self.retry_btn)
         bottom.addStretch(1)
-        self.log_toggle = link_button("Hide log")
+        self.log_toggle = quiet_button("Hide log")
         self.log_toggle.setToolTip("What a run reports: the data it reads, its warnings and its errors.")
         bottom.addWidget(self.log_toggle)
         bottom.addWidget(box)

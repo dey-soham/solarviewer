@@ -21,6 +21,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTim
 from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QImage, QPainter, QPainterPath
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from ..core.places import menu_path
 from ..processing.fits_io import SPECTRUM
 from .file_facts import MONTHS, day_text, facts_of, folder_text, joined
 from .icons import icon
@@ -73,6 +74,7 @@ class Small(NamedTuple):
     start: Optional[Start] = None  # its button
     drop: str = ""  # what can be dropped here
     others: tuple = ()  # (path, tab) of each image open elsewhere, to have here too
+    called: str = "Or an image that is open"  # what these are
     more: str = ""  # what can be said besides the line, where there is room
     links: tuple = ()  # (Start) the other ways, in words under the button
 
@@ -390,7 +392,7 @@ class EmptyCanvas(QWidget):
         heading.addWidget(word)
         heading.addStretch()
         self.all_button = link_button("All recent files", self.allRecentRequested)
-        self.all_button.setToolTip("The whole list, as in File > Open recent")
+        self.all_button.setToolTip(f"The whole list, as in {menu_path('recent files')}")
         heading.addWidget(self.all_button)
         self._lately.layout().addLayout(heading)
         self.recent = _Rows()
@@ -722,7 +724,7 @@ class SmallForm(QWidget):
         self._layout.setSpacing(0)
         self._parts = QWidget()
         self._layout.addWidget(self._parts)
-        self.button = None
+        self.button, self.links = None, []
 
     def offer(self, small):
         """Show ``small`` from now on."""
@@ -783,7 +785,7 @@ class SmallForm(QWidget):
         lines = QVBoxLayout(self._open)
         lines.setContentsMargins(0, SPACE_XL, 0, 0)
         lines.setSpacing(0)
-        word = QLabel("Or an image that is open")
+        word = QLabel(small.called)
         word.setObjectName("Caption")
         word.setContentsMargins(SPACE_S, 0, 0, SPACE_XS)
         lines.addWidget(word)

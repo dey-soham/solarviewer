@@ -6,23 +6,29 @@ what the curve of the strip under the picture is, and what can be made of them.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QButtonGroup,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QPushButton,
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..dialogs.form import readable_number
 from ..ui.controls import Choice, Section, Segments, Switch
 from ..ui.icons import set_icon
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS
+from ..ui.timeline import Arrows
 from ..ui.widgets import ElidedLabel, as_typed, link_button, segmented
 from .display_page import FIELDS_AT
+from .playback import APART
 
 LINE = 26  # px, the height of a line of text, with or without a link in it
+IN_SIGHT = 6  # frequencies, or channels
 # Where a movie goes at its end (as playback.GOES), its word, and what that means
 AT_THE_END = (
     ("loop", "Loop", "After the last image the first comes again"),
@@ -70,6 +76,88 @@ def _of_actions(actions):
     return _segments(buttons)
 
 
+class PartFields(QWidget):
+    """The first and the last image of the part that is played, by their times or
+    their numbers, to be typed: in a line, or one under the other where they are
+    longer than a time of the day. ``typed(place, text)`` is called with what was entered
+    for the first (0) or the last (1)."""
+
+    def __init__(self, typed):
+        super().__init__()
+        self._typed, self._shown, self._long = typed, ("", ""), None
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(0)
+        self._grid.setVerticalSpacing(SPACE_S)
+        self._grid.setColumnMinimumWidth(0, FIELDS_AT)
+        self._names, self.fields = (QLabel("From"), QLabel("to")), (QLineEdit(), QLineEdit())
+        for place, (label, field, name) in enumerate(zip(self._names, self.fields, ("From", "To"))):
+            label.setObjectName("Label")
+            field.setAccessibleName(f"{name}, of the part to play")
+            field.editingFinished.connect(lambda place=place: self._edited(place))
+
+    def show_ends(self, first, last, long):
+        """They are called so; ``long``: more than a time of the day."""
+        if long != self._long:
+            self._long = long
+            for widget in (*self._names, *self.fields):
+                self._grid.removeWidget(widget)
+            (from_label, to_label), (from_field, to_field) = self._names, self.fields
+            to_label.setText("To" if long else "to")
+            to_label.setContentsMargins(*(0, 0, 0, 0) if long else (SPACE_S, 0, SPACE_S, 0))
+            self._grid.addWidget(from_label, 0, 0)
+            self._grid.addWidget(from_field, 0, 1, 1, 3 if long else 1)
+            self._grid.addWidget(to_label, *(1, 0) if long else (0, 2))
+            self._grid.addWidget(to_field, *(1, 1, 1, 3) if long else (0, 3))
+        self._shown = first, last
+        for field, text in zip(self.fields, self._shown):
+            if not (field.hasFocus() and field.isModified()):  # (somebody is typing there)
+                field.setText(text)
+                field.setCursorPosition(0)
+
+    def put_back(self):
+        """What was typed is none of them."""
+        for field, text in zip(self.fields, self._shown):
+            field.setText(text)
+
+    def _edited(self, place):
+        text = self.fields[place].text().strip()
+        self.fields[place].setModified(False)
+        if text != self._shown[place]:
+            self._typed(place, text)
+
+
+class SpectrumSection(Section):
+    """The frequencies there are images at, or the channels of the cube: the
+    ``spectrum`` as a list, and up and down to the next."""
+
+    def __init__(self, spectrum):
+        from ..dialogs.frequency_list import SpectrumList
+
+        super().__init__(spectrum.kind)
+        self._spectrum = spectrum
+        self.said, self.arrows = ElidedLabel(role="Caption", mode=Qt.ElideRight), Arrows(beside=True)
+        self.said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.head.addWidget(self.said, 1)
+        self.head.addWidget(self.arrows)
+        self.arrows.stepped.connect(spectrum.step)
+        self.rows = SpectrumList(spectrum, IN_SIGHT)
+        self.rows.setFocusPolicy(Qt.TabFocus)  # (after a press the keys are the picture's)
+        self.rows.told.connect(self._say)
+        self.body.addWidget(self.rows)
+
+    def _say(self):
+        """What the bars are of; and where the arrows go from what is on screen."""
+        rows, spectrum = self.rows, self._spectrum
+        said = rows.when, rows.unit, rows.in_powers
+        self.set_title(spectrum.kind)
+        self.said.setFullText(spectrum.words(*said, short=True))
+        whole = spectrum.words(*said)
+        for widget in (self.said, self.rows):
+            widget.setToolTip(whole)
+        self.arrows.tell(spectrum.current(), len(spectrum.names()), *spectrum.steps)
+
+
 class TimePageMixin:
     """Builds the page Time of a pane, and keeps what it says current.
 
@@ -77,7 +165,8 @@ class TimePageMixin:
 
     Host attributes/methods used:
 
-    ``_file_base_dir``, ``_file_filter_pattern``, ``_file_list``, ``find_image``, ``_first_file_btn``, ``_folder_name``,
+    ``channels``, ``_file_base_dir``, ``_file_filter_pattern``, ``_file_list``, ``files_chosen``, ``find_image``,
+    ``_first_file_btn``, ``_folder_name``, ``frequencies``,
     ``_is_remote_mode``, ``_last_file_btn``, ``page``, ``planes``, ``_remote_base_dir``, ``setup_navigation``,
     ``shown_name``, ``source_path``, ``timeline``, ``toggle_overview``, ``_update_nav_buttons``, ``which_files``,
     ``window``
@@ -86,9 +175,11 @@ class TimePageMixin:
     def _time_page(self):
         self.setup_navigation()
         page, layout = self._blank_page()
+        page.setProperty(APART, True)  # (a movie goes on, whatever is said of how)
         for section in (self._series_section(), self._play_section(), self._curve_section(), self._make_section()):
             layout.addWidget(section)
         layout.addStretch()
+        self._time_layout, self._across = layout, {}  # the SpectrumSection of each spectrum that had a choice
         self._update_nav_buttons()  # (they are there now)
         self.setup_one_range()
         return page
@@ -101,11 +192,12 @@ class TimePageMixin:
         lines.addWidget(self.series_label)
         # From when to when they go: two links, to the first and to the last
         self._to_label, self._zone_label = QLabel("to"), QLabel("UTC")
-        lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label))
+        self._to_label.setContentsMargins(SPACE_XS, 0, 0, 0)  # (as beside a link that does not begin the line)
+        lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label, apart=0))
         self._highest_label = ElidedLabel(mode=Qt.ElideRight, least=12)
         self._highest_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.highest_button = link_button("Go there", self._go_to_highest)
-        lines.addLayout(self._line(self._highest_label, self.highest_button))
+        lines.addLayout(self._line(self._highest_label, self.highest_button, apart=0))
         section.body.addLayout(lines)
 
         self._playlist_btn = QPushButton("Find an image…")
@@ -145,9 +237,9 @@ class TimePageMixin:
         section.body.addWidget(_segments(buttons))
         self.part_switch = Switch("Play a part only")
         self.part_switch.clicked.connect(self.timeline.mark_part_here)
-        self._part_label = QLabel()
-        self._part_label.setObjectName("Caption")
-        section.body.addLayout(self._line(self.part_switch, self._part_label, apart=SPACE_S))
+        section.body.addWidget(self.part_switch)
+        self._part_fields = PartFields(self.timeline.mark_part_typed)
+        section.body.addWidget(self._part_fields)
         return section
 
     def _curve_section(self):
@@ -180,6 +272,16 @@ class TimePageMixin:
         section.body.addLayout(self._line(self.video_button, images, apart=SPACE_S))
         return section
 
+    def _show_across(self):
+        """The frequencies, and the channels, have a section where there are several."""
+        for place, spectrum in enumerate((self.frequencies, self.channels), 1):
+            section, several = self._across.get(spectrum), len(spectrum.names()) > 1
+            if section is None and several:
+                section = self._across[spectrum] = SpectrumSection(spectrum)
+                self._time_layout.insertWidget(place if self.frequencies in self._across else 1, section)
+            if section is not None:
+                section.setVisible(several)
+
     # ------------------------------------------------------------ what it says
     def show_time_page(self):
         """The images are others, or are gone through in another way."""
@@ -187,25 +289,27 @@ class TimePageMixin:
             return  # (it is still being built)
         line, strip = self.timeline, self.timeline.strip
         track, count = strip.track, len(line.steps)
-        kind = self.planes().kind.lower() if line.along_planes else "image"
+        self._show_across()
+        kind, named = line.kind, strip.named and count > 1  # (each has a time, or a frequency)
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = self.shown_name() if line.along_planes else self._folder_name()
-        self.series_label.setFullText(" · ".join(filter(None, (f"{count:,} {kind}{'s' * (count != 1)}", where))))
+        chosen = "" if line.along_planes else self.files_chosen()
+        what = f"{count:,} {kind}{'s' * (count != 1)}" + (f" named {chosen}" if chosen else "")
+        self.series_label.setFullText(" · ".join(filter(None, (what, where))))
         self.series_label.setToolTip(as_typed("\n".join(filter(None, (
             self.source_path() if line.along_planes else folder,
-            "" if line.along_planes else f"Those named {self._file_filter_pattern}",
+            "" if line.along_planes else f"Those named {self._file_filter_pattern}" + " (Which files… has the others)" * bool(chosen),
         )))))
 
-        timed = track.times is not None and count > 1
         for button, place, word in ((self._first_file_btn, 0, "First"), (self._last_file_btn, count - 1, "Last")):
-            button.setText(strip.when_text(place) if timed else f"{word} {kind}")
-        self._to_label.setText("to" if timed else "·")
-        self._zone_label.setVisible(timed)
+            button.setText(strip.when_text(place) if named else f"{word} {kind}")
+        self._to_label.setText("to" if named else "·")
+        self._zone_label.setVisible(named and strip.timed)
 
         highest, word = track.highest, line.highest_word
         self.highest_button.setVisible(highest >= 0)
         if highest >= 0:
-            when = strip.when_text(highest) if timed else strip.number_text(highest)
+            when = strip.when_text(highest) if named else strip.number_text(highest)
             value = f"{readable_number(track.values[highest])} {line.unit}".strip()
             self._highest_label.setFullText(f"{word} {when} · {value}")
         else:
@@ -226,10 +330,10 @@ class TimePageMixin:
         self.part_switch.setToolTip(
             "Shift+drag along the strip marks it, and its ends can be dragged there"
         )
-        said = "" if track.part is None else " to ".join(
-            strip.when_text(place) if timed else f"{place + 1:,}" for place in track.part
-        )
-        self._part_label.setText(said)
+        if track.part is not None:
+            ends = [strip.when_text(place) if named else f"{place + 1:,}" for place in track.part]
+            self._part_fields.show_ends(*ends, strip.over_days or named and not strip.timed)
+        self._part_fields.setVisible(track.part is not None)
         line.refresh_choices()
         self._curve_choice.setText(line.curves[line.quantity].text())
         self.video_button.setToolTip(

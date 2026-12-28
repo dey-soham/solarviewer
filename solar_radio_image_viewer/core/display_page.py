@@ -193,8 +193,7 @@ class DisplayPageMixin:
         self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
-        self.cmap_combo.colormapSelected.connect(self.update_display)
-        self.cmap_combo.colormapSeen.connect(self.update_display)  # (while one goes through the list)
+        self.cmap_combo.colormapSeen.connect(self.update_display)  # (also while one goes through the list)
         self.cmap_combo.looks = self.instrument_looks
         section.body.addWidget(_row("Colormap", self.cmap_combo))
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
@@ -413,8 +412,8 @@ class DisplayPageMixin:
             widget.setEnabled(loaded and has_gamma)
             widget.setToolTip(
                 NO_IMAGE if not loaded
-                else "The power that the values are raised to: below 1 brings out faint features, "
-                "above 1 subdues them, and 1 is Linear"
+                else "Gamma: the power that the values are raised to. Below 1 brings out what is faint, "
+                "above 1 subdues it. A double-click sets it back to 1, which is Linear"
                 if has_gamma else "Only Linear and Power have a gamma"
             )
         uses_range = loaded and stretch != ZSCALE

@@ -54,10 +54,8 @@ from .browser_parts import (
     HeaderDialog,
     PathBar,
     PlacesPanel,
-    casa_named,
     count_text,
     elide_name,
-    fits_named,
     header_kind,
     header_rows,
     left_out_text,
@@ -69,11 +67,12 @@ from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache, server_name
 from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError, close_later
 from .transfer import TransferLine
+from ..processing.fits_io import named_as_casa_image, named_as_fits
 from ..ui.controls import Switch
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
 from ..ui.icons import as_search_field, set_icon
-from ..ui.styles import set_hand_cursor, theme_manager
+from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, theme_manager
 from ..ui.widgets import as_typed, foot_buttons, segmented
 
 logger = logging.getLogger(__name__)
@@ -828,8 +827,8 @@ class RemoteFileBrowser(QDialog):
         bar.setObjectName("TopBar")
         bar.setFixedHeight(48)
         row = QHBoxLayout(bar)
-        row.setContentsMargins(14, 0, 14, 0)
-        row.setSpacing(10)
+        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        row.setSpacing(SPACE_S)
 
         # The same dialog on the server's files or this computer's
         self.remote_button = QPushButton()  # (its name: _name_server)
@@ -936,8 +935,8 @@ class RemoteFileBrowser(QDialog):
 
         page = QWidget()
         row = QHBoxLayout(page)
-        row.setContentsMargins(16, 0, 16, 0)
-        row.setSpacing(8)
+        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        row.setSpacing(SPACE_S)
         key = "⌘L" if sys.platform == "darwin" else "Ctrl+L"
         what = "Go into the folder to use, or select it" if self.pick == "folder" else (
             "Select an image, or double-click a folder to open it"
@@ -962,8 +961,8 @@ class RemoteFileBrowser(QDialog):
         # While a file is fetched
         page = QWidget()
         row = QHBoxLayout(page)
-        row.setContentsMargins(16, 0, 16, 0)
-        row.setSpacing(10)
+        row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
+        row.setSpacing(SPACE_S)
         self.transfer = TransferLine()
         row.addWidget(self.transfer, 1, Qt.AlignVCenter)
         self.stop_button = QPushButton("Stop")
@@ -1110,7 +1109,7 @@ class RemoteFileBrowser(QDialog):
             text = paths.join(self._folder(), text)
         path = self._normalise(text)
         folder, name = paths.split(path)
-        if name and fits_named(name):
+        if name and named_as_fits(name):
             self._navigate(folder, select=path, typed=typed)
             return
         # Up to a folder above: the one come from, in it, selected
@@ -1322,7 +1321,7 @@ class RemoteFileBrowser(QDialog):
             RemoteFileBrowser._listing_cache[key] = (entries, time.time())
         # Inside a CASA image (its path typed): show it in its folder instead
         parent, name = paths.split(folder)
-        if casa_named(name) and parent != folder and any(
+        if named_as_casa_image(name) and parent != folder and any(
             e.name == "table.info" and not e.is_dir for e in entries
         ):
             stack = self._back[self.source]
@@ -1377,7 +1376,7 @@ class RemoteFileBrowser(QDialog):
         host = server_name(self.connection)
         return {
             e.path for e in entries
-            if (not e.is_dir or casa_named(e.name) or e.table_type == "Image")
+            if (not e.is_dir or named_as_casa_image(e.name) or e.table_type == "Image")
             and self.cache.get_cached_path(host, e.path, e.mtime, e.size)
         }
 

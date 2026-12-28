@@ -273,11 +273,11 @@ class ProfileCurve(QWidget):
             left = x[1] + DOT + SPACE_XS
         else:
             left = x[0] - DOT - SPACE_XS - width
-        inside = left > x[0] and left + width < x[1]
+        top = height - ROW / 2
+        if left > x[0] and left + width < x[1]:  # (between its ends the curve is above it)
+            top = height + 2 if height + 2 + ROW < box.bottom() else height - ROW - 1
         painter.setPen(ink)
-        painter.drawText(
-            QRectF(left, height - ROW - 1 if inside else height - ROW / 2, width, ROW), Qt.AlignCenter, "FWHM"
-        )
+        painter.drawText(QRectF(left, top, width, ROW), Qt.AlignCenter, "FWHM")
 
     def _paint_reading(self, painter, palette, box, place):
         """The value under the pointer, and where that is."""

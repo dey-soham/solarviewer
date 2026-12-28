@@ -1,30 +1,47 @@
 """
-The command palette: a field over the top of the window, and under it all that
-its words find. Enter does the one marked.
+The finder: a field over the top of the window, and under it all that its words
+find. Enter does the one marked.
 
 What there is to find is the caller's (``Entry``; the main window's are in
 core/window_commands.py). ``found`` puts what a query finds in order, the best
 first; it is without Qt.
 """
 
+import functools
+import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath
 from PyQt5.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QListView,
+    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
 
-from .styles import FONT_BODY, FONT_CAPTION, RADIUS, RADIUS_LG, SPACE_M, SPACE_S, _qt_deleted, theme_manager
-from .widgets import ElidedLabel, rule
+from .icons import icon_pixmap
+from .styles import (
+    FONT_BODY,
+    FONT_CAPTION,
+    RADIUS,
+    RADIUS_LG,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XS,
+    _qt_deleted,
+    theme_manager,
+    themed,
+)
+from .widgets import ElidedLabel, link_button, rule
 
 WIDTH = 660
 ROWS_SHOWN = 11
@@ -34,7 +51,10 @@ FILES_SHOWN = 50
 # The states of what is chosen already, of several
 CHOSEN = ("in use", "shown")
 # Typed between the words that tell, but no part of most names
-LITTLE_WORDS = ("a", "an", "of", "the")
+LITTLE_WORDS = ("a", "an", "of", "the", "to", "in", "on", "my", "how", "do", "i")
+# A word with so many letters may have one that is wrong, missing, too many or
+# in the place of its neighbour, and one with so many two
+ONE_SLIP, TWO_SLIPS = 5, 8
 
 
 # --------------------------------------------------------------------- matching
@@ -46,10 +66,10 @@ def _low(text):
 
 @dataclass(eq=False)
 class Entry:
-    """Something the palette finds, and does."""
+    """Something the finder finds, and does."""
 
     text: str  # what it is called
-    place: str  # where it is otherwise: "Image › Display presets"
+    place: str  # where it is otherwise: "Image > Range"
     run: Callable
     tip: str = ""  # what it does
     keys: str = ""  # its shortcut
@@ -57,8 +77,13 @@ class Entry:
     state: str = ""  # of a switch or a choice ("on", "off", one of CHOSEN), or a number set
     colormap: str = ""  # shown beside its name
     also: str = ""  # other words somebody may look for it with
+    first: tuple = ()  # those that mean it before anything else
+    was: str = ""  # other places it may be looked for in: where it was in the version before
     path: str = ""  # of the file it shows: that is listed once, as what fits best
     lasting: bool = True  # whether it comes first once used: not a file or a tab
+    name: str = ""  # what it is always called, if its text changes ("Undo", of "Undo delete region")
+    shows: bool = False  # where it is, and does nothing: after what does something
+    often: bool = False  # among the first before anything is typed
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
 
@@ -67,9 +92,14 @@ class Entry:
         self.begins = _begins(self.low)
 
     @property
+    def words(self):
+        """All the words that it is called by, or its place."""
+        return set(re.findall(r"\w+", f"{self.low} {self.also} {self.place}".lower()))
+
+    @property
     def key(self):
         """What it is remembered by."""
-        return f"{self.place} › {self.text}"
+        return f"{self.place} > {self.name or self.text}"
 
 
 def _begins(low):
@@ -105,9 +135,9 @@ def places_of(word, entry):
         at = next((begin for begin in entry.begins if entry.low.startswith(word, begin)), at)
     if at >= 0:
         end = at + len(word)
-        points = 100 if at == 0 else 80 if at in entry.begins else 50
-        if points > 50 and not entry.low[end : end + 1].isalnum():  # (all of a word)
-            points += 10
+        points = 95 if at == 0 else 75 if at in entry.begins else 50
+        if points > 50 and not entry.low[end : end + 1].isalnum():  # (all of a word: more than being greyed costs)
+            points += 15
         if word == entry.low:  # (which is more than being in use already costs)
             points += 10
         return points, list(range(at, end))
@@ -118,6 +148,28 @@ def places_of(word, entry):
     jumps = [after for before, after in zip(places, places[1:]) if after != before + 1]
     points = 26 - sum(3 if place in entry.begins else 8 for place in jumps)
     return (points, places) if points > 0 else (0, [])
+
+
+@functools.lru_cache(maxsize=20_000)
+def _slips(typed, word):
+    """How many letters of ``typed`` are wrong, missing, too many or have changed
+    places with their neighbour, of the beginning of ``word`` that it is nearest to."""
+    before, row = None, list(range(len(word) + 1))
+    for i, letter in enumerate(typed, 1):
+        earlier, before, row = before, row, [i]
+        for j, wanted in enumerate(word, 1):
+            cost = min(before[j] + 1, row[j - 1] + 1, before[j - 1] + (letter != wanted))
+            if i > 1 and j > 1 and letter == word[j - 2] and typed[i - 2] == wanted:
+                cost = min(cost, earlier[j - 2] + 1)
+            row.append(cost)
+    return min(row)
+
+
+def _mistyped(typed, entry):
+    """Whether ``typed`` can be a slip of a word of ``entry``."""
+    allowed = 0 if len(typed) < ONE_SLIP else 1 if len(typed) < TWO_SLIPS else 2
+    return allowed > 0 and any(
+        len(word) >= len(typed) - allowed and _slips(typed, word) <= allowed for word in entry.words)
 
 
 def _starts_a_word(typed, text):
@@ -133,7 +185,13 @@ def _points(words, entry):
     they were typed); (0, False) if one of them does not fit. A word can also
     be of its place ("colormap hot"), or one of those it is called by others;
     a little one ("angle of polarization") need not be there."""
-    total, counted, place, typed, of_its_place = 0, 0, entry.place.lower(), True, True
+    typed = " ".join(words)
+    if typed == entry.low.rstrip("…"):
+        return 125, True
+    if typed in entry.first:
+        return 115, True
+    in_that_menu = typed == _low(entry.place.rpartition(" > ")[2])
+    total, counted, place, typed, of_its_place = 0, 0, f"{entry.place} {entry.was}".lower(), True, True
     for word in words:
         points, letters = places_of(word, entry)
         if points < 50:  # (its letters in their order at most)
@@ -152,7 +210,7 @@ def _points(words, entry):
         of_its_place = of_its_place and not letters
     if not counted:
         return 0, False
-    points = total / counted
+    points = max(total / counted, 72 * in_that_menu)  # (more than an everyday word for something else)
     if len(words) > 1 and _starts_a_word(" ".join(words), entry.low):
         points += 3  # ("stokes v" is Stokes V before it is Stokes I and V)
     # The one with less in its name that was not asked for comes first. What a
@@ -162,19 +220,26 @@ def _points(words, entry):
 
 def found(query, entries, used=(), files=None):
     """The ``entries`` that ``query`` finds, the best first; with nothing typed
-    all of them, those ``used`` lately (their keys, the last one first) at the
-    front. ``files``, if given, is a ``FolderFiles`` to look in too. Where
-    nothing is called that, those that say it of what they do ("theme") come
-    before those that merely have its letters."""
+    all of them: those ``used`` lately (their keys, the last one first), what is
+    done often, the others, and at the end what cannot act now. ``files``, if given, is a ``FolderFiles`` to look in too. Where
+    nothing is called that, those that say it of what they do ("theme"), and
+    those of which it is a slip ("contuors"), come before those that merely have
+    its letters."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
-        return _once_each(sorted(entries, key=lambda entry: lately.get(entry.key, len(lately))))
+        return _once_each(sorted(entries, key=lambda entry: (
+            lately.get(entry.key, len(lately)), bool(entry.why_not), not entry.often)))
     fits = [_points(words, entry) for entry in entries]
     in_folder = list(files.found(words)) if files is not None else []
     if not in_folder and not any(typed for _points, typed in fits):
         fits = [
-            (max(points, 42 * all(_starts_a_word(word, _low(entry.tip)) for word in words)), False)
+            (max(
+                points,
+                42 * all(_starts_a_word(word, _low(entry.tip)) for word in words),
+                40 * all(places_of(word, entry)[0] >= 50 or _starts_a_word(word, entry.also) or word in LITTLE_WORDS
+                         or _mistyped(word, entry) for word in words),
+            ), False)
             for entry, (points, _typed) in zip(entries, fits)
         ]
     ranked = []
@@ -188,7 +253,7 @@ def found(query, entries, used=(), files=None):
         # Of two that fit as well: the one used lately, the one that can act
         # and is not in use already, and one with a shortcut
         points += 12 / (1 + lately[entry.key]) + 4 if entry.key in lately else 0
-        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN)
+        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN) - 25 * entry.shows
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
@@ -208,16 +273,48 @@ def _once_each(entries):
 
 class FolderFiles:
     """The images of the open folder, found by a part of the name: as it is
-    written, or without its marks ("1325" is in "sun_13_25_00.fits")."""
+    written, or without its marks ("1325" is in "sun_13_25_00.fits"); by their
+    number in the folder ("17"); or by when they were taken ("13:26"), if their
+    ``times`` are known (in seconds, None for one without): the one nearest to
+    it."""
 
     _MARKS = str.maketrans("", "", "_-:., ")
+    _NUMBER = re.compile(r"(?:image )?#?(\d{1,6})")
+    _TIME = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d*)?))?")
 
-    def __init__(self, paths, name_of, open_path):
+    def __init__(self, paths, name_of, open_path, times=None):
         self._paths, self._name_of, self._open = paths, name_of, open_path
         self._names = None  # (the plain name of each, once something is typed)
+        self._times = times
+
+    def pointed_at(self, query):
+        """(points, Entry) of the image that ``query`` gives the number or the
+        time of, None if it is neither."""
+        query, count, nearest = " ".join(query.split()), len(self._paths), ""
+        number, time = self._NUMBER.fullmatch(query), self._TIME.fullmatch(query)
+        if number and 1 <= int(number[1]) <= count:
+            at, text = int(number[1]) - 1, f"Image {int(number[1]):,} of {count:,}"
+        elif time and self._times is not None and len(self._times) == count:
+            hours, minutes, seconds = int(time[1]), int(time[2]), float(time[3] or 0)
+            asked, day = 3600 * hours + 60 * minutes + seconds, 86400
+            away = [(abs((when - asked + day / 2) % day - day / 2), index)
+                    for index, when in enumerate(self._times) if when is not None]
+            if not away:
+                return None
+            far, at = min(away)
+            text = f"{_clock(self._times[at])} UTC, image {at + 1:,} of {count:,}"
+            nearest = f"The nearest to {query} of this folder: " if far > 60 else ""
+        else:
+            return None
+        path = self._paths[at]
+        return 120, Entry(
+            text, "Go to", lambda: self._open(path), tip=nearest + self._name_of(path), path=path, lasting=False)
 
     def found(self, words):
         """(points, Entry) of those that have all the ``words``."""
+        pointed = self.pointed_at(" ".join(words))
+        if pointed is not None:
+            yield pointed
         words = [word.translate(self._MARKS) for word in words]
         words = [word for word in words if word]
         if not words or max(map(len, words)) < 2:
@@ -237,7 +334,13 @@ class FolderFiles:
                     return
 
 
-# ----------------------------------------------------------------- the palette
+def _clock(when):
+    """The time of day of ``when``, in seconds: "13:26:41"."""
+    seconds = int(when % 86400)
+    return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+
+
+# ------------------------------------------------------------------ the finder
 _ROOT = QModelIndex()
 
 
@@ -361,8 +464,39 @@ def _paint_colormap(painter, rect, name):
     painter.strokePath(path, QColor(theme_manager.palette["line"]))
 
 
+class FindField(QPushButton):
+    """The field "Find a command" at the end of the menu bar, with its ``key``:
+    a press opens the finder. (A button: the typing is done there.)"""
+
+    WIDE = 208
+    HEIGHT = 22
+
+    def __init__(self, text, key, parent=None):
+        super().__init__(parent)
+        self.setObjectName("FindField")
+        self.setAccessibleName(text)
+        self.setToolTip("Any command, setting, colormap, tab or image, by a few letters of its name")
+        self.setFocusPolicy(Qt.NoFocus)  # (Ctrl+K is its key)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(SPACE_S, 0, SPACE_XS, 0)
+        row.setSpacing(SPACE_S)
+        self._lens = QLabel()
+        self._words = QLabel(text)
+        self._words.setObjectName("FindWords")
+        self._cap = QLabel(key)
+        self._cap.setObjectName("Key")
+        for label in (self._lens, self._words, self._cap):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        row.addWidget(self._lens)
+        row.addWidget(self._words, 1)
+        self._cap.setFixedHeight(self.HEIGHT - 6)
+        row.addWidget(self._cap, 0, Qt.AlignVCenter)
+        self.setFixedSize(self.WIDE, self.HEIGHT)
+        themed(self, lambda palette: self._lens.setPixmap(icon_pixmap("search", 14, palette["text_3"])))
+
+
 class _Field(QLineEdit):
-    """The palette's field: the keys that move through the list go to it."""
+    """The finder's field: the keys that move through the list go to it."""
 
     pressed = pyqtSignal(int)
     left = pyqtSignal()
@@ -380,19 +514,21 @@ class _Field(QLineEdit):
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
-        if event.reason() != Qt.PopupFocusReason:  # (its own menu: Paste)
+        now = QApplication.focusWidget()  # (one of the links under it, perhaps)
+        if event.reason() != Qt.PopupFocusReason and (now is None or not self.parentWidget().isAncestorOf(now)):
             self.left.emit()
 
 
 class CommandPalette(QWidget):
-    """The palette, over ``window`` until something is done or the focus goes
+    """The finder, over ``window`` until something is done or the focus goes
     elsewhere. ``entries`` is what there is to find, ``used`` the keys of
     those used lately, ``files`` a ``FolderFiles``. ``do(entry)`` is called
-    with the one chosen, once the palette is gone."""
+    with the one chosen, once the finder is gone. ``links``: what to do where
+    nothing is found, as (words, a function)."""
 
     closed = pyqtSignal()
 
-    def __init__(self, window, entries, do, used=(), files=None):
+    def __init__(self, window, entries, do, used=(), files=None, links=()):
         super().__init__(window)
         self._entries, self._do, self._used, self._files = entries, do, list(used), files
         self._before: Optional[QWidget] = window.focusWidget()  # has the keyboard again afterwards
@@ -404,7 +540,7 @@ class CommandPalette(QWidget):
         layout.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_S)
         layout.setSpacing(SPACE_S)
         self.field = _Field()
-        self.field.setPlaceholderText("A command, a colormap, a tab, a file…")
+        self.field.setPlaceholderText("What do you want to do? A command, a colormap, an image by its time…")
         self.field.setAccessibleName("What to find")
         self.field.textChanged.connect(self._find)
         self.field.pressed.connect(self._key)
@@ -428,8 +564,15 @@ class CommandPalette(QWidget):
         # What the one marked does, or why it cannot
         foot = QHBoxLayout()
         foot.setContentsMargins(SPACE_M, 0, SPACE_M, 2)
+        foot.setSpacing(SPACE_M)
         self.tip = ElidedLabel("", role="Meta", mode=Qt.ElideRight)
-        foot.addWidget(self.tip)
+        foot.addWidget(self.tip, 1)
+        self.links = []
+        for words, open_it in links:
+            link = link_button(words, lambda _on=False, open_it=open_it: self._leave_for(open_it))
+            link.setAutoDefault(True)  # (Enter, once Tab has gone to it)
+            foot.addWidget(link)
+            self.links.append(link)
         layout.addLayout(foot)
 
         window.installEventFilter(self)  # (it keeps to the window's size)
@@ -486,7 +629,9 @@ class CommandPalette(QWidget):
             self.list.setCurrentIndex(self.model.index(0))
             self.list.scrollToTop()
         else:
-            self.tip.setFullText(f"Nothing is called “{query.strip()}”")
+            self.tip.setFullText(f"Nothing is called “{query.strip()}”.")
+        for link in self.links:
+            link.setVisible(not entries)
         self._place()
 
     def _say(self, index):
@@ -499,7 +644,10 @@ class CommandPalette(QWidget):
             self.close()
         elif key in (Qt.Key_Return, Qt.Key_Enter):
             self._run()
-        elif self.model.rowCount():
+        elif not self.model.rowCount():
+            if key in (Qt.Key_Tab, Qt.Key_Down) and self.links:
+                self.links[0].setFocus(Qt.TabFocusReason)
+        else:
             last, page = self.model.rowCount() - 1, self.list.height() // self._row_height - 1
             row = self.list.currentIndex().row()
             if key in (Qt.Key_PageUp, Qt.Key_PageDown):
@@ -508,20 +656,33 @@ class CommandPalette(QWidget):
                 row = (row + (1 if key in (Qt.Key_Down, Qt.Key_Tab) else -1)) % (last + 1)
             self.list.setCurrentIndex(self.model.index(row))
 
+    def _leave_for(self, open_it):
+        """One of the links, for what was typed here: once the window has the
+        keyboard back."""
+        typed = self.field.text().strip()
+        self.close()
+        QTimer.singleShot(0, lambda: open_it(typed))
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:  # (on a link)
+            self.close()
+        else:
+            super().keyPressEvent(event)
+
     def _run(self):
         entry = self.list.currentIndex().data(Qt.UserRole)
         if entry is None or entry.why_not:
             return
         self.close()
         # Once the window has the keyboard back, as if it was chosen there. (The
-        # palette is deleted before that: nothing of it can be used then)
+        # finder is deleted before that: nothing of it can be used then)
         QTimer.singleShot(0, lambda do=self._do: do(entry))
 
     def closeEvent(self, event):
         self.field.left.disconnect()  # (which closing takes the focus from)
         self.parentWidget().removeEventFilter(self)
-        before = self._before
-        if before is not None and self.field.hasFocus() and not _qt_deleted(before):
+        before, now = self._before, QApplication.focusWidget()
+        if before is not None and now is not None and self.isAncestorOf(now) and not _qt_deleted(before):
             before.setFocus(Qt.OtherFocusReason)
         super().closeEvent(event)
         self.closed.emit()

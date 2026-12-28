@@ -35,16 +35,16 @@ HPC_MODULE = "solar_radio_image_viewer.coordinates.helioprojective"
 # Of each frame and unit: what the user reads while the image is converted to
 # it and loaded, and once it is shown; and what a copy in it is named after
 CONVERTING = {
-    "solar": "Converting to helioprojective coordinates…",
-    "radec": "Converting to RA/Dec coordinates…",
-    "k": "Converting to brightness temperature…",
-    "jy": "Converting to flux density…",
+    "solar": "Converting to Solar XY…",
+    "radec": "Converting to RA/Dec…",
+    "k": "Converting to K…",
+    "jy": "Converting to Jy/beam…",
 }
 LOADING = {
-    "solar": "Loading the helioprojective view…",
-    "radec": "Loading the RA/Dec view…",
-    "k": "Loading the brightness temperature map…",
-    "jy": "Loading the flux density map…",
+    "solar": "Loading the image in Solar XY…",
+    "radec": "Loading the image in RA/Dec…",
+    "k": "Loading the image in K…",
+    "jy": "Loading the image in Jy/beam…",
 }
 SHOWING = {
     "solar": "Showing helioprojective coordinates (Solar XY)",
@@ -53,10 +53,10 @@ SHOWING = {
     "jy": "Showing flux density (Jy/beam)",
 }
 FAILED = {
-    "solar": "The image could not be converted to helioprojective coordinates.",
-    "radec": "The image could not be converted to RA/Dec coordinates.",
-    "k": "The image could not be converted to brightness temperature.",
-    "jy": "The image could not be converted to flux density.",
+    "solar": "The image cannot be shown in Solar XY",
+    "radec": "The image cannot be shown in RA/Dec",
+    "k": "The image cannot be shown in K",
+    "jy": "The image cannot be shown in Jy/beam",
 }
 FILE_NAMES = {"solar": "hpc", "radec": "radec", "k": "tb", "jy": "flux"}
 
@@ -340,14 +340,14 @@ class ConvertedViewMixin:
         """Say that a conversion failed (``text``), and why."""
         logger.error(text, exc_info=error)
         if quiet:
-            self.show_status_message(f"{text} {reason(error)}")
+            self.show_status_message(f"{text}. {reason(error)}")
             return
-        self.show_status_message("Conversion failed")
+        self.show_status_message(text)
         detail = "".join(traceback.format_exception(error))
         if self.batch_refused is not None:  # (one of several: said with the others)
-            self.batch_refused.append((f"{text} {reason(error)}", detail))
+            self.batch_refused.append((f"{text}. {reason(error)}", detail))
             return
-        show_error(self, "Conversion failed", f"{text}\n\n{reason(error)}", detail)
+        show_error(self, text, reason(error), detail)
 
     def _reset_hpc_state(self):
         """Another image is to be shown: forget the views of this one."""

@@ -14,6 +14,7 @@ from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QApplication,
+    QBoxLayout,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -26,10 +27,11 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.floating import Floating
+from ..core.floating import Floating, covered, middle_of
 from ..dialogs.form import readable_number
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
+from ..processing.workers import reason
 from ..shape_annotations import pixel_scales_deg
 from ..ui.card import Card
 from ..ui.controls import Switch
@@ -37,7 +39,7 @@ from ..ui.errors import show_error
 from ..ui.icons import set_icon
 from ..ui.messages import toast
 from ..ui.saving import ask_save_path
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import DecimalSpinBox, ElidedLabel, link_button, segmented
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
@@ -50,6 +52,8 @@ logger = logging.getLogger(__name__)
 
 GAUSSIAN, SIZE, PIXELS = "profile/gaussian", "profile/size", "profile/pixels"  # settings
 USUAL, LEAST = QSize(520, 330), QSize(440, 268)
+LOW = QSize(620, 200)  # the least with the numbers beside the curve
+BESIDE = 96  # pixels for a number there: the curve stands still while they change
 LINES = 2  # pixels between the lines of its numbers
 GRIP = 14  # pixels at the lower right corner that change its size
 AWAY = 12  # from the edges of the picture, and what the pointer at work keeps from it
@@ -66,8 +70,10 @@ NUMBERS = (  # what the values come to
 
 class ProfilePanel(Floating):
     """The panel of the cut of ``pane``. It stands in the corner of the picture
-    that is farthest from the cut, until it is dragged elsewhere by its ground;
-    its lower right corner changes its size."""
+    where it covers the least of the cut, lower than it was made where it has to
+    be, or beside a picture too small for it, until it is dragged elsewhere by its
+    ground. Its lower right corner changes its size: made low it has the numbers
+    beside the curve."""
 
     def __init__(self, pane):
         super().__init__(pane.page)
@@ -78,22 +84,28 @@ class ProfilePanel(Floating):
         self._of = None  # what it was measured of: the image's values, and all that makes the profile
         self._more = 0  # pixels it is higher by, for the lines on the Gaussian and on the curve that is kept
         self._sizing = None  # its size and where the mouse was as that took its corner
+        self._low = None  # whether its numbers are beside the curve
+        self._stood_by = None  # the picture and the room in the pane as it went to its place
         self.setMouseTracking(True)
-        self.setMinimumSize(LEAST)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
         layout.setSpacing(SPACE_XS)
         layout.addLayout(self._build_head())
         self.curve = ProfileCurve()
         self.curve.read.connect(self._point_read)
-        layout.addWidget(self.curve, 1)
-        layout.addLayout(self._build_numbers())
+        self._middle = QBoxLayout(QBoxLayout.TopToBottom)
+        self._middle.addWidget(self.curve, 1)
+        self._middle.addLayout(self._build_numbers())
+        layout.addLayout(self._middle, 1)
+        layout.addLayout(self._build_lines())
         layout.addLayout(self._build_foot())
         set_hand_cursor(self)
         for button in self.findChildren(QAbstractButton):
             button.setFocusPolicy(Qt.TabFocus)  # (a click leaves the keys to the picture)
         kept = QSettings("SolarViewer", "SolarViewer").value(SIZE)
-        self.resize((kept if isinstance(kept, QSize) else USUAL).expandedTo(LEAST))
+        self._wanted = kept if isinstance(kept, QSize) else USUAL  # its size as it was made, without those lines
+        self._stands = self._wanted  # and as it stands, which may be lower
+        self._take_size(self._wanted)
         pane.destroyed.connect(self.deleteLater)
 
     # --------------------------------------------------------- how it is made
@@ -134,26 +146,27 @@ class ProfilePanel(Floating):
         return head
 
     def _build_numbers(self):
-        """What the values come to, three beside one another."""
-        grid = QGridLayout()
+        """What the values come to."""
+        grid = self._grid = QGridLayout()
         grid.setHorizontalSpacing(SPACE_S)
         grid.setVerticalSpacing(LINES)
-        self.numbers = {}
-        for place, (name, tip) in enumerate(NUMBERS):
-            key, value = QLabel(name), QLabel()
+        self.numbers, self._keys = {}, {}
+        for name, tip in NUMBERS:
+            key, value = self._keys[name], self.numbers[name] = QLabel(name, self), QLabel(self)
             key.setObjectName("Caption")
             key.setToolTip(tip)
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            grid.addWidget(key, place // 3, 2 * (place % 3))
-            grid.addWidget(value, place // 3, 2 * (place % 3) + 1)
-            self.numbers[name] = value
-        for column in (1, 3, 5):
-            grid.setColumnStretch(column, 1)
-        self.fit_said, self.kept_said = (ElidedLabel("", "Caption", mode=Qt.ElideRight) for _ in range(2))
-        for row, said in ((2, self.fit_said), (3, self.kept_said)):
-            said.hide()
-            grid.addWidget(said, row, 0, 1, 6)
         return grid
+
+    def _build_lines(self):
+        """What there is to say of the Gaussian, and of the curve that is kept."""
+        lines = QVBoxLayout()
+        lines.setSpacing(LINES)
+        self.fit_said, self.kept_said = (ElidedLabel("", "Caption", mode=Qt.ElideRight) for _ in range(2))
+        for said in (self.fit_said, self.kept_said):
+            said.hide()
+            lines.addWidget(said)
+        return lines
 
     def _build_foot(self):
         foot = QHBoxLayout()
@@ -258,13 +271,38 @@ class ProfilePanel(Floating):
     def _make_room(self):
         """The lines under the numbers take nothing from the plot: the panel is
         so much higher."""
-        more = sum(said.sizeHint().height() + LINES for said in (self.fit_said, self.kept_said) if not said.isHidden())
-        if more != self._more:
-            height, self._more = self.height() + more - self._more, more
-            self.setMinimumHeight(LEAST.height() + more)
-            self.resize(self.width(), height)
-            if self.isVisible():
-                self.place()
+        heights = [said.sizeHint().height() + LINES for said in (self.fit_said, self.kept_said) if not said.isHidden()]
+        more = sum(heights) + SPACE_XS - LINES if heights else 0
+        if more == self._more:
+            return
+        by, self._more = more - self._more, more
+        self._take_size(self._stands)
+        if not self.isVisible():
+            return
+        up = self._free is None and self.geometry().center().y() > self._room().center().y()
+        self.put(self.kept_in(self.pos() - QPoint(0, by if up else 0)))
+        if self._free is not None:
+            self.stay_here()
+
+    def _take_size(self, size):
+        """``size``, or the next it can have, without those lines: the numbers are
+        beside the curve where they have no room under it, and there is some there."""
+        low = size.height() < LEAST.height() and size.width() >= LOW.width()
+        least = (LOW if low else LEAST) + QSize(0, self._more)
+        self.setMinimumSize(least)
+        if low is not self._low:
+            self._low = low
+            self._middle.setDirection(QBoxLayout.LeftToRight if low else QBoxLayout.TopToBottom)
+            self._middle.setSpacing(SPACE_L if low else SPACE_XS)
+            for place, name in enumerate(self.numbers):  # (in rows of three; or in one column, the pairs together)
+                row, column = divmod(place, 3)
+                at = (2 * column + row, 0) if low else (row, 2 * column)
+                self._grid.addWidget(self._keys[name], *at)
+                self._grid.addWidget(self.numbers[name], at[0], at[1] + 1)
+            self._grid.setColumnMinimumWidth(1, BESIDE if low else 0)
+            for column in (1, 3, 5):
+                self._grid.setColumnStretch(column, 0 if low else 1)
+        self.resize((size + QSize(0, self._more)).expandedTo(least))
 
     def _fit_in_words(self):
         gaussian, profile = self.found.gaussian, self.profile
@@ -380,7 +418,7 @@ class ProfilePanel(Floating):
                 writer.writerow([name for name, _title, _values in columns])
                 writer.writerows(zip(*(values.tolist() for _name, _title, values in columns)))
         except OSError as e:
-            show_error(self, "Save failed", f"Could not save the profile:\n{e}")
+            show_error(self, "Could not save the profile", reason(e))
             return
         toast(self, "Profile saved", path=path)
 
@@ -400,7 +438,7 @@ class ProfilePanel(Floating):
             with look(False), whole_file(path) as unfinished:
                 write_figure(profile_figure(self.profile, self.found, self.kept), unfinished, kind, 1.0, 300)
         except (OSError, ValueError) as e:
-            show_error(self, "Save failed", f"Could not save the figure:\n{e}")
+            show_error(self, "Could not save the figure", reason(e))
             return
         toast(self, "Figure saved", path=path)
 
@@ -409,41 +447,103 @@ class ProfilePanel(Floating):
         PositionCard(self).open_at(self.place_button, "above")
 
     # ------------------------------------------------------------ where it stands
-    def _room(self):
-        """What there is for it: the pane, but for the band the tool's card is in."""
-        host = self.parentWidget().rect()
-        room = self.over_canvas(self.pane.canvas.rect()).adjusted(AWAY, AWAY, -AWAY, -AWAY)
+    def _tools_card(self):
+        """The card of the tool in the hand, if it stands over this picture."""
         card = self.pane.page.tool_card
-        if card is not None and card.isVisible() and card.pane is self.pane:
+        return card if card is not None and card.isVisible() and card.pane is self.pane else None
+
+    def _room(self):
+        """What there is for it in the pane: all but the band the tool's card is in."""
+        room, card = self.over_canvas(self.pane.canvas.rect()).adjusted(AWAY, AWAY, -AWAY, -AWAY), self._tools_card()
+        if card is not None:
             if card.geometry().center().y() < room.center().y():
                 room.setTop(max(room.top(), card.geometry().bottom() + SPACE_S))
             else:
                 room.setBottom(min(room.bottom(), card.y() - SPACE_S))
-        return room if room.width() >= self.width() else QRect(SPACE_S, room.top(), host.width() - 2 * SPACE_S, room.height())
+        return room
 
     def place(self):
-        """Where it was put, or in the corner where it covers least of the cut."""
+        """Where it was put; or in a corner of the picture, as large as it was made
+        or as low as it has to be for what one works on to stay in sight; or beside
+        a picture too small for it."""
         if self._held is not None or self._sizing is not None:
             return
-        room = self._room()
-        if self.height() > room.height():
-            self.resize(self.width(), room.height())
+        page, more = self.parentWidget().rect().adjusted(SPACE_S, SPACE_S, -SPACE_S, -SPACE_S), QSize(0, self._more)
         if self._free is not None:
+            self._take_size(self._stands.boundedTo(page.size() - more))
             self.put(self.free_place())
             return
-        line = self.cut_on_picture()
+        room, middle = self._room(), middle_of(self.picture_area())
+        self._stood_by = self.picture_area(), room
+        most = room.size() - more
+        wanted = self._wanted.boundedTo(most)
+        under = room.bottom() - max(middle.bottom(), self.cut_on_picture().bottom()) - AWAY
+        low = QSize(
+            min(wanted.width() + 2 * BESIDE, most.width()), min(max(under, LOW.height()), LEAST.height() - 1, most.height())
+        )
+        fits = any(most.width() >= least.width() and most.height() >= least.height() for least in (LEAST, LOW))
+        sizes = [wanted, QSize(wanted.width(), LEAST.height()), low] if fits else []
+        found = None
+        for size in sizes or [self._wanted.boundedTo(page.size() - more)]:
+            self._take_size(size)
+            way, corner = min(
+                ((self._in_the_way(corner, beside=not sizes), corner) for corner in self._corners(room, beside=not sizes)),
+                key=lambda one: one[0],
+            )
+            if found is None or 2 * way[0] < found[0]:
+                found = way[0], size, corner
+            if not found[0]:
+                break
+        self._stands = found[1]
+        self._take_size(self._stands)
+        self.put(found[2])
 
-        def corner(right, low):
-            return self.kept_in(QPoint(
-                room.right() + 1 - self.width() if right else room.left(),
-                room.bottom() + 1 - self.height() if low else room.top(),
-            ))
+    def _corners(self, room, beside):
+        """Where its upper left corner can go: for the corners of ``room``, the
+        nearest to a reader's first; or for the sides of the pane."""
+        width, height = self.width(), self.height()
+        if beside:
+            pane = self.over_canvas(self.pane.canvas.rect())
+            before, after = pane.left() - AWAY - width, pane.right() + 1 + AWAY
+            over, under = pane.top() - AWAY - height, pane.bottom() + 1 + AWAY
+            places = [(x, y) for y in (pane.top(), pane.bottom() + 1 - height) for x in (after, before)]
+            places += [(x, y) for y in (under, over) for x in (pane.left(), pane.right() + 1 - width)]
+        else:
+            right, foot = room.right() + 1 - width, room.bottom() + 1 - height
+            places = (right, foot), (room.left(), foot), (right, room.top()), (room.left(), room.top())
+        return [self.kept_in(QPoint(*place)) for place in places]
 
-        def covered(place):
-            both = QRect(corner(*place), self.size()) & line
-            return max(both.width(), 0) * max(both.height(), 0)
+    def _in_the_way(self, corner, beside):
+        """What it would cover there, in pixels: of the cut, the middle of the picture
+        and the tool's card; of the panels of other panes; and, ``beside`` the
+        picture, of that. (As without its lines: where it stands is not for them.)"""
+        box, card, low = QRect(corner, self.size()), self._tools_card(), corner.y() > self._room().top()
+        box.adjust(0, self._more if low else 0, 0, 0 if low else -self._more)
+        others = [
+            pane.profile_panel.geometry() for pane in self.pane.page.panes
+            if pane is not self.pane and pane.profile_panel is not None and pane.profile_panel.isVisible()
+        ]
+        work = [self.cut_on_picture(), middle_of(self.picture_area()), *([card.geometry()] if card is not None else [])]
+        return (
+            sum(covered(box, one) for one in work), sum(covered(box, one) for one in others),
+            covered(box, self.picture_area()) if beside else 0,
+        )
 
-        self.put(corner(*min(((True, True), (False, True), (True, False), (False, False)), key=covered)))
+    def picture_drawn(self):
+        """The picture is as large as it is now. (What stands beside it may be wider
+        by a pixel or two than with the last image: that is no other size.)"""
+        if self._stood_by is None or not self.isVisible():
+            return
+        now = self.picture_area(), self._room()
+        if any(
+            abs(is_ - was) > 4 for a, b in zip(now, self._stood_by) for is_, was in zip(a.getRect(), b.getRect())
+        ):
+            self.place()
+
+    def make_way(self, box):
+        """What has come to stand in ``box`` is not to lie under it."""
+        if self._free is None and self.isVisible() and self.geometry().intersects(box):
+            self.place()
 
     def cut_on_picture(self):
         """The rectangle round the cut, in what the panel stands on; an empty one without."""
@@ -458,11 +558,17 @@ class ProfilePanel(Floating):
 
     def keep_clear(self, place):
         """The pointer has something in the hand at ``place``: the panel goes to
-        the other side of the picture if it is in the way."""
+        the other side of the picture if it is in the way, a low one up or down."""
         if self._free is None and self.isVisible() and self.geometry().adjusted(-AWAY, -AWAY, AWAY, AWAY).contains(place):
             room = self._room()
-            left = self.geometry().center().x() > room.center().x()
-            self.put(self.kept_in(QPoint(room.left() if left else room.right() + 1 - self.width(), self.y())))
+            if room.width() < self.width():
+                room = self.parentWidget().rect()
+            middle, x, y = self.geometry().center(), self.x(), self.y()
+            if self._low:
+                y = room.top() if middle.y() > room.center().y() else room.bottom() + 1 - self.height()
+            else:
+                x = room.left() if middle.x() > room.center().x() else room.right() + 1 - self.width()
+            self.put(self.kept_in(QPoint(x, y)))
 
     # ------------------------------------------------------------- the events
     def _in_grip(self, at):
@@ -482,7 +588,7 @@ class ProfilePanel(Floating):
         size, start = self._sizing
         moved, host = event.globalPos() - start, self.parentWidget()
         most = QSize(host.width() - SPACE_S - self.x(), host.height() - SPACE_S - self.y())
-        self.resize((size + QSize(moved.x(), moved.y())).boundedTo(most).expandedTo(self.minimumSize()))
+        self._take_size((size + QSize(moved.x(), moved.y())).boundedTo(most) - QSize(0, self._more))
         self.repaint_picture()
 
     def mouseReleaseEvent(self, event):
@@ -490,8 +596,13 @@ class ProfilePanel(Floating):
             super().mouseReleaseEvent(event)
             return
         self._sizing = None
-        QSettings("SolarViewer", "SolarViewer").setValue(SIZE, self.size() - QSize(0, self._more))
         self.stay_here()
+        self._wanted = self._stands
+        QSettings("SolarViewer", "SolarViewer").setValue(SIZE, self._wanted)
+
+    def stay_here(self):
+        super().stay_here()
+        self._stands = self.size() - QSize(0, self._more)
 
     def keyPressEvent(self, event):
         if event.key() != Qt.Key_Escape:
@@ -557,9 +668,7 @@ class PositionCard(Card):
 
         def in_the_way(place):
             card = QRect(QPoint(*place), size)
-            inside, both = card & room, card & cut
-            hidden = size.width() * size.height() - max(inside.width(), 0) * max(inside.height(), 0)
-            return hidden, max(both.width(), 0) * max(both.height(), 0)
+            return -covered(card, room), covered(card, cut)
 
         places = (right, over), (left, over), (before, foot), (before, top), (after, foot), (after, top), (right, under)
         self._move_to(QPoint(*min(places, key=in_the_way)), size.height())
