@@ -417,7 +417,7 @@ class Nothing(QWidget):
         self.takes.setObjectName("Hint")
         for label in (self.title, self.takes):
             label.setAlignment(Qt.AlignCenter)
-        self.title.setWordWrap(True)
+            label.setWordWrap(True)
         self.remedy = QPushButton()
         self.remedy.setObjectName("PrimaryButton")
         self.remedy.setAutoDefault(False)
@@ -434,16 +434,29 @@ class Nothing(QWidget):
 
     def say(self, instead):
         self._instead = instead
-        for label, text in ((self.title, instead.title), (self.note, instead.note)):
+        for label, text in ((self.title, instead.title), (self.note, instead.note), (self.takes, instead.takes)):
             label.setText(text)
-            label.setFixedSize(NOTE_WIDTH, label.heightForWidth(NOTE_WIDTH))  # (a layout asks only for one line)
+        self._make_room()
         self.remedy.setText(instead.button)
-        self.takes.setText(instead.takes)
         self.other.setText(instead.other[0] if instead.other else "")
         for widget, there in (
             (self.note, instead.note), (self.remedy, instead.button), (self.takes, instead.takes), (self.other, instead.other)
         ):
             widget.setVisible(bool(there))
+
+    def _make_room(self):
+        """The words go into as many lines as they take. (A layout asks only for one.)"""
+        sides = self.layout().contentsMargins()
+        wide = min(NOTE_WIDTH, max(1, self.width() - sides.left() - sides.right()))
+        for label in (self.title, self.note, self.takes):
+            label.setFixedSize(wide, max(0, label.heightForWidth(wide)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._make_room()
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())  # (however wide the words are now)
 
 
 class AtThisTime(Section):
@@ -480,7 +493,8 @@ class Page(QWidget):
     """One way to look at what the images measure. The window has a button
     for each (``word``, ``tip``), and asks it for its ``sheet``."""
 
-    name = word = tip = ""  # (its name is that in files; ``word`` is what it is called on screen)
+    name = word = tip = ""  # (its name is that in files; ``word`` is what it is called on screen ...)
+    short = ""  # ... and this where there is no room for all of that
     # What there is to choose from: {name: (what it is called, what a menu says
     # of it)}
     quantities = {name: (QUANTITIES[name].label, tip) for name, tip in TIPS.items()}

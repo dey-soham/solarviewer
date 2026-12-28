@@ -45,6 +45,7 @@ from ..ui.styles import (
     text_font,
     theme_manager,
 )
+from ..ui.timeline import time_text
 from ..ui.widgets import as_typed, with_widest_digits
 from .figure_toolbar import _CanvasBar
 
@@ -89,6 +90,16 @@ def clock_text(time, decimals=0):
     if not found:
         return ""
     return found[1] + (f".{(found[2] or '')[:decimals]:0<{decimals}}" if decimals else "")
+
+
+def _clock_in_strip(time, track, place):
+    """The time of the day of ``time`` with the digits that tell the images of the
+    strip apart, whose ``track`` has that image at ``place``. ``time`` is that of a
+    title, cut to a tenth of a second: what comes after that only the track knows."""
+    if not track.decimals or not 0 <= place < track.count:
+        return clock_text(time)
+    clock, whole = clock_text(time, 1), time_text(track.times[place], track.decimals)
+    return whole if clock and whole.startswith(clock) else clock
 
 
 def shorter_forms(first):
@@ -146,8 +157,7 @@ def what_is_shown(pane):
     cube = [of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube = "" if of_times else " · ".join(filter(None, cube))
-    decimals = line.strip.track.decimals if place >= 0 else 0  # (that tell the images of the strip apart)
-    day, clock = day_text(time), clock_text(time, decimals)
+    day, clock = day_text(time), _clock_in_strip(time, line.strip.track, place)
     clock = f"{clock} UTC" if clock else ""
     kind = ""
     compared = pane.compared_on_screen()
@@ -155,7 +165,8 @@ def what_is_shown(pane):
         kind, cube = "Composite", ""
         caption = pane.composite_caption(whole=True).split(" · ")
         of_what = [part for part in caption if not re.fullmatch(r"\d\d:\d\d:\d\d", part)]
-        clock = next((f"{part} UTC" for part in caption if part not in of_what), clock)
+        own = next((part for part in caption if part not in of_what), "")  # (to the second)
+        clock = clock if clock.startswith(own) else f"{own} UTC"
         first = [*of_what, clock]
     elif compared is not None:
         kind, words = DIFFERENCES[compared.kind], in_words(compared)
