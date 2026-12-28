@@ -112,6 +112,7 @@ DRAWINGS = {
     "combine": "Combine: header",
     "square": "one image on the page",
     "columns-2": "two images side by side",
+    "columns-3": "three images side by side",
     "grid-2x2": "four images on the page",
     "grid-3x2": "six images on the page",
     "link-2": "the panes follow each other",
@@ -128,6 +129,7 @@ DRAWINGS = {
     "activity": "Solar activity…: page Info",
     "telescope": "Images of the Sun (Helioviewer)…: page Info",
     # Qt's file window
+    "monitor": "this computer",
     "list": "names only",
     "rows-3": "names, sizes and dates",
 }
@@ -284,7 +286,8 @@ def _icon(name, size, ink, on, over):
 
 def set_icon(button, name, size=16, ink="text_2", on="accent_text"):
     """``button`` (or an action) has the icon ``name`` from now on. It follows
-    the theme by itself. Set the button's words first, if it has some."""
+    the theme by itself. Set the button's words first, if it has some. On the
+    main button of a window, which is filled, the ``ink`` is "on_accent"."""
     # (what is under the pointer is brighter; a push button is that for Qt while it has the keys)
     still = isinstance(button, QPushButton) or ink not in ("text_2", "text_3")
     button.setIcon(icon(name, size, ink, on, ink if still else "text"))

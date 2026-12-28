@@ -29,6 +29,7 @@ from ..ui.saving import ask_save_path
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .compare import MAX_PANES, PANES
+from .places import menu_path
 from .session import (
     FORMAT,
     SUFFIX,
@@ -209,8 +210,8 @@ class SessionsMixin:
         settings.setValue(SAID_IT_IS_KEPT, True)
         return ask(
             self, "Close SolarViewer?",
-            "Your tabs and images are kept. The start page offers them as “Last session” the next time, and so "
-            "does File > Reopen last session.",
+            "Your tabs and images are kept. The start page offers them the next time, and "
+            f"{menu_path('reopen session')} brings them back.",
             "Close", "Keep it open", harmless=True,
         )
 
@@ -254,19 +255,6 @@ class SessionsMixin:
             action.setEnabled(offered)
             action.setStatusTip(self._session_tips[action] if offered else why)
             action.setToolTip("" if offered else why)
-
-    def create_session_commands(self, menu):
-        """The commands, in the File ``menu``."""
-        self.save_session_act = self._action(
-            menu, "Save session…", self.save_session,
-            "Save everything that is open, and how it is shown, to come back to")
-        self._action(menu, "Open session…", self.choose_session,
-                     "Open a saved session: its tabs and images, as they were")
-        self.reopen_session_act = self._action(
-            menu, "Reopen last session", self.reopen_last_session,
-            "Open what was open when SolarViewer was last closed")
-        self._session_tips = {act: act.statusTip() for act in (self.save_session_act, self.reopen_session_act)}
-        menu.setToolTipsVisible(True)  # (a greyed command's says why)
 
     # --------------------------------------------------------------- saving
     def session_state(self, files):
@@ -343,17 +331,24 @@ class SessionsMixin:
                 planes, number = plane_to_show(path, state["plane"]["number"], state["plane"]["of"])
                 own["plane"] = {"number": number, "of": len(planes)}
             states.append({**state, **own})
+        self.show_side_by_side(states, files)
+
+    def show_side_by_side(self, states, files):
+        """Open the images of ``states``, a pane's entry in a session each, beside one
+        another in a new tab. Returns its page, None if none opened."""
         session = {"tabs": [{"layout": len(states), "active_pane": 0, "panes": states}]}
         self._restoring, self._before = True, self.session_state(Files())
         try:
-            opened = self._restore(session, files, False, f"{len(images)} images")
+            opened = self._restore(session, files, False, f"{len(states)} images")
         finally:
             self._restoring, self._before = False, None
-        if opened:
-            page = self.tab_widget.currentPage()
-            page.sync_all()  # (one of another size opened whole)
-            if len(page.panes) == len(images):
-                self.statusBar().showMessage(f"{len(images)} images side by side")
+        if not opened:
+            return None
+        page = self.tab_widget.currentPage()
+        page.sync_all()  # (one of another size opened whole)
+        if len(page.panes) == len(states):
+            self.statusBar().showMessage(f"{len(states)} images side by side")
+        return page
 
     def _open_kept_as(self, name, path, kept):
         """Open the session in the file ``path``, called ``name``, where the

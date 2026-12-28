@@ -7,6 +7,7 @@ from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QFrame, QGridLayout, QLabel
 
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS
 from .widgets import kicker_row
 
 BLANK = "—"
@@ -36,9 +37,9 @@ class CursorReadout(QFrame):
         super().__init__(parent)
         self.setObjectName("Pinned")
         grid = QGridLayout(self)
-        grid.setContentsMargins(14, 10, 14, 10)
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(4)
+        grid.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_M)
+        grid.setHorizontalSpacing(SPACE_M)
+        grid.setVerticalSpacing(SPACE_XS)
         header, self.state_label = kicker_row("Cursor", state)
         grid.addWidget(header, 0, 0, 1, 2)
         self._values = {}

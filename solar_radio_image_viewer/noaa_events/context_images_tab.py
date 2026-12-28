@@ -31,8 +31,8 @@ from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.messages import toast
 from ..ui.saving import ask_save_path
-from ..ui.styles import CONTROL_SMALL, SPACE_M, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import chips, empty_note, link_button
+from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
+from ..ui.widgets import chips, empty_note, link_button, quiet_button
 
 from .cache import _noaa_cache, keep
 from .pages import SharedLine
@@ -627,7 +627,7 @@ class ContextImagesTabMixin:
         # At the end of the groups' line: how many there are, of when, and the
         # way to those of another time
         said = QWidget()
-        said.setFixedHeight(CONTROL_SMALL)
+        said.setFixedHeight(CONTROL_HEIGHT)
         said_layout = QHBoxLayout(said)
         said_layout.setContentsMargins(0, 0, 0, 0)
         said_layout.setSpacing(SPACE_XS)
@@ -635,8 +635,8 @@ class ContextImagesTabMixin:
         self.images_near = QLabel()
         for label in (self.images_status.label, self.images_near):
             label.setObjectName("SecondaryText")
-        self.images_noon_btn = link_button("", self.display_day_images)
-        self.images_cursor_btn = link_button("", self.show_images_at_cursor)
+        self.images_noon_btn = quiet_button("", self.display_day_images)
+        self.images_cursor_btn = quiet_button("", self.show_images_at_cursor)
         for widget in (self.images_status, self.images_near, self.images_noon_btn, self.images_cursor_btn):
             said_layout.addWidget(widget)
         self.images_header = SharedLine(chips(list(self.group_buttons.values())), room=ROOM_TO_SAY)

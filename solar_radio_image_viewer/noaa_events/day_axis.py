@@ -416,7 +416,7 @@ class DayBand(QWidget):
         the hours would run through the words."""
         if text:
             box = QRectF(painter.boundingRect(area, Qt.AlignCenter, text)).adjusted(-SPACE_S, 0, SPACE_S, 0)
-            painter.fillRect(box, QColor(palette["surface"]))
+            painter.fillRect(box, QColor(palette["window"]))
             painter.drawText(area, Qt.AlignCenter, text)
 
     def _paint_goes(self, painter, palette, left, right, top, height):
@@ -536,7 +536,7 @@ class DayBand(QWidget):
             taken.append(place)
             box = QRectF(place[0], y, width, height)
             if forced:  # over the bars beside it
-                painter.fillRect(box.adjusted(0, 2, 0, -2), QColor(palette["surface"]))
+                painter.fillRect(box.adjusted(0, 2, 0, -2), QColor(palette["window"]))
             painter.setPen(QColor(palette["text"]))
             painter.drawText(box, Qt.AlignVCenter, label)
 
@@ -603,7 +603,7 @@ class DayBand(QWidget):
         painter.setFont(text_font(FONT_CAPTION))
         width = painter.fontMetrics().horizontalAdvance(text) + 4
         box = QRectF(x + SPACE_XS if x + SPACE_XS + width <= right else x - SPACE_XS - width, y, width, height)
-        painter.fillRect(box.adjusted(0, 3, 0, -3), QColor(palette["surface"]))
+        painter.fillRect(box.adjusted(0, 3, 0, -3), QColor(palette["window"]))
         painter.setPen(QColor(palette["warning"] if level < 3 else palette["error"]))
         painter.drawText(box, Qt.AlignCenter, text)
 

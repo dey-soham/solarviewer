@@ -1,10 +1,10 @@
 """
-The card that starts a composite: what can be made of the image on screen
-together with others, a row for each, over the button that asks for it.
+A row of the Combine card (ui/combine_card.py): what can be made of the image on
+screen together with others. Its small picture, its name, one sentence on what it
+is made of, and at the right the one thing there is to choose about it. A click,
+or Enter, makes it.
 
-What is in it comes from processing/composite_choices.py. A row that cannot be
-made stands greyed in its place and says why. The first that can has the keys,
-so that Enter makes it.
+What is in it is a Choice of processing/composite_choices.py.
 """
 
 import math
@@ -32,128 +32,14 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.colour_mixing import palette
-from .card import Popover
+from ..processing.combine_choices import AGO_SAID, STEP, ago_from
+from ..processing.composite_choices import TITLES, Option, counted
 from .icons import IconLabel
-from .styles import SPACE_M, SPACE_S, theme_manager, themed
-from .widgets import kicker_row, link_button, rule
+from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
 
-WIDTH = 452
-OPTIONS_WIDTH = 112
+OPTIONS_WIDTH = 120
 PICTURE = 40, 32
-LEAST = 2  # images that make a composite
-
-
-class CompositeCard(Popover):
-    """The card. ``show_choices`` fills it, again when more is known of the
-    images there are."""
-
-    chosen = pyqtSignal(object)  # the composite_choices.Choice of a row, with what is picked in it
-    elsewhere = pyqtSignal()  # the images are to be looked for in another folder
-    files_wanted = pyqtSignal()
-    closed = pyqtSignal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedWidth(WIDTH)
-        self.rows = []
-        self._wanted = None  # the kind of row that Enter was pressed on before it was known
-        self._button = None  # it stands over
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_S, 10, SPACE_S, SPACE_S)
-        layout.setSpacing(2)
-        head, self.subject = kicker_row("Composite", "")
-        head.layout().setContentsMargins(SPACE_S, 0, SPACE_S, 4)
-        layout.addWidget(head)
-        self._list = QVBoxLayout()
-        self._list.setSpacing(2)
-        layout.addLayout(self._list)
-        layout.addSpacing(4)
-        layout.addWidget(rule())
-        foot = QHBoxLayout()
-        foot.setContentsMargins(SPACE_S, 4, SPACE_S, 0)
-        self.files_button = link_button("Choose images…", lambda: self._leave_for(self.files_wanted), flush=True)
-        foot.addWidget(self.files_button)
-        foot.addStretch()
-        layout.addLayout(foot)
-
-    def show_choices(self, subject, choices, there=(), files_note=""):
-        """The rows for ``choices``, of the image called ``subject``; ticked
-        those of the kinds that are ``there``, in the composite already.
-        ``files_note``: why no images can be chosen by hand."""
-        room = WIDTH - 140  # (beside the heading)
-        self.subject.setText(self.subject.fontMetrics().elidedText(subject, Qt.ElideMiddle, room))
-        self.files_button.setEnabled(not files_note)
-        self.files_button.setToolTip(files_note or "Several files, put together by what their headers say")
-        if [row.kind for row in self.rows] != [choice.kind for choice in choices]:
-            for row in self.rows:
-                row.hide()
-                self._list.removeWidget(row)
-                row.deleteLater()
-            self.rows = [ChoiceRow() for _ in choices]
-            for row in self.rows:
-                self._list.addWidget(row)
-                row.asked.connect(self._asked)
-                row.elsewhere.connect(lambda: self._leave_for(self.elsewhere))
-        for row, choice in zip(self.rows, choices):
-            row.show_choice(choice, choice.kind in there)
-        if self.isVisible():
-            self._place()
-            wanted = next((row for row in self.rows if row.kind == self._wanted and not row.choice.looking), None)
-            if wanted is not None:
-                self._wanted = None
-                if wanted.choice.possible:
-                    self._asked(wanted.choice)
-                    return
-                if wanted.choice.elsewhere:
-                    wanted.folder_button.setFocus(Qt.TabFocusReason)
-                    return
-            focused = self.focusWidget()
-            if focused is None or focused.focusPolicy() == Qt.NoFocus:  # (a row that is greyed now)
-                self._focus_first()
-
-    def _asked(self, choice):
-        """Enter or a click on the row of ``choice``: it is made, once what it
-        is made of has been found."""
-        if choice.looking:
-            self._wanted = choice.kind
-        else:
-            self.close()
-            self.chosen.emit(choice)
-
-    def _leave_for(self, wanted):
-        """Something is ``wanted`` that opens a dialog: the card makes way for it."""
-        self.close()
-        wanted.emit()
-
-    def closeEvent(self, event):
-        super().closeEvent(event)
-        self.closed.emit()
-
-    def show_above(self, button, kind=""):
-        """Over the ``button``, their right edges in line. ``kind``: the row
-        that is asked for has the keys."""
-        self._button, self._wanted = button, None
-        self._place()
-        self.show()
-        self._focus_first()
-        asked = next((row for row in self.rows if row.kind == kind and row.focusPolicy() != Qt.NoFocus), None)
-        if asked is not None:
-            asked.setFocus(Qt.TabFocusReason)
-
-    def _place(self):
-        """As high as its rows need, over its button."""
-        self.layout().activate()
-        self.setFixedHeight(self.layout().heightForWidth(WIDTH))
-        if self._button is not None:
-            self.place_over(self._button, self.height(), right=True)
-
-    def _focus_first(self):
-        """The keys go to the first row that can be made, or may be, and is not
-        in the composite yet; with none to where its images may be."""
-        rows = [row for row in self.rows if row.focusPolicy() != Qt.NoFocus]
-        elsewhere = [row.folder_button for row in self.rows if row.choice.elsewhere]
-        first = next((row for row in rows if not row.there), None)
-        (first or [*rows, *elsewhere, self.files_button][0]).setFocus(Qt.TabFocusReason)
+LEAST = 2  # images that are combined
 
 
 class ChoiceRow(QFrame):
@@ -162,7 +48,6 @@ class ChoiceRow(QFrame):
 
     marks_focus = True  # (ui.focus_ring lays no ring round it)
     asked = pyqtSignal(object)  # its Choice
-    elsewhere = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -178,7 +63,7 @@ class ChoiceRow(QFrame):
         name = QHBoxLayout()
         name.setSpacing(6)
         self.title, self.tick = QLabel(), IconLabel("check", 14, "accent_text")
-        self.tick.setToolTip("In the composite")
+        self.tick.setToolTip("Shown now")
         name.addWidget(self.title)
         name.addWidget(self.tick)
         name.addStretch()
@@ -188,53 +73,56 @@ class ChoiceRow(QFrame):
         words.addLayout(name)
         words.addWidget(self.said)
         layout.addLayout(words, 1)
-        self.options, self.ticks = OptionBox(), TickBox()
-        for box in (self.options, self.ticks):
-            box.setFixedWidth(OPTIONS_WIDTH)
-            layout.addWidget(box)
-        self.options.currentIndexChanged.connect(self._say)
-        self.folder_button = link_button("Other folder…", self.elsewhere.emit)
-        self.folder_button.setToolTip("Look for the images of the other frequencies in a folder you choose")
-        layout.addWidget(self.folder_button)
+        self.box = None  # an OptionBox, a TickBox or an AgoBox, once there is something to choose
         themed(self, lambda _palette: self._draw())
 
     @property
     def choice(self):
         """Its Choice, with what is picked in it now."""
-        if not self._choice.options:
-            return self._choice
-        picked = self.ticks.on() if self._choice.most else (self.options.currentIndex(),)
-        return self._choice._replace(chosen=tuple(picked))
+        return self.box.picked(self._choice) if self._choice.options else self._choice
 
     def show_choice(self, choice, there=False):
         self._choice, self.kind, self.there = choice, choice.kind, there
-        live = choice.possible or choice.looking
-        self.title.setText(choice.title)
-        self.title.setEnabled(live)
         self.tick.setVisible(there)
-        self.folder_button.setVisible(choice.elsewhere)
-        self.options.setVisible(bool(choice.possible and choice.options and not choice.most))
-        self.ticks.setVisible(bool(choice.possible and choice.options and choice.most))
-        if choice.options and choice.most:
-            self.ticks.offer(choice.options, choice.chosen, choice.always, choice.most)
-        elif choice.options:
-            self.options.offer(choice.options, choice.chosen[0])
+        self.tick.setToolTip("In the composite" if choice.kind in TITLES else "Shown now")
+        if choice.options and self.box is None:
+            box = self.box = (AgoBox if choice.typed else TickBox if choice.most else OptionBox)()
+            box.setFixedWidth(OPTIONS_WIDTH)
+            box.changed.connect(self._say)
+            if choice.typed:
+                box.entered.connect(self._ask)
+            self.layout().addWidget(box)
+        if self.box is not None:
+            self.box.setVisible(bool(choice.possible and choice.options))
+            if choice.options:
+                self.box.offer(choice)
         self._say()
+        live = choice.possible or choice.looking
         self.setFocusPolicy(Qt.StrongFocus if live else Qt.NoFocus)
-        self.setAccessibleName(choice.title)
         self.setProperty("live", live)
         self.style().unpolish(self)
         self.style().polish(self)
         self._draw()
 
     def _say(self):
-        """What it is made of, with the option that is chosen now."""
+        """What it is, and what it is made of, with what is chosen now."""
         if self._choice is None:
             return
-        option = self.choice.option if self._choice.possible else None
-        said = option.said if option is not None and option.said else self._choice.said
+        choice = self.choice
+        option = choice.option if choice.possible else None
+        said = option.said if option is not None and option.said else choice.said
+        title = counted(choice, len(choice.chosen)) if choice.most else (option and option.title) or choice.title
+        self.title.setText(title)
         self.said.setText(said)
+        self.setAccessibleName(title)
         self.setAccessibleDescription(said)
+
+    def _ask(self):
+        """It is asked for, unless what was typed for it says nothing."""
+        if self._choice.typed and self.choice.option.why:
+            self.box.setFocus(Qt.OtherFocusReason)
+        else:
+            self.asked.emit(self.choice)
 
     def _draw(self):
         if self._choice is not None:
@@ -257,16 +145,18 @@ class ChoiceRow(QFrame):
 
     def mouseReleaseEvent(self, event):
         if self.property("live") and event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
-            self.asked.emit(self.choice)
+            self._ask()
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.asked.emit(self.choice)
+            self._ask()
         elif event.key() in (Qt.Key_Down, Qt.Key_Up):
             rows = [row for row in self.parentWidget().rows if row.focusPolicy() != Qt.NoFocus]
             step = rows.index(self) + (1 if event.key() == Qt.Key_Down else -1)
             if 0 <= step < len(rows):
                 rows[step].setFocus(Qt.TabFocusReason)
+        elif event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self.parentWidget().step_part(1 if event.key() == Qt.Key_Right else -1)
         else:
             super().keyPressEvent(event)
 
@@ -275,15 +165,27 @@ class OptionBox(QComboBox):
     """The images, or the ways, to choose from in a row: what cannot be chosen
     is greyed and says why."""
 
+    changed = pyqtSignal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setToolTip("Which image to take")
-        self.setAccessibleName("Which image")
         self.setModel(QStandardItemModel(self))
+        self._taken = None  # the name of the one that the user took
+        self.currentIndexChanged.connect(self.changed)
+        self.activated.connect(lambda _index: setattr(self, "_taken", self.currentData()))
 
-    def offer(self, options, chosen):
-        """The ``options`` (composite_choices.Option), the one numbered
-        ``chosen`` in the box."""
+    def picked(self, choice):
+        """The ``choice`` with the option that is chosen here."""
+        return choice._replace(chosen=(self.currentIndex(),))
+
+    def offer(self, choice):
+        """The options (composite_choices.Option) of a ``choice``, in the box the one it
+        has chosen, or the one that the user took already."""
+        options, chosen = choice.options, choice.chosen[0]
+        chosen = next((n for n, option in enumerate(options) if option.name == self._taken and not option.why), chosen)
+        which = "How many" if choice.kind == "places" else "How far apart" if options[0].name.endswith("apart") else "Which image"
+        self.setAccessibleName(which)
+        self.setToolTip(which)
         self.blockSignals(True)  # (one is chosen after the other)
         self.model().clear()
         for option in options:
@@ -311,28 +213,90 @@ class OptionBox(QComboBox):
         painter.drawControl(QStyle.CE_ComboBoxLabel, option)
 
 
+class AgoBox(QComboBox):
+    """How long before the image on screen the other one was taken: some lengths of
+    time to choose from, or one that is typed ("25 s", "3 min", "5 images")."""
+
+    changed = pyqtSignal()
+    entered = pyqtSignal()  # with the key Enter
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.NoInsert)
+        self.setCompleter(None)
+        self.setToolTip(AGO_SAID)
+        self.setAccessibleName("How long before")
+        self._options = ()
+        self.editTextChanged.connect(self._read)
+
+    def picked(self, choice):
+        """The ``choice`` with the length of time in the box; its Option says ``why``
+        where that is none."""
+        text = self.currentText().strip()
+        option = next((option for option in self._options if option.name == text), None)
+        if option is None:
+            option = Option(text, f"And so {STEP}") if ago_from(text) else Option(text, AGO_SAID, why=AGO_SAID)
+        return choice._replace(options=(option,), chosen=(0,))
+
+    def offer(self, choice):
+        """The options of a ``choice``; what the user typed stays."""
+        typed = self.currentText() if self._options and self.lineEdit().isModified() else None
+        self._options = choice.options
+        self.blockSignals(True)
+        self.clear()
+        self.addItems([option.name for option in choice.options])
+        self.setCurrentIndex(choice.chosen[0])
+        if typed is not None:
+            self.setEditText(typed)
+        self.blockSignals(False)
+        self._read()
+
+    def _read(self):
+        text = self.currentText().strip()
+        set_tone(self.lineEdit(), "" if ago_from(text) else "error")
+        self.changed.emit()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.entered.emit()
+        else:
+            super().keyPressEvent(event)
+
+
 class TickBox(QComboBox):
     """A box whose list is of ticks, and stays open while one ticks. Closed it
     says how many are on: "5 of 8"."""
+
+    changed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAccessibleName("Frequencies")
         self.setToolTip("Which frequencies to take")
         self.setModel(QStandardItemModel(self))
-        self._always, self._most = (), 0
+        self._always, self._most, self._why_most = (), 0, ""
+        self._names, self._touched = (), False  # the user has ticked in them
         for watched in (self.view(), self.view().viewport()):
             watched.installEventFilter(self)
 
-    def offer(self, names, on, always, most):
-        """The ``names``, ticked those numbered in ``on``: ``most`` of them at
-        once, and those in ``always`` in any case."""
-        self._always, self._most = always, most
+    def picked(self, choice):
+        """The ``choice`` with those that are ticked here."""
+        return choice._replace(chosen=tuple(self.on()))
+
+    def offer(self, choice):
+        """The names that a ``choice`` has for options, ticked those it has chosen:
+        ``most`` of them at once, and those in ``always`` in any case."""
+        self._always, self._most = choice.always, choice.most
+        self._why_most = choice.why_most or f"At most {choice.most} at once"
+        if self._touched and self._names == choice.options:
+            return  # (they are as the user has them)
+        self._names, self._touched = choice.options, False
         self.model().clear()
-        for i, name in enumerate(names):
+        for i, name in enumerate(choice.options):
             item = QStandardItem(name)
             item.setCheckable(True)
-            item.setCheckState(Qt.Checked if i in on else Qt.Unchecked)
+            item.setCheckState(Qt.Checked if i in choice.chosen else Qt.Unchecked)
             self.model().appendRow(item)
         self.setCurrentIndex(0)
         self._offer_ticks()
@@ -349,9 +313,9 @@ class TickBox(QComboBox):
             if i in self._always:
                 why = "The image on screen is always one of them"
             elif i in on and len(on) <= LEAST:
-                why = "A composite is of two images at least"
+                why = "Two images at least"
             elif i not in on and len(on) >= self._most:
-                why = f"At most {self._most} at once: untick another one first"
+                why = self._why_most
             item.setEnabled(not why)
             item.setToolTip(why)
         self.update()
@@ -360,7 +324,9 @@ class TickBox(QComboBox):
         item = self.model().itemFromIndex(index)
         if item is not None and item.isEnabled():
             item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+            self._touched = True
             self._offer_ticks()
+            self.changed.emit()
 
     def eventFilter(self, watched, event):
         view = self.view()
@@ -395,6 +361,7 @@ class TickBox(QComboBox):
 
 
 # --------------------------------------------------------- the small pictures
+DARK = "#06070c"  # the sky in them
 
 
 def small_picture(kind, live=True, ratio=1.0):
@@ -408,7 +375,7 @@ def small_picture(kind, live=True, ratio=1.0):
     frame = QPainterPath()
     frame.addRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5)
     painter.setClipPath(frame)
-    painter.fillRect(0, 0, width, height, QColor("#06070c"))
+    painter.fillRect(0, 0, width, height, QColor(DARK))
     painter.setOpacity(1.0 if live else 0.38)
     painter.setPen(Qt.NoPen)
     _PICTURES[kind](painter)
@@ -458,7 +425,7 @@ def _euv(painter):
 
 def _corona(painter):
     _round(painter, 20, 16, 19, (0, "#d9d9df"), (1, "#1d1d22"))
-    _round(painter, 20, 16, 9, (0, "#06070c"), (1, "#06070c"))
+    _round(painter, 20, 16, 9, (0, DARK), (1, DARK))
     _disk(painter, 20, 16, 4.6)
 
 
@@ -488,14 +455,136 @@ def _page(painter):
         _glow(painter, 20 + 5.2 * math.sin(turn), 16.6 - 5.2 * math.cos(turn), 8, colour, 0.9)
 
 
+def _with(painter):
+    _glow(painter, 16, 14, 9, "#ff7a2a", 0.95)
+    _glow(painter, 25, 19, 9, "#3a9aff", 0.95)
+
+
 def _channels(painter):
     _disk(painter, 20, 16, 11)
     _glow(painter, 14, 12, 6, "#ffb03a", 0.7)
     _glow(painter, 25, 20, 6, "#4ad6ff", 0.7)
 
 
+# --- side by side
+
+
+def _tiles(columns, rows, gap=2.0):
+    """The places of so many small pictures in the picture, with a dark gap between
+    them."""
+    width, height = PICTURE
+    wide, tall = (width - 3 - gap * (columns - 1)) / columns, (height - 3 - gap * (rows - 1)) / rows
+    return [
+        QRectF(1.5 + column * (wide + gap), 1.5 + row * (tall + gap), wide, tall)
+        for row in range(rows) for column in range(columns)
+    ]
+
+
+def _tile(painter, place, source=None, colour="#ffd24a", disk=False):
+    """One of several pictures: its ground, the Sun in it, and a radio ``source``
+    (x, y, radius, strength), as parts of its size."""
+    painter.save()
+    painter.setClipRect(place, Qt.IntersectClip)
+    painter.fillRect(place, QColor("#2a1245"))
+    middle, size = place.center(), min(place.width(), place.height())
+    if disk:
+        painter.fillRect(place, QColor("#15151b"))
+        _disk(painter, middle.x(), middle.y(), 0.42 * size)
+    if source:
+        x, y, radius, strength = source
+        _glow(painter, middle.x() + x * size, middle.y() + y * size, radius * size, "#b04a7a", strength)
+        _glow(painter, middle.x() + x * size, middle.y() + y * size, 0.55 * radius * size, colour, strength)
+    painter.restore()
+
+
+def _next(painter):
+    first, second = _tiles(2, 1)
+    _tile(painter, first, (0.05, 0.02, 0.5, 1.0))
+    _tile(painter, second, disk=True)
+
+
+def _spectrum(painter):
+    for n, place in enumerate(_tiles(2, 2)):
+        _tile(painter, place, (0.22 - 0.14 * n, 0.08 * n - 0.1, 0.38 + 0.1 * n, 1.0))
+
+
+def _three(painter):
+    for n, place in enumerate(_tiles(3, 1)):
+        _tile(painter, place, (0.24 * (n - 1), 0.3 * (1 - n), 0.6, 0.85))
+
+
+def _peak(painter):
+    for n, place in enumerate(_tiles(3, 1)):
+        _tile(painter, place, (0.0, 0.1, (0.4, 0.95, 0.55)[n], (0.55, 1.0, 0.75)[n]), "#fff2b0" if n == 1 else "#d98a5a")
+
+
+def _places(painter):
+    pen = QPen(QColor("#8a8a96"), 1, Qt.DashLine)
+    pen.setDashPattern([2.5, 2])
+    first, second = _tiles(2, 1)
+    _tile(painter, first, (0.05, 0.02, 0.5, 1.0))
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+    painter.drawRect(second.adjusted(1, 1, -1, -1))
+    painter.drawLine(QPointF(second.center().x() - 3, second.center().y()), QPointF(second.center().x() + 3, second.center().y()))
+    painter.drawLine(QPointF(second.center().x(), second.center().y() - 3), QPointF(second.center().x(), second.center().y() + 3))
+
+
+def _pick(painter):
+    for n, place in enumerate(_tiles(4, 3, 1.4)):
+        _tile(painter, place, (0.03 * (n % 4), 0.0, 0.3 + 0.05 * (n % 5), 0.5 + 0.12 * (n % 4)))
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(QColor("#ffffff"), 1.2))
+    painter.drawRect(_tiles(4, 3, 1.4)[5].adjusted(-0.6, -0.6, 0.6, 0.6))
+
+
+# --- a difference: red is more, blue is less, on what stayed the same
+
+
+def _change(painter, *blobs):
+    painter.fillRect(0, 0, *PICTURE, QColor("#e9e9ea"))
+    for x, y, radius, colour in blobs:
+        clear = QColor(colour)
+        clear.setAlphaF(0)
+        full = QColor(colour)
+        gradient = QRadialGradient(QPointF(x, y), radius)
+        gradient.setColorAt(0, full)
+        gradient.setColorAt(0.35, full)
+        gradient.setColorAt(1, clear)
+        painter.setBrush(gradient)
+        painter.drawEllipse(QPointF(x, y), radius, radius)
+
+
+MORE, LESS = "#c8323a", "#2f62b8"
+
+
+def _running(painter):
+    _change(painter, (16, 18, 9, LESS), (24, 14, 9, MORE))
+
+
+def _over(painter):
+    _change(painter, (12, 20, 9, LESS), (28, 12, 9.5, MORE))
+
+
+def _base(painter):
+    _change(painter, (20, 16, 13, MORE))
+
+
+def _ratio(painter):
+    _change(painter, (20, 16, 13, "#e08a2e"), (20, 16, 7, MORE))
+
+
+def _this(painter):
+    _change(painter, (20, 16, 13, LESS))
+
+
+def _other(painter):
+    _change(painter, (14, 14, 9, MORE), (27, 19, 7, LESS))
+
+
 _PICTURES = {
     "page": _page,
+    "with": _with,
     "frequencies": _frequencies,
     "euv": _euv,
     "corona": _corona,
@@ -504,4 +593,16 @@ _PICTURES = {
     "stokes": _stokes,
     "channels": _channels,
     "radio": _euv,
+    "next": _next,
+    "spectrum": _spectrum,
+    "three": _three,
+    "peak": _peak,
+    "places": _places,
+    "pick": _pick,
+    "running": _running,
+    "over": _over,
+    "base": _base,
+    "ratio": _ratio,
+    "this": _this,
+    "other": _other,
 }
