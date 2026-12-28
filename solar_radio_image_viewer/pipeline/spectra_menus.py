@@ -311,7 +311,9 @@ class SpectraMenusMixin:
             self.imageThenAct, self.activityThenAct, self.helioviewerThenAct,
         )
         menu("&Help", self.findAct, self.keysAct)
-        self.findField = FindField("Find a command", "Ctrl+K")
+        self.findField = FindField(
+            "Find a command", "Ctrl+K", tip="Any command, setting or colormap, by a few letters of its name; or a time, as 13:05"
+        )
         self.findField.clicked.connect(self.showCommands)
         corner = QWidget()  # (which the bar puts at its upper edge, as small as it can be)
         corner.setFixedHeight(29)

@@ -530,7 +530,7 @@ class MainWindow(
         self.moreBtn.setObjectName("IconOnlyNBGButton")
         set_icon(self.moreBtn, "ellipsis")
         self.moreBtn.setAccessibleName("More")
-        self.moreBtn.setToolTip("More: compare with the original, masks files, metadata")
+        self.moreBtn.setToolTip("More: compare with the original, masks files, spectrum information")
         self.moreBtn.setPopupMode(QToolButton.InstantPopup)
         self.moreBtn.setMenu(self._more_menu())
         self.add_step(self.moreBtn)

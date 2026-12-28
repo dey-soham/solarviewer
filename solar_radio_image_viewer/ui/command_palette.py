@@ -559,17 +559,19 @@ def _paint_colormap(painter, rect, name):
 class FindField(QPushButton):
     """The field "Find a command" at the end of the menu bar, with its ``key``:
     a press opens the finder. (A button: the typing is done there.) Where many
-    tabs need the room beside the menus it is its lens alone (``show_brief``)."""
+    tabs need the room beside the menus it is its lens alone (``show_brief``). The
+    ``tip`` says what is found."""
 
     WIDE = 208
     HEIGHT = 22
     TIP = "Any command, setting, colormap, tab or image, by a few letters of its name"
 
-    def __init__(self, text, key, parent=None):
+    def __init__(self, text, key, parent=None, tip=TIP):
         super().__init__(parent)
+        self._tip = tip
         self.setObjectName("FindField")
         self.setAccessibleName(text)
-        self.setToolTip(self.TIP)
+        self.setToolTip(tip)
         self.setFocusPolicy(Qt.NoFocus)  # (Ctrl+K is its key)
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_S, 0, SPACE_XS, 0)
@@ -594,7 +596,7 @@ class FindField(QPushButton):
         for label in (self._words, self._cap):
             label.setVisible(not brief)
         self.setFixedWidth(self.width_for(brief))
-        self.setToolTip(f"{self._words.text()} ({self._cap.text()})\n{self.TIP}" if brief else self.TIP)
+        self.setToolTip(f"{self._words.text()} ({self._cap.text()})\n{self._tip}" if brief else self._tip)
 
 
 class _Field(QLineEdit):
