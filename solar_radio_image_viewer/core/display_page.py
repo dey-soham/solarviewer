@@ -84,6 +84,13 @@ def _row(name, *fields):
     return row
 
 
+def _said_of(rule):
+    """The name of a rule of the range, and a tooltip."""
+    if rule == ZSCALE:
+        return stretch_name(ZSCALE), "A range found in the background of the image, with a linear stretch"
+    return AUTO_RANGES[rule].name, AUTO_RANGES[rule].tip
+
+
 def _quiet_button(text, slot, tip, name=None):
     """The one action at the heading of a section."""
     button = QPushButton(text)
@@ -588,10 +595,7 @@ class DisplayPageMixin:
             menu = self._more_ranges_menu = QMenu(self.more_ranges_button)
             menu.setToolTipsVisible(True)
             for rule in (*MORE_RANGES, ZSCALE):
-                name, tip = (
-                    (stretch_name(ZSCALE), "A range found in the background of the image, with a linear stretch")
-                    if rule == ZSCALE else (AUTO_RANGES[rule].name, AUTO_RANGES[rule].tip)
-                )
+                name, tip = _said_of(rule)
                 action = menu.addAction(name)
                 action.setCheckable(True)
                 action.setToolTip(tip)
@@ -622,14 +626,12 @@ class DisplayPageMixin:
         said, tip = self.one_range.words() if self.current_image_data is not None else ("", "")
         if said or self.current_image_data is None:
             pass
-        elif rule == ZSCALE:
-            said = stretch_name(ZSCALE)
-        elif rule in AUTO_RANGES and rule not in RANGE_PRESETS:
-            said = AUTO_RANGES[rule].name
+        elif rule == ZSCALE or rule in AUTO_RANGES and rule not in RANGE_PRESETS:
+            said, tip = _said_of(rule)
         elif self.range_by_hand:
-            said = "By hand"
+            said, tip = "By hand", "These values were set by hand, by none of the rules below"
         elif self.range_fixed:
-            said = "Fixed"
+            said, tip = "Fixed", "The usual range of this kind of image, by none of the rules below"
         self.range_state_label.setText(said)
         self.range_state_label.setToolTip(tip)
 
