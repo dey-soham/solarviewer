@@ -214,13 +214,12 @@ class ConditionsTabMixin:
         layout = QVBoxLayout(page.widget())
         layout.setContentsMargins(0, 0, SPACE_L, 0)
         layout.setSpacing(SPACE_S)
-        self.pages.give("Regions", quiet_button("Show all on your image", self._mark_regions))
-        self.pages.offer("Regions", False)
-
         self.ar_table = EventTable(REGION_COLUMNS, page.widget(), tips=REGION_TIPS)
         self.ar_table.setMinimumHeight(LEAST_ROWS * CONTROL_HEIGHT)
         self.ar_table.event_chosen.connect(self.choose)
         self._offer_menu(self.ar_table)
+        self.pages.give("Regions", quiet_button("Show all on your image", self._mark_regions))
+        self.pages.offer("Regions", False)
         layout.addWidget(self.ar_table, 1)
 
         self.ar_info_label = QLabel()

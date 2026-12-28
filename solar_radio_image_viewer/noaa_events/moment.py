@@ -92,10 +92,6 @@ class _Links(QWidget):
     def ways(self):
         return self._ways
 
-    def stops(self):
-        """Where the keys can come to in the line, from its left."""
-        return [part for part, _dot in self._parts if part.focusPolicy() != Qt.NoFocus] + [self._more]
-
     def _show_rest(self):
         """Those that are not seen, in a menu."""
         menu = QMenu(self)
@@ -193,10 +189,6 @@ class Moment(QFrame):
         self.facts.show_ways(facts)
         self.ways.show_ways(ways)
         self.note.setFullText(note)
-        # Tab goes through them as one reads: what was made just now would come last
-        stops = [self.leave_button, *self.ways.stops(), *self.facts.stops()]
-        for before, after in zip(stops, stops[1:]):
-            QWidget.setTabOrder(before, after)
 
     def text(self):
         """Its two lines, as one reads them."""

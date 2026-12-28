@@ -50,6 +50,7 @@ from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.indicator import STOP
 from ..ui.messages import toast
 from ..ui.styles import SPACE_L, SPACE_S, set_hand_cursor, set_tone
+from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ScrollPage, link_button, segmented
 from ..ui.work_window import ViewWindow
 from . import day_events
@@ -207,7 +208,7 @@ def typed_time(text, day=None):
 
 
 class NOAAEventsViewer(
-    ConditionsTabMixin, DayRecordsMixin, RadioSpectraTabMixin, ContextImagesTabMixin, ViewWindow
+    ReadingOrder, ConditionsTabMixin, DayRecordsMixin, RadioSpectraTabMixin, ContextImagesTabMixin, ViewWindow
 ):
     """The window. ``initial_date`` is the day it opens on, yesterday if none; a
     datetime (of an image) is also the time marked in it."""
@@ -521,10 +522,6 @@ class NOAAEventsViewer(
         self._create_indices_view(self.pages.add(INDICES, QWidget()))
         self.pages.changed.connect(self._page_changed)
 
-        # Tab goes as one reads: the banner was there before the head was filled
-        stops = self.fetch_btn, self.banner.link, self.banner.close_button, self.moment.leave_button
-        for before, after in zip(stops, stops[1:]):
-            QWidget.setTabOrder(before, after)
         self.setFocusPolicy(Qt.ClickFocus)  # (as focusInEvent says)
         self.day_band.setFocus()
 
