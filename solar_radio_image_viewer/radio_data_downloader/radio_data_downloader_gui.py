@@ -22,7 +22,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 try:
-    from PyQt5.QtCore import QRectF, QSize, Qt, QThread, pyqtSignal
+    from PyQt5.QtCore import QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
     from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen
     from PyQt5.QtWidgets import (
         QAbstractItemView,
@@ -183,10 +183,12 @@ def bursts_question(days):
 # ------------------------------------------------------------ the bursts of a day
 class BurstList(QListWidget):
     """The bursts that were reported, one in a row that is pressed to have its
-    time: ``chosen`` sends it. (Painted: a day can have hundreds.)"""
+    time: ``chosen`` sends it. (Painted: a day can have hundreds.) Those of the
+    time that is asked for are in sight."""
 
     chosen = pyqtSignal(dict)
     ROW, GAP = 28, 4  # px
+    LEAST = 2  # rows
 
     def __init__(self):
         super().__init__()
@@ -198,28 +200,54 @@ class BurstList(QListWidget):
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setSelectionMode(QAbstractItemView.NoSelection)
         self.setUniformItemSizes(True)
-        self.setMinimumHeight(3 * (self.ROW + self.GAP))
+        self.setMinimumHeight(self.LEAST * (self.ROW + self.GAP))
         self.viewport().setCursor(Qt.PointingHandCursor)
         self.itemClicked.connect(self._press)
         self.of_now = None  # the (start, end) that is asked for: that burst's row is tinted
+        self.station = ""  # the one chosen: whether it saw a burst is said beside it
         self._shown = None
+        self._placed = QTimer(self, singleShot=True, interval=0, timeout=self._go_to_the_time)  # (once its rows have their places)
+
+    def sizeHint(self):
+        """It takes the room there is, and asks for none: where there is little
+        the list alone scrolls, not all that is above it, too."""
+        return QSize(super().sizeHint().width(), self.minimumHeight())
 
     def show_bursts(self, bursts, station, of_now):
         """``bursts`` in rows; of those of a network, whether ``station`` saw
         them."""
-        self.of_now = of_now
-        what = [id(burst) for burst in bursts], station
-        if what != self._shown:
+        if of_now != self.of_now:
+            self.of_now = of_now
+            self._placed.start()
+        self.station = station
+        what = [id(burst) for burst in bursts]
+        if what != self._shown:  # (not for another station: pressing its burst chooses it, and the rows stay in place)
+            self._placed.start()
             self._shown = what
             self.clear()
             days = {burst["start"].date() for burst in bursts}
             for burst in bursts:
                 item = QListWidgetItem()
-                item.setData(Qt.UserRole, (burst, _span_text(burst, len(days) > 1), *_seen_by(burst, station)))
+                item.setData(Qt.UserRole, (burst, _span_text(burst, len(days) > 1)))
                 item.setToolTip(BURST_TYPES.get(burst["type"], "") + "\nPress it for the spectrum of its time, 5 min more on both sides")
                 item.setData(Qt.AccessibleTextRole, f"{_span_text(burst, True)}, type {burst['type']}")
                 self.addItem(item)
         self.viewport().update()
+
+    def _go_to_the_time(self):
+        """Bring the first burst of the time that is asked for into sight, under the
+        one before it. One that was pressed stays where it is."""
+        bursts = [self.item(row).data(Qt.UserRole)[0] for row in range(self.count())]
+        start = self.of_now[0]
+        own = [row for row, burst in enumerate(bursts) if burst_window(burst) == self.of_now]
+        if not bursts or start is None or self.currentRow() in own:
+            return
+        later = [row for row, burst in enumerate(bursts) if burst["start"] >= start]
+        row = (own or later or [len(bursts) - 1])[0]
+        place = self.visualItemRect(self.item(row))
+        self.setCurrentRow(row)  # (the keys go on from there)
+        if place.top() < 0 or place.bottom() - self.GAP > self.viewport().height():
+            self.scrollToItem(self.item(max(row - 1, 0)), QAbstractItemView.PositionAtTop)
 
     def _press(self, item):
         self.chosen.emit(item.data(Qt.UserRole)[0])
@@ -236,9 +264,10 @@ class _BurstRow(QStyledItemDelegate):
         return QSize(100, BurstList.ROW + BurstList.GAP)
 
     def paint(self, painter, option, index):
-        burst, span, seen, own = index.data(Qt.UserRole)
+        burst, span = index.data(Qt.UserRole)
         palette = theme_manager.palette
         view = self.parent()
+        seen, own = _seen_by(burst, view.station)
         row = QRectF(option.rect).adjusted(0, 0, -1, -BurstList.GAP)
         over = bool(option.state & QStyle.State_MouseOver)
         now = burst_window(burst) == view.of_now
@@ -320,6 +349,7 @@ class RadioSide(DownloadSide):
         self._burst_stations = []  # or one of these (a burst picked from the list saw them)
         self._switched = {}  # the setting of a source's switch -> as last turned here
         self._last_day = None  # the last one that is published, once the form went there by itself
+        self._receivers_said = (None, None), ""  # ((source, choice), its receivers) of the last answer
         self._begin()
         self._build_form()
         self.choose_source(self._setting("network", sources.DEFAULT))
@@ -908,10 +938,11 @@ class RadioSide(DownloadSide):
             count = plural(spectra, self.RESULTS)
             said = _escape(f"About {_size_text(est['size_mb'])} · {how_long(est['seconds'])}")
         self._say_count(count, said, tone, asking=checking)
-        self._show_details(est, bool(bad) or not spectra)
-        positions = est.get("positions")  # the files across the window (e-CALLISTO's 15 min files)
-        self.timeline.setVisible(source.timeline and bool(positions))
-        if positions:
+        # (while the archive is asked all keeps its place: one presses one burst after another)
+        self._show_details(est, bool(bad) or spectra == 0)
+        positions = [] if checking else est.get("positions")  # the files across the window (e-CALLISTO's 15 min files)
+        self.timeline.setVisible(source.timeline and (checking or bool(positions)))
+        if positions is not None and not bad:
             self.timeline.set_range(start, end)
             self.timeline.set_mark(self.image.time if self.image is not None else None, "your image")
             self.timeline.set_times([start + (end - start) * p for p in positions])
@@ -952,9 +983,21 @@ class RadioSide(DownloadSide):
                 ways.append(link("day", f"{self.choice()}'s observing day" if other else "Take its observing day"))
         return ". " + ", or ".join(ways) if ways else ""
 
+    def _receivers(self, est, nothing):
+        """Which receivers the spectra are of. While the archive is asked those of its
+        last answer, "…" for another station, so that nothing below moves."""
+        source, (last, said) = self.source(), self._receivers_said
+        asked = source.key, self.choice()
+        if nothing or est["files"] is not None:
+            said = "" if nothing else source.receivers(est)
+        elif asked != last:
+            said = "…" if said and asked[0] == last[0] else ""
+        self._receivers_said = asked, said
+        return said
+
     def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]
-        self._put("Receivers", "" if nothing else _escape(source.receivers(est)))
+        self._put("Receivers", _escape(self._receivers(est, nothing)))
         if nothing:
             taken = files = ""
         elif self.whole_day():
@@ -962,7 +1005,8 @@ class RadioSide(DownloadSide):
         else:
             taken = _escape(window_text(start, end))
         if not nothing:
-            files = "Dynamic spectrum as FITS" + aside(f"from {plural(est['files'], ('file', 'files'))} of the archive")
+            known = est["files"] and aside(f"from {plural(est['files'], ('file', 'files'))} of the archive")
+            files = "Dynamic spectrum as FITS" + (known or "")
         self._put("Taken", taken)
         self._put("Files", files)
         if start is None or end is None or end <= start:

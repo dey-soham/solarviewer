@@ -12,11 +12,10 @@ import numpy as np
 from PyQt5.QtWidgets import QHBoxLayout, QPushButton
 
 from ..core.exports import FileKind
-from ..core.timeline import frequency_names
 from ..pipeline.spectra_common import write_replacing
 from ..ui.errors import show_error
 from ..ui.work_window import REACH
-from .along import TimeAxis
+from .along import TimeAxis, names_of_channels
 from .curves import CurvesPage
 from .map_page import MapPage, there_is
 from .map_plot import MapReading, SpectrumPlot
@@ -138,6 +137,10 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
     def channels(self):
         return "mean" if self.channels_there else None  # (of all images chosen)
 
+    @property
+    def channel_names(self):
+        return names_of_channels(self.channels_there)
+
     # ------------------------------------------------------- the spectrum
     def missing(self):
         what = "dynamic spectrum"
@@ -161,8 +164,8 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         """The Images at each frequency, the lowest first."""
         tracks, channels = self.model.chosen, self.channels_there
         if channels:
-            names = frequency_names([frequency for _plane, frequency in channels])
-            return tuple(Images(tracks[0], plane, frequency, name) for (plane, frequency), name in zip(channels, names))
+            there = zip(channels, self.channel_names)
+            return tuple(Images(tracks[0], plane, frequency, name) for (plane, frequency), name in there)
         return tuple(Images(track, None, track.frequency, track.name) for track in tracks if track.frequency is not None)
 
     def _find_map(self):
@@ -339,7 +342,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
 
     def why_not_written_as(self, kind):
         if kind is SPECTRUM_FITS and not self.model.timed:
-            return "The images have no times, and a dynamic spectrum in a FITS file needs them. Save it as CSV."
+            return "The images have no times, which a dynamic spectrum in a FITS file needs."
         return ""
 
     def stem(self):

@@ -6,6 +6,8 @@ import time
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
+from ...ui.saving import why_not_written
+
 SHOW_S = 0.2  # so long after a frame was shown as it was made comes the next that is
 
 
@@ -75,7 +77,7 @@ class VideoWorker(QThread):
             if self.is_cancelled:
                 self.cancelled.emit()
             else:
-                self.error.emit(str(e))
+                self.error.emit(why_not_written(e, self.output_file))
             return
         if result is None:
             self.cancelled.emit()

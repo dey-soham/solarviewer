@@ -24,7 +24,7 @@ from ...processing.plot_style import (
 from ...ui.background import Cancelled
 from ...ui.errors import ask
 from ...ui.messages import toast
-from ...ui.saving import ask_save_path
+from ...ui.saving import ask_save_path, why_not_written
 from ...utils.whole_files import whole_file
 from ..lightcurve import default_line_plot
 from .colours import PER_FRAME, RANGE_MODES
@@ -80,11 +80,6 @@ def _first_word(text):
 def _plain(value):
     """What JSON has no word for: numpy's numbers, sets."""
     return value.item() if hasattr(value, "item") else list(value)
-
-
-def _why(error):
-    """Why a file could not be read or written: the disk's words, or those of what was in it."""
-    return getattr(error, "strerror", None) or str(error)
 
 
 def _as_text(state):
@@ -431,7 +426,8 @@ class PresetsMixin:
             with whole_file(path) as unfinished, open(unfinished, "w") as f:
                 f.write(text)
         except (OSError, TypeError, ValueError) as e:
-            self.banner.say(f"The settings could not be saved: {_why(e)}", "error", ("Save elsewhere…", self.save_settings))
+            why = why_not_written(e, path)
+            self.banner.say(f"The settings could not be saved: {why}", "error", ("Save elsewhere…", self.save_settings))
             return
         without = ()
         if problem:
@@ -452,7 +448,7 @@ class PresetsMixin:
             with open(path) as f:
                 state = json.load(f)
         except (OSError, ValueError) as e:
-            self._say_not_loaded(path, f"could not be read: {_why(e)}")
+            self._say_not_loaded(path, f"could not be read: {getattr(e, 'strerror', None) or e}")
             return
         if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
             self._say_not_loaded(path, "is not a file of video settings")

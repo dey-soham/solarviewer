@@ -86,6 +86,7 @@ from .icons import IconLabel, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
 from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
+from .tab_order import ReadingOrder
 from .widgets import ElidedLabel, NameLabel, ScrollPage, as_typed, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
@@ -128,14 +129,16 @@ class Rows(QGridLayout):
             self.addWidget(label, row, 0, Qt.AlignTop)
             self.addWidget(_with_note(field, note), row, 1)
             return label
-        put = self.addLayout if isinstance(field, QLayout) else self.addWidget
         if wide:
-            self.addWidget(label, row, 0, 1, 2)
-            put(field, row + 1, 0, 1, 2)
+            both = QVBoxLayout()
+            both.setSpacing(SPACE_XS)  # (a name is nearer to its own field than to the one above)
+            self.addLayout(both, row, 0, 1, 2)
+            both.addWidget(label)
+            (both.addLayout if isinstance(field, QLayout) else both.addWidget)(field)
         else:
             self.addWidget(label, row, 0)
             self.setRowMinimumHeight(row, CONTROL_HEIGHT)
-            put(field, row, 1)
+            (self.addLayout if isinstance(field, QLayout) else self.addWidget)(field, row, 1)
         if not isinstance(field, QLayout):
             label.setBuddy(field)
         return label
@@ -482,39 +485,6 @@ class _KeepsItsSize:
             QSettings("SolarViewer", "SolarViewer").setValue(self._size_key, self.size())
 
 
-def _laid_out(layout):
-    """The widgets of ``layout`` in its order."""
-    for item in map(layout.itemAt, range(layout.count())):
-        if item.widget() is not None:
-            yield item.widget()
-        elif item.layout() is not None:
-            yield from _laid_out(item.layout())
-
-
-def _as_read(widget):
-    """``widget`` and all that is in it, in the order of its layouts; what
-    stands in none (the calendar in a field) comes last."""
-    inside = [] if widget.layout() is None else list(_laid_out(widget.layout()))
-    inside += [child for child in widget.children() if isinstance(child, QWidget) and child not in inside]
-    yield widget
-    for child in inside:
-        if not child.isWindow():
-            yield from _as_read(child)
-
-
-def _order_tabs(parts):
-    """Tab goes through the ``parts`` of a window as one reads them, whatever
-    was made first. Qt orders only what takes the focus now, and some do so only at
-    times (a line of text, while there is a link in it): so for a moment all do."""
-    read = [(widget, widget.focusPolicy()) for part in parts for widget in _as_read(part) if widget.focusProxy() is None]
-    for widget, _policy in read:
-        widget.setFocusPolicy(Qt.StrongFocus)
-    for (before, _policy), (after, _policy) in zip(read, read[1:]):
-        QWidget.setTabOrder(before, after)
-    for widget, policy in read:
-        widget.setFocusPolicy(policy)
-
-
 class _WorkParts:
     """All that is under the head: the banner, the result, the settings and the
     foot, and the job they are for."""
@@ -557,7 +527,6 @@ class _WorkParts:
         middle.addWidget(self.settings)
         whole.addLayout(_under(self.banner, middle), 1)
         whole.addWidget(self.foot)
-        self.parts = (self.banner, self.result_area, self.settings, self.foot)  # as one reads them
 
     # ------------------------------------------------------------ to fill it
     def set_result(self, widget):
@@ -613,6 +582,8 @@ class _WorkParts:
         self.foot.will.setFullText(text)
         # (A reason stands beside the button that it is about)
         self.foot.will.setAlignment(Qt.AlignVCenter | (Qt.AlignRight if why_not else Qt.AlignLeft))
+        if why_not and self.focusWidget() is self.main_button:  # (Qt would give it to another control)
+            self.setFocus()
         self.main_button.setEnabled(not why_not)
         self.main_button.setToolTip(why_not)
         if not self._job:
@@ -688,7 +659,7 @@ class _WorkParts:
         return self.result_area
 
 
-class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
+class WorkWindow(_WorkParts, _KeepsItsSize, ReadingOrder, QDialog):
     """See the module. ``title`` is the window's, ``verb`` that of its main
     button, which ``go()`` answers, ``leave`` that of the button which closes it:
     "Close" where what is set is kept for the next time."""
@@ -742,7 +713,6 @@ class WorkWindow(_WorkParts, _KeepsItsSize, QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         if not event.spontaneous():
-            _order_tabs((self.head, *self.parts))
             # (as long as the button waits, none of the others has the keyboard)
             (self.main_button if self.main_button.isEnabled() else self).setFocus()
 
@@ -763,7 +733,7 @@ class WorkSide(_WorkParts, QWidget):
         self.foot.take_enter()
 
 
-class WorkSides(_KeepsItsSize, QDialog):
+class WorkSides(_KeepsItsSize, ReadingOrder, QDialog):
     """A window with a side for each of the ``choices`` at the left of its head.
     ``make_side(number)`` gives the WorkSide of one, or None if there is none to
     be had, when it is wanted for the first time."""
@@ -807,7 +777,6 @@ class WorkSides(_KeepsItsSize, QDialog):
                 self.sides[number] = side
                 self._pages.addWidget(side)
                 side.foot.ready()
-                _order_tabs((self.head, *(part for each in self.sides.values() for part in each.parts)))
         if side is not None:
             self._pages.setCurrentWidget(side)
         for shown, each in self.sides.items():

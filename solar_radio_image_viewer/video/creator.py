@@ -86,6 +86,7 @@ from .frame_difference import apply_difference, compare, is_ratio, name_of
 from .output import H264_EXTENSIONS, StagedFiles, png_frame, with_extension
 from .lightcurve import (
     COLORS,
+    LEGEND_PT,
     MAX_CURVES,
     LightCurves,
     curve_label,
@@ -280,6 +281,12 @@ def frame_size(options, data_shape, beside=0):
     return _even(width, height)
 
 
+def _curve_names_pt(settings, options):
+    """How large the names of the light curves are written: where letters are larger, to
+    be read from afar, as large as those of the ticks."""
+    return settings["axis_tick_fontsize"] if options.get("text_scale", 1) > 1 else LEGEND_PT
+
+
 def _even(width, height):
     return max(2, int(round(width / 2)) * 2), max(2, int(round(height / 2)) * 2)
 
@@ -304,7 +311,8 @@ def _fitted_size(width, height, aspect, beside, options):
             across = margins["left"] + max(margins["right"], (bar + beside + MARGIN_PT) * px)
         down = margins["bottom"] + (title_height(settings, lines) + MARGIN_PT) * px
         if line_plot:
-            down += under + height * line_plot["height"] / 100
+            names = 1.6 * _curve_names_pt(settings, options) * px if len(line_plot["curves"]) > 1 else 0
+            down += under + height * line_plot["height"] / 100 + names
         if of_height:
             width = max((height - down) * aspect + across, height * aspect)
         else:
@@ -635,7 +643,7 @@ def _draw_frame(
     # The line plot under the image
     light_curves = options.get("light_curves")
     if light_curves is not None and frame.timeline_ax is not None:
-        light_curves.draw(frame.timeline_ax, options.get("current_frame", 0), settings)
+        light_curves.draw(frame.timeline_ax, options.get("current_frame", 0), settings, _curve_names_pt(settings, options))
 
     frame.place(settings, show_axes)
     if beams:

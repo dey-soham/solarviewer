@@ -8,8 +8,8 @@ for the SIMPL LOFAR pipeline, adapted for use within Solar Radio Image Viewer.
 Tools included:
 - Dynamic spectrum viewer: View and clean dynamic spectra FITS files
 - Calibration tables: Plot the gains of CASA calibration tables, and crossphase files
-- Create dynamic spectra: Make dynamic spectra from Measurement Sets (the window
-  needs no casacore: only the machine that runs the engine does)
+- Dynamic spectra from Measurement Sets: Make them (the window needs no casacore:
+  only the machine that runs the engine does)
 - Log files: Read, search and follow the logs of the pipeline, of CASA and of others
 """
 

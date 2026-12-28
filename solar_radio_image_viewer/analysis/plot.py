@@ -20,6 +20,7 @@ from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_tick
 from ..ui.plot_theme import name_style, style_plot
 from ..ui.styles import FONT_CAPTION, RADIUS, SPACE_S, SPACE_XS, text_font, theme_manager, themed
 from ..ui.value_axis import ValueAxis, raised_html
+from ..ui.value_rows import true_minus
 from .time_map import spans
 
 LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
@@ -120,15 +121,15 @@ class Reading:
     lines: list
 
 
-def _reach(track, left, right):
-    """(the highest, the lowest) place of a line, whose ``track`` is (x, y) in
-    pixels, from ``left`` to ``right``; None where it is not there."""
+def _reach(track, left, right, joined):
+    """(the highest, the lowest) place of a curve, whose ``track`` is (x, y) in
+    pixels, from ``left`` to ``right``; None where it is not there. It is a line, if
+    its points are ``joined``."""
     x, y = track
-    if not len(x) or right < x[0] or left > x[-1]:
-        return None
-    ends = np.interp((max(left, x[0]), min(right, x[-1])), x, y)
-    there = np.concatenate([y[slice(*np.searchsorted(x, (left, right)))], ends])
-    return float(there.min()), float(there.max())
+    there = y[slice(*np.searchsorted(x, (left, right)))]
+    if joined and len(x) and right >= x[0] and left <= x[-1]:
+        there = np.concatenate([there, np.interp((max(left, x[0]), min(right, x[-1])), x, y)])
+    return (float(there.min()), float(there.max())) if len(there) else None
 
 
 class _Upright:
@@ -182,7 +183,8 @@ class Values(_Upright, ValueAxis):
             return [""] * len(values)
         if self.logarithmic:
             return [readable_number(10.0**value, 6) for value in values]
-        return even_texts([value / 10.0**self.power for value in values], spacing / 10.0**self.power)
+        texts = even_texts([value / 10.0**self.power for value in values], spacing / 10.0**self.power)
+        return list(map(true_minus, texts))
 
 
 class _Labelled:
@@ -242,7 +244,6 @@ class Marks(QWidget):
     ROW, NAME = 17, 200  # px, of the readout: a row, and how long a name may be there
     STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide that of a frequency is at most
     AWAY = 4  # px, of the mark of a point beyond the scale: half its width, and how far it is from the edge
-    CLIMB = 28  # px that a curve may rise or fall over the length of its name: beyond that it is not beside it
     HALO = 2  # px round a name, in which nothing else is seen
 
     def __init__(self, plot):
@@ -333,13 +334,23 @@ class Marks(QWidget):
     def _paint_beyond(self, painter):
         """An arrow at the edge towards each point that is beyond the scale, as
         the timeline has it."""
-        ground, away = self._plot.ground(), self.AWAY
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(theme_manager.palette["warning"]))
-        for place, above in self._plot.beyond:
-            tip = QPointF(self._plot._screen(place).x(), ground.top() + away if above else ground.bottom() - away)
-            foot = tip.y() + (1.7 if above else -1.7) * away
-            painter.drawPolygon(tip, QPointF(tip.x() - away, foot), QPointF(tip.x() + away, foot))
+        for box, above in self._arrows():
+            tip, foot = (box.top(), box.bottom()) if above else (box.bottom(), box.top())
+            painter.drawPolygon(
+                QPointF(box.center().x(), tip), QPointF(box.left(), foot), QPointF(box.right(), foot),
+            )
+
+    def _arrows(self):
+        """(where it is, whether it points up) of each."""
+        ground, away, high = self._plot.ground(), self.AWAY, 1.7 * self.AWAY
+        return [
+            (QRectF(
+                self._plot._screen(x).x() - away, ground.top() + away if above else ground.bottom() - away - high, 2 * away, high,
+            ), above)
+            for x, above in self._plot.beyond
+        ]
 
     def _paint_names(self, painter):
         """The name of each curve beside it."""
@@ -359,33 +370,44 @@ class Marks(QWidget):
         named = [curve for curve in plot.curves if curve.name]
         if not 1 < len(named) <= NAMED:
             return found  # (the only one needs none)
-        tracks = {id(curve): plot.track_of(curve) for curve in plot.curves}
+        tracks = [(curve, plot.track_of(curve)) for curve in plot.curves]
+        arrows = [box for box, _above in self._arrows()]
         for curve in named:
             size = metrics.horizontalAdvance(curve.name), metrics.height()
-            box = self._room_beside(tracks, curve, size, ground, [taken for _curve, taken in found])
+            box = self._room_beside(tracks, curve, size, ground, [*arrows, *(taken for _curve, taken in found)])
             if box is not None:
                 found.append((curve, box))
         return found
 
     def _room_beside(self, tracks, curve, size, ground, taken):
         """Where the name of ``curve``, of that ``size``, has room: the QRectF
-        nearest to the right end where the curve is level enough, or None."""
+        farthest to the right where the curve is level, or None. Where another lies
+        on the curve, whose name it could be as well, it is only without another place."""
         (width, height), best = size, None
         away = POINT / 2 + self.HALO  # (it covers none of the points)
-        others = [track for key, track in tracks.items() if key != id(curve)]
+        (mine,) = (track for other, track in tracks if other is curve)
+        others = [
+            # (a line through its own points, which has no name, is none that it could be taken for)
+            (track, other.joined, 2 * away if other.name or other.colour != curve.colour else 0)
+            for other, track in tracks if other is not curve
+        ]
         for right in np.arange(ground.right(), ground.left() + width, -width / 3):
             left = right - width
-            reach = _reach(tracks[id(curve)], left, right)
-            if reach is None or reach[1] - reach[0] > self.CLIMB:
+            reach = _reach(mine, left - away, right + away, curve.joined)
+            if reach is None:
                 continue
+            over = [
+                (found, near) for track, joined, near in others
+                if (found := _reach(track, left - away, right + away, joined)) is not None
+            ]
             for top in (reach[0] - away - height, reach[1] + away):
                 box = QRectF(left, top, width, height)
                 if not ground.contains(box) or any(box.intersects(other) for other in taken):
                     continue
-                crossed = (_reach(track, left - away, right + away) for track in others)
-                if any(over is not None and over[0] < box.bottom() + away and over[1] > box.top() - away for over in crossed):
+                gaps = [(max(high - box.bottom(), box.top() - low), near) for (high, low), near in over]
+                if any(gap < away - 0.5 for gap, _near in gaps):
                     continue
-                cost = (ground.right() - right) / 8 + reach[1] - reach[0]
+                cost = (ground.right() - right) / 8 + reach[1] - reach[0] + 1000 * any(gap < near for gap, near in gaps)
                 if best is None or cost < best[0]:
                     best = cost, box
         return best and best[1]

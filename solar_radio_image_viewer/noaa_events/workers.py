@@ -442,7 +442,7 @@ class MovieStillLoader(ThumbnailLoader):
         except (ImportError, RuntimeError) as e:
             raise RuntimeError(MOVIE_NO_STILL) from e
         with session_folder("movie") as folder:
-            # The Helioviewer browser's copy, if it has this one
+            # The copy that Images of the Sun saved, if it has this one
             saved = _noaa_cache.cached_lwa_movie(self.event_date, self.url) if self.event_date else None
             movie = str(saved) if saved else os.path.join(folder, "movie.mp4")
             still = os.path.join(folder, "still.png")
