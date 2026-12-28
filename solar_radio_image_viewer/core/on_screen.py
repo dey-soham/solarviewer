@@ -59,14 +59,23 @@ def _layers_beside(pane, own):
     return layers
 
 
+def time_on_screen(pane):
+    """When the image on screen in ``pane`` was taken, its own or the one that
+    passes: a datetime, a date where the image says no more, or None."""
+    if pane.passing is None:
+        return pane._observation_datetime()
+    picture = pane.passing.picture
+    when = picture.planes[picture.plane].time or record_time(picture.csys_record)
+    return when or observation_time(picture.header or None, pane.passing.path, plain_date=True)
+
+
 def _taken(pane):
-    header = record = None
+    header, record, when = None, None, time_on_screen(pane)
     if pane.passing is not None:  # (what its file says came with its picture)
-        path, picture = pane.passing.path, pane.passing.picture
+        picture = pane.passing.picture
         header, record, plane = picture.header or None, picture.csys_record, picture.planes[picture.plane]
-        when = plane.time or record_time(record) or observation_time(header, path, plain_date=True)
     else:
-        path, plane, when = pane.source_path(), pane.plane_shown(), pane._observation_datetime()
+        path, plane = pane.source_path(), pane.plane_shown()
         try:
             if is_fits(path):
                 header = fits_header(path)

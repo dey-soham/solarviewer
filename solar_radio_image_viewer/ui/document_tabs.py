@@ -250,7 +250,8 @@ class DocumentTabBar(QTabBar):
     def tabSizeHint(self, index):
         size, metrics, text = super().tabSizeHint(index), self.fontMetrics(), self.tabText(index)
         own, widest = (metrics.size(Qt.TextShowMnemonic, words).width() for words in (text, with_widest_digits(metrics, text)))
-        return QSize(min(size.width() + widest - own, TAB_WIDTH), size.height())
+        # (its own can be the wider: a letter draws some digits closer to it, "T4" more than "T2")
+        return QSize(min(size.width() + max(0, widest - own), TAB_WIDTH), size.height())
 
     def minimumTabSizeHint(self, index):
         # Tabs are never squeezed to "Ta…": past the room, they scroll

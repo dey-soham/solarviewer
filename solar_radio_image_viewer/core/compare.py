@@ -544,11 +544,11 @@ class ComparePanel(QWidget):
         layout.addWidget(block)
 
         # The statistics of every pane: the region's, the image's
-        self._region_block, self._region_layout, _aside = self._stats_block(
+        self._region_block, self._region_layout, self._region_hint = self._stats_block(
             "Region", "Draw a rectangle or ellipse on a pane: the panes following it take it too"
         )
         layout.addWidget(self._region_block)
-        self._image_block, self._image_layout, _aside = self._stats_block(
+        self._image_block, self._image_layout, self._image_hint = self._stats_block(
             "Image", "Loads with the images"
         )
         layout.addWidget(self._image_block)
@@ -557,17 +557,18 @@ class ComparePanel(QWidget):
 
     @staticmethod
     def _stats_block(title, hint):
+        """The block, its layout, and the hint that stands there until its table does."""
         block = QWidget()
         block_layout = QVBoxLayout(block)
         block_layout.setContentsMargins(0, 0, 0, 0)
         block_layout.setSpacing(10)
-        row, aside = kicker_row(title, "")
+        row, _aside = kicker_row(title, "")
         block_layout.addWidget(row)
         label = QLabel(hint)
         label.setObjectName("Hint")
         label.setWordWrap(True)
         block_layout.addWidget(label)
-        return block, block_layout, aside
+        return block, block_layout, label
 
     def refresh_stats(self):
         """The tables again, a column per pane, from each pane's own tables."""
@@ -592,8 +593,12 @@ class ComparePanel(QWidget):
                 for row in range(len(IMAGE_STATISTICS)):
                     item = pane.image_stats_table.item(row, 1)
                     self._image_table.item(row, column).setText(item.text() if item else "—")
-        self._region_table.setVisible(any_region)
-        self._image_table.setVisible(any_image)
+        for table, hint, there in (
+            (self._region_table, self._region_hint, any_region),
+            (self._image_table, self._image_hint, any_image),
+        ):
+            table.setVisible(there)
+            hint.setVisible(not there)
 
     def refresh(self):
         """The rows follow the page's panes: letter, name, what it shows."""
@@ -1386,7 +1391,8 @@ class ImagePage(QWidget):
         if self.sync_popover.isVisible():
             self.sync_popover.refresh()
         self.cursor_values.clear()
-        if self.layout_size > 1:
+        # (a page behind the one shown is drawn, too, and has no say then)
+        if self.layout_size > 1 and self.isVisibleTo(self.window()):
             count = len([pane for pane in self.panes if pane.current_image_data is not None])
             said = f"{count} image{'s' if count != 1 else ''}"
             said += "".join(f" · {what} synced on {letters}" for what, letters in shared)

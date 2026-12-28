@@ -32,7 +32,7 @@ import math
 import re
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPalette, QRegExpValidator, QValidator
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -272,7 +272,8 @@ def with_widest_digits(metrics, text):
     """``text`` with the widest digit for each of its digits: what to measure
     for the room of a text with a time in it. With the width of its own digits
     its neighbours would move to and fro as images are played."""
-    return re.sub(r"[0-9]", max("0123456789", key=metrics.horizontalAdvance), text)
+    exact = QFontMetricsF(metrics)  # (in whole pixels most digits are as wide as the widest)
+    return re.sub(r"[0-9]", max("0123456789", key=exact.horizontalAdvance), text)
 
 
 def elided_path(metrics, path, width):
