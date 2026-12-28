@@ -410,6 +410,7 @@ class _Corona(QObject):
         self.changed.connect(show)
         row = _side_by_side(combo, spin)
         row.layout().setStretchFactor(combo, 1)
+        combo.setMinimumWidth(FIELDS // 3)  # (it has what the number leaves, also where letters are wider than here)
         part.add_row("Model", row, note=says)
 
     def _choose(self, name, times):
@@ -775,8 +776,8 @@ class _Sun(_Part):
             said = {  # what it is, the words after it, and what is copied
                 "Distance": (distance, "au", f"{distance} au"),
                 "Radius": (radius, arcmin, f"{radius} {arcmin}"),
-                "P": (f"{sun.p:.2f}°", f"to the {'west' if sun.p < 0 else 'east'} of celestial north"),
-                "B0": (f"{sun.b0:.2f}°", f"with the {'south' if sun.b0 < 0 else 'north'} pole towards us"),
+                "P": (f"{sun.p:.2f}°", f"(to the {'west' if sun.p < 0 else 'east'} of celestial north)"),
+                "B0": (f"{sun.b0:.2f}°", f"(with the {'south' if sun.b0 < 0 else 'north'} pole towards us)"),
                 "L0": (f"{sun.l0:.2f}°", "of Carrington longitude"),
                 "rotation": (f"{sun.rotation:.2f}", f"({sun.rotation % 1:.0%} of it has passed)"),
             }

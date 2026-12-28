@@ -421,6 +421,13 @@ class PaneTimeline(QObject):
         return self._of
 
     @property
+    def chosen(self):
+        """What the user has measured of the images: the same after a step, another once
+        the region, or what is shown of the images, was changed."""
+        settings = self._of and self._of.settings
+        return self._region_was, settings and (settings.stokes, settings.threshold, settings.sun_radius)
+
+    @property
     def curve_words(self):
         """What the curve shows, and of what: ("Peak", "whole image")."""
         return QUANTITIES[self.quantity].label, self._region_name()
@@ -723,6 +730,14 @@ class PaneTimeline(QObject):
         pane has read it."""
         opened = self._opened
         return opened is not None and self._signed.get(opened[0], opened) != opened
+
+    @property
+    def opened(self):
+        """The file_signature of the file of the pane's image, as it was when the pane
+        has read it. None if it was only converted."""
+        opened = self._opened
+        own = opened is not None and opened[0] == os.path.abspath(self._pane.source_path())
+        return opened if own else None
 
     def _plays(self):
         """Whether its images are played."""

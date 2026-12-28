@@ -41,6 +41,7 @@ from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.controls import Section, Switch
+from ..ui.geometry import bring_forward
 from ..ui.plot_window import how_to_go_about
 from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
@@ -749,8 +750,7 @@ class Page(QWidget):
         self.model.pane.close_overview()
         window, canvas = self.window(), self.model.pane.canvas
         there = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
-        canvas.window().raise_()
-        canvas.window().activateWindow()
+        bring_forward(canvas.window(), stays=True)
         if window.frameGeometry().intersects(there):
             window.hide()
 
@@ -766,10 +766,7 @@ class Page(QWidget):
         self.come_back()
 
     def come_back(self):
-        window = self.window()
-        window.show()
-        window.raise_()
-        window.activateWindow()
+        bring_forward(self.window())
 
     # ------------------------------------------------------- what it shows
     @property

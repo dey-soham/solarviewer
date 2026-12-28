@@ -8,10 +8,12 @@ lend, gets the drawings of the other lists of files.
 
 A modal dialog moves on its own: GNOME attaches it to the window it belongs
 to, where it opens glued to that window's title bar and can't be moved apart
-from it. The modal dialogs of a window passed to ``free_modal_dialogs`` are
-let go of it as they open: still modal and opened over it, but moved around
-freely, as the other windows of the application are. Short questions (message
-boxes, input prompts) and file pickers stay attached, as is usual for them.
+from it. Where the desktop does that, the modal dialogs of a window passed to
+``free_modal_dialogs`` are let go of it as they open: still modal and opened over
+it, but moved around freely, as the other windows of the application are. (On
+Wayland one that is let go of could fall behind the window that waits for it.)
+Short questions (message boxes, input prompts) and file pickers stay attached, as
+is usual for them.
 """
 
 import os
@@ -29,6 +31,7 @@ from PyQt5.QtWidgets import (
     QTreeView,
 )
 
+from . import geometry
 from .errors import dress
 from .icons import icon
 from .qt_exit import before_qt_exit
@@ -55,6 +58,7 @@ class _Watch(QObject):
             and obj.isWindow()
             and obj.isModal()
             and _registered(obj.parentWidget())
+            and geometry.fastens_dialogs()
         ):
             handle = obj.windowHandle()
             if handle is not None:

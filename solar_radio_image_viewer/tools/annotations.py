@@ -713,7 +713,7 @@ class AnnotationsMixin:
             self.annotation_checkpoint()
             existing["text"] = words
         self._annot_changed()
-        if self.annotations_can_be_held():
+        if self.annotations_can_be_held() and not editor.clicked_away:
             self.canvas.setFocus()
 
     # ------------------------------------------------------------------

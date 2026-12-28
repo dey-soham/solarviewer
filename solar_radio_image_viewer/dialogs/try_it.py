@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import QAbstractButton, QAction, QSizePolicy
 from ..core.moved import PAGE, THERE_FOR
 from ..core.places import BETWEEN, COMMANDS
 from ..core.pointing import part_of
+from ..ui.geometry import bring_forward
 from ..ui.widgets import link_button
 
 _NAMES = {command.place: name for name, command in COMMANDS.items()}
@@ -134,9 +135,7 @@ class TryIt:
         return True
 
     def _come_back(self):
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        bring_forward(self)
 
     def refresh_try_links(self):
         """Each Try it link is there if the main window has its command, and

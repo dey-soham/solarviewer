@@ -34,15 +34,18 @@ from PyQt5.QtWidgets import (
     QListView,
     QMenu,
     QMenuBar,
+    QPlainTextEdit,
     QProxyStyle,
     QSlider,
     QStyle,
     QStyleOptionMenuItem,
+    QTextEdit,
     QWidget,
 )
 
 from . import geometry, tooltips
 from .controls import SliderClicks, SplitButton
+from .focus_ring import keys_in_use
 from .free_dialogs import watch_dialog
 from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark, small_ink, width_of
 from .qt_exit import before_qt_exit
@@ -388,7 +391,7 @@ def _place_list(container):
     if rows < len(heights):
         width += view.verticalScrollBar().sizeHint().width()
     at = box.mapToGlobal(QPoint(0, 0))
-    room = geometry.screen_round(at + QPoint(box.width() // 2, box.height() // 2))
+    room = geometry.room_round(box)
     if width <= box.width() + SPACE_XS:  # (not wider by a hair: the rows have that much to spare)
         width = box.width()
     width = min(width, room.width())
@@ -423,25 +426,85 @@ def _source_of(menu):
         if source.isVisible() and isinstance(source, (QMenu, QMenuBar, QAbstractButton)):
             return source
     # (one that a page fills anew each time is only told where to come up: at the foot of a button)
-    above, pointed_at = (QApplication.widgetAt(place) for place in (menu.pos() + QPoint(1, -SPACE_S), QCursor.pos()))
+    above, pointed_at = (_widget_at(place, menu) for place in (menu.pos() + QPoint(1, -SPACE_S), QCursor.pos()))
     return next((one for one in (menu.parentWidget(), above, pointed_at) if isinstance(one, QAbstractButton)), None)
+
+
+def _widget_at(place, menu):
+    """The widget at ``place``. On Wayland, where Qt takes every window to be at one
+    place, that of the window which the ``menu`` belongs to."""
+    if not geometry.on_wayland() or menu.parentWidget() is None:
+        return QApplication.widgetAt(place)
+    window = menu.parentWidget().window()
+    return window.childAt(window.mapFromGlobal(place))
+
+
+def _part_of(source, menu):
+    """Of what the ``menu`` came out of, the word of the menu bar, or the whole button."""
+    if isinstance(source.parentWidget(), SplitButton):  # (its arrow opens it for both halves)
+        source = source.parentWidget()
+    place = source.actionGeometry(menu.menuAction()) if isinstance(source, QMenuBar) else source.rect()
+    place.moveTopLeft(source.mapToGlobal(place.topLeft()))
+    return place
+
+
+def _held(menu):
+    """Whether Qt has put the ``menu`` at the very edge of a screen, to keep it there."""
+    screen, place = geometry.screen_round(menu.geometry().center()), menu.geometry()
+    return (
+        place.left() == screen.left() or place.right() == screen.right()
+        or place.top() == screen.top() or place.bottom() == screen.bottom()
+    )
+
+
+def _let_go(menu):
+    """A ``menu`` that Qt holds at the edge of a screen, on Wayland, where that may be
+    another one than its window is on (geometry.room_round): it is put where it came
+    out of, and if nothing is known of that, at the pointer."""
+    wide, high = menu.width(), menu.height()
+    source = None if QApplication.mouseButtons() & Qt.RightButton else _source_of(menu)
+    has_keys = QApplication.focusWidget() if keys_in_use() else None
+    if source is None and isinstance(has_keys, QAbstractButton):
+        source = has_keys
+    room = geometry.room_round(source or menu.parentWidget() or QApplication.activeWindow() or menu)
+    if isinstance(source, QMenu):
+        # (its first entry in line with the one that it is of, as Qt has it)
+        x, y = source.x() + source.width() + 1, source.y() + source.actionGeometry(menu.menuAction()).top() - INSET
+        if x + wide > room.right() + 1:
+            x = source.x() - 1 - wide
+    elif source is not None:
+        place = _part_of(source, menu)
+        x, y, above = place.left(), place.bottom() + 1 + SPACE_XS, place.top() - SPACE_XS - high
+        if 0 < menu.x() - place.right() <= 2 * SPACE_S:  # (beside it, as those of the tools)
+            x, y, above = menu.x(), place.top(), place.bottom() + 1 - high
+        elif not isinstance(source, QMenuBar):
+            x = geometry.edge_along(place, wide, geometry.window_under(source).geometry())
+        if y + high > room.bottom() + 1 and above >= room.top():
+            y = above
+    elif has_keys is not None:  # (it was told a place of its own)
+        x, y = menu.x(), menu.y()
+    else:
+        x, y = QCursor.pos().x(), QCursor.pos().y()
+        if y + high > room.bottom() + 1 and y - high >= room.top():
+            y -= high
+    menu.move(max(min(x, room.right() + 1 - wide), room.left()), max(min(y, room.bottom() + 1 - high), room.top()))
 
 
 def _stand_apart(menu):
     """A little space between a ``menu`` and the button, the word of the menu bar,
     or the menu at its right, that it came out of: Qt has them touch. Out of a
     button it stays over the window, if it can."""
+    if geometry.on_wayland() and _held(menu):
+        _let_go(menu)
+        return
     x, y, source = menu.x(), menu.y(), _source_of(menu)
-    room = geometry.screen_round(menu.geometry().center())
+    room = geometry.room_round(source or menu, menu.geometry().center())
     if isinstance(source, QMenu):
         # (Qt has it far off at the left where the other one touches the right edge of the screen)
         if x < source.x() and source.x() - 1 - menu.width() >= room.left():
             x = source.x() - 1 - menu.width()
     elif source is not None:
-        if isinstance(source.parentWidget(), SplitButton):  # (its arrow opens it for both halves)
-            source = source.parentWidget()
-        place = source.actionGeometry(menu.menuAction()) if isinstance(source, QMenuBar) else source.rect()
-        place.moveTopLeft(source.mapToGlobal(place.topLeft()))
+        place = _part_of(source, menu)
         if -2 <= y - place.bottom() - 1 <= SPACE_XS:
             y = place.bottom() + 1 + SPACE_XS
         elif abs(y + menu.height() - place.top()) <= 2:
@@ -502,7 +565,10 @@ class _MenuStyle(QProxyStyle):
     def polish(self, what):
         if isinstance(what, QMenu):  # (one within another has this style from it, before the application's is asked)
             self._popups.dress(what)
-            if what.objectName() == "qt_edit_menu":  # Qt's own, of a line to type in
+            whose = what.parentWidget()
+            whose = whose and (whose.focusProxy() or whose)  # (of a text it is the viewport's)
+            if what.objectName() == "qt_edit_menu" or isinstance(whose, (QLabel, QPlainTextEdit, QTextEdit)):
+                # Qt's own, of a line to type in and of words
                 for action in what.actions():
                     action.setIcon(QIcon())  # (the desktop's, of another family, and of one grey in both themes)
                     action.setText(action.text().replace("Select All", "Select all"))

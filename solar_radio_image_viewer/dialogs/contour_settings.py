@@ -301,7 +301,7 @@ class ContourSettingsDialog(LiveWindow):
         self.options = dict(default_contour_options(), **(options or {}))
         self._before = [dict(layer) for layer in self.layers], dict(self.options), self._switched_on()
         self._row = next((at for at, layer in enumerate(self.layers) if layer.get("enabled", True)), 0)
-        self._others = {}  # (a set's id, a kind of numbers) -> the levels it had in it
+        self._others = {}  # (a set's id, a kind of numbers) -> the set as it was with these
         self.filling = True  # (until its fields are there to be read)
 
         self.set_result(self._list_of_sets())
@@ -627,14 +627,25 @@ class ContourSettingsDialog(LiveWindow):
             return
         viewer = self.parent()
         self.set_subject(f"On {image_words(viewer.source_path())[0]}")
-        drawn = {layer.get("id"): layer for layer in viewer.contour_layers}
+        drawn = [contour_layer_settings(layer) for layer in viewer.contour_layers]
+        for layer, now in zip(self.layers, drawn):
+            if layer["id"] == now["id"] and layer["follows"]:
+                layer["external_image"] = now["external_image"]
+        if (drawn, viewer.contour_options) != (self.layers, self.options) and not self._typed.isActive():
+            # (set in the card of the page Display, say, or gone on to another image, another unit or other pixels)
+            self.layers, self.options = drawn, dict(viewer.contour_options)
+            self._show_all_sets()
+            return
         for at, layer in enumerate(self.layers):
-            of = drawn.get(layer["id"])
-            if layer["follows"] and of is not None and of["external_image"] != layer["external_image"]:
-                layer["external_image"] = of["external_image"]
             self._show_on_item(self.layer_list.item(at), layer)
+        self._name_values(self.layers[self._row])
         self._show_what_matters()
         self._say_what_is_drawn()
+
+    def kept_sets(self):
+        """The sets that this window can bring back, beside those that are drawn: as they were
+        before it was opened, and with their levels in other numbers."""
+        return [*self._before[0], *self._others.values()]
 
     def changeEvent(self, event):
         # Come back to, the picture may be a difference, or not any more
@@ -755,18 +766,21 @@ class ContourSettingsDialog(LiveWindow):
         before = layer["level_type"]
         if self.filling or kind == before:
             return
-        self._others[layer["id"], before] = layer["pos_levels"], layer["neg_levels"]
+        self._others[layer["id"], before] = dict(layer)
         first = FIRST_LEVELS[kind] or (100, 500, 1000, 5000, 10000)
         if kind == "absolute" and not self.for_video:
             first = self.parent().round_levels(layer["id"]) or first
-        above, below = self._others.get((layer["id"], kind), (first, first if layer["neg_levels"] else ()))
-        self._write(self.pos_levels_edit, above, kind)
-        self._write(self.neg_levels_edit, below, kind)
+        its = self._others.get((layer["id"], kind), {"pos_levels": first, "neg_levels": first if layer["neg_levels"] else ()})
+        self._write(self.pos_levels_edit, its["pos_levels"], kind)
+        self._write(self.neg_levels_edit, its["neg_levels"], kind)
         self.changed()
 
     @staticmethod
-    def _write(field, levels, kind):
-        field.setText(write_levels([in_numbers(level, kind) for level in levels]))
+    def _in_field(levels, kind):
+        return write_levels([in_numbers(level, kind) for level in levels])
+
+    def _write(self, field, levels, kind):
+        field.setText(self._in_field(levels, kind))
 
     def _stokes_chosen(self, *_):
         if not self.filling:
@@ -954,8 +968,7 @@ class ContourSettingsDialog(LiveWindow):
             self.stokes_combo.setCurrentText(layer["stokes"])
             self.threshold_spin.setValue(layer["threshold"])
             kind = layer["level_type"]
-            values = self.level_type_combo.findData("absolute")
-            self.level_type_combo.setItemText(values, self._unit(layer) or NUMBERS_OF["absolute"][0])
+            self._name_values(layer)
             self.level_type_combo.setCurrentIndex(max(self.level_type_combo.findData(kind), 0))
             self._write(self.pos_levels_edit, layer["pos_levels"], kind)
             self._write(self.neg_levels_edit, layer["neg_levels"], kind)
@@ -983,9 +996,10 @@ class ContourSettingsDialog(LiveWindow):
         self._show_what_matters()
         self._say_what_is_drawn()
 
-    def _unit(self, layer):
-        """The unit of the image that ``layer`` is of, "" where it is not known."""
-        return "" if self.for_video else self.parent().contour_unit(layer)
+    def _name_values(self, layer):
+        """Levels that are values go by the unit of the image that ``layer`` is of, where it is known."""
+        unit = "" if self.for_video else self.parent().contour_unit(layer)
+        self.level_type_combo.setItemText(self.level_type_combo.findData("absolute"), unit or NUMBERS_OF["absolute"][0])
 
     def _from_fields(self, layer):
         """``layer`` with the settings that the fields say."""
@@ -1023,12 +1037,12 @@ class ContourSettingsDialog(LiveWindow):
 
     def _levels_from_fields(self, layer, kind):
         """The levels as they are typed, in the numbers of a layer. While one of them is
-        no number they are as they were."""
+        no number they are as they were (as they are, to the last digit, if nobody typed)."""
+        typed = self.pos_levels_edit.text(), self.neg_levels_edit.text()
+        if (kind, *typed) == (layer["level_type"], *(self._in_field(layer[name], kind) for name in ("pos_levels", "neg_levels"))):
+            return {}
         try:
-            above, below = (
-                [level_of(number, kind) for number in read_levels(field.text())]
-                for field in (self.pos_levels_edit, self.neg_levels_edit)
-            )
+            above, below = ([level_of(number, kind) for number in read_levels(text)] for text in typed)
         except ValueError:
             return {}
         went_with = layer["level_type"] == kind and layer["neg_levels"] and layer["neg_levels"] == layer["pos_levels"]

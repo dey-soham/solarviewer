@@ -142,9 +142,12 @@ class _Fitting(FittingLabel):
 class _Told(Bubble):
     """The bubble beside a picture of the page."""
 
+    WIDE = 360  # px: the peak of a difference, and why there is none, are to be read whole
+
     def show_beside(self, cell, area, lines, image, pictured):
         """Over the ``cell`` in the ``area`` (QRects of the page) of the pictures, or
         under it, or, where there is room for neither, beside it."""
+        self.WIDEST = min(self.WIDE, area.width() - 2 * (SPACE_XS + SPACE_S))
         self.show_at(cell.center(), lines, image, pictured)
         room = area.adjusted(-self.SHADOW, -self.SHADOW, self.SHADOW, self.SHADOW)
         x, over, under = self.x(), cell.top() - SPACE_XS + self.SHADOW - self.height(), cell.bottom() + SPACE_XS - self.SHADOW
@@ -685,6 +688,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self.layout().activate()
             self._pane.cursor_readout.refresh()  # (what can be done now)
         self._suit_size()
+        was_there = self.grid.cells.holds(self.grid.current)
         self.grid.arrange(numbers, self._picture_size(), headings, named)
         self._find_all_ranges()
         self._one_range_part.want(bool(numbers.size))
@@ -693,7 +697,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._say_left_out(self._pane.timeline.left_out if table is None else [])
         self._tell_title()
         self._offer_ways()
-        self._mark()
+        self._mark(anew=not was_there)
         self._tell_marks()
         self._show_foot()
         self._want()
@@ -738,11 +742,11 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         place = (pane if pane.timeline.along_planes else pane.timeline).place_on_screen()
         return self._numbers.get(images[place], -1) if 0 <= place < len(images) else -1
 
-    def _mark(self):
+    def _mark(self, anew=False):
         """The image on screen is marked, and seen where they are in the order
-        of time."""
+        of time. ``anew``: it had no picture till now, as with a file filter."""
         number = self._on_screen()
-        if number != self.grid.current:
+        if number != self.grid.current or anew:
             self.grid.set_current(number)
             if self._order == "time":
                 self.grid.bring_into_sight(number)
@@ -969,7 +973,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         when, frequency = self._time_and_frequency(path)
         name = os.path.basename(path.rstrip("/"))
         said = [name if when is None else f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UTC"]
-        said += self._its_peak(number)
+        said += (text[:1].upper() + text[1:] for text in self._its_peak(number))  # (a reason can begin small)
         if frequency is not None:
             said += frequency_names([frequency])
         if number in marks.apart:

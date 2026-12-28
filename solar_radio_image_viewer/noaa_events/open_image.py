@@ -12,6 +12,7 @@ from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from ..processing.rotation import TURNS
 from ..ui.busy import busy
+from ..ui.geometry import bring_forward
 from ..ui.timeline import EPOCH
 
 FOLLOW_MS = 150  # at most this often, as images are played
@@ -145,9 +146,7 @@ class OpenImage(QObject):
                 f"{rings[0][2] if one else f'{len(rings)} active regions'} marked where {'it was' if one else 'they were'} at {when:%H:%M:%S}",
                 *(f"{words}: {', '.join(names)}" for words, names in notes if names),
             )
-            host = self._host()
-            host.raise_()
-            host.activateWindow()
+            bring_forward(self._host(), stays=True)
         return behind, outside
 
     def open_spectrum(self, path):

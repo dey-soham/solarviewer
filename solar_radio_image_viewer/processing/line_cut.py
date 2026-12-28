@@ -42,7 +42,8 @@ class Line:
         part = np.searchsorted(self._reach, self.along, side="right") - 1
         part = np.clip(part, 0, len(self.corners) - 2)
         away = np.diff(self.corners, axis=0)[part]
-        away /= np.hypot(*away.T)[:, np.newaxis]
+        length = np.hypot(*away.T)[:, np.newaxis]
+        away = np.divide(away, length, out=np.zeros_like(away), where=length > 0)  # (a point has no side)
         offset = np.arange(width) - (width - 1) / 2
         return (
             self.x[:, np.newaxis] - away[:, 1:] * offset,

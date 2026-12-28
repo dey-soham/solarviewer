@@ -18,6 +18,7 @@ import threading
 import numpy as np
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
+from ..core.places import menu_path
 from ..dialogs.form import readable_number
 from ..processing.casa_tasks import CasaMissing, CasaTask
 from ..processing.regions import region_pixels
@@ -42,6 +43,10 @@ NOT_SETTLED = "Did not settle: draw the region closer around the source."
 NOTHING_FOUND = "Did not settle: draw the region closer around the source, or set the background to zero."
 FAILED = "The source could not be fitted. Draw the region around a single source, a little larger than it."
 TOO_LONG = "The fit took too long. Draw a smaller region, around a single source."
+WRITTEN_AGAIN = (
+    "The file was written again after it was opened, and no longer holds what is on the screen. "
+    f"{menu_path('read again')} shows what it holds now."
+)
 STOPPED = "CASA's imfit stopped with an error."
 
 _running = set()  # the CasaTasks of all the panes
@@ -214,6 +219,9 @@ class SourceFits(QObject):
         pane, fit = self._pane, self._fits[region.key]
         fit.image, fit.place = pane.current_image_data, _place(region)
         held = region_pixels(*fit.place, fit.image.shape)
+        if pane.written_again() is not None:  # (CASA would fit another image)
+            self._cannot(fit, WRITTEN_AGAIN)
+            return
         try:
             if held is None:
                 raise ValueError("no pixel in it")
@@ -221,9 +229,7 @@ class SourceFits(QObject):
             box = imfit_box(pane.roi_at_full_resolution(held[0]), pane._full_image_shape)
         except ValueError as e:
             logger.info("No box to fit in: %s", e)
-            fit.problem = TOO_SMALL
-            self.changed.emit()
-            self._soon.start(0)
+            self._cannot(fit, TOO_SMALL)
             return
         # CASA fits only the planes an image has: of L, V/I and the like that is
         # Stokes I. (The file of a difference holds what is shown alone)
@@ -238,6 +244,12 @@ class SourceFits(QObject):
         }, FITTER)
         _running.add(task)
         threading.Thread(target=self._run, args=(task,), name="fit", daemon=True).start()
+
+    def _cannot(self, fit, why):
+        """The source is not looked for: ``why``. The next one may be."""
+        fit.problem = why
+        self.changed.emit()
+        self._soon.start(0)
 
     def _run(self, task):
         """On a thread, which waits for the process."""

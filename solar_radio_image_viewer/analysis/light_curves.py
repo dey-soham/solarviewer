@@ -5,7 +5,6 @@ or, with images of several frequencies, one for each frequency.
 
 import numpy as np
 
-from ..core.light_curve import standing_out
 from .along import TimeAxis
 from .curves import CurvesPage
 from .output import Drawing, Sheet
@@ -68,8 +67,8 @@ class LightCurvesPage(CurvesPage):
         """Which of the ``values`` on ``track`` are those of a broken image."""
         table = self.model.table(region)
         if table is None or self.quantity in NUMBER_OF_A_PIXEL:
-            return ()
-        return standing_out(values, table.done[track.places])
+            return []
+        return self.model.standing_out(track, values, table.done[track.places])
 
     def _median(self, track, values):
         """Of the values in the time shown; NaN where that is nothing to
@@ -112,7 +111,7 @@ class LightCurvesPage(CurvesPage):
             for key, region, track, _curve in self._entries:
                 if key not in self.hidden:
                     values = self.model.values(region, self.quantity)[0][track.places]
-                    there = track.x[list(self._standing_out(track, region, values))]
+                    there = track.x[self._standing_out(track, region, values)]
                     found.update(there[(there >= low) & (there <= high)].tolist())
         apart = self._of_apart(sorted(found), "the scale", self, "without_apart", "Show it" if len(found) == 1 else "Show them")
         return [*super().remarks(), *([apart] if apart else [])]

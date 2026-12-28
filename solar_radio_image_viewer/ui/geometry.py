@@ -1,5 +1,9 @@
 """
-Window sizes that fit the screen they open on.
+Window sizes that fit the screen they open on, where on it what pops up may stand, and
+a window in front of the others.
+
+Wayland tells no program where its windows stand. Qt 5 takes each of them to begin at
+the corner of all screens together, which may be on another screen than the one it is on.
 """
 
 import os
@@ -68,6 +72,54 @@ def screen_round(point):
     """The free area of the screen that ``point`` is on, a QRect: what pops up
     there keeps within it."""
     return (QApplication.screenAt(point) or QApplication.primaryScreen()).availableGeometry()
+
+
+def on_wayland():
+    return QApplication.platformName() == "wayland"
+
+
+def room_round(widget, point=None):
+    """Where what pops up out of ``widget`` keeps within, a QRect: the free area of the
+    screen that it is on (or that ``point`` is on). On Wayland that is its window if it
+    fills the screen, and else as much round it as if it stood in the middle."""
+    if not on_wayland():
+        return screen_round(widget.mapToGlobal(widget.rect().center()) if point is None else point)
+    window = window_under(widget)
+    here, screen = window.geometry(), available_size(window)
+    if window.isMaximized() or window.isFullScreen():
+        return here
+    wide, high = (max(0, all_ - its) // 2 for all_, its in (
+        (screen.width(), here.width()), (screen.height(), here.height())))
+    return here.adjusted(-wide, -high, wide, high)
+
+
+def bring_forward(window, stays=False):
+    """Show ``window`` in front of the others, with the keys: open already or minimized,
+    too. On Wayland no program can raise a window that is there; but one that comes is in
+    front. So it goes for a moment and comes again, at a place that the desktop chooses:
+    not one that ``stays`` (the main window, as a tool shows an image in it), nor one that
+    others belong to, which would be left behind."""
+    if window.isMinimized():
+        window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
+    if (
+        on_wayland() and not stays and window.isVisible() and not window.isActiveWindow()
+        and not window.isModal() and not _has_windows(window)
+    ):
+        window.hide()
+    window.show()
+    window.raise_()
+    window.activateWindow()
+
+
+def _has_windows(window):
+    """Whether one that belongs to ``window`` is open."""
+    for one in QApplication.topLevelWidgets():
+        owner = one.parentWidget() if one.isVisible() else None
+        while owner is not None:
+            if owner.window() is window:
+                return True
+            owner = owner.window().parentWidget()
+    return False
 
 
 def fit_to_screen(window, width, height, fraction=0.9):
