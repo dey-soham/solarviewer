@@ -27,7 +27,7 @@ from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
 from ..ui.activity import Spinner
 from ..ui.batch import processes_at_once
-from ..ui.batch_window import BatchWindow, Waits, hint
+from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, hint
 from ..ui.download_parts import LinkText, _escape, _label, _muted, ask_in_background
 from ..ui.icons import set_icon
 from ..ui.images_choice import ONE, base, how_many
@@ -560,8 +560,8 @@ class PhaseShiftDialog(BatchWindow):
         return f"{self.VERB} in {how_many(files)}" if len(files) > 1 else self.VERB
 
     def bytes_made(self, kinds, files):
-        planes = self.stokes() not in ("All", "Split")
-        each = [kind.bytes / (len(kind.stokes) if planes else 1) for kind in kinds if not kind.trouble]
+        alone = self.stokes() not in (TOGETHER, APART)
+        each = [kind.bytes / (len(kind.stokes) if alone else 1) for kind in kinds if not kind.trouble]
         return sum(each) / len(each) * len(files) if each else None
 
     def seconds(self, kinds, files):

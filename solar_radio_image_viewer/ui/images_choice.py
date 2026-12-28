@@ -40,6 +40,11 @@ def base(path):
     return os.path.basename(path.rstrip("/\\"))
 
 
+def _plain(path):
+    """``path`` without the slash that may stand at the end of a CASA image's."""
+    return os.path.normpath(path) if path else ""
+
+
 def how_many(images, noun=("image", "images")):
     """"1 image", "59 images"."""
     n = images if isinstance(images, int) else len(images)
@@ -106,8 +111,8 @@ class ImagesChoice(QObject):
 
     def __init__(self, window, image=""):
         super().__init__(window)
-        self.window, self.image = window, image or ""
-        self.folder, pattern = beside(image)
+        self.window, self.image = window, _plain(image)
+        self.folder, pattern = beside(self.image)
         self.patterns = (pattern,)  # the first of them that there are images of
         self.chosen = []
         self.which = FOLDER
@@ -326,10 +331,11 @@ class ImagesChoice(QObject):
 
     def look_at(self, image):
         """The main window shows ``image`` now."""
+        image = _plain(image)
         if image == self.image:
             return
         its_folder = self.image and self.folder == os.path.dirname(self.image)
-        self.image = image or ""
+        self.image = image
         if image and (its_folder or not self.folder):
             self.folder, pattern = beside(image)
             self.patterns = (pattern,)
