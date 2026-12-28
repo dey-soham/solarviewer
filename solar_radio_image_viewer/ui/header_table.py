@@ -37,6 +37,7 @@ class _WrappingTable(QTableWidget):
         self.verticalHeader().setVisible(False)
         self.verticalHeader().setMinimumSectionSize(1)
         self.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.horizontalHeader().setHighlightSections(False)  # (bold over a chosen row)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
 
     def resizeEvent(self, event):
@@ -91,6 +92,11 @@ class ValuesTable(_WrappingTable):
                 item.setTextAlignment(Qt.AlignLeft | Qt.AlignTop)
                 self.setItem(row, column, item)
         self.resizeColumnToContents(0)
+        themed(self, self._tint)
+
+    def _tint(self, palette):
+        for row in range(self.rowCount()):
+            self.item(row, 0).setForeground(QColor(palette["text_2"]))
 
 
 class HeaderTable(_WrappingTable):

@@ -568,11 +568,14 @@ class SpectraSavingMixin:
             cmap=canvas._cmap, mode=canvas._scale_mode, gamma=canvas._gamma,
         )
 
+    def _unit(self):
+        """What the file says its values are in, "" if it does not."""
+        return str(self._header_of(self._image_index).get("BUNIT", "")).strip()
+
     def _values_name(self, original=False):
         """What the values shown (or the file's own, ``original``) are, for
         a figure's colorbar."""
-        name = "Intensity"
-        unit = str(self._header_of(self._image_index).get("BUNIT", "")).strip()
+        name, unit = "Intensity", self._unit()
         if unit.lower() in ("amplitude", "intensity", "power", "flux", "flux density"):
             # (what is measured, not its unit: "Amplitude" in this package's own spectra)
             name, unit = unit.capitalize(), ""

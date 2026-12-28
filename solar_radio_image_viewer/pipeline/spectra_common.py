@@ -150,8 +150,10 @@ def folder_apart(path, others):
     return os.path.join(*parts[-count:])
 
 
-# The percentiles between which each choice of Limits puts the colours
+AUTO = "auto"  # without the channels that have interference (spectra_range.py)
+# The percentiles between which each rule for the range puts the colours
 PERCENTILES = {
+    AUTO: (0.5, 99.5),
     "0-100%": (0.0, 100.0),
     "0.1-99.9%": (0.1, 99.9),
     "0.5-99.5%": (0.5, 99.5),

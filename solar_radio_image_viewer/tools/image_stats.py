@@ -15,7 +15,7 @@ from ..processing.rms import noise_box
 from ..processing.sky_view import plain_position, position_text
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
-from ..ui.errors import say_image_needed
+from ..ui.errors import RADIO_NEEDED, say_image_needed
 from ..ui.widgets import link_button
 from .roi_stats import highest_at, pixels_left_out
 
@@ -227,7 +227,7 @@ class ImageStatsMixin:
             say_image_needed(self)
             return
         if not self.noise_box.isVisibleTo(self.measure_page):
-            self.show_status_message("This is no radio image: its noise is not measured")
+            self.show_status_message(RADIO_NEEDED)
             return
         self.page.show_page("Measure")
         self.measure_page.ensureWidgetVisible(self.noise_box)

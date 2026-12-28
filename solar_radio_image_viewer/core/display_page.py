@@ -39,8 +39,8 @@ from ..ui.overlay_row import OverlayRow
 from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
-from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S, set_tone
-from ..ui.widgets import inline_unit, link_button, segmented, take_comma
+from ..ui.styles import SPACE_L, SPACE_S, set_tone
+from ..ui.widgets import field_row, inline_unit, link_button, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
@@ -49,7 +49,6 @@ from .radial_filter import MODES
 
 logger = logging.getLogger(__name__)
 
-FIELDS_AT = 88  # pixels from the left edge of every row to its field
 # The rules of the range with a button (modes of presets.AUTO_RANGES), and those
 # behind its last one: ZScale too, which is a stretch that has a range of its own
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
@@ -69,23 +68,6 @@ def _rows_of(widget, spacing):
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(spacing)
     return layout
-
-
-def _row(name, *fields):
-    """A row of the page: its ``name``, and from FIELDS_AT on its ``fields``, of
-    which the first takes the room there is."""
-    row = QWidget()
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(SPACE_S)
-    label = QLabel(name)
-    label.setObjectName("Label")
-    label.setFixedWidth(FIELDS_AT - SPACE_S)
-    layout.addWidget(label)
-    for index, field in enumerate(fields):
-        layout.addWidget(field, 0 if index else 1)
-    row.setMinimumHeight(CONTROL_HEIGHT)
-    return row
 
 
 def _quiet_button(text, slot, tip, name=None):
@@ -145,7 +127,7 @@ class DisplayPageMixin:
         for words, field, tip in (
             (
                 "Blank where weaker than", self.threshold_entry,
-                "In units of the noise (σ, the RMS in the RMS box). A ratio is blank where its numerator is "
+                "In units of the noise (σ, the RMS in the noise box). A ratio is blank where its numerator is "
                 "weaker than this, the angle where the polarized intensity is.\n"
                 "Blank pixels count for nothing in statistics, the range and contours.",
             ),
@@ -195,11 +177,11 @@ class DisplayPageMixin:
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSeen.connect(self.update_display)  # (also while one goes through the list)
         self.cmap_combo.looks = self.instrument_looks
-        section.body.addWidget(_row("Colormap", self.cmap_combo))
+        section.body.addWidget(field_row("Colormap", self.cmap_combo))
         self.stretch_combo = StretchCombo(zscale=False)  # (it is among the rules of the range)
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
         self.stretch_combo.activated.connect(lambda _index: self._give_power_a_gamma())
-        section.body.addWidget(_row("Stretch", self.stretch_combo))
+        section.body.addWidget(field_row("Stretch", self.stretch_combo))
 
         self.gamma_slider = QSlider(Qt.Horizontal)
         self.gamma_slider.setRange(round(GAMMA_MIN * GAMMA_STEPS), round(GAMMA_MAX * GAMMA_STEPS))
@@ -221,7 +203,7 @@ class DisplayPageMixin:
         self._gamma_timer.setSingleShot(True)
         self._gamma_timer.setInterval(PREVIEW_MS)
         self._gamma_timer.timeout.connect(self._draw_gamma_preview)
-        self.gamma_row = _row("Gamma", self.gamma_slider, self.gamma_entry)
+        self.gamma_row = field_row("Gamma", self.gamma_slider, self.gamma_entry)
         section.body.addWidget(self.gamma_row)
 
         # Coronagraph images drawn relative to the median at each distance from
@@ -249,7 +231,7 @@ class DisplayPageMixin:
         self.radial_row = QWidget()
         rows = _rows_of(self.radial_row, SPACE_S)
         rows.addWidget(self.radial_switch)
-        self.filter_row = _row("Radial filter", self.radial_combo)
+        self.filter_row = field_row("Radial filter", self.radial_combo)
         rows.addWidget(self.filter_row)
         self.radial_row.hide()
         section.body.addWidget(self.radial_row)
