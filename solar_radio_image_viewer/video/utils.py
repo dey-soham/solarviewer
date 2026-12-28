@@ -9,7 +9,7 @@ from collections import OrderedDict
 import numpy as np
 from astropy.wcs import WCS
 
-from ..processing.image_meta import file_signature
+from ..processing.image_meta import file_signature, observation_time
 from ..processing.planes import image_planes, plane_path
 from ..processing.stokes import uses_rms
 from .coordinates import FrameError, coordinate_type
@@ -89,16 +89,19 @@ class FrameContours:
                     else "the image is blank"
                 )
                 continue
-            images = (header, layer_file(layer, frame_idx, image_path)), (image_header, image_path)
+            file = layer_file(layer, frame_idx, image_path)
+            images = (header, file), (image_header, image_path)
             drawn = self._draw_layer(
                 ax, layer, data, images, image_data.shape, region_origin, problem, scales.get(layer.get("id"))
             )
             if not legend_options.get("legend_show_negative", False):
                 drawn = [sign for sign in drawn if sign == "pos"]
+            if layer.get("source") == "series":  # (each frame has a file of its own)
+                layer = dict(layer, source="external", external_image=file)
             handles.extend(legend_handles(layer, drawn, image_name="Image"))
 
         if handles and legend_options.get("show_legend", True):
-            contour_legend(ax, handles, legend_options)
+            contour_legend(ax, handles, legend_options, observation_time(image_header, image_path, plain_date=True))
 
     def layer_data(self, layer, frame_idx, image_path, header, image_data, options):
         """(data, header) of what ``layer`` contours on frame ``frame_idx``,

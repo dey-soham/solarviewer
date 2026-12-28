@@ -1007,7 +1007,8 @@ SECTIONS = (
             "**Appearance**, **RMS box**) set the selected layer.",
             "**Source**: the **Current image** (of a difference, the image itself) or **Another "
             "image** (another frequency or instrument, say), its channel or time if it is a cube, and "
-            "its Stokes product.",
+            "its Stokes product. The contours stay those of that image as you step: the legend says "
+            "when it was taken, and how long before or after the one on screen.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
             "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
             "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
