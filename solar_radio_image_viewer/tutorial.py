@@ -62,7 +62,7 @@ from .ui.styles import (
     text_font,
     theme_manager,
 )
-from .ui.widgets import empty_note, foot_buttons, key_caps, kicker, rule
+from .ui.widgets import empty_note, foot_buttons, key_caps, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -1605,9 +1605,9 @@ SECTIONS = (
             "which the [[calibration-logs|Log viewer]] can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
-            "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
-            "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
-            "console, but in log files beside SolarViewer's (**Show folder** in the Log console).",
+            "Four of the **Tools** (the dynamic spectrum viewer, dynamic spectra from Measurement Sets, "
+            "calibration tables and log files) are programs of their own: their messages are not in this "
+            "window, but in log files beside SolarViewer's (**Show folder** there).",
             Item("**The disk fills up.** {Edit > Preferences…}, **Storage**, "
                  "says how much SolarViewer keeps, and lists it: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
@@ -2359,7 +2359,9 @@ class TutorialDialog(TryIt, QDialog):
         layout = QVBoxLayout(column)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_M)
-        layout.addWidget(kicker(section.group))
+        group = QLabel(section.group)  # (as small over the title as in the list)
+        group.setObjectName("Caption")
+        layout.addWidget(group)
         title = QLabel(section.title)
         title.setObjectName("DialogTitle")
         title.setWordWrap(True)

@@ -272,19 +272,19 @@ class PreferencesDialog(QDialog):
     def _images_tab(self):
         tab, layout = self._tab()
         stretch, cmap, gamma = usual_look()
-        grid = form_block(layout, "Images without a preset", longest=LONGEST)
+        grid = form_block(layout, "How an image opens", longest=LONGEST)
 
         grid.addWidget(field_label("Colormap"), 0, 0)
         self.cmap = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap.setCurrentText(cmap)
-        self.cmap.setToolTip("The colormap such an image opens with")
+        self.cmap.setToolTip("The colormap an image opens with")
         grid.addWidget(self.cmap, 0, 1)
         self._keep(USUAL_CMAP[0], self.cmap.currentText)
 
         grid.addWidget(field_label("Stretch"), 1, 0)
         self.stretch = StretchCombo()
         self.stretch.setCurrentText(stretch)
-        self.stretch.setToolTip("The stretch such an image opens with")
+        self.stretch.setToolTip("The stretch an image opens with")
         self._keep(USUAL_STRETCH[0], self.stretch.currentText)
         self.gamma = DecimalSpinBox()
         self.gamma.setRange(GAMMA_MIN, GAMMA_MAX)
@@ -314,7 +314,7 @@ class PreferencesDialog(QDialog):
         row.addWidget(self.gamma)
         grid.addLayout(row, 1, 1)
         grid.addWidget(self._hint(
-            "How an image opens in a new tab, or after one with a preset. The next images of a "
+            "In a new tab, or after an image that had the look of its instrument. The next images of a "
             "tab keep what the tab shows."
         ), 2, 1)
 
