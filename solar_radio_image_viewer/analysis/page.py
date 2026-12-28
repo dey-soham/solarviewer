@@ -457,12 +457,17 @@ class AtThisTime(Section):
 
     def __init__(self, model):
         super().__init__("At this time", aside="")
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
+        room = 0
         for words, tip, does in self.WAYS:
-            row.addWidget(way(words, partial(does, model), tip))
-        row.addStretch()
-        self.body.addLayout(row)
+            link = way(words, partial(does, model), tip)
+            link.ensurePolished()  # (before that it has another font)
+            if link.sizeHint().width() > room:  # (one more would push all that is in the panel over its edge)
+                row, room = QHBoxLayout(), COLUMN
+                row.setSpacing(SPACE_M)
+                row.addStretch()
+                self.body.addLayout(row)
+            row.insertWidget(row.count() - 1, link)
+            room -= link.sizeHint().width() + SPACE_M
 
     def say(self, when):
         """It is of the image taken ``when``, a datetime; None: of one that does not say it."""
