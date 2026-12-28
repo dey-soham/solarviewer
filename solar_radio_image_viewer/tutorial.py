@@ -92,7 +92,7 @@ Button = namedtuple("Button", "text try_it")  # a button doing ``try_it``
 # The windows whose menu paths the text gives as {scope:Menu > Item}, and
 # the modules that build those menus (the tests look for the names there)
 OTHER_WINDOWS = {
-    "ds": ("Dynamic spectrum viewer", ("pipeline/view_dynamic_spectra_GUI.py", "pipeline/image_position.py")),
+    "ds": ("Dynamic spectrum viewer", ("pipeline/spectra_menus.py", "pipeline/image_position.py")),
 }
 
 GROUPS = (
@@ -1441,7 +1441,7 @@ SECTIONS = (
             "While connected, a path typed or pasted like that opens too.",
             "The downloaded copies stay until they are cleared: {Edit > Preferences…}, **Storage**.",
             "**Create video** can take its images over the same connection (**Images on**). The "
-            "dynamic spectrum viewer's **Open from server…** and **Create dynamic spectra** connect "
+            "dynamic spectrum viewer's **Open from a server…** and **Create dynamic spectra** connect "
             "to the same server by themselves when you sign in with a key or the SSH agent; with a "
             "password, type it again in their **Connect to remote server** window.",
         )),
