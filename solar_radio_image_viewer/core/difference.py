@@ -80,7 +80,7 @@ class DifferenceMixin:
     ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
-    ``_show_in_file_list``, ``_show_new_image``, ``_shown_display``,
+    ``_show_new_image``, ``_shown_display``, ``timeline``,
     ``shown_name``, ``source_folder``, ``source_path``, ``stokes_combo``,
     ``stretch_combo``
     """
@@ -114,7 +114,7 @@ class DifferenceMixin:
         self.show_status_message(
             self.difference_title() or self.difference_note(f"Showing {self.shown_name()} itself")
         )
-        self._show_in_file_list()
+        self.timeline.show_place()  # (what is taken away is marked there)
         QTimer.singleShot(0, self._prefetch_neighbour_files)
         return True
 

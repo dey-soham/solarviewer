@@ -7,13 +7,14 @@ from contextlib import nullcontext
 from functools import partial
 import os
 import posixpath
+import re
 import threading
 import time
 from itertools import islice
 from typing import NamedTuple
 
 from PyQt5 import sip
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from ..processing.companions import frequency_folders
 from ..processing.fits_io import (
@@ -44,6 +45,7 @@ logger = logging.getLogger(__name__)
 STEP_BEHIND_S = 0.015
 # What a step gets from _load_file_index for a file that holds no image to show
 PASSED_OVER = "passed over"
+KIND_ALONE = re.compile(r"\*(\.[^.*?[]+(\.[gf]z)?)?")  # *.fits, *.fits.fz or *: a filter by the kind of file
 
 
 def _own_pattern(path):
@@ -254,7 +256,7 @@ class FileNavigationMixin:
     _step_settling = False  # ...with the keys pressed during it yet to come
     _folder_look = None  # the FolderLook under way (refresh_file_list)
     _unreadable = None  # path: file_signature of files steps pass over
-    _file_list_window = None  # the File list window, while open
+    _finder = None  # the card that finds an image, once it was open
 
     def _stepped(self, kind):
         """The page hears of a step ("prev", "next", "first", "last"): the
@@ -772,8 +774,9 @@ class FileNavigationMixin:
                 )
             button.setToolTip(away or tip)
 
+        which = f"step through a part of the folder only, by their names (now {self._file_filter_pattern})"
         for button, name, use in (
-            (self._filter_btn, "Which files…", f"which files of the folder to go through (now {self._file_filter_pattern})"),
+            (self._filter_btn, "Which files…", which),
             (self._playlist_btn, "Find an image… (Ctrl+F)", "by its time, its number, its frequency or a part of its name"),
         ):
             button.setEnabled(opened)
@@ -785,7 +788,6 @@ class FileNavigationMixin:
         said = f"{place + 1:,}" if place >= 0 else "—"
         self._file_pos_label.setText(f"{said}/{total:,}" if opened else "—/—")
         self.show_time_page()
-        self._show_in_file_list()
 
     def _server_connection(self):
         """The window's connection if it is to the server whose images this
@@ -1369,15 +1371,21 @@ class FileNavigationMixin:
         """Load the last file in the file list"""
         return self._step_and_tell("last", "Loaded last file:")
 
-    def which_files(self):
-        """Ask which files of the folder to step through"""
-        from ..dialogs.file_list import FileFilterDialog
+    def find_image(self):
+        """The card over the strip in which one of the images gone through is
+        found (dialogs/find_image.py)."""
+        self._open_finder()
 
-        dialog = FileFilterDialog(self)
-        asked = dialog.exec_() == FileFilterDialog.Accepted
-        dialog.deleteLater()
-        if asked:
-            self.set_file_filter(dialog.pattern())
+    def which_files(self):
+        """Its other side, which says which files of the folder those are."""
+        self._open_finder(files=True)
+
+    def _open_finder(self, files=False):
+        from ..dialogs.find_image import FindImageCard
+
+        if self._finder is None:
+            self._finder = FindImageCard(self)
+        self._finder.open_over(self.timeline.strip.place_button, files)
 
     def list_folder_names(self, on_done):
         """``on_done(names)`` with the names of all the images of the folder
@@ -1391,6 +1399,16 @@ class FileNavigationMixin:
             lambda _look, images: on_done([os.path.basename(path) for path in images or ()])
         )
         look.start()
+
+    @property
+    def file_filter(self):
+        """The glob that the names of the files gone through have."""
+        return self._file_filter_pattern
+
+    def files_chosen(self):
+        """That glob, where it asks for more than the kind of file: "" while the
+        images are all those named like the one opened."""
+        return "" if KIND_ALONE.fullmatch(self._file_filter_pattern) else self._file_filter_pattern
 
     def set_file_filter(self, pattern):
         """Step through the files matching the glob ``pattern`` (all of them
@@ -1407,34 +1425,6 @@ class FileNavigationMixin:
             f"{f'{found:,}' if found else 'No'} file{'' if found == 1 else 's'} in {self._folder_name()} "
             f"match{'es' if found == 1 else ''} {self._file_filter_pattern}"
         )
-
-    def find_image(self):
-        """The File list window: the files stepped through, to pick one"""
-        from ..dialogs.file_list import FileListWindow
-
-        window = self._file_list_window
-        if window is not None and not sip.isdeleted(window):
-            window.raise_()
-            window.activateWindow()
-            return
-        window = FileListWindow(self)
-        window.setAttribute(Qt.WA_DeleteOnClose)
-        self._file_list_window = window
-        self._open_dialogs.append(window)
-        window.destroyed.connect(lambda: self._file_list_closed(window))
-        window.show()
-
-    def _file_list_closed(self, window):
-        if self._file_list_window is window:
-            self._file_list_window = None
-        if window in self._open_dialogs:
-            self._open_dialogs.remove(window)
-
-    def _show_in_file_list(self):
-        """The File list window, if open, shows the files there are now."""
-        window = self._file_list_window
-        if window is not None and not sip.isdeleted(window):
-            window.refresh()
 
     def open_in_folder(self, folder, images, index):
         """Go over to ``images[index]``, and step through its ``folder`` from

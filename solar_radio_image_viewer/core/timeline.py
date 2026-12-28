@@ -257,7 +257,7 @@ class PaneTimeline(QObject):
         strip.setProperty(APART, True)
         strip.play_asked.connect(lambda: self._player.toggle())
         strip.fps_chosen.connect(lambda fps: self._player.set_fps(fps))
-        strip.frequency_chosen.connect(self._go_to_frequency)
+        strip.frequency_chosen.connect(self.go_to_frequency)
         strip.frequency_stepped.connect(self.step_frequency)
         strip.place_asked.connect(lambda: pane.find_image())
         strip.appeared.connect(self._measure_soon.start)
@@ -905,7 +905,7 @@ class PaneTimeline(QObject):
             self._show_base()
             if self._hovered >= 0:
                 self._show_bubble()  # (in the look of the images now)
-            if not (self._curve.measuring or self._curve.of(what, self.steps).done.all()):
+            if what is not None and not (self._curve.measuring or self._curve.of(what, self.steps).done.all()):
                 self._measure_soon.start()  # (some were left)
 
     def _what_it_is_of(self):
@@ -1215,7 +1215,7 @@ class PaneTimeline(QObject):
         if track.at_highest:
             lines.append("The highest point: a click goes there")
         side = round(Bubble.PICTURE * track.devicePixelRatioF())
-        self.strip.show_bubble(place, lines, picture and _small(picture, side), not self.on_server)
+        self.strip.show_bubble(place, lines, picture and in_small(picture, side), not self.on_server)
 
     def _picture_made(self, _job):
         if self._hovered >= 0 and not self._seen:
@@ -1273,20 +1273,27 @@ class PaneTimeline(QObject):
         in its folder or in those beside it."""
         return len(self.frequencies) > 1 or bool(self._folders)
 
-    def _show_frequencies(self):
-        """Those to choose from are in the strip: of the folder or, where that
-        has one alone, of those beside it."""
+    def frequency_choices(self):
+        """(The frequencies in MHz there are images at, the lowest first; which of
+        them is on screen, or -1): those of the folder or, where that has one alone,
+        of those beside it."""
         frequencies = self.frequencies
         if len(frequencies) > 1 or not self._folders:
-            names, at = frequency_names(frequencies), -1
-            if self._frequency in frequencies:
-                at = frequencies.index(self._frequency)
-        else:
-            names, at = self._folder_names(), self._own_folder()
-        self.strip.set_frequencies(names, at)
+            at = frequencies.index(self._frequency) if self._frequency in frequencies else -1
+            return [hertz / 1e6 for hertz in frequencies], at
+        return [mhz for mhz, _folder in self._folders], self._own_folder()
 
-    def _folder_names(self):
-        return frequency_names([mhz * 1e6 for mhz, _folder in self._folders])
+    def frequency_names(self):
+        """What those are called, in the same order."""
+        return frequency_names([mhz * 1e6 for mhz in self.frequency_choices()[0]])
+
+    def frequency_name(self):
+        """That of the images along the track, "" where they have none."""
+        return "" if self.along_planes or self._frequency is None else _mhz(self._frequency)
+
+    def _show_frequencies(self):
+        """Those to choose from are in the strip."""
+        self.strip.set_frequencies(self.frequency_names(), self.frequency_choices()[1])
 
     def _own_folder(self):
         """Which of the folders the images are in, -1 for none."""
@@ -1359,11 +1366,13 @@ class PaneTimeline(QObject):
             if 0 <= which + way < len(self._folders):
                 self._pane.step_when_ready(lambda: self._go_to_folder(*_others_of(len(self._folders), which, way)))
             else:
-                self._pane.show_status_message(f"{self._folder_names()[which]} is the {most} frequency there is")
+                self._pane.show_status_message(f"{self.frequency_names()[which]} is the {most} frequency there is")
         elif self._frequency is not None:
             self._pane.show_status_message(f"{_mhz(self._frequency)} is the {most} frequency in its folder")
 
-    def _go_to_frequency(self, which):
+    def go_to_frequency(self, which):
+        """Go to the image of the same time at one of the frequencies, counted from
+        the lowest. Images that play go on there."""
         if len(self.frequencies) < 2 and self._folders:
             if which != self._own_folder():
                 self._go_to_folder(which)
@@ -1376,7 +1385,7 @@ class PaneTimeline(QObject):
         """The pane goes to the image of the same time in another of the folders
         beside, and through that from then on: past one that would not open to
         the first ``beyond`` that is not known not to."""
-        pane, names, folders, first = self._pane, self._folder_names(), self._folders, None
+        pane, names, folders, first = self._pane, self.frequency_names(), self._folders, None
         plays, follows = self._plays(), self.following
         self._player.stop()  # (on the image on screen)
         files, path = pane.composite_files()
@@ -1470,7 +1479,7 @@ def _choice(menu, heading, entries, choose):
     return actions
 
 
-def _small(picture, side):
+def in_small(picture, side):
     """A QImage of a :class:`Picture`, no wider and no higher than ``side``."""
     if picture.pixels is None:
         return None

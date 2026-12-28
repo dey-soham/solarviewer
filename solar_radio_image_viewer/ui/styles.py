@@ -204,6 +204,7 @@ ROLES = {
     "NavList": "a QListWidget of the sections of a window, in a Sidebar",
     "KeyValue": "a QTableWidget of names and values, on the ground it lies on",
     "FileList": "a QTreeView of files, its rows painted by their delegate",
+    "RowList": "a QListView of things to go to, its rows painted by their delegate (ui/row_list.py)",
     "Console": "a QPlainTextEdit of log text, monospace",
     "QuietLog": "a QTextEdit of small log lines, no frame or ground",
     "ThinProgress": "a QProgressBar (every one is a bar of 4px)",
@@ -1684,7 +1685,7 @@ def _lists(p):
         background-color: transparent;
         border: none;
     }}
-    QListWidget#NavList, QTableWidget#KeyValue, QTreeView#FileList {{
+    QListWidget#NavList, QTableWidget#KeyValue, QTreeView#FileList, QListView#RowList {{
         background-color: transparent;
         alternate-background-color: transparent;
         border-radius: 0px;
