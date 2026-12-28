@@ -81,10 +81,10 @@ def _helioviewer_dir():
 # The caches: name, and what each holds
 _CACHES = {
     "remote": ("Server files", "Images and other files opened from servers over SSH."),
-    "pieces": ("Dynamic spectrum slices", "Parts of dynamic spectra read from servers."),
+    "pieces": ("Parts of dynamic spectra", "Those looked at in files on servers."),
     "masks": ("Dynamic spectrum masks", "What was marked on dynamic spectra to be left out."),
-    "noaa": ("Solar activity", "Events, active regions, conditions and spectrographs."),
-    "helioviewer": ("Helioviewer frames", "What Images of the Sun (Helioviewer) has shown. The oldest go by themselves at 2 GB."),
+    "noaa": ("Solar activity", "Events, images, active regions and radio spectra of the days looked at."),
+    "helioviewer": ("Images of the Sun", "Those shown from Helioviewer. The oldest go by themselves at 2 GB."),
     "previews": ("Previews", "The small pictures of the recent files on the start page."),
     "unpacked": ("Unpacked images", "Copies of compressed images, to read them from. The oldest go by themselves at 2 GB."),
     "other": (
