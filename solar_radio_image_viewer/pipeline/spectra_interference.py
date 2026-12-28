@@ -15,7 +15,7 @@ from .spectra_common import set_usable
 # fields, how what is found shows ("tint": over the data, else taken out) and what
 # comes in its place: "blank", or a value of the good pixels around it (their
 # "median", or a "gaussian"-weighted mean) within ``reach`` pixels (farther ones stay
-# blank). ``edges``: None as suits the file's channels, else as the user chose.
+# blank). ``edges``: None as suits the file's channels and its bursts, else as the user chose.
 RFI_DEFAULTS = {
     "convrfi": True, "edges": None, "sumthreshold": False, "noise": True,
     "fill_gaps": 0.2, "channel_limit": 0.5, "time_limit": 1.0,
@@ -29,12 +29,12 @@ class InterferenceCard(Card):
 
     changed = pyqtSignal(dict)
 
-    def __init__(self, parent, options, noise_name, why_no_edges):
+    def __init__(self, parent, options, noise_name, edges_stay=""):
         """``options`` as RFI_DEFAULTS; ``noise_name``: that of the file's image of
-        its noise, None without one; ``why_no_edges``: why sharp edges are not
-        looked for in it by themselves, "" if they are."""
+        its noise, None without one; ``edges_stay``: why sharp edges are left in
+        what is shown by themselves, "" if they are looked for."""
         super().__init__("Interference settings", parent, reset=self._as_at_first, width=332)
-        self._options, self._why_no_edges = dict(options), why_no_edges
+        self._options, self._edges_stay = dict(options), edges_stay
 
         self._begin("What counts as interference")
         self.convrfi = self._switch(
@@ -44,7 +44,7 @@ class InterferenceCard(Card):
         self.edges = self._switch(
             "edges", "Sharp edges", "Steps in brightness from one sample or channel to the next few (ConvRFI)"
         )
-        self.edges_note = self.add_note(f"Off for this file: with {why_no_edges}, bursts have them too")
+        self.edges_note = self.add_note(edges_stay)
         self.sumthreshold = self._switch(
             "sumthreshold", "Faint lines that last",
             "Weak interference in few channels, over a long time (SumThreshold, the method of AOFlagger). "
@@ -131,6 +131,8 @@ class InterferenceCard(Card):
 
     # ------------------------------------------------------- what they are
     def _set(self, **options):
+        if options.get("edges") == (not self._edges_stay):  # (as by itself: chosen, it would be so in every file)
+            options["edges"] = None
         self._options.update(options)
         self._suit()
         self.changed.emit(options)
@@ -139,13 +141,20 @@ class InterferenceCard(Card):
         self.show_options(RFI_DEFAULTS)
         self.changed.emit(dict(RFI_DEFAULTS))
 
+    def edges_stay(self, why):
+        """Another reason why sharp edges are left in, or none (as in __init__)."""
+        if why != self._edges_stay:
+            self._edges_stay = why
+            self.edges_note.setText(why)
+            self.show_options(self._options)
+
     def show_options(self, options):
         """The controls as ``options`` say; nothing is told."""
         self._options = dict(options)
         switches = {name: getattr(self, name) for name in ("convrfi", "sumthreshold", "tint", "share")}
         values = [
             *((switch.setChecked, switch, options[name]) for name, switch in switches.items()),
-            (self.edges.setChecked, self.edges, not self._why_no_edges if options["edges"] is None else options["edges"]),
+            (self.edges.setChecked, self.edges, not self._edges_stay if options["edges"] is None else options["edges"]),
             (self.noise.setChecked, self.noise, options["noise"]),
             *((spin.setValue, spin, round(100 * options[name])) for name, spin in (
                 ("fill_gaps", self.fill_gaps), ("channel_limit", self.channel_limit), ("time_limit", self.time_limit),
@@ -165,6 +174,6 @@ class InterferenceCard(Card):
         not there."""
         options = self._options
         set_usable(self.edges, "" if options["convrfi"] else "It goes with the search for spikes and narrow lines")
-        self.edges_note.setVisible(bool(self._why_no_edges) and options["edges"] is None)
+        self.edges_note.setVisible(bool(self._edges_stay) and options["edges"] is None)
         for part in (self._reach_name, self.reach, self._not_masks):
             part.setVisible(options["fill"] != "blank")

@@ -64,6 +64,29 @@ def frequency_text(mhz, places=3):
     return f"{mhz:.{places}f} MHz"
 
 
+def sample_labels(times, freqs, ti, fi, least=(2, 3)):
+    """(the time, the frequency) of sample (``ti``, ``fi``) of a spectrum with these
+    ``times`` (MJD seconds) and ``freqs`` (MHz), as words, with as many digits after the
+    point as tell the samples apart (``least`` at the least); its number along an
+    axis that is None: the file does not give it."""
+    if freqs is None:
+        freq_label = f"channel {fi}"
+    else:
+        freq_label = frequency_text(float(freqs[fi]), digits_apart(freqs, least[1]))
+    if times is None:
+        return f"sample {ti}", freq_label
+    try:
+        time_label = clock(times[ti], digits_apart(times, least[0]), crosses_days(times))
+    except (OverflowError, ValueError):
+        time_label = f"{times[ti]:.2f}"
+    return time_label, freq_label
+
+
+def crosses_days(times):
+    """Whether ``times`` run into another day: a time of day alone would not say which."""
+    return times is not None and len(times) > 1 and times[0] // 86400 != times[-1] // 86400
+
+
 def can_be_logarithmic(freqs):
     """Whether frequencies can go on a logarithmic axis: all of them known
     and above zero, and not all the same."""
@@ -296,6 +319,13 @@ class _AxisLayout:
         return float(widths.min()) if widths.size else 1.0
 
 
+def drawable(block):
+    """``block`` (times, channels) for a pg.ImageItem. That gives Qt the length numpy
+    says a row has, which can be anything when there is only one, and nothing was
+    drawn: one channel stands there twice."""
+    return np.repeat(block, 2, axis=1) if block.shape[1] == 1 else block
+
+
 class TimeAxisItem(pg.AxisItem):
     """The time axis: MJD seconds, labelled in UTC at round times of the
     clock (13:05, 13:10), with the date when they run into another day.
@@ -324,15 +354,18 @@ class FrequencyAxisItem(pg.AxisItem):
         super().__init__(*args, **kwargs)
         self.logarithmic = False
         self.factor = 1.0
+        self.only = None  # where the one channel is, if there is no other
         self.enableAutoSIPrefix(False)  # (the unit is in the label: no "x0.001")
 
-    def set_scale(self, logarithmic, factor):
-        self.logarithmic, self.factor = logarithmic, factor
+    def set_scale(self, logarithmic, factor, only=None):
+        self.logarithmic, self.factor, self.only = logarithmic, factor, only
         self.setScale(factor)  # (a linear axis's values: MHz times this)
         self.picture = None
         self.update()
 
     def tickValues(self, minVal, maxVal, size):
+        if self.only is not None:  # (how wide it is no file says)
+            return [(1.0, [self.only])]
         if not self.logarithmic:
             return super().tickValues(minVal, maxVal, size)
         low, high = sorted((minVal, maxVal))
@@ -341,6 +374,9 @@ class FrequencyAxisItem(pg.AxisItem):
         return [(1.0, [float(np.log10(v)) for v in values])]
 
     def tickStrings(self, values, scale, spacing):
+        if self.only is not None:  # (four digits: that much room there is)
+            only = (10.0**self.only if self.logarithmic else self.only) * self.factor
+            return [f"{only:.{max(0, 3 - int(np.floor(np.log10(only))) if only > 0 else 0)}f}"] * len(values)
         if not self.logarithmic:
             return super().tickStrings(values, scale, spacing)
         return [f"{10.0 ** v * self.factor:.6g}" for v in values]
@@ -545,7 +581,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.flag_plot.setMaximumWidth(0)
         self.flag_plot.hide()
 
-        # The name of the time axis, with the date ("Time on 2022-03-28 (UTC)")
+        # The name of the time axis, with the date ("UTC · 2022-03-28")
         self.date_label = pg.LabelItem("", justify="center")
         self.share_label = pg.LabelItem("", justify="center")
         for column, label in ((0, self.date_label), (2, self.share_label)):
@@ -776,12 +812,13 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 block = block[::-1, :]
             if fflip:
                 block = block[:, ::-1]
-            item.setImage(block, autoLevels=False)
+            item.setImage(drawable(block), autoLevels=False)
             item.setLookupTable(self._transparent_lut)
             item.setLevels([0, 255])
             item.setRect(pg.QtCore.QRectF(x0, y0, x1 - x0, y1 - y0))
         self._draw_overlay(blocks)
-        self.freq_axis_item.set_scale(self._log_freq, 1000.0 if self._freq_unit == "kHz" else 1.0)
+        only = float(freq_layout.centers[0]) if len(freq_layout.centers) == 1 else None
+        self.freq_axis_item.set_scale(self._log_freq, 1000.0 if self._freq_unit == "kHz" else 1.0, only)
         self._draw_boxes()
         self._draw_selected_box()
         self._draw_share()
@@ -947,7 +984,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 block = block[::-1, :]
             if fflip:
                 block = block[:, ::-1]
-            item = pg.ImageItem(block, autoLevels=False)
+            item = pg.ImageItem(drawable(block), autoLevels=False)
             item.setLookupTable(lut)
             item.setLevels([0, 255])
             item.setAutoDownsample(self._auto_downsample)
@@ -1070,33 +1107,14 @@ class PyQtGraphSpectrumCanvas(QWidget):
         return ti, fi
 
     def _sample_labels(self, ti, fi, least=(2, 3)):
-        """(time, frequency) labels of sample (ti, fi), with as many digits
-        after the point as tell the samples apart (``least`` at the least);
-        its number along an axis the file does not give."""
-        times, freqs = self._time_axis, self._freq_axis
-        if freqs is None:
-            freq_label = f"channel {fi}"
-        else:
-            freq_label = frequency_text(float(freqs[fi]), digits_apart(freqs, least[1]))
-        if times is None:
-            return f"sample {ti}", freq_label
-        try:
-            time_label = clock(times[ti], digits_apart(times, least[0]), self._crosses_days())
-        except (OverflowError, ValueError):
-            time_label = f"{times[ti]:.2f}"
-        return time_label, freq_label
+        """The time and the frequency of sample (ti, fi) of the data shown, as words."""
+        return sample_labels(self._time_axis, self._freq_axis, ti, fi, least)
 
     def _sample_values(self, ti, fi):
         """(time in MJD seconds, frequency in MHz or NaN if the file gives
         none) of sample (ti, fi)."""
         freq = float("nan") if self._freq_axis is None else float(self._freq_axis[fi])
         return float(self._time_axis[ti]), freq
-
-    def _crosses_days(self):
-        """Whether the data shown runs into another day: a time of day alone
-        would not say which."""
-        times = self._time_axis
-        return times is not None and len(times) > 1 and times[0] // 86400 != times[-1] // 86400
 
     def _apply_scaling(self, data):
         """Apply intensity scaling (Linear/Log/Sqrt/Gamma) and return normalized float [0, 1]."""

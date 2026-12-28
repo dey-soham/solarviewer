@@ -10,6 +10,8 @@ to go after "CASA" or "CASA, which": "is not installed" or "does not load".
 
 import logging
 
+from .. import leave_removed_folder
+
 logger = logging.getLogger(__name__)
 
 # casatools loads its own libsqlite3, which lacks symbols Python's sqlite3
@@ -27,6 +29,7 @@ try:
 
     _os.environ["CASA_LOGLEVEL"] = "ERROR"
     _os.environ["CASARC"] = "/dev/null"
+    leave_removed_folder()
 
     from casatools import image as IA
 

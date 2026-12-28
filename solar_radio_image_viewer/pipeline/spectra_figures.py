@@ -18,7 +18,19 @@ from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatte
 from matplotlib.transforms import Bbox, TransformedBbox
 
 from ..processing.figure_colours import figure_palette
-from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, time_step, time_texts, utc, value_texts
+from .spectra_common import (
+    AUTO,
+    PERCENTILES,
+    log_steepness,
+    on_one_day,
+    rebin,
+    round_times,
+    time_axis_name,
+    time_step,
+    time_texts,
+    utc,
+    value_texts,
+)
 from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
 
@@ -80,6 +92,17 @@ def in_view(parts, view):
                 values = rebin(values, values.shape[axis] // most, axis)
             found.append((values, (*along[1:], *across[1:])))
     return found
+
+
+def value_at(parts, x, y):
+    """The value that the ``parts`` of a spectrum (see SpectrumPicture.parts) have at a
+    place in the view's units, NaN where there is none."""
+    for block, (x0, x1, y0, y1) in parts:
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            across, up = block.shape
+            return float(block[min(int((x - x0) / (x1 - x0) * across), across - 1),
+                               min(int((y - y0) / (y1 - y0) * up), up - 1)])
+    return np.nan
 
 
 def _means(values, cells, axis):
@@ -155,12 +178,14 @@ class _Times(Locator):
     ROOM, ROOM_OF_MINUTES, ROOM_OF_MORE = 60, 48, 76
 
     def __call__(self):
-        low, high = ((x - DAY0) * 86400 for x in sorted(self.axis.get_view_interval()))
+        ends = sorted(self.axis.get_view_interval())
+        low, high = ((x - DAY0) * 86400 for x in ends)
         points = max(self.axis.axes.get_window_extent().width * 72 / self.axis.axes.figure.dpi, 1)
         step = time_step(low, high, points / self.ROOM, points / self.ROOM_OF_MINUTES)
-        if step < 1 or low // 86400 != high // 86400:
+        if step < 1 or not on_one_day(round_times(low, high, step)):
             step = time_step(low, high, points / self.ROOM_OF_MORE, points / self.ROOM_OF_MINUTES)
-        return DAY0 + np.arange(np.ceil(low / step - 1e-6), np.floor(high / step + 1e-6) + 1) * step / 86400
+        # (Matplotlib drops one that is the last digit of a number outside)
+        return (DAY0 + round_times(low, high, step) / 86400).clip(*ends)
 
 
 class _TimeNames(Formatter):
@@ -177,10 +202,9 @@ class _TimeNames(Formatter):
 
 def name_times(ax):
     """The times along ``ax``, in UTC with their date below."""
-    first, last = (utc((x - DAY0) * 86400, 3) for x in ax.get_xlim())
     ax.xaxis.set_major_locator(_Times())
     ax.xaxis.set_major_formatter(_TimeNames())
-    ax.set_xlabel(f"UTC · {first:%Y-%m-%d}" + (f" – {last:%Y-%m-%d}" if last.date() != first.date() else ""))
+    ax.set_xlabel(time_axis_name(*((x - DAY0) * 86400 for x in ax.get_xlim())))
 
 
 class _Round(AutoLocator):
@@ -291,10 +315,13 @@ class SpectrumPicture:
         ax.set_ylim(*y)
         return image
 
+    def along(self, x):
+        """The place along the times, in the view's units, that is ``x`` where it is drawn."""
+        return (x - DAY0) * 86400 if self.timed else x
+
     def seen_on(self, ax):
         """The same with that in view which ``ax`` shows, on which it was drawn."""
-        x = ax.get_xlim()
-        return replace(self, view=(tuple((v - DAY0) * 86400 for v in x) if self.timed else x, ax.get_ylim()))
+        return replace(self, view=(tuple(map(self.along, ax.get_xlim())), ax.get_ylim()))
 
     def label(self, axes):
         """``axes`` (side by side, of one drawing each) named as the view."""
@@ -307,6 +334,9 @@ class SpectrumPicture:
             axes[0].set_ylabel("Channel")
         else:
             name_frequencies(axes[0].yaxis, 1000.0 if self.freq_unit == "kHz" else 1.0, self.log_freq)
+            channels = self.layouts[1].centers
+            if len(channels) == 1:  # (how wide it is no file says)
+                axes[0].yaxis.set_major_locator(FixedLocator(channels))
 
     def colorbar(self, fig, image, ax, label=""):
         """A colorbar of ``image`` beside ``ax``."""

@@ -3,6 +3,7 @@ The stretches (how the values within the range are spread over the
 colours) as the user reads them, and the box to choose one in.
 """
 
+from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtWidgets import QComboBox
 
 from .item_delegates import NOTE_ROLE
@@ -28,11 +29,14 @@ def stretch_name(key):
 
 class StretchCombo(QComboBox):
     """The box of the stretches, by their names. Its text, read or set, is
-    the key: what everything that reads the box compares and keeps.
+    the key: what everything that reads the box compares and keeps. ``left`` says
+    that the keyboard has gone elsewhere.
 
     ZScale is a stretch to the program, and a rule for the range to the user:
     where the rules for the range offer it (``zscale`` False), the list has it
     only while it is chosen."""
+
+    left = pyqtSignal()
 
     def __init__(self, parent=None, zscale=True):
         super().__init__(parent)
@@ -48,6 +52,10 @@ class StretchCombo(QComboBox):
 
     def setCurrentText(self, key):
         self.setCurrentIndex(self.findData(key))
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.left.emit()
 
     def showPopup(self):
         self.view().setRowHidden(self.findData(ZSCALE), not self._zscale and self.currentText() != ZSCALE)

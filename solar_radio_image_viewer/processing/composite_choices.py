@@ -48,6 +48,7 @@ INTENSITIES = "I", "L", "RR", "LL", "XX", "YY"  # the Stokes products without a 
 CHANNELS = {"AIA": ((211, 193, 171), (304, 211, 171), (94, 335, 193))}
 OTHER_CHANNELS = (284, 195, 171), (304, 195, 171)
 STEPS = 1, 2, 5, 10, 20, 50, 100  # how many images of the series one of three times is from the next
+UNITS = (86400, "day"), (3600, "h"), (60, "min"), (1, "s")  # of a length of time
 
 
 class Open(NamedTuple):
@@ -150,13 +151,24 @@ def choices(shown, around=None, picked: Optional[dict] = None, why=""):
     rows = [_as_it_stands(row, shown, (picked or {}).get(row.kind)) for row in rows if row]
     rows.sort(key=lambda row: not _is_open(row))  # (else they keep their order)
     if shown.beside:
-        names = [shown.name, *(image.name for image in shown.beside)]
-        unit = " " + names[-1].rpartition(" ")[2]
-        if all(name.endswith(unit) for name in names):  # ("110.74, 36.80 and 240.10 MHz")
-            names = [*(name.removesuffix(unit) for name in names[:-1]), names[-1]]
-        said = listed(names)
-        rows.insert(0, _as_it_stands(Choice("page", said, f"The {len(names)} images of this page"), shown, None))
+        title = f"The {1 + len(shown.beside)} images of this page"
+        rows.insert(0, _as_it_stands(Choice("page", _on_the_page(shown), title), shown, None))
     return [row._replace(title=row.title or TITLES[row.kind]) for row in rows]
+
+
+def _on_the_page(shown):
+    """What the images of the page are: "110.74, 36.80 and 240.10 MHz", "110.74 MHz at 2
+    times and AIA 171 Å"; if they are of one kind, when they were taken."""
+    times = {}
+    for name, time in ((shown.name, shown.time), *((image.name, image.time) for image in shown.beside)):
+        times.setdefault(name, set()).add(time)
+    names, several = list(times), {name for name, its in times.items() if len(its) > 1 and None not in its}
+    if len(names) == 1 and several:
+        return listed(listed_clocks(*sorted(times[shown.name])))
+    unit = " " + names[-1].rpartition(" ")[2]
+    if not several and all(name.endswith(unit) for name in names):
+        names = [*(name.removesuffix(unit) for name in names[:-1]), names[-1]]
+    return listed([f"{name} at {len(times[name])} times" if name in several else name for name in names])
 
 
 def _is_open(row):
@@ -335,12 +347,17 @@ def of_open_images(shown, kind, own=False):
             continue
         path, time, layers = (nearest.get(image.path) or (image.path, image.time, image.layers))[:3]
         if path == image.path or path == shown.path and own:
-            follow.setdefault(image.path, option(image, image.path, image.time, image.layers, "open in another tab"))
+            follow.setdefault(image.path, option(image, image.path, image.time, image.layers, whereabouts(shown, image)))
         elif path != shown.path:
             follow.setdefault(path, option(image, path, time, layers, "nearest in time"))
             if image.time:
                 held[image.path] = option(image, image.path, image.time, image.layers, "the same at every step", stays=True)
     return [found for of in (follow, held) for _away, found in sorted(of.values(), key=lambda one: one[0])]
+
+
+def whereabouts(shown, image):
+    """Where an ``image`` that is open is, seen from the one ``shown``."""
+    return "beside it" if image.path in {one.path for one in shown.beside} else "in another tab"
 
 
 def seconds_from(shown, time):
@@ -396,7 +413,7 @@ def _times(shown, around):
     options, product = {}, layers_of(shown.product)
     for name, found in three_times(around):
         times = [around.own.time + timedelta(seconds=one.seconds) for one in found]
-        said = ", ".join(f"{time:%H:%M:%S} {colour}" for time, colour in zip(times, ("red", "green", "blue")))
+        said = ", ".join(f"{clock} {colour}" for clock, colour in zip(listed_clocks(*times), ("red", "green", "blue")))
         layers = [Layer(one.path, product, shown.plane, one.frequency, round(one.seconds, 3)) for one in found]
         options[name] = Option(name, said, layers=tuple(layers))
     return row._replace(
@@ -425,10 +442,41 @@ def order_of_three(around):
     return ("Now and two after it", TITLES["times"], "Two before it and now")[place]
 
 
+def far_apart(*times):
+    """Whether the time of the day would not say when images were taken."""
+    return max(times) - min(times) >= timedelta(hours=12)
+
+
+def clocks(*times):
+    """When some images were taken, as short as tells them apart: "13:21:48"; with parts of
+    a second where they are less than one from each other, and with the day where they
+    are far apart: "9 Mar 13:00", which no line ends within."""
+    in_order = sorted(times)
+    if far_apart(*times):
+        year = "" if in_order[0].year == in_order[-1].year else "%Y "
+        return [f"{time.day} {time:%b {year}%H:%M}".replace(" ", "\u00a0") for time in times]
+    second = timedelta(seconds=1)
+    least = min((after - before for before, after in zip(in_order, in_order[1:]) if after > before), default=second)
+    end = next(end for end, step in ((-7, second), (-5, second / 10), (-3, second / 1000), (None, least)) if least >= step)
+    return [f"{time:%H:%M:%S.%f}"[:end] for time in times]
+
+
+def listed_clocks(*times):
+    """The :func:`clocks` of images that are listed: of those with parts of a second the
+    first alone says the hour and the minute, "13:26:41.3", "41.5", "41.7"."""
+    first, *others = clocks(*times)
+    once = "." in first and all(clock[:6] == first[:6] for clock in others)
+    return [first, *(clock[6:] if once else clock for clock in others)]
+
+
 def how_long(seconds):
-    """A length of time in one unit: "5 s", "1.5 min", "2 h"."""
-    size, unit = next(((size, unit) for size, unit in ((3600, "h"), (60, "min")) if seconds >= size), (1, "s"))
-    return f"{round(seconds / size, 1 if seconds < 10 * size else 0):g} {unit}"
+    """A length of time in one unit: "5 s", "1.5 min", "2 h", "1 day"."""
+    size, unit = next((one for one in UNITS if seconds >= one[0]), UNITS[-1])
+    return in_unit(round(seconds / size, 1 if seconds < 10 * size else 0), unit)
+
+
+def in_unit(count, unit):
+    return f"{count:g} {unit}{'s' if unit == 'day' and count != 1 else ''}"
 
 
 def _channels(shown, around):

@@ -61,8 +61,11 @@ def get_system_info():
         "Executable": sys.executable,
         "Virtual Env": "Yes" if sys.prefix != sys.base_prefix else "No",
         "Python Prefix": sys.prefix,
-        "CWD": os.getcwd(),
     }
+    try:
+        info["CWD"] = os.getcwd()
+    except OSError:
+        info["CWD"] = "gone"
 
     # Disk usage
     try:
@@ -268,6 +271,8 @@ class NativeCrash(NamedTuple):
     report: Path  # the crash report written
     program: str  # what crashed ("SolarViewer", "The Log files window")
     log: str | None = None  # its log file
+    reason: str = ""  # in a line
+    details: str = ""  # the stack of each thread
 
 
 def watch_for_native_crashes():
@@ -398,7 +403,8 @@ def _report_native_crash(path, fcntl):
                     program=program,
                     log=log,
                 )
-                crash = NativeCrash(report_path, program, log)
+                reason = error.group(1) if error else ""
+                crash = NativeCrash(report_path, program, log, reason, scrub(details.strip()))
                 print(f"{program} crashed; a crash report has been saved to: {report_path}")
             os.remove(path)
             return crash
@@ -467,18 +473,14 @@ def _notify_user(exctype, value, tb, report_path):
     """Show a non-blocking message about the error (one at a time)."""
     from .app_logging import current_log
 
-    said = f"{exctype.__name__}: {value}"
-    if len(said) > 300:
-        said = said[:300] + "…"  # (the details have it whole)
     _show_message(
         "Something went wrong",
-        [
-            f"{_program} is still running, but what it was doing may not have finished.",
-            said,
-            report_advice([report_path] if report_path else []),
-        ],
-        "".join(traceback.format_exception(exctype, value, tb)),
-        current_log(),
+        f"{_program} is still running, with everything that is open. What it was doing may not have finished: "
+        "look at it, and try again.",
+        reason=f"{exctype.__name__}: {value}",
+        details="".join(traceback.format_exception(exctype, value, tb)).strip(),
+        reports=[report_path] if report_path else [],
+        log=current_log(),
     )
 
 
@@ -487,55 +489,53 @@ def show_native_crash_reports(crashes):
     just written (``crashes``, see watch_for_native_crashes)."""
     if not crashes:
         return
-    _show_message(
-        f"{crashes[-1].program} stopped unexpectedly the last time it ran",
-        [report_advice([crash.report for crash in crashes])],
-        log=crashes[-1].log,
-    )
-
-
-def report_advice(reports):
-    """Where the crash ``reports`` are, and what to do with them (rich text)."""
-    from html import escape
-
-    if not reports:
-        return "No report of it could be saved; the details say what went wrong."
-    home = str(Path.home())
-    if len(reports) == 1:
-        text = f"A crash report was saved to:<br>{escape(str(reports[0]).replace(home, '~'))}"
-        which = "the report"
+    last = crashes[-1]
+    restore = _what_was_open() if last.program == MAIN_PROGRAM else None
+    if restore is not None:
+        text = "What was open then, or a minute before, can be restored. Your files are as you saved them."
     else:
-        text = f"{len(reports)} crash reports were saved to:<br>{escape(str(CRASH_REPORTS_DIR).replace(home, '~'))}"
-        which = "the latest"
-    try:
-        from .utils.update_checker import ISSUES_PAGE
-    except ImportError:
-        return text  # (whatever is broken here, the message must come)
-    return (
-        f"{text}<br><br>To have it fixed, attach {which} to an <a href='{ISSUES_PAGE}'>issue on GitHub</a>, "
-        "with a few words on what you were doing. Look through it first: it ends with the log, which names your files."
+        text = "What you saved is still there."
+    _show_message(
+        f"{last.program} stopped unexpectedly the last time it ran",
+        text,
+        reason=last.reason,
+        details=last.details,
+        reports=[crash.report for crash in crashes],
+        log=last.log,
+        restore=restore,
     )
 
 
-def _show_message(title, paragraphs, detailed=None, log=None):
-    """A non-blocking warning over the main window (one at a time). The last
-    of the ``paragraphs`` is rich text (report_advice). ``log`` is the log file
-    of what went wrong, which the main window can open."""
+def _what_was_open():
+    """What opens again the images of the session that was cut short last; None if
+    nothing is known of it."""
+    kept = getattr(_main_window, "kept_sessions", None)
+    if kept is None or not kept.cut_short:
+        return None
+    window, path = _main_window, kept.cut_short[0]
+    return lambda: path in kept.cut_short and window.reopen_session(path)  # (the start page offers it as well)
+
+
+def _show_message(heading, text, **more):
+    """A window that says it over the main one and stops nobody (one at a time);
+    ``more`` is for dialogs.went_wrong.WentWrong."""
     global _error_dialog
     if _error_dialog is not None:
         return  # Already showing one; the report is saved regardless
 
-    from html import escape
-
     from PyQt5.QtCore import Qt
-    from PyQt5.QtWidgets import QMessageBox
 
-    from .ui.errors import add_log_button, message_box
+    try:
+        from .dialogs.went_wrong import WentWrong
 
-    text = "<br><br>".join([escape(paragraph) for paragraph in paragraphs[:-1]] + paragraphs[-1:])
-    dialog = message_box(_main_window, QMessageBox.Warning, title, text, detailed, modality=Qt.NonModal)
-    if hasattr(_main_window, "show_log") and log and os.path.exists(log):
-        add_log_button(dialog, _main_window, log)
+        dialog = WentWrong(heading, text, _main_window, **more)
+    except Exception:  # (whatever is broken here, the message must come)
+        from PyQt5.QtWidgets import QMessageBox
+
+        traceback.print_exc()
+        dialog = QMessageBox(QMessageBox.Warning, heading, f"{heading}\n\n{text}", QMessageBox.Ok, _main_window)
+        dialog.setDetailedText(more.get("details", ""))
+        dialog.setWindowModality(Qt.NonModal)
     dialog.setAttribute(Qt.WA_DeleteOnClose)
 
     def on_finished(_result):

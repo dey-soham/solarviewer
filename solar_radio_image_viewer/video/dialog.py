@@ -302,7 +302,8 @@ class VideoCreationDialog(
             "frame_number": self.frame_number_check.isChecked(),
             "filename": self.filename_check.isChecked(),
             "line_plot": self._line_plot_settings(),
-            "show_solar_disk": self.show_solar_disk_check.isChecked(),
+            "show_solar_disk": self.disk_is_drawn(),
+            "edge_on_composites": self.edge_on_composites,
             "solar_disk_style": dict(self.solar_disk_style),
             "show_beam": self.show_beam_check.isChecked(),
             "beam_style": dict(self.beam_style),
@@ -585,6 +586,11 @@ class VideoCreationDialog(
         self._estimate_timer.stop()
         self._preview_renderer.stop()
         self._planner.stop()
+        # What is still on its way is no answer any more, nor would the window in
+        # front go on saying what was being done for this one
+        self._plan_request += 1
+        self._preview_request += 1
+        self.preview_panel.show_idle()
         remote, cache = self.remote, self._coordinate_cache
 
         def clean_up():

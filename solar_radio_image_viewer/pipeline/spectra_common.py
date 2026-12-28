@@ -56,22 +56,39 @@ def times_text(first, last):
     brief = last - first < 600  # (seconds: the minutes alone would say little)
     first, last = (utc(t if brief else t + 30, 0) for t in (first, last))
     shown = "%H:%M:%S" if brief else "%H:%M"
+    if first == last:
+        return f"{first:%Y-%m-%d}, {first:{shown}} UTC"
     if first.date() == last.date():
         return f"{first:%Y-%m-%d}, {first:{shown}} to {last:{shown}} UTC"
     return f"{first:%Y-%m-%d {shown}} to {last:%Y-%m-%d {shown}} UTC"
 
 
 def time_axis_name(first, last):
-    """What an axis of times from ``first`` to ``last`` (MJD seconds) is called,
-    with the day, or both."""
-    first, last = utc(first, 3), utc(last, 3)
-    if first.date() == last.date():
-        return f"Time on {first:%Y-%m-%d} (UTC)"
-    return f"Time from {first:%Y-%m-%d} to {last:%Y-%m-%d} (UTC)"
+    """What an axis of times from ``first`` to ``last`` (MJD seconds) is called, on
+    the screen and in a figure: with the day, or both."""
+    first, last = (f"{utc(at, 3):%Y-%m-%d}" for at in (first, _within_the_day(first, last)))
+    return f"UTC · {first}" + (f" – {last}" if last != first else "")
+
+
+def _within_the_day(first, last):
+    """Where times from ``first`` on end, if ``last`` is their end: midnight, to the
+    millisecond, is the end of the day before and not of the one that begins."""
+    return max(first, last - 1e-3)
 
 
 # Seconds between the times along an axis, from which the first with room is taken
 TIME_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+
+
+def round_times(first, last, step):
+    """The times (MJD seconds) from ``first`` to ``last``, these too, that a clock
+    shows every ``step`` seconds."""
+    return np.arange(np.ceil(first / step - 1e-6), np.floor(last / step + 1e-6) + 1) * step
+
+
+def on_one_day(times):
+    """Whether all of the ``times`` (ascending) are: else the day stands before each."""
+    return not len(times) or times[0] // 86400 == _within_the_day(times[0], times[-1]) // 86400
 
 
 def time_step(first, last, room, room_of_minutes):
@@ -80,8 +97,10 @@ def time_step(first, last, room, room_of_minutes):
     (``room_of_minutes``) where they are as short as "13:05"."""
     least = (last - first) / room
     if TIME_STEPS[0] <= least <= TIME_STEPS[-1]:
-        if first // 86400 == last // 86400:  # (else the day stands before them)
-            least = min(least, max((last - first) / room_of_minutes, 60))
+        closer = min(least, max((last - first) / room_of_minutes, 60))
+        step = next(step for step in TIME_STEPS if step >= closer)
+        if on_one_day(round_times(first, last, step)):
+            return step
         return next(step for step in TIME_STEPS if step >= least)
     unit = TIME_STEPS[-1] if least > TIME_STEPS[-1] else 1.0  # (days, or parts of a second)
     power = 10.0 ** np.floor(np.log10(least / unit))
@@ -93,16 +112,22 @@ def time_texts(times, step):
     that allows, with the day before them where they run into another."""
     # (parts of a second with as many digits as they need)
     digits = 0 if step >= 1 else min(6, int(np.ceil(-np.log10(step) - 1e-9)))
+    day = "" if on_one_day(np.round(np.sort(times), digits)) else "%m-%d "
     try:
         times = [utc(t, digits) for t in times]
     except (OverflowError, ValueError):
         return [f"{t:.0f}" for t in times]
     if step >= 86400:
         return [f"{t:%Y-%m-%d}" for t in times]
-    day = "%m-%d " if len({t.date() for t in times}) > 1 else ""
     if step >= 1:
         return [t.strftime(day + ("%H:%M" if step >= 60 else "%H:%M:%S")) for t in times]
     return [t.strftime(day + "%H:%M:%S.%f")[: digits - 6 or None] for t in times]
+
+
+def unit_in(name):
+    """The unit that the ``name`` of an axis ends with, if it does: "Jy" of
+    "Intensity (Jy)"."""
+    return name[name.rindex("(") + 1 : -1] if name.endswith(")") and "(" in name else ""
 
 
 def digits_apart(values, least=2, most=6):
@@ -151,6 +176,11 @@ def set_tip(control, tip):
         control.setToolTip(tip)
     else:
         control.setProperty("own_tip", tip)
+
+
+def counted(number, thing):
+    """"1 channel", "1,200 channels"."""
+    return f"{number:,} {thing}{'s' * (number != 1)}"
 
 
 def listed(parts):

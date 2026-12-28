@@ -121,7 +121,6 @@ ROLES = {
     "Label": "a QLabel naming the field beside it",
     "Hint": "a QLabel with a sentence that explains, in small type",
     "Caption": "a QLabel with a unit, a date, a size: the smallest and faintest",
-    "DialogTitle": "Title, as 1.4 named it",
     "SecondaryText": "a QLabel with a fact in small type, one step stronger than a Hint",
     "Meta": "Caption, as 1.4 named it",
     "Badge": "a QLabel with a short fact on a ground of its own (\"12 files\")",
@@ -155,8 +154,8 @@ ROLES = {
     "SplitArrow": "its arrow",
     "SplitQuiet": "the main half of a quiet one",
     "SplitQuietArrow": "its arrow",
-    "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section; small=\"true\": "
-    "of a part of a section)",
+    "FoldHeading": "ui.controls.FoldHeading, one that folds what is under it (it paints itself; small=\"true\": of a "
+    "part of a section)",
     "PickerTitle": "the month and year over the date picker",
     "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
     "HeadingField": "a QLineEdit that is a heading in the same way: the name of what is under it",
@@ -559,7 +558,7 @@ def _words(p):
     QLabel {{
         background-color: transparent;
     }}
-    QLabel#Title, QLabel#DialogTitle {{
+    QLabel#Title {{
         font-size: {FONT_TITLE}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
@@ -995,35 +994,6 @@ def _buttons(p):
         min-width: 18px;
         max-width: 18px;
         min-height: {CONTROL_HEIGHT}px;
-    }}
-    QToolButton#FoldHeading {{
-        border-radius: {RADIUS_S}px;
-        padding: 0px {SPACE_XS}px 0px 0px;
-        min-height: {CONTROL_SMALL - 3}px;
-        color: {p['text']};
-        font-size: {FONT_SECTION}pt;
-        font-weight: {WEIGHT_SEMIBOLD};
-    }}
-    QToolButton#FoldHeading[small="true"] {{
-        color: {p['text_2']};
-        font-size: {FONT_BODY}pt;
-        font-weight: {WEIGHT_MEDIUM};
-    }}
-    QToolButton#FoldHeading:hover {{
-        background-color: {p['fill']};
-    }}
-    QToolButton#FoldHeading:pressed {{
-        background-color: {p['fill_hover']};
-    }}
-    QToolButton#FoldHeading:disabled {{
-        color: {p['text_off']};
-    }}
-    /* (that it is open its arrow says, and what is under it: nothing is on) */
-    QToolButton#FoldHeading:checked {{
-        background-color: transparent;
-    }}
-    QToolButton#FoldHeading:checked:hover {{
-        background-color: {p['fill']};
     }}
 
     /* One order everywhere: other actions, Cancel, then the main action. None narrower than 72 */
@@ -2069,10 +2039,6 @@ def _qt_dialogs(p):
         background-color: {p['line']};
         border: none;
         max-height: 1px;
-    }}
-    /* (a name that is asked for, "Rename tab", is most often that of a file) */
-    QInputDialog > QLineEdit {{
-        min-width: 380px;
     }}
     QMessageBox {{
         messagebox-critical-icon: {icon('circle-alert', 'error', 32)};

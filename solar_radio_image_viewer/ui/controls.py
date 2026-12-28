@@ -11,7 +11,7 @@ that glide, and buttons with their name under their icon.
   ``RestOfChoice`` is one at the end of a track, for what has no word there
 - ``SplitButton``: a main action, and at its arrow what belongs to it
 - ``Section``: a heading over a block, with one action at its right, which can
-  fold
+  fold (then the heading is a ``FoldHeading``)
 
 Their colours are the tokens of ``ui.styles``, read as they are painted, so that
 they follow the theme. What moves stands still where the user wants no motion
@@ -48,17 +48,19 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .icons import draw_icon, set_icon
+from .icons import draw_icon, icon_pixmap, set_icon
 from ..utils.saved_settings import saved
 from .styles import (
     CONTROL_HEIGHT,
     CONTROL_SMALL,
     FONT_BODY,
     FONT_CAPTION,
+    FONT_SECTION,
     RADIUS,
     RADIUS_S,
     SPACE_M,
     SPACE_S,
+    SPACE_XS,
     reduce_motion,
     text_font,
     theme_manager,
@@ -181,6 +183,7 @@ class Segments(QFrame):
 
     chosen = pyqtSignal(int)
     KEYS = {Qt.Key_Left: -1, Qt.Key_Up: -1, Qt.Key_Right: 1, Qt.Key_Down: 1}
+    glides = True  # not where a choice draws the picture: its thumb would stand under the old word till that is drawn
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -264,7 +267,7 @@ class Segments(QFrame):
         self._stop_at_chosen()
         self._glide.stop()  # (it may be on its way to one that was chosen for a moment only)
         target = self._target()
-        if target is None or self._thumb is None or at_once:
+        if target is None or self._thumb is None or at_once or not self.glides:
             self._thumb = target
             self.update()
             return
@@ -545,6 +548,8 @@ class RestOfChoice(Choice):
         more = RestOfChoice("More")
         more.offer([("Signal to noise", "how far each is above the noise"), ...])
         track.take_rest(more, more.is_on)
+
+    (A third word is what the track says of it, where its name is too long for that.)
     """
 
     chosen = pyqtSignal(int)
@@ -558,9 +563,9 @@ class RestOfChoice(Choice):
         """``choices``: the name of each, and in a few words what it is."""
         from .popups import note  # (which is made of these controls)
 
-        menu, self._names, self._at = self.menu(), [name for name, _what in choices], -1
+        menu, self._names, self._at = self.menu(), [(*short, name)[0] for name, _what, *short in choices], -1
         menu.clear()
-        for number, (name, what) in enumerate(choices):
+        for number, (name, what, *_short) in enumerate(choices):
             action = menu.addAction(name, lambda number=number: self._choose(number))
             action.setCheckable(True)
             note(action, what)
@@ -572,11 +577,14 @@ class RestOfChoice(Choice):
 
     def choose(self, number):
         """This one is chosen, or, for -1, none of them."""
-        self._at = number
-        self.setText(self._text if number < 0 else self._names[number])
-        self.updateGeometry()
         for at, action in enumerate(self.menu().actions()):
             action.setChecked(at == number)
+        words = self._text if number < 0 else self._names[number]
+        if (self._at, self.text()) == (number, words):
+            return  # (it is so: nothing is laid out anew)
+        self._at = number
+        self.setText(words)
+        self.updateGeometry()
         if self.parent() is not None:
             self.parent().follow()
         self.update()
@@ -670,6 +678,73 @@ class SplitButton(QWidget):
         return super().eventFilter(button, event)
 
 
+class FoldHeading(QToolButton):
+    """The heading of a block that folds. Its words begin where those of any
+    heading do; the arrow is after them, and turns down as the block opens."""
+
+    ARROW, ROOM = 14, 20  # pixels: the arrow, and the square it is in, which has a ground under the pointer
+
+    def __init__(self, title):
+        super().__init__()
+        self.setObjectName("FoldHeading")
+        self.setCheckable(True)
+        self.setText(title)
+        self._turned = 0.0  # 1: down
+
+    def turn(self, turned):
+        """The arrow is so far on its way from "folded" (0) to "open" (1)."""
+        self._turned = turned
+        self.update()
+
+    def _is_part(self):
+        """Whether it is the heading of a part of a section, and a smaller one."""
+        return self.property("small") == "true"
+
+    def _font(self):
+        return text_font(FONT_BODY, "medium") if self._is_part() else text_font(FONT_SECTION, "semibold")
+
+    def _words(self):
+        return QFontMetrics(self._font()).horizontalAdvance(self.text())
+
+    def sizeHint(self):
+        return QSize(self._words() + SPACE_XS + self.ROOM, CONTROL_SMALL)
+
+    minimumSizeHint = sizeHint
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        lit = self.isEnabled() and self.underMouse()
+        middle, half = QPointF(self._words() + SPACE_XS + self.ROOM / 2, self.height() / 2), self.ARROW / 2
+        if lit:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(_colour("fill_hover" if self.isDown() else "fill"))
+            square = QRectF(0, 0, self.ROOM, self.ROOM)
+            square.moveCenter(middle)
+            painter.drawRoundedRect(square, RADIUS_S, RADIUS_S)
+        painter.setFont(self._font())
+        painter.setPen(_colour("text_off" if not self.isEnabled() else "text_2" if self._is_part() else "text"))
+        painter.drawText(self.rect(), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        ink = theme_manager.palette["text_off" if not self.isEnabled() else "text" if lit else "text_2"]
+        if 0 < self._turned < 1:
+            painter.translate(middle)
+            painter.rotate(90 * self._turned)
+            ratio = self.devicePixelRatioF()
+            painter.drawPixmap(QPointF(-half, -half), icon_pixmap("chevron-right", self.ARROW, ink, ratio=ratio))
+        else:
+            box = QRectF(middle.x() - half, middle.y() - half, self.ARROW, self.ARROW)
+            draw_icon(painter, "chevron-down" if self._turned else "chevron-right", box, ink)
+        painter.end()
+
+
 class Section(QWidget):
     """A block of a page: its heading, at the right of that one quiet ``action``
     (or a short text: ``aside``), under it ``body``, a layout to fill. With a
@@ -689,11 +764,7 @@ class Section(QWidget):
         self._fold = fold
         self._plain = None  # the heading while there is nothing to fold
         if fold:
-            self.heading = QToolButton()
-            self.heading.setObjectName("FoldHeading")
-            self.heading.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            self.heading.setCheckable(True)
-            self.heading.setText(title)
+            self.heading = FoldHeading(title)
             self.heading.toggled.connect(self._show_body)
         else:
             self.heading = QLabel(title)
@@ -716,6 +787,7 @@ class Section(QWidget):
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(SPACE_S)
         outer.addWidget(self.content)
+        self._high = 1  # how high the body is when it is open, as it began to fold or unfold
         self._glide = Glide(self, self._unfold, FOLD_MS)
         self._glide.finished.connect(self._settle)
         if fold:
@@ -767,22 +839,17 @@ class Section(QWidget):
             self.head.insertWidget(0, self._plain)
         self._plain.setVisible(not foldable)
         self.heading.setVisible(foldable)
-        if foldable:  # (Qt asks for more than arrow and words need, which a narrow page has not)
-            self.heading.ensurePolished()
-            words = self.heading.fontMetrics().horizontalAdvance(self.heading.text())
-            self.heading.setMinimumWidth(self.heading.iconSize().width() + SPACE_S + words)
 
     def open_height(self):
         """How high it is, or would be, when it is open."""
         return self.head.sizeHint().height() + self.layout().spacing() + self._whole()
 
     def _show_body(self, opened, remember=True):
-        set_icon(self.heading, "chevron-down" if opened else "chevron-right", 14, on="text_2")
-        self.heading.setIconSize(QSize(22, 14))  # (its arrow under the icons of the rows, its words under theirs)
         # (from as much of it as is there: one may turn it back on its way)
         start = self.content.height() if self.content.isVisible() else 0
         self.content.setVisible(True)
         whole = self._whole()
+        self._high = max(1, start, whole)
         if self.body.isEnabled():  # what is on it stands still, and the edge of the block goes over it
             self.body.setGeometry(QRect(0, 0, self.content.width(), whole))
             self.body.setEnabled(False)
@@ -800,6 +867,7 @@ class Section(QWidget):
 
     def _unfold(self, height):
         self.content.setFixedHeight(int(height))
+        self.heading.turn(height / self._high)
 
     def _settle(self):
         """There: open, it is as high as what is on it from now on."""
@@ -808,3 +876,4 @@ class Section(QWidget):
         self.body.setEnabled(True)
         self.body.invalidate()
         self.content.setVisible(self.is_open())
+        self.heading.turn(float(self.is_open()))

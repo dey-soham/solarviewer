@@ -68,7 +68,7 @@ from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
 from .spectra_common import (
-    ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc, value_text,
+    ShortSpinBox, _channel_medians, clock, counted, listed, rebin, set_usable, times_text, utc, value_text,
 )
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
@@ -345,7 +345,8 @@ class MainWindow(
         self._fill_cache = None  # (key, the page as read, it with its flags filled)
         self._fill_job = None
         self._keeps = []  # regions the automatic flags leave alone (as masks)
-        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, flags, a burst's front may be among them)
+        self._rfi_cache = {}  # (id of a page as read, factors) -> (page, *what rfi_flagging.search found)
+        self.rfiSettingsCard = None  # (once it was open)
         self._rfi_job = None
         self._bin = (1, 1)  # samples averaged (time, frequency) for display
         self._shown_raw = None  # (data, time axis, freq axis) before averaging
@@ -709,7 +710,7 @@ class MainWindow(
         times, freqs = self._full_time_axis, self._full_freq_axis
         said = [times_text(times[0], times[-1])]
         if freqs is None:
-            said.append(f"{self._channel_count():,} channels")
+            said.append(counted(self._channel_count(), "channel"))
         else:
             low, high = float(np.min(freqs)), float(np.max(freqs))
             factor, unit = (1000.0, "kHz") if high < 1 else (1.0, "MHz")
@@ -718,7 +719,7 @@ class MainWindow(
             low, high = round(low * factor, places), round(high * factor, places)
             if low == int(low) and high == int(high):
                 places = 0
-            said.append(f"{low:,.{places}f} to {high:,.{places}f} {unit}")
+            said.append(f"{low:,.{places}f} to {high:,.{places}f} {unit}" if len(freqs) > 1 else f"{low:,.{places}f} {unit}")
         if self._image_name():
             said.append(self._image_name())
         return ", ".join(said)
@@ -732,7 +733,8 @@ class MainWindow(
         times, channels = self._bin
         dt = self._sample_dt() * times
         step = f"{dt:.3g} s" if dt < 60 else f"{dt / 60:.3g} min"
-        said = f"{part}, {max(1, (stop - start) // times):,} samples of {step}, {self._channel_count() // channels:,} channels"
+        samples, channels = max(1, (stop - start) // times), max(1, self._channel_count() // channels)
+        said = f"{part}, {counted(samples, 'sample')} of {step}, {counted(channels, 'channel')}"
         if self._previewing():
             said += " · loading full resolution…" if self._pending_page >= 0 else " · preview only"
         return said
@@ -796,10 +798,11 @@ class MainWindow(
             f"It is shown in SolarViewer: open this window from there ({menu_path('spectrum viewer')})"))
         for control in (self.imageAtTimeBtn, self.imageThenAct):
             set_usable(control, alone)
-        set_usable(
-            self.toolActs["drift"],
-            none or ("" if self._full_freq_axis is not None else "This spectrum gives no frequencies to measure a drift in"),
-        )
+        freqs = self._full_freq_axis
+        set_usable(self.toolActs["drift"], none or (
+            "This spectrum gives no frequencies to measure a drift in" if freqs is None
+            else "This spectrum has one channel: a drift goes over several" if len(freqs) == 1 else ""
+        ))
 
         # Pages
         pages = none or ("" if self._nav_mode == "Windowed" else "There are pages with Pages chosen in the time bar")

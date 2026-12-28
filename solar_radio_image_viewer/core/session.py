@@ -246,15 +246,7 @@ def _is_a_tab(tab):
 
 def write_session(path, session):
     """Write ``session`` to the file ``path``: whole, or not at all. Raises
-    SessionError."""
-    try:
-        _write(path, session)
-    except OSError as e:
-        raise SessionError(f"{os.path.basename(path)} could not be written: {e.strerror or e}.") from None
-
-
-def _write(path, session):
-    """``write_session``, which raises the OSError itself."""
+    OSError."""
     partial = f"{path}.{os.getpid()}.part"
     try:
         Path(partial).write_text(as_text(session) + "\n", encoding="utf-8")
@@ -324,6 +316,7 @@ class KeptSessions:
         self._held = {}  # stem -> its open lock file, or None where there are no locks
         self._own = None  # this one's stem, once there is a file of it
         self._closed = False
+        self._some_closed = False  # whether there is one of the last closing: it stays
         self.cut_short = []  # the paths of the sessions to offer, the newest first
         self.open_again = set()  # the paths of those that were opened since
 
@@ -348,6 +341,12 @@ class KeptSessions:
         closed = [path for path in (self.last, self.last_too) if os.path.exists(path)]
         return sorted([*self.cut_short, *closed], key=_written_at, reverse=True)
 
+    def any_to_reopen(self):
+        """Whether there is any. The commands ask with every image that comes, and
+        the folder may be on a network: it is not looked into once this is known."""
+        self._some_closed = self._some_closed or any(map(os.path.exists, (self.last, self.last_too)))
+        return self._some_closed or bool(self.cut_short)
+
     def taken(self, path):
         """The session in the file ``path`` is open again: it was not lost."""
         self.open_again.add(path)
@@ -365,7 +364,7 @@ class KeptSessions:
                     stem = f"{socket.gethostname()}-{os.getpid()}-{time.time_ns()}"
                     self._hold(stem)
                     self._own = stem
-                _write(self.folder / f"{self._own}{SUFFIX}", session)
+                write_session(self.folder / f"{self._own}{SUFFIX}", session)
             except OSError as e:
                 raise SessionError(f"{self.folder} cannot be written to: {e.strerror or e}.") from None
 

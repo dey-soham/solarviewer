@@ -132,13 +132,12 @@ class ExternalToolsMixin:
         These tools are launched as separate processes to avoid memory
         conflicts between python-casacore and casatasks/casatools.
         """
-        import os
         import subprocess
         import sys
 
         from ..app_logging import tool_log
         from ..pipeline.launch import NAMES
-        from ..utils.own_process import own_environment
+        from ..utils.own_process import own_environment, working_folder
 
         name = NAMES[tool]
         starting = self.__dict__.setdefault("_tools_starting", [])  # (a tool, its process), till it is up
@@ -171,11 +170,6 @@ class ExternalToolsMixin:
 
             if link is not None:
                 env[ENV] = link.name
-            launch_cwd = (
-                os.getcwd()
-                if os.access(os.getcwd(), os.W_OK)
-                else os.path.expanduser("~")
-            )
             command = [
                 sys.executable,
                 "-m",
@@ -188,7 +182,7 @@ class ExternalToolsMixin:
             log = tool_log(tool)
             already = log.stat().st_size if log.exists() else 0  # (written by earlier runs)
             process = subprocess.Popen(
-                command, start_new_session=True, env=env, cwd=launch_cwd
+                command, start_new_session=True, env=env, cwd=working_folder()
             )
         except Exception:
             logger.exception(f"Could not start {name}")
@@ -265,14 +259,15 @@ class ExternalToolsMixin:
         from importlib.util import find_spec
 
         from ..app_logging import TIME_FORMAT, tool_log
-        from ..crash_handler import report_advice, report_native_crashes, show_native_crash_reports
+        from ..crash_handler import NativeCrash, report_native_crashes, show_native_crash_reports
+        from ..dialogs.went_wrong import WentWrong
         from ..pipeline import install_hint
 
         crashes = report_native_crashes()
-        reports = [crash.report for crash in crashes if crash.program == _capital(name)]
+        own = [crash for crash in crashes if crash.program == _capital(name)]
         # (another tool's, or another SolarViewer's: nobody else would tell of it)
         show_native_crash_reports([crash for crash in crashes if crash.program != _capital(name)])
-        if code < 0 and not reports and how != "as it started" and code != -signal.SIGKILL:
+        if code < 0 and not own and how != "as it started" and code != -signal.SIGKILL:
             return  # (it was closed, and crashed in letting go of its libraries: nothing is lost)
         log = tool_log(tool)
         output = ""
@@ -298,8 +293,22 @@ class ExternalToolsMixin:
             message = "The system ended it: the computer may have run out of memory. Close other programs and try again."
         else:
             # (of an exception the tool made its report itself)
-            reports += re.findall(r"crash report has been saved to: (.+)", output)
-            message = f"Try again.<br><br>{report_advice(reports[:1])}"
+            reports = re.findall(r"crash report has been saved to: (.+)", output)
+            reasons = re.findall(r"^[\w.]*(?:Error|Exception)\b.*", output, re.M)
+            crash = own[0] if own else NativeCrash(next(iter(reports), ""), "", None, (reasons or [""])[-1], output.strip()[-6000:])
+            window = WentWrong(
+                f"{_capital(name)} stopped {how}",
+                "Open it again. If it stops once more, report the problem." if how == "as it started"
+                else "Open it again to go on. What you saved is still there.",
+                self,
+                reason=crash.reason or f"Exit code {code}",
+                details=crash.details,
+                reports=[crash.report] if crash.report else [],
+                log=None if tool == LOG_VIEWER else log,
+            )
+            window.setAttribute(Qt.WA_DeleteOnClose)
+            window.show()
+            return
         box = message_box(
             self, QMessageBox.Critical, f"{_capital(name)} stopped {how}", message,
             output.strip()[-6000:] or f"Exit code {code}. It printed nothing.",

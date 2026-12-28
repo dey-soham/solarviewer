@@ -42,7 +42,7 @@ from .styles import (
     theme_manager,
     themed,
 )
-from .widgets import ElidedLabel, as_typed, discard, elided_path, link_button
+from .widgets import ElidedLabel, as_typed, discard, elided_path, link_button, quiet_button
 
 COLUMN = 720  # pixels: the page at its widest
 APART = 16  # between two cards, and between two pictures
@@ -437,7 +437,7 @@ class EmptyCanvas(QWidget):
         hint = QLabel(drop)
         hint.setObjectName("Caption")
         note.addWidget(hint)
-        self.paste_button = link_button("Paste a path", self.paste_path)
+        self.paste_button = quiet_button("Paste a path", self.paste_path)
         self.paste_button.setToolTip("Open the path on the clipboard, or the file copied in a file manager (Ctrl+V)")
         note.addWidget(self.paste_button)
         note.addStretch()
@@ -514,11 +514,8 @@ class EmptyCanvas(QWidget):
         for index, help_ in enumerate(helps):
             button = had.pop(help_.text, None)
             if button is None:
-                button = QPushButton(help_.text)
-                button.setObjectName("GhostButton")
-                button.setAutoDefault(False)
+                button = quiet_button(help_.text, lambda _=False, run=help_.run: run())
                 button.setToolTip(help_.line)
-                button.clicked.connect(lambda _=False, run=help_.run: run())
             self._help_line.insertWidget(index, button)
             button.show()  # (Qt would with the next event: as yet it would have no height)
             self.help_buttons.append(button)

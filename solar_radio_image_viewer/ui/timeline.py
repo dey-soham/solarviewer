@@ -730,6 +730,7 @@ class CurveName(QPushButton):
 
     def __init__(self, track):
         super().__init__(track)
+        self.setObjectName("StripButton")  # (any other push button is 28 px high at least)
         self._track, self._words = track, ""
         self.setFocusPolicy(Qt.NoFocus)
         self.setCursor(Qt.PointingHandCursor)

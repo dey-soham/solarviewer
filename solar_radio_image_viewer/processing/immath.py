@@ -9,9 +9,8 @@ Callers use :func:`run_immath_subprocess`; the subprocess runs this module:
 import os
 import subprocess
 import sys
-import tempfile
 
-from ..utils.own_process import own_environment
+from ..utils.own_process import own_environment, working_folder
 
 
 def run_immath_subprocess(imagename, outfile, mode="lpoli"):
@@ -31,7 +30,7 @@ def run_immath_subprocess(imagename, outfile, mode="lpoli"):
         capture_output=True,
         text=True,
         env=own_environment(),
-        cwd=os.getcwd() if os.access(os.getcwd(), os.W_OK) else tempfile.gettempdir(),
+        cwd=working_folder(),
     )
     if result.returncode != 0:
         raise RuntimeError(f"immath failed: {result.stderr}")

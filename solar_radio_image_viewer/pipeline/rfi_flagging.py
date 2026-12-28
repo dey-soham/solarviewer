@@ -15,7 +15,7 @@ Every kernel is a time profile times a frequency profile, so each
 convolution is two 1-D passes.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.ndimage import correlate1d, maximum_filter1d, minimum_filter1d
@@ -53,7 +53,7 @@ def why_no_edges(freqs, count):
     80 MHz they flag 9%, in channels 1% of the frequency apart 13%, and 2.6%
     apart 25% (the line kernels: 0.4% in all of them)."""
     if count < FEW_CHANNELS:
-        return f"only {count} channels"
+        return f"only {count} channels" if count != 1 else "one channel only"
     if freqs is None:
         return ""
     freqs = np.sort(np.asarray(freqs, np.float64))
@@ -327,19 +327,30 @@ PATCH = (4, 8)  # samples long and channels wide: no spike and no narrow line is
 FRONT_SHARE = 0.03  # of the channels, with such a patch in them
 
 
-def may_take_a_front(flags):
-    """Whether part of a burst's front may be among ``flags`` ((time, freq), found
-    with the edge kernels), as it rises as steeply as interference comes on: there are
-    long and wide patches of them, in more than a few channels. (Channels flagged
-    throughout don't count.)
-
-    Of 80 made-up spectra those with a burst whose front is taken have such patches in
-    6% of the channels or more, those with interference alone in 0.5% at most."""
+def patches_of(flags):
+    """Where there are long and wide patches of ``flags`` ((time, freq); 1 in the middle of
+    one, else 0). Channels flagged throughout don't count."""
     patches = flags.astype(np.uint8)
     patches[:, flags.mean(axis=0) > 0.5] = 0
     for axis, size in enumerate(PATCH):
         patches = minimum_filter1d(patches, size, axis=axis, mode="constant")
+    return patches
+
+
+def of_a_front(patches):
+    """Whether these ``patches`` (patches_of) are in more than a few channels, as those of
+    a burst's front are."""
     return bool(patches.any(axis=0).mean() > FRONT_SHARE)
+
+
+def may_take_a_front(flags):
+    """Whether part of a burst's front may be among ``flags`` ((time, freq), found
+    with the edge kernels), as it rises as steeply as interference comes on: there are
+    long and wide patches of them, in more than a few channels.
+
+    Of 80 made-up spectra those with a burst whose front is taken have such patches in
+    6% of the channels or more, those with interference alone in 0.5% at most."""
+    return of_a_front(patches_of(flags))
 
 
 # ---------------------------------------------------------------------------
@@ -377,6 +388,22 @@ def flag_page(data, settings=RfiSettings(), stddev=None):  # noqa: B008 (frozen:
         flags |= noise_flags(data, stddev, s)
     flags = fill_gaps(flags, settings.fill_gaps)
     return flag_whole(flags, settings.channel_limit, settings.time_limit) & np.isfinite(data)
+
+
+def search(data, settings=RfiSettings(), stddev=None):  # noqa: B008
+    """(the flags of flag_page, those without its edge kernels, patches_of a burst's
+    front that the edge kernels may have taken part of): the last two None if there is
+    no such front."""
+    flags = flag_page(data, settings, stddev)
+    if not (settings.convrfi and settings.edges and may_take_a_front(flags)):
+        return flags, None, None
+    by_edges = flags
+    if settings.sumthreshold or settings.noise and stddev is not None:  # (these find interference in patches too)
+        by_edges = flag_page(data, replace(settings, sumthreshold=False, noise=False))
+    patches = patches_of(by_edges)
+    if not of_a_front(patches):
+        return flags, None, None
+    return flags, flag_page(data, replace(settings, edges=False), stddev), patches
 
 
 # ---------------------------------------------------------------------------

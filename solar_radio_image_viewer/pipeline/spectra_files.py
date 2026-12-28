@@ -296,26 +296,27 @@ class SpectraFilesMixin:
 
     Host attributes/methods used:
 
-    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_all_headers``,
-    ``_bandpass_scope``, ``_cache_page``, ``_cached_bandpass_profile``,
-    ``_channel_count``, ``_completeLoad``, ``_current_page``, ``_data_cache``,
-    ``_display_data``, ``_draw_strip``, ``_fill_job``, ``_follow_image``,
-    ``_forget_edits``, ``_forget_measurements``, ``_full_freq_axis``,
-    ``_full_lowres_data``, ``_full_time_axis``, ``_get_slice_data``,
-    ``_global_masked_freq_indices``, ``_goto_time``, ``_image_index``,
-    ``_images``, ``_is_bandpass_enabled``, ``_is_large_file``, ``_keeps``,
-    ``_lowres_skip``, ``_maps_timer``, ``_masks``, ``_metadata_dialog``,
-    ``_nav_mode``, ``_orders``, ``_original_data``, ``_overview_job``,
-    ``_page_origin``, ``_page_read``, ``_pending_page``, ``_previewing``,
-    ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
-    ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
-    ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
-    ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_strip_times``,
-    ``_time_dim``, ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
-    ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
-    ``canvas``, ``current_filename``, ``emptyCanvas``, ``gotoEdit``, ``hdul``,
-    ``imageMenu``, ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
-    ``navModeCombo``, ``openField``, ``overviewAct``, ``updateHoverInfo``
+    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_active_tool``,
+    ``_all_headers``, ``_bandpass_scope``, ``_cache_page``,
+    ``_cached_bandpass_profile``, ``_channel_count``, ``_choose_pan``,
+    ``_completeLoad``, ``_current_page``, ``_data_cache``, ``_display_data``,
+    ``_draw_strip``, ``_fill_job``, ``_follow_image``, ``_forget_edits``,
+    ``_forget_measurements``, ``_full_freq_axis``, ``_full_lowres_data``,
+    ``_full_time_axis``, ``_get_slice_data``, ``_global_masked_freq_indices``,
+    ``_goto_time``, ``_image_index``, ``_images``, ``_is_bandpass_enabled``,
+    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_maps_timer``,
+    ``_masks``, ``_metadata_dialog``, ``_nav_mode``, ``_orders``,
+    ``_original_data``, ``_overview_job``, ``_page_origin``, ``_page_read``,
+    ``_pending_page``, ``_previewing``, ``_range``, ``_range_agreed``,
+    ``_redisplay``, ``_remote``, ``_remote_files``, ``_remote_reads``,
+    ``_restore_masks``, ``_rfi_job``, ``_saved_cleaning``, ``_scale_chosen``,
+    ``_scale_open``, ``_select_region``, ``_shown_raw``, ``_spectrum_index``,
+    ``_strip_peaks``, ``_strip_times``, ``_time_dim``, ``_total_pages``,
+    ``_unread``, ``_updateNavigationStats``, ``_update_mask_summary``,
+    ``_update_status_summary``, ``_working``, ``canvas``, ``current_filename``,
+    ``emptyCanvas``, ``gotoEdit``, ``hdul``, ``imageMenu``, ``levels``,
+    ``link``, ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``,
+    ``openField``, ``overviewAct``, ``toolActs``, ``updateHoverInfo``
     """
 
     @staticmethod
@@ -1013,6 +1014,13 @@ class SpectraFilesMixin:
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
+        if not self.toolActs[self._active_tool].isEnabled():
+            self._choose_pan()  # (a drift is not to be measured in it)
+        if self._channel_count() == 1 < len(self._full_time_axis):
+            self.banner.say(
+                "This file has one channel, so its colours are a single strip. A curve shows more of it.",
+                "info", ("Show the light curve", self._show_light_curve),
+            )
 
         self._forget_edits()  # (the masks kept for the file are no change of it)
         gc.collect()  # Force memory release
@@ -1022,6 +1030,13 @@ class SpectraFilesMixin:
             remember_spectrum(fileName)
             keep_picture(fileName, self.minimap.drawer())
         self._maps_timer.start()
+
+    def _show_light_curve(self):
+        """The profile through the brightest sample shown, which for a file of one
+        channel is its light curve."""
+        shown = self.canvas._data
+        if shown is not None and np.isfinite(shown).any():
+            self.canvas.show_profiles(*np.unravel_index(np.nanargmax(shown), shown.shape))
 
     def _name_window(self):
         """The window's title and its header name the file shown; the window

@@ -520,15 +520,20 @@ class ToolCardMixin:
             page.tool_card.show_tool(self)
         if self.profile_panel is not None and self._shown_card() is not None:
             self.profile_panel.make_way(page.tool_card.geometry())
+        self._refresh_status_line()
+
+    def _refresh_status_line(self):
+        """It has the line where the picture has no room for it."""
         status_line = getattr(self.window(), "status_line", None)
         if status_line is not None:
-            status_line.refresh()  # (which has the line where the card has no room for it)
+            status_line.refresh()
 
     def place_tool_card(self):
         """The picture is drawn: the card stays over it, and the plot of a profile."""
         for one in (self._shown_card(), self.profile_panel):
             if one is not None:
                 one.picture_drawn()
+        self._refresh_status_line()
 
     def keep_card_clear(self, event):
         """The mouse ``event`` is of work on the picture."""

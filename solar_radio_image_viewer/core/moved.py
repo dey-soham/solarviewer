@@ -124,7 +124,8 @@ SHOWN_BY = {
 
 # What these are there for, which are not always there: by a part, or a page
 THERE_FOR = {
-    "stokes_picker": MORE_STOKES, POLARIZATION: MORE_STOKES, REGION: "a region", REGIONS: "several regions",
+    "stokes_picker": MORE_STOKES, POLARIZATION: "a ratio or an angle of the polarization", REGION: "a region",
+    REGIONS: "several regions",
     "timeline.strip": "the images of a folder", "Page Time": "the images of a folder",
     **dict.fromkeys((PANES, FOLLOW, ON_EVERY, A_PANE, AN_EMPTY_PANE), "several images side by side"),
     IMAGES: "a composite", **dict.fromkeys((TABS, RIGHT_TAB), "several tabs"),
@@ -412,7 +413,7 @@ PRESETS, OVERLAYS = "Image > Display presets", "Inspector > Display > Overlays"
 IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key]) for name, place, key in (
     ("Open file…", "Start page", "open-image"),
     ("Solar activity viewer", "Apps", "solar-activity"),
-    ("1°×1° Zoom", "Bar under the image", "zoom-1deg"),
+    ("1° × 1° Zoom", "Bar under the image", "zoom-1deg"),
     ("Interactive scroll zoom", "View", "scroll-zoom-switch"),
     ("Auto min/max", PRESETS, "range-auto"),
     ("Auto percentile (1%,99%)", PRESETS, "range-1-99"),

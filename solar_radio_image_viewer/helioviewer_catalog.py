@@ -172,6 +172,7 @@ OBSERVATORY_ORDER = (
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 LAYER_ID = re.compile(r"^\[(\d+),")
 AT_WORK = timedelta(days=3)  # an archive that had an image within them goes on
+CORONA_FROM = 4000  # arcsec across: only the instruments that see the corona have a field so wide
 
 
 @dataclass(frozen=True)
@@ -211,6 +212,11 @@ class Source:
     def near_earth(self) -> bool:
         """Whether it sees the Sun as the Earth does."""
         return self.observatory not in FAR_OBSERVATORIES
+
+    @property
+    def sees_corona(self) -> bool:
+        """Whether it sees the corona, round an occulted disk."""
+        return self.fov >= CORONA_FROM
 
     @property
     def key(self) -> str:

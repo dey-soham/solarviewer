@@ -61,10 +61,10 @@ class SpectraSavingMixin:
 
     Host attributes/methods used:
 
-    ``_apply_keeps``, ``_apply_masks``, ``_apply_set``, ``_bandpass_method``,
-    ``_bandpass_scope``, ``_bin``, ``_binned``, ``_binned_axes``,
-    ``_calculate_window_samples``, ``_channel_count``, ``_could_not``,
-    ``_folder_here``, ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
+    ``_apply_masks``, ``_apply_set``, ``_bandpass_method``, ``_bandpass_scope``,
+    ``_bin``, ``_binned``, ``_binned_axes``, ``_calculate_window_samples``,
+    ``_channel_count``, ``_could_not``, ``_flags_of``, ``_folder_here``,
+    ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
     ``_global_masked_freq_indices``, ``_header_of``, ``_image``,
     ``_image_index``, ``_image_label``, ``_image_name``,
     ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``, ``_masked``,
@@ -72,8 +72,9 @@ class SpectraSavingMixin:
     ``_only_preview``, ``_original_data``, ``_page_origin``, ``_range``,
     ``_remote``, ``_rfi_enabled``, ``_rfi_options``, ``_rfi_page_flags``,
     ``_rfi_settings``, ``_server``, ``_server_work``, ``_shown_raw``,
-    ``_time_axis``, ``_time_dim``, ``_total_pages``, ``_without_background``,
-    ``canvas``, ``current_filename``, ``cursorReadout``, ``hdul``, ``logger``
+    ``_spares_fronts``, ``_time_axis``, ``_time_dim``, ``_total_pages``,
+    ``_without_background``, ``canvas``, ``current_filename``,
+    ``cursorReadout``, ``hdul``, ``logger``
     """
 
     # ------------------------------------------------------- where to save
@@ -316,7 +317,10 @@ class SpectraSavingMixin:
             st = settings
             used = [
                 name for name, on in (
-                    ("ConvRFI (Zhang et al. 2023)" + ("" if st.edges else ", without sharp edges"), st.convrfi),
+                    ("ConvRFI (Zhang et al. 2023)" + (
+                        ", without sharp edges" if not st.edges
+                        else ", sharp edges only where no burst rises" if self._spares_fronts() else ""
+                    ), st.convrfi),
                     ("SumThreshold (Offringa et al. 2010)", st.sumthreshold),
                     ("noise ratio", st.noise and self._noise_image() is not None),
                 ) if on
@@ -508,7 +512,7 @@ class SpectraSavingMixin:
 
         fill_mode = self._rfi_options["fill"]
         if settings is not None:
-            from .rfi_flagging import flag_page
+            from .rfi_flagging import search
 
             finite = data[np.isfinite(data)]
             if not finite.size or float(finite.min()) >= 0:
@@ -517,8 +521,7 @@ class SpectraSavingMixin:
                         stddev = None
                         if noise is not None:
                             stddev = self._noise_rows(noise, start, start + len(data), cache=False)
-                    flags = flag_page(data, settings, stddev)
-                flags = self._apply_keeps(flags, times)
+                    flags, _ = self._flags_of(*search(data, settings, stddev), times)
                 data[flags] = np.nan
         data = self._apply_masks(data, times)
         if settings is not None and fill_mode != "blank" and flags is not None and flags.any():
@@ -619,7 +622,7 @@ class SpectraSavingMixin:
         file = os.path.basename(self.current_filename)
         what = " · ".join([file, *([times_text(*picture.view[0])] if picture.timed else [])])
         subject = OfSpectrum(
-            what, f"Dynamic spectrum · {file}", canvas.graphics_widget, picture, parts, (canvas._vmin, canvas._vmax),
+            canvas.graphics_widget, what, f"Dynamic spectrum · {file}", picture, parts, (canvas._vmin, canvas._vmax),
             self._values_name(), tuple(drift) if len(drift) == 2 else None, tinted,
         )
         save_plot(self, subject, self.path_to_save("_spectrum"))

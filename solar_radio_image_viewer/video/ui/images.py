@@ -15,6 +15,7 @@ from ...ui.activity import ActivityLabel
 from ...ui.card import Card
 from ...ui.geometry import fit_width_to_text
 from ...ui.open_image import choose_image
+from ...ui.product_names import product_words
 from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
 from ...ui.widgets import NumberEdit, PathEdit, inline_unit, link_button, segmented
@@ -147,18 +148,22 @@ class ImagesMixin:
         """The head says which images the video is of: how many, from when to when,
         where they are from, and what of them is shown."""
         files, name = plan.input_files, os.path.basename(self.input_directory_edit.text().strip().rstrip("/"))
+        span = plan.span
         if self.image_single_radio.isChecked():
             path = self.single_image_edit.text().strip()
             facts = [f"{file_name(path)} in every frame"] if path else []
             name = file_name(path) if path else ""
         else:
             facts = [counted(len(files), "image")] if files else []
+            used = [path for path in files if path not in self._excluded_frames]
+            if 0 < len(used) < len(files):  # (those that were selected in All images, say)
+                facts, span = [f"{len(used):,} of {facts[0]}"], plan.updates.get("frame_times") or span
         if facts:
-            facts.append(span_text(plan.span))
+            facts.append(span_text(span))
             if self._paints_composite():  # (of more than its images' own frequency)
                 facts.append(self.viewer_composite["name"])
             else:
-                facts += [plan.source, f"Stokes {self.stokes_combo.currentText()}"]
+                facts += [plan.source, product_words(self.stokes_combo.currentText())]
             if self.remote is not None:
                 facts.append(f"on {self.remote.label}")
         else:

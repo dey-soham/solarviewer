@@ -49,6 +49,8 @@ MESSAGES = "messages"
 MOVE_SUN = "move the sun"  # the window
 MEASUREMENT_SETS = "measurement sets"
 CALCULATOR = "calculator"
+PREFERENCES = "preferences"
+PLOT = "plot"  # one in a window of its own
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
@@ -59,7 +61,8 @@ WINDOWS = {
     "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN, "DynamicSpectraDialog": MEASUREMENT_SETS,
     "RadioCalculatorDialog": CALCULATOR,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
-    "LogConsole": MESSAGES,
+    "XRayCurve": PLOT, "ComparisonWindow": PLOT,
+    "LogConsole": MESSAGES, "PreferencesDialog": PREFERENCES,
 }
 
 GROUPS = (
@@ -257,7 +260,7 @@ GROUPS = (
         Row(("{", "}"), "First or last page"),
         Row(("Ctrl+F",), "Find an antenna; Enter goes to the next one"),
         Row(("+", "-"), "Zoom in or out: about the pointer, or in all plots"),
-        Row(("R",), "The whole plot"),
+        Row(("R", "Home"), "The whole plot"),
         Row(("Backspace",), "The view before"),
         Row(("Arrow keys",), "Move the plots"),
         Row(("Scroll", "Drag", "Right-drag", "Double-click"), "Zoom, move, zoom to a box, go closer, as on the picture"),
@@ -268,6 +271,18 @@ GROUPS = (
         Row(("Ctrl+S",), "Save the figure"),
         Row(("Ctrl+C",), "Copy the picture"),
     ), CALIBRATION),
+    Group("A plot in a window of its own", (
+        Row(("Scroll", "Drag", "Right-drag", "Double-click"), "Zoom, move, zoom to a box, go closer, as on the picture", "x-ray curve compare"),
+        Row(("+", "-"), "Zoom in or out: about the pointer, or in the middle"),
+        Row(("R", "Home"), "The whole plot"),
+        Row(("Backspace",), "The view before"),
+        Row(("Arrow keys",), "Move the plot"),
+        Row(("Right-click",), "What can be done with it"),
+        Row(("Ctrl+S",), "Save the figure", "export"),
+        Row(("Ctrl+C",), "Copy the picture"),
+        Row(("Esc", "Ctrl+W"), "Close the window"),
+        Row(("F1",), "These keys"),
+    ), PLOT),
     Group("Log files", (
         Row(("Ctrl+F",), "Search; or just type. Down goes to the lines"),
         Row(("Esc",), "Show all lines again"),
@@ -314,6 +329,11 @@ GROUPS = (
         Row(("Ctrl+C",), "Copy the value that is selected"),
         Row(("Alt+Down",), "In the field Time: the calendar"),
     ), CALCULATOR),
+    Group("Preferences", (
+        Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next page"),
+        Row(("Ctrl+Shift+Tab", "Ctrl+PgUp"), "Previous page"),
+        Row(("Esc", "Ctrl+W"), "Close the window: what was changed is kept already"),
+    ), PREFERENCES),
 )
 
 # The few that are shown on the picture, for who begins
