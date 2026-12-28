@@ -158,6 +158,7 @@ GROUPS = (
         Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next page"),
         Row(("Ctrl+Shift+Tab", "Ctrl+PgUp"), "Previous page"),
         Row(("Ctrl+W",), "Close the window"),
+        Row(("F1", "?"), "These keys"),
     ), SOLAR_ACTIVITY),
     Group("Images on a server", (
         Row(("Alt+Left",), "Back to the folder before"),

@@ -12,7 +12,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
-    QPushButton,
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
@@ -60,11 +59,6 @@ class _Links(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setFixedHeight(LINE)
 
-    @staticmethod
-    def _reach(part):
-        """How far the words of a ``part`` go: a link is a little wider."""
-        return part.sizeHint().width() - (SPACE_XS if isinstance(part, QPushButton) else 0)
-
     def _link(self, text, slot):
         button = link_button(text, slot, self, flush=True)
         button.setProperty("inline", "true")
@@ -108,8 +102,8 @@ class _Links(QWidget):
     def _width(self, shown):
         """How wide the first ``shown`` are, with what stands for the rest."""
         parts = self._parts[:shown]
-        width = sum(self._reach(part) for part, _dot in parts) + SPACE_XS
-        width += sum(self._reach(dot) + 2 * AROUND_DOT for _part, dot in parts if dot is not None)
+        width = sum(part.sizeHint().width() for part, _dot in parts)
+        width += sum(dot.sizeHint().width() + 2 * AROUND_DOT for _part, dot in parts if dot is not None)
         if shown < len(self._parts):
             self._more.setText(self._more_words.replace("%d", str(len(self._parts) - shown)))
             width += self._more.sizeHint().width() + (SPACE_S if shown else 0)
@@ -131,7 +125,7 @@ class _Links(QWidget):
                 if number < shown:
                     x += AROUND_DOT if widget is dot else 0
                     widget.setGeometry(x, 0, widget.sizeHint().width(), LINE)
-                    x += self._reach(widget) + (AROUND_DOT if widget is dot else 0)
+                    x += widget.width() + (AROUND_DOT if widget is dot else 0)
                 widget.setVisible(number < shown)
         if shown < len(self._parts):
             self._more.setGeometry(x + (SPACE_S if shown else 0), 0, self._more.sizeHint().width(), LINE)
