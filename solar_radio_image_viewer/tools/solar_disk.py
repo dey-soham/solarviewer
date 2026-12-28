@@ -29,14 +29,14 @@ class SolarDiskMixin:
 
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``,
     ``_cached_fits_header``, ``_cached_summary``, ``canvas``,
-    ``current_image_data``, ``current_wcs``,
+    ``current_image_data``, ``current_wcs``, ``give_shade``,
     ``_draw_sun_overlays``, ``_get_wcs_object``, ``imagename``,
     ``_is_already_hpc``, ``_nav_axes``, ``radial_filter``,
     ``_refresh_metadata_cache``, ``schedule_plot``, ``settings_window``,
     ``settings_windows``, ``show_solar_disk_checkbox``,
     ``show_status_message``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
-    ``solar_disk_diameter_arcmin``, ``solar_disk_style``
+    ``solar_disk_diameter_arcmin``, ``solar_disk_style``, ``with_shade``
     """
 
     _sun_found = None  # (the image's path and coordinate system, sun_on_image of it)
@@ -210,6 +210,7 @@ class SolarDiskMixin:
                 drawn.append(Line2D(xs, ys, color=style["color"], linewidth=1.5, alpha=style["alpha"]))
         for artist in drawn:
             artist._solar_disk = True
+            self.give_shade(artist, style["color"])
         return drawn
 
     def plasma_levels(self, x, y, radius, frequency):
@@ -217,4 +218,4 @@ class SolarDiskMixin:
         the disk of this centre and radius (pixels); None if there are none."""
         if not frequency or not self.solar_disk_style["plasma_levels"]:
             return None
-        return PlasmaLevels((x, y), radius, frequency, self.solar_disk_style)
+        return PlasmaLevels((x, y), radius, frequency, self.with_shade(self.solar_disk_style))
