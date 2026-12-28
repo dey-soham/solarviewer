@@ -132,6 +132,7 @@ COMMANDS = {
     "range 1-99": Command("Image > Range > 1–99%", ("F6",), "percentile contrast colour range levels limits clip"),
     "range 0.1-99.9": Command("Image > Range > 0.1–99.9%", ("F7",), "percentile contrast colour range levels limits clip"),
     "range 5-95": Command("Image > Range > 5–95%", (), "percentile contrast colour range levels limits clip"),
+    "range above 0": Command("Image > Range > 1–99.7% above 0", (), "percentile positive euv aia contrast colour range levels limits clip"),
     "range by noise": Command("Image > Range > Median ± 3 × noise", (), "sigma rms contrast colour range levels limits clip"),
     "same range": Command("Image > Range > Same range for all images", (),
                           "one keep lock next images each its own brightness scale movie contrast"),

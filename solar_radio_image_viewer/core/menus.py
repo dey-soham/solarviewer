@@ -112,7 +112,7 @@ DIFFERENCES = {
 # The rules for the range, by the mode of core/presets.py
 RANGES = {
     "minmax": "full range", "p1_99": "range 1-99", "p01_999": "range 0.1-99.9", "p5_95": "range 5-95",
-    "median_rms": "range by noise",
+    "above_0": "range above 0", "median_rms": "range by noise",
 }
 # What lies on the picture: its command, and the switch of the pane that it is
 ON_PICTURE = {
@@ -681,7 +681,7 @@ class MenusMixin:
                   tip="The next images in the range, the stretch and the colours of this one: they can be compared",
                   needs=IMAGE_NEEDED)
         add("usual look", self._with_pane(lambda pane: pane.reset_display()),
-            "The colormap, the stretch and the range the image opened with", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
+            "The colormap, the stretch, the gamma and the range that are usual for this kind of image", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
 
         menu.addSeparator()
         over = self._submenu(menu, "on the picture", IMAGE_NEEDED)

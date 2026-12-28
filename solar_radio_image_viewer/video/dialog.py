@@ -181,6 +181,7 @@ class VideoCreationDialog(
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
         self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
         self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
+        self.overlay_cards = {}  # the cards of these styles that were opened so far
         self.plot_settings = None
 
         # Images converted to the video's coordinates, while the window is open

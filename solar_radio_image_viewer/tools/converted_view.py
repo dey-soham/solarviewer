@@ -13,7 +13,6 @@ import logging
 import os
 import traceback
 from contextlib import suppress
-from dataclasses import replace
 from typing import NamedTuple, Optional
 
 from ..processing.image_meta import brightness_unit, own_view, sky_frame
@@ -86,8 +85,7 @@ class ConvertedViewMixin:
     ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
-    ``_note_planes``, ``on_visualization_changed``, ``_opened_display``,
-    ``_opened_product``, ``page``, ``plane``, ``plane_count``,
+    ``_note_planes``, ``on_visualization_changed``, ``page``, ``plane``, ``plane_count``,
     ``plane_shown``, ``planes``, ``_plane_to_read``, ``range_unit``,
     ``shown_name``, ``show_status_message``, ``_shown_display``,
     ``_temp_file_id``, ``value_unit``, ``_view_kind``
@@ -249,14 +247,7 @@ class ConvertedViewMixin:
         times as large, keeping ``keep`` (a ``Kept``) of how it is shown;
         what on_visualization_changed returns."""
         self._converting = keep
-        # The numbers that are in the unit of the image go with it
-        opened = getattr(self, "_opened_display", None)
-        numbers = opened is not None and not isinstance(opened.range, str)
-        # (those of a filter, or of a ratio of Stokes parameters, are in none)
-        if numbers and (opened.radial != "off" or uses_rms(self._opened_product)):
-            numbers = False
-        if factor != 1 and numbers and not self.is_ratio():
-            self._opened_display = replace(opened, range=tuple(v * factor for v in opened.range))
+        # The levels that are in the unit of the image go with it
         for layer in self.contour_layers:
             if layer["source"] == "same" and layer.get("level_type") == "absolute" and not uses_rms(layer["stokes"]):
                 for levels in ("pos_levels", "neg_levels"):

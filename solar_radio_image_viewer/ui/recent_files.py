@@ -95,6 +95,14 @@ def recent_images():
     return _there(_stored())
 
 
+def recent_folders():
+    """The folders that images and dynamic spectra were opened from lately, the last
+    first. The disk is not asked whether they are still there."""
+    return list(dict.fromkeys(
+        os.path.dirname(path) for path in _stored() + _stored("recent_spectra") if not path.endswith(".svsession")
+    ))
+
+
 def in_own_cache(path):
     """Whether ``path`` is a file the application keeps for itself (one
     downloaded from a server or from Helioviewer, or made for the time it is

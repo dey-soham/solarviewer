@@ -3,7 +3,7 @@ The small pictures of the recent files on the start page (ui/empty_canvas.py).
 
 One is made as its file is opened, from what is on the screen then, on a
 thread; of a file that has none (the version that opened it made another kind,
-or it changed since) from the file itself, in a worker process. It is kept in
+or it changed since) from the file itself, an image in a worker process. It is kept in
 the cache folder for as long as the file is in a recent list
 (ui/recent_files.py), and not shown once the file has changed. Images on a
 server have none: they are in no list.
@@ -145,17 +145,88 @@ def bright_part(shades):
 
 
 def make_preview(path):
-    """Make the picture of the image ``path`` from its file, which a worker
-    process reads, in the colours it would open in. Returns whether it is there.
-    It waits for that: on a thread."""
+    """Make the picture of the image or the dynamic spectrum ``path`` from its file.
+    Returns whether it is there. It waits for that: on a thread."""
     try:
         if os.path.getsize(path) > MOST_BYTES:
             return False
-        values, norm, cmap = image_in_small(path, MADE_OF)
+        picture = picture_in_small(path)
     except Exception as e:  # (of a file of any kind, damaged perhaps)
         logger.info(f"No small picture of {path}: {e}")
         return False
-    return write(path, lambda: draw_preview(values, norm, cmap))
+    return write(path, lambda: picture)
+
+
+def picture_in_small(path):
+    """The picture of the image or the dynamic spectrum in the file ``path``, a PIL
+    image, in the colours it would open in. Raises where there is none. An image is
+    read in a worker process, which is waited for: on a thread."""
+    from ..processing.fits_io import SPECTRUM, fits_kind
+
+    return draw_spectrum(path) if fits_kind(path) == SPECTRUM else draw_preview(*image_in_small(path, MADE_OF))
+
+
+def draw_spectrum(path):
+    """The picture of a dynamic spectrum, as the strip with the whole file in its
+    viewer shows it: the time goes to the right, the low frequencies are at the
+    bottom, and each channel is seen against its median, so that a burst is not lost
+    beside a channel with interference. Of a large file some of the samples are read."""
+    import matplotlib
+    from astropy.io import fits
+    from PIL import Image
+
+    from ..pipeline.spectra_common import dark_in_linear, log_steepness
+
+    try:
+        values, columns_are_times, upwards = _some_samples(fits.open(path, memmap=True, lazy_load_hdus=True))
+    except ValueError:  # (values that are scaled as they are read)
+        values, columns_are_times, upwards = _some_samples(fits.open(path, memmap=False))
+    values = values if columns_are_times else values.T
+    values = values[::-1] if upwards else values
+    values = values[np.isfinite(values).any(axis=1)]  # (a channel with nothing in it is no black line)
+    medians = np.nanmedian(values, axis=1, keepdims=True)
+    values = values - medians if (medians <= 0).any() else values / medians
+    finite = values[np.isfinite(values)]
+    low, high = np.percentile(finite, (1, 99))
+    shades = np.clip((values - low) / ((high - low) or 1), 0, 1)
+    if dark_in_linear(finite, low, high):
+        steep = log_steepness(low, high)
+        shades = np.log1p(steep * shades) / np.log1p(steep)
+    colours = matplotlib.colormaps["inferno"](np.nan_to_num(shades), bytes=True)[..., :3]
+    return Image.fromarray(np.ascontiguousarray(colours)).resize((WIDTH, HEIGHT), Image.LANCZOS)
+
+
+def _some_samples(hdul):
+    """(some of the samples of the spectrum in ``hdul``, whether its columns are the
+    times, whether its frequencies go up from its first to its last)."""
+    with hdul:
+        named = {str(hdu.header.get("EXTNAME", "")).strip().upper(): hdu for hdu in hdul}
+        hdu = named.get("DYNAMIC_SPECTRUM") or next(
+            hdu for hdu in hdul if hdu.is_image and hdu.header.get("NAXIS", 0) >= 2)
+        data, header = hdu.data, hdu.header
+        while data.ndim > 2:
+            data = data[0]
+        first, second = (str(header.get(f"CTYPE{axis}", "")).upper() for axis in (1, 2))
+        columns_are_times = "TIME" in first or "FREQ" in second
+        band = named.get("FREQ_AXIS")
+        if band is not None:
+            upwards = band.data["FREQ_MHz"][0] <= band.data["FREQ_MHz"][-1]
+        else:
+            upwards = float(header.get(f"CDELT{2 if columns_are_times else 1}", 1) or 1) > 0
+        steps = [max(1, length // (2 * WIDTH)) for length in data.shape]
+        values = np.array(data[:: steps[0], :: steps[1]], dtype="f4")
+        if "NODATA" in header:
+            values[values == float(header["NODATA"])] = np.nan
+        return values, columns_are_times, upwards
+
+
+def get_ready():
+    """Have a process start that will read images for their pictures: it takes a
+    second or two, and they are wanted soon."""
+    from ..processing import small_pictures
+    from ..processing.series_pool import series_pool
+
+    series_pool.submit(small_pictures.__name__, "grid_of", {})
 
 
 def image_in_small(path, most):
