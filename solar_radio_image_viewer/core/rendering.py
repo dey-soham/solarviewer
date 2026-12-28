@@ -814,62 +814,27 @@ class RenderingMixin(ScreenPlotMixin):
             self._cached_transposed = data.transpose()
             self._cached_data_id = id(data)
 
-    def _try_fast_redraw(
-        self, norm, cmap, stretch, gamma, fp_vmin, fp_vmax, preserve_view
-    ):
-        """Update the existing image in place if the plot structure is unchanged.
-
-        Must run before figure.clear(). Returns True if the redraw was handled.
-        """
-        # FAST PATH OPTIMIZATION: Update existing plot if structure hasn't changed
-        # MUST BE DONE BEFORE figure.clear()
-        current_state = self._get_render_state()
-
-        can_fast_path = (
-            hasattr(self, "image_plot")
-            and self.image_plot is not None
-            and self.figure.axes
-            and preserve_view
-        )
-
-        if can_fast_path:
-            if self._last_rendered_state == current_state:
-                # Success! Update and Return.
-                try:
-                    self.image_plot.set_cmap(cmap)
-                    self.image_plot.set_norm(norm)
-                    norm_params = (fp_vmin, fp_vmax, stretch, gamma)
-
-                    if hasattr(self, "colorbar") and self.colorbar:
-                        self.scale_colorbar(self.colorbar, self.image_plot, stretch, fp_vmin, fp_vmax)
-
-                    """if last_norm_params != norm_params:
-                        if hasattr(self, "colorbar") and self.colorbar:
-                            self.colorbar.update_normal(self.image_plot)
-                            if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
-                                try:
-                                    ticks = self.colorbar.ax.get_yticks()
-                                    valid_ticks = [t for t in ticks if fp_vmin <= t <= fp_vmax]
-                                    if len(valid_ticks) >= 2:
-                                        self.colorbar.ax.set_yticks(valid_ticks)
-                                except Exception:
-                                    pass
-                    """
-
-                    self.redraw_measurements()
-
-                    # Cache new params
-                    self._last_norm_params = norm_params
-                    self._shown_key = self.range_key()
-
-                    self.canvas.draw()
-                    return True
-                except Exception as e:
-                    logger.debug(f"Fast path update failed: {e}")
-            else:
-                # Debugging Mismatch (Optional log, keeping it minimal)
-                pass
-        return False
+    def _try_fast_redraw(self, norm, cmap, stretch, gamma, fp_vmin, fp_vmax, preserve_view):
+        """Give the image that is drawn other colours, where all the rest of the
+        plot stays as it is (else it is all drawn anew). Returns whether it could.
+        To be tried before the figure is cleared."""
+        if self.image_plot is None or not self.figure.axes or not preserve_view:
+            return False
+        if self._last_rendered_state != self._get_render_state():
+            return False
+        try:
+            self.image_plot.set_cmap(cmap)
+            self.image_plot.set_norm(norm)
+            if self.colorbar:
+                self.scale_colorbar(self.colorbar, self.image_plot, stretch, fp_vmin, fp_vmax)
+            self.redraw_measurements()
+            self._last_norm_params = fp_vmin, fp_vmax, stretch, gamma
+            self._shown_key = self.range_key()
+            self.canvas.draw()
+        except Exception as e:
+            logger.debug(f"All is drawn anew, as the colours alone could not be: {e}")
+            return False
+        return True
 
     def scale_colorbar(self, bar, mappable, stretch, vmin, vmax):
         """Give the colorbar ``bar`` the scale of ``mappable``, drawn with
