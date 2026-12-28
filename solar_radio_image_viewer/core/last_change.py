@@ -4,8 +4,17 @@ arrow". What a pane keeps of a change is how things were before it
 (tools/annotations.py): what was done shows in what is otherwise since.
 """
 
-from ..tools.annotation_model import SHAPE
+from functools import partial
 
+from ..tools.annotation_model import SHAPE
+from ..tools.measuring import PROFILE, RULER
+
+# What a change to a line is called, by what the history calls it: (the name, the line now)
+LINES = {
+    "Line": ("line", lambda pane: pane.distance_line),
+    "Ruler": ("ruler", lambda pane: pane._measured_line(RULER)),
+    "Profile": ("profile", lambda pane: pane._measured_line(PROFILE)),
+}
 SHAPES = {"rectangle": "box", "square": "box", "ellipse": "oval", "circle": "circle"}
 
 
@@ -17,8 +26,9 @@ def deed(pane, back=True):
         return ""
     if change.what == "Region":
         words, now = _of_regions, source._regions_as_they_are(change.kept[0])
-    elif change.what == "Line":
-        words, now = _of_line, source.distance_line
+    elif change.what in LINES:
+        name, line_of = LINES[change.what]
+        words, now = partial(_of_line, name), line_of(source)
     else:
         words, now = _of_annotations, source.annotation_lists()
     return words(change.kept, now) if back else words(now, change.kept)
@@ -42,8 +52,8 @@ def _of_regions(before, after):
     return "move region" if moved else "change region"
 
 
-def _of_line(before, after):
-    return "draw line" if before is None else "delete line" if after is None else "change line"
+def _of_line(name, before, after):
+    return f"{'draw' if before is None else 'delete' if after is None else 'change'} {name}"
 
 
 def _name(kind, annotation):

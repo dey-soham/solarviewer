@@ -48,7 +48,7 @@ GROUPS = (
         "whole image", "one degree", "zoom in", "zoom out",
         Row(("Scroll", "Pinch"), "Zoom about the pointer", "Preferences > Images turns this off"),
         Row(("Right-drag",), "Zoom to the box drawn"),
-        Row(("Double-click",), "Zoom in, with the tool Move; with Shift, zoom out"),
+        Row(("Double-click",), "Zoom in, with the tool Move; with Shift, zoom out. On an annotation, change it"),
         Row(("Middle-drag",), "Move the picture; with the tool Move, the left button does it too"),
         Row(("Arrow keys",), "Move the picture", "pan"),
         Row(("Right-click",), "What can be done at that place"),
@@ -66,9 +66,11 @@ GROUPS = (
     Group("Measure", (
         "move", "region", "region ellipse", "ruler", "profile", "annotate", "annotate text", "annotate arrow",
         "fit a source", "delete",
-        Row(("Shift+Drag",), "A square or a circle; 15° steps when a region, a shape or an arrow is turned"),
-        Row(("Enter",), "Change the selected annotation, with the tool Annotate"),
-        Row(("Esc",), "Drop what is being drawn, or put the tool away; with the tool Move, deselect the region. "
+        Row(("Arrow keys",), "Move what is selected by a pixel, with the tool that drew it; with Shift by ten", "nudge"),
+        Row(("Shift+Drag",), "A square or a circle; a level or upright line; 15° steps when something is turned"),
+        Row(("Shift+Click",), "Select one annotation more, or one less"),
+        Row(("Enter",), "Change the selected annotation"),
+        Row(("Esc",), "Drop what is being drawn, or put the tool away; with the tool Move, deselect. "
                       "It also stops the images that play, and leaves a field"),
     )),
     Group("Colours and range", ("full range", "range 1-99", "range 0.1-99.9", "aia look", "magnetogram look")),

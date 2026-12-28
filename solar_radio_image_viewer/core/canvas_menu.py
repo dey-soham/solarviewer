@@ -63,10 +63,10 @@ class CanvasMenuMixin:
 
     Host attributes/methods used:
 
-    ``annotate_action``, ``annotating``, ``_annot_at``, ``_cached_csys_record``,
-    ``_cached_fits_header``, ``canvas``, ``centre_view``, ``current_image_data``,
-    ``delete_annotation``, ``delete_region``, ``duplicate_annotation``, ``edit_annotation``,
-    ``figure``, ``_in_kelvin``, ``_nav_axes``, ``_observation_datetime``, ``page``,
+    ``_annot_at``, ``annotations_can_be_held``, ``_cached_csys_record``, ``_cached_fits_header``,
+    ``canvas``, ``centre_view``, ``chosen_annotations``, ``current_image_data``, ``delete_annotation``,
+    ``delete_region``, ``duplicate_annotation``, ``edit_annotation``, ``end_tool``, ``figure``,
+    ``_in_kelvin``, ``_nav_axes``, ``_observation_datetime``, ``page``,
     ``painted_composite``, ``region_at``, ``region_can_be_held``, ``select_annotation``,
     ``select_region``, ``set_annotation_tool``, ``show_annotation_properties``,
     ``show_status_message``, ``_type_text``, ``value_unit``, ``window``
@@ -146,24 +146,30 @@ class CanvasMenuMixin:
         return menu
 
     def _offer_annotation(self, menu, annotation):
-        """What one does with the ``annotation`` under the pointer. To change it
-        takes the Annotate tool, which is taken for it."""
+        """What one does with the ``annotation`` under the pointer; with all that
+        are chosen, if it is one of several. A tool that leaves annotations alone
+        is put away where that is needed."""
+        held = self.annotations_can_be_held()
 
         def with_it(do):
-            if not self.annotating:
-                self.annotate_action.setChecked(True)
-            self.set_annotation_tool("select")
-            self.select_annotation(*annotation)
+            if not held:
+                self.end_tool()
+                self.select_annotation(*annotation)
             do()
 
-        menu.addSection(describe(*annotation))
-        if self.annotating:
+        if held and not any(one is annotation[1] for _kind, one in self.chosen_annotations):
             self.select_annotation(*annotation)
-        if annotation[0] == TEXT:
-            menu.entry("Edit text", lambda: with_it(self.edit_annotation))
-        menu.entry("Properties…", lambda: with_it(self.show_annotation_properties))
+        several = len(self.chosen_annotations) if held else 1
+        menu.addSection(f"{several} annotations" if several > 1 else describe(*annotation))
+        if several == 1:
+            if annotation[0] == TEXT:
+                menu.entry("Edit text", lambda: with_it(self.edit_annotation))
+            menu.entry("Properties…", lambda: with_it(self.show_annotation_properties))
         menu.entry("Duplicate", lambda: with_it(self.duplicate_annotation))
-        menu.entry("Delete", lambda: self.delete_annotation(annotation), shown_key("delete") if self.annotating else "")
+        if held:
+            menu.entry("Delete", self.delete_annotation, shown_key("delete"))
+        else:
+            menu.entry("Delete", lambda: self.delete_annotation(annotation))
         menu.addSeparator()
 
     def _offer_region(self, menu, region):

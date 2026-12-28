@@ -21,7 +21,6 @@ from ..processing.stokes import CORRELATIONS
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import (
-    ANNOTATION_NEEDED,
     BACKGROUND_NEEDED,
     COMPOSITE_NEEDED,
     CUBE_NEEDED,
@@ -82,7 +81,6 @@ NEEDS = {
     REGIONS_NEEDED: lambda pane: bool(pane.regions),
     SERIES_NEEDED: lambda pane: not pane.page.player.why_not(pane),
     FREQUENCIES_NEEDED: lambda pane: pane.timeline.several_frequencies,
-    ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
     ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,
     ITSELF_NEEDED: lambda pane: pane.compared is None,
@@ -805,8 +803,8 @@ class MenusMixin:
         self._heading(menu, "Regions")
         add("fit a source", self.fit_2d_gaussian,
             "Fit a 2D Gaussian to the source in the selected region: its place, its size and its flux", REGION_NEEDED)
-        add("delete", self.delete_selected, "Delete the selected region, or the selected annotation", IMAGE_NEEDED,
-            words=self._words_of_delete, why=lambda pane: "" if self._selected(pane) else SELECTED_NEEDED)
+        add("delete", self.delete_selected, "Delete what is selected: a region, a measured line, annotations", IMAGE_NEEDED,
+            words=self._words_of_delete, why=lambda pane: "" if self._selected(pane)[0] else SELECTED_NEEDED)
         add("delete regions", self.clear_regions, "Delete every region on this image", REGIONS_NEEDED)
         self.region_names_action = self._switch(
             menu, "region names", REGION_NAMES,
@@ -817,19 +815,24 @@ class MenusMixin:
 
     @staticmethod
     def _selected(pane):
-        """What Delete deletes: "annotation", "region" or ""."""
-        return "annotation" if NEEDS[ANNOTATION_NEEDED](pane) else "region" if pane.selected_region is not None else ""
+        """What Delete takes: (its name, what deletes it), ("", None) for nothing.
+        One kind of thing is chosen at a time."""
+        chosen, line = len(pane.chosen_annotations), pane.line_in_hand()
+        if chosen:
+            return "annotation" if chosen == 1 else f"{chosen} annotations", pane.delete_annotation
+        if line is not None:
+            return line, partial(pane.remove_line, line)
+        return ("region", pane.delete_region) if pane.selected_region is not None else ("", None)
 
     def _words_of_delete(self, pane):
-        words = f"{COMMANDS['delete'].name} {self._selected(pane)}".rstrip()
+        words = f"{COMMANDS['delete'].name} {self._selected(pane)[0]}".rstrip()
         return f"{words}\t{shown_key('delete')}"
 
     def delete_selected(self):
         """Measure > Delete."""
-        pane = self.tab_widget.currentWidget()
-        what = self._selected(pane)
-        if what:
-            getattr(pane, f"delete_{what}")()
+        _what, delete = self._selected(self.tab_widget.currentWidget())
+        if delete is not None:
+            delete()
         else:
             self.statusBar().showMessage(SELECTED_NEEDED, 8000)
 

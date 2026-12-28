@@ -68,7 +68,7 @@ STATUS = "The status line"
 MOUSE = "Mouse on the picture"
 RIGHT = "Right click on the picture"
 RIGHT_ANNOTATION = "Right click on an annotation"
-CARD = "The card of Annotate, beside the tools"
+CARD = "The card of the tool Annotate, over the picture"
 TABS = "The tabs"
 OVERVIEW = "All images (O)"
 START = "The start page"
@@ -100,10 +100,10 @@ SHOWN_BY = {
     **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
 }
 
-# What these are there for, which are not always there
+# What these are there for, which are not always there: by a part, or a page
 THERE_FOR = {
     "stokes_picker": MORE_STOKES, POLARIZATION: MORE_STOKES, REGIONS: "several regions",
-    "timeline.strip": "the images of a folder",
+    "timeline.strip": "the images of a folder", "Page Time": "the images of a folder",
 }
 
 MOVED = tuple(Moved(*one) for one in (
@@ -224,15 +224,15 @@ MOVED = tuple(Moved(*one) for one in (
     ("annotate-arrow", "Arrow", "Image > Annotate", "annotate arrow"),
     ("annotate-rectangle", "Rectangle", "Image > Annotate", Now("Box", CARD)),
     ("annotate-ellipse", "Ellipse", "Image > Annotate", Now("Oval", CARD)),
-    ("annotate-circles", "Solar radius circle (1–10 R☉)", "Image > Annotate", Now("Circle of 1 to 10 solar radii", CARD)),
+    ("annotate-circles", "Solar radius circle (1–10 R☉)", "Image > Annotate", Now("Solar radii", CARD)),
     ("annotate-edit", "Edit selected…", "Image > Annotate",
-     Now("Edit…", f"{RIGHT_ANNOTATION}, or a double-click on it")),
+     Now("Edit text, Properties…", f"{RIGHT_ANNOTATION}, or a double-click on it")),
     ("annotate-colour", "Colour (of an annotation)", "Strip over the image while Annotate is on", Now("Colour", CARD)),
     ("annotate-duplicate", "Duplicate", "Right click on an annotation", Now("Duplicate", RIGHT_ANNOTATION)),
     ("annotate-delete", "Delete selected", "Image > Annotate", "delete"),
-    ("annotate-clear", "Delete all…", "Image > Annotate", Now("Delete all annotations…", CARD)),
+    ("annotate-clear", "Delete all…", "Image > Annotate", Now("Delete all", f"{CARD}: …")),
     ("annotate-more", "Solar radius circles, undo, delete all (…)", "Strip over the image while Annotate is on",
-     Now("The other shapes, delete all", CARD)),
+     Now("Solar radii, undo, delete all", CARD)),
     ("undo", "Undo", "Image > Annotate", "undo"),
     ("redo", "Redo", "Image > Annotate", "redo"),
     ("region-table", "Regions (the table)", "Inspector > Statistics", Now("All regions with their numbers", REGIONS)),

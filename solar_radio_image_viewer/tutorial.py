@@ -164,8 +164,8 @@ _IMAGE_KEYS = (
     ("L", "Ruler tool: measure a distance"),
     ("P", "Profile tool: the values along a line"),
     ("A", "Annotate tool: text, arrows and shapes"),
-    (("Delete", "Backspace"), "Delete the selected region or annotation"),
-    ("Enter", "Redraw the image; with the **Annotate** tool, change the selected annotation"),
+    (("Delete", "Backspace"), "Delete what is selected: a region, a measured line, annotations"),
+    ("Enter", "Redraw the image; with an annotation selected, change that"),
     ("Esc", "Stop the images that play; leave a text field, so that the keys above reach the image; "
             "deselect; give up a half-drawn ruler or profile line"),
     ("Space", "Play the images of the folder, or the cube, or stop"),
@@ -216,10 +216,10 @@ _MOUSE = (
     (("Scroll", "Pinch"), "Zoom about the pointer (**Images** in {Edit > Preferences…} turns this off)"),
     ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
-    ("Double-click", "Zoom in, with the **Pan** tool (with `Shift`: out); change an annotation, with "
-                     "**Annotate**"),
+    ("Double-click", "Zoom in, with the **Move** tool (with `Shift`: out); on an annotation, change it"),
     ("Shift+Drag", "A square or a circle (**Rectangle**, **Ellipse**); 15° steps when turning"),
-    ("Right-click", "What can be done at that spot, or with the region or (**Annotate**) the annotation there"),
+    ("Shift+Click", "Select one annotation more, or one less"),
+    ("Right-click", "What can be done at that spot, or with the region or the annotation there"),
 )
 
 SECTIONS = (
@@ -1016,59 +1016,64 @@ SECTIONS = (
     ), "other"),
     Section("contours", "Measure and annotate", "Contours", (
         Steps((
-            "Turn on **Contours** in the **Overlays** block of the **Display** tab: the image gets "
-            "contours of its Stokes I (choose another product in the **Source** tab).",
-            Item("Its gear opens **Contour settings**.", ("button", "Contour settings")),
-            "Change what you need and press **Apply**. The window stays open, so you can try again; "
-            "**Close** closes it.",
+            "Turn on **Contours** under **On the picture**, on the page **Display**: the image gets "
+            "contours of its own brightness, drawn at once.",
+            Item("The sliders beside it open a card: what the contours are **Of**, at which **Levels**, and "
+                 "how the **Line** looks. Every change shows as you make it.", ("button", "Contour settings")),
+            "**All settings…**, under the card, opens the window **Contours**. It stands beside the picture; "
+            "**Done** closes it, **Cancel** gives back the contours of before.",
         )),
-        Heading("In Contour settings"),
+        Heading("In the window Contours"),
         Bullets((
-            "**Layers**: up to 10 sets of contours at once. **Add**, **Duplicate** and **Remove** "
-            "them, and untick one to hide it; the tabs at the right (**Source**, **Levels**, "
-            "**Appearance**, **RMS box**) set the selected layer.",
-            "**Source**: the **Current image** (of a difference, the image itself) or **Another "
-            "image** (another frequency or instrument, say), its channel or time if it is a cube, and "
-            "its Stokes product. The contours stay those of that image as you step: the legend says "
-            "when it was taken, and how long before or after the one on screen.",
-            "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
-            "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
-            "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
-            "without its minus: with **Fraction**, 0.3 draws a contour at −0.3 times the peak.",
-            "**Appearance**: the colour, line style and width of the positive and the negative "
-            "contours, and **Contour labels**.",
-            "**RMS box**: where the noise of **Sigma** levels is measured: in **The image's RMS "
-            "box**, or in one of the layer's own.",
-            "**All layers**: the **Legend** (where, its **Font size**, and whether to **Name negative "
-            "contours**), and how they are drawn: **Full extent** and **Downsample**.",
+            "The list has up to 10 sets of contours at once. **Add** one **Of this image** or **Of another "
+            "image…**, or **A copy of this set**, **Remove** one, or untick one to hide it. What is under the "
+            "list is of the set that is chosen in it.",
+            "**Of**: **This image** (of a difference, the image itself) or **Another image…** (another "
+            "frequency or instrument, say), its **Channel** or time if it is a cube, and its Stokes product. "
+            "With **The nearest in time follows**, its contours are of the one of its folder that is the "
+            "nearest to the image shown; the key says when that was taken.",
+            "**Levels**: numbers with commas between, in **% of peak** (of the largest value), in **× noise**, "
+            "or **Values** in the unit of the image.",
+            "**Below zero**: the levels there go with those above zero until you type others, with or without "
+            "their minus.",
+            "**Noise**: where it is measured, in **The image's noise box** or in a box of the set's own.",
+            "**Key**: what the picture says of the contours, in which **Corner**, **With the levels** or "
+            "without.",
+            "**Large images**: how much of another image is drawn, and whether fewer pixels are enough, "
+            "which is faster.",
         )),
     )),
     Section("annotations", "Measure and annotate", "Annotations", (
-        Para("Annotations are text, arrows, rectangles and ellipses on the image, for figures. Unlike "
+        Para("Annotations are text, arrows, boxes and ovals on the image, for figures. Unlike "
              "regions, they are drawn in exported figures."),
         Steps((
-            "Choose **Annotate** (`A`) in the bar under the image: a strip of buttons appears at the "
-            "top left of the image.",
-            "Pick **Text**, **Arrow**, **Rectangle** or **Ellipse** in the strip, and a colour.",
+            "Choose **Annotate** (`A`) at the left of the image: its card over the picture has what "
+            "it can draw.",
+            "Pick **Text**, **Arrow**, **Box** or **Oval** there, a colour, and a size (**S**, **M** or "
+            "**L**).",
             "Text: click where it goes, type, and press `Enter` (`Esc` drops it). Arrow: drag from its "
-            "tail to its head. Rectangle and ellipse: drag (`Shift`: a square or a circle).",
-            "Click an annotation to select it and drag it, or its handles. Double-click it (or press "
-            "`Enter`) to change it; `Delete` removes it.",
+            "tail to its head (`Shift`: in steps of 15°). Box and oval: drag (`Shift`: a square or a "
+            "circle).",
+            "Click an annotation to select it, with `Shift` one more, and drag it, or its handles; the "
+            "arrow keys move it by a pixel. The colour and the size go to what is selected. "
+            "Double-click a text to type it anew, anything else (or `Enter`) for what it can be set "
+            "to; `Delete` removes it.",
+            "**Done**, or `Esc`, ends the tool. The tool **Move** takes hold of an annotation, too.",
         )),
         Bullets((
-            "The strip's properties button, or a right-click and **Properties…**, opens **Annotation "
-            "properties**: exact position, size, colour, line, font and fill.",
-            "A right-click on an annotation also offers **Duplicate** and **Delete** (and **Edit "
-            "text**, on a text).",
-            "The strip's last button has **Solar radius circle** (dashed circles from 1 to 10 R☉ "
-            "round the Sun), **Undo** and **Redo**, and **Delete all annotations…** to clear the image.",
+            "**Properties…**, on a right-click or under the card's three dots, has the exact position, "
+            "size, colour, line, font and fill, in the coordinates that the axes show. It acts at once; "
+            "`Esc` takes back what was changed there.",
+            "**Solar radii** draws dashed circles from 1 to 10 R☉ round the Sun.",
+            "**Dark edge**, in the menu of the colours, is the thin line round an annotation that has it "
+            "seen on any picture (**Light edge**, round a dark colour).",
             "{Measure > Annotate} has the same commands: {Measure > Text|Ctrl+T}, "
             "{Measure > Arrow|Ctrl+Shift+A}, {Edit > Undo|Ctrl+Z} and "
             "{Edit > Redo|Ctrl+Shift+Z|Ctrl+Y}.",
         )),
-        Tip("`Ctrl+Z` undoes up to 100 changes to the annotations and the regions, deletions too. "
-            "They stay when you step to the next file; their history starts afresh after a switch "
-            "between RA/Dec and Solar XY."),
+        Tip("`Ctrl+Z` undoes up to 100 changes to the annotations, the regions, the ruler and the "
+            "profile, deletions too. They stay when you step to the next file; their history starts "
+            "afresh after a switch between RA/Dec and Solar XY."),
     )),
     Section("comparing", "Measure and annotate", "Comparing images", (
         Para("Two ways to look at several images: tabs, one image each ([[opening]]), or several "

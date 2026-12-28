@@ -11,7 +11,7 @@ from ..dialogs.where_is_it import WhereIsItDialog
 from ..ui.messages import toast
 from .keys_card import KeysCard
 from .moved import THERE_FOR, Now
-from .places import COMMANDS
+from .places import BETWEEN, COMMANDS
 from .pointing import Pointer, part_of
 
 KEYS_ON_PICTURE = "keys/on_the_picture"  # the setting
@@ -118,7 +118,8 @@ class HelpMixin:
         if action is not None and not action.isEnabled() and action.statusTip():
             why = action.statusTip()
             return f"Not in the menu now: {why[:1].lower()}{why[1:]}"
-        there_for = next((THERE_FOR[what] for what in one.shown_by if what in THERE_FOR), "")
+        ways = [way for what in one.shown_by for way in (what, what.split(BETWEEN)[0])]
+        there_for = next((THERE_FOR[way] for way in ways if way in THERE_FOR), "")
         return f"It is there for {there_for}" if there_for else "It is not to be seen just now"
 
     def say_place(self, one):

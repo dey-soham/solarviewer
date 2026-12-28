@@ -9,6 +9,7 @@ from PyQt5.QtGui import QMouseEvent
 from PyQt5.QtWidgets import QApplication
 
 from ..tools.roi_stats import CLICK_PX
+from .tool_card import MOVE
 
 _WAITING = "NextDrag"  # the name of the one that waits, among the canvas's children
 
@@ -38,12 +39,16 @@ class _NextDrag(QObject):
         pane.show_status_message("Drag a box over what you want to see larger. Esc leaves it")
 
     def end(self):
-        self._pane.canvas.removeEventFilter(self)
+        canvas = self._pane.canvas
+        canvas.removeEventFilter(self)
         self.setObjectName("")
         self.deleteLater()
+        canvas.setCursor(Qt.OpenHandCursor if self._pane.tool_in_hand() == MOVE else Qt.CrossCursor)
 
     def eventFilter(self, canvas, event):
         kind = event.type()
+        if kind == QEvent.CursorChange and canvas.cursor().shape() != Qt.CrossCursor and not self._dragging:
+            canvas.setCursor(Qt.CrossCursor)  # (the tool in the hand has another as the mouse moves)
         if kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
             self.end()
             self._pane.show_status_message("Not zoomed")
