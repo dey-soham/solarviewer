@@ -358,7 +358,8 @@ class DisplayPageMixin:
         self.gamma_slider.setValue(round(allowed * GAMMA_STEPS))
         self.gamma_slider.blockSignals(False)
         self._follow_gamma(allowed)
-        self._apply_gamma_change()
+        if allowed != used:
+            self._apply_gamma_change()
 
     def _give_power_a_gamma(self):
         """The user chose Power: with a gamma of 1 it would do nothing, so it

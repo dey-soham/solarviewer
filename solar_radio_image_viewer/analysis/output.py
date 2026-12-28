@@ -32,6 +32,8 @@ ROWS = 1200  # places along the line of a map that can be told apart in it, more
 AT_ONCE = 500  # rows of a table that are made texts of at a time
 # In a figure of that SIZE; there is room for less in a narrower one
 ABOVE = 5, 84  # curves that are named above it, at most, and letters in all the names of a row
+# They take so much of a height that was chosen, at most, and are written smaller for it: so much at least
+SHARE, SMALLEST = 0.45, 0.6
 BESIDE = 24, 2  # more of them are named beside it, if no name has more letters, nor do they take more columns,
 WIDE = 6  # inches, and the figure is so wide at least
 LINE = 1.7 * (TEXT - 1)  # points from a name to the next below it
@@ -153,16 +155,17 @@ class _Evenly(Formatter):
         return readable_number(value, 6)
 
 
-def draw_figure(figure, drawing, dark=False, grid=True, names=True):
+def draw_figure(figure, drawing, dark=False, grid=True, names=True, grows=True):
     """``drawing``, a Drawing or a MapDrawing, on the empty ``figure``: black on
     white, or in the ``dark`` look, with its ``grid`` and the ``names`` of its
-    curves or not. It is as much taller as many names over the plot need."""
+    curves or not. It ``grows`` as much taller as many names over the plot need;
+    or else they are written smaller."""
     font_params()  # (Matplotlib knows the application's font from here on)
     ax, ink = figure.add_subplot(), figure_palette(dark)["plot_text"] if dark else INK
     if isinstance(drawing, MapDrawing):
         _draw_map(ax, drawing)
     else:
-        _draw_curves(ax, drawing, names)
+        _draw_curves(ax, drawing, names, grows)
         ax.grid(grid, color=figure_palette(dark)["plot_grid"] if dark else GRID, linewidth=0.6)
     if dark:
         colour_figure(figure, dark)
@@ -255,7 +258,7 @@ def _name_streaks(ax, d):
         taken.append(box)
 
 
-def _draw_curves(ax, d, names):
+def _draw_curves(ax, d, names, grows):
     def place(x):
         return _place(d, x)
 
@@ -298,15 +301,19 @@ def _draw_curves(ax, d, names):
         beside = (
             len(named) > ABOVE[0] and longest <= BESIDE[0] and columns <= BESIDE[1] and ax.figure.get_figwidth() >= WIDE
         )
-        across = min(len(named), max(1, int(ABOVE[1] * _room(ax)) // (6 + longest)))  # (6: the line, and room)
-        rows = math.ceil(len(named) / across)
+        for size in (part * (TEXT - 1) for part in np.linspace(1, SMALLEST, 1 if grows or beside else 5)):
+            letters = int(ABOVE[1] * _room(ax) * (TEXT - 1) / size)
+            across = min(len(named), max(1, letters // (6 + longest)))  # (6: the line, and room)
+            rows = math.ceil(len(named) / across)
+            if (rows + bool(d.of)) * 1.7 * size <= SHARE * 72 * ax.figure.get_figheight():
+                break
         # (many do not take their room from the plot: one that is small has none to give)
         more = rows - 2 if ax.figure.get_figwidth() >= WIDE else rows - 1 + bool(d.of)
-        if not beside and more > 0:
+        if grows and not beside and more > 0:
             ax.figure.set_figheight(ax.figure.get_figheight() + more * LINE / 72)
         ax.legend(
             [handles[id(curve)] for curve in named], [curve.name for curve in named], title=d.of or None,
-            title_fontproperties={"size": TEXT - 1}, frameon=False, fontsize=TEXT - 1, alignment="left",
+            title_fontproperties={"size": size}, frameon=False, fontsize=size, alignment="left",
             loc="upper left" if beside else "lower left", bbox_to_anchor=(1.01, 1) if beside else (0, 1.0),
             ncols=columns if beside else across, borderaxespad=0.3,
         )

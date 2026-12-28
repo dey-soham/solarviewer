@@ -662,6 +662,9 @@ class ExportsMixin:
             return
         if not self._still_in_file(tab):
             return
+        if why := tab.why_not_in("k"):
+            toast(self, "The image cannot be saved in K", why, tone="warning")
+            return
         alone = _one_plane(tab)
         name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None, alone)
         if is_fits(tab.source_path()) and tab.imagename == tab.source_path() and shown == "k":
@@ -691,6 +694,9 @@ class ExportsMixin:
         in Solar X/Y whether it is shown so or not."""
         tab = self._tab_to_export()
         if tab is None or not self._still_in_file(tab, "solar"):
+            return
+        if why := tab.why_not_in("solar"):
+            toast(self, "The image cannot be saved in Solar XY", why, tone="warning")
             return
         product = tab.stokes_combo.currentText()
         name = _export_name(
