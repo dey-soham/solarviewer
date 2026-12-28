@@ -111,12 +111,18 @@ GROUPS = (
         Row(("Ctrl+Scroll",), "Larger or smaller pictures", "overview"),
     )),
     Group("Light curves and spectra", (
+        Row(("Click",), "On the plot: the image of that time, or of that frequency"),
+        Row(("Drag",), "Over the plot: see only that part of the times; a double-click shows all of them again"),
         Row(("Left", "Right"), "The image before or after"),
         Row(("Up", "Down"), "The same time at the next higher or lower frequency"),
         Row(("Home", "End"), "The first or the last image"),
         Row(("Space",), "Play the images, or stop"),
+        Row(("Delete", "Backspace"), "Remove the speed that is selected on the map along a line"),
         Row(("Ctrl+C",), "Copy the numbers"),
+        Row(("Ctrl+S",), "Save the figure", "export"),
         Row(("Ctrl+Z",), "Undo the last change to a region or to the line; with Shift, make it again"),
+        Row(("Esc", "Ctrl+W"), "Close the window"),
+        Row(("F1",), "These keys"),
     ), LIGHT_CURVES),
     Group("Dynamic spectrum viewer", (
         Row(("H",), "Tool Move: drag the spectrum"),
