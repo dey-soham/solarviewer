@@ -467,7 +467,7 @@ class MainWindow(
         row.addWidget(self.mainSplitter, 1)
         self._make_card()
 
-        self.canvas.limitsFound.connect(self._show_range)
+        self.canvas.limitsFound.connect(self._show_limits)
         self.canvas.hoverChanged.connect(self.updateHoverInfo)
         self.canvas.cursorSample.connect(self._on_cursor_sample)
         self.canvas.samplePicked.connect(self._pin_image_time)
@@ -511,7 +511,7 @@ class MainWindow(
         self.head.layout().setStretchFactor(self.openField, 100)
         self.saveBtn = self.add_step("Save cleaned FITS…", self.saveCleanedData)
         self.saveBtn.setToolTip("The spectrum as it is cleaned here, in a new file (Ctrl+S)")
-        self.exportBtn = self.add_step("Export figure…", self.exportFigure, main=True)
+        self.exportBtn = self.add_step("Save figure…", self.exportFigure, main=True)
         self.exportBtn.setToolTip("The part in view with its axes and colorbar, as PNG, PDF or SVG (Ctrl+E)")
         self.moreBtn = QToolButton()
         self.moreBtn.setObjectName("IconOnlyNBGButton")
@@ -1048,8 +1048,9 @@ class MainWindow(
     _NOISE_NAMES = ("STDDEV", "STDEV", "STD", "SIGMA", "NOISE", "RMS")
 
     def _redisplay(self):
-        """Show the page again (after a change of masks or settings)."""
-        if self._shown_raw is not None:
+        """Show the page again (after a change of masks or settings). Not once the
+        window is closed: what was looked for in the background may end after that."""
+        if self._shown_raw is not None and self.hdul is not None:
             self._display_data(*self._shown_raw)
 
     # ------------------------------------------------------- undo and redo

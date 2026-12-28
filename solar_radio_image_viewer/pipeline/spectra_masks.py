@@ -41,15 +41,18 @@ class SpectraMasksMixin:
     Host attributes/methods used:
 
     ``_NOISE_NAMES``, ``_ask_save_path``, ``_binned``, ``_channel_count``,
-    ``_cleaning``, ``_do``, ``_file_ranges``, ``_full_freq_axis``,
-    ``_full_time_axis``, ``_image``, ``_image_index``, ``_images``,
-    ``_only_preview``, ``_part``, ``_previewing``, ``_redisplay``,
-    ``_remote``, ``_rfi_cache``, ``_rfi_options``, ``_sample_dt``,
-    ``_save_folder``, ``_saved_cleaning``, ``_shown_raw``,
-    ``_spectrum_index``, ``_time_dim``, ``_update_status_summary``,
-    ``canvas``, ``current_filename``, ``extendMaskBtn``,
+    ``_cleaning``, ``_could_not``, ``_do``, ``_file_ranges``, ``_fill_cache``,
+    ``_fill_job``, ``_folder``, ``_full_freq_axis``, ``_full_time_axis``,
+    ``_global_masked_freq_indices``, ``_image``, ``_image_index``, ``_images``,
+    ``_keeps``, ``_mask_version``, ``_masks``, ``_offer_undo``,
+    ``_only_preview``, ``_part``, ``_previewing``, ``_redisplay``, ``_remote``,
+    ``_rfi_cache``, ``_rfi_enabled``, ``_rfi_job``, ``_rfi_options``,
+    ``_rfi_page_flags``, ``_rfi_refused``, ``_rfi_share``, ``_rfi_timer``,
+    ``_sample_dt``, ``_selected_region``, ``_show_steps``, ``_shown_raw``,
+    ``_spectrum_index``, ``_time_dim``, ``_update_status_summary``, ``canvas``,
+    ``cleanSwitch``, ``current_filename``, ``extendMaskBtn``,
     ``extendSelectedAct``, ``keepBtn``, ``logger``, ``maskSummary``,
-    ``rfiNote``, ``rfiSlider``, ``roiButton``
+    ``rfiNote``, ``rfiSettingsBtn``, ``rfiSlider``, ``roiButton``
     """
 
     MOST_FLAGGED = 0.5  # a page's share flagged above which the message says how to flag less

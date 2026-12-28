@@ -134,6 +134,20 @@ def plane_name(header, axis, number):
     return f"Plane {number + 1}"
 
 
+# The axes of the sky and of the Sun, by their names: RA---SIN, HPLN-TAN, SOLAR_X...
+_OF_THE_SKY = re.compile(r"RA(-|$)|DEC|[A-Z](LON|LAT)|(HP|HG|HE|HC|CR)L[NT]|SOLAR", re.IGNORECASE)
+
+
+def is_of_the_sky(path):
+    """Whether the image that the FITS file ``path`` begins with has axes on the
+    sky. (A spectrum may tell its axes in tables, or not at all.)"""
+    with fits.open(path, memmap=True, lazy_load_hdus=True) as hdul:
+        for hdu in hdul:
+            if hdu.is_image and hdu.header.get("NAXIS", 0) >= 2:
+                return all(_OF_THE_SKY.match(str(hdu.header.get(f"CTYPE{number}", "")).strip()) for number in (1, 2))
+    return False
+
+
 def open_local_spectrum(path):
     """The HDUs of the FITS file ``path``, memory-mapped (only what is
     shown is read), unless an image of its is scaled (BSCALE, BZERO or
@@ -281,16 +295,25 @@ class SpectraFilesMixin:
 
     Host attributes/methods used:
 
-    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_bandpass_scope``,
-    ``_cache_page``, ``_completeLoad``, ``_data_cache``, ``_display_data``,
-    ``_follow_image``, ``_forget_measurements``, ``_get_slice_data``,
-    ``_is_bandpass_enabled``,
-    ``_previewing``, ``_redisplay``, ``_remote_reads``, ``_restore_masks``,
-    ``_select_region``, ``_total_pages``, ``_updateNavigationStats``,
-    ``_update_mask_summary``, ``_update_status_summary``,
-    ``_update_undo_actions``, ``canvas``, ``imageMenu``, ``link``,
-    ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``, ``overviewAct``,
-    ``redo_stack``, ``undo_stack``, ``updateHoverInfo``
+    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_all_headers``,
+    ``_bandpass_scope``, ``_cache_page``, ``_cached_bandpass_profile``,
+    ``_completeLoad``, ``_current_page``, ``_data_cache``, ``_display_data``,
+    ``_draw_strip``, ``_fill_job``, ``_follow_image``, ``_forget_edits``,
+    ``_forget_measurements``, ``_full_freq_axis``, ``_full_lowres_data``,
+    ``_full_time_axis``, ``_get_slice_data``, ``_global_masked_freq_indices``,
+    ``_goto_time``, ``_image_index``, ``_images``, ``_is_bandpass_enabled``,
+    ``_is_large_file``, ``_keeps``, ``_lowres_skip``, ``_masks``,
+    ``_metadata_dialog``, ``_nav_mode``, ``_orders``, ``_original_data``,
+    ``_overview_job``, ``_page_origin``, ``_page_read``, ``_pending_page``,
+    ``_previewing``, ``_range``, ``_range_agreed``, ``_redisplay``, ``_remote``,
+    ``_remote_files``, ``_remote_reads``, ``_restore_masks``, ``_rfi_job``,
+    ``_saved_cleaning``, ``_scale_chosen``, ``_scale_open``, ``_select_region``,
+    ``_shown_raw``, ``_spectrum_index``, ``_strip_peaks``, ``_time_dim``,
+    ``_total_pages``, ``_unread``, ``_updateNavigationStats``,
+    ``_update_mask_summary``, ``_update_status_summary``, ``_working``,
+    ``canvas``, ``current_filename``, ``emptyCanvas``, ``hdul``, ``imageMenu``,
+    ``levels``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
+    ``navModeCombo``, ``openField``, ``overviewAct``, ``updateHoverInfo``
     """
 
     @staticmethod
@@ -549,7 +572,7 @@ class SpectraFilesMixin:
             return _local_block_stats(image, time_dim, skip)
 
         job = _RemoteRead(work, self)
-        job.task = track_thread(job, "Building the overview from every sample…", self)
+        job.task = track_thread(job, "Reading every sample for the strip…", self)
         self._overview_job = job
         hdul, index = self.hdul, self._image_index
 
@@ -733,7 +756,7 @@ class SpectraFilesMixin:
         which shows it in a tab; run without it, this window offers to start it."""
         from ..processing.fits_io import IMAGE, fits_kind, is_casa_image
 
-        if not (is_casa_image(path) if os.path.isdir(path) else fits_kind(path) == IMAGE):
+        if not (is_casa_image(path) if os.path.isdir(path) else fits_kind(path) == IMAGE and is_of_the_sky(path)):
             return False
         name = os.path.basename(path.rstrip("/"))
         if self.link.send({"open_image": path}):

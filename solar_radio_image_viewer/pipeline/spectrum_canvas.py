@@ -1732,7 +1732,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.colorbar_plot.getAxis("bottom").setPen(pg.mkPen(None))
         unit = self._freq_unit
         self.plot_item.getAxis("left").setLabel(
-            text="Number of the channel" if unit == "Channel" else f"Frequency ({unit})", **name_style(p)
+            text="Channel" if unit == "Channel" else f"Frequency ({unit})", **name_style(p)
         )
         self.colorbar_axis.setLabel(self.values_name, **name_style(p))
         self.plot_item.vb.setBorder(pg.mkPen(edge, width=1))

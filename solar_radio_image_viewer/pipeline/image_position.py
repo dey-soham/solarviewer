@@ -410,8 +410,8 @@ class ImagePositionMixin:
 
     Host attributes/methods used:
 
-    ``_action``, ``_full_time_axis``, ``_go_to``, ``statusBar``,
-    ``_update_status_summary``, ``_working``, ``canvas``, ``link``, ``minimap``
+    ``_action``, ``_full_time_axis``, ``_go_to``, ``_update_status_summary``,
+    ``_working``, ``canvas``, ``link``, ``minimap``
     """
 
     IMAGE_TIP = "A line at the time of the image on screen in SolarViewer, with a mark at its frequency"

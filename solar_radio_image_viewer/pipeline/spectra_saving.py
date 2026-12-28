@@ -62,13 +62,12 @@ class SpectraSavingMixin:
 
     ``_apply_keeps``, ``_apply_masks``, ``_apply_set``, ``_bandpass_method``,
     ``_bandpass_scope``, ``_bin``, ``_binned``, ``_binned_axes``,
-    ``_calculate_window_samples``, ``_channel_count``, ``_folder_here``,
-    ``_freq_axis``,
-    ``_full_freq_axis``, ``_full_time_axis``,
-    ``_global_masked_freq_indices``, ``_header_of``,
-    ``_image``, ``_image_index``, ``_image_label``, ``_image_name``,
-    ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``,
-    ``_masked``, ``_masks``, ``_nav_mode``, ``_noise_image``, ``_noise_rows``,
+    ``_calculate_window_samples``, ``_channel_count``, ``_could_not``,
+    ``_folder_here``, ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
+    ``_global_masked_freq_indices``, ``_header_of``, ``_image``,
+    ``_image_index``, ``_image_label``, ``_image_name``,
+    ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``, ``_masked``,
+    ``_masks``, ``_nav_mode``, ``_noise_image``, ``_noise_rows``,
     ``_only_preview``, ``_original_data``, ``_page_origin``, ``_range``,
     ``_remote``, ``_rfi_enabled``, ``_rfi_options``, ``_rfi_page_flags``,
     ``_rfi_settings``, ``_server``, ``_server_work``, ``_shown_raw``,
@@ -582,10 +581,10 @@ class SpectraSavingMixin:
         if self._original_data is None:
             return
         self._apply_set()
-        if self._only_preview("export it"):
+        if self._only_preview("save it"):
             return
         path = self._ask_save_path(
-            self, "Export figure", "_spectrum.png",
+            self, "Save figure", "_spectrum.png",
             "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;JPEG (*.jpg)", (".png", ".pdf", ".svg", ".jpg", ".jpeg"),
         )
         if not path:

@@ -1,7 +1,7 @@
 """
 The spectrum as a Matplotlib figure, drawn as the viewer shows it: each
 channel and sample where it is, UTC along time, the same colours. For the
-comparison with the original and the figures exported to files (a plain
+comparison with the original and the figures saved to files (a plain
 light style whatever the application's theme). No Qt, so a figure is drawn
 and written off the GUI thread.
 """
@@ -19,7 +19,7 @@ from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
 
 DAY0 = mdates.date2num(utc(0))  # (MJD seconds -> Matplotlib's days)
-INK = "black"  # of an exported figure's text and lines
+INK = "black"  # of a saved figure's text and lines
 TEXT = 10  # and its text's size
 
 

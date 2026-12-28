@@ -29,7 +29,7 @@ REMEMBERED = 20  # commands that were chosen in the finder last
 # Other words that somebody may look for a command with
 ALSO = {
     "Open…": "load file fits", "Open from a server…": "remote ssh sftp cluster", "Metadata…": "header keywords fits view",
-    "Export figure…": "save image picture plot png pdf svg paper print", "Save cleaned FITS…": "write store data flagged",
+    "Save figure…": "export image picture plot png pdf svg paper print", "Save cleaned FITS…": "write store data flagged",
     "Remove interference and background": "clean rfi flag normalise normalize bandpass",
     "Remove interference": "rfi flag flagging clean", "Remove the background": "bandpass normalise normalize median quiet",
     "Interference settings…": "rfi flagging detectors convrfi sumthreshold fill",
@@ -46,11 +46,20 @@ class SpectraMenusMixin:
 
     Host attributes/methods used:
 
-    ``TITLE``, ``_build_image_position``, ``_canvas_data``, ``_copy_measured``,
-    ``_create_tools``, ``_draw_strip``, ``_save_measured``, ``_sum_up_averaging``,
-    ``canvas``, ``choose_range``, ``cmapCombo``, ``current_theme``,
-    ``emptyCanvas``, ``hdul``, ``link``, ``toolActs``, and
-    the slots of the commands
+    ``_build_image_position``, ``_copy_measured``, ``_create_tools``,
+    ``_draw_strip``, ``_middle_of_view``, ``_range_rule``, ``_save_measured``,
+    ``_sum_up_averaging``, ``canvas``, ``canvas_auto_downsample``,
+    ``chooseStretch``, ``choose_range``, ``cleanSwitch``, ``cmapCombo``,
+    ``compareOriginalCleaned``, ``current_theme``, ``deleteSelectedRegion``,
+    ``emptyCanvas``, ``exportFigure``, ``hdul``, ``link``, ``loadMasks``,
+    ``normBtn``, ``onClearMasks``, ``onExtendMask``, ``onExtendSelectedMask``,
+    ``onImageAtTime``, ``onNextPage``, ``onOverviewToggled``, ``onPrevPage``,
+    ``openFile``, ``openRemote``, ``openRfiSettings``, ``redo``,
+    ``revertToOriginal``, ``rfiBtn``, ``saveCleanedData``,
+    ``saveCleanedToServer``, ``saveMasks``, ``showActivityAtTime``,
+    ``showGoTo``, ``showHelioviewerAtTime``, ``showRangeControls``,
+    ``stepBack``, ``stretchCombo``, ``swapTimeAndFrequency``, ``toolActs``,
+    ``undo``, ``viewMetadata``
     """
 
     def _action(self, text, slot, tip, *keys, checked=None):
@@ -89,7 +98,7 @@ class SpectraMenusMixin:
             "The spectrum as it is cleaned here, in a folder of an SSH server",
         )
         self.exportAct = action(
-            "Export figure…", self.exportFigure,
+            "Save figure…", self.exportFigure,
             "The part in view with its axes and colorbar, as PNG, PDF or SVG", "Ctrl+E",
         )
         self.exitAct = action("Exit", self.close, "Close this window and those opened from it", "Ctrl+Q")
@@ -181,7 +190,7 @@ class SpectraMenusMixin:
         self.activityThenAct = action("Solar activity at this time", self.showActivityAtTime, "Flares, radio bursts and active regions")
         self.helioviewerThenAct = action("Helioviewer at this time", self.showHelioviewerAtTime, "Images of the Sun from other telescopes")
 
-        self.keysAct = action("Keyboard shortcuts", self.showKeys, "The keys of this window first", "F1")
+        self.keysAct = action("Keyboard shortcuts", self.showKeys, "The keys of this window first", "F1", "?")
         self.findAct = action("Find a command…", self.showCommands, "Everything the menus have, by its name", "Ctrl+K")
         self._create_tools()
 

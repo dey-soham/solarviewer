@@ -58,8 +58,9 @@ class SpectraColoursMixin:
 
     Host attributes/methods used:
 
-    ``_bandpass_method``, ``_image_index``, ``_is_bandpass_enabled``,
-    ``_original_data``, ``canvas``
+    ``_bandpass_method``, ``_draw_strip``, ``_image_index``,
+    ``_is_bandpass_enabled``, ``_original_data``, ``_scale_chosen``,
+    ``_scale_open``, ``canvas``
     """
 
     # ------------------------------------------------------------ the blocks
@@ -302,7 +303,7 @@ class SpectraColoursMixin:
         self.canvas.draw_spectrum()
         self._show_colours()
 
-    def _show_range(self):
+    def _show_limits(self):
         """What the canvas has just drawn: its limits in the fields, on the
         histogram, and what the values are in."""
         limits = self.canvas._vmin, self.canvas._vmax

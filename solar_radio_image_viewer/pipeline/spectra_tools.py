@@ -212,15 +212,15 @@ class SpectraToolsMixin:
 
     Host attributes/methods used:
 
-    ``_copy_measured``, ``_drift_rate``, ``_keep_roi_values``,
-    ``_mask_roi_values``, ``_original_data``, ``_range``, ``_rfi_enabled``,
-    ``_select_region``, ``_selected_region``, ``_set_range_edits``,
-    ``_show_keep_boxes``, ``_update_status_summary``, ``activityBtn``,
-    ``atTimeLabel``, ``atTimeNote``, ``canvas``, ``deleteSelectedRegion``,
-    ``gotoEdit``, ``helioviewerBtn``, ``imageAtTimeBtn``,
-    ``onExtendSelectedMask``, ``rangeFromEdit``, ``rangeToEdit``,
-    ``resetViewAct``, ``rfiBtn``, ``sendTimeToViewer``, ``zoomInAct``,
-    ``zoomOutAct``
+    ``_copy_measured``, ``_drift_rate``, ``_image_time``,
+    ``_image_time_pinned``, ``_keep_roi_values``, ``_mask_roi_values``,
+    ``_original_data``, ``_range``, ``_rfi_enabled``, ``_select_region``,
+    ``_selected_region``, ``_set_range_edits``, ``_show_keep_boxes``,
+    ``_update_status_summary``, ``activityBtn``, ``atTimeLabel``,
+    ``atTimeNote``, ``canvas``, ``deleteSelectedRegion``, ``gotoEdit``,
+    ``helioviewerBtn``, ``imageAtTimeBtn``, ``onExtendSelectedMask``,
+    ``rangeFromEdit``, ``rangeToEdit``, ``resetViewAct``, ``rfiBtn``,
+    ``sendTimeToViewer``, ``zoomInAct``, ``zoomOutAct``
     """
 
     # ------------------------------------------------------------- the column

@@ -31,17 +31,20 @@ class SpectraNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_bin``, ``_cache_limit``, ``_data_cache``, ``_display_data``,
-    ``_end_page_wait``, ``_full_freq_axis``, ``_full_lowres_data``,
-    ``_full_time_axis``, ``_image``, ``_is_large_file``, ``_lowres_skip``,
-    ``_modeButtons``, ``_part``, ``_previewing``, ``_read_page``, ``_remote``,
-    ``_remote_reads``, ``_server_work``, ``_set_page_label``,
-    ``_show_image_positions``, ``_shown_raw``, ``_stop_remote_reads``,
-    ``_time_dim``, ``_update_status_summary``,
-    ``_wait_for_page``, ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``,
-    ``lastBtn``, ``logger``, ``minimap``, ``navDurationSpin``,
-    ``navModeCombo``, ``nextBtn``, ``pagesWidget``, ``prevBtn``,
-    ``rangeFromEdit``, ``rangeToEdit``, ``rangeWidget``
+    ``_bin``, ``_cache_limit``, ``_could_not``, ``_current_page``,
+    ``_data_cache``, ``_display_data``, ``_end_page_wait``, ``_full_freq_axis``,
+    ``_full_lowres_data``, ``_full_time_axis``, ``_goto_time``, ``_image``,
+    ``_is_large_file``, ``_load``, ``_lowres_skip``, ``_modeButtons``,
+    ``_nav_mode``, ``_page_origin``, ``_part``, ``_pending_page``,
+    ``_previewing``, ``_range``, ``_range_agreed``, ``_read_page``,
+    ``_redisplay``, ``_remote``, ``_remote_reads``, ``_server_work``,
+    ``_set_page_label``, ``_show_image_positions``, ``_shown_raw``,
+    ``_stop_remote_reads``, ``_time_dim``, ``_total_pages``, ``_unread``,
+    ``_update_status_summary``, ``_wait_for_page``, ``_window_duration_min``,
+    ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``, ``lastBtn``, ``logger``,
+    ``minimap``, ``navDurationSpin``, ``navModeCombo``, ``nextBtn``,
+    ``pagesWidget``, ``prevBtn``, ``rangeFromEdit``, ``rangeToEdit``,
+    ``rangeWidget``
     """
 
     def _page_bounds(self, page_idx):
