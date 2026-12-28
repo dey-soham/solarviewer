@@ -1821,7 +1821,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.log_section.body.addWidget(self.log_view)
         self.log_box = QWidget()  # (not there before the first run)
         around = QVBoxLayout(self.log_box)
-        around.setContentsMargins(SPACE_XL - 2, SPACE_S, SPACE_XL, SPACE_L)
+        around.setContentsMargins(SPACE_XL, SPACE_S, SPACE_XL, SPACE_L)
         around.addWidget(self.log_section)
         self.log_box.hide()
         column.addWidget(self.log_box)
@@ -2886,6 +2886,10 @@ class DynamicSpectraDialog(WorkWindow):
             width = (high - low) / max(channels - 1, 1)
             blocks.append((first - step / 2, last + step / 2, low - width / 2, high + width / 2))
         begin, end, bottom, top = (pick(block[at] for block in blocks) for at, pick in enumerate((min, max, min, max)))
+        # (the clocks of two bands can differ by some ms: what is not half a step from the first or last time is there too)
+        near = max(piece[2] for piece in pieces) / 2
+        blocks = [(begin if first - begin < near else first, end if end - last < near else last, low, high)
+                  for first, last, low, high in blocks]
         span = _times_used(begin, end, p)
         bottom, top = max(bottom, p["startfreq"] or bottom), min(top, p["endfreq"] or top)
         times = [mjd_seconds_to_text(t) for t in (min(piece[0] for piece in pieces), max(piece[1] for piece in pieces))]
