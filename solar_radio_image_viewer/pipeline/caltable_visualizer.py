@@ -45,7 +45,7 @@ from ..ui.plot_moves import PlotMoves
 from ..ui.plot_theme import style_figure
 from ..ui.recent_files import TABLES
 from ..ui.saving import ask_save_path
-from ..ui.status_line import Word
+from ..ui.status_line import READ_ON_MS, Word
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, empty_note, segmented
 from ..utils.whole_files import whole_file
@@ -61,8 +61,9 @@ FIND_MS = 250  # what is typed is looked for once the typing rests
 BOTH = (plots.AMPLITUDE, plots.PHASE)
 ABOUT = (
     "A calibration table holds the gains with which CASA corrects each antenna: how much too strong "
-    "or weak it is, and how far its phase is off. CASA's bandpass and gaincal write them, as folders."
+    "or weak it is, and how far its phase is off."
 )
+WHERE_FROM = "CASA's bandpass and gaincal write them, as folders."
 ABOUT_CROSSPHASE = "A phase between X and Y for each frequency, which the SIMPL pipeline writes (.kcross or .npy)"
 HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
 # (section, its rows of (keys, what they do)), in two columns
@@ -115,9 +116,11 @@ KEYS_NOTE = (
 
 class PlotArea(QStackedWidget):
     """A figure to zoom and move in or, where there is nothing to draw, why.
-    ``pointed`` sends what there is to say of the place under the pointer."""
+    ``pointed`` sends what there is to say of the place under the pointer, and
+    ``left`` that it is on no plot any more."""
 
     pointed = pyqtSignal(list)
+    left = pyqtSignal()
 
     def __init__(self):
         super().__init__()
@@ -131,7 +134,7 @@ class PlotArea(QStackedWidget):
         self.addWidget(self.note)
         self.setFocusProxy(self.canvas)
         self.canvas.mpl_connect("motion_notify_event", self._read)
-        self.canvas.mpl_connect("figure_leave_event", lambda _event: self.pointed.emit([]))
+        self.canvas.mpl_connect("figure_leave_event", lambda _event: self.left.emit())
 
     def draw(self, draw):
         """What ``draw(figure, palette)`` draws, or the reason why it does not."""
@@ -155,7 +158,10 @@ class PlotArea(QStackedWidget):
 
     def _read(self, event):
         ax = event.inaxes
-        self.pointed.emit(plots.words_at(ax, event.xdata, event.ydata) if ax is not None else [])
+        if ax is None:
+            self.left.emit()
+        else:
+            self.pointed.emit(plots.words_at(ax, event.xdata, event.ydata))
 
 
 class VisualizationApp(FileViewer):
@@ -193,6 +199,10 @@ class VisualizationApp(FileViewer):
         self.plot = PlotArea()
         self.canvas, self.figure = self.plot.canvas, self.plot.figure
         self.plot.pointed.connect(self._say_pointed)
+        self.plot.left.connect(self._pointer_left)
+        self._pointed = []
+        self._reading = QTimer(self, singleShot=True, interval=READ_ON_MS)  # what was under the pointer is read
+        self._reading.timeout.connect(lambda: self._say_pointed([]))
         self.plot.moves.changed.connect(self._follow_view)
         self.plot.moves.menuRequested.connect(self._show_menu)
         column.addWidget(self.plot, 1)
@@ -200,10 +210,11 @@ class VisualizationApp(FileViewer):
         self.set_body(body)
         body.setFocusProxy(self.plot)
         self._say_pointed([])
+        missing = caltable_missing_text()
         self.offer(Small(
-            "table", "No table open", caltable_missing_text() or ABOUT,
-            Start("", "Open…", "The folder of a calibration table", self.choose, "Ctrl+O"), "or drop one here",
-            also=Start("", "Open a crossphase file…", ABOUT_CROSSPHASE, self.choose_crossphase),
+            "table", "No table open", missing or ABOUT, more="" if missing else WHERE_FROM, drop="or drop one here",
+            start=Start("", "Open…", "The folder of a calibration table", self.choose, "Ctrl+O"),
+            links=(Start("", "Open a crossphase file…", ABOUT_CROSSPHASE, self.choose_crossphase),),
         ))
         self._set_keys()
         themed(self, lambda _palette: self.redraw() if self.path is not None else None)
@@ -718,10 +729,18 @@ class VisualizationApp(FileViewer):
 
     def _say_pointed(self, words):
         """What is under the pointer, or how to move."""
+        self._reading.stop()
+        self._pointed = words
         if words:
             self.status_line.pointed.show_words([Word(*word) for word in words])
         else:
             self.status_line.pointed.show_line(HOW_TO_MOVE if self.path is not None else "")
+
+    def _pointer_left(self):
+        """What was under it can still be read, to write it down."""
+        if self._pointed and not self._reading.isActive():
+            self.status_line.pointed.show_words([Word(*word) for word in self._pointed], left=True)
+            self._reading.start()
 
     # ------------------------------------------------------ with the picture
     def _show_menu(self, at, ax):

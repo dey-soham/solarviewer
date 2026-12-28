@@ -3,17 +3,21 @@ The status line at the foot of the window.
 
 At its left what is under the pointer: the position in the words of the frame
 shown, the value of the image there with its unit, and the pixel; on a page of
-several images the value of each after its letter. While the pointer is
-elsewhere, a line about the tool in the hand. At its right what the program says,
-for some seconds, and the server while there is one.
+several images the value of each after its letter. They can be read for some
+seconds after the pointer has left, and are those of the next image if one steps
+on meanwhile. Else a line about the tool in the hand or, while images play or are
+stepped through, the file on the screen. At its right what the program says, for
+some seconds, and the server while there is one.
 
 A pane says what is under the pointer through its ``cursor_readout`` (a
 :class:`PointerReadout`), a page what each of its panes has there through its
 ``cursor_values`` (:class:`PaneValues`).
 """
 
+from PyQt5.QtCore import QTimer
+
 from ..ui import status_line
-from ..ui.status_line import Word
+from ..ui.status_line import READ_ON_MS, Word
 from .compare_sync import format_value
 
 # The two parts of a position, by the frame it is in
@@ -23,11 +27,19 @@ NOTHING = "—"
 
 def tool_line(pane):
     """What to do with the tool in the hand of ``pane``, in a line; "" without
-    an image, and where a card over the picture says it."""
+    an image, and where a card over the picture says it. While other images
+    pass on its screen: the name of the file there."""
     if pane is None or pane.current_image_data is None:
         return ""
+    if pane.passing is not None:
+        return pane.shown_name(pane.passing.path)
     card = pane.page.tool_card
     return "" if card is not None and card.says_the_line() else pane.tool_line()
+
+
+def _signed(number):
+    """With the minus of the positions beside it."""
+    return f"−{number[1:]}" if number.startswith("-") else number
 
 
 def _line_of(widget):
@@ -60,6 +72,12 @@ class PointerReadout:
         self.state, self._said = state, {"Pixel": pixel, "World": world, "Value": value}
         self._tell(True)
 
+    def pointer_left(self):
+        """The pointer has gone to something else than the picture."""
+        line = _line_of(self.pane)
+        if line is not None:
+            line.pointer_left(self)
+
     def text(self, what):
         """The "Pixel", the "World" position or the "Value" as it was said
         last, "—" for nothing."""
@@ -69,6 +87,13 @@ class PointerReadout:
         line = _line_of(self.pane)
         if line is not None:
             line.point_at(self, there)
+
+    def image_passes(self):
+        """Another image is on the screen of the pane, before its own, or no
+        longer."""
+        line = _line_of(self.pane)
+        if line is not None:
+            line.refresh()
 
     def follow_tools(self, actions):
         """The line about the tool in the hand is that of the one chosen."""
@@ -93,7 +118,7 @@ class PointerReadout:
             said += of_each
         elif value:
             number, _, unit = value.partition(" ")
-            said.append(Word(self.state, number, unit))
+            said.append(Word(self.state, _signed(number), unit))
         if pixel:
             said.append(Word("Pixel", pixel, spare=bool(of_each)))
         return said
@@ -123,7 +148,7 @@ class PaneValues:
         page = self._page
         there = [pane for pane in page.panes if pane in self._values] if page.layout_size > 1 else []
         units = {pane.value_unit() for pane in there if self._values[pane] is not None}
-        words = [Word(page.letter(pane), format_value(self._values[pane])) for pane in there]
+        words = [Word(page.letter(pane), _signed(format_value(self._values[pane]))) for pane in there]
         if words and len(units) == 1:
             words[-1] = words[-1]._replace(unit=units.pop())
         return words
@@ -136,22 +161,32 @@ class StatusLine(status_line.StatusLine):
         super().__init__(parent)
         self._pane = pane
         self._readout = None  # that of the pane the pointer is over
+        self._left = QTimer(self, singleShot=True, interval=READ_ON_MS)  # it runs once the pointer has left that
+        self._left.timeout.connect(lambda: self.point_at(self._readout, False))
 
     def point_at(self, readout, there):
         """The pointer is ``there``, over the image that ``readout`` is of, or
-        no longer."""
+        no longer. (With the pointer gone there is another image at its place.)"""
         if there:
             self._readout = readout
+            if self._left.isActive():
+                (self._left.start if readout.pane.mouse_position() is None else self._left.stop)()
         elif readout is self._readout:
             self._readout = None
+            self._left.stop()
         self.refresh()
+
+    def pointer_left(self, readout):
+        if readout is self._readout:
+            self._left.start()
+            self.refresh()
 
     def refresh(self):
         """What is there now: another image, or another tool."""
         readout, pane = self._readout, self._pane()
         if readout is not None and (pane is None or readout.pane.page is not pane.page):
             readout = self._readout = None  # (it is in a tab behind)
-        if readout is None:
+        if readout is None or self._left.isActive() and readout.pane.page.player.playing:
             self.pointed.show_line(tool_line(pane))
         else:
-            self.pointed.show_words(readout.words(readout.pane.page.cursor_values.words()))
+            self.pointed.show_words(readout.words(readout.pane.page.cursor_values.words()), left=self._left.isActive())

@@ -36,6 +36,7 @@ from ...processing.series_frames import Frame, header_frame
 from ...processing.stokes import uses_rms
 from ...processing.workers import process_pool_executor
 from ...ui.background import Cancelled
+from ...ui.product_names import product_words
 from ..creator import (
     file_times,
     frame_plan,
@@ -632,7 +633,7 @@ class FramePlanner(QObject):
         """(title, message) if none of the images ``paths`` can be shown as
         ``spec`` asks (single ones that can't are reported with their
         frame), or None."""
-        checks = [(f"No Stokes {spec.stokes}", lambda f: why_no_product(spec.stokes, f.stokes))]
+        checks = [(f"Cannot show {product_words(spec.stokes)}", lambda f: why_no_product(spec.stokes, f.stokes))]
         if spec.coordinates != "native":
             checks.append(("Cannot be converted", lambda f: (
                 "has no sky coordinates to convert" if f.coordinates == "other" else ""

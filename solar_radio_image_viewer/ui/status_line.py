@@ -17,6 +17,7 @@ from .widgets import ElidedLabel, with_widest_digits
 HEIGHT = 26
 SAID_MS = 6000  # how long what is said stands there...
 READING_MS = 60  # ...or this for each letter, where that is longer
+READ_ON_MS = 10_000  # how long the values can be read after the pointer has left the picture
 NAME_GAP = 6  # pixels between the name of a thing and what it is
 
 
@@ -39,8 +40,11 @@ class Pointed(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._words, self._widths, self._kind = [], [], None
         self._line = ""  # said while the pointer is elsewhere
+        self._ink = "text"
 
-    def show_words(self, words):
+    def show_words(self, words, left=False):
+        """``left``: the pointer is not there any more."""
+        self._ink = "text_2" if left else "text"
         kind = [(word.name, word.unit) for word in words]
         if kind != self._kind:
             self._kind, self._widths = kind, [0.0] * len(words)
@@ -103,7 +107,7 @@ class Pointed(QWidget):
                 wide = metrics.horizontalAdvance(word.name)
                 write(x, wide + 1, word.name, "text_3")
                 x += wide + NAME_GAP
-            write(x - 1, width + 1, word.value, "text", Qt.AlignRight)
+            write(x - 1, width + 1, word.value, self._ink, Qt.AlignRight)
             if word.unit:
                 write(x + width, metrics.horizontalAdvance(f" {word.unit}") + 1, f" {word.unit}", "text_2")
 

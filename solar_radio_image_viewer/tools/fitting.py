@@ -23,6 +23,7 @@ from ..ui.widgets import button_bar, dialog_layout
 from ..processing.fits_io import readable_image_path
 from ..processing.stokes import CORRELATIONS, STANDARD_STOKES
 from ..ui.busy import begin_busy, end_busy
+from ..ui.product_names import product_words
 from ..utils.own_process import own_environment
 
 logger = logging.getLogger(__name__)
@@ -227,7 +228,7 @@ class FittingMixin:
             stokes = ""  # (the file of a difference holds what is shown alone)
             notes.append(f"The fit is of the {current_tab.difference_name()} shown, {difference}.")
         elif shown != stokes:
-            notes.append(f"The image shows {shown}, which cannot be fitted: the fit uses Stokes I.")
+            notes.append(f"The image shows {product_words(shown)}, which cannot be fitted: the fit uses Stokes I.")
         region = current_tab.selected_region
         if region.shape == "ellipse" or region.angle:  # (imfit takes an upright box)
             what = "an ellipse" if region.shape == "ellipse" else "a turned rectangle"

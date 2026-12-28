@@ -44,13 +44,12 @@ from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_tone
+from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, set_hand_cursor, set_tone
 from ..ui.widgets import ElidedLabel, NumberEdit, button_bar, dialog_layout, inline_unit, segmented
 from .form import field_label, form_block, readable_number
 from .overlay_cards import density_model_combo, density_times_spin
 
 LONGEST = "Brightness temperature"  # of the rows' names: their fields line up on all tabs
-COPY_WIDTH = 30  # of a copy button
 DAY_FORMAT = "%Y-%m-%d"
 # The sums take values from here to here: far more than there are in radio
 # astronomy, and none of their results is too large for a number
@@ -84,7 +83,7 @@ def _rows(layout, title=None, copied=True):
     Returns the grid."""
     grid = form_block(layout, title, longest=LONGEST)
     # (a column with nothing in it has no space before it)
-    grid.setColumnMinimumWidth(2, COPY_WIDTH if copied else COPY_WIDTH + SPACE_M)
+    grid.setColumnMinimumWidth(2, CONTROL_HEIGHT if copied else CONTROL_HEIGHT + SPACE_M)
     return grid
 
 
@@ -219,7 +218,6 @@ class _Page(QWidget):
         button.setObjectName("IconOnlyNBGButton")
         button.setAutoDefault(False)
         set_icon(button, "copy")
-        button.setFixedWidth(COPY_WIDTH)
         button.setAccessibleName(f"Copy: {name}")
         button.clicked.connect(lambda: self._copy(text()))
         self._grid.addWidget(button, row, 2)
