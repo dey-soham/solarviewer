@@ -258,7 +258,8 @@ SECTIONS = (
         Heading("Several frequencies"),
         Bullets((
             "The strip has the images of one frequency. {Time > Next higher frequency|Alt+Up} and {Time > Next lower "
-            "frequency|Alt+Down} go to the same time at the next one, and the page **Time** lists them all.",
+            "frequency|Alt+Down} go to the same time at the next one, and so do the arrow keys up and down while the "
+            "whole image is shown. The page **Time** lists them all.",
             "They can be in one folder, or each in a folder that is named for it, as FREQ_110.74MHz. For a file with "
             "several channels in it, see [[planes]].",
         )),

@@ -125,7 +125,7 @@ class HelpMixin:
         pane = self.tab_widget.currentWidget()
         self.look_up_commands()
         for what in one.shown_by:
-            words = one.new_name, one.new_place, one.keys, "" if what in one.itself else _there_for(one)
+            words = one.new_name, one.new_place, one.keys, one.remark or ("" if what in one.itself else _there_for(one))
             if what in COMMANDS:
                 action = self.commands.get(what)
                 shown = action is not None and self.pointer.point_at_command(action, *words, back, returns)

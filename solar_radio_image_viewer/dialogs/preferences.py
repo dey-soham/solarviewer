@@ -105,7 +105,7 @@ PAGES = {
     },
     "Images": {
         "How images open": "usual look default colormap stretch gamma range",
-        "Read large images at a lower resolution": "fast load",
+        "Read large images at a lower resolution": "fast load downsample reduce memory",
     },
     "Starting": {
         "SolarViewer opens with": "startup start page empty window last session reopen",
@@ -113,7 +113,7 @@ PAGES = {
         "Let CASA look for newer data": "startup casadata measures download",
     },
     "Work": {
-        "Images worked on at once": "processes cores parallel at a time video conversion",
+        "Images worked on at once": "processes cores parallel at a time video conversion memory",
         "Folder to save in": "save where output directory",
     },
     "Storage": {},

@@ -458,6 +458,7 @@ class DisplayPageMixin:
         fields.addWidget(self.vmax_entry, 1)
         section.body.addLayout(fields)
         for entry in (self.vmin_entry, self.vmax_entry):
+            entry.returnPressed.connect(self._hold_range)
             entry.editingFinished.connect(self._on_range_typed)
         take_comma(self.vmin_entry, self.vmax_entry)
 
@@ -501,6 +502,16 @@ class DisplayPageMixin:
         section.body.addWidget(self.keep_range_switch)
         section.body.addWidget(self.log_offer())
         return section
+
+    def _hold_range(self):
+        """Enter in a field whose number is left as it was: the range is set by hand from
+        now on, and no rule gives another one. (Tab, which only passes through, does not.)"""
+        written = (self.vmin_entry.text(), self.vmax_entry.text()) == self._range_written
+        if written and self.current_image_data is not None and not self.range_by_hand:
+            self.show_range_preset(None, by_hand=True)
+            self.update_display()
+            self.one_range.follow()
+            self.show_status_message(f"Range by hand: {self.vmin_entry.text()} to {self.vmax_entry.text()}")
 
     def _on_range_typed(self):
         """A range typed in is no rule's. A box that holds no number

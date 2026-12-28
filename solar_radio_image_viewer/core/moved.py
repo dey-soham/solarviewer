@@ -71,6 +71,11 @@ class Moved(NamedTuple):
         return [self.now.part, self.now.place if self.now.place.startswith(PAGE) else ""]
 
     @property
+    def remark(self):
+        """What it does otherwise than it did under its old name, if that matters."""
+        return NOT_AS_BEFORE.get(self.key, "")
+
+    @property
     def there_for(self):
         """What it is there for, if it is not always there."""
         if not isinstance(self.now, Now):
@@ -441,6 +446,11 @@ IN_1_3 = tuple(Moved(key, name, place, {one.key: one.now for one in MOVED}[key])
     ("Solar phase center shift…", "Tools", "phase-shift"),
 ))
 
+# What does something else now than under its old name, and the way to have what it did
+NOT_AS_BEFORE = {
+    "range-keep": "It finds one range that suits all images. To keep the numbers of this one, press Enter in Min or Max first.",
+}
+
 # What else they were known by, to look for them with: what was in their menus and lists
 # ("131 Å", of AIA), and other words of 1.3 in their tips
 KNOWN_BY = {
@@ -451,6 +461,7 @@ KNOWN_BY = {
     "annotate-circles": "1 R☉ 1.5 R☉ 2 R☉ 2.5 R☉ 3 R☉ 5 R☉ 10 R☉",
     "stokes-more": "derived L Lfrac Vfrac Q/I U/I U/V PANG",
     "zoom-1deg": "1°×1°",
+    "stretch": "linear sqrt log power arcsinh histeq histogram eq. equalize zscale",
     **dict.fromkeys(("previous-file", "next-file"), "directory"),
 }
 
