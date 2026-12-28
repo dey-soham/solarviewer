@@ -86,6 +86,16 @@ def why_not_beside(opener):
     return ""
 
 
+def why_not_under(opener):
+    """Why nothing can lie under the radio image, "" when it can."""
+    pane = pane_of(opener)
+    if pane is None or not getattr(pane, "imagename", ""):
+        return NO_RADIO_IMAGE
+    if pane.image_kind() != "radio":
+        return "The image open in SolarViewer is a picture of the Sun itself"
+    return ""
+
+
 def why_not_contours(opener):
     """Why no contour layer can be added to the radio image, "" when one can."""
     from .processing.contour_layers import MAX_CONTOUR_LAYERS
@@ -158,6 +168,9 @@ def _tell(pane, text):
             logger.debug("No status message: %s", e)
 
 
+
+
+
 def _not_opened(loaded, path):
     """What is said when the viewer did not show the file (``loaded`` is None
     after a Cancel)."""
@@ -196,15 +209,22 @@ def open_as_new_tab(opener, frame, name, whole=False, say=None, dialog_parent=No
 
 
 def open_beside(opener, frame, name, whole=False, say=None, dialog_parent=None):
-    """The frame in a new pane of the radio image's page; the pane, or None."""
+    """The frame in a new pane of the radio image's page, both in Solar X and
+    Y (a radio image in RA/Dec is turned to it: the frame would else stand
+    askew beside it, and small in its wide field); the pane, or None."""
     why_not = why_not_beside(opener)
     if why_not:
         if say:
             say(why_not)
         return None
-    page = pane_of(opener).page
+    pane = pane_of(opener)
+    page = pane.page
     path = fits_file(opener, frame, name, whole, say, dialog_parent)
     if path is None:
+        return None
+    if pane.show_view(frame="solar", quiet=True) is None:
+        if say:
+            say("Cancelled")
         return None
     before = list(page.panes)
     loaded = page.open_in_new_pane(str(path))
@@ -217,6 +237,29 @@ def open_beside(opener, frame, name, whole=False, say=None, dialog_parent=None):
     if say:
         say(f"Opened {describe(frame, name)} beside the radio image")
     return new
+
+
+def put_under(opener, frame, name, whole=False, say=None, dialog_parent=None, kind="euv"):
+    """The frame under the radio image, as the composite that the card Combine
+    makes of the two: ``kind`` is its row there, "euv" or "corona" (that one
+    has a picture of the Sun in its middle too). Whether it was made."""
+    from .processing.composite_choices import Choice, Option
+
+    why_not = why_not_under(opener)
+    if why_not:
+        if say:
+            say(why_not)
+        return False
+    pane = pane_of(opener)
+    path = fits_file(opener, frame, name, whole, say, dialog_parent)
+    if path is None:
+        return False
+    pane.make_choice(Choice(kind, "", describe(frame, name), options=(Option(name, path=str(path)),), chosen=(0,)))
+    if pane.composite is None:
+        return False  # (cancelled, or the viewer said why)
+    if say:
+        say(f"Put {describe(frame, name)} under the radio image")
+    return True
 
 
 def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=None):

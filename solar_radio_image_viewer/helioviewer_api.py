@@ -56,6 +56,17 @@ def earth_correction(when: datetime) -> float:
     return 1 / (1.00014 - 0.01671 * math.cos(anomaly) - 0.00014 * math.cos(2 * anomaly))
 
 
+def earth_tilt(when: datetime) -> float:
+    """The B0 angle in degrees: the heliographic latitude that the Earth is over
+    at ``when`` (Meeus, Astronomical Algorithms, chapter 29; good to 0.02
+    degrees). For a grid on a picture: sunpy would take a second to load."""
+    days = (when - datetime(2000, 1, 1, 12)).total_seconds() / 86400
+    anomaly = math.radians(357.528 + 0.9856003 * days)
+    longitude = 280.460 + 0.9856474 * days + 1.915 * math.sin(anomaly) + 0.020 * math.sin(2 * anomaly)
+    node = 75.7604 + 0.0000382 * days  # where the Sun's equator crosses the ecliptic
+    return math.degrees(math.asin(math.sin(math.radians(longitude - node)) * math.sin(math.radians(7.25))))
+
+
 class HelioviewerError(Exception):
     """Helioviewer did not answer, or not with what was asked for."""
 
