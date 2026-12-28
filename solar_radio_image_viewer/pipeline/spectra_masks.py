@@ -13,9 +13,8 @@ from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import QFileDialog
 
 from ..ui.activity import track_thread
-from ..ui.errors import show_error
-from ..ui.messages import toast
-from ..ui.saving import not_written, save_folder
+from ..ui.messages import fault, not_saved, toast
+from ..ui.saving import save_folder
 from ..utils.words import counted
 from .rfi_flagging import FILL_METHODS, channels_alone, of_a_front, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
@@ -184,7 +183,7 @@ class SpectraMasksMixin:
         try:
             write_replacing(fileName, write, lambda: False)
         except OSError as e:
-            show_error(self, "Could not save the masks", not_written(fileName, e), e)
+            not_saved(self, fileName, e, self.saveMasks)
             return
         toast(self, f"{_first_upper(listed(self._mask_words()))} saved", path=fileName)
 
@@ -216,10 +215,11 @@ class SpectraMasksMixin:
                     if abs(freqs[c] - mhz) <= tolerance:
                         channels.add(c)
         except OSError as e:
-            show_error(self, "Could not load the masks", f"{name} could not be read.", e)
+            fault(self, f"{name} could not be read", e, ("Load others…", self.loadMasks))
             return
         except (AttributeError, KeyError, TypeError, ValueError) as e:
-            show_error(self, "Could not load the masks", f"{name} is not a file made with Save masks.", repr(e))
+            logger.warning("%s has no masks: %r", fileName, e)
+            fault(self, f"{name} is not a file made with Save masks", link=("Load others…", self.loadMasks))
             return
         if not masks and not channels and not keeps:
             self.statusBar().showMessage(
@@ -463,7 +463,7 @@ class SpectraMasksMixin:
         method, reach = o["fill"], o["reach"]
         job = _RemoteRead(lambda: fill_flagged(data, fill, method, reach, alone=settings.alone))
         job.key = key
-        job.task = track_thread(job, "Filling the gaps…", self)
+        job.task = track_thread(job, "Filling the gaps…", self, stop=lambda: self._leave_blank(job, key, raw, data))
         self._fill_job = job
 
         def done(filled):
@@ -477,13 +477,30 @@ class SpectraMasksMixin:
         def failed(message):
             if self._fill_job is job:
                 self._fill_job = None
-            self._could_not("fill what was flagged", message)
+            self._could_not("What was flagged could not be filled", message)
 
         job.done.connect(done)
         job.failed.connect(failed)
         job.finished.connect(job.deleteLater)
         job.start()
         return data
+
+    def _leave_blank(self, job, key, raw, data):
+        """The Stop of the filling was pressed: the gaps stay, till others are flagged or
+        another page is shown."""
+        job.stop()
+        if self._fill_job is job:
+            self._fill_job = None
+            self._fill_cache = (key, raw, data)
+        self.statusBar().showMessage("Stopped: what was flagged stays blank", 5000)
+
+    def _stop_looking(self):
+        """The Stop of the search was pressed: interference is left in."""
+        if self._rfi_job is not None:
+            self._rfi_job.stop()
+            self._rfi_job = None
+        self.onRfiToggled(False)
+        self.statusBar().showMessage("Stopped: interference is left in the spectrum", 5000)
 
     def _show_rfi_extras(self, time_axis, freq_axis):
         """With automatic flags: their tint (if chosen), each channel's
@@ -558,7 +575,7 @@ class SpectraMasksMixin:
 
         job = _RemoteRead(work)
         job.key = key
-        job.task = track_thread(job, "Looking for interference…", self)
+        job.task = track_thread(job, "Looking for interference…", self, stop=self._stop_looking)
         self._rfi_job = job
 
         def done(found):
@@ -574,7 +591,7 @@ class SpectraMasksMixin:
         def failed(message):
             if self._rfi_job is job:
                 self._rfi_job = None
-            self._could_not("look for interference", message)
+            self._could_not("The interference could not be looked for", message)
 
         job.done.connect(done)
         job.failed.connect(failed)

@@ -23,7 +23,8 @@ from . import noaa_events as ne
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
 from ..ui.saving import why_not_written
-from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason
+from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason, refused
+from ..utils.reasons import BROKE_OFF, because, why_failed
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -34,8 +35,8 @@ THUMBNAIL_SIZE = 320
 CACHED_SIDE = 640  # the widest thumbnail kept on disk, from a far larger original
 MOST_PIXELS = 100_000_000  # no image here comes near it
 MOVIE_NO_STILL = "Click to open the movie"
-NO_ANSWER = "Could not reach the archive"
-CUT = "The connection was cut before the end of the file"
+NO_ANSWER = "The archive could not be reached"
+CUT = "The connection broke off before the end of the file"
 MOVIE_LENGTH = re.compile(r"Duration: (\d+):(\d+):(\d+\.\d+)")
 STILL_AT = 0.4  # of the way through: about 19 UTC of a movie from 14 UTC to 02 UTC, on its own date
 CHUNK_BYTES = 64 * 1024
@@ -105,7 +106,6 @@ OVSA_SOURCES = ("eovsa", "lwa", "context")
 IMAGE_KINDS = (b"\x89PNG", b"\xff\xd8", b"GIF8")
 # (ENOENT: the date's folder could not be made, for one of the others)
 DISK_FAULTS = (errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.ENOENT)
-NOT_WRITTEN = "The file could not be written: "  # so begins what a saver says of this computer's disk
 
 
 def eovsa_latest(data):
@@ -128,11 +128,6 @@ def _failure_kind(error):
         return "no_room"
     code = getattr(error, "code", None) or getattr(getattr(error, "response", None), "status_code", None)
     return "no_file" if code in (403, 404, 410) else "unreachable"
-
-
-def _why_not_saved(error, path):
-    """Why a download did not become the file ``path``."""
-    return f"{NOT_WRITTEN}{why_not_written(error, path)}" if _failure_kind(error) == "no_room" else str(error)
 
 
 def cut_short(data):
@@ -503,6 +498,12 @@ class MovieStillLoader(ThumbnailLoader):
                 raise RuntimeError(MOVIE_NO_STILL) from e
 
 
+def _of_the_disk(error):
+    """``error``, if a file could not be written, and None if the archive did not send
+    it. (An error of ``requests`` is an OSError as well, but has no number.)"""
+    return error if isinstance(error, OSError) and error.errno else None
+
+
 class ImageSaver(ImageLoader):
     """Downloads an image into the file ``path``, which appears only when the
     image is complete: stopped or failed, what the file held stays. Nothing
@@ -514,6 +515,7 @@ class ImageSaver(ImageLoader):
     def __init__(self, url, path, event_date=None):
         super().__init__(url, page_url=url, event_date=event_date)  # a page, for SolarMonitor images
         self.path = path
+        self.unwritten = None  # the error, if it came and could not be written
 
     def run(self):
         partial = f"{self.path}.{id(self):x}.part"  # another save may share the path
@@ -528,7 +530,8 @@ class ImageSaver(ImageLoader):
             pass
         except Exception as e:
             self.discard(partial)
-            self.error.emit(_why_not_saved(e, self.path))
+            self.unwritten = _of_the_disk(e)
+            self.error.emit(why_failed(e))
 
     @staticmethod
     def discard(path):
@@ -549,6 +552,7 @@ class FileSaver(ImageLoader):
     def __init__(self, url, path):
         super().__init__(url)
         self.path = path
+        self.unwritten = None  # the error, if it could not be written
 
     def run(self):
         partial = f"{self.path}.{id(self):x}.part"
@@ -563,7 +567,8 @@ class FileSaver(ImageLoader):
             ImageSaver.discard(partial)
         except Exception as e:
             ImageSaver.discard(partial)
-            self.error.emit(_why_not_saved(e, self.path))
+            self.unwritten = _of_the_disk(e)
+            self.error.emit(why_failed(e))
         finally:
             self.parts.discard(partial)
 
@@ -682,7 +687,7 @@ class FetchWorker(StoppableThread):
         except Stopped:
             pass
         except Exception as e:
-            self.error.emit(str(e))
+            self.error.emit(why_failed(e))
 
     def _events(self, cached_status):
         cache = _noaa_cache
@@ -933,7 +938,7 @@ class GOESPlotWorker(GoesWorker):
         except NoGoesData as e:
             self.error.emit(f"{e}.", "")
         except Exception as e:
-            self.error.emit("Check the connection to the internet.", str(e) or type(e).__name__)
+            self.error.emit(plain_reason(e), str(e) or type(e).__name__)
 
     def fetch(self):
         """The archive's file, or SWPC's flux of a recent date where that has
@@ -1244,7 +1249,7 @@ class DHSpectraWorker(StoppableThread):
             pass
         except Exception as e:
             # Final safety net for the entire worker run
-            errors.append(f"The spectra could not be fetched: {e}")
+            errors.append(because("The spectra could not be fetched", why_failed(e)))
             self.done.emit(results, errors)
 
     def _fetch_source(self, source, name, results, errors, kept=None):
@@ -1313,7 +1318,8 @@ class DHSpectraWorker(StoppableThread):
                     break
                 data += chunk
         if len(data) < promised:  # a read of a part says nothing of a cut connection
-            raise ConnectionError(f"{len(data)} of {promised} bytes came from {url}")
+            logger.warning("%d of %d bytes came from %s", len(data), promised, url)
+            raise ConnectionError(BROKE_OFF)
         return bytes(data)
 
     def _get_or_none(self, url, kinds, **kwargs):
@@ -1634,7 +1640,7 @@ class DHSpectraWorker(StoppableThread):
             that fails does not read as an empty archive."""
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code >= 500:
-                raise RuntimeError(f"HTTP {r.status_code} from {url}")
+                raise RuntimeError(refused("the archive", r.status_code))
             return Image.open(io.BytesIO(r.content)) if r.status_code == 200 else None
 
         # 1. Download legend and range

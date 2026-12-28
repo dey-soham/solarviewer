@@ -208,7 +208,7 @@ class CanvasMenuMixin:
             said = values.replace("-", "−", 1) if values.startswith("-") else values
             menu.entry("Copy the value", lambda: self._copy(values), said=said)
         if position:
-            menu.entry("Copy the place", lambda: self._copy(position), said=shown)
+            menu.entry("Copy the place", lambda: self._copy(position, "Place"), said=shown)
 
     def _offer_this_time(self, menu):
         """The Sun at the time of the image, elsewhere."""
@@ -323,13 +323,13 @@ class CanvasMenuMixin:
         menu.entry(f"{row.button.accessibleName()}…", row.button.click)
         return menu
 
-    def _copy(self, text):
+    def _copy(self, text, what="Value"):
         QApplication.clipboard().setText(text)
         lines = text.splitlines()
         if len(lines) > 1:
             toast(self, f"{len(lines)} values copied")
         else:
-            toast(self, "Copied", text)
+            toast(self, f"{what} copied", text)
 
     def _short_position_at(self, x, y):
         """The coordinates of the place as the readout has them, or its pixel."""

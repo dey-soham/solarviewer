@@ -490,7 +490,7 @@ class UpdateDialog(SnugDialog):
     def _on_update_error(self, error):
         if error == QProcess.FailedToStart and self._pip is not None:
             program = self._pip.program()
-            self._update_failed(f"Could not start {program}.", self._end_of_pip())
+            self._update_failed(f"{program} could not be started.", self._end_of_pip())
 
     def _update_failed(self, reason, quitting=False):
         said = "".join(self._output).strip()

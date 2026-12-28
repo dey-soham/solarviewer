@@ -24,6 +24,7 @@ files that may hold the window are read and the window cut out of them.
 """
 
 import gzip
+import logging
 import os
 import re
 import shutil
@@ -42,7 +43,10 @@ from scipy import interpolate
 from scipy.signal import medfilt
 
 from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason, prefer_ipv4
+from ..utils.reasons import BROKE_OFF
 from ..utils.words import counted
+
+logger = logging.getLogger(__name__)
 
 
 class Cancelled(Exception):
@@ -144,7 +148,8 @@ def fetch(url, path, should_stop=None, progress=None):
                 out.write(chunk)
             promised = response.headers.get("Content-Length")
             if promised is not None and out.tell() != int(promised):  # (a lost connection just ends the reads)
-                raise ConnectionError(f"{out.tell()} of {promised} bytes came")
+                logger.warning("%s of %s bytes came from %s", out.tell(), promised, url)
+                raise ConnectionError(BROKE_OFF)
         check_whole(part)
         if url.endswith(".gz") and not path.endswith(".gz"):
             unpacked = part + ".unpacked"
