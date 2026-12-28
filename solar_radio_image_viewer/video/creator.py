@@ -1868,7 +1868,7 @@ def _convert_one(args):
         if target == "native":
             fits_image_path(path)
         else:
-            converted_file(path, target, cache_dir)
+            converted_file(path, target, cache_dir, again=True)
     except Exception as e:
         logger.warning(f"{file_name(path)} {e}")
 
