@@ -91,7 +91,8 @@ class CopyingMixin:
         if pane.selected_region is not None:
             self.copy_region_numbers()
             return
-        QApplication.clipboard().setText(image_numbers(pane))
+        head = f"{pane.shown_title()}, Stokes {pane.stokes_combo.currentText()}: the whole image"
+        QApplication.clipboard().setText("\n".join([head, *pane.image_numbers()]) + "\n")
         toast(self, "Numbers of the whole image copied")
 
     def paste_path(self):
@@ -126,13 +127,3 @@ def paths_on_clipboard():
 def looks_like_path(text):
     """Whether ``text`` can be meant as a path: it is there, or is written as one."""
     return bool(text) and len(text) < 4096 and (os.sep in text or os.path.exists(text))
-
-
-def image_numbers(pane):
-    """The numbers of the whole image of ``pane``, a line each, as those of a
-    region are copied."""
-    unit = pane.value_unit()
-    units = {name: "" if name.endswith("DR") else unit for name in pane.image_statistics}
-    lines = [f"{pane.shown_title()}, Stokes {pane.stokes_combo.currentText()}: the whole image"]
-    lines += [f"{name}\t{value:.9g}\t{units[name]}".rstrip() for name, value in pane.image_statistics.items()]
-    return "\n".join(lines) + "\n"

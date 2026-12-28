@@ -46,6 +46,7 @@ NUMBERS = {
 IN_A_REGION = (FLUX, "Max", PEAK_AT, "Mean", "RMS", "Std dev", "Min", "Sum", PIXELS)
 IN_AN_IMAGE = ("Max", PEAK_AT, "Box RMS", "Pos. DR", "Mean", "RMS", "Std dev", "Min", "Sum")
 IN_THE_BOX = ("Box mean", "Neg. DR")
+OF_THE_NOISE = ("Box RMS", "Pos. DR", *IN_THE_BOX)
 SFU = 1e4  # Jy
 
 
@@ -112,7 +113,7 @@ class ImageStatsMixin:
         self._image_peak = highest_at(data, found["Max"]) if measured else None
         self.say_peak_place(self.image_stats_table, self._image_peak)
         # (an image of light has its quiet Sun in the box, and no noise to speak of)
-        self.image_stats_table.show_only([key for key in IN_AN_IMAGE if radio or key not in ("Box RMS", "Pos. DR")])
+        self.image_stats_table.show_only([key for key in IN_AN_IMAGE if radio or key not in OF_THE_NOISE])
         self.image_stats_table.show()  # (hidden until there is an image)
         self.noise_box.setVisible(radio)
         self.noise_box.show_found(box, rms, note)
@@ -129,6 +130,26 @@ class ImageStatsMixin:
         )
         self.show_image_summary(size, found)
         self.downsample_status.setText("preview" if (getattr(self, "_downsample", 1) or 1) > 1 else "")
+
+    # ----------------------------------------------------------- taken along
+    def image_numbers(self):
+        """The numbers of the whole image for the clipboard, in the order of the
+        page Measure: see ``number_lines``."""
+        radio = self.image_kind() == "radio"
+        shown = [key for key in (*IN_AN_IMAGE, *IN_THE_BOX) if radio or key not in OF_THE_NOISE]
+        numbers = {key: self.image_statistics[key] for key in shown if key in self.image_statistics}
+        return self.number_lines(numbers, self._image_peak)
+
+    def number_lines(self, numbers, peak_at):
+        """``numbers``, {key: value}, and where the highest value is: a line of
+        text each, its name, its value and its unit, which a spreadsheet takes as
+        cells."""
+        unit = self.value_unit()
+        units = {FLUX: "Jy", "Pos. DR": "", "Neg. DR": ""}
+        lines = [f"{NUMBERS[key][0]}\t{value:.9g}\t{units.get(key, unit)}".rstrip() for key, value in numbers.items()]
+        if peak_at is not None:
+            lines.append(f"{NUMBERS[PEAK_AT][0]}\t{self.plain_place(*peak_at)}")
+        return lines
 
     # ------------------------------------------------------- the highest value
     def pixel_wcs(self):

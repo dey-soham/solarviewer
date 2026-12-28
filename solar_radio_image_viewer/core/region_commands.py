@@ -19,7 +19,7 @@ from ..processing.region_files import CASA, DS9, FRAMES, Image, program_of, read
 from ..processing.regions import STATISTICS
 from ..processing.series import RegionSpec
 from ..processing.workers import reason
-from ..tools.image_stats import FLUX, IN_A_REGION, NUMBERS, PEAK_AT
+from ..tools.image_stats import FLUX, IN_A_REGION
 from ..tools.roi_stats import pixel_count
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import (
@@ -305,7 +305,7 @@ class RegionCommandsMixin:
         pane = self._pane_with_selection()
         if pane is None:
             return
-        region, found, unit = pane.selected_region, pane.measured(pane.selected_region), pane.value_unit()
+        region, found = pane.selected_region, pane.measured(pane.selected_region)
         if not found.pixels:
             self.statusBar().showMessage(pane.info_label.text(), 8000)  # (why there are no numbers)
             return
@@ -313,12 +313,9 @@ class RegionCommandsMixin:
         if "RA" in place:
             place += f" ({radec_system(pane._cached_fits_header, pane._cached_csys_record)})"
         lines = [f"{region.name} of {_image_words(pane)}", place, f"{size} · {pixel_count(found.pixels, found.values)}"]
-        rows = [(key, found.statistics[key], unit) for key in IN_A_REGION if key in found.statistics]
-        if np.isfinite(found.flux):
-            rows.insert(0, (FLUX, found.flux, "Jy"))
-        lines += [f"{NUMBERS[key][0]}\t{value:.9g}\t{unit}".rstrip() for key, value, unit in rows]
-        if found.peak_at is not None:
-            lines.append(f"{NUMBERS[PEAK_AT][0]}\t{pane.plain_place(*found.peak_at)}")
+        numbers = {FLUX: found.flux} if np.isfinite(found.flux) else {}
+        numbers.update((key, found.statistics[key]) for key in IN_A_REGION if key in found.statistics)
+        lines += pane.number_lines(numbers, found.peak_at)
         QApplication.clipboard().setText("\n".join(lines) + "\n")
         toast(self, f"Numbers of {region.name} copied")
 
