@@ -1,5 +1,5 @@
 """
-The stretches (how the values between Min and Max are spread over the
+The stretches (how the values within the range are spread over the
 colours) as the user reads them, and the box to choose one in.
 """
 
@@ -41,7 +41,7 @@ class StretchCombo(QComboBox):
             self.addItem(name, key)
             self.setItemData(index, said, NOTE_ROLE)
         self.setAccessibleName("Stretch")
-        self.setToolTip("Stretch: how the values between Min and Max are spread over the colours")
+        self.setToolTip("Stretch: how the values within the range are spread over the colours")
 
     def currentText(self):
         return self.currentData()

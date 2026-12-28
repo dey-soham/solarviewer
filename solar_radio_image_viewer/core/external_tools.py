@@ -23,6 +23,7 @@ MISSING_HINT = "Make sure all required dependencies are installed and try again.
 
 SPECTRUM_VIEWER = "dynamic_spectrum_viewer"
 LOG_VIEWER = "log_viewer"
+SPECTRUM_MAKER = "create_dynamic_spectra"
 # Of these there is one window: asked for again, it comes to the front. (The
 # others open another, say for two logs side by side.)
 ONE_WINDOW = (SPECTRUM_VIEWER,)

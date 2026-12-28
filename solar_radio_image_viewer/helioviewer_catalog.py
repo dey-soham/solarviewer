@@ -11,7 +11,7 @@ All times are naive UTC datetimes.
 import logging
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -171,6 +171,7 @@ OBSERVATORY_ORDER = (
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 LAYER_ID = re.compile(r"^\[(\d+),")
+AT_WORK = timedelta(days=3)  # an archive that had an image within them goes on
 
 
 @dataclass(frozen=True)
@@ -218,17 +219,15 @@ class Source:
 
     def covers(self, day: date) -> bool:
         """Whether the archive has images of ``day``."""
-        if self.start is not None and day < self.start.date():
-            return False
-        if self.end is not None and day > self.end.date():
-            return False
-        return True
+        return not self.date_note(day)
 
     def date_note(self, day: date) -> str:
-        """Why ``day`` is outside the archive: "to 2025-01-31", "from 2025-06", or ""."""
+        """Why ``day`` is outside the archive: "to 2025-01-31", "from 2025-06", or
+        "". An instrument at work has images of today too, though the last ones
+        have not come yet."""
         if self.start is not None and day < self.start.date():
             return f"from {self.start:%Y-%m}"
-        if self.end is not None and day > self.end.date():
+        if self.end is not None and day > self.end.date() and datetime.utcnow() - self.end > AT_WORK:
             return f"to {self.end:%Y-%m-%d}"
         return ""
 
