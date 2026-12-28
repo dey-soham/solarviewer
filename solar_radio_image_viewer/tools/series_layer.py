@@ -2,10 +2,10 @@
 What the Time series window (``analysis/``) shows on the image of a pane.
 """
 
-from PyQt5.QtCore import QEvent, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QRect, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPen
 
-from ..ui.styles import RADIUS, SPACE_S, theme_manager
+from ..ui.styles import RADIUS_LG, SPACE_M, SPACE_S, theme_manager
 from .roi_stats import CanvasOverlay, RegionMode
 
 REGION_HINT = "Drag a box over the source, wide enough for all the places it goes to"
@@ -17,7 +17,7 @@ class SeriesLayer(CanvasOverlay):
     axes ``ax`` of one, where ``drawing`` stands in for the pane."""
 
     ended = pyqtSignal()  # what the user was to draw on the image is there, or given up
-    hint = ""  # what to do with the Region tool, for one that asks for a region: its card says it
+    hint = ""  # what to do now, while it waits for something: the tool's line (core/tool_card.py)
 
     def __init__(self, pane):
         super().__init__(pane)
@@ -41,20 +41,28 @@ class SeriesLayer(CanvasOverlay):
         """Draw it on ``ax``, if ``is_figure(drawing)`` and it ``shows()`` any."""
 
     def _paint_hint(self, painter, hint):
-        """What the mouse and the keys do now, at the top of the image: parts
-        with " · " between them."""
+        """What the mouse and the keys do now, parts with " · " between them: at
+        the top of the image, as the card of a tool (core/tool_card.py), in one
+        line or two. An image too small for them has none over it: the foot of
+        the window says it."""
         metrics, palette, clip = painter.fontMetrics(), theme_manager.palette, self.axes_rect()
-        parts, lines = hint.split(" · "), [hint]
-        if metrics.horizontalAdvance(hint) + 4 * SPACE_S > clip.width():
-            lines = [" · ".join(parts[: len(parts) // 2]), " · ".join(parts[len(parts) // 2 :])]
-        width = min(max(map(metrics.horizontalAdvance, lines)) + 2 * SPACE_S, clip.width() - 2 * SPACE_S)
-        box = QRectF(0, clip.top() + SPACE_S, width, metrics.height() * len(lines) + SPACE_S)
-        box.moveLeft(clip.center().x() - width / 2)
+        parts = hint.split(" · ")
+        half = (len(parts) + 1) // 2
+        for words in (hint, " · ".join(parts[:half]) + "\n" + " · ".join(parts[half:]), "\n".join(parts[:half])):
+            took = metrics.boundingRect(QRect(0, 0, 0, 0), Qt.AlignHCenter, words)
+            width, height = took.width() + 2 * SPACE_M, took.height() + 2 * SPACE_S
+            if width <= clip.width() - 2 * SPACE_S:
+                break
+        else:
+            return
+        left, top = round(clip.center().x() - width / 2), round(clip.top()) + SPACE_M
+        box = QRectF(left + 0.5, top + 0.5, width - 1, height - 1)
         painter.setPen(QPen(QColor(palette["line"]), 1))
         painter.setBrush(QColor(palette["overlay"]))
-        painter.drawRoundedRect(box, RADIUS, RADIUS)
+        painter.drawRoundedRect(box, RADIUS_LG, RADIUS_LG)
         painter.setPen(QColor(palette["text"]))
-        painter.drawText(box, Qt.AlignCenter, "\n".join(lines))
+        inside = QRect(left + SPACE_M, top + SPACE_S, width - 2 * SPACE_M, height - 2 * SPACE_S)
+        painter.drawText(inside, Qt.AlignHCenter, words)
 
 
 class RegionWanted(SeriesLayer):

@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
 from . import helioviewer_catalog as catalog
 from . import helioviewer_lwa as lwa
 from .helioviewer_view import observer_name
+from .noaa_events.workers import LWA_FIRST
 from .ui.icons import as_search_field
 from .ui.item_delegates import draw_mark
 from .ui.styles import (
@@ -315,13 +316,14 @@ class InstrumentList(QFrame):
         first, last = self._days
         for _group, item in self.items():
             source = item.data(0, SOURCE_ROLE)
-            if not isinstance(source, catalog.Source):
-                continue
-            # Without any only when all the days are before its first image, or after its last
-            before, after = source.date_note(last), source.date_note(first)
-            note = before if before.startswith("from") else after if after.startswith("to") else ""
+            if isinstance(source, catalog.Source):
+                # Without any only when all the days are before its first image, or after its last
+                before, after = source.date_note(last), source.date_note(first)
+                note = when_it_has(before if before.startswith("from") else after if after.startswith("to") else "")
+            else:
+                note = f"Nothing before {LWA_FIRST:%Y-%m}" if last < LWA_FIRST else ""
             item.setData(0, DIM_ROLE, bool(note))
-            item.setData(0, NOTE_ROLE, when_it_has(note) if note else None)
+            item.setData(0, NOTE_ROLE, note or None)
 
     def _sift(self):
         """The rows that have the words of the field; without any, those with
