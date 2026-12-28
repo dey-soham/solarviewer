@@ -318,14 +318,14 @@ class TimePageMixin:
         )))))
 
         for button, place, word in ((self._first_file_btn, 0, "First"), (self._last_file_btn, count - 1, "Last")):
-            button.setText(strip.when_in_short(place) if named else f"{word} {kind}")
+            button.setText(strip.when_in_short(place) if named and strip.has_name(place) else f"{word} {kind}")
         self._to_label.setText("to" if named else "·")
         self._zone_label.setVisible(named and strip.timed)
 
         highest, word = track.highest, line.highest_word
         self.highest_button.setVisible(highest >= 0)
         if highest >= 0:
-            when = strip.when_in_short(highest) if named else strip.number_text(highest)
+            when = strip.when_in_short(highest) if named and strip.has_name(highest) else strip.number_text(highest)
             value = f"{word} {when} · {readable_number(track.values[highest])}"
             self._highest_label.setTexts(f"{value} {line.unit}".strip(), value, f"{word} {when}")
         else:
@@ -352,7 +352,7 @@ class TimePageMixin:
         self.part_switch.setChecked(track.part is not None)
         self.part_switch.setEnabled(count > 2)
         if track.part is not None:
-            ends = [strip.when_text(place) if named else f"{place + 1:,}" for place in track.part]
+            ends = [strip.when_text(place, own=False) if named else f"{place + 1:,}" for place in track.part]
             self._part_fields.show_ends(*ends, strip.over_days or named and not strip.timed)
         self._part_fields.setVisible(track.part is not None)
         line.refresh_choices()

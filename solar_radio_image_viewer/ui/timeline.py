@@ -75,6 +75,7 @@ FEW = 5  # of the files that are left out, so many are named
 # edge, left and right of its words, and of its arrow
 NAME_AT, NAME_HEIGHT, NAME_PAD, CHEVRON = 12.5, 17, 6, 14
 FIND_TIP = "Find an image… (Ctrl+F): by its time, its number, its frequency or a part of its name"
+NO_TIME = "No time"  # is said of an image among others that have one
 
 
 def moment(seconds):
@@ -1063,7 +1064,7 @@ class TimelineStrip(QFrame):
         self._why_not = why_not
         self._show_playing()
 
-    _why_not, _timeless, _exact, _name = "", "", True, None
+    _why_not, _timeless, _exact, _name, _untimed = "", "", True, None, ()
 
     @property
     def timed(self):
@@ -1096,13 +1097,19 @@ class TimelineStrip(QFrame):
         frequency."""
         return self.timed or self._name is not None
 
-    def set_series(self, count, times=None, gaps=(), timeless="", exact=True, name=None, alone=""):
+    def has_name(self, index):
+        """Whether the image has that: the header of one among others may say no time."""
+        return self.named and not (self.timed and index in self._untimed)
+
+    def set_series(self, count, times=None, gaps=(), timeless="", exact=True, name=None, alone="", untimed=()):
         """``count`` images, taken at ``times`` (see Scale). Without them, or
         while they are not ``exact`` (the ruler has them, no image is said to be
         of one), ``timeless`` says why, under the number; or it is what one is
         called ("channel"), and ``name(index)`` which it is ("110.00 MHz").
-        ``alone`` is said of a single one, of which no curve can be drawn."""
-        self._timeless, self._exact, self._name = timeless, exact, name
+        ``alone`` is said of a single one, of which no curve can be drawn.
+        ``untimed``: the places of those whose own time is not known, which stand
+        at that of another."""
+        self._timeless, self._exact, self._name, self._untimed = timeless, exact, name, untimed
         self.track.alone = alone if count == 1 else ""
         self.track.set_series(count, times, gaps)
         self.hide_bubble()
@@ -1144,10 +1151,11 @@ class TimelineStrip(QFrame):
             self._place_text(index) if there else f"{self.track.count:,} images",
         )
 
-    def _time_of(self, index):
-        """The time of an image, or without times its name, or its number."""
+    def _time_of(self, index, own=True):
+        """The time of an image, or without times its name, or its number. ``own``
+        False: the time it stands at, also where that is another's."""
         if self.timed:
-            return time_text(self.track.times[index], self.track.decimals)
+            return NO_TIME if own and index in self._untimed else time_text(self.track.times[index], self.track.decimals)
         return self.number_text(index) if self._name is None else self._name(index)
 
     @property
@@ -1156,16 +1164,16 @@ class TimelineStrip(QFrame):
         times = self.track.times
         return self.timed and times[-1] - times[0] >= 86400
 
-    def when_text(self, index):
+    def when_text(self, index, own=True):
         """The time of an image, with its date where they go over days, or what it
-        is ``named``."""
-        dated = self.over_days
-        return f"{moment(self.track.times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
+        is ``named``; ``own`` as in _time_of."""
+        when = self._time_of(index, own)
+        return f"{moment(self.track.times[index]):%Y-%m-%d} {when}" if self.over_days and when != NO_TIME else when
 
     def when_in_short(self, index):
         """That where there is one line for two of them: "10 Mar 06:20", or the day
         alone where they go over years, "10 Mar 2023"."""
-        if not self.over_days:
+        if not self.over_days or index in self._untimed:
             return self.when_text(index)
         first, when, last = (moment(self.track.times[place]) for place in (0, index, -1))
         return f"{when.day} {when:%b} {when.year if first.year != last.year else f'{when:%H:%M}'}"
@@ -1177,7 +1185,7 @@ class TimelineStrip(QFrame):
     def _place_text(self, index):
         if not self.timed:
             return self._timeless if self._name is None else f"{self._timeless} {self.number_text(index)}"
-        when = moment(self.track.times[index]) if self.over_days else None
+        when = moment(self.track.times[index]) if self.over_days and index not in self._untimed else None
         return " · ".join([*([f"{when.day} {when:%b}"] if when else []), self.number_text(index)])
 
     def set_frequencies(self, names, current):
@@ -1228,7 +1236,7 @@ class TimelineStrip(QFrame):
         if last >= 0:
             some = range(last + 1)[:: max(1, last)] if self._name is not None and not self.timed else [last]
             # (the times of some are only just being read, and would take room from the track then)
-            later = ["00:00:00"] if self._name is None and not self.timed else []
+            later = ["00:00:00"] if self._name is None and not self.timed else [self._time_of(last, own=False)]
             self.place_button.keep_room([*map(self._time_of, some), *later], [self._place_text(last)])
         self._say_place()
         self.give_way()

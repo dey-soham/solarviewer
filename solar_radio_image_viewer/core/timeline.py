@@ -90,19 +90,21 @@ def timeline_shown():
 
 class Line:
     """The images along the track, in the order of ``times`` (a datetime or
-    None for each). ``steps`` says which they are, as a player has it, and
-    ``gaps`` has the places after which images are missing."""
+    None for each). ``steps`` says which they are, as a player has it, ``gaps``
+    has the places after which images are missing, and ``untimed`` those of the
+    images that stand at the time of another, as their own is not known."""
 
     exact = True  # the times are those of the images: not put between those of a few
 
     def __init__(self, steps, times, gaps=()):
         self.steps, self.gaps = steps, gaps
         self.places = {step: place for place, step in enumerate(steps)}
-        self.times = None  # in seconds
+        self.times, self.untimed = None, frozenset()  # in seconds
         if any(time is not None for time in times):
             seconds = np.array([np.nan if time is None else (time - EPOCH).total_seconds() for time in times])
             # An image without a time is put with the one before it
             known = np.flatnonzero(~np.isnan(seconds))
+            self.untimed = frozenset(np.flatnonzero(np.isnan(seconds)).tolist())
             before = np.searchsorted(known, np.arange(len(seconds)), side="right") - 1
             self.times = seconds[known[np.maximum(before, 0)]]
 
@@ -137,10 +139,12 @@ class Line:
         line.times, line.exact = np.interp(np.arange(len(steps)), places, times), False
         return line
 
-    def time_of(self, step):
-        """When an image was taken, in seconds, or None."""
+    def time_of(self, step, own=False):
+        """When an image was taken, in seconds, or None. ``own``: none for one that
+        stands at the time of another."""
         place = self.places.get(step) if self.exact else None
-        return None if place is None or self.times is None else float(self.times[place])
+        unknown = place is None or self.times is None or own and place in self.untimed
+        return None if unknown else float(self.times[place])
 
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""
@@ -314,9 +318,9 @@ class PaneTimeline(QObject):
         step = self._on_screen()
         return -1 if step is None else self.place(step)
 
-    def time_of(self, step):
-        """When an image was taken, in seconds, or None."""
-        return None if self._line is None else self._line.time_of(step)
+    def time_of(self, step, own=False):
+        """When an image was taken, in seconds, or None (see Line.time_of)."""
+        return None if self._line is None else self._line.time_of(step, own)
 
     def nearest(self, when):
         """The image nearest in time to ``when`` (seconds), None without times."""
@@ -326,7 +330,7 @@ class PaneTimeline(QObject):
         """What is said for an image along the track: its time, of a channel its
         frequency, or its number."""
         place = self.place(step)
-        return self.strip.when_text(place) if self.strip.named else f"{self.kind} {place + 1:,}"
+        return self.strip.when_text(place) if self.strip.has_name(place) else f"{self.kind} {place + 1:,}"
 
     @property
     def has_all_planes(self):
@@ -574,7 +578,7 @@ class PaneTimeline(QObject):
     def time_on_screen(self):
         """When the image on screen was taken, as the strip has it, or ""."""
         place = self.place_on_screen()
-        return self.strip.when_text(place) if self.strip.timed and place >= 0 else ""
+        return self.strip.when_text(place) if self.strip.timed and place >= 0 and self.strip.has_name(place) else ""
 
     def own_name(self):
         """What the pane's own image is called along the track, whichever is on
@@ -849,7 +853,7 @@ class PaneTimeline(QObject):
         marked_from = -1 if track.marking is None else self.place(before[track.marking])
         self.strip.set_series(
             len(self.steps), line and line.times, line.gaps if line else (), timeless, not line or line.exact, name,
-            self._alone(),
+            self._alone(), line.untimed if line else (),
         )
         if marked_from >= 0:
             track.marking = marked_from
