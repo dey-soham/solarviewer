@@ -551,7 +551,9 @@ class _WorkParts:
     def show_row(self, label, shown):
         """The row that ``label`` names is there only while ``shown``: what it sets
         has a meaning."""
-        rows = next(rows for rows in self.findChildren(Rows) if rows.indexOf(label) >= 0)
+        rows = self._rows  # (looked for in the blocks only if need be: that takes a millisecond)
+        if rows.indexOf(label) < 0:
+            rows = next(rows for rows in self.findChildren(Rows) if rows.indexOf(label) >= 0)
         rows.show_row(label, shown)
 
     def add_block(self, title, name, says=""):
