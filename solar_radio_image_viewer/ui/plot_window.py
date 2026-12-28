@@ -141,7 +141,8 @@ class PlotWindow(ViewWindow):
         """``canvas`` fills the window, or stands in the ``view`` that does, and ``moves`` moves
         what it shows."""
         self.canvas, self.moves = canvas, moves
-        self.add_step(zoom_buttons(moves))
+        track = self.add_step(zoom_buttons(moves))
+        self.head.spare(*track.findChildren(QToolButton)[1:3])  # (out and in: the wheel does that, and the keys)
         if self.numbers_tip:
             self.add_step("Save numbers…", self.save_numbers).setToolTip(self.numbers_tip)
         save = self.add_step("Save figure…", self.save_figure, main=True)

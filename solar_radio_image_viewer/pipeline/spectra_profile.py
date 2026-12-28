@@ -371,14 +371,14 @@ class ProfileWindow(PlotWindow):
 
     followed = pyqtSignal(bool)  # it follows the clicks from now on, or no longer
 
-    least = QSize(640, 320)
+    least = QSize(680, 320)
     figure_tip = "the part of the curve in view, for a paper, a slide or the web"
     numbers_tip = "All of the curve's values, with their times or frequencies, as a table (CSV)"
     _last_place = None  # where the last one closed was: there the next opens
     _last_kind = 0  # and what it showed: the light curve (0) or the spectrum
 
     def __init__(self, viewer):
-        super().__init__("Profile", "spectrum_profile", viewer, size=(760, 420))
+        super().__init__("Profile", "spectrum_profile", viewer, size=(800, 420))
         self.setAttribute(Qt.WA_ShowWithoutActivating)  # (the clicks go on in the viewer)
         self._viewer = viewer
         self.spot = None  # the time and frequency clicked, in the file shown
@@ -447,6 +447,7 @@ class ProfileWindow(PlotWindow):
         self.setWindowTitle(f"{profiles[0].source} — Profile")
         for plot, profile, part in zip(self.plots, profiles, view):
             plot.show_profile(profile, part)
+        self.pointed.say(())  # (what was read was of the curves before)
         shown = self.stack.currentIndex()
         if len(profiles[shown].values) == 1 < len(profiles[1 - shown].values):
             self._turn_to(1 - shown)  # (of one channel, or of one time, there is one curve)
@@ -475,6 +476,7 @@ class ProfileWindow(PlotWindow):
 
     def _turn_to(self, i):
         self._plot().leave()
+        self.pointed.say(())
         self.kindButtons[i].setChecked(True)
         self.stack.setCurrentIndex(i)
         self.moves.changed.emit()  # (the other one has a view of its own)
