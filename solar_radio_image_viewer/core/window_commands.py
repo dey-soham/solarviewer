@@ -111,7 +111,7 @@ PAGE_TIME = "Page Time"
 WHILE_IT_PLAYS = ("Timeline", PAGE_TIME, "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
                   "stokes", "move", "play", "composite", "calculator", "about")))
 # Commands about a server, which are there only while there is one
-OF_A_SERVER = ("open from server", "reconnect", "disconnect")
+OF_A_SERVER = ("open from server", "reconnect", "create there", "other server", "disconnect")
 
 
 def _once(one):

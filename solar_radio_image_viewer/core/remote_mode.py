@@ -17,7 +17,7 @@ from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
 from ..ui.previews import previews_folder
-from .places import menu_path
+from .places import COMMANDS, menu_path
 
 logger = logging.getLogger(__name__)
 
@@ -280,7 +280,8 @@ class RemoteModeMixin:
     Host attributes/methods used:
 
     ``all_panes``, ``browse_remote_act``,
-    ``connect_remote_act``, ``disconnect_remote_act``, ``_open_dialogs``,
+    ``banner``, ``connect_remote_act``, ``create_there_act``,
+    ``disconnect_remote_act``, ``_open_dialogs``, ``other_server_act``,
     ``open_waiting_images``, ``reconnect_remote_act``, ``refresh_welcome``,
     ``remote_cache``, ``remote_connection``,
     ``remote_status_btn``, ``statusBar``, ``tab_widget``
@@ -291,6 +292,9 @@ class RemoteModeMixin:
     _reconnect_failures = 0  # in a row
     _reconnect_not_before = 0.0  # (time.monotonic(): see RECONNECT_WAITS)
     _shown_state = ""  # the connection's state the window shows
+    # Of the banner that says that a connection is lost: which one, what it said of
+    # it last ("lost" or "refused"), and whether the user closed it
+    _told_lost, _told_state, _loss_closed = None, "", False
 
     def show_remote_connection_dialog(self):
         """Show the SSH connection dialog; gives it (None if it could not be
@@ -353,9 +357,7 @@ class RemoteModeMixin:
 
         # Start periodic health check
         self._start_connection_health_timer()
-        self.statusBar().showMessage(
-            f"Connected to {connection.connection_info}: Open image… (Ctrl+O) shows its files", 8000
-        )
+        self.statusBar().showMessage(f"Connected to {connection.connection_info}", 8000)
 
     def _open_remote_cache(self):
         """The copies of servers' files, those the tabs show marked as in use."""
@@ -405,7 +407,7 @@ class RemoteModeMixin:
         connection = self.remote_connection
         if connection is None:
             return
-        server = connection.connection_info
+        server = self._host()
         if connection.transferring and not ask(
             self,
             f"Disconnect from {server}?",
@@ -441,23 +443,36 @@ class RemoteModeMixin:
             return "connected"
         return "refused" if connection.login_refused else "lost"
 
+    def _host(self):
+        """The server as the window names it, "lofar4.example.org" (with its port
+        if that is not 22); who is signed in there is in the tooltips."""
+        from ..remote.file_cache import server_name
+
+        return server_name(self.remote_connection)
+
     def _show_connection_state(self):
-        """The File menu, the status bar and the tabs follow the connection."""
+        """The File menu, the status line, the banner and the tabs follow the
+        connection."""
         state = self._shown_state = self._connection_state()
-        server = self.remote_connection.connection_info if state else ""
+        server = self._host() if state else ""
+        name = self.remote_connection.username if state else ""
         connected, away = state == "connected", state not in ("", "connected")
 
         # (with a server, what can be done with it stands in the place of Connect;
         # while it cannot be reached, another can be connected to)
         self.connect_remote_act.setVisible(not connected)
         self.server_menu.setTitle(f"Server ({server})" if state else "Server")
-        for action in (self.server_menu.menuAction(), self.browse_remote_act, self.disconnect_remote_act):
+        for action in self.server_menu.actions():
             action.setVisible(bool(state))
+        self.server_menu.menuAction().setVisible(bool(state))
+        self.browse_remote_act.setText(f"Open from {server}…" if state else COMMANDS["open from server"].name)
+        self.create_there_act.setVisible(connected)
+        self.other_server_act.setVisible(connected)  # (else "Connect to a server…" is there)
         self.reconnect_remote_act.setVisible(away)
         self.reconnect_remote_act.setEnabled(state != "reconnecting")
         self.reconnect_remote_act.setText(
-            {"refused": f"Sign in to {server} again…", "reconnecting": f"Reconnecting to {server}…"}.get(
-                state, f"Reconnect to {server}"
+            {"refused": f"Sign in to {server} again…", "reconnecting": f"Connecting to {server} again…"}.get(
+                state, f"Connect to {server} again"
             )
         )
 
@@ -465,18 +480,16 @@ class RemoteModeMixin:
         button = self.remote_status_btn
         text, tip = {
             "": ("", ""),
-            "connected": (server, f"Connected to {server}. Click for its images, or to disconnect"),
-            "lost": (
-                "Connection lost",
-                f"The connection to {server} was lost. It is tried again now and then; click to try now",
-            ),
-            "refused": ("Login refused", f"{server} refused the login. Click to sign in again"),
-            "reconnecting": ("Reconnecting…", f"Connecting to {server} again. Click to give up"),
+            "connected": (server, f"Signed in to {server}{f' as {name}' if name else ''}. Click for what can be done there"),
+            "lost": ("Connection lost", f"The connection to {server} is lost. It is tried again now and then"),
+            "refused": ("Not signed in", f"{server} did not accept the sign-in. Click to sign in again"),
+            "reconnecting": ("Connecting again…", f"The connection to {server} was lost, and is being made again"),
         }[state]
         button.setText(text)
         button.setToolTip(tip)
         button.set_on(connected, lost=state in ("lost", "refused"))
         button.setVisible(bool(state))
+        self._tell_of_loss(state, server)
 
         for pane in self.all_panes():
             pane.follow_server()
@@ -484,15 +497,52 @@ class RemoteModeMixin:
         if connected:
             QTimer.singleShot(0, self.open_waiting_images)
 
+    def _tell_of_loss(self, state, server):
+        """The banner says that the connection is lost, once it could not be made
+        again at the first try, with the way out; it follows what is done about
+        it. Closed by the user, it does not come again for the same loss."""
+        connection, banner = self.remote_connection, self.banner
+        if state in ("", "connected"):
+            if self._told_lost is not None:
+                self._told_lost = None
+                banner.hide()
+            return
+        if self._told_lost is not connection:
+            if state == "reconnecting":
+                return
+            self._told_lost, self._told_state, self._loss_closed = connection, "", False
+        if self._loss_closed and not (state == "refused" and self._told_state != "refused"):
+            return
+        self._loss_closed = False
+        if state == "reconnecting":
+            banner.say(f"Connecting to {server} again…", "warning")
+            return
+        self._told_state = state
+        if state == "refused":
+            banner.say(
+                f"{server} did not accept the sign-in when the connection was made again. "
+                "What is open stays open; sign in again to open more.",
+                "error", ("Sign in again…", self.reconnect_remote),
+            )
+            return
+        wait = max(0, self._reconnect_not_before - time.monotonic())
+        again = f" It is tried again in {_wait_text(round(wait))}." if wait >= 1 else ""
+        banner.say(
+            f"The connection to {server} is lost. What is open stays open.{again}",
+            "warning", ("Connect again", self.reconnect_remote),
+        )
+
+    def _loss_was_read(self):
+        """The user closed the banner."""
+        self._loss_closed = True
+
     def _on_remote_status_clicked(self):
         """The server in the status line: a menu over it, of what can be done
-        with it now."""
+        with it now, as File > Server has it."""
         menu = QMenu(self)
         menu.setAttribute(Qt.WA_DeleteOnClose)
-        menu.addActions([
-            action for action in (self.reconnect_remote_act, self.browse_remote_act, self.disconnect_remote_act)
-            if action.isVisible()
-        ])
+        menu.setToolTipsVisible(True)
+        menu.addActions([action for action in self.server_menu.actions() if action.isVisible()])
         corner = self.remote_status_btn.mapToGlobal(QPoint(self.remote_status_btn.width(), 0))
         menu.popup(corner - QPoint(menu.sizeHint().width(), menu.sizeHint().height()))
 
@@ -689,7 +739,7 @@ class RemoteModeMixin:
                 # and the next release of that lock crashes.)
                 ping.given_up = True
                 connection.mark_lost()
-                self.statusBar().showMessage(f"{connection.connection_info} stopped answering", 10000)
+                self.statusBar().showMessage(f"{self._host()} does not answer any more", 10000)
                 self._show_connection_state()
             return
 
@@ -726,7 +776,7 @@ class RemoteModeMixin:
         connection = self.remote_connection
         if connection is None or self._reconnect_thread is not None:
             return
-        server = connection.connection_info
+        server = self._host()
         thread = _Reconnect(connection)
 
         def on_done(ok):
@@ -742,25 +792,17 @@ class RemoteModeMixin:
                 self.statusBar().showMessage(f"Connected to {server} again", 5000)
             elif connection.login_refused:
                 logger.warning("[SSH] Health check: the server refused the login; not trying again")
-                self.statusBar().showMessage(
-                    f"{server} refused the login and is not tried again: click Login refused to sign in", 0
-                )
             else:
                 self._reconnect_failures += 1
                 wait = RECONNECT_WAITS[min(self._reconnect_failures, len(RECONNECT_WAITS)) - 1]
                 self._reconnect_not_before = time.monotonic() + wait
                 logger.warning(f"[SSH] Health check: Reconnect failed; next try in {wait} s")
-                self.statusBar().showMessage(
-                    f"No connection to {server}: trying again in {_wait_text(wait)} "
-                    "(click Connection lost to try now)",
-                    10000,
-                )
             self._show_connection_state()
 
         thread.done.connect(on_done)
         if self._reconnect_failures:
             self.statusBar().clearMessage()  # (when the next try would be: now)
         self._reconnect_thread = thread
-        thread.task = track_thread(thread, f"Reconnecting to {server}…", self)
+        thread.task = track_thread(thread, f"Connecting to {server} again…", self)
         self._show_connection_state()
         thread.start()

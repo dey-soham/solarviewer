@@ -61,7 +61,7 @@ from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
 from .last_change import deed
-from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, menu_path, window_keys
+from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
 from .pointing import bring_up
 from .presets import AUTO_RANGES
 from .put_it import PutIt, is_of_another
@@ -445,11 +445,17 @@ class MenusMixin:
         self.connect_remote_act = add(
             "connect", self.connect_to_server, "Open the images on another computer, over SSH")
         self.server_menu = self._submenu(menu, "server")
-        self.browse_remote_act = self._add(
-            self.server_menu, "open from server", self.show_remote_file_browser,
-            "Open an image from the server you are connected to")
         self.reconnect_remote_act = self._add(
             self.server_menu, "reconnect", self.reconnect_remote, "Make the lost connection to the server again")
+        self.browse_remote_act = self._add(
+            self.server_menu, "open from server", self.show_remote_file_browser,
+            "Open images from the server you are connected to")
+        self.create_there_act = self._add(
+            self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
+            "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
+        self.other_server_act = self._add(
+            self.server_menu, "other server", self.show_remote_connection_dialog,
+            "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(
             self.server_menu, "disconnect", self.disconnect_remote, "End the connection to the server")
         for action in (self.server_menu.menuAction(), *self.server_menu.actions()):
@@ -495,13 +501,9 @@ class MenusMixin:
         add("exit", self.leave, "Quit SolarViewer, and close its windows")
 
     def connect_to_server(self):
-        """File > Connect to a server…, by its key also where it is not in the
-        menu, as there is one."""
-        if self._connection_state() == "connected":
-            server = self.remote_connection.connection_info
-            self.statusBar().showMessage(f"Connected to {server} already: {menu_path('open from server')} has its images", 8000)
-        else:
-            self.show_remote_connection_dialog()
+        """File > Connect to a server…, and its key, also while there is one: its
+        card there says so, and the others are a click away."""
+        self.show_remote_connection_dialog()
 
     # ---------------------------------------------------------------- Edit
     def _fill_edit_menu(self, menu):
