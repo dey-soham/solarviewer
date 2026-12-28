@@ -495,9 +495,11 @@ class PathEdit(QLineEdit):
     plain line edit shows the end, cut in mid-letter); its tooltip is then
     the whole path. ``restore`` puts back the path it was last given
     (``setText``), in place of what was typed since; ``refuse`` outlines what
-    was typed as wrong, until it is typed in again or gets another path."""
+    was typed as wrong, until it is typed in again or gets another path.
+    ``shorten`` (font metrics, text, width) is how a text too long is shown."""
 
     _given = ""
+    shorten = staticmethod(elided_path)
 
     def __init__(self, *args):
         super().__init__(*args)
@@ -543,7 +545,7 @@ class PathEdit(QLineEdit):
         rect.adjust(left + 2, margins.top(), -right - 2, -margins.bottom())
         if self.fontMetrics().horizontalAdvance(text) <= rect.width():
             return None
-        return elided_path(self.fontMetrics(), text, rect.width()), rect, option
+        return self.shorten(self.fontMetrics(), text, rect.width()), rect, option
 
     def paintEvent(self, event):
         shortened = self._shortened()

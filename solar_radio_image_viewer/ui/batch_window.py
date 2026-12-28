@@ -23,7 +23,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QMessageBox,
-    QPushButton,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -34,6 +33,7 @@ from ..processing.fits_io import FITS_EXTENSIONS, image_stem
 from ..processing.outputs import CASA_EXTENSIONS, output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES
 from ..processing.workers import reason
+from ..remote.browser_parts import elide_name
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .batch import BatchRunner, _discard_output, _existing_outputs, processes_at_once, stokes_planes
@@ -44,14 +44,13 @@ from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .icons import icon
 from .images_choice import FOLDER, ONE, ImagesChoice, base, how_many
-from .recent_files import recent_folders
 from .saving import told_path
+from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PathEdit, as_typed, discard, empty_note, empty_page, kicker, link_button, segmented
+from .widgets import PathEdit, as_typed, kicker, segmented
 from .work_window import NAMES, WorkWindow
 
 SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
-RECENT = 4  # folders, to begin with
 FILES = "file", "files"
 START, READY = range(2)  # the pages at the left
 TOGETHER, APART = "All", "Apart"  # how the Stokes planes of an image are written; or it is one plane alone
@@ -91,12 +90,30 @@ class Waits(NamedTuple):
     busy: bool = False
 
 
+class NameEdit(PathEdit):
+    """The name of a new file: one too long is shown with both its ends."""
+
+    shorten = staticmethod(lambda metrics, name, width: elide_name(name, metrics, width))
+
+
 def hint():
     """A line of small text under a setting."""
     note = _label(role="Hint")
     note.setTextFormat(Qt.PlainText)  # (it may name a unit as a file writes it)
     note.setWordWrap(True)
     return note
+
+
+def with_asides(text, asides, palette):
+    """``text`` (as HTML) and ``asides``, (words, tone), after it: in one piece each, and
+    muted unless they have a tone. One that has no room begins the next line, and the dot
+    before it ends this one."""
+    words = [_escape(text)]
+    for said, tone in asides:
+        if said:
+            words[-1] += _muted("\u00a0·", palette["text_3"])
+            words.append(_muted(said.replace(" ", "\u00a0"), palette[tone or "text_3"]))
+    return " ".join(words)
 
 
 class FilesPage(QWidget):
@@ -150,7 +167,7 @@ class FilesPage(QWidget):
         table.setContentsMargins(SPACE_L, 0, SPACE_L, 0)  # (its own words are SPACE_S further in: under those above)
         table.addWidget(self.table)
         column.addLayout(table, 1)
-        self._put = {}  # name -> (what is said, what is said beside it)
+        self._put = {}  # name -> (what is said, what is said beside it, its tone)
         themed(self, self._write)
 
     def say(self, heading, count, said="", tone=None, busy=False):
@@ -176,18 +193,16 @@ class FilesPage(QWidget):
 
     def put(self, name, text="", aside="", tone=None):
         """``text`` after its ``name``, and ``aside`` in a muted colour; the row is
-        not there without."""
-        self._put[name] = text, aside
+        not there without. A ``tone`` is that of the aside, if there is one."""
+        self._put[name] = text, aside, tone
         for widget in self.values[name]:
             widget.setVisible(bool(text))
-        set_tone(self.values[name][1], tone)
+        set_tone(self.values[name][1], None if aside else tone)
         self._write()
 
     def _write(self, palette=None):
-        muted = (palette or theme_manager.palette)["text_3"]
-        for name, (text, aside) in self._put.items():
-            beside = f"· {aside}".replace(" ", "\u00a0") if aside else ""  # (in one piece)
-            self.values[name][1].setText(_escape(text) + (f" {_muted(beside, muted)}" if beside else ""))
+        for name, (text, aside, tone) in self._put.items():
+            self.values[name][1].setText(with_asides(text, [(aside, tone)], palette or theme_manager.palette))
 
 
 class BatchWindow(WorkWindow):
@@ -225,7 +240,9 @@ class BatchWindow(WorkWindow):
         self.table = self.files_page.table
         self.table.opened.connect(self.open_in_viewer)
         self.pages = QStackedWidget()
-        self.pages.addWidget(self._make_start_page())
+        self.start_page = StartPage(
+            self.WHAT_FOR, self.images.choose_folder, self.images.choose_files, self.images.take_folder)
+        self.pages.addWidget(self.start_page)
         self.ready_page = self.make_ready_page()
         for page in dict.fromkeys((self.ready_page, self.files_page)):
             self.pages.addWidget(page)
@@ -239,34 +256,6 @@ class BatchWindow(WorkWindow):
     def page_of_run(self, lines):
         """What is at the left while a run makes the ``lines``, and after it."""
         return self.files_page
-
-    # ------------------------------------------------------------ without images
-    def _make_start_page(self):
-        button = QPushButton("Choose a folder…")
-        button.setToolTip("Choose the folder of the images")
-        button.setAutoDefault(False)
-        button.clicked.connect(self.images.choose_folder)
-        self.start_text = empty_note(self.WHAT_FOR)
-        page = empty_page(self.start_text, button)
-        self._start_column = page.layout()
-        files = link_button("Choose files…", self.images.choose_files)
-        files.setAutoDefault(False)
-        self._start_column.insertWidget(self._start_column.count() - 1, files, 0, Qt.AlignHCenter)
-        self._recent = []
-        return page
-
-    def _show_start(self):
-        self.pages.setCurrentIndex(START)
-        self.start_text.setText("\n".join(filter(None, (self.WHAT_FOR, self.start_note))))
-        for link in self._recent:
-            discard(link)
-        self._recent = []
-        for folder in recent_folders()[:RECENT]:
-            link = link_button(told_path(folder), partial(self.images.take_folder, folder))
-            link.setAutoDefault(False)
-            link.setToolTip(folder)
-            self._recent.append(link)
-            self._start_column.insertWidget(self._start_column.count() - 1, link, 0, Qt.AlignHCenter)
 
     # -------------------------------------------------- the folder and the names
     def add_places(self, add_row=None):
@@ -284,8 +273,7 @@ class BatchWindow(WorkWindow):
         for button in self.out_dir_edit.findChildren(QToolButton):
             button.setToolTip("Choose another folder")
             button.setCursor(Qt.PointingHandCursor)
-        self.output_pattern_edit = QLineEdit()
-        self.output_pattern_edit.setToolTip("What the new files are called: * stands for the name of each image")
+        self.output_pattern_edit = NameEdit()
         add_row("Save in", self.out_dir_edit)
         self.names_note = hint()
         self._names_label = add_row("Names", self.output_pattern_edit, note=self.names_note)
@@ -328,6 +316,8 @@ class BatchWindow(WorkWindow):
         if one:  # (it has the name itself)
             names = names.replace("*", image_stem(self.images.image))
         self._names_label.setText("Name" if one else "Names")
+        self.output_pattern_edit.setToolTip(
+            "What the new file is called" if one else "What the new files are called: * stands for the name of each image")
         notes = [] if one else ["* is the name of the image"]
         if self.stokes() == APART:
             notes.append(f"{', '.join(f'_{plane}' for plane in self._planes)} follow it")
@@ -558,7 +548,8 @@ class BatchWindow(WorkWindow):
         self.setWindowTitle(f"{name} — {self.NAME}" if name else self.NAME)
         self.show_settings(not images.none_chosen())
         if images.none_chosen():
-            self._show_start()
+            self.pages.setCurrentIndex(START)
+            self.start_page.look(self.start_note)
             self.main_button.setText(self.VERB)
             self._say("", "Choose the images first")
             return
@@ -735,7 +726,7 @@ class BatchWindow(WorkWindow):
             buttons=QMessageBox.NoButton)
         replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
         replace.setObjectName("DangerButton")
-        skip = box.addButton(f"Skip {them}", QMessageBox.AcceptRole) if some else None
+        skip = box.addButton(f"Skip {them}", QMessageBox.YesRole) if some else None  # (it stands after the others)
         leave = box.addButton("Cancel", QMessageBox.RejectRole)
         leave.setObjectName("GhostButton" if some else "PlainButton")
         box.setDefaultButton(skip or leave)
