@@ -16,6 +16,7 @@ from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QFileDialog
 
 from ..processing.fits_io import is_casa_image
+from ..processing.stokes import IN_TITLES
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from .errors import ask
@@ -31,7 +32,10 @@ TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC")
 MHZ = re.compile(r"([\d.]+) MHz")
 # What a title says that a name need not, or says in signs that not every
 # keyboard has: fractions of a second, "Channel 3 / 5", "40.0–120.0 MHz"
-SHORTER = ((r"(:\d\d)\.\d+", r"\1"), (r"^(\w+ \d+) / \d+$", r"\1"), ("–", "-"), ("−", "minus"), (",", ""))
+SHORTER = (
+    (r"(:\d\d)\.\d+", r"\1"), (r"^(\w+ \d+) / \d+$", r"\1"), ("–", "-"), ("−", "minus"), (",", ""),
+    *((rf"\b{said}\b", product) for product, said in IN_TITLES.items()),  # (a name has no "/")
+)
 NOT_IN_NAMES = re.compile(r'[\\/:*?"<>|\s]+')  # (of files, on any system)
 
 

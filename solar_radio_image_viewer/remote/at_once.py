@@ -45,11 +45,11 @@ _NAMES = (
 )
 _END = b"\0//\0"
 
-# For sh: a line for each of the folders given to it that can be read, with how many images,
-# folders and other files there are in it, those whose names begin with a dot left out; or
+# For sh: a line for each of the folders given to it that can be read, with how many images, dynamic
+# spectra, folders and other files there are in it, those whose names begin with a dot left out; or
 # with how many bytes there are in all its files. The line ends in the number of the folder,
 # from 1. Nothing where find has no -printf, as BusyBox and macOS. (awk's own words have no
-# quote in them.)
+# quote in them, and no "!": the C shell reads that between quotes, too.)
 _ABLE = "find / -maxdepth 0 -printf x >/dev/null 2>&1"
 _EACH = r"""n=0; for folder do n=$((n + 1));
  test -r "$folder" && test -x "$folder" && printf '= %s %s\n' "$n" "$folder"; done;"""
@@ -59,7 +59,7 @@ _COUNTED = r"""
  match($0, /\/[^\/]*$/) {
  folder = substr($0, 3, RSTART - 3); name = tolower(substr($0, RSTART + 1));
  if (name ~ (/^d/ ? "[.](image|im)$|[.]image[.]" : "[.](fits|fts|fit)([.](gz|fz))?$")) {
- if (!/^d/ && name ~ /dyn_?spec|dspec|spectr/) spectra[folder]++; else images[folder]++ }
+ if (name ~ (/^d/ ? "^$" : "dyn_?spec|dspec|spectr")) spectra[folder]++; else images[folder]++ }
  else if (/^d/) folders[folder]++; else files[folder]++ }
  END { for (one in number)
  printf "= %d %d %d %d %d\n", images[one], spectra[one], folders[one], files[one], number[one] }"""

@@ -13,7 +13,9 @@ pip install -e ".[dev]"
 solarviewer            # or: python -m solar_radio_image_viewer.main
 ```
 
-Before committing, run `ruff check solar_radio_image_viewer`. The rules
+Before committing, run `ruff check solar_radio_image_viewer` and the tests of what you
+touched. A test waits for what it looks at with `tests/waiting.until()`, not for a number
+of milliseconds: on a busy computer that is too short. The rules
 (`[tool.ruff.lint]` in `pyproject.toml`) catch undefined names, unused
 imports and variables, bare `except:` and mutable argument defaults.
 
@@ -154,7 +156,9 @@ without its images: for these ask `closed`, too.
 
 **CASA tasks** (exportfits, importfits, ...) run in a separate process
 through `processing/casa_tasks.run_casa_task`, with their arguments passed
-as JSON. Never build Python source or shell commands from file names.
+as JSON. Never build Python source or shell commands from file names. What only
+names something must not load CASA, which takes a second at the start of a
+program: `processing/stokes.py` can be imported without it.
 
 **Processes of our own** (a tool, a script that imports the package) are
 started with `utils/own_process.own_environment()`: they then run the same
@@ -280,8 +284,11 @@ An event filter installed on the whole application must come off first:
 pass its removal to `ui/qt_exit.before_qt_exit()`.
 
 **Look.** Colours, type sizes and spacing come from `ui/styles.py`: style a
-widget by its class or a role (`setObjectName`), not with a stylesheet of its
-own or a literal colour. One sign has one meaning everywhere: the accent as a
+widget by its class or a role (`setObjectName`; `ROLES` lists them, each with what
+it is for), not with a stylesheet of its own or a literal colour. A line that explains is
+`ui/widgets.hint()`; words that lead somewhere are a `link_button()`, and they alone
+have the pointing hand; a switch that the program sets, so that nothing follows
+from it, is set by `ui/controls.show_state()`. One sign has one meaning everywhere: the accent as a
 ground is the main action, or "on"; a soft ground is what is chosen; the accent
 as text goes somewhere; an outline is where one types. There is one main action
 in a window. What cannot be a role (a painter, a plot, rich text) reads the
@@ -325,6 +332,14 @@ are in UTC, and the view beside RA/Dec is Solar XY. `ONE_NAME` in
 `tests/test_documents.py` has the names that are no longer used. What gets
 another name in a window beside the main one has its row in `IN_WINDOWS` in
 `core/moved.py`.
+
+**Numbers in words.** How many there are of something is written by
+`utils/words.counted()` ("1 channel", "1,200 channels"), a power of ten by
+`superscript()`, and how long something takes by `duration()` or `roughly()`, all
+there; the size of a file by `utils/sizes.size_text()`, and where it is by
+`ui/saving.told_path()` (the home folder as ~). A number to be read is written by
+`dialogs/form.readable_number()`, with the sign for a minus; one that is copied or
+written into a file has a hyphen, as programs read it.
 
 **Settings and files.** Read a setting with
 `utils/saved_settings.saved(key, default)`: a value that another version, or a

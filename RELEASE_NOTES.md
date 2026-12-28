@@ -21,7 +21,7 @@
 *   **The Strip Under the Image** has every image of the folder in time, with the light curve and a mark on the brightest. A strong burst no longer flattens the rest of the curve.
 *   **On the Picture**: The solar limb is dashed, grids are quieter, and contours, regions and the beam have a thin dark edge that shows them on every colormap. With **Move** chosen, the pointer says what a line is. This is the screen alone: figures are drawn as before.
 *   **Full Screen** (F11) shows the picture alone, with its time, frequency and day beside it.
-*   **Tabs** are there from the second image on, and say time and frequency. The window opens as large as it was closed.
+*   **Tabs** are there from the second image on, and say time and frequency. A click with the right button on a recent file opens it in a tab of its own. The window opens as large as it was closed.
 *   **Files of One Moment**, as one observation cleaned in several ways: what their names have of their own stands in the line over the picture, on the tabs and in **All images**, and in the name proposed for a figure.
 *   **On Wayland With Two Monitors** menus, lists and cards open at their button on either screen. A window that is open already comes to the front when it is asked for again, which it could not do there before.
 *   **What Went Wrong** stands where the image would be, with what to do about it, and not in a box to press away. What was done is said at the foot of the picture for some seconds, with **Undo** where there is something to undo.
@@ -57,14 +57,14 @@
 
 ### Combining Images
 *   **One Button, Combine** (C): a composite, images side by side, or a difference. It lists what can be made of the images there are, and says why not of others.
-*   **Side by Side**: this time at every frequency, or before, now and after, in one click; **With other images…** takes files. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
+*   **Side by Side**: this time at every frequency, which then go on to the next time together, or before, now and after, in one click; **With other images…** takes files. Three images can stand in a row. An EUV image beside a radio image is upright, at the same scale.
 *   **Differences**: D shows the last kind and goes back to the image. A label on the picture says what is taken away.
 *   **An Image of Another Kind** opened while one is there offers to go on top of it, beside it or in its place.
 *   **The Page Images** has all that is in the picture. A layer taken out comes back with **Undo**, and an EUV image under contour lines can have a colormap of its own.
 
 ### Saving
-*   **Save Figure…** (Ctrl+S; Ctrl+E as well) has a large preview, sizes drawn as they are (a column, a page, a slide), and the rest in blocks that say what is set in them. The images selected in **All images** and several panes are saved in the same window.
-*   **Names of Files** begin with time and frequency: `2023-03-10 13.25.00 UTC 110.74 MHz.png`.
+*   **Save Figure…** (Ctrl+S; Ctrl+E as well) has a large preview, sizes drawn as they are (a column, a page, a slide), and the rest in blocks that say what is set in them. The images selected in **All images** and those side by side are saved as one figure in the same window.
+*   **Names** of figures, videos and sessions begin with time and frequency: `2023-03-10 13.25.00 UTC 110.74 MHz.png`.
 
 ### Saving a Video
 *   **Save Video…** (menu File) begins with what the window shows, and draws the picture at once as the video will have it. Seven rows are enough for most: times, what is shown, brightness, speed, size, what is in the picture, and the file. The rest is in blocks under them, each of which says what is set.

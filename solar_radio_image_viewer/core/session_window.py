@@ -122,8 +122,8 @@ class SessionsMixin:
 
     Host attributes/methods used:
 
-    ``add_new_tab``, ``all_panes``, ``close_tab``, ``remote_connection``,
-    ``_restarting``, ``say_unopened``, ``tab_widget``, ``tabs``
+    ``add_new_tab``, ``all_panes``, ``close_tab``, ``_name_of_figure``,
+    ``remote_connection``, ``_restarting``, ``say_unopened``, ``tab_widget``, ``tabs``
     """
 
     kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
@@ -139,11 +139,14 @@ class SessionsMixin:
 
     # ------------------------------------------------------------- the commands
     def save_session(self):
-        """File > Save session…: what is open, to a file the user names."""
-        if not any(pane.current_image_data is not None for pane in self.all_panes()):
+        """File > Save session…: what is open, to a file the user names; at first by when
+        its images were taken, as figures are."""
+        panes = [pane for pane in self.all_panes() if pane.current_image_data is not None]
+        if not panes:
             self.statusBar().showMessage(IMAGE_NEEDED)
             return
-        name = self._session_path or os.path.join(self._session_folder(), f"session{SUFFIX}")
+        name = self._session_path or os.path.join(
+            self._session_folder(), f"{self._name_of_figure(panes) or 'session'}{SUFFIX}")
         path, _ = ask_save_path(self, "Save session", name, SESSION_FILTER, SUFFIX)
         if not path:
             return
