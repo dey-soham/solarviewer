@@ -1554,19 +1554,22 @@ SECTIONS = (
             "median of them all. X and Y are the first and the second polarization of the table: R and L with "
             "circular feeds, which the table does not say.",
             "**Over frequency** and **Over time** have a plot for each antenna, a page of them at a time (`[` and "
-            "`]` turn the pages); **By antenna** has them side by side in one plot, and **Waterfall** shows all "
+            "`]` turn the pages): as many as fit, or as many as you choose beside the number of the page. "
+            "**By antenna** has them side by side in one plot, and **Waterfall** shows all "
             "antennas and channels at once, as colours. The keys `1` to `4` choose among them.",
             "**Find an antenna** (`Ctrl+F`) goes to one by its name or number and marks it. A right click on a "
             "plot shows its antenna alone, and has the exact limits of its axes; `Esc` goes back.",
             "The plots zoom and move as the images do: scroll, drag, double-click, a box with the right button, "
-            "and `R` for the whole plot.",
+            "and `R` for the whole plot. **Save figure…** (`Ctrl+S`) saves them as they are seen, in a size for a "
+            "paper or a slide, with the window that [[exporting|images]] have for it.",
             "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
             "Solutions appended at a time that the table had already are numbered (1 of 2).",
         )),
         Heading("Log files"),
         Bullets((
             Item("{Tools > Log files} shows a log as a table (time, level, source, message), and "
-                 "follows it while it is written.", "Tools > Log files"),
+                 "follows it while it is written. **Show the log**, in the message of something that went "
+                 "wrong, opens it there.", "Tools > Log files"),
             "It reads the logs of the SIMPL pipeline and of CASA, SolarViewer's own solarviewer.log, "
             "and any other text: a line without a time and a level, as those of a traceback, stands "
             "under the line it belongs to.",

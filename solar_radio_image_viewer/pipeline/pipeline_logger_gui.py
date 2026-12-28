@@ -1415,6 +1415,7 @@ class PipelineLoggerGUI(FileViewer):
     # ------------------------------------------------------------ filtering
     def _refilter(self, change, *args, **kwargs):
         """Change the filters with ``change``, a method of the model."""
+        self.say("")  # (what was said last, "Error 1 of 2", was of other lines)
         with self._filtering():
             self._change(change, *args, **kwargs)
 
@@ -1425,6 +1426,7 @@ class PipelineLoggerGUI(FileViewer):
             total = len(self.log_model.logs)
         if total < FILTER_BUSY_LINES:
             return nullcontext()
+        self.level_track.follow(at_once=True)
         return busy(f"Looking through {total:,} lines…", self)
 
     def _on_filter_changed(self):
@@ -1488,12 +1490,12 @@ class PipelineLoggerGUI(FileViewer):
 
     def _clear_filters(self):
         """Clear all filters."""
-        controls = (self.regex_check, self.tail_check, self.search_input)
+        controls = self.regex_check, self.tail_check
         for control in controls:
             control.blockSignals(True)  # (the log goes through the filters once, not at each)
         self.regex_check.setChecked(False)
         self.tail_check.setChecked(False)
-        self.search_input.clear()
+        self.search_input.clear()  # (it has its cross taken away by its own signal)
         for control in controls:
             control.blockSignals(False)
         self._press_level(0)

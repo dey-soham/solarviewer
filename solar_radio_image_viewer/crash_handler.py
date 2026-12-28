@@ -11,8 +11,8 @@ from .version import __version__
 
 CRASH_REPORTS_DIR = Path.home() / ".solarviewer" / "crash_reports"
 MAIN_PROGRAM = "SolarViewer"
-# What runs in this process: SolarViewer, or one of its tools ("The log
-# viewer"), as install_crash_handler was told
+# What runs in this process: SolarViewer, or one of its tools ("The Log
+# files window"), as install_crash_handler was told
 _program = MAIN_PROGRAM
 # How much of the log a report keeps (a GitHub issue takes 65,536 characters)
 LOG_TAIL_CHARS = 15000
@@ -266,7 +266,8 @@ class NativeCrash(NamedTuple):
     """A native crash of an earlier session, or of a tool."""
 
     report: Path  # the crash report written
-    program: str  # what crashed ("SolarViewer", "The log viewer")
+    program: str  # what crashed ("SolarViewer", "The Log files window")
+    log: str | None = None  # its log file
 
 
 def watch_for_native_crashes():
@@ -397,7 +398,7 @@ def _report_native_crash(path, fcntl):
                     program=program,
                     log=log,
                 )
-                crash = NativeCrash(report_path, program)
+                crash = NativeCrash(report_path, program, log)
                 print(f"{program} crashed; a crash report has been saved to: {report_path}")
             os.remove(path)
             return crash
@@ -464,6 +465,8 @@ def _restore_cursor():
 
 def _notify_user(exctype, value, tb, report_path):
     """Show a non-blocking message about the error (one at a time)."""
+    from .app_logging import current_log
+
     said = f"{exctype.__name__}: {value}"
     if len(said) > 300:
         said = said[:300] + "…"  # (the details have it whole)
@@ -475,6 +478,7 @@ def _notify_user(exctype, value, tb, report_path):
             report_advice([report_path] if report_path else []),
         ],
         "".join(traceback.format_exception(exctype, value, tb)),
+        current_log(),
     )
 
 
@@ -486,6 +490,7 @@ def show_native_crash_reports(crashes):
     _show_message(
         f"{crashes[-1].program} stopped unexpectedly the last time it ran",
         [report_advice([crash.report for crash in crashes])],
+        log=crashes[-1].log,
     )
 
 
@@ -512,9 +517,10 @@ def report_advice(reports):
     )
 
 
-def _show_message(title, paragraphs, detailed=None):
+def _show_message(title, paragraphs, detailed=None, log=None):
     """A non-blocking warning over the main window (one at a time). The last
-    of the ``paragraphs`` is rich text (report_advice)."""
+    of the ``paragraphs`` is rich text (report_advice). ``log`` is the log file
+    of what went wrong, which the main window can open."""
     global _error_dialog
     if _error_dialog is not None:
         return  # Already showing one; the report is saved regardless
@@ -524,10 +530,12 @@ def _show_message(title, paragraphs, detailed=None):
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QMessageBox
 
-    from .ui.errors import message_box
+    from .ui.errors import add_log_button, message_box
 
     text = "<br><br>".join([escape(paragraph) for paragraph in paragraphs[:-1]] + paragraphs[-1:])
     dialog = message_box(_main_window, QMessageBox.Warning, title, text, detailed, modality=Qt.NonModal)
+    if hasattr(_main_window, "show_log") and log and os.path.exists(log):
+        add_log_button(dialog, _main_window, log)
     dialog.setAttribute(Qt.WA_DeleteOnClose)
 
     def on_finished(_result):
@@ -647,7 +655,7 @@ def thread_excepthook(args):
 
 def install_crash_handler(program=MAIN_PROGRAM):
     """Enable the crash handler for both main and worker threads. ``program``
-    is what the reports and messages call this process ("the log viewer")."""
+    is what the reports and messages call this process ("the Log files window")."""
     global _program
     _program = program[0].upper() + program[1:]
     sys.excepthook = crash_excepthook
