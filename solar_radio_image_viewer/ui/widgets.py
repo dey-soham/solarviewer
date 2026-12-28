@@ -13,6 +13,9 @@ Pieces every window is built from, so they all read the same way.
 - ``quiet_button``: one without a ground, for what is done with a block
 - ``link_button``: a text button in the accent, for what goes somewhere
 - ``toggle_row``: a switch in a row of its own
+- ``keeps_its_room``: what is beside a widget stays where it is while that is
+  hidden
+- ``field_row``: a row of a page of the inspector, a name and its fields
 - ``vrule``: a short vertical line between groups in a bar
 - ``empty_note``: what an area without content says, in the middle of it
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
@@ -86,6 +89,7 @@ def button_bar(primary=None, secondary=None, extras=(), parent=None):
     their text, for enabling, hiding or renaming later.
     """
     box = QDialogButtonBox(parent)
+    box.layout().setSpacing(SPACE_S)
     buttons = {}
 
     def add(text, slot, place, role):
@@ -197,6 +201,13 @@ def chips(boxes, parent=None):
     return row
 
 
+def keeps_its_room(widget):
+    """The place of ``widget`` stays empty while it is hidden."""
+    policy = widget.sizePolicy()
+    policy.setRetainSizeWhenHidden(True)
+    widget.setSizePolicy(policy)
+
+
 def quiet_button(text, slot=None, parent=None):
     """A button of the block or the line it is in ("Reset", "Draw a region"),
     with no ground until the pointer is on it."""
@@ -231,6 +242,26 @@ def toggle_row(switch):
     layout.setSpacing(SPACE_XS)
     layout.addWidget(switch)
     layout.addStretch()
+    row.setMinimumHeight(CONTROL_HEIGHT)
+    return row
+
+
+FIELDS_AT = 88  # pixels from the left edge of every row of the inspector to its field
+
+
+def field_row(name, *fields):
+    """A row of a page of the inspector: its ``name``, and from FIELDS_AT on its
+    ``fields``, of which the first takes the room there is."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(SPACE_S)
+    label = QLabel(name)
+    label.setObjectName("Label")
+    label.setFixedWidth(FIELDS_AT - SPACE_S)
+    layout.addWidget(label)
+    for index, field in enumerate(fields):
+        layout.addWidget(field, 0 if index else 1)
     row.setMinimumHeight(CONTROL_HEIGHT)
     return row
 
@@ -696,6 +727,25 @@ class PercentEdit(QLineEdit):
         self._write()
 
 
+class FittedCombo(QComboBox):
+    """A list that is as wide as the longest of its texts needs. (Qt measures the ink
+    of a text, and paints it with the room about its letters as well: of a date the
+    last digit was cut.)"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+
+    def sizeHint(self):
+        texts, metrics = [self.itemText(at) for at in range(self.count())], self.fontMetrics()
+        inked = max((metrics.boundingRect(text).width() for text in texts), default=0)
+        painted = max((metrics.horizontalAdvance(text) for text in texts), default=0) + 2
+        return super().sizeHint() + QSize(max(0, painted - inked), 0)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
 class _UnitPlacer(QObject):
     """Keeps an inline unit at the right end of its entry as either gets
     another size."""
@@ -886,7 +936,7 @@ def key_caps(keys):
     lines.setContentsMargins(0, 0, 0, 0)
     lines.setSpacing(SPACE_XS)
     parts = [part for key in keys for part in key_parts(key)]
-    stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 8)
+    stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 12)
     line = None
     for index, key in enumerate(keys):
         if line is None or stacked:

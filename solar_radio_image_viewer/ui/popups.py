@@ -350,8 +350,8 @@ def _dress_list(container):
 
 def _place_list(container):
     """Below its box, a little apart, or above where there is more room: as wide
-    as its longest entry, and as high as its rows, up to as many as it is to
-    show."""
+    as the box, or as its longest entry if that needs more, and as high as its
+    rows, up to as many as it is to show."""
     box, view = container.parentWidget(), container.findChild(QAbstractItemView)
     delegate, model = view.itemDelegate(), box.model()
     if isinstance(delegate, ListRows):
@@ -367,7 +367,9 @@ def _place_list(container):
         width += view.verticalScrollBar().sizeHint().width()
     at = box.mapToGlobal(QPoint(0, 0))
     room = geometry.screen_round(at + QPoint(box.width() // 2, box.height() // 2))
-    width = min(max(width, box.width()), room.width())
+    if width <= box.width() + SPACE_XS:  # (not wider by a hair: the rows have that much to spare)
+        width = box.width()
+    width = min(width, room.width())
     x = geometry.edge_along(QRect(at, box.size()), width, box.window().geometry())
     x = max(min(x, room.right() + 1 - width), room.left())
     below, above = at.y() + box.height() + SPACE_XS, at.y() - SPACE_XS

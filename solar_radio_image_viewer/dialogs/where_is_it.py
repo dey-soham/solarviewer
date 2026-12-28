@@ -82,7 +82,7 @@ class _Row(QStyledItemDelegate):
             now.setRight(now.right() - painter.fontMetrics().horizontalAdvance(key) - SPACE_M)
         self._write(painter, then, one.name, one.place, palette["text_2"], palette["text_3"])
         self._write(painter, now, one.new_name, one.new_place, palette["text"], palette["text_2"])
-        draw_mark(painter, "arrow-right", QRectF(now.left() - ARROW, row.top(), ARROW - SPACE_S, row.height()), "text_3", 14)
+        draw_mark(painter, "arrow-right", QRectF(now.left() - ARROW, row.top(), ARROW - SPACE_S, row.height()), "text_3")
         painter.restore()
 
     @staticmethod
@@ -105,18 +105,21 @@ def columns(room):
 
 
 class _Heads(QWidget):
-    """The words over the two columns."""
+    """The words over the two columns of ``view``."""
 
-    def __init__(self, texts):
+    def __init__(self, texts, view):
         super().__init__()
-        self._texts = texts
+        self._texts, self._view = texts, view
         self.setFixedHeight(20)
+        view.verticalScrollBar().rangeChanged.connect(self.update)  # (the rows have less room beside it)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setFont(text_font(FONT_CAPTION, "medium"))
         painter.setPen(QColor(theme_manager.palette["text_2"]))
-        for text, room in zip(self._texts, columns(QRectF(self.rect()).adjusted(SPACE_M, 0, -SPACE_M, 0))):
+        rows = QRectF(self._view.viewport().rect()).translated(self._view.viewport().x(), 0)
+        for text, room in zip(self._texts, columns(rows.adjusted(SPACE_M, 0, -SPACE_M, 0))):
+            room.setHeight(self.height())
             painter.drawText(room, Qt.AlignLeft | Qt.AlignVCenter, text)
 
 
@@ -167,7 +170,7 @@ class WhereIsItDialog(QDialog):
         self.search.returnPressed.connect(lambda: self._show(self.list.currentIndex()))
         layout.addWidget(self.search)
 
-        layout.addWidget(_Heads(("In 1.4", "Now")))
+        layout.addWidget(_Heads(("In 1.4", "Now"), self.list))
         layout.addWidget(rule())
         self.model = _Rows(self.list)
         self.list.setModel(self.model)

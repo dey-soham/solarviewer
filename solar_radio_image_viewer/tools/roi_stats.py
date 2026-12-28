@@ -7,6 +7,7 @@ import copy
 import itertools
 import logging
 import math
+import os
 import re
 from typing import NamedTuple, Optional
 
@@ -17,17 +18,16 @@ from PyQt5.QtWidgets import QWidget
 
 from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..dialogs.form import name_in_title, readable_number
+from ..processing.fits_io import image_stem
 from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
-from ..ui.errors import say_region_needed
-from ..ui.messages import toast
 from ..ui.styles import DARK_TOKENS
 from ..ui.value_rows import true_minus
 from .fitting import ellipse_outline
 from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
 from .geometry import turned as _turned
+from .histogram import Histogram
 from .preview import contrast_colors
-from .region_histogram import RegionHistogram
 
 logger = logging.getLogger(__name__)
 
@@ -704,7 +704,7 @@ class RegionLayer(CanvasOverlay):
 
 
 class RoiStatsMixin:
-    """ROI selection (rectangle/ellipse), ROI statistics and the ROI histogram.
+    """ROI selection (rectangle/ellipse), ROI statistics and what the ROI histogram is of.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -717,7 +717,7 @@ class RoiStatsMixin:
     ``histogram_btn``, ``info_label``, ``_is_already_hpc``,
     ``keep_card_clear``, ``_measure_press``, ``_nav_axes``, ``noise_box``, ``own_label``,
     ``page``, ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
-    ``refresh_tool_card``, ``region_drawn``, ``_region_layer``, ``region_mode``,
+    ``refresh_tool_card``, ``region_drawn``, ``region_held``, ``_region_layer``, ``region_mode``,
     ``_region_uses``, ``regions``, ``remember_change``, ``say_undoable``,
     ``select_annotation``, ``selected_region``, ``settings_windows``, ``show_flux``,
     ``shown_title``, ``show_status_message``, ``stats_table``,
@@ -726,51 +726,46 @@ class RoiStatsMixin:
 
     region_marks = None  # {key of a region: RegionMark} while the Time series window is open
 
-    def show_roi_stats(self, found, name="Region"):
+    def show_roi_stats(self, found):
         """Show what is ``found`` in the selected region (region_panel.Measured),
-        and in short, as that of ``name``, in the status line."""
+        and in short in the status line."""
         self.show_region_numbers(found)
         self.stats_table.show()  # (hidden until there are statistics)
         for button, tip in self._region_uses.items():
             button.setEnabled(found.values > 0)
             button.setToolTip(tip if found.values else "Every pixel in the region is blank")
         if self.window():
-            own = self.own_label()  # (beside a composite)
-            count = pixel_count(found.pixels, found.values) + pixels_left_out(self)
-            says = f"{name} of {own}: {count}" if own else f"{name}: {count}"
-            if found.values:
-                says += "".join(
-                    f" · {name} {true_minus(readable_number(found.statistics[key]))}"
-                    for name, key in (("mean", "Mean"), ("sum", "Sum"), ("RMS", "RMS"))
-                )
-            self.show_status_message(says)
+            self.show_status_message(self.region_in_short(found))
 
-    def region_values(self):
-        """The values of the pixels in the selected region, without the blank ones."""
-        region, data = self.selected_region, self.current_image_data
+    def region_in_short(self, found):
+        """"Region: 841 pixels · mean 1,752 · sum 1,473,000 · RMS 1,844"."""
+        name = self.selected_region.name if go_by_name(self.regions) else "Region"
+        own = self.own_label()  # (beside a composite)
+        count = pixel_count(found.pixels, found.values) + pixels_left_out(self)
+        says = f"{name} of {own}: {count}" if own else f"{name}: {count}"
+        if found.values:
+            says += "".join(
+                f" · {name} {true_minus(readable_number(found.statistics[key]))}"
+                for name, key in (("mean", "Mean"), ("sum", "Sum"), ("RMS", "RMS"))
+            )
+        return says
+
+    def region_histogram(self, region):
+        """The Histogram of the pixels in ``region``, without the blank ones;
+        None if there are no others."""
+        data, name = self.current_image_data, self.shown_title()
         (x1, x2, y1, y2), held = region_pixels(region.shape, region.corners, region.angle, data.shape)
         values = data[x1:x2, y1:y2][held].astype(float)
-        return values[np.isfinite(values)]  # (a ratio can be inf too)
-
-    def _show_roi_histogram(self):
-        """The histogram of the pixels in the selected region."""
-        if self.current_roi is None or self.current_image_data is None:
-            say_region_needed(self)
-            return
-
-        roi_flat = self.region_values()
-        if roi_flat.size == 0:
-            toast(self, "The region has no values", "Every pixel in it is blank.", tone="warning")
-            return
-
-        x1, x2, y1, y2 = self.current_roi
-        region = self.selected_region
+        values = values[np.isfinite(values)]  # (a ratio can be inf too)
+        if not values.size:
+            return None
         shape = "ellipse in " if region.shape == "ellipse" else "turned rectangle in " if region.angle else ""
-        title = (
-            f"{name_in_title(self, self.shown_title(), 380)}, Stokes {self.stokes_combo.currentText()}: "
-            f"{shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
+        title, short = (
+            f"{image}, Stokes {self.stokes_combo.currentText()}: {shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
+            for image in (name, name_in_title(self, name, 380))
         )
-        RegionHistogram(self, roi_flat, *self._profile_quantity(), title).show()
+        stem = f"{image_stem(self.source_path())}{self.shown_suffix()}_{region.name.replace(' ', '_')}_histogram"
+        return Histogram(values, *self._profile_quantity(), title, short, os.path.join(self.source_folder(), stem))
 
     # ------------------------------------------------------------------
     # The regions: drawn with the Rectangle and Ellipse tools, kept until
@@ -1144,6 +1139,7 @@ class RoiStatsMixin:
             else:
                 corners = resized(corners, grab[1], x, y, angle)
             layer.edited = (region, corners, angle)
+            self.region_held()
         layer.refresh()
 
     def _data_in_axes(self, event):
@@ -1183,6 +1179,7 @@ class RoiStatsMixin:
             elif edited is not None and (press["grab"][0] != "handle" or self._big_enough(edited[1])):
                 self.edit_region(*edited)
             else:
+                self.region_held()
                 layer.refresh()  # (too thin to be a region)
             return
         if press["grab"] is not None and press["grab"][0] in ("handle", "turn"):
@@ -1208,6 +1205,7 @@ class RoiStatsMixin:
                     self.noise_box.stop_moving()
             elif layer.preview is not None or layer.edited is not None:
                 self._region_press_at = layer.preview = layer.edited = None
+                self.region_held()
                 layer.refresh()
             elif self._region_tool():
                 self.end_tool()
@@ -1232,7 +1230,7 @@ class RoiStatsMixin:
             self._hide_roi_stats()
             return
         self.current_roi = found[0]  # the box its pixels are in, for the fit and the exports
-        self.show_roi_stats(self.measured(region), region.name if go_by_name(self.regions) else "Region")
+        self.show_roi_stats(self.measured(region))
 
     def _region_place(self, region):
         """Where ``region`` is, in two lines: the middle and the size of what is

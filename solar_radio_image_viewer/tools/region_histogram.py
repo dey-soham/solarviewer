@@ -1,219 +1,328 @@
 """
-The histogram of the pixels in a region, and the distributions that can be
-compared with it.
+The histogram of a region in a window of its own: large, with the bars, the
+range and the scale one wants, its mean and the distributions that can be
+compared with it. It is of the region and the image as they were, and stays so
+while others are opened: for two of them side by side. What it has in common with
+the small one on the page Measure (core/histogram_block.py) is here, too.
 """
 
-import numpy as np
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.figure import Figure
-from PyQt5 import sip
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QSpinBox
+import csv
+import math
 
-from ..dialogs.form import canvas_ground, readable_number, stat_row
-from ..ui.busy import busy
-from ..ui.geometry import fit_to_screen
-from ..ui.plot_theme import style_figure
-from ..ui.styles import FONT_CAPTION, SPACE_M, set_hand_cursor, theme_manager, themed
-from ..ui.widgets import button_bar, dialog_layout
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QShortcut,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 
-# The histogram is drawn again this long after the last change of its bins
+from ..dialogs.form import readable_number
+from ..processing.figure_files import KINDS, write_figure
+from ..processing.workers import reason
+from ..ui.controls import Section, Switch
+from ..ui.errors import show_error
+from ..ui.messages import toast
+from ..ui.saving import ask_save_path
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XL, SPACE_XS
+from ..ui.value_rows import ValueRows
+from ..ui.widgets import NumberEdit, ScrollPage, link_button
+from ..ui.work_window import ViewWindow
+from ..utils.whole_files import whole_file
+from .histogram import BINS, FEWEST, MOST
+from .histogram_plot import HistogramPlot
+
+# The bars are counted again this long after the last change of their number
 SETTLE_MS = 150
-# The most points the Poisson curve is worked out at
-POISSON_POINTS = 2000
+COLUMN, NAMES = 304, 128  # pixels: the settings beside the plot, and the names of the numbers there
+NUMBERS = {  # of all the values, whichever are shown
+    "Pixels": "Those with a value",
+    "Peak": "The highest value",
+    "Lowest": "The lowest value",
+    "Mean": "Of all the values",
+    "Median": "As many values are higher as are lower",
+    "Standard deviation": "How far the values spread round their mean (σ)",
+}
+CURVES = {
+    "Gaussian": "Fit a Gaussian to the bars, as noise has them",
+    "Poisson": "The Poisson distribution with the pixels' mean, for an image of counts",
+}
+LOGARITHMIC = "Logarithmic counts"
+LOGARITHMIC_TIP = "For the few pixels at the ends"
 
 
-def _gaussian(x, peak, mean, sigma):
-    return peak * np.exp(-((x - mean) ** 2) / (2 * sigma**2))
+class SpanFields(QWidget):
+    """Which values are counted: all, or those from one number to another, and
+    then how many pixels that leaves out."""
+
+    changed = pyqtSignal()
+
+    def __init__(self):
+        super().__init__()
+        self.span = None  # (from, to), None: all
+        self._shown = None  # what the fields say
+        layout, line, under = QVBoxLayout(self), QHBoxLayout(), QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACE_XS)
+        line.setSpacing(SPACE_S)
+        self.name, between = QLabel("Values"), QLabel("to")
+        self.low, self.high = NumberEdit(figures=4), NumberEdit(figures=4)
+        for label in (self.name, between):
+            label.setObjectName("Label")
+        for field, called, tip in (
+            (self.low, "Lowest value counted", "The bars begin here"), (self.high, "Highest value counted", "The bars end here")
+        ):
+            field.setAccessibleName(called)
+            field.setToolTip(tip)
+            field.setMinimumWidth(40)
+            field.editingFinished.connect(self._typed)
+        line.addWidget(self.name)
+        line.addWidget(self.low, 1)
+        line.addWidget(between)
+        line.addWidget(self.high, 1)
+        layout.addLayout(line)
+        self.left_out = QLabel()
+        self.left_out.setObjectName("Hint")
+        self.all_link = link_button("All values", lambda: self.take(None), flush=True)
+        self.all_link.setToolTip("The bars go from the lowest value to the highest again")
+        under.addWidget(self.left_out, 1)
+        under.addWidget(self.all_link)
+        layout.addLayout(under)
+        for part in (self.left_out, self.all_link):
+            part.hide()
+
+    def show_counted(self, bars):
+        """The ``bars`` (histogram.Bars) are those shown now."""
+        self._shown = float(bars.edges[0]), float(bars.edges[-1])
+        for field, value in zip((self.low, self.high), self._shown):
+            field.setValue(value)
+        out = bars.below + bars.above
+        self.left_out.setText(
+            f"{out:,} {'pixel is' if out == 1 else 'pixels are'} outside" if out else "No pixel is outside"
+        )
+        for part in (self.left_out, self.all_link):
+            part.setVisible(self.span is not None)
+
+    def show_nothing(self):
+        """There are no values."""
+        self._shown = None
+        for part in (self.low, self.high):
+            part.setValue(math.nan)
+        for part in (self.left_out, self.all_link):
+            part.hide()
+
+    def take(self, span):
+        self.span = span
+        self.changed.emit()
+
+    def _typed(self):
+        """(Qt also says that a field was edited when the keys only passed through it.)"""
+        typed = tuple(sorted((self.low.value(), self.high.value())))
+        if self._shown is None or typed == self._shown:
+            return
+        if typed[0] < typed[1]:
+            self.take(typed)
+        else:
+            for field, value in zip((self.low, self.high), self._shown):
+                field.setValue(value)
 
 
-def _reduced_chi_squared(counts, expected, parameters):
-    """Of the bars that have pixels, each with the error of its count."""
-    filled = counts > 0
-    freedom = np.count_nonzero(filled) - parameters
-    if freedom <= 0:
-        return np.nan
-    return np.sum((counts[filled] - expected[filled]) ** 2 / counts[filled]) / freedom
+class HistogramFiles:
+    """What is taken along of a histogram: the table and the figure. For a widget
+    that has a ``histogram`` (histogram.Histogram), its ``bars``, and in
+    ``_drawn()`` how it is drawn (the rest of what Histogram.figure takes);
+    ``count_now()`` counts first what was changed a moment ago."""
+
+    def copy(self):
+        """The table, for a spreadsheet."""
+        self.count_now()
+        columns = self.histogram.columns(self.bars)
+        lines = [self.histogram.title, "\t".join(title for _name, title, _numbers in columns)]
+        lines += ["\t".join(f"{value:.9g}" for value in row) for row in zip(*(numbers for *_names, numbers in columns))]
+        QApplication.clipboard().setText("\n".join(lines) + "\n")
+        toast(self, "Histogram copied", f"{len(self.bars.counts)} bars")
+
+    def save_menu(self, button):
+        menu = QMenu(button)
+        menu.addAction("Data…", self.save_data)
+        menu.addAction("Figure…", self.save_figure)
+        button.setMenu(menu)
+
+    def save_data(self):
+        """The bars, as a CSV file."""
+        self.count_now()
+        histogram, bars = self.histogram, self.bars
+        path, _ = ask_save_path(self.window(), "Save the histogram", f"{histogram.stem}.csv", "CSV files (*.csv)", ".csv")
+        if not path:
+            return
+        columns = histogram.columns(bars)
+        try:
+            with whole_file(path) as unfinished, open(unfinished, "w", newline="", encoding="utf-8") as f:
+                f.write(f"# {histogram.title}\n")
+                f.writelines(f"# {curve.name}: {curve.said}\n" for curve in self._drawn().get("curves", ()))
+                writer = csv.writer(f, lineterminator="\n")
+                writer.writerow([name for name, _title, _numbers in columns])
+                writer.writerows(zip(*(numbers.tolist() for *_names, numbers in columns)))
+        except OSError as e:
+            show_error(self, "Could not save the histogram", reason(e))
+            return
+        toast(self, "Histogram saved", path=path)
+
+    def save_figure(self):
+        """The plot as a figure on white, with its title."""
+        from ..core.pane_figure import look
+
+        self.count_now()
+        endings = {ending: kind for kind, names in KINDS.items() for ending in names}
+        path, _ = ask_save_path(
+            self.window(), "Save the figure", f"{self.histogram.stem}.pdf",
+            ";;".join(f"{kind} (*{names[0]})" for kind, names in KINDS.items()), *endings,
+        )
+        if not path:
+            return
+        kind = next(kind for ending, kind in endings.items() if path.lower().endswith(ending))
+        try:
+            with look(False), whole_file(path) as unfinished:
+                write_figure(self.histogram.figure(self.bars, **self._drawn()), unfinished, kind, 1.0, 300)
+        except (OSError, ValueError) as e:
+            show_error(self, "Could not save the figure", reason(e))
+            return
+        toast(self, "Figure saved", path=path)
 
 
-class RegionHistogram(QDialog):
-    """The histogram of ``values``, a region's pixels without the blank
-    ones, which are ``quantity`` ("Flux") in ``unit``. ``title`` says of
-    what image and where: the window stays while others are opened."""
+class RegionHistogram(HistogramFiles, ViewWindow):
+    """The window of ``histogram``, of what ``words`` say ("Region 1 · 13:26:41 ·
+    110.74 MHz"), with the bars of ``span`` (None: all values) and the scale that the
+    small one had."""
 
-    def __init__(self, parent, values, quantity, unit, title):
-        super().__init__(parent)
-        self.values = values
-        self.title = title
-        self.mean, self.std = np.mean(values), np.std(values)
-        self.name = f"{quantity} ({unit})" if unit else quantity
-        self.unit = f" {unit}" if unit else ""
-        self.setWindowTitle("Region histogram")
+    def __init__(self, parent, histogram, words, span=None, logarithmic=False):
+        super().__init__("Histogram", "histogram", parent, size=(1000, 600))
         self.setAttribute(Qt.WA_DeleteOnClose)
-        set_hand_cursor(self)
-        fit_to_screen(self, 800, 600)
-        layout = dialog_layout(self)
+        self.setWindowTitle(f"Histogram — {words.split(' · ')[0]}")
+        self.histogram, self.bars, self.curves = histogram, None, ()
+        self.set_subject(words)
+        self.head.subject.setToolTip(histogram.title)
+        self.copy_button = self.add_step("Copy", self.copy)
+        self.copy_button.setToolTip("Copy the bars: a spreadsheet takes them as cells")
+        self.save_button = QPushButton("Save…")
+        self.save_button.setToolTip("Save the bars as a table, or the plot as a figure")
+        self.save_menu(self.save_button)
+        self.add_step(self.save_button)
 
-        # (constrained: the labels stay in the figure at any window size)
-        self.figure = Figure(figsize=(8, 5), layout="constrained")
-        self.canvas = FigureCanvas(self.figure)
-        canvas_ground(self.canvas)
-        self.canvas.setMinimumSize(400, 220)
-        layout.addWidget(self.canvas, stretch=1)
+        self.plot = HistogramPlot(220)
+        view = QWidget()
+        beside = QHBoxLayout(view)
+        beside.setContentsMargins(SPACE_L, SPACE_L, 0, SPACE_L)
+        beside.setSpacing(SPACE_XL)
+        beside.addWidget(self.plot, 1)
+        beside.addWidget(self._settings())
+        self.set_view(view)
+        QShortcut(QKeySequence(Qt.Key_Escape), self, self.close)
 
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
-        self._name(row, "Bins")
-        self.bins = QSpinBox()
-        self.bins.setRange(10, 500)
-        self.bins.setValue(50)
-        self.bins.setToolTip("How many bars the pixels are counted in")
-        row.addWidget(self.bins)
-        self.log = self._check(row, "Log scale", "The counts on a logarithmic scale, for the few pixels at the ends")
-        self.marks = self._check(
-            row, "Mean and σ", "Lines at the mean, the median and one standard deviation either side of the mean"
-        )
-        self.marks.setChecked(True)
-        row.addSpacing(SPACE_M)
-        self._name(row, "Fit")
-        self.gaussian = self._check(row, "Gaussian", "Fit a Gaussian to the bars, as noise has them")
-        self.poisson = self._check(row, "Poisson", "The Poisson distribution with the pixels' mean, for an image of counts")
-        row.addStretch()
-        layout.addLayout(row)
-
-        stat_row(
-            [
-                ("Min", readable_number(np.min(values))),
-                ("Max", readable_number(np.max(values))),
-                ("Mean", readable_number(self.mean)),
-                ("Median", readable_number(np.median(values))),
-                ("Std dev", readable_number(self.std)),
-                ("Pixels", f"{values.size:,}"),
-            ],
-            layout,
-        )
-
-        self.fits = QLabel()  # what the fits found
-        self.fits.setWordWrap(True)
-        self.fits.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.fits.hide()
-        layout.addWidget(self.fits)
-
-        box, buttons = button_bar(secondary=("Close", self.accept))
-        buttons["Close"].setAutoDefault(False)  # (Enter ends the typing of the bins)
-        layout.addWidget(box)
-
-        # Holding the arrows of Bins must not queue a drawing per step
+        # Holding the arrows of Bars must not queue a count per step
         self._settle = QTimer(self)
         self._settle.setSingleShot(True)
         self._settle.setInterval(SETTLE_MS)
-        self._settle.timeout.connect(self.draw)
-        self.finished.connect(self._settle.stop)
+        self._settle.timeout.connect(self.count)
         self.bins.valueChanged.connect(lambda _bins: self._settle.start())
-        for check in (self.log, self.marks, self.gaussian, self.poisson):
-            check.toggled.connect(lambda _on: self.draw())
-        themed(self, lambda _palette: self.draw())
+        self.span.span = span
+        self.logarithmic.setChecked(logarithmic)
+        self.span.changed.connect(self.count)
+        for switch in (self.logarithmic, self.marked, *self.switches.values()):
+            switch.toggled.connect(lambda _on: self.count())
+        self.count()
+
+    def _settings(self):
+        column = QWidget()
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, SPACE_L, 0)
+        layout.setSpacing(SPACE_S)
+        self.span = SpanFields()
+        layout.addWidget(self.span)
+        line, name = QHBoxLayout(), QLabel("Bars")
+        line.setSpacing(SPACE_S)
+        name.setObjectName("Label")
+        name.setFixedWidth(self.span.name.sizeHint().width())
+        self.bins = QSpinBox()
+        self.bins.setRange(FEWEST, MOST)
+        self.bins.setValue(BINS)
+        self.bins.setToolTip("How many bars the pixels are counted in")
+        name.setBuddy(self.bins)
+        line.addWidget(name)
+        line.addWidget(self.bins)
+        line.addStretch()
+        layout.addLayout(line)
+        self.logarithmic = self._switch(layout, LOGARITHMIC, LOGARITHMIC_TIP)
+        self.marked = self._switch(
+            layout, "Mean, median and σ", "Lines at the mean, the median and one standard deviation either side of the mean"
+        )
+        self.marked.setChecked(True)
+
+        layout.addSpacing(SPACE_L)
+        compared = Section("Compare with")
+        self.switches, self.said = {}, {}
+        for name, tip in CURVES.items():
+            self.switches[name] = self._switch(compared.body, name, tip)
+            said = self.said[name] = QLabel()  # what the fit found
+            said.setObjectName("Hint")
+            said.setWordWrap(True)
+            said.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            said.setContentsMargins(Switch.TRACK.width() + SPACE_S, 0, 0, 0)  # (under the words of its switch)
+            said.hide()
+            compared.body.addWidget(said)
+        layout.addWidget(compared)
+
+        layout.addSpacing(SPACE_L)
+        numbers, histogram = Section("Numbers"), self.histogram
+        self.numbers = ValueRows({name: name for name in NUMBERS}, NUMBERS, values_at=NAMES)
+        self.numbers.setAccessibleName("Numbers of the region")
+        self.numbers.say("Pixels", f"{histogram.values.size:,}", taken=str(histogram.values.size))
+        for name, value in (
+            ("Peak", histogram.high), ("Lowest", histogram.low), ("Mean", histogram.mean), ("Median", histogram.median),
+            ("Standard deviation", histogram.std),
+        ):
+            self.numbers.say(name, readable_number(value), histogram.unit, f"{value:.9g}")
+        numbers.body.addWidget(self.numbers)
+        layout.addWidget(numbers)
+        layout.addStretch()
+        page = ScrollPage(column)
+        page.setFixedWidth(COLUMN + SPACE_L)
+        return page
 
     @staticmethod
-    def _name(row, text):
-        label = QLabel(text)
-        label.setObjectName("Label")
-        row.addWidget(label)
+    def _switch(layout, text, tip):
+        switch = Switch(text)
+        switch.setToolTip(tip)
+        layout.addWidget(switch, 0, Qt.AlignLeft)
+        return switch
 
-    @staticmethod
-    def _check(row, text, tip):
-        check = QCheckBox(text)
-        check.setToolTip(tip)
-        row.addWidget(check)
-        return check
+    def _drawn(self):
+        return {"logarithmic": self.logarithmic.isChecked(), "marked": self.marked.isChecked(), "curves": self.curves}
 
-    def draw(self):
-        with busy("Drawing the histogram…", self):
-            if sip.isdeleted(self):  # (busy handles what waited: the pane was closed, and this with it)
-                return
-            palette = theme_manager.palette
-            self.figure.clear()
-            ax = self.figure.add_subplot(111)
-            counts, edges, _bars = ax.hist(
-                self.values,
-                bins=self.bins.value(),
-                color=palette["curve"],
-                edgecolor=palette["window"],
-                alpha=0.7,
-            )
-            if self.marks.isChecked():
-                line = dict(color=palette["text_2"], linewidth=1.5)
-                ax.axvline(self.mean, linestyle="-", label="Mean", **line)
-                ax.axvline(np.median(self.values), linestyle="--", label="Median", **line)
-                for value, label in ((self.mean - self.std, "Mean ± σ"), (self.mean + self.std, None)):
-                    ax.axvline(value, linestyle=":", label=label, **line)
-            found = []
-            if self.gaussian.isChecked():
-                found.append(self._fit_gaussian(ax, counts, edges, palette["warning"]))
-            if self.poisson.isChecked():
-                found.append(self._compare_poisson(ax, counts, edges, palette["success"]))
-            if self.log.isChecked():
-                ax.set_yscale("log")
-                ax.set_ylim(bottom=0.5)  # (a curve goes on to nothing, a bar has a pixel)
-            ax.set_title(self.title, wrap=True)
-            ax.set_xlabel(self.name)
-            ax.set_ylabel("Pixels")
-            ax.grid(True, alpha=0.3)
-            # Above the axes, where it covers no bars
-            if ax.get_legend_handles_labels()[0]:
-                self.figure.legend(
-                    loc="outside upper center",
-                    ncols=5,
-                    frameon=False,
-                    fontsize=FONT_CAPTION,
-                    labelcolor=palette["text_2"],
-                )
-            style_figure(self.figure)
-            self.canvas.draw()
-            self.fits.setText("\n".join(found))
-            self.fits.setVisible(bool(found))
+    def count_now(self):
+        if self._settle.isActive():
+            self.count()
 
-    def _fit_gaussian(self, ax, counts, edges, colour):
-        """Fits a Gaussian to the bars and draws it. Returns what was found."""
-        from scipy.optimize import curve_fit
+    def count(self):
+        """Count the values in the bars that are set, and show them."""
+        self._settle.stop()
+        histogram = self.histogram
+        self.bars = bars = histogram.bars(self.bins.value(), self.span.span)
+        self.span.show_counted(bars)
+        ways = {"Gaussian": histogram.gaussian, "Poisson": histogram.poisson}
+        self.curves = [ways[name](bars) for name, switch in self.switches.items() if switch.isChecked()]
+        found = {curve.name: curve.said for curve in self.curves}
+        for name, said in self.said.items():
+            said.setText(found.get(name, ""))
+            said.setVisible(name in found)
+        self.plot.show_bars(histogram, bars, **self._drawn())
 
-        if self.std == 0:
-            return "Gaussian: every pixel has the same value"
-        middles = (edges[:-1] + edges[1:]) / 2
-        try:
-            best, covariance = curve_fit(
-                _gaussian, middles, counts, p0=(np.max(counts), self.mean, self.std), maxfev=5000
-            )
-        except (RuntimeError, ValueError):
-            return "Gaussian: the bars do not follow one"
-        errors = np.sqrt(np.diag(covariance))
-        if not np.isfinite(errors).all():
-            return "Gaussian: there are too few bars to fit one"
-        best[2] = abs(best[2])  # (its square is what is fitted)
-        xs = np.linspace(edges[0], edges[-1], 300)
-        ax.plot(xs, _gaussian(xs, *best), color=colour, linewidth=2, label="Gaussian")
-        peak, mean, sigma = (
-            f"{readable_number(value)} ± {readable_number(error, 2)}" for value, error in zip(best, errors)
-        )
-        fit = _reduced_chi_squared(counts, _gaussian(middles, *best), 3)
-        return (
-            f"Gaussian: mean {mean}{self.unit}, σ {sigma}{self.unit}, peak {peak} pixels "
-            f"· reduced χ² {readable_number(fit, 3)}"
-        )
-
-    def _compare_poisson(self, ax, counts, edges, colour):
-        """Draws the Poisson distribution of the pixels' mean. Returns how
-        well it goes with the bars."""
-        from scipy.stats import poisson
-
-        if self.mean <= 0:
-            return "Poisson: there is none for a mean of 0 or less"
-        in_a_bar = self.values.size * (edges[1] - edges[0])
-        # At most a curve's worth of points: on a map in K every whole number
-        # in the range would not fit in memory
-        low, high = max(0, int(edges[0])), int(edges[-1])
-        xs = np.unique(np.linspace(low, high, min(high - low + 1, POISSON_POINTS)).round())
-        ax.plot(xs, poisson.pmf(xs, self.mean) * in_a_bar, color=colour, linewidth=2, label="Poisson")
-        middles = ((edges[:-1] + edges[1:]) / 2).astype(int)
-        fit = _reduced_chi_squared(counts, poisson.pmf(middles, self.mean) * in_a_bar, 1)
-        return f"Poisson: λ {readable_number(self.mean)}, the pixels' mean · reduced χ² {readable_number(fit, 3)}"
+    def closeEvent(self, event):
+        self._settle.stop()
+        super().closeEvent(event)

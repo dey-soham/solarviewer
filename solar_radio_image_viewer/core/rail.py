@@ -9,13 +9,9 @@ from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import (
     QAction,
     QActionGroup,
-    QFrame,
     QHBoxLayout,
-    QLayout,
     QMenu,
-    QSizePolicy,
     QToolButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -23,41 +19,19 @@ from ..processing.dependencies import NO_COORDINATES
 from ..processing.plot_style import USUAL_DIAMETER
 from ..shape_annotations import pixel_scales_deg
 from ..tools import RegionMode
-from ..ui.controls import ToolButton, _colour
+from ..ui.controls import _colour
 from ..ui.errors import ITSELF_NEEDED
-from ..ui.icons import draw_icon
-from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_S, SPACE_XS, text_font, theme_manager
+from ..ui.rail import TOOL, ZOOM, Rail, SmallTool, rail_tool
+from ..ui.styles import FONT_CAPTION, RADIUS_S, SPACE_S, text_font
 from ..ui.widgets import rule
 from .composite_controls import BUTTON_TIP
 from .playback import APART, ENDS_MOVIE
 from .tool_card import ToolCardMixin
 
-WIDTH = 88  # of the column, with the line at its right
-TOOL = QSize(80, 48)  # a button of it, 4 from both sides
-ZOOM = QSize(WIDTH - 2, 28)  # the row with the per cent, which needs all there is
-
 SUN_RADII = 1.15  # from the Sun's middle to the edge of the view "The Sun"
 # A radio image shows more of the Sun than its disk: this far, in arcminutes, and
 # this far from the middle of an image that does not say where the Sun is
 RADIO_SUN = 30
-
-
-class _SmallTool(ToolButton):
-    """A tool that is its icon alone, for what every program has (− and +)."""
-
-    SIZE = QSize(24, ZOOM.height())
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        offered = self.isEnabled()
-        if offered and (self.isDown() or self.underMouse()):
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(_colour("fill_hover" if self.isDown() else "fill"))
-            painter.drawRoundedRect(QRectF(self.rect()), RADIUS_S, RADIUS_S)
-        ink = "text_off" if not offered else "text" if self.underMouse() else "text_2"
-        at = QRectF((self.width() - 14) / 2, (self.height() - 14) / 2, 14, 14)
-        draw_icon(painter, self._icon, at, theme_manager.palette[ink])
 
 
 class ZoomButton(QToolButton):
@@ -70,7 +44,7 @@ class ZoomButton(QToolButton):
         self.setText("—")
         self.setAccessibleName("Zoom")
         self.setToolTip("Zoom: how close the picture is; at 100% all its width is in view. Click for the ways to zoom")
-        self.setFixedSize(ZOOM.width() - 2 * _SmallTool.SIZE.width(), ZOOM.height())
+        self.setFixedSize(ZOOM.width() - 2 * SmallTool.SIZE.width(), ZOOM.height())
 
     def shown(self):
         """The text as there is room for it: of a thousand per cent and more,
@@ -97,51 +71,6 @@ class ZoomButton(QToolButton):
         painter.setFont(text_font(FONT_CAPTION, "medium"))
         painter.setPen(_colour("text_off" if not offered else "text" if self.underMouse() else "text_2"))
         painter.drawText(self.rect(), Qt.AlignCenter, self.shown())
-
-
-class Rail(QFrame):
-    """The column. In a window too low for all of it the row with the per cent
-    goes first (the wheel and the keys do the same), then the Ruler and the
-    Profile stand behind one button."""
-
-    def __init__(self):
-        super().__init__()
-        self.setObjectName("Rail")
-        self.setFixedWidth(WIDTH)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(1, SPACE_S, 0, SPACE_S)  # (the line at the right is the other 1)
-        layout.setSpacing(SPACE_XS)
-        layout.setSizeConstraint(QLayout.SetNoConstraint)  # (it gives way: see minimumSizeHint)
-        layout.addStretch()
-        self._parts = []  # (a widget, the steps in which it is there)
-        self._step = 0
-
-    def add(self, part, steps=(0, 1, 2)):
-        """``part`` under those before it, there in these ``steps``: 0 where
-        there is room for all, 2 where there is least."""
-        self._parts.append((part, steps))
-        self.layout().insertWidget(self.layout().count() - 1, part, 0, Qt.AlignHCenter)
-        part.setVisible(0 in steps)  # (not before it has its place: it would be a window of its own)
-
-    def _need(self, step):
-        """The height of what is there in this step."""
-        heights = [max(part.minimumHeight(), 1) for part, steps in self._parts if step in steps]
-        return sum(heights) + (len(heights) - 1) * SPACE_XS + 2 * SPACE_S
-
-    def sizeHint(self):
-        return QSize(WIDTH, self._need(0))
-
-    def minimumSizeHint(self):
-        return QSize(WIDTH, self._need(2))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        step = next((step for step in (0, 1) if self._need(step) <= self.height()), 2)
-        if step != self._step:
-            self._step = step
-            for part, steps in self._parts:
-                part.setVisible(step in steps)
 
 
 class RailMixin(ToolCardMixin):
@@ -264,27 +193,22 @@ class RailMixin(ToolCardMixin):
         self.setup_tools()
         rail = Rail()
 
-        def tool(action, icon, word, **more):
-            button = ToolButton(action, icon, word, **more)
-            button.setFixedSize(TOOL)
-            return button
-
-        rail.add(tool(self.pan_action, "hand", "Move"))
-        self.region_button = tool(self.rect_action, "region", "Region")
+        rail.add(rail_tool(self.pan_action, "hand", "Move"))
+        self.region_button = rail_tool(self.rect_action, "region", "Region")
         rail.add(self.region_button)
-        rail.add(tool(self.ruler_action, "ruler", "Ruler"), steps=(0, 1))
-        rail.add(tool(self.profile_action, "profile", "Profile"), steps=(0, 1))
+        rail.add(rail_tool(self.ruler_action, "ruler", "Ruler"), steps=(0, 1))
+        rail.add(rail_tool(self.profile_action, "profile", "Profile"), steps=(0, 1))
         self.more_tools_action = self._tool_action("More tools: the Ruler and the Profile")
-        self.more_tools_button = tool(self.more_tools_action, "ellipsis", "More", more=True)
+        self.more_tools_button = rail_tool(self.more_tools_action, "ellipsis", "More", more=True)
         self.more_tools_button.clicked.connect(self._offer_more_tools)
         self.more_tools_button.moreRequested.connect(self._offer_more_tools)
-        rail.add(tool(self.annotate_action, "pencil", "Annotate"))
+        rail.add(rail_tool(self.annotate_action, "pencil", "Annotate"))
         rail.add(self.more_tools_button, steps=(2,))
         line = rule()
         line.setFixedWidth(TOOL.width())
         rail.add(line)
-        whole = tool(self.reset_view_action, "maximize", "Whole image")
-        sun = tool(self.sun_action, "sun", "The Sun")
+        whole = rail_tool(self.reset_view_action, "maximize", "Whole image")
+        sun = rail_tool(self.sun_action, "sun", "The Sun")
         rail.add(whole)
         rail.add(sun)
 
@@ -295,8 +219,8 @@ class RailMixin(ToolCardMixin):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        farther = _SmallTool(self.zoom_out_action, "minus", "Zoom out")
-        closer = _SmallTool(self.zoom_in_action, "plus", "Zoom in")
+        farther = SmallTool(self.zoom_out_action, "minus", "Zoom out")
+        closer = SmallTool(self.zoom_in_action, "plus", "Zoom in")
         for part in (farther, self.zoom_label, closer):
             layout.addWidget(part)
         rail.add(row, steps=(0,))

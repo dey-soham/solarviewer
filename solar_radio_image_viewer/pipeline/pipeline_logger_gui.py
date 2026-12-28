@@ -1,6 +1,6 @@
 """
-The log viewer: the lines of a log file in a table, filtered and searched,
-and followed while the file grows.
+The window Log files: the lines of a log in a table, by level and by what is
+searched for, and followed while the file grows.
 
 It can be used while the pipeline is running to monitor progress, or after a
 run to analyze its log. ``log_lines`` reads the lines: a LogFileLoader those
@@ -13,7 +13,6 @@ Date: April 2025
 
 import csv
 import glob
-import html
 import logging
 import os
 import re
@@ -27,9 +26,12 @@ from queue import Empty, Queue
 
 from PyQt5.QtCore import (
     QAbstractTableModel,
+    QEvent,
     QItemSelectionModel,
     QModelIndex,
+    QPointF,
     QRect,
+    QRectF,
     QSettings,
     QSize,
     Qt,
@@ -37,20 +39,16 @@ from PyQt5.QtCore import (
     QTimer,
     pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QTextDocument
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QKeySequence, QPainter, QTextLayout, QTextOption
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAction,
     QApplication,
-    QComboBox,
-    QDialog,
     QFileDialog,
-    QFrame,
-    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
-    QMainWindow,
     QMenu,
     QMessageBox,
     QPushButton,
@@ -66,27 +64,34 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..app_logging import LOG_FILE
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
+from ..ui.card import Card
 from ..ui.controls import Switch
-from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
-from ..ui.icons import add_icon, as_search_field, set_icon
+from ..ui.empty_canvas import Small, Start
+from ..ui.errors import message_box
+from ..ui.file_viewer import EmptyPage, FileViewer
+from ..ui.icons import as_search_field, set_icon
+from ..ui.messages import toast
+from ..ui.recent_files import LOGS
 from ..ui.saving import ask_save_path
 from ..ui.styles import (
     FONT_CAPTION,
-    MONO_FAMILY,
     SPACE_L,
     SPACE_M,
     SPACE_S,
+    SPACE_XS,
+    mono_font,
     set_hand_cursor,
     set_tone,
+    text_font,
     theme_manager,
-    themed,
 )
-from ..ui.widgets import ElidedLabel, PathEdit, StatusBar, button_bar, dialog_layout, empty_page, kicker, vrule
-from .log_lines import ERROR, LEVELS, LogLines, log_entry
+from ..ui.widgets import link_button, quiet_button, segmented
+from ..utils.saved_settings import saved
+from .log_lines import ERROR, INFO, LEVELS, LogLines, log_entry
 from .spectra_common import write_replacing
 
 logger = logging.getLogger(__name__)
@@ -96,66 +101,44 @@ RANK_ROLE = Qt.UserRole  # of a row: its place in LEVELS
 
 SEARCH_PAUSE_MS = 250  # the search runs once typing pauses this long
 FILTER_BUSY_LINES = 500000  # filtering a log this long is a noticeable wait
-LOAD_REPORT_LINES = 20000  # a load reports and looks for Cancel this often
+LOAD_REPORT_LINES = 20000  # a load reports and looks for Stop this often
 TAIL_BYTES = 256  # of what was read, kept to know the file by
 ROW_HEIGHT = 24
+MOST_LINES = 20  # that one message goes on over, where long ones are wrapped
+LAST_LINES = 100  # shown while only the last are, until another number is set
 LAST_FOLDER = "log_viewer/last_folder"  # (setting) where opening a log starts
+WRAP = "log_viewer/wrap"  # (setting) whether long messages are wrapped
+
+# What a level is called on its track, and what is seen with it
+TRACK = (
+    ("All", "every line, those too that only help to find faults in a program (DEBUG)"),
+    ("Info", "all lines but the DEBUG ones, which only help to find faults in a program"),
+    ("Warnings", "warnings and errors"),
+    ("Errors", "errors, each with all the lines that belong to it"),
+    ("Critical", "only what stopped a program (CRITICAL or FATAL)"),
+)
+ABOUT = "A log is what a program wrote while it worked: what it did, when, and what went wrong."
+WHICH = (
+    "Those of the SIMPL pipeline, of CASA and of SolarViewer are read with their times and levels, "
+    "and any other text as it stands."
+)
+OWN_LOG = "What SolarViewer itself has written, to look for what went wrong in it"
+FOLLOWS = "New lines are shown as they are written"
+DOES_NOT_FOLLOW = "New lines are not shown: “Follow” is off"
 
 _ALIVE = set()  # running threads, which can outlive the window on a dead disk
-
-# (section, rows of (name, what it does), the role of the name), in two columns
-HELP = (
-    (
-        ("Filters", (
-            ("Minimum level", "Hides the lines below it. A traceback goes with its error"),
-            ("Search", "Keeps the lines with a text in their source, level or message;\n"
-                       "in their time too, if the text has a colon (10:20)"),
-            ("Regex", "The text is a regular expression: SB0(12|13) finds both"),
-            ("Last", "The newest of the lines that pass the other filters"),
-        ), "Strong"),
-        ("While the log grows", (
-            ("Auto-scroll", "Goes to new lines as they come, until you scroll up"),
-            ("Auto-refresh", "Shows new lines as they are written"),
-        ), "Strong"),
-    ),
-    (
-        ("Lines", (
-            ("Ctrl+F", "Search (or just type)"),
-            ("Esc", "Clear the filters"),
-            ("Ctrl+T", "Only the last lines, or all"),
-            ("Ctrl+.", "Next error"),
-            ("Ctrl+,", "Previous error"),
-            ("Home", "First line"),
-            ("End", "Last line"),
-            ("Ctrl+C", "Copy the lines selected"),
-        ), "Key"),
-        ("File", (
-            ("Ctrl+O", "Open a log file"),
-            ("F5", "Read it again"),
-            ("Ctrl+E", "Export as CSV"),
-            ("F1", "This help"),
-            ("Ctrl+Q", "Close the window"),
-        ), "Key"),
-    ),
-)
-HELP_NOTE = (
-    "It reads logs whose lines start with a time and a level, such as those of the SIMPL "
-    "pipeline, CASA and SolarViewer. A line without them is shown under the line it follows, "
-    "and hidden or shown with it. To see the lines around one that was searched for, select it "
-    "and clear the filters. A log file can also be dropped on the window."
-)
 
 
 def counted(number):
     return "1 line" if number == 1 else f"{number:,} lines"
 
 
-def why_not(error):
-    """Why a log file could not be read, in a sentence."""
-    if isinstance(error, FileNotFoundError):
-        return "There is no such file."
+def why_not(error, deed="read it"):
+    """Why a log file could not be read, or a table not written, in a sentence."""
     if isinstance(error, IsADirectoryError):
-        return "It is a folder, not a log file."
+        return "It is a folder."
+    if isinstance(error, PermissionError):
+        return f"You have no permission to {deed}."
     said = getattr(error, "strerror", None) or str(error) or type(error).__name__
     return said if said.endswith(".") else f"{said}."
 
@@ -184,7 +167,7 @@ def lines_from(path, start=0):
 
 class LogFileLoader(QThread):
     """Reads a whole log file and hands over its entries at the end, so what
-    the window shows stays as it is until the new file is there, and Cancel
+    the window shows stays as it is until the new file is there, and Stop
     (``stop``) leaves it alone. ``task`` is the Activity to report to."""
 
     loaded = pyqtSignal(object, object)  # entries, how many bytes the whole lines have
@@ -205,8 +188,10 @@ class LogFileLoader(QThread):
 
     def run(self):
         try:
-            megabytes = max(1, os.path.getsize(self.path) // 1000000)
-            self.task.update(done=0, total=megabytes)
+            megabytes = os.path.getsize(self.path) // 1000000
+            if megabytes > 1:
+                name = os.path.basename(self.path)
+                self.task.update(label=f"Reading {name}, {megabytes:,} MB…", done=0, total=megabytes)
             entries = []
             count = 0
             with open(self.path, "rb") as f:
@@ -260,7 +245,7 @@ class LogMonitorThread(QThread):
         self._lines = LogLines()
         self.last_file_check = 0
         self.file_check_interval = 0.5  # Check file every 0.5 seconds
-        self.following = True  # False: the file is left alone (Auto-refresh off)
+        self.following = True  # False: the file is left alone (Follow is off)
         self.generation = 0  # bumped when another file or position is set
         self._lock = threading.Lock()  # never held during a read
         _ALIVE.add(self)
@@ -395,20 +380,52 @@ class LogMonitorThread(QThread):
 # ------------------------------------------------------------------ the table
 
 
+class LineNumbers(QHeaderView):
+    """The number of each line in the log, beside the first line of its row."""
+
+    def __init__(self):
+        super().__init__(Qt.Vertical)
+        self.setSectionsClickable(True)
+        self.setMinimumSectionSize(ROW_HEIGHT)
+        self.setDefaultSectionSize(ROW_HEIGHT)
+
+    def sizeHint(self):
+        """Room for the number of the last line of the log, shown or not: the lines
+        stay where they are as the filters change."""
+        lines = len(self.model().log_model.logs) if self.model() is not None else 0
+        digits = max(3, len(str(lines)))
+        return QSize(QFontMetrics(text_font(FONT_CAPTION)).horizontalAdvance("0" * digits) + 2 * SPACE_S, ROW_HEIGHT)
+
+    def paintSection(self, painter, rect, row):
+        palette = theme_manager.palette
+        painter.save()
+        painter.setFont(text_font(FONT_CAPTION))
+        painter.setPen(QColor(palette["text_3"]))
+        number = str(self.model().headerData(row, Qt.Vertical))
+        painter.drawText(rect.adjusted(0, 0, -SPACE_S, ROW_HEIGHT - 1 - rect.height()), Qt.AlignRight | Qt.AlignVCenter, number)
+        painter.restore()
+
+
 class LogTableWidget(QTableView):
     """The table of the lines. Each column has room for its longest text, and
     the message column the spare width as well; when they do not fit, the
     table scrolls sideways, but not because of the line selected. A long
     source, as one of CASA's that names a file, is cut before that: the
-    messages have at least half of the table."""
+    messages have at least half of the table. ``wrapped``: a message that is
+    too long goes on in further lines of its row instead."""
 
     SOURCE, MESSAGE = 2, 3
     typed = pyqtSignal(str)  # text typed in the table: a search
 
     def __init__(self):
         super().__init__()
+        self.setAccessibleName("The lines of the log")
+        self.wrapped = False
+        self.over = -1  # the row under the pointer
+        self._fits_rows = False  # it is about to
         self._needed = [0] * (self.MESSAGE + 1)  # the width of each column's texts
         self._fitted = {}  # column: the width it was given
+        self.setVerticalHeader(LineNumbers())
         self.horizontalHeader().sectionResized.connect(self._on_resized)
 
     def fit_columns(self, widths):
@@ -434,15 +451,20 @@ class LogTableWidget(QTableView):
     def _fit_message_column(self):
         header = self.horizontalHeader()
         others = sum(header.sectionSize(column) for column in range(self.MESSAGE))
-        self.setColumnWidth(self.MESSAGE, max(self._needed[self.MESSAGE], self.viewport().width() - others))
+        needed = LEAST_MESSAGE if self.wrapped else self._needed[self.MESSAGE]
+        self.setColumnWidth(self.MESSAGE, max(needed, self.viewport().width() - others))
 
     def _on_resized(self, column, _old, _new):
         if column != self.MESSAGE:
             self._fit_message_column()
 
     def resizeEvent(self, event):
+        bar = self.verticalScrollBar()
+        at_end = 0 < bar.maximum() == bar.value()
         super().resizeEvent(event)
         self._fit()
+        if at_end:  # (which stays in view as the window gets smaller)
+            self.scrollToBottom()
 
     def rowCount(self):
         return self.model().rowCount()
@@ -450,9 +472,80 @@ class LogTableWidget(QTableView):
     def currentRow(self):
         return self.currentIndex().row()
 
+    def viewportEvent(self, event):
+        """The row under the pointer is lit, and not one cell of it."""
+        kind = event.type()
+        if kind in (QEvent.HoverEnter, QEvent.HoverMove, QEvent.HoverLeave):
+            row = -1 if kind == QEvent.HoverLeave else self.rowAt(event.pos().y())
+            before, self.over = self.over, row
+            for one in {before, row} - {-1} if row != before else ():
+                self.viewport().update(0, self.rowViewportPosition(one), self.viewport().width(), self.rowHeight(one))
+        return super().viewportEvent(event)
+
+    # --- the rows of wrapped messages
+    def set_wrapped(self, on):
+        """Whether long messages go on in further lines."""
+        self.wrapped = on
+        self.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)  # (every row has that height again)
+        self._fit_message_column()
+        self.updateGeometries()
+
+    def updateGeometries(self):
+        super().updateGeometries()
+        self._fit_rows_in_view()
+
+    def scrollContentsBy(self, dx, dy):
+        super().scrollContentsBy(dx, dy)
+        if dy:
+            self._fit_rows_in_view()
+
+    def _fit_rows_in_view(self):
+        """The rows in view as high as their messages need. (Those of a long
+        log all at once would take minutes: a row that comes into view has its
+        height then. The table scrolls by rows, so that the first one in view
+        stays where it is.)"""
+        if not self.wrapped or self._fits_rows or self.model() is None:
+            return
+        self._fits_rows, bar = True, self.verticalScrollBar()
+        try:
+            for _ in range(5):  # (higher ones push others out of view, lower ones let some in)
+                at_end = bar.value() == bar.maximum() > 0
+                if not self._fit_rows(*((self.rowCount() - 1, -1) if at_end else (bar.value(), 1))):
+                    break
+                super().updateGeometries()  # (so far it scrolls now)
+                if at_end:
+                    bar.setValue(bar.maximum())
+        finally:
+            self._fits_rows = False
+
+    def _fit_rows(self, row, step):
+        """The row ``row`` and those after it, or for a ``step`` of -1 before
+        it, as high as they need to be, until they fill the view. Returns
+        whether one of them had another height."""
+        header, room, changed = self.verticalHeader(), self.viewport().height(), False
+        header.setUpdatesEnabled(False)  # (else each would work out where all the rows are)
+        while room > 0 and 0 <= row < self.rowCount():
+            height = self._height_of(row)
+            if height != header.sectionSize(row):
+                header.resizeSection(row, height)
+                changed = True
+            room -= height
+            row += step
+        header.setUpdatesEnabled(True)
+        return changed
+
+    def _height_of(self, row):
+        index = self.model().index(row, self.MESSAGE)
+        width = self.columnWidth(self.MESSAGE) - 2 * TEXT_LEFT
+        layout = laid_out(index.data(), index.data(Qt.FontRole), width, MOST_LINES)
+        return ROW_HEIGHT + round(height_of(layout) - layout.lineAt(0).height())
+
+    # --- where it stands
     def scrollTo(self, index, hint=QAbstractItemView.EnsureVisible):
         # (the scroll bar may still end where the rows before did)
         self.executeDelayedItemsLayout()
+        if self.wrapped and self._fit_rows(index.row(), -1):  # (which tells how far to go for it)
+            super().updateGeometries()
         # Capture current horizontal scroll position
         h_val = self.horizontalScrollBar().value()
         # Perform standard scroll (handles vertical positioning smoothly)
@@ -468,11 +561,43 @@ class LogTableWidget(QTableView):
 
 
 TEXT_LEFT = SPACE_S + 3  # of a cell's text, under its column's title
+LEAST_MESSAGE = 200  # pixels: narrower, a wrapped message would be a tower of words
 
 
 def cell_width(texts, font):
     """The width of a cell with room for the longest of ``texts``."""
     return max(map(QFontMetrics(font).horizontalAdvance, texts), default=0) + 2 * TEXT_LEFT + 4
+
+
+def laid_out(text, font, width, most=1):
+    """``text`` as it is painted: a QTextLayout of one line or, for ``most`` > 1,
+    of as many lines of ``width`` pixels as it takes. What is beyond that is left
+    out: a line of a log can be endless."""
+    text = text.expandtabs()
+    seen = most * (int(width / max(1, QFontMetricsF(font).horizontalAdvance(" "))) + 1)
+    layout = QTextLayout(text[: max(seen, 200)], font)
+    option = QTextOption()
+    option.setWrapMode(QTextOption.NoWrap if most == 1 else QTextOption.WrapAtWordBoundaryOrAnywhere)
+    layout.setTextOption(option)
+    layout.beginLayout()
+    top = 0.0
+    for _ in range(most):
+        line = layout.createLine()
+        if not line.isValid():
+            break
+        line.setLineWidth(1e6 if most == 1 else max(width, 1))
+        line.setPosition(QPointF(0, top))
+        top += line.height()
+    layout.endLayout()
+    last = layout.lineAt(layout.lineCount() - 1)
+    if most > 1 and last.textStart() + last.textLength() < len(text):
+        return laid_out(text[: last.textStart() + last.textLength() - 2].rstrip() + "…", font, width, most)
+    return layout
+
+
+def height_of(layout):
+    last = layout.lineAt(layout.lineCount() - 1)
+    return last.y() + last.height()
 
 
 def paint_empty_cell(option, index, painter, delegate):
@@ -481,240 +606,107 @@ def paint_empty_cell(option, index, painter, delegate):
     cell = QStyleOptionViewItem(option)
     delegate.initStyleOption(cell, index)
     cell.text = ""
+    over = cell.widget is not None and index.row() == cell.widget.over
+    cell.state = cell.state | QStyle.State_MouseOver if over else cell.state & ~QStyle.State_MouseOver
     style = cell.widget.style() if cell.widget else QApplication.style()
     style.drawControl(QStyle.CE_ItemViewItem, cell, painter, cell.widget)
+    # (the style's own rule leaves a notch between one cell and the next)
+    painter.fillRect(cell.rect.adjusted(0, cell.rect.height() - 1, 0, 0), QColor(theme_manager.palette["line"]))
     return cell
 
 
-class CellDelegate(QStyledItemDelegate):
-    """A cell that opens to copy a part of its text; nothing in it changes."""
+class TextDelegate(QStyledItemDelegate):
+    """The text of a cell in the colour ``ink``, with what is searched for marked
+    in it: ``found(text)`` has where that is, as (start, end) of each. A cell opens
+    to copy a part of its text; nothing in it changes."""
+
+    def __init__(self, ink, found):
+        super().__init__()
+        self._ink, self._found = ink, found
 
     def createEditor(self, parent, _option, _index):
         editor = QLineEdit(parent)
         editor.setReadOnly(True)
         return editor
 
-
-class LogLevelDelegate(CellDelegate):
-    """The level cell: the word, on a tone's ground for what needs attention.
-    The further lines of an entry have the ground alone."""
-
-    # by rank: (text, ground, bold)
-    LOOKS = (
-        ("text_3", None, False),
-        ("text", None, False),
-        ("text", "warning_soft", False),
-        ("text", "error_soft", False),
-        ("text", "error_soft", True),
-    )
+    def _layout(self, option, index):
+        """The text as it is painted in the QRect of ``option``."""
+        room = option.rect.width() - 2 * TEXT_LEFT
+        return laid_out(QFontMetrics(option.font).elidedText(index.data(), Qt.ElideRight, room), option.font, room)
 
     def paint(self, painter, option, index):
-        """Custom painting for log level cells."""
         palette = theme_manager.palette
-        text, ground, bold = self.LOOKS[index.data(RANK_ROLE)]
-        selected = option.state & QStyle.State_Selected
         painter.save()
-        if ground and not selected:
-            painter.fillRect(option.rect, QColor(palette[ground]))
         cell = paint_empty_cell(option, index, painter, self)
-        if ground and selected:
-            # A small indicator of the level's ground on the left
-            painter.fillRect(QRect(option.rect.left(), option.rect.top(), 4, option.rect.height()), QColor(palette[ground]))
-
-        font = QFont(cell.font)
-        font.setWeight(QFont.DemiBold if bold else QFont.Normal)
-        painter.setFont(font)
-        painter.setPen(QColor(palette["text" if selected else text]))
-        room = option.rect.adjusted(TEXT_LEFT, 0, 0, -1)  # (above the rule)
-        level = painter.fontMetrics().elidedText(index.data(), Qt.ElideRight, room.width())
-        painter.drawText(room, Qt.AlignVCenter, level)
+        layout = self._layout(cell, index)
+        painter.setClipRect(option.rect)
+        # (its first line in the middle of a row of one, over the rule)
+        above = (ROW_HEIGHT - 1 - layout.lineAt(0).height()) // 2
+        place = QPointF(option.rect.left() + TEXT_LEFT, option.rect.top() + above)
+        self._mark(painter, layout, place, QColor(palette["accent_soft_press"]))
+        painter.setPen(QColor(palette[self._ink]))
+        layout.draw(painter, place)
         painter.restore()
 
+    def _mark(self, painter, layout, place, colour):
+        """A ground under each place in the text that is searched for."""
+        found = self._found(layout.text())
+        if not found:
+            return
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(colour)
+        for line in map(layout.lineAt, range(layout.lineCount())):
+            first, last = line.textStart(), line.textStart() + line.textLength()
+            for start, end in found:
+                if start < last and end > first:
+                    left, right = (line.cursorToX(at)[0] for at in (max(start, first), min(end, last)))
+                    painter.drawRoundedRect(
+                        QRectF(place.x() + left - 1, place.y() + line.y() - 1, right - left + 2, line.height() + 2), 3, 3
+                    )
 
-class MessageDelegate(CellDelegate):
-    """Custom delegate for picking out the values of a message, in one quiet
-    colour, using HTML and QTextDocument."""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+class MessageDelegate(TextDelegate):
+    """The message: as far as it can be seen, or in several lines."""
 
-        # Syntax highlighting patterns (priority-ordered - first match wins)
-        # More specific patterns come first to avoid false positives
-        self.patterns = [
-            # 1. Quoted strings FIRST - prevent highlighting inside quotes
-            (re.compile(r'("[^"]*"|\'[^\']*\')'), "string"),
-            # 2. Log levels / status keywords (very specific)
-            (
-                re.compile(
-                    r"\b(SUCCESS|FAILED|FAILURE|ERROR|WARNING|CRITICAL|INFO|DEBUG|COMPLETE|COMPLETED|DONE|OK|PASS|PASSED)\b",
-                    re.IGNORECASE,
-                ),
-                "keyword",
-            ),
-            # 3. Timestamps - multiple formats
-            # ISO format: 2025-06-13T10:53:47.579Z
-            (
-                re.compile(
-                    r"\b(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\b"
-                ),
-                "timestamp",
-            ),
-            # CASACORE format: 25-Aug-2014/12:42:00.268
-            (
-                re.compile(
-                    r"\b(\d{1,2}-[A-Za-z]{3}-\d{4}/\d{2}:\d{2}:\d{2}(?:\.\d+)?)\b"
-                ),
-                "timestamp",
-            ),
-            # Time only: 10:53:47.579
-            (re.compile(r"\b(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\b"), "timestamp"),
-            # Date only: 2025-06-13 or 25-Aug-2014
-            (
-                re.compile(r"\b(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Za-z]{3}-\d{4})\b"),
-                "timestamp",
-            ),
-            # 4. File paths (require depth or known extensions)
-            (
-                re.compile(
-                    r"(/[\w.-]+(?:/[\w.-]+)+|/[\w.-]+\.(?:ms|MS|fits|FITS|log|txt|py|sh|conf|json|yaml|yml|csv|h5|hdf5))"
-                ),
-                "path",
-            ),
-            # 5. LOFAR-specific: Station names with antenna type
-            (re.compile(r"\b([CR]S\d{3}(?:HBA\d?|LBA)?)\b", re.IGNORECASE), "station"),
-            # 6. LOFAR-specific: Subbands (SB000-SB999)
-            (re.compile(r"\b(SB\d{1,3})\b", re.IGNORECASE), "subband"),
-            # 7. IP addresses and ports
-            (
-                re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?::\d+)?)\b"),
-                "number",
-            ),
-            # 8. Numbers with units - SHORT forms (space optional)
-            # Note: Order matters - 'ms' before 's' so milliseconds matches first
-            (
-                re.compile(
-                    r"\b(\d+(?:\.\d+)?\s*(?:MHz|kHz|Hz|GHz|THz|ms|μs|us|ns|s|h|min|m|km|Jy|mJy|μJy|uJy|dB|dBm|MB|GB|TB|KB|px|deg|rad|arcsec|arcmin|λ|%|Mλ|kλ))\b",
-                    re.IGNORECASE,
-                ),
-                "number",
-            ),
-            # 9. Numbers with units - LONG forms (time)
-            (
-                re.compile(
-                    r"\b(\d+(?:\.\d+)?\s*(?:seconds?|minutes?|hours?|days?|milliseconds?|microseconds?|nanoseconds?))\b",
-                    re.IGNORECASE,
-                ),
-                "number",
-            ),
-            # 10. Numbers with units - LONG forms (frequency/data)
-            (
-                re.compile(
-                    r"\b(\d+(?:\.\d+)?\s*(?:hertz|megahertz|gigahertz|kilohertz|bytes?|kilobytes?|megabytes?|gigabytes?|terabytes?))\b",
-                    re.IGNORECASE,
-                ),
-                "number",
-            ),
-            # 11. Numbers with units - LONG forms (spatial)
-            (
-                re.compile(
-                    r"\b(\d+(?:\.\d+)?\s*(?:meters?|kilometres?|kilometers?|pixels?|degrees?|radians?|wavelengths?))\b",
-                    re.IGNORECASE,
-                ),
-                "number",
-            ),
-            # 12. Scientific notation (1.23e-4)
-            (re.compile(r"\b(\d+\.\d+[eE][+-]?\d+)\b"), "number"),
-            # 13. Percentages and ratios
-            (re.compile(r"\b(\d+(?:\.\d+)?%|\d+/\d+)\b"), "number"),
-            # 14. UUID/hash patterns (common in logs)
-            (
-                re.compile(
-                    r"\b([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\b",
-                    re.IGNORECASE,
-                ),
-                "hash",
-            ),
-            (re.compile(r"\b([a-f0-9]{32,64})\b", re.IGNORECASE), "hash"),
-            # 15. Function/method names (word followed by parentheses)
-            (re.compile(r"\b([a-zA-Z_]\w*)\("), "function"),
-        ]
-        self._html_cache = {}  # generated HTML, for as long as the theme stays
-        themed(self, self._update_colors)
+    def _layout(self, option, index):
+        table = option.widget
+        if table.wrapped:
+            return laid_out(index.data(), option.font, option.rect.width() - 2 * TEXT_LEFT, MOST_LINES)
+        return laid_out(index.data(), option.font, table.viewport().width() - option.rect.left())
 
-    def _update_colors(self, palette):
-        self.colors = {"default": palette["text"], "value": palette["text"]}
-        self._html_cache.clear()
 
-    def _text_to_html(self, text):
-        """Convert text to HTML with syntax highlighting. Uses cache for performance."""
-        if text in self._html_cache:
-            return self._html_cache[text]
+class LevelDelegate(TextDelegate):
+    """The level: the word, on a ground of its tone for what needs attention,
+    which goes on beside all the further lines of that entry."""
 
-        # Find all matches
-        matches = []
-        for pattern, ptype in self.patterns:
-            for match in pattern.finditer(text):
-                matches.append((match.start(), match.end(), ptype))
+    # by rank: (the ink of the word, the ground, whether it is strong)
+    LOOKS = (
+        ("text_3", None, False),
+        ("text_2", None, False),
+        ("warning", "warning_soft", False),
+        ("error", "error_soft", False),
+        ("error", "error_soft", True),
+    )
 
-        # Sort by position and remove overlaps
-        matches.sort(key=lambda x: x[0])
-        non_overlapping = []
-        last_end = 0
-        for start, end, ptype in matches:
-            if start >= last_end:
-                non_overlapping.append((start, end, ptype))
-                last_end = end
-
-        # Build HTML
-        html_parts = []
-        pos = 0
-        for start, end, ptype in non_overlapping:
-            # Add unhighlighted text before match (escaped)
-            if start > pos:
-                html_parts.append(html.escape(text[pos:start]))
-            # Add highlighted match
-            color = self.colors["value"]
-            html_parts.append(
-                f'<span style="color:{color}">{html.escape(text[start:end])}</span>'
-            )
-            pos = end
-
-        # Add remaining text
-        if pos < len(text):
-            html_parts.append(html.escape(text[pos:]))
-
-        result = "".join(html_parts) if html_parts else html.escape(text)
-
-        # Cache the result (limit cache size)
-        if len(self._html_cache) > 5000:
-            self._html_cache.clear()
-        self._html_cache[text] = result
-
-        return result
+    def __init__(self):
+        super().__init__("text", lambda _text: ())
 
     def paint(self, painter, option, index):
-        """Paint cell using QTextDocument for proper HTML rendering."""
+        palette, rect = theme_manager.palette, option.rect
+        ink, ground, strong = self.LOOKS[index.data(RANK_ROLE)]
         painter.save()
         cell = paint_empty_cell(option, index, painter, self)
-        # A line can be endless: what is far beyond the right edge is left out
-        room, seen = cell.widget.viewport().width() - option.rect.left(), 1000
-        while seen * cell.fontMetrics.horizontalAdvance(" ") < room:
-            seen *= 2
-        text = index.data().expandtabs()[:seen]
-        if text:
-            # When selected, plain text in the selection's colour for readability
-            selected = option.state & QStyle.State_Selected
-            content = html.escape(text) if selected else self._text_to_html(text)
-            doc = QTextDocument()
-            doc.setDefaultFont(cell.font)
-            doc.setDocumentMargin(0)
-            # ("pre" keeps the indentation of code and columns)
-            doc.setHtml(f'<div style="white-space:pre; color:{self.colors["default"]}">{content}</div>')
-            painter.setClipRect(option.rect)
-            # (in the middle of what the rule below leaves)
-            above = (option.rect.height() - 1 - int(doc.size().height())) // 2
-            painter.translate(option.rect.left() + TEXT_LEFT, option.rect.top() + above)
-            doc.drawContents(painter)
+        if ground and option.state & QStyle.State_Selected:  # (whose own ground stays: the tone is at the edge)
+            painter.fillRect(QRect(rect.left(), rect.top(), 4, rect.height()), QColor(palette[ink]))
+        elif ground:
+            painter.fillRect(rect.adjusted(0, 0, 0, -1), QColor(palette[ground]))
+        font = QFont(cell.font)
+        font.setWeight(QFont.DemiBold if strong else QFont.Normal)
+        painter.setFont(font)
+        painter.setPen(QColor(palette[ink]))
+        room = QRect(rect.left() + TEXT_LEFT, rect.top(), rect.width() - TEXT_LEFT, ROW_HEIGHT - 1)
+        painter.drawText(room, Qt.AlignVCenter, QFontMetrics(font).elidedText(index.data(), Qt.ElideRight, room.width()))
         painter.restore()
 
 
@@ -723,16 +715,13 @@ class LogRows(QAbstractTableModel):
     per cell, so that a log of millions of lines costs the window nothing."""
 
     KEYS = ("timestamp", "level", "source", "message")
+    TITLES = ("Time", "Level", "Source", "Message")
 
     def __init__(self, log_model):
         super().__init__()
         self.log_model = log_model
-        names = QApplication.font()
-        names.setPointSize(FONT_CAPTION)
         # As logs are written: a traceback's marks stand under its code
-        fixed = QFont(MONO_FAMILY, FONT_CAPTION)
-        fixed.setFamilies([MONO_FAMILY])  # (or the stylesheet's families win)
-        fixed.setStyleHint(QFont.Monospace)
+        fixed, names = mono_font(FONT_CAPTION), text_font(FONT_CAPTION)
         self.fonts = (fixed, names, names, fixed)
 
     def rowCount(self, parent=_ROOT):
@@ -756,9 +745,7 @@ class LogRows(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if role == Qt.DisplayRole:
-            if orientation == Qt.Horizontal:
-                return self.log_model.COLUMNS[section]
-            return self.log_model.numbers[section]
+            return self.TITLES[section] if orientation == Qt.Horizontal else self.log_model.numbers[section]
         return super().headerData(section, orientation, role)
 
     def flags(self, index):
@@ -769,7 +756,7 @@ class LogRows(QAbstractTableModel):
 class LogTableModel:
     """The lines of a log, and which of them the table shows."""
 
-    COLUMNS = ["Timestamp", "Level", "Source", "Message"]
+    COLUMNS = ["Timestamp", "Level", "Source", "Message"]  # of the CSV files
 
     def __init__(self, table_widget):
         self.table = table_widget
@@ -783,6 +770,7 @@ class LogTableModel:
         self.filter_text = ""
         self.use_regex = False  # Regex search mode
         self._regex_pattern = None  # Compiled regex pattern
+        self._searched = None  # what is searched for, as a pattern to mark it with
         self._looked_at = 0  # how many of the lines went through the filters
         # The number of the last of those with a time or level, that entry and
         # whether it is shown: further lines may follow
@@ -808,11 +796,12 @@ class LogTableModel:
         # (not on any key: typing is a search)
         table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        table.verticalHeader().setMinimumSectionSize(ROW_HEIGHT)
-        table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
 
         # (kept here: a view does not own its delegates)
-        self.delegates = (CellDelegate(), LogLevelDelegate(), CellDelegate(), MessageDelegate())
+        self.delegates = (
+            TextDelegate("text_2", self.found_in), LevelDelegate(),
+            TextDelegate("text_2", self.found_in), MessageDelegate("text", self.found_in),
+        )
         for column, delegate in enumerate(self.delegates):
             table.setItemDelegateForColumn(column, delegate)
 
@@ -838,6 +827,7 @@ class LogTableModel:
         """Replace all logs with ``entries``, the last ``unfinished`` of them
         of a line without its end."""
         self.logs = entries
+        self._widths = [0] * len(self.COLUMNS)
         self._show_passing(unfinished)
 
     def _show_passing(self, unfinished=None):
@@ -850,7 +840,7 @@ class LogTableModel:
         self.filtered_logs, self.numbers, self.errors = [], [], []
         self._show(numbers[-self.tail :], passing[-self.tail :])  # (from 0 on: all)
         self.rows.endResetModel()
-        self._widths = [0] * len(self.COLUMNS)
+        self._widths[LogTableWidget.MESSAGE] = 0  # (the others stay as wide: nothing jumps)
         self._fit_columns(self.filtered_logs)
 
     def _put_in(self, first, numbers, entries):
@@ -931,6 +921,13 @@ class LogTableModel:
                 self._regex_pattern = re.compile(text, re.IGNORECASE)
             except re.error:
                 pass
+        self._searched = self._regex_pattern or (re.compile(re.escape(text), re.IGNORECASE) if text else None)
+
+    def found_in(self, text):
+        """Where in ``text`` is what is searched for: (start, end) of each."""
+        if self._searched is None:
+            return []
+        return [found.span() for found in self._searched.finditer(text) if found.end() > found.start()]
 
     def _finder(self):
         """Whether an entry has the text searched for, as a function of it
@@ -1010,14 +1007,12 @@ def write_logs_csv(filename, logs, stop=None):
 # ----------------------------------------------------------------- the window
 
 
-class PipelineLoggerGUI(QMainWindow):
-    """Main window for the Pipeline Logger GUI application."""
+class PipelineLoggerGUI(FileViewer):
+    """The window. ``log_model`` holds the lines, and which of them are shown;
+    ``log_monitor`` brings those that are written after the log was read."""
 
-    def __init__(self, theme="dark"):
-        super().__init__()
-        self.theme = theme
-        self.help_dialog = None
-        self._path = None  # the log shown
+    def __init__(self):
+        super().__init__("Log files", "logs", "a log file", LOGS)
         self._loader = None  # the load under way
         self._load_task = None
         # Whether new lines scroll the table to them: not once one has gone to
@@ -1026,23 +1021,35 @@ class PipelineLoggerGUI(QMainWindow):
         # Where one last scrolled to, for when the filters change: the first
         # line in view, by its number in the log, or None: the end
         self._place = 0
+        self._unseen = 0  # how many lines have come below it since
+        self._noted = None  # what the table's place says while it has no rows
 
-        # Initialize empty queue for logs
-        self.log_queue = Queue()
+        self._make_actions()
+        self.search_input = self._search_field()
+        self.search_input.installEventFilter(self)
+        self.head.add_lead(self.search_input)
+        self.head.layout().setStretchFactor(self.search_input, 40)
+        self.save_button = self.add_file_step("Save as CSV…", self.action_export.trigger, icon="save")
+        self._with_file.append(self.search_input)
+        self.search_input.hide()
+        self.more_button = self.add_step(self._more())
 
-        # Initialize UI
-        self.setWindowTitle("Log viewer")
-        self.setAcceptDrops(True)
-        # (as wide as the filter row needs: its layout sets that)
-        self.setMinimumHeight(480)
-        fit_to_screen(self, 1100, 750)
-
-        # Create UI components
-        self._create_actions()
-        self._create_ui()
+        body = QWidget()
+        column = QVBoxLayout(body)
+        column.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_S)
+        column.setSpacing(SPACE_S)
+        self.shown_card = self._shown_card()
+        column.addLayout(self._filter_row())
+        column.addWidget(self._lines(), 1)
+        self.set_body(body)
+        body.setFocusProxy(self.log_table)
+        self._make_status()
+        self.offer(self._start_page())
+        self._update_status()
         set_hand_cursor(self)
 
         # Set up log monitor with no initial log file
+        self.log_queue = Queue()
         self.log_monitor = LogMonitorThread(self.log_queue)
         self.log_monitor.log_received.connect(self.on_log_received)
         self.log_monitor.logs_received.connect(self.on_logs_received)
@@ -1052,99 +1059,201 @@ class PipelineLoggerGUI(QMainWindow):
         self.log_monitor.start()
 
     # ------------------------------------------------------------- building
-
-    def _create_actions(self):
+    def _make_actions(self):
         """The commands and their keys. A key does nothing while its command
         is disabled, as its button."""
         self._tips = {}
 
-        def action(text, tip, keys, slot, icon=""):
+        def action(text, tip, slot, *keys, icon=""):
             act = QAction(text, self)
             if icon:
                 set_icon(act, icon)
-            act.setShortcut(QKeySequence(keys))
-            self._tips[act] = f"{tip} ({keys})"
+            act.setShortcuts([QKeySequence(key) for key in keys])
+            self._tips[act] = f"{text.rstrip('…')} ({act.shortcut().toString()}): {tip}"
             act.setToolTip(self._tips[act])
             act.triggered.connect(lambda _checked: slot())
             self.addAction(act)
             return act
 
-        self.action_refresh = action("Refresh", "Read the log file again", "F5", self._refresh_monitor, "refresh-cw")
-        self.action_export = action("Export…", "Save the lines as a CSV file", "Ctrl+E", self._export_logs)
-        self.action_scroll_top = action("Top", "Go to the first line", "Home", self._scroll_to_top, "chevron-top")
+        self.action_refresh = action("Read it again", "the whole file, from its start", self._refresh_monitor, "F5")
+        self.action_export = action(
+            "Save as CSV…", "the lines as a table, for a spreadsheet or a script", self._export_logs, "Ctrl+S", "Ctrl+E"
+        )
+        self.action_scroll_top = action("First line", "the beginning of the log", self._scroll_to_top, "Home", icon="chevron-top")
         self.action_scroll_bottom = action(
-            "Bottom", "Go to the last line", "End", self._scroll_to_bottom, "chevron-bottom"
+            "Last line", "the end of the log, which stays in view as new lines come", self._scroll_to_bottom, "End",
+            icon="chevron-bottom",
         )
         self.action_prev_error = action(
-            "Previous error", "Previous error", "Ctrl+,", self._jump_to_prev_error, "chevron-up"
+            "Previous error", "before the line selected", self._jump_to_prev_error, "Ctrl+,", icon="chevron-up"
         )
         self.action_next_error = action(
-            "Next error", "Next error", "Ctrl+.", self._jump_to_next_error, "chevron-down"
+            "Next error", "after the line selected", self._jump_to_next_error, "Ctrl+.", icon="chevron-down"
         )
-        self.action_help = action("Help", "What the filters do, and the keyboard shortcuts", "F1", self._show_help_dialog)
-        self.action_copy = action("Copy", "Copy the lines selected", "Ctrl+C", self._copy_selected_logs)
-        self.action_copy.setShortcutContext(Qt.WidgetShortcut)  # (of the table: see _create_ui)
         # With all its keys, as Ctrl+Insert: for them the table would copy one cell
-        self.action_copy.setShortcuts(QKeySequence.Copy)
+        self.action_copy = action("Copy lines", "the lines selected", self._copy_selected_logs, *QKeySequence.keyBindings(QKeySequence.Copy))
+        self.action_copy.setShortcutContext(Qt.WidgetShortcut)  # (of the table: see _lines)
         for keys, slot in (
-            ("Ctrl+O", self._open_log_file),
             ("Ctrl+F", self._focus_search),
             ("Escape", self._on_escape),
             ("Ctrl+T", lambda: self.tail_check.toggle()),
-            ("Ctrl+Q", self.close),
         ):
-            QShortcut(QKeySequence(keys), self, slot)
+            QShortcut(QKeySequence(keys), self, lambda slot=slot: slot() if self.path is not None else None)
 
-    def _create_ui(self):
-        """Create the user interface components."""
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        main_layout.addWidget(self._top_bar())
-        main_layout.addLayout(self._filter_row())
+    def _search_field(self):
+        field = QLineEdit()
+        field.setAccessibleName("Search the lines")
+        field.setPlaceholderText("Search the lines")
+        field.setToolTip(
+            "Search (Ctrl+F): only the lines with this text in their source, level or message are shown; "
+            "in their time as well, if it has a colon, as 10:20"
+        )
+        as_search_field(field)
+        field.setMinimumWidth(150)  # (room to see what is typed)
+        field.setMaximumWidth(260)
+        field.textChanged.connect(self._on_search_changed)
+        field.returnPressed.connect(self._apply_search)
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.timeout.connect(self._apply_search)
+        return field
 
-        # Create log table
+    def _more(self):
+        button = QToolButton()
+        button.setObjectName("IconOnlyNBGButton")
+        set_icon(button, "ellipsis")
+        button.setAccessibleName("More")
+        button.setToolTip("More: read the log again, copy lines, keyboard shortcuts")
+        button.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(button)
+        menu.aboutToShow.connect(lambda: self._fill_more(menu))
+        button.setMenu(menu)
+        return button
+
+    def _fill_more(self, menu):
+        menu.clear()
+        if self.path is not None:
+            menu.addAction(self.action_refresh)
+            menu.addAction(self.action_copy)
+            menu.addSeparator()
+        elif LOG_FILE.is_file():
+            menu.addAction("SolarViewer's own log", self._open_own_log)
+            menu.addSeparator()
+        menu.addAction("Keyboard shortcuts\tF1", self.show_keys)
+
+    def _filter_row(self):
+        """Which lines are shown and, at the right, the errors among them."""
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_S)
+        self.level_track = segmented([name for name, _what in TRACK])
+        self.level_track.setAccessibleName("Level")
+        for (name, what), button in zip(TRACK, self.level_track.findChildren(QPushButton)):
+            button.setToolTip(f"{name}: {what}")
+        self.level_track.choose(INFO)
+        self.level_track.chosen.connect(lambda _rank: self._on_filter_changed())
+        row.addWidget(self.level_track)
+        self.shown_button = quiet_button("More", lambda: self.shown_card.open_at(self.shown_button, "below"))
+        set_icon(self.shown_button, "settings-2")
+        self.shown_button.setToolTip("More: follow the log, wrap long lines, only the last lines, regular expressions")
+        row.addWidget(self.shown_button)
+        self.clear_button = quiet_button("Show all", self._clear_filters)
+        self.clear_button.setToolTip("Show all (Esc): every line of the log. One that is selected stays in view")
+        row.addWidget(self.clear_button)
+        row.addStretch()
+
+        self.errors_label = QLabel()
+        self.errors_label.setContentsMargins(SPACE_XS, 0, SPACE_XS, 0)
+        self.errors_label.setToolTip("Lines of the level ERROR or worse, among those shown")
+        steps = [self._step(act) for act in (
+            self.action_scroll_top, self.action_prev_error, self.action_next_error, self.action_scroll_bottom
+        )]
+        self._error_steps = steps[1:3]
+        self._steps = QWidget()
+        go = QHBoxLayout(self._steps)
+        go.setContentsMargins(0, 0, 0, 0)
+        go.setSpacing(0)
+        for widget in (*steps[:2], self.errors_label, *steps[2:]):
+            go.addWidget(widget)
+        row.addWidget(self._steps)
+        return row
+
+    @staticmethod
+    def _step(action):
+        button = QToolButton()
+        button.setObjectName("IconOnlyNBGButton")
+        button.setDefaultAction(action)
+        button.setAccessibleName(action.text())
+        return button
+
+    def _shown_card(self):
+        """What few change of how the lines are shown."""
+        card = Card("How the lines are shown", self, reset=self._as_at_first)
+
+        def switch(text, tip, on=False, beside=None):
+            box = Switch(text)
+            box.setChecked(on)
+            whole = QWidget()
+            column = QVBoxLayout(whole)
+            column.setContentsMargins(0, 0, 0, SPACE_XS)
+            column.setSpacing(0)
+            row = QHBoxLayout()
+            row.addWidget(box)
+            row.addStretch()
+            if beside is not None:
+                row.addWidget(beside)
+            column.addLayout(row)
+            note = QLabel(tip)
+            note.setObjectName("Hint")
+            note.setWordWrap(True)
+            note.setContentsMargins(box.TRACK.width() + SPACE_S, 0, 0, 0)  # (under the words)
+            column.addWidget(note)
+            card.add_wide(whole)
+            box.setAccessibleDescription(tip)
+            return box
+
+        self.auto_refresh_check = switch("Follow", "Shows new lines as they are written", on=True)
+        self.auto_refresh_check.toggled.connect(self._toggle_auto_refresh)
+        self.auto_scroll_check = switch(
+            "Go to new lines", "The end of the log stays in view, until you go to a line further up", on=True
+        )
+        self.auto_scroll_check.toggled.connect(self._toggle_auto_scroll)
+        self.wrap_check = switch(
+            "Wrap long lines", "They go on in the next line, instead of beyond the edge of the window", on=saved(WRAP, False)
+        )
+        self.wrap_check.toggled.connect(self._toggle_wrap)
+        self.tail_lines_spin = QSpinBox()
+        self.tail_lines_spin.setRange(10, 10000)
+        self.tail_lines_spin.setValue(LAST_LINES)
+        self.tail_lines_spin.setSuffix(" lines")
+        self.tail_lines_spin.setToolTip("How many lines, while only the last are shown")
+        self.tail_lines_spin.setAccessibleName("How many of the last lines")
+        self.tail_lines_spin.setKeyboardTracking(False)  # (a number typed counts once it is whole)
+        self.tail_lines_spin.setEnabled(False)
+        self.tail_lines_spin.valueChanged.connect(lambda _lines: self._apply_tail_filter())
+        self.tail_check = switch(
+            "Only the last", "Of those with the level and the text searched for (Ctrl+T)", beside=self.tail_lines_spin
+        )
+        self.tail_check.toggled.connect(self._on_tail_mode_changed)
+        self.regex_check = switch(
+            "Regular expressions", "The search takes its text as one: SB0(12|13) finds SB012 and SB013"
+        )
+        self.regex_check.toggled.connect(lambda _on: self._apply_search())
+        return card
+
+    def _lines(self):
+        """The table and, in its place while it has no rows, why not."""
         self.log_table = LogTableWidget()
         self.log_model = LogTableModel(self.log_table)
-        self.log_model.filter_level = self.level_combo.currentText()
+        self.log_model.filter_level = LEVELS[INFO]
         self.log_table.addAction(self.action_copy)
         self.log_table.typed.connect(self._search_for)
-
-        # In the table's place while it has no rows
-        self.empty_label = ElidedLabel(role="Label")
-        self.empty_label.setAlignment(Qt.AlignCenter)
-        self.open_button = QPushButton("Open…")
-        self.open_button.setToolTip("Choose a log file (Ctrl+O)")
-        self.open_button.clicked.connect(self._open_log_file)
-        self.log_stack = QStackedWidget()
-        self.log_stack.addWidget(empty_page(self.empty_label, self.open_button))
-        self.log_stack.addWidget(self.log_table)
-        framed = QVBoxLayout()
-        framed.setContentsMargins(SPACE_L, 0, SPACE_L, SPACE_S)
-        framed.addWidget(self.log_stack)
-        main_layout.addLayout(framed, 1)
-
-        # Context menu for table
+        self.log_table.set_wrapped(self.wrap_check.isChecked())
         self.log_table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.log_table.customContextMenuRequested.connect(self._show_context_menu)
-
-        # Create status bar
-        self.status_bar = StatusBar()
-        self.setStatusBar(self.status_bar)
-
-        # Stops a load; a load shows in the pill
-        self.cancel_load_button = QPushButton("Cancel")
-        self.cancel_load_button.setToolTip("Stop reading the log file")
-        self.cancel_load_button.clicked.connect(self._cancel_load)
-        self.cancel_load_button.setVisible(False)
-        self.status_bar.addPermanentWidget(self.cancel_load_button)
-
-        # How many lines are shown
-        self.log_count_label = QLabel()
-        self.log_count_label.setContentsMargins(SPACE_S, 0, 0, 0)
-        self.status_bar.addPermanentWidget(self.log_count_label)
+        self.note_page = EmptyPage()
+        self.log_stack = QStackedWidget()
+        self.log_stack.addWidget(self.note_page)
+        self.log_stack.addWidget(self.log_table)
 
         rows = self.log_model.rows
         for signal in (rows.modelReset, rows.rowsInserted, rows.rowsRemoved):
@@ -1154,203 +1263,90 @@ class PipelineLoggerGUI(QMainWindow):
         self.log_table.selectionModel().selectionChanged.connect(self._on_selected)
         self.log_table.pressed.connect(self._on_selected)  # (on the line that is selected already)
         self._on_selected()
-        self._update_status()
+        return self.log_stack
 
-    def _top_bar(self):
-        """The log shown, its errors and ends, and what is done with it."""
-        bar = QFrame()
-        bar.setObjectName("TopBar")
-        bar.setFixedHeight(48)
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-        layout.setSpacing(SPACE_S)
+    def _make_status(self):
+        """At the right end of the status line: the lines that came, and how many are shown."""
+        self.new_lines_button = link_button("", self._scroll_to_bottom)
+        self.new_lines_button.setToolTip("Go to them (End)")
+        self.new_lines_button.hide()
+        self.log_count_label = QLabel()
+        self.log_count_label.setObjectName("Caption")
+        self.status_line.add(self.new_lines_button, self.log_count_label)
 
-        # As the main window's: typed or pasted and entered, or chosen with the icon
-        self.path_edit = PathEdit()
-        self.path_edit.setPlaceholderText("Log file")
-        self.path_edit.setToolTip(
-            "The log shown. Type or paste a path and press Enter, or click "
-            "the icon to choose one (Ctrl+O)"
+    def _start_page(self):
+        own = LOG_FILE.is_file()
+        return Small(
+            "scroll-text", "No log open", ABOUT, more=WHICH, drop="or drop one here",
+            start=Start("", "Open…", "A log file", self.choose, "Ctrl+O"),
+            links=(Start("", "SolarViewer's own log", OWN_LOG, self._open_own_log),) if own else (),
         )
-        self.path_edit.setMinimumWidth(240)
-        self.path_edit.returnPressed.connect(self._open_typed)
-        self.path_edit.editingFinished.connect(self._on_path_left)
-        self.path_edit.setAcceptDrops(False)  # (a file dropped here is for the window)
-        browse = add_icon(self.path_edit, "folder-open", "Open a log file")
-        browse.setToolTip("Open a log file (Ctrl+O)")
-        browse.triggered.connect(self._open_log_file)
-        layout.addWidget(self.path_edit, 1)
-        layout.addLayout(self._tools(self.action_refresh))
-        layout.addWidget(vrule())
-
-        self.errors_label = QLabel()
-        self.errors_label.setToolTip("Lines of the level ERROR or above, among those shown")
-        layout.addWidget(self.errors_label)
-        layout.addLayout(self._tools(self.action_prev_error, self.action_next_error))
-        layout.addLayout(self._tools(self.action_scroll_top, self.action_scroll_bottom))
-        layout.addWidget(vrule())
-        for act in (self.action_export, self.action_help):
-            button = QToolButton()
-            button.setDefaultAction(act)
-            layout.addWidget(button)
-        return bar
-
-    @staticmethod
-    def _tools(*actions):
-        """The icons of ``actions``, side by side."""
-        row = QHBoxLayout()
-        row.setSpacing(2)
-        for action in actions:
-            button = QToolButton()
-            button.setAutoRaise(True)
-            button.setFixedSize(28, 28)
-            button.setIconSize(QSize(16, 16))
-            button.setFocusPolicy(Qt.NoFocus)
-            button.setDefaultAction(action)
-            button.setAccessibleName(action.text())
-            row.addWidget(button)
-        return row
-
-    def _filter_row(self):
-        """What is shown of the log, and how the table keeps up with it."""
-        layout = QHBoxLayout()
-        layout.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)
-        layout.setSpacing(SPACE_S)
-
-        def switch(text, tip):
-            box = Switch(text)
-            box.setToolTip(tip)
-            layout.addWidget(box)
-            return box
-
-        # Log level filter
-        level_label = QLabel("Minimum level")
-        level_label.setObjectName("Label")
-        self.level_combo = QComboBox()
-        self.level_combo.addItems(LEVELS)
-        self.level_combo.setCurrentText("INFO")  # Default to INFO
-        self.level_combo.setToolTip(
-            "Hide the lines below this level. A line that names none counts as INFO, "
-            "and the lines of a traceback as the error they are part of"
-        )
-        self.level_combo.currentTextChanged.connect(self._on_filter_changed)
-        layout.addWidget(level_label)
-        layout.addWidget(self.level_combo)
-
-        # Search filter
-        self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search…")
-        self.search_input.setToolTip(
-            "Keep the lines with this text in their source, level or message; in their "
-            "time as well, if it has a colon, as 10:20 (Ctrl+F)"
-        )
-        as_search_field(self.search_input)
-        self.search_input.setMinimumWidth(140)  # (room to see what is typed)
-        self.search_input.textChanged.connect(self._on_search_changed)
-        self.search_input.returnPressed.connect(self._apply_search)
-        self._search_timer = QTimer(self)
-        self._search_timer.setSingleShot(True)
-        self._search_timer.timeout.connect(self._apply_search)
-        layout.addWidget(self.search_input, 1)
-
-        self.regex_check = switch(
-            "Regex", "Take the text as a regular expression: SB0(12|13) finds both SB012 and SB013"
-        )
-        self.regex_check.toggled.connect(lambda _on: self._apply_search())
-        layout.addWidget(vrule())
-
-        # Tail mode
-        self.tail_check = switch("Last", "Show only so many of the newest lines that pass the filters (Ctrl+T)")
-        self.tail_check.toggled.connect(self._on_tail_mode_changed)
-        self.tail_lines_spin = QSpinBox()
-        self.tail_lines_spin.setRange(10, 10000)
-        self.tail_lines_spin.setValue(100)
-        self.tail_lines_spin.setSuffix(" lines")
-        self.tail_lines_spin.setToolTip("How many lines, while Last is on")
-        self.tail_lines_spin.setAccessibleName("Last lines")
-        self.tail_lines_spin.setKeyboardTracking(False)  # (a number typed counts once it is whole)
-        self.tail_lines_spin.setEnabled(False)
-        self.tail_lines_spin.valueChanged.connect(lambda _lines: self._apply_tail_filter())
-        layout.addWidget(self.tail_lines_spin)
-
-        # Clear button
-        self.clear_button = QPushButton("Clear filters")
-        self.clear_button.clicked.connect(self._clear_filters)
-        layout.addWidget(self.clear_button)
-        layout.addWidget(vrule())
-
-        # How the table keeps up with the file
-        self.auto_scroll_check = switch(
-            "Auto-scroll", "Go to new lines as they come. Scroll up and the view stays there, until you "
-            "are back at the end (End)"
-        )
-        self.auto_scroll_check.setChecked(True)
-        self.auto_scroll_check.toggled.connect(self._toggle_auto_scroll)
-        self.auto_refresh_check = switch("Auto-refresh", "Show new lines as the log file grows")
-        self.auto_refresh_check.setChecked(True)
-        self.auto_refresh_check.toggled.connect(self._toggle_auto_refresh)
-        return layout
 
     # -------------------------------------------------- what the window says
-
     def _enable(self, action, on, why):
         """Enable ``action``, or disable it and say ``why``."""
         action.setEnabled(on)
         action.setToolTip(self._tips[action] if on else why)
 
-    def _name_file(self):
-        """The log shown, in the title and the path field."""
-        self.path_edit.setText(self._path or "")
-        self.setWindowTitle(f"{os.path.basename(self._path)} — Log viewer" if self._path else "Log viewer")
-
     def _update_status(self, *_):
         """The rows or what to say in their place, the counts, and which
         commands have something to act on."""
         model = self.log_model
-        total, shown = len(model.logs), len(model.filtered_logs)
+        total, shown, count = len(model.logs), len(model.filtered_logs), len(model.errors)
         self.log_stack.setCurrentIndex(1 if shown else 0)
-        self.empty_label.setFullText(self._note())
-        self.open_button.setVisible(self._path is None and self._loader is None)
-        if total or self._path:
-            self.log_count_label.setText(
-                counted(total) if shown == total else f"{shown:,} of {counted(total)}"
-            )
-        count = len(model.errors)
+        if not shown and self.path is not None:
+            self._note()
+        if self.path is not None:
+            some = f"Last {shown:,}" if model.tail and shown == model.tail else f"{shown:,}"
+            self.log_count_label.setText(counted(total) if shown == total else f"{some} of {counted(total)}")
+        self.clear_button.setVisible(shown < total)
         self.errors_label.setText(f"{count:,} error{'s' if count > 1 else ''}" if count else "No errors")
-        self.errors_label.setVisible(shown > 0)
         self.errors_label.setObjectName("" if count else "Hint")  # (a role's colour would win over the tone)
         set_tone(self.errors_label, "error" if count else None)
-
-        nothing = "No line is shown" if total else "Open a log file first"
-        self._enable(self.action_refresh, self._path is not None, "Open a log file first")
+        self._steps.setVisible(shown > 0)
+        for step in self._error_steps:
+            step.setVisible(count > 0)
+        nothing = "No line is shown" if total else "Open a log first"
+        self._enable(self.action_refresh, self.path is not None, "Open a log first")
         for act in (self.action_export, self.action_scroll_top, self.action_scroll_bottom):
             self._enable(act, shown > 0, nothing)
+        self.save_button.setEnabled(shown > 0)
+        self.save_button.setToolTip(self.action_export.toolTip())
         for act in (self.action_prev_error, self.action_next_error):
             self._enable(act, count > 0, "No line shown is an error" if shown else nothing)
-        filtered = bool(model.filter_level != LEVELS[0] or self.search_input.text() or model.tail)
-        self.clear_button.setEnabled(filtered)
-        self.clear_button.setToolTip(
-            "Show every line. One that is selected stays in view (Esc)" if filtered else "No filter is set"
+        self.status_line.pointed.show_line(
+            "" if self.path is None else FOLLOWS if self.auto_refresh_check.isChecked() else DOES_NOT_FOLLOW
         )
+        self._say_new()
+
+    def _say_new(self):
+        self.new_lines_button.setVisible(self._unseen > 0)
+        self.new_lines_button.setText(f"{self._unseen:,} new line{'s' if self._unseen > 1 else ''}")
 
     def _note(self):
-        """What stands in the place of the rows when there are none."""
-        if self.log_model.logs:
-            return f"No line passes the filters. Clear them to see {counted(len(self.log_model.logs))}"
-        if self._path is None:
-            # (while the first one is read, the pill says so)
-            return "" if self._loader else "Open a log file to see its lines, or drop one here"
-        name = os.path.basename(self._path)
-        if self.auto_refresh_check.isChecked():
-            return f"{name} is empty. Its lines show here as they are written"
-        return f"{name} is empty"
+        """Say in the place of the rows why there are none."""
+        name, total = os.path.basename(self.path), len(self.log_model.logs)
+        follows = self.auto_refresh_check.isChecked()
+        if (name, total > 0, follows) == self._noted:  # (more of them that are hidden come one by one)
+            return
+        self._noted = name, total > 0, follows
+        if total:
+            self.note_page.offer(Small(
+                "search", "No line to show", "The log has lines, but none with this level and this text.",
+                start=Start("", "Show all", "Every line of the log", self._clear_filters, "Esc"),
+            ))
+        else:
+            line = "Its lines are shown here as they are written." if follows else DOES_NOT_FOLLOW + "."
+            self.note_page.offer(Small("scroll-text", f"{name} is empty", line))
 
     # ------------------------------------------------------- moving about
-
     def _on_scrolled(self, value):
         self._follows = value == self.log_table.verticalScrollBar().maximum()
         row, numbers = self.log_table.rowAt(0), self.log_model.numbers
         self._place = numbers[row] if not self._follows and 0 <= row < len(numbers) else None
+        if self._follows and self._unseen:
+            self._unseen = 0
+            self._say_new()
 
     def _on_selected(self, *_):
         selection = self.log_table.selectionModel()
@@ -1382,7 +1378,7 @@ class PipelineLoggerGUI(QMainWindow):
         model, row = self.log_model, self.log_table.currentRow()
         place = which(model.errors, model.numbers[row] if row >= 0 else 0)
         self._select(model.row_of(model.errors[place]))
-        self.status_bar.showMessage(f"Error {place + 1:,} of {len(model.errors):,}", 3000)
+        self.say(f"Error {place + 1:,} of {len(model.errors):,}")
 
     def _select(self, row):
         """Select a row, in the middle of the view: what led to an error is
@@ -1417,7 +1413,6 @@ class PipelineLoggerGUI(QMainWindow):
         self._follows, self._place = follows, place
 
     # ------------------------------------------------------------ filtering
-
     def _refilter(self, change, *args, **kwargs):
         """Change the filters with ``change``, a method of the model."""
         with self._filtering():
@@ -1430,14 +1425,14 @@ class PipelineLoggerGUI(QMainWindow):
             total = len(self.log_model.logs)
         if total < FILTER_BUSY_LINES:
             return nullcontext()
-        return busy(f"Filtering {total:,} log lines…", self)
+        return busy(f"Looking through {total:,} lines…", self)
 
-    def _on_filter_changed(self, level):
-        """Handler for when the level filter changes."""
-        self._refilter(self.log_model.set_filter_level, level)
+    def _on_filter_changed(self):
+        """Another level is chosen."""
+        self._refilter(self.log_model.set_filter_level, LEVELS[self.level_track.index()])
 
     def _on_tail_mode_changed(self, on):
-        """Handle tail mode checkbox change."""
+        """Only the last lines are to be shown, or all again."""
         self.tail_lines_spin.setEnabled(on)
         self._apply_tail_filter()
         if on:
@@ -1456,12 +1451,16 @@ class PipelineLoggerGUI(QMainWindow):
 
     def _apply_search(self):
         self._search_timer.stop()
+        self._say_search()
         # Always get text from search input
         text = self.search_input.text()
         use_regex = self.regex_check.isChecked()
         self._refilter(self.log_model.set_filter_text, text, use_regex=use_regex)
         if use_regex and text and self.log_model._regex_pattern is None:
-            self.status_bar.showMessage("Not a valid regular expression: searching for the plain text", 5000)
+            self.say("Not a valid regular expression: searching for the plain text")
+
+    def _say_search(self):
+        self.search_input.setPlaceholderText("Regular expression" if self.regex_check.isChecked() else "Search the lines")
 
     def _focus_search(self):
         """Focus the search input box."""
@@ -1473,30 +1472,60 @@ class PipelineLoggerGUI(QMainWindow):
         self.search_input.setFocus()
         self.search_input.setText(text)
 
+    def eventFilter(self, watched, event):
+        """Down, in the search field, goes to the lines."""
+        if watched is self.search_input and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Down:
+            if self.log_table.rowCount():
+                self._apply_search()
+                self.log_table.setFocus()
+                return True
+        return super().eventFilter(watched, event)
+
     def _on_escape(self):
-        if self.path_edit.hasFocus():  # (a path begun, not entered)
-            self._name_file()
-            self.log_table.setFocus()
-        else:
-            self._clear_filters()
+        self._clear_filters()
+        if self.search_input.hasFocus():
+            self.give_keys_back()
 
     def _clear_filters(self):
         """Clear all filters."""
-        controls = (self.level_combo, self.regex_check, self.tail_check)
+        controls = (self.regex_check, self.tail_check, self.search_input)
         for control in controls:
             control.blockSignals(True)  # (the log goes through the filters once, not at each)
-        self.level_combo.setCurrentText(LEVELS[0])
         self.regex_check.setChecked(False)
         self.tail_check.setChecked(False)
+        self.search_input.clear()
         for control in controls:
             control.blockSignals(False)
+        self._press_level(0)
         self.tail_lines_spin.setEnabled(False)
-        self.search_input.clear()
         self._search_timer.stop()
+        self._say_search()
         self._refilter(self.log_model.clear_filters)
 
-    # ------------------------------------------------------------ new lines
+    def _press_level(self, rank):
+        """The word of this level is the one that is chosen, without a filter for it."""
+        self.level_track.findChildren(QPushButton)[rank].setChecked(True)
 
+    def _as_at_first(self):
+        """What the card holds as it is when the window is new."""
+        self.auto_refresh_check.setChecked(True)
+        self.auto_scroll_check.setChecked(True)
+        for box in (self.wrap_check, self.tail_check, self.regex_check):
+            box.setChecked(False)
+        self.tail_lines_spin.setValue(LAST_LINES)
+
+    def _toggle_wrap(self, on):
+        QSettings("SolarViewer", "SolarViewer").setValue(WRAP, on)
+        follows, place, table = self._follows, self._place, self.log_table
+        top = table.rowAt(0)
+        table.set_wrapped(on)
+        if follows and place is None:
+            table.scrollToBottom()
+        elif top >= 0:
+            self._show_row(top, QAbstractItemView.PositionAtTop)
+        self._follows, self._place = follows, place
+
+    # ------------------------------------------------------------ new lines
     def on_log_received(self, log_record):
         """Handler for when a new log record is received."""
         self._add([log_record])
@@ -1507,17 +1536,20 @@ class PipelineLoggerGUI(QMainWindow):
             self._add(log_records, unfinished)
 
     def _add(self, log_records, unfinished=0):
-        follows = self._follows
+        follows, last = self._follows, self.log_model.numbers[-1] if self.log_model.numbers else 0
         self.log_model.add_logs(log_records, unfinished)
         if follows and self.auto_scroll_check.isChecked():
             self.log_table.scrollToBottom()
+            self._unseen = 0
+        else:
+            self._unseen += len(self.log_model.numbers) - bisect_right(self.log_model.numbers, last)
         self._follows = follows
         self._update_status()
 
     def _on_restarted(self, generation):
         if generation == self.log_monitor.generation:
-            name = os.path.basename(self._path)
-            self.status_bar.showMessage(f"{name} was started afresh: its lines follow those it had", 8000)
+            name = os.path.basename(self.path)
+            self.say(f"{name} was started afresh: its lines follow those it had")
 
     def _toggle_auto_scroll(self, on):
         """Go to the end at once, not only with the next line."""
@@ -1526,60 +1558,51 @@ class PipelineLoggerGUI(QMainWindow):
 
     def _go_to_end(self):
         self.log_table.scrollToBottom()
-        self._follows, self._place = True, None
+        self._follows, self._place, self._unseen = True, None, 0
+        self._say_new()
 
     def _toggle_auto_refresh(self, on):
         """Follow the log file, or leave it; new lines wait until it is on."""
         self.log_monitor.following = on
+        self.auto_scroll_check.setEnabled(on)
         self._update_status()
-        self.status_bar.showMessage("Auto-refresh enabled" if on else "Auto-refresh disabled", 2000)
 
     # ------------------------------------------------------------- the file
-
-    def _open_log_file(self):
-        """Open an existing log file."""
-        settings = QSettings("SolarViewer", "SolarViewer")
-        folder = os.path.dirname(self._path) if self._path else settings.value(LAST_FOLDER, "", type=str)
+    def choose(self):
+        folder = os.path.dirname(self.path) if self.path else saved(LAST_FOLDER, "")
         filename, _ = QFileDialog.getOpenFileName(
-            self, "Open log file", folder, "Log files (*.log *.log.*);;All files (*)"
+            self, "Open a log", folder, "Log files (*.log *.log.*);;All files (*)"
         )
         if filename:
             self.openFile(filename)
 
-    def _open_typed(self):
-        path = self.path_edit.text().strip().strip("'\"")
-        if path:
-            self.openFile(path)
-
-    def _on_path_left(self):
-        """A path typed but not entered gives way to that of the log shown.
-        (One entered, or being typed while another window is looked at, stays:
-        it can be corrected.)"""
-        if self.focusWidget() is not self.path_edit:
-            self._name_file()
+    def _open_own_log(self):
+        self.openFile(str(LOG_FILE))
 
     def openFile(self, filename):
         """Show a log file and follow it as it grows."""
         path = os.path.abspath(os.path.expanduser(filename))
         name = os.path.basename(path)
-        self._load(
-            path,
-            f"{'Monitoring' if self.auto_refresh_check.isChecked() else 'Opened'} {name}",
-            lambda e: show_error(self, f"Could not open {name}", why_not(e), f"{path}\n{e!r}"),
-        )
+
+        def fail(error):
+            gone = isinstance(error, FileNotFoundError)
+            self.could_not_open(path, f"There is no {path}" if gone else f"Could not open {name}. {why_not(error)}", gone)
+
+        self._load(path, f"Opened {name}", fail)
 
     def _refresh_monitor(self):
         """Refresh the log monitor by reloading the current log file."""
-        name = os.path.basename(self._path)
+        path, name = self.path, os.path.basename(self.path)
 
         def fail(error):
             if isinstance(error, FileNotFoundError):
-                said = f"{name} is no longer there: the lines shown are those it had"
+                said = f"{name} is no longer there. The lines shown are those it had."
             else:
-                said = f"Error refreshing: {why_not(error)}"
-            self.status_bar.showMessage(said, 8000)
+                said = f"Could not read {name} again. {why_not(error)}"
+            self.banner.say(said, "warning", ("Try again", lambda: self._load(path, done, fail, again=True)))
 
-        self._load(self._path, f"Read {name} again", fail, again=True)
+        done = f"Read {name} again"
+        self._load(path, done, fail, again=True)
 
     def _load(self, path, done_text, fail, again=False):
         """Read ``path`` in the background; meanwhile the window works as
@@ -1587,7 +1610,7 @@ class PipelineLoggerGUI(QMainWindow):
         file shown."""
         self._end_load()
         self._load_task = begin_activity(
-            f"Reading {os.path.basename(path)} (MB)…", self, blocking=False
+            f"Reading {os.path.basename(path)}…", self, blocking=False, stop=self._stop_load
         )
         loader = LogFileLoader(path, self._load_task)
         loader.loaded.connect(
@@ -1596,17 +1619,16 @@ class PipelineLoggerGUI(QMainWindow):
         )
         loader.failed.connect(lambda e: loader is self._loader and self._load_failed(e, fail))
         self._loader = loader
-        self.cancel_load_button.setVisible(True)
-        self._update_status()
         loader.start()
 
     def _loaded(self, loader, entries, position, done_text, again):
         self._end_load()
-        self._path = loader.path
+        self._unseen = 0
         with self._filtering(len(entries)):
             if again:
                 self._change(self.log_model.set_logs, entries, loader.unfinished)
             else:
+                self.path = loader.path
                 self.log_model.set_logs(entries, loader.unfinished)
                 self.log_table.scrollToTop()  # (from where the log before stood)
                 self.log_table.horizontalScrollBar().setValue(0)
@@ -1615,14 +1637,12 @@ class PipelineLoggerGUI(QMainWindow):
                     self._go_to_end()
         self.log_monitor.follow(loader.path, position, loader.tail, loader.lines, loader.begun)
         QSettings("SolarViewer", "SolarViewer").setValue(LAST_FOLDER, os.path.dirname(loader.path))
-        self._name_file()
-        if self.path_edit.hasFocus():
-            self.log_table.setFocus()  # (what is typed next is a search)
-        self.status_bar.showMessage(done_text, 5000)
+        self.show_opened(loader.path)
+        self._update_status()
+        self.say(done_text)
 
     def _load_failed(self, error, fail):
         self._end_load()
-        self._update_status()
         fail(error)
 
     def _end_load(self):
@@ -1634,33 +1654,25 @@ class PipelineLoggerGUI(QMainWindow):
         task, self._load_task = self._load_task, None
         if task is not None:
             task.finish()
-        self.cancel_load_button.setVisible(False)
 
-    def _cancel_load(self):
+    def _stop_load(self):
+        name = os.path.basename(self._loader.path)
         self._end_load()
-        self._update_status()
-        self.status_bar.showMessage("Cancelled", 3000)
+        self.open_field.restore()
+        self.nothing_opened()
+        self.say(f"Stopped reading {name}")
 
-    # A log file dropped on the window opens (the first local one)
-    def dragEnterEvent(self, event):
-        if any(url.isLocalFile() for url in event.mimeData().urls()):
-            event.acceptProposedAction()
-
-    def dropEvent(self, event):
-        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
-        if paths:
-            event.acceptProposedAction()
-            QTimer.singleShot(0, lambda: self.openFile(paths[0]))
-
-    # ------------------------------------------------------ copy and export
-
+    # -------------------------------------------------------- copy and save
     def _show_context_menu(self, pos):
-        """Show context menu for the log table."""
+        """What can be done with the line that was clicked."""
         menu = QMenu(self)
+        if len(self.log_model.filtered_logs) < len(self.log_model.logs):
+            menu.addAction("Show the lines around it\tEsc", self._clear_filters)
         menu.addAction(self.action_copy)
         menu.addSeparator()
         menu.addAction(self.action_export)
         menu.exec_(self.log_table.viewport().mapToGlobal(pos))
+        menu.deleteLater()
 
     def _copy_selected_logs(self):
         """Copy selected log entries to clipboard."""
@@ -1670,30 +1682,32 @@ class PipelineLoggerGUI(QMainWindow):
             log = self.log_model.filtered_logs[row]
             text.append(" - ".join(filter(None, (log[key] for key in LogRows.KEYS))))
         QApplication.clipboard().setText("\n".join(text))
-        self.status_bar.showMessage(f"Copied {counted(len(text))}", 3000)
+        self.say(f"Copied {counted(len(text))}")
 
     def _export_logs(self):
-        """Export logs to a CSV file."""
+        """Save the lines as a CSV file."""
         logs = self._logs_to_export()
         if logs is None:
             return
-        suggested = f"{os.path.splitext(self._path)[0]}.csv" if self._path else ""
-        filename, _ = ask_save_path(self, "Export logs", suggested, "CSV files (*.csv)", ".csv")
+        suggested = f"{os.path.splitext(self.path)[0]}.csv"
+        filename, _ = ask_save_path(self, "Save as CSV", suggested, "CSV files (*.csv)", ".csv")
         if not filename:
             return
-        stop = threading.Event()
+        name, stop = os.path.basename(filename), threading.Event()
         try:
             run_in_thread(
-                self, f"Exporting to {os.path.basename(filename)}…",
-                write_replacing, filename, lambda name: write_logs_csv(name, logs, stop), stop.is_set,
+                self, f"Saving {name}…",
+                write_replacing, filename, lambda partial: write_logs_csv(partial, logs, stop), stop.is_set,
             )
-            self.status_bar.showMessage(f"{counted(len(logs))} exported to {filename}", 5000)
         except Cancelled:
             stop.set()
-            self.status_bar.showMessage("Export cancelled", 5000)
+            self.say(f"Stopped saving {name}")
         except Exception as e:
-            why = "There is no such folder." if isinstance(e, FileNotFoundError) else why_not(e)
-            show_error(self, f"Could not write {os.path.basename(filename)}", why, f"{filename}\n{e!r}")
+            logger.warning("Could not write %s: %r", filename, e)
+            why = "There is no such folder." if isinstance(e, FileNotFoundError) else why_not(e, "write there")
+            self.banner.say(f"Could not save {name}. {why}", "error", ("Save elsewhere…", self._export_logs))
+        else:
+            toast(self, f"{counted(len(logs))} saved", path=filename)
 
     def _logs_to_export(self):
         """The whole log or, as the user chooses while the filters hide some
@@ -1701,67 +1715,16 @@ class PipelineLoggerGUI(QMainWindow):
         logs, shown = self.log_model.logs, self.log_model.filtered_logs
         if len(shown) == len(logs):
             return list(logs)
-        box = QMessageBox(self)
-        box.setWindowTitle("Export logs")
-        box.setText("Export the whole log, or only the lines shown?")
-        box.setInformativeText(f"The filters let {len(shown):,} of its {counted(len(logs))} through.")
-        some = box.addButton("Lines shown", QMessageBox.AcceptRole)
-        whole = box.addButton("Whole log", QMessageBox.AcceptRole)
-        box.addButton(QMessageBox.Cancel)
+        box = message_box(
+            self, QMessageBox.Question, "Save which lines?",
+            f"{len(shown):,} of the {counted(len(logs))} of the log are shown.", buttons=QMessageBox.NoButton,
+        )
+        some = box.addButton("Save those shown", QMessageBox.AcceptRole)
+        whole = box.addButton("Save the whole log", QMessageBox.AcceptRole)
+        box.addButton("Cancel", QMessageBox.RejectRole)
         box.setDefaultButton(some)
         box.exec_()
         return {some: list(shown), whole: list(logs)}.get(box.clickedButton())
-
-    # ----------------------------------------------------------------- help
-
-    def _show_help_dialog(self):
-        """Show help dialog."""
-        # Check if already open
-        if self.help_dialog is not None:
-            self.help_dialog.raise_()
-            self.help_dialog.activateWindow()
-            return
-
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Log viewer help")
-        layout = dialog_layout(dialog)
-        columns = QHBoxLayout()
-        columns.setSpacing(2 * SPACE_L)
-        for sections, note in zip(HELP, (HELP_NOTE, "")):
-            grid = QGridLayout()
-            grid.setHorizontalSpacing(SPACE_M)
-            grid.setVerticalSpacing(SPACE_S)
-            for title, rows, role in sections:
-                heading = kicker(title)
-                heading.setContentsMargins(0, SPACE_S if title != sections[0][0] else 0, 0, 0)
-                grid.addWidget(heading, grid.rowCount(), 0, 1, 2)
-                for key, text in rows:
-                    name = QLabel(key)
-                    name.setObjectName(role)
-                    row = grid.rowCount()
-                    grid.addWidget(name, row, 0, Qt.AlignLeft | Qt.AlignTop)
-                    grid.addWidget(QLabel(text), row, 1)
-            if note:
-                foot = QLabel(note)
-                foot.setObjectName("Hint")
-                foot.setWordWrap(True)
-                foot.setContentsMargins(0, SPACE_M, 0, 0)
-                grid.addWidget(foot, grid.rowCount(), 0, 1, 2)
-            grid.setRowStretch(grid.rowCount(), 1)
-            columns.addLayout(grid)
-        layout.addLayout(columns)
-        box, _ = button_bar(secondary=("Close", dialog.close), parent=dialog)
-        layout.addWidget(box)
-
-        # Non-modal: the log stays usable beside it
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-
-        def on_close():
-            self.help_dialog = None
-
-        dialog.destroyed.connect(on_close)
-        self.help_dialog = dialog
-        dialog.show()
 
     def closeEvent(self, event):
         """Handle window close event."""
@@ -1769,7 +1732,7 @@ class PipelineLoggerGUI(QMainWindow):
         self._search_timer.stop()
 
         # Stop the log monitor thread
-        with busy("Closing the log viewer…", self):
+        with busy("Closing…", self):
             self.log_monitor.stop()
 
         # Accept the close event
@@ -1784,22 +1747,17 @@ def main():
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command
 
-    parser = command("Log viewer: read and search the logs of pipelines, and follow them as they grow")
+    parser = command("Log files: read and search the logs of pipelines, and follow them as they grow")
     parser.add_argument("logfile", nargs="?", help="A log file to open")
     parser.add_argument("-t", dest="theme", choices=("dark", "light"), help=argparse.SUPPRESS)  # (as in 1.3)
     args = parser.parse_args()
 
     app = create_app(args.theme)
-    main_window = PipelineLoggerGUI(theme=theme_manager.current_theme)
-    main_window.show()
-    close_on_interrupt(main_window)
-
-    # Open log file if specified
+    window = PipelineLoggerGUI()
     if args.logfile:
-        # Once the window is up, so that it shows the load
-        QTimer.singleShot(0, lambda: main_window.openFile(args.logfile))
-
-    # Start the application
+        window.open_first(args.logfile)
+    window.show()
+    close_on_interrupt(window)
     sys.exit(app.exec_())
 
 

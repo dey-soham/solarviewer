@@ -7,7 +7,7 @@ from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import QFrame, QGridLayout, QLabel, QToolButton
 
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS
+from ..ui.styles import CONTROL_SMALL, SPACE_M, SPACE_S, SPACE_XS
 from ..ui.widgets import key_caps
 from .keys import ON_A_CARD, row_of
 from .places import menu_path
@@ -25,17 +25,19 @@ class KeysCard(QFrame):
         self.setFocusPolicy(Qt.NoFocus)
         self._over = None  # the area it stands in
         grid = QGridLayout(self)
-        grid.setContentsMargins(SPACE_M, SPACE_S, SPACE_S, SPACE_M)
+        grid.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_M)
         grid.setHorizontalSpacing(SPACE_M)
         grid.setVerticalSpacing(SPACE_XS)
         title = QLabel("Keys")
         title.setObjectName("Heading")
         grid.addWidget(title, 0, 0)
         cross = QToolButton()
+        cross.setObjectName("RowButton")
+        cross.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
         cross.setFocusPolicy(Qt.NoFocus)
         cross.setAccessibleName("Close")
         cross.setToolTip(f"Put this away. {menu_path('keyboard shortcuts')} has it again")
-        set_icon(cross, "x", 14)
+        set_icon(cross, "x")
         cross.clicked.connect(put_away)
         grid.addWidget(cross, 0, 1, Qt.AlignRight)
         for number, name in enumerate(ON_A_CARD, 1):

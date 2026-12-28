@@ -99,14 +99,18 @@ class _Links(QWidget):
         fill_menu(menu, [way for way, (part, _dot) in zip(self._ways, self._parts) if part.isHidden()])
         menu.popup(self._more.mapToGlobal(self._more.rect().bottomLeft()))
 
+    def _words_for_rest(self, shown):
+        return self._more_words.replace("%d", str(len(self._parts) - shown))
+
     def _width(self, shown):
         """How wide the first ``shown`` are, with what stands for the rest."""
         parts = self._parts[:shown]
         width = sum(part.sizeHint().width() for part, _dot in parts)
         width += sum(dot.sizeHint().width() + 2 * AROUND_DOT for _part, dot in parts if dot is not None)
         if shown < len(self._parts):
-            self._more.setText(self._more_words.replace("%d", str(len(self._parts) - shown)))
-            width += self._more.sizeHint().width() + (SPACE_S if shown else 0)
+            advance = self._more.fontMetrics().horizontalAdvance  # (its words stay: a layout asks at any time)
+            width += self._more.sizeHint().width() - advance(self._more.text()) + advance(self._words_for_rest(shown))
+            width += SPACE_S if shown else 0
         return width
 
     def sizeHint(self):
@@ -128,6 +132,7 @@ class _Links(QWidget):
                     x += widget.width() + (AROUND_DOT if widget is dot else 0)
                 widget.setVisible(number < shown)
         if shown < len(self._parts):
+            self._more.setText(self._words_for_rest(shown))
             self._more.setGeometry(x + (SPACE_S if shown else 0), 0, self._more.sizeHint().width(), LINE)
         self._more.setVisible(shown < len(self._parts))
         self.updateGeometry()
@@ -151,7 +156,7 @@ class Moment(QFrame):
         self.leave_button.setFixedSize(HEAD, HEAD)
         self.leave_button.setAccessibleName("Leave this event")
         self.leave_button.setToolTip("Leave this event (Esc): what was on at the time marked shows again")
-        set_icon(self.leave_button, "x", 14)
+        set_icon(self.leave_button, "x")
         self.leave_button.clicked.connect(leave)
         self.leave_button.hide()
         self.ways = _Links("Go from here", right=True)
