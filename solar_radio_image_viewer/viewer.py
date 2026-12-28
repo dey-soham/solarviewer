@@ -37,6 +37,7 @@ from .ui.app import apply_theme, start_again_at_exit
 from .ui import geometry
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
+from .ui.looks import LOWER_RESOLUTION
 from .utils.saved_settings import saved
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
 from .version import __version__
@@ -1120,7 +1121,8 @@ class SolarRadioImageViewerApp(
         screen)."""
         super().__init__()
 
-        self.fast_preview = fast_preview  # images open with Fast load on
+        # Large images open at a lower resolution: typed as --fast, or chosen in Preferences
+        self.fast_preview = fast_preview or saved(*LOWER_RESOLUTION)
         self._start_paths = [start] if isinstance(start, str) else list(start or [])
         self._closing_after = []  # windows this one waits for, to close
         self._restarting = False  # closing to start again
@@ -1406,13 +1408,13 @@ class SolarRadioImageViewerApp(
             new_theme = theme_manager.toggle_theme()
         self.statusBar().showMessage(f"Switched to {new_theme} mode")
 
-    def _open_preferences_dialog(self, tab=""):
-        """Open the application preferences dialog (non-modal), at its ``tab``."""
+    def _open_preferences_dialog(self, page="", setting=""):
+        """Open the preferences (not modal), at a ``page`` of theirs and one ``setting`` there."""
         from .dialogs import PreferencesDialog
 
         dialog = self._show_one(PreferencesDialog)
-        if tab:
-            dialog.show_tab(tab)
+        if page:
+            dialog.show_page(page, setting)
 
     def _on_theme_changed(self, new_theme):
         """Handle theme change events."""

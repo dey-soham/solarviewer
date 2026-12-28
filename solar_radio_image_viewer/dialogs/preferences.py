@@ -1,467 +1,631 @@
 """
-The preferences window (Edit > Preferences…): how the windows look, how
-images open, what is looked for at the start, and what is kept on this computer.
+The preferences window (Edit > Preferences…): how SolarViewer looks, how images
+open, how it starts and works, and what it keeps on this computer, a page each.
+
+There is no OK: what is changed here acts, and is kept, at once. The size of
+everything and the window system wait for the next start; that is said where they
+are chosen, with a link that starts SolarViewer again. What can be changed in other
+places too (the theme with Ctrl+D, the look for updates in its own window) is shown
+as it is now, while this window is open as well.
 """
 
+import multiprocessing
 import os
 import sys
+from functools import partial
 
-from PyQt5.QtCore import QSettings, Qt, QTimer
+import matplotlib
+from PyQt5.QtCore import QEvent, QRectF, QSettings, QSize, Qt, QTimer
+from PyQt5.QtGui import QImage, QPainter, QPainterPath, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
+    QListWidget,
     QPushButton,
-    QSlider,
     QSpinBox,
-    QTabWidget,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from ..core.places import menu_path
 from ..processing.casa_data import LOOK_FOR_NEWER, looks_by_itself
-from ..ui.app import LARGEST_UI_SCALE, SETTINGS, display_scale, saved_window_system, smallest_ui_scale
+from ..processing.example_data import one_image
+from ..processing.norms import stretch_norm
+from ..processing.ranges import display_range, range_found
+from ..ui.app import (
+    LARGEST_UI_SCALE,
+    SETTINGS,
+    display_scale,
+    saved_window_system,
+    smallest_ui_scale,
+    ui_scale_in_use,
+    window_system_in_use,
+)
 from ..ui.busy import busy
 from ..ui.controls import Switch
-from ..ui.errors import ask
-from ..ui.geometry import available_size, fit_width_to_text, needed_height
+from ..ui.geometry import fit_width_to_text
+from ..ui.item_delegates import NOTE_ROLE
 from ..ui.looks import (
     GAMMA_MAX,
     GAMMA_MIN,
+    LOWER_RESOLUTION,
     RADIO_COLORMAPS,
     USUAL_CMAP,
     USUAL_GAMMA,
+    USUAL_RANGE,
     USUAL_STRETCH,
     usual_look,
+    usual_rule,
 )
+from ..ui.messages import Banner
 from ..ui.recent_files import REOPEN_AT_START
+from ..ui.saving import ALWAYS, save_folder
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import (
-    CONTROL_HEIGHT,
+    FONT_BODY,
+    RADIUS,
     SPACE_L,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
     set_hand_cursor,
+    text_font,
     theme_manager,
 )
-from ..ui.widgets import DecimalSpinBox, ScrollPage, button_bar, dialog_layout, segmented
+from ..ui.widgets import DecimalSpinBox, PathEdit, segmented
+from ..ui.work_window import Rows, _KeepsItsSize
 from ..utils.saved_settings import saved
 from ..utils.update_checker import CHECK_AT_STARTUP
-from .form import field_label, form_block
+from .cache_manager import StoragePage
+from .settings_page import Beside, SettingRow, SettingsPage, hint
 
-THEME, UI_SCALE, WINDOW_SYSTEM = "theme", "ui_scale_factor", "window_system"  # the settings
+# The settings
+THEME, UI_SCALE, WINDOW_SYSTEM, LESS_MOVEMENT = "theme", "ui_scale_factor", "window_system", "ui/reduce_motion"
+PROCESSES = "work/processes"  # (0: as many as fit)
 
 THEMES = (("Dark", theme_manager.DARK), ("Light", theme_manager.LIGHT))
-WINDOW_SYSTEM_CHOICES = (
-    ("Automatic", "auto"),
-    ("X11 (XWayland)", "x11"),
-    ("Wayland", "wayland"),
-)
+WINDOW_SYSTEMS = (("Automatic", "auto"), ("X11", "x11"), ("Wayland", "wayland"))
 LARGEST_SCALE = round(LARGEST_UI_SCALE * 100)  # %
-SCALES = (75, 100, 125, 150, 175)  # the quick choices, %
+SCALES = (75, 100, 125, 150, 175)  # %: the quick choices are the first four that a display can show
+SAMPLE = 132  # pixels: the side of the picture that shows the look of images
 
-LONGEST = "Window system"  # the longest row name of the tabs, so that their fields line up
-
-# The tabs, and what somebody who looks for one in the finder may call what it has
-TABS = {
-    "Appearance": "theme dark light size bigger larger smaller text letters font zoom of everything ui scale window system x11 wayland",
-    "Images": "usual look colormap stretch gamma instruments presets scroll zoom timeline strip",
-    "Startup": "start last session reopen updates casa data newer download",
-    "Storage": "cache clear delete free disk full space downloads kept copies previews masks",
+# The pages, and the settings on them that the finder leads to, with what somebody may
+# call them who looks for one. (The switches of the menus are found by themselves.)
+PAGES = {
+    "Look": {
+        "Theme": "dark light appearance",
+        "Size of text and controls": "ui scale bigger larger smaller letters font zoom of everything",
+        "Less movement": "animation motion reduce",
+    },
+    "Images": {
+        "How images open": "usual look default colormap stretch gamma range",
+        "Read large images at a lower resolution": "fast load",
+    },
+    "Starting": {
+        "SolarViewer opens with": "startup start page empty window last session reopen",
+        "Look for a new version of SolarViewer": "startup updates check",
+        "Let CASA look for newer data": "startup casadata measures download",
+    },
+    "Work": {
+        "Images worked on at once": "processes cores parallel at a time video conversion",
+        "Folder to save in": "save where output directory",
+    },
+    "Storage": {},
+    "Advanced": {"Window system": "x11 wayland"},
 }
+if not sys.platform.startswith("linux"):  # (where there is one window system to choose from)
+    del PAGES["Advanced"]
 
 
-class PreferencesDialog(QDialog):
-    """SolarViewer's preferences, over its main window (``parent``).
+def _side_by_side(*widgets):
+    """The ``widgets`` in one line, from the left."""
+    whole = QWidget()
+    line = QHBoxLayout(whole)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(SPACE_S)
+    for widget in widgets:
+        line.addWidget(widget)
+    if not any(widget.sizePolicy().expandingDirections() & Qt.Horizontal for widget in widgets):
+        line.addStretch()
+    return whole
 
-    OK keeps what was changed here and nothing else: the theme, the menus'
-    switches and the check for updates can be changed in other places while
-    this window is open. The UI scale and the window system wait for the next
-    start, so OK then offers a restart.
-    """
+
+def _rounded(image, label):
+    """The QImage ``image`` as large as the square ``label``, with round corners."""
+    ratio, side = label.devicePixelRatioF(), label.width()
+    picture = QPixmap(round(side * ratio), round(side * ratio))
+    picture.setDevicePixelRatio(ratio)
+    picture.fill(Qt.transparent)
+    painter = QPainter(picture)
+    painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    corners = QPainterPath()
+    corners.addRoundedRect(QRectF(0, 0, side, side), RADIUS, RADIUS)
+    painter.setClipPath(corners)
+    painter.drawImage(QRectF(0, 0, side, side), image)
+    painter.end()
+    return picture
+
+
+class PreferencesDialog(_KeepsItsSize, QDialog):
+    """SolarViewer's preferences, over its main window (``parent``)."""
+
+    least = QSize(580, 340)
 
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("Preferences")
-        self.setMinimumWidth(480)
         self.settings = QSettings(*SETTINGS)
-        self._choices = []  # (setting, what gives its value here, that value as the window opened)
+        self.rows = {}  # what sets it, by the name of a setting
+        self._elsewhere = []  # (what shows a setting that can be changed elsewhere, what reads it)
+        makers = {
+            "Look": self._look_page, "Images": self._images_page, "Starting": self._starting_page,
+            "Work": self._work_page, "Storage": self._storage_page, "Advanced": self._advanced_page,
+        }
 
-        layout = dialog_layout(self)
-        self.tabs = QTabWidget()
-        for name, make in zip(TABS, (self._appearance_tab, self._images_tab, self._startup_tab, self._storage_tab)):
-            self.tabs.addTab(make(), name)
-        self.tabs.currentChanged.connect(self._tab_shown)
-        layout.addWidget(self.tabs, 1)
-        box, _ = button_bar(primary=("OK", self._save_and_close), secondary=("Cancel", self.reject))
-        layout.addWidget(box)
+        self.pages = QListWidget()
+        self.pages.setObjectName("NavList")
+        self.pages.setAccessibleName("Pages")
+        self.pages.addItems(PAGES)
+        kept = QLabel("What you change is kept at once.")
+        kept.setObjectName("Caption")
+        kept.setWordWrap(True)
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(168)
+        column = QVBoxLayout(sidebar)
+        column.setContentsMargins(SPACE_M, SPACE_L, SPACE_M, SPACE_L)
+        column.addWidget(self.pages, 1)
+        column.addWidget(kept)
+
+        self.stack = QStackedWidget()
+        whole = QHBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(0)
+        whole.addWidget(sidebar)
+        whole.addWidget(self.stack, 1)
+        for name in PAGES:
+            self.stack.addWidget(makers[name]())
+        self.pages.currentRowChanged.connect(self._show_page)
+        self.pages.setCurrentRow(0)
+        theme_manager.register_callback(self._follow_theme)
         set_hand_cursor(self)
+        self._open_as_left("preferences", (840, 560))
 
-    def showEvent(self, event):
-        """As tall as its hints need at its least width, and never shorter."""
-        super().showEvent(event)
-        if event.spontaneous():  # (back from being minimised)
-            return
-        height = needed_height(self, self.minimumWidth())
-        room = int(available_size(self).height() * 0.9)
-        if height > room:
-            # A large scale on a small screen, which is changed here: the tabs
-            # scroll, and OK stays on the screen
-            for index in range(self.tabs.count()):
-                name, page = self.tabs.tabText(index), self.tabs.widget(index)
-                self.tabs.removeTab(index)
-                self.tabs.insertTab(index, ScrollPage(page), name)
-            self.tabs.setCurrentIndex(0)
-            height = room
-        self.setMinimumHeight(height)
-        self.resize(self.width(), height)
+    def show_page(self, name, setting=""):
+        """Show the page ``name``, one of PAGES, and give the keys to one ``setting`` there."""
+        self.pages.setCurrentRow(list(PAGES).index(name))
+        if setting:
+            row = self.rows[setting]
+            self.stack.currentWidget().ensureWidgetVisible(row)
+            next(part for part in row.findChildren(QWidget) if part.focusPolicy() & Qt.TabFocus).setFocus(Qt.TabFocusReason)
 
-    def show_tab(self, name):
-        """Show the tab ``name``, one of TABS."""
-        self.tabs.setCurrentIndex(list(TABS).index(name))
-
-    # --------------------------------------------------------------- the tabs
-
-    @staticmethod
-    def _tab():
-        """An empty tab and its layout, its rows clear of the tab bar."""
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
-        layout.setContentsMargins(0, SPACE_M, 0, 0)
-        layout.setSpacing(SPACE_L)
-        return tab, layout
-
-    @staticmethod
-    def _name(text):
-        """A row's name, level with the first line of what is beside it."""
-        label = field_label(text)
-        label.setMinimumHeight(CONTROL_HEIGHT)
-        return label
-
-    @staticmethod
-    def _hint(text):
-        label = QLabel(text)
-        label.setObjectName("Hint")
-        label.setWordWrap(True)
-        return label
-
-    def _appearance_tab(self):
-        tab, layout = self._tab()
-        grid = form_block(layout, longest=LONGEST)
-
-        grid.addWidget(field_label("Theme"), 0, 0)
-        self.theme_buttons = {}
-        for name, theme in THEMES:
-            button = QPushButton(name)
-            button.setCheckable(True)
-            button.setAutoExclusive(True)
-            button.setAutoDefault(False)
-            button.setToolTip(f"The {theme} theme, in every window (Ctrl+D switches between the two)")
-            self.theme_buttons[theme] = button
-        self.theme_buttons[theme_manager.current_theme].setChecked(True)
-        grid.addWidget(segmented(self.theme_buttons.values()), 0, 1, Qt.AlignLeft)
-        self._keep(THEME, lambda: next(t for t, b in self.theme_buttons.items() if b.isChecked()))
-
-        grid.addWidget(self._name("UI scale"), 1, 0, Qt.AlignTop)
-        grid.addLayout(self._scale_choice(), 1, 1)
-
-        waiting = "The UI scale changes when SolarViewer starts again."
-        if sys.platform.startswith("linux"):
-            grid.addWidget(self._name("Window system"), 2, 0, Qt.AlignTop)
-            grid.addLayout(self._window_system_choice(), 2, 1)
-            waiting = "The UI scale and the window system change when SolarViewer starts again."
-        layout.addWidget(self._hint(waiting))
-        layout.addStretch()
-        return tab
-
-    def _scale_choice(self):
-        """The size of everything drawn, in percent."""
-        lowest = round(smallest_ui_scale(display_scale()) * 100)
-        # (a saved value the display cannot show is not the one in use)
-        percent = round(saved(UI_SCALE, 1.0) * 100)
-        tip = f"The size of text and controls in every window, from {lowest}% to {LARGEST_SCALE}%"
-
-        self.scale_slider = QSlider(Qt.Horizontal)
-        self.scale_slider.setRange(lowest, LARGEST_SCALE)
-        self.scale_slider.setSingleStep(5)
-        self.scale_slider.setPageStep(10)
-        self.scale_slider.setTickInterval(25)
-        self.scale_slider.setTickPosition(QSlider.TicksBelow)
-        self.scale_slider.setValue(percent)
-        self.scale_slider.setToolTip(tip)
-        self.scale_spinbox = QSpinBox()
-        self.scale_spinbox.setRange(lowest, LARGEST_SCALE)
-        self.scale_spinbox.setSingleStep(5)
-        self.scale_spinbox.setSuffix("%")
-        self.scale_spinbox.setValue(percent)
-        self.scale_spinbox.setToolTip(tip)
-        fit_width_to_text(self.scale_spinbox, "200%")
-
-        self.scale_buttons = {}
-        for scale in SCALES:
-            if scale < lowest:
-                continue
-            button = QPushButton(f"{scale}%")
-            button.setCheckable(True)
-            button.setAutoDefault(False)
-            button.setToolTip("The usual size" if scale == 100 else f"{scale}% of the usual size")
-            button.clicked.connect(lambda _checked, scale=scale: self._show_scale(scale))
-            self.scale_buttons[scale] = button
-
-        self.scale_slider.valueChanged.connect(self._show_scale)
-        self.scale_spinbox.valueChanged.connect(self._show_scale)
-        self._show_scale(self.scale_spinbox.value())
-        self._keep(UI_SCALE, lambda: self.scale_spinbox.value() / 100)
-
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_S)
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
-        row.addWidget(self.scale_slider, 1)
-        row.addWidget(self.scale_spinbox)
-        block.addLayout(row)
-        block.addWidget(segmented(self.scale_buttons.values()), 0, Qt.AlignLeft)
-        block.addWidget(self._hint(f"The smallest this display can show is {lowest}%."))
-        return block
-
-    def _show_scale(self, percent):
-        """``percent`` in the slider, the box and the quick choices."""
-        for widget in (self.scale_slider, self.scale_spinbox):
-            widget.blockSignals(True)
-            widget.setValue(percent)
-            widget.blockSignals(False)
-        for scale, button in self.scale_buttons.items():
-            button.setChecked(scale == percent)
-
-    def _window_system_choice(self):
-        """Wayland or X11, for the next start."""
-        self.window_system = QComboBox()
-        for label, value in WINDOW_SYSTEM_CHOICES:
-            self.window_system.addItem(label, value)
-        self.window_system.setCurrentIndex(self.window_system.findData(saved_window_system()))
-        self.window_system.setToolTip("What draws SolarViewer's windows on the screen")
-        self._keep(WINDOW_SYSTEM, self.window_system.currentData)
-
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_S)
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
-        row.addWidget(self.window_system)
-        now = {"wayland": "Wayland", "xcb": "X11"}.get(QApplication.platformName())
-        if now:
-            in_use = QLabel(f"In use now: {now}")
-            in_use.setObjectName("Hint")
-            row.addWidget(in_use)
-        row.addStretch()
-        block.addLayout(row)
-        block.addWidget(self._hint(
-            "Wayland gives sharper text on scaled screens, but windows get a plain title bar and "
-            "cannot bring themselves to the front. Automatic uses Wayland on GNOME when a screen "
-            "is scaled."
-        ))
-        if os.environ.get("QT_QPA_PLATFORM"):
-            # (set by the user: the application never leaves its own there)
-            block.addWidget(self._hint("QT_QPA_PLATFORM is set where SolarViewer starts, and wins over this."))
-        return block
-
-    def _images_tab(self):
-        tab, layout = self._tab()
-        stretch, cmap, gamma = usual_look()
-        grid = form_block(layout, "How an image opens", longest=LONGEST)
-
-        grid.addWidget(field_label("Colormap"), 0, 0)
-        self.cmap = ColormapSelector(preferred_items=RADIO_COLORMAPS)
-        self.cmap.setCurrentText(cmap)
-        self.cmap.setToolTip("The colormap an image opens with")
-        grid.addWidget(self.cmap, 0, 1)
-        self._keep(USUAL_CMAP[0], self.cmap.currentText)
-
-        grid.addWidget(field_label("Stretch"), 1, 0)
-        self.stretch = StretchCombo()
-        self.stretch.setCurrentText(stretch)
-        self.stretch.setToolTip("The stretch an image opens with")
-        self._keep(USUAL_STRETCH[0], self.stretch.currentText)
-        self.gamma = DecimalSpinBox()
-        self.gamma.setRange(GAMMA_MIN, GAMMA_MAX)
-        self.gamma.setSingleStep(0.1)
-        self.gamma.setValue(gamma)
-        fit_width_to_text(self.gamma, "0.00")
-        self._keep(USUAL_GAMMA[0], self.gamma.value)
-        gamma_label = field_label("Gamma")
-        gamma_label.setMinimumWidth(0)
-
-        def follow_stretch():
-            power = self.stretch.currentText() == "power"
-            gamma_label.setEnabled(power)
-            self.gamma.setEnabled(power)
-            self.gamma.setToolTip(
-                "The power of the Power stretch: below 1 brings out what is faint"
-                if power
-                else "Only the Power stretch has a gamma"
-            )
-
-        self.stretch.currentIndexChanged.connect(follow_stretch)
-        follow_stretch()
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
-        row.addWidget(self.stretch, 1)
-        row.addWidget(gamma_label)
-        row.addWidget(self.gamma)
-        grid.addLayout(row, 1, 1)
-        grid.addWidget(self._hint(
-            "In a new tab, or after an image that had the look of its instrument. The next images of a "
-            "tab keep what the tab shows."
-        ), 2, 1)
-
-        # Switches of the menus, in the menus' words
-        from ..core.menus import AUTO_PRESETS, SCROLL_ZOOM, TIMELINE  # (core imports the dialogs)
-
-        self.switches = {}
-        for setting in (AUTO_PRESETS, SCROLL_ZOOM, TIMELINE):
-            action = self.parent().switches[setting]
-            self.switches[setting] = self._switch(
-                layout, setting, action.text(), f"{action.statusTip()}.", action.isChecked()
-            )
-        layout.addStretch()
-        return tab
-
-    def _startup_tab(self):
-        tab, layout = self._tab()
-        grid = form_block(layout, longest=LONGEST)
-        grid.addWidget(self._name("Start with"), 0, 0, Qt.AlignTop)
-        self.start_choices = []
-        for text, tip in (
-            ("An empty window", "The start page, with the recent files and the last session to open from"),
-            ("The last session", "The tabs and images that were open when SolarViewer was last closed, as they were"),
-        ):
-            button = QPushButton(text)
-            button.setCheckable(True)
-            button.setAutoExclusive(True)
-            button.setAutoDefault(False)
-            button.setToolTip(tip)
-            self.start_choices.append(button)
-        reopens = self.settings.value(REOPEN_AT_START, False, type=bool)
-        self.start_choices[reopens].setChecked(True)
-        self._keep(REOPEN_AT_START, self.start_choices[1].isChecked)
-        grid.addWidget(segmented(self.start_choices), 0, 1, Qt.AlignLeft)
-        grid.addWidget(self._hint(
-            "Started with a file, SolarViewer opens that. After a crash it starts empty, and offers what was open."
-        ), 1, 1)
-
-        self.check_updates = self._switch(
-            layout,
-            CHECK_AT_STARTUP,
-            "Check for updates when SolarViewer starts",
-            "One short question to PyPI (or, for a copy from git, to its remote) at each start. "
-            f"Off: nothing is asked; {menu_path('updates')} still looks.",
-        )
-        itself = looks_by_itself()
-        self.look_for_casa_data = self._switch(
-            layout,
-            LOOK_FOR_NEWER,
-            "Let CASA look for newer data as SolarViewer starts",
-            "Its tables of the Earth's rotation, at most once a day: the start waits for the "
-            "download, a minute at times. Off: they stay as they are, and coordinates of later "
-            "observations lose precision."
-            if itself
-            else "CASA is not installed."
-            if itself is None
-            else "Turned off for all that uses CASA, in its own configuration (~/.casa/config.py).",
-            None if itself else False,
-        )
-        self.look_for_casa_data.setEnabled(bool(itself))
-        layout.addStretch()
-        return tab
-
-    def _storage_tab(self):
-        tab, layout = self._tab()
-        grid = form_block(layout, longest=LONGEST)
-        grid.addWidget(field_label("Space in use"), 0, 0)
-        self.space = QLabel()
-        clear = QPushButton("See what it is…")
-        clear.setToolTip("What is kept, how much each of it takes, and to clear some or all of it")
-        clear.setAutoDefault(False)
-        clear.clicked.connect(self.parent().show_cache_manager)
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
-        row.addWidget(self.space)
-        row.addWidget(clear)
-        row.addStretch()
-        grid.addLayout(row, 0, 1)
-        grid.addWidget(self._hint(
-            "Files opened from servers, pictures of the Sun and other downloads, previews, and the masks drawn on "
-            "dynamic spectra are kept on this computer: the next time they are there at once. What is cleared is "
-            "fetched or made again when it is needed. Only masks are gone for good."
-        ), 1, 1)
-        layout.addStretch()
-        return tab
-
-    def _tab_shown(self, index):
-        if self.tabs.tabText(index) == "Storage":  # (not before: there may be many files)
+    def _show_page(self, row):
+        self.stack.setCurrentIndex(row)
+        if self.stack.currentWidget() is self.storage:  # (not before: there may be many files)
             self.measure_space()
 
-    def measure_space(self):
-        """Say how much is kept, once it is known."""
-        self.space.setText(self.space.text() or "Measuring…")
-        self.parent().measure_caches(self._say_space)
-
-    def _say_space(self, size):
-        self.space.setText(size or "Could not be measured")
-
-    def _switch(self, layout, setting, text, hint, on=None):
-        """A switch added to ``layout`` with what it does under it; ``on``: as
-        the setting has it, if not given."""
-        switch = Switch(text)
-        switch.setToolTip(hint)
-        switch.setChecked(self.settings.value(setting, True, type=bool) if on is None else on)
-        self._keep(setting, switch.isChecked)
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_XS)
-        block.addWidget(switch)
-        block.addWidget(self._hint(hint))
-        layout.addLayout(block)
-        return switch
+    def _add(self, group, name, says, control):
+        """A row of ``group`` for the setting ``name``. Returns it."""
+        row = self.rows[name] = group.add(SettingRow(name, says, control))
+        return row
 
     # ---------------------------------------------------------------- keeping
 
     def _keep(self, setting, value):
-        """``value()`` is what is chosen here for ``setting``."""
-        self._choices.append((setting, value, value()))
+        self.settings.setValue(setting, value)
 
-    def _save_and_close(self):
-        """Keep what was changed here, and put it to work."""
-        changed = {setting: value() for setting, value, before in self._choices if value() != before}
-        for setting, value in changed.items():
-            if setting in self.switches:
-                self.parent().switches[setting].setChecked(value)  # (which keeps it)
-            else:
-                self.settings.setValue(setting, value)
-        if THEME in changed:
-            with busy("Applying the theme…", self):
-                theme_manager.set_theme(changed[THEME])
-        if {USUAL_CMAP[0], USUAL_STRETCH[0], USUAL_GAMMA[0]} & set(changed):
-            for pane in self.parent().all_panes():
-                if pane.current_image_data is None:
-                    pane.take_usual_look()
+    def changeEvent(self, event):
+        """Back here from another window, which may have changed the same setting."""
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            for show, read in self._elsewhere:
+                show(read())
 
-        waiting = []
-        if UI_SCALE in changed:
-            waiting.append(f"the UI scale to {round(changed[UI_SCALE] * 100)}%")
-        if WINDOW_SYSTEM in changed:
-            waiting.append(f"the window system to {self.window_system.currentText()}")
-        restart = waiting and ask(
-            self,
-            "Restart SolarViewer now?",
-            f"Starting again changes {' and '.join(waiting)}. The images that are open come back.",
-            "Restart now",
-            "Later",
-            loses=False,
+    def _follow_theme(self, theme):
+        self.theme_buttons[theme].setChecked(True)
+
+    def _switch(self, group, setting, name, says, on=True):
+        """A row of ``group`` that switches ``setting``, which is ``on`` until it is
+        switched. Returns its switch."""
+        switch = Switch()
+        switch.setChecked(saved(setting, on))
+        switch.toggled.connect(partial(self._keep, setting))
+        self._elsewhere.append((switch.setChecked, partial(saved, setting, on)))
+        self._add(group, name, says, switch)
+        return switch
+
+    def _waits_for_restart(self, row):
+        """The line beneath the choice of ``row`` that says that it waits for the next
+        start, and has the way to have it now."""
+        note = Banner()
+        note.close_button.hide()
+        row.beneath.addWidget(note)
+        return note
+
+    def _say_that_it_waits(self, note, waits):
+        if waits:
+            note.say(
+                "Changes when SolarViewer starts again. What is open comes back.",
+                "info", ("Restart now", partial(self._restart, note)),
+            )
+        else:
+            note.hide()
+
+    def _restart(self, note):
+        self._say_that_it_waits(note, True)  # (still so if the closing is called off)
+        QTimer.singleShot(0, self.parent().restart)
+
+    # ------------------------------------------------------------------- Look
+
+    def _look_page(self):
+        page = SettingsPage("Look")
+        group = page.add_group()
+
+        track = segmented([name for name, _theme in THEMES])
+        self.theme_buttons = dict(zip((theme for _name, theme in THEMES), track.findChildren(QPushButton)))
+        self.theme_buttons[theme_manager.current_theme].setChecked(True)
+        track.chosen.connect(self._take_theme)
+        self._add(group, "Theme", "Of every window. Ctrl+D changes it from anywhere.", track)
+
+        self._size_row(group)
+        self.less_movement = self._switch(
+            group, LESS_MOVEMENT, "Less movement",
+            "Switches, menus and what folds open change at once instead of gliding.", on=False,
         )
-        self.accept()
-        if restart:
-            QTimer.singleShot(0, self.parent().restart)
+        return page
+
+    def _take_theme(self, index):
+        theme = THEMES[index][1]
+        self._keep(THEME, theme)
+        with busy("Applying the theme…", self):
+            theme_manager.set_theme(theme)
+
+    def _size_row(self, group):
+        """The size of everything drawn, in percent: the usual ones as words, any
+        other as a number."""
+        lowest = round(smallest_ui_scale(display_scale()) * 100)
+        # (a saved value the display cannot show is not the one in use)
+        percent = min(max(round(saved(UI_SCALE, 1.0) * 100), lowest), LARGEST_SCALE)
+        self.sizes = [scale for scale in SCALES if scale >= lowest][:4]
+        self.size_choice = segmented([*(f"{scale}%" for scale in self.sizes), "Other"])
+        self.other_size = QSpinBox()
+        self.other_size.setRange(lowest, LARGEST_SCALE)
+        self.other_size.setSingleStep(5)
+        self.other_size.setSuffix("%")
+        self.other_size.setKeyboardTracking(False)  # (typed, it is the whole number that counts)
+        self.other_size.setAccessibleName("Size in percent")
+        self.other_size.setValue(percent)
+        fit_width_to_text(self.other_size, "200%")
+        row = self._add(
+            group, "Size of text and controls",
+            f"In every window. The smallest that this screen can show is {lowest}%, the largest {LARGEST_SCALE}%.",
+            self.size_choice,
+        )
+        self.size_sample = QLabel("Text will be as large as this.")
+        self.size_line = _side_by_side(self.other_size, self.size_sample)
+        row.beneath.addWidget(self.size_line)
+        self.size_note = self._waits_for_restart(row)
+        self.size_choice.layout().itemAt(self._place_of_size(percent)).widget().setChecked(True)
+        self._show_size(percent)
+        self.size_choice.chosen.connect(self._size_chosen)
+        self.other_size.valueChanged.connect(self._take_size)
+
+    def _place_of_size(self, percent):
+        return self.sizes.index(percent) if percent in self.sizes else len(self.sizes)
+
+    def _size_chosen(self, index):
+        if index < len(self.sizes):
+            self.other_size.setValue(self.sizes[index])
+        self._show_size(self.other_size.value())
+        if index == len(self.sizes):
+            self.other_size.setFocus(Qt.OtherFocusReason)
+            self.other_size.selectAll()
+
+    def _take_size(self, percent):
+        self._keep(UI_SCALE, percent / 100)
+        self._show_size(percent)
+
+    def _show_size(self, percent):
+        """How large everything will be at ``percent``, if that is not how it is."""
+        times = percent / 100 / ui_scale_in_use()
+        waits, other = abs(times - 1) > 0.001, self.size_choice.index() == len(self.sizes)
+        self.size_sample.setFont(text_font(FONT_BODY * times))
+        self.size_sample.setVisible(waits)
+        self.other_size.setVisible(other)
+        self.size_line.setVisible(waits or other)
+        self._say_that_it_waits(self.size_note, waits)
+
+    # ----------------------------------------------------------------- Images
+
+    def _images_page(self):
+        page = SettingsPage(
+            "Images", "How the first image of a tab opens. Those after it keep the look that the tab has.",
+        )
+        self.rows["How images open"] = page.add_group().add(self._usual_look())
+
+        # Switches of the menus, in the menus' words
+        from ..core.menus import AUTO_PRESETS, SCROLL_ZOOM  # (core imports the dialogs)
+
+        group = page.add_group()
+        self.switches = {}
+        self._menu_switch(group, AUTO_PRESETS)
+        self.lower_resolution = self._switch(
+            group, LOWER_RESOLUTION[0], "Read large images at a lower resolution",
+            "Those of more than 800 pixels a side open sooner. Values are then those of the pixels read.",
+            on=LOWER_RESOLUTION[1],
+        )
+        self.lower_resolution.toggled.connect(self._open_at_lower_resolution)
+        self._menu_switch(group, SCROLL_ZOOM)
+        return page
+
+    def _menu_switch(self, group, setting):
+        """The switch of the menus for ``setting`` here as well."""
+        action, switch = self.parent().switches[setting], Switch()
+        switch.setChecked(action.isChecked())
+        switch.toggled.connect(action.setChecked)  # (which keeps it)
+        action.toggled.connect(switch.setChecked)
+        self.switches[setting] = switch
+        self._add(group, action.text(), f"{action.statusTip()}.", switch)
+
+    def _open_at_lower_resolution(self, on):
+        window = self.parent()
+        window.fast_preview = on
+        for pane in window.all_panes():
+            if pane.current_image_data is None:
+                pane.downsample_toggle.setChecked(on)
+
+    def _usual_look(self):
+        """The colormap, the stretch and the range, and what they make of an image."""
+        from ..core.presets import AUTO_RANGES  # (core imports the dialogs)
+
+        stretch, cmap, gamma = usual_look()
+        self.cmap = ColormapSelector(preferred_items=RADIO_COLORMAPS)
+        self.cmap.setCurrentText(cmap)
+        self.stretch = StretchCombo()
+        self.stretch.setCurrentText(stretch)
+        self.gamma = DecimalSpinBox()
+        self.gamma.setRange(GAMMA_MIN, GAMMA_MAX)
+        self.gamma.setSingleStep(0.1)
+        self.gamma.setValue(gamma)
+        self.gamma.setToolTip("The power of the Power stretch: below 1 brings out what is faint")
+        fit_width_to_text(self.gamma, "0.00")
+        self.range = QComboBox()
+        for rule, one in AUTO_RANGES.items():
+            self.range.addItem(one.name, rule)
+            self.range.setItemData(self.range.count() - 1, one.tip, NOTE_ROLE)
+        self.range.setAccessibleName("Range")
+        self.range.setToolTip("Range: the lowest and the highest value that the colours are spread over")
+        self.range.setCurrentIndex(self.range.findData(usual_rule()))
+
+        rows = Rows()
+        rows.add("Colormap", self.cmap)
+        rows.add("Stretch", self.stretch)
+        gamma_row = rows.add("Gamma", self.gamma)
+        rows.setAlignment(self.gamma, Qt.AlignLeft)
+        rows.add("Range", self.range)
+        rows.setRowStretch(rows.rowCount(), 1)
+
+        def follow_stretch():
+            rows.show_row(gamma_row, self.stretch.currentText() == "power")
+
+        self.stretch.currentIndexChanged.connect(follow_stretch)
+        follow_stretch()
+
+        self._example = one_image()[28:-28, 28:-28]  # (the Sun and what is close to it)
+        self.sample = QLabel()
+        self.sample.setFixedSize(SAMPLE, SAMPLE)
+        self.sample.setAccessibleName("An image in this look")
+        said = QLabel("An example")
+        said.setObjectName("Caption")
+        choices, picture = QWidget(), QWidget()
+        rows.setContentsMargins(0, 0, 0, 0)
+        choices.setLayout(rows)
+        column = QVBoxLayout(picture)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(SPACE_XS)
+        column.addWidget(self.sample)
+        column.addWidget(said, 0, Qt.AlignHCenter)
+        block = QWidget()
+        whole = QVBoxLayout(block)
+        whole.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
+        whole.addWidget(Beside(choices, picture, 2 * SPACE_L))
+
+        self.cmap.colormapSelected.connect(partial(self._take_look, USUAL_CMAP[0]))
+        self.cmap.colormapSeen.connect(self._draw_sample)
+        self.stretch.currentIndexChanged.connect(lambda: self._take_look(USUAL_STRETCH[0], self.stretch.currentText()))
+        self.gamma.valueChanged.connect(partial(self._take_look, USUAL_GAMMA[0]))
+        self.range.currentIndexChanged.connect(lambda: self._take_look(USUAL_RANGE[0], self.range.currentData()))
+        self._draw_sample()
+        return block
+
+    def _take_look(self, setting, value):
+        """Keep it. The tabs that are empty take it at once."""
+        self._keep(setting, value)
+        for pane in self.parent().all_panes():
+            if pane.current_image_data is None:
+                pane.take_usual_look()
+        self._draw_sample()
+
+    def _draw_sample(self, *_):
+        """The example in the look that is chosen, or only pointed at in the list of
+        the colormaps."""
+        values = self._example
+        low, high = display_range(*range_found(values, self.range.currentData(), (0, 40, 0, 40))[:2])
+        norm = stretch_norm(self.stretch.currentText(), low, high, self.gamma.value(), values)
+        colours = matplotlib.colormaps[self.cmap.currentText()](norm(values), bytes=True)[::-1].copy()
+        image = QImage(colours.data, *values.shape[::-1], 4 * values.shape[1], QImage.Format_RGBA8888)
+        self.sample.setPixmap(_rounded(image, self.sample))
+
+    # --------------------------------------------------------------- Starting
+
+    def _starting_page(self):
+        page = SettingsPage("Starting")
+        group = page.add_group()
+        track = segmented(["An empty window", "The last session"])
+        self.start_choices = track.findChildren(QPushButton)
+        self.start_choices[saved(REOPEN_AT_START, False)].setChecked(True)
+        track.chosen.connect(lambda index: self._keep(REOPEN_AT_START, bool(index)))
+        self._add(
+            group, "SolarViewer opens with",
+            "The start page, or the tabs and images that were open when it was closed. Started with a file, it opens "
+            "that. After a crash it starts empty, and offers what was open.", track,
+        )
+        self.check_updates = self._switch(
+            group, CHECK_AT_STARTUP, "Look for a new version of SolarViewer",
+            "One short question to PyPI (or, for a copy from git, to its remote) at each start. "
+            f"Off: nothing is asked; {menu_path('updates')} still looks.",
+        )
+        itself = looks_by_itself()
+        name = "Let CASA look for newer data"
+        says = (
+            "The tables of the Earth's rotation that coordinates are computed with, at most once a day. The start "
+            "waits for the download, a minute at times. Off: they stay as they are, and coordinates of later "
+            "observations lose precision."
+        )
+        if itself:
+            self.look_for_casa_data = self._switch(group, LOOK_FOR_NEWER, name, says)
+        else:
+            self.look_for_casa_data = Switch()
+            self.look_for_casa_data.setEnabled(False)
+            self._add(
+                group, name,
+                "CASA is not installed." if itself is None
+                else "Turned off for all that uses CASA, in its own configuration (~/.casa/config.py).",
+                self.look_for_casa_data,
+            )
+        return page
+
+    # ------------------------------------------------------------------- Work
+
+    def _work_page(self):
+        page = SettingsPage("Work")
+        group = page.add_group()
+        cores = multiprocessing.cpu_count()
+        most = min(max(saved(PROCESSES, 0), 0), cores)
+        self.processes_choice = segmented(["Automatic", "At most"])
+        self.processes = QSpinBox()
+        self.processes.setRange(1, cores)
+        self.processes.setKeyboardTracking(False)
+        self.processes.setAccessibleName("Images at once, at most")
+        self.processes.setValue(most or max(1, cores - 1))
+        fit_width_to_text(self.processes, "128")
+        self.processes_choice.layout().itemAt(bool(most)).widget().setChecked(True)
+        row = self._add(
+            group, "Images worked on at once",
+            "As a video is made, or files are converted. Automatic leaves one core of this computer free, and takes "
+            "fewer where the memory is short.", self.processes_choice,
+        )
+        said = QLabel(f"at once, on {cores} cores")
+        said.setObjectName("Label")
+        self.processes_line = _side_by_side(self.processes, said)
+        self.processes_line.setVisible(bool(most))
+        row.beneath.addWidget(self.processes_line)
+        self.processes_choice.chosen.connect(self._processes_chosen)
+        self.processes.valueChanged.connect(partial(self._keep, PROCESSES))
+
+        always = saved(ALWAYS, "")
+        self.folder_choice = segmented(["The one used last", "Always the same"])
+        self.folder_choice.layout().itemAt(bool(always)).widget().setChecked(True)
+        row = self._add(
+            group, "Folder to save in",
+            "Where saving a figure, a video, data or a session begins. Another can be chosen each time.",
+            self.folder_choice,
+        )
+        self.folder = PathEdit(always)
+        self.folder.setAccessibleName("Folder to save in")
+        self.folder.editingFinished.connect(self._folder_typed)
+        choose = QPushButton("Choose…")
+        choose.setAutoDefault(False)
+        choose.clicked.connect(self._choose_folder)
+        self.folder_line = _side_by_side(self.folder, choose)
+        self.folder_missing = hint("There is no such folder.")
+        self.folder_missing.setProperty("tone", "error")
+        self.folder_missing.hide()
+        row.beneath.addWidget(self.folder_line)
+        row.beneath.addWidget(self.folder_missing)
+        self.folder_line.setVisible(bool(always))
+        self.folder_choice.chosen.connect(self._folder_chosen)
+        return page
+
+    def _processes_chosen(self, index):
+        self.processes_line.setVisible(bool(index))
+        self._keep(PROCESSES, self.processes.value() if index else 0)
+
+    def _folder_chosen(self, index):
+        self.folder_line.setVisible(bool(index))
+        self.folder_missing.hide()
+        if index:
+            self._take_folder(self.folder.text() or save_folder(os.path.expanduser("~")))
+        else:
+            self._keep(ALWAYS, "")
+
+    def _folder_typed(self):
+        path = os.path.abspath(os.path.expanduser(self.folder.text().strip()))
+        there = os.path.isdir(path)
+        self.folder_missing.setVisible(not there)
+        if there:
+            self._take_folder(path)
+        else:
+            self.folder.refuse()
+
+    def _choose_folder(self):
+        path = QFileDialog.getExistingDirectory(self, "Choose the folder to save in", self.folder.text(), QFileDialog.ShowDirsOnly)
+        if path:
+            self._take_folder(path)
+
+    def _take_folder(self, path):
+        self.folder_missing.hide()
+        self.folder.setText(path)
+        self._keep(ALWAYS, path)
+
+    # ---------------------------------------------------------------- Storage
+
+    def _storage_page(self):
+        window = self.parent()
+        self.storage = StoragePage(window._format_size, self.measure_space)
+        self.storage.clearRequested.connect(lambda keys: window.clear_caches(keys, self))
+        return self.storage
+
+    def measure_space(self):
+        """Say what is kept, and how much it is, once it is known."""
+        self.parent().measure_caches(self._show_kept)
+
+    def _show_kept(self, kept):
+        self.storage.show_kept(kept)
+
+    # --------------------------------------------------------------- Advanced
+
+    def _advanced_page(self):
+        """Wayland or X11, for the next start."""
+        page = SettingsPage("Advanced")
+        group = page.add_group()
+        self.window_system = segmented([name for name, _value in WINDOW_SYSTEMS])
+        chosen = [value for _name, value in WINDOW_SYSTEMS].index(saved_window_system())
+        self.window_system.layout().itemAt(chosen).widget().setChecked(True)
+        now = {"wayland": "Wayland", "xcb": "X11"}.get(QApplication.platformName())
+        row = self._add(
+            group, "Window system",
+            "What draws SolarViewer's windows on the screen. Wayland gives sharper text on scaled screens, but windows "
+            "get a plain title bar and cannot bring themselves to the front. Automatic uses Wayland on GNOME when a "
+            "screen is scaled." + (f" In use now: {now}." if now else ""),
+            self.window_system,
+        )
+        if os.environ.get("QT_QPA_PLATFORM"):
+            # (set by the user: the application never leaves its own there)
+            row.beneath.addWidget(hint("QT_QPA_PLATFORM is set where SolarViewer starts, and wins over this."))
+        self.window_system_note = self._waits_for_restart(row)
+        self._say_that_it_waits(self.window_system_note, WINDOW_SYSTEMS[chosen][1] != window_system_in_use())
+        self.window_system.chosen.connect(self._take_window_system)
+        return page
+
+    def _take_window_system(self, index):
+        value = WINDOW_SYSTEMS[index][1]
+        self._keep(WINDOW_SYSTEM, value)
+        self._say_that_it_waits(self.window_system_note, value != window_system_in_use())

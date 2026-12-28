@@ -527,7 +527,9 @@ class MenusMixin:
         add("paste path", self.paste_path, "Open the file whose path was copied, in a terminal or a file manager")
         menu.addSeparator()
         add("preferences", self._open_preferences_dialog,
-            "The theme and the size of everything, how images open, the start, and what is kept on this computer")
+            "The theme, the size of everything, how images open, how SolarViewer starts, and where it saves")
+        add("storage", self.show_cache_manager,
+            "What SolarViewer keeps on this computer, how much room it takes, and clearing it")
 
     # ---------------------------------------------------------------- View
     def _fill_view_menu(self, menu):
