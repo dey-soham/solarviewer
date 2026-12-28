@@ -142,7 +142,7 @@ def read(text, called="", offered=True, shown=""):
 # ----------------------------------------------------------- the card
 
 
-def _wrapped(text, font, width, beside=0):
+def wrapped(text, font, width, beside=0):
     """``text`` in lines of at most ``width``, the first with room for what
     stands ``beside`` it: its QTextLayout, how wide the lines are, and how high
     they are together. (A path has no spaces to break it at.)"""
@@ -196,7 +196,7 @@ class Card:
         width = self._narrowest(lines)
         self._laid, high = [], float(SPACE_S)
         for line in lines:
-            laid, _wide, tall = _wrapped(line.text, line.font, width, line.beside)
+            laid, _wide, tall = wrapped(line.text, line.font, width, line.beside)
             high += line.over
             # (the key is a little higher than the line it stands beside)
             lower = max(0, CAP - laid.lineAt(0).height()) / 2 if line.beside else 0
@@ -213,10 +213,10 @@ class Card:
         it takes no line more, so that its last one is not a word alone."""
 
         def count(width):
-            return [_wrapped(line.text, line.font, width, line.beside)[0].lineCount() for line in lines]
+            return [wrapped(line.text, line.font, width, line.beside)[0].lineCount() for line in lines]
 
         room = WIDEST - 2 * SPACE_M
-        needed = max((_wrapped(line.text, line.font, 10_000, line.beside)[1] for line in lines), default=0)
+        needed = max((wrapped(line.text, line.font, 10_000, line.beside)[1] for line in lines), default=0)
         if needed <= room:
             return int(needed + 0.99)
         least, wanted = room // 2, count(room)
