@@ -1,0 +1,795 @@
+"""
+The window of a tool that makes a new file of one image, or of each of many: "Convert
+files" and "Move the Sun to its place" (dialogs/convert_files.py, phase_shift.py).
+
+:class:`BatchWindow` is a work window (ui/work_window.py). Its head says which images it
+works on, and has the choice of others (ui/images_choice.py). At the left is what one
+will get: how many files, about how large, where, and a table with the new name of each
+image. At the right, under the settings of the tool, are the folder and the names. No run
+writes over what is there without asking. While one goes on, in worker processes
+(ui/batch.py), the table says what has become of each image, and Stop keeps those that
+are done.
+"""
+
+import os
+import shutil
+from functools import partial
+from typing import NamedTuple, Optional
+
+from PyQt5.QtCore import QEvent, Qt, QTimer
+from PyQt5.QtWidgets import (
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..processing.outputs import output_name, with_plane
+from ..processing.stokes import STANDARD_STOKES
+from ..processing.workers import reason
+from .activity import Spinner
+from .background import Cancelled, run_in_background, run_in_thread, wait_for
+from .batch import BatchRunner, _discard_output, _existing_outputs, processes_at_once, stokes_planes
+from .download_parts import LinkText, _escape, _label, _muted, _size_text, ask_in_background
+from .download_window import how_long
+from .errors import ask, message_box
+from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
+from .icons import icon
+from .images_choice import FOLDER, ImagesChoice, base, how_many
+from .recent_files import recent_folders
+from .saving import told_path
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
+from .widgets import PathEdit, as_typed, discard, empty_note, empty_page, kicker, link_button
+from .work_window import NAMES, WorkWindow
+
+SETTLE_MS = 300  # after the last keystroke in the folder or the names of the new files
+RECENT = 4  # folders, to begin with
+FILES = "file", "files"
+START, READY = range(2)  # the pages at the left
+
+
+class Place(NamedTuple):
+    """What was found where the new files go."""
+
+    there: frozenset = frozenset()  # those that are there already
+    new: bool = False  # the folder will be made
+    free: float = float("inf")  # bytes on its disk
+    trouble: str = ""  # why nothing could be written
+
+
+def look_at_place(tasks):
+    """What is there of the outputs of the (image, output, ...) ``tasks``, and whether
+    there is room. Not on the window's thread: the disk may be on the network."""
+    folder = there = os.path.dirname(os.path.abspath(tasks[0][1]))
+    try:
+        outputs = frozenset(_existing_outputs(tasks))
+        one = len({os.path.dirname(output) for _image, output, *_ in tasks}) == 1
+        while not os.path.isdir(there):
+            there = os.path.dirname(there)
+        return Place(outputs, one and not os.path.lexists(folder), shutil.disk_usage(there).free)
+    except Exception as e:
+        return Place(trouble=reason(e))
+
+
+class Waits(NamedTuple):
+    """Why a run cannot begin: what stands in the place of the number of files ("" for
+    that number itself) and under it, and beside the main button what to do."""
+
+    count: str
+    said: str = ""
+    to_do: str = ""
+    tone: Optional[str] = "warning"
+    busy: bool = False
+
+
+class FilesPage(QWidget):
+    """What a run is going to make, and then what it has made: one figure that counts,
+    what else there is to say of it, and the table of the files."""
+
+    ROWS = "Folder", "There already", "Left out"
+
+    def __init__(self):
+        super().__init__()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, SPACE_XL, 0, SPACE_S)
+        column.setSpacing(SPACE_L)
+        words = QVBoxLayout()
+        words.setContentsMargins(SPACE_XL, 0, SPACE_XL, 0)
+        words.setSpacing(SPACE_L)
+        self.heading = kicker("You will get")
+        words.addWidget(self.heading)
+        head = QVBoxLayout()
+        head.setSpacing(SPACE_XS)
+        first = QHBoxLayout()
+        first.setSpacing(SPACE_S)
+        self.count = _label(role="Title")
+        self.spinner = Spinner(16)
+        first.addWidget(self.count)
+        first.addWidget(self.spinner, 0, Qt.AlignVCenter)
+        first.addStretch()
+        head.addLayout(first)
+        self.said = _label()
+        self.said.setWordWrap(True)
+        head.addWidget(self.said)
+        words.addLayout(head)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(SPACE_M)
+        grid.setVerticalSpacing(SPACE_S)
+        grid.setColumnMinimumWidth(0, NAMES)
+        grid.setColumnStretch(1, 1)
+        self.values = {}
+        for row, name in enumerate(self.ROWS):
+            label, value = _label(name, "Label"), LinkText()
+            grid.addWidget(label, row, 0, Qt.AlignTop)
+            grid.addWidget(value, row, 1)
+            self.values[name] = label, value
+        words.addLayout(grid)
+        column.addLayout(words)
+        self.table = FilesTable()
+        table = QVBoxLayout()
+        table.setContentsMargins(SPACE_L, 0, SPACE_L, 0)  # (its own words are SPACE_S further in: under those above)
+        table.addWidget(self.table)
+        column.addLayout(table, 1)
+        self._put = {}  # name -> (what is said, what is said beside it)
+        themed(self, self._write)
+
+    def say(self, heading, count, said="", tone=None, busy=False):
+        self.heading.setText(heading)
+        self.count.setText(count)
+        self.spinner.setVisible(busy)
+        set_tone(self.said, tone)
+        self.said.setText(said)
+        self.said.setVisible(bool(said))
+
+    def put(self, name, text="", aside="", tone=None):
+        """``text`` after its ``name``, and ``aside`` in a muted colour; the row is
+        not there without."""
+        self._put[name] = text, aside
+        for widget in self.values[name]:
+            widget.setVisible(bool(text))
+        set_tone(self.values[name][1], tone)
+        self._write()
+
+    def _write(self, palette=None):
+        muted = (palette or theme_manager.palette)["text_3"]
+        for name, (text, aside) in self._put.items():
+            beside = f"· {aside}".replace(" ", "\u00a0") if aside else ""  # (in one piece)
+            self.values[name][1].setText(_escape(text) + (f" {_muted(beside, muted)}" if beside else ""))
+
+
+class BatchWindow(WorkWindow):
+    """See the module. A subclass adds its rows, then calls ``add_places()`` and at last
+    ``refresh()``, and says what a run is: ``follow()`` keeps its rows in step with the
+    images, ``idle()`` is what still has to be chosen, ``suggested()`` the folder and names
+    for the new files, ``run(tasks)`` hands ``start_batch`` its worker."""
+
+    NAME = ""  # as the menu calls it
+    VERB, DOING, DONE = "Convert", "Converting", "converted"
+    WHAT_FOR = ""  # shown while there are no images
+    WHAT_TO_CHOOSE = ""  # beside the main button, while it is idle()
+
+    def __init__(self, parent, image, remembers, note="", size=(1080, 680)):
+        """It begins with ``image``, that on screen; ``note``: why it cannot."""
+        super().__init__(parent, self.NAME, self.VERB, remembers, size)
+        self.start_note = note
+        self.made_images = []  # by the last run, in the order of its images
+        self._runner = None
+        self._rows_of = []  # the row of each task of the run
+        self._left = []  # of the last run: (task, row) of those that are not made
+        self._goes_on = False  # the main button takes them up
+        self._leaves_after = False
+        self._ran = False  # the page is about a finished run, until something changes
+        self._suggested = "", ""  # for the folder and the names, last
+        self._place = Place()
+        self._looked_at = self._look = None  # which outputs the last look was at, and its handle
+        self.left_out = 0  # of the images of the folder: made by an earlier run
+        self._facts, self._large = "", None  # what is said of the new files, and how large they are
+        self.images = ImagesChoice(self, image)
+        self.images.changed.connect(self.refresh)
+
+        self.files_page = FilesPage()
+        self.table = self.files_page.table
+        self.table.opened.connect(self.open_in_viewer)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self._make_start_page())
+        self.pages.addWidget(self.make_ready_page())
+        self.set_result(self.pages)
+        self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self.refresh)
+
+    def make_ready_page(self):
+        """What is at the left once there are images."""
+        return self.files_page
+
+    # ------------------------------------------------------------ without images
+    def _make_start_page(self):
+        button = QPushButton("Choose a folder…")
+        button.setToolTip("Choose the folder of the images")
+        button.setAutoDefault(False)
+        button.clicked.connect(self.images.choose_folder)
+        self.start_text = empty_note(self.WHAT_FOR)
+        page = empty_page(self.start_text, button)
+        self._start_column = page.layout()
+        files = link_button("Choose files…", self.images.choose_files)
+        files.setAutoDefault(False)
+        self._start_column.insertWidget(self._start_column.count() - 1, files, 0, Qt.AlignHCenter)
+        self._recent = []
+        return page
+
+    def _show_start(self):
+        self.pages.setCurrentIndex(START)
+        self.start_text.setText("\n".join(filter(None, (self.WHAT_FOR, self.start_note))))
+        for link in self._recent:
+            discard(link)
+        self._recent = []
+        for folder in recent_folders()[:RECENT]:
+            link = link_button(told_path(folder), partial(self.images.take_folder, folder))
+            link.setAutoDefault(False)
+            link.setToolTip(folder)
+            self._recent.append(link)
+            self._start_column.insertWidget(self._start_column.count() - 1, link, 0, Qt.AlignHCenter)
+
+    # -------------------------------------------------- the folder and the names
+    def add_places(self, add_row=None):
+        """The rows that say where the new files go and what they are called (by
+        ``add_row``, that of a block, say)."""
+        add_row = add_row or self.add_row
+        self.out_dir_edit = PathEdit()
+        self.out_dir_edit.setPlaceholderText("A folder")
+        self.out_dir_edit.setToolTip(
+            "The folder of the new files, which is made if it is not there. A name alone is a folder\n"
+            "inside that of the images")
+        browse = self.out_dir_edit.addAction(icon("folder-open"), QLineEdit.TrailingPosition)
+        browse.setText("Choose another folder")
+        browse.triggered.connect(self.choose_output_folder)
+        for button in self.out_dir_edit.findChildren(QToolButton):
+            button.setToolTip("Choose another folder")
+            button.setCursor(Qt.PointingHandCursor)
+        self.output_pattern_edit = QLineEdit()
+        self.output_pattern_edit.setToolTip("What the new files are called: * stands for the name of each image")
+        add_row("Save in", self.out_dir_edit)
+        self.names_note = _label("* is the name of the image", "Hint")
+        add_row("Names", self.output_pattern_edit, note=self.names_note)
+        for edit, name in ((self.out_dir_edit, "Save in"), (self.output_pattern_edit, "Names of the new files")):
+            edit.setAccessibleName(name)
+            edit.textChanged.connect(self._settle_soon)
+
+    def _settle_soon(self, _text):
+        if self._runner is None:
+            self._settle.start()
+
+    def choose_output_folder(self):
+        start = os.path.expanduser(self.out_dir_edit.text().strip())
+        if not os.path.isabs(start):
+            start = os.path.join(self._images_folder(), start)
+        while start and not os.path.isdir(start) and start != os.path.dirname(start):
+            start = os.path.dirname(start)
+        folder = QFileDialog.getExistingDirectory(self, "Choose the folder for the new files", start)
+        if folder:
+            self.out_dir_edit.setText(folder)
+            self.refresh()
+
+    def _images_folder(self):
+        files = self.images.files()
+        return os.path.dirname(files[0]) if files else self.images.folder
+
+    def _suggest(self):
+        """Propose the folder and the names that go with what is chosen. What the user
+        gave in place of an earlier proposal is left alone."""
+        folder, names = self.suggested()
+        folders = {os.path.dirname(path) for path in self.images.files()} or {self.images.folder}
+        if len(folders) == 1:  # (else each new file goes into this folder beside its own image)
+            folder = os.path.join(next(iter(folders)), folder)
+        for edit, before, text in zip((self.out_dir_edit, self.output_pattern_edit), self._suggested, (folder, names)):
+            if edit.text().strip() in ("", before) and edit.text() != text:
+                was = edit.blockSignals(True)
+                edit.setText(text)
+                edit.blockSignals(was)
+        self._suggested = folder, names
+
+    def output_dir_for(self, path):
+        """The output folder for the image ``path``: the folder given, or a
+        relative name taken inside the folder of the image."""
+        folder = os.path.expanduser(self.out_dir_edit.text().strip())
+        if not os.path.isabs(folder):
+            folder = os.path.join(os.path.dirname(path), folder)
+        return folder
+
+    def output_for(self, path):
+        """What a run makes of the image ``path``, by the folder and names given."""
+        name = output_name(self.output_pattern_edit.text().strip(), path, self.makes_casa_images())
+        return os.path.join(self.output_dir_for(path), name)
+
+    # ---------------------------------------------------------- what a subclass says
+    def makes_casa_images(self):
+        """Whether a run makes CASA images, not FITS files."""
+        return False
+
+    def stokes(self):
+        """The planes to write: "All", one of STANDARD_STOKES, or "Split": a file each."""
+        return "All"
+
+    def follow(self, kinds):
+        """The images are of these ``kinds`` (conversions.Kind), as far as is known."""
+
+    def idle(self):
+        """In a sentence what there is to choose, as long as nothing would be done to the
+        images; else ""."""
+        return ""
+
+    def suggested(self):
+        """The folder inside that of the images, and the names, for the new files."""
+        raise NotImplementedError
+
+    def facts(self, files, tasks):
+        """What there is to say of the new files, in a line."""
+        return ""
+
+    def bytes_made(self, kinds, files):
+        """How large the new files are together, about; None: not known."""
+        return None
+
+    def run(self, tasks):
+        """Start on the (image, output, Stokes plane or None) ``tasks``."""
+        raise NotImplementedError
+
+    # --------------------------------------------------------- what a run would make
+    def outputs(self, files):
+        """(image, output, its Stokes plane or None for all) for each file that a run
+        makes of ``files``, as far as the planes of each are known."""
+        stokes = self.stokes()
+        if stokes != "Split":
+            plane = None if stokes == "All" else stokes
+            return [(path, self.output_for(path), plane) for path in files]
+        kinds = self.images.kinds()
+        usual = next(iter(kinds.values())).stokes if kinds else ("I",)
+        return [
+            (path, with_plane(self.output_for(path), plane), plane)
+            for path in files
+            for plane in (kinds[path].stokes if path in kinds else usual)
+        ]
+
+    def _without_made(self, files):
+        """``files`` without those that an earlier run made of others of them: with
+        the names it gives (and any choice of Stokes), in the folder it saves to or
+        beside the image."""
+        self.left_out = 0
+        if self.images.which != FOLDER or self._places_problem():
+            return files
+        there = {os.path.abspath(path) for path in files}
+        names, made = {os.path.basename(path) for path in there}, set()
+        for path in there:
+            folder, name = os.path.split(os.path.abspath(self.output_for(path)))
+            if name == os.path.basename(path):
+                continue  # (the image's own name: nothing to tell the two by)
+            given = {name, *(with_plane(name, stokes) for stokes in STANDARD_STOKES)} & names
+            for place in (folder, os.path.dirname(path)):
+                made |= {os.path.join(place, name) for name in given} & there
+        self.left_out = len(made)
+        return [path for path in files if os.path.abspath(path) not in made] if made else files
+
+    def files(self):
+        """The images that a run takes."""
+        return self._without_made(self.images.files())
+
+    def _places_problem(self):
+        """What is missing of the folder and the names, if anything is."""
+        if not self.out_dir_edit.text().strip():
+            return "Choose a folder to save in"
+        if not self.output_pattern_edit.text().strip():
+            return "Name the new files: * is the name of the image"
+        return ""
+
+    def _names_problem(self, tasks):
+        """Why the names of the new files will not do: one is that of an image, or two
+        are the same."""
+        read = {os.path.abspath(image) for image, *_ in tasks}
+        made = {}
+        for image, output, *_ in tasks:
+            output = os.path.abspath(output)
+            if output in read:
+                return "The new file would replace the image" if len(read) == 1 else "The new files would replace the images"
+            if output in made:
+                return f"{base(made[output])} and {base(image)} would both be saved as {base(output)}"
+            made[output] = image
+        return ""
+
+    def _what_waits(self, found, files, kinds, tasks):
+        """Why a run cannot begin yet, as a Waits, or None if it can."""
+        images = self.images
+        if images.waits():
+            return Waits("Reading the folder…", busy=True)
+        if not files:
+            left = "An earlier run made all of them" if found else images.trouble()
+            return Waits("No images", left, "Choose other images")
+        if not kinds:
+            return Waits("Reading the images…", busy=True)
+        if all(kind.trouble for kind in kinds):
+            unread = f"{base(files[0])}: {kinds[0].trouble}" if len(files) == 1 else f"None of them can be read. {base(files[0])}: {kinds[0].trouble}"
+            return Waits("No images", unread, "Choose other images")
+        if self.idle():
+            return Waits("Nothing yet", self.idle(), self.WHAT_TO_CHOOSE, tone=None)
+        if self._places_problem():
+            return Waits("", "", self._places_problem())
+        problem = self._names_problem(tasks)
+        return Waits("", problem, "Choose another folder, or other names") if problem else None
+
+    def refresh(self, *_):
+        """Something has changed: say what the next run would make."""
+        if self._runner is not None:
+            return
+        self._settle.stop()
+        if self._ran:  # (the run may have added to the folder, or somebody else has)
+            self._ran = self._goes_on = False
+            self.banner.hide()
+            self._looked_at = None
+        images = self.images
+        images.offer()
+        name = images.name()
+        self.setWindowTitle(f"{name} — {self.NAME}" if name else self.NAME)
+        self.show_settings(not images.none_chosen())
+        if images.none_chosen():
+            self._show_start()
+            self.main_button.setText(self.VERB)
+            self._say("", "Choose the images first")
+            return
+        self.pages.setCurrentIndex(READY)
+        kinds = list(images.kinds().values())
+        if kinds:
+            self.follow(kinds)
+        self._suggest()
+        found, files = images.files(), self.files()
+        tasks = [] if self._places_problem() else self.outputs(files)
+        waits = self._what_waits(found, files, kinds, tasks)
+        self._say_ready(files, tasks, kinds, waits)
+        self.main_button.setText(self.verb(files))
+        if waits is not None:
+            self.cannot(waits.to_do or waits.count)
+            return
+        self.will(self.promise(files))
+        self._look_at_place(tasks)
+
+    def verb(self, files):
+        """The words of the main button."""
+        return f"{self.VERB} {'the image' if len(files) == 1 else how_many(files)}" if files else self.VERB
+
+    def promise(self, files):
+        """What stands in the foot."""
+        return "The image itself stays as it is" if len(files) == 1 else "The images themselves stay as they are"
+
+    def _say_ready(self, files, tasks, kinds, waits):
+        """The page says what one will get, or what is in the way."""
+        page = self.files_page
+        noun = ("CASA image", "CASA images") if self.makes_casa_images() else ("FITS file", "FITS files")
+        self._facts = self.facts(files, tasks)
+        said = " · ".join(filter(None, (self._facts, self._how_large(kinds, files))))
+        said = said[:1].upper() + said[1:]
+        if waits is None:
+            page.say("You will get", how_many(tasks, noun), said)
+        elif waits.count:
+            page.say("You will get", waits.count, waits.said, waits.tone, waits.busy)
+        else:
+            page.say("You will get", how_many(tasks or files, noun), waits.said or said, waits.tone if waits.said else None)
+        self._say_folder(files if waits is None else [])
+        page.put("There already")
+        left = self.left_out
+        page.put("Left out", how_many(left) if left else "", "an earlier run made it" if left == 1 else "an earlier run made them")
+        self.table.show_lines(
+            [Line(image, output) for image, output, *_ in tasks] if waits is None else [Line(path) for path in files])
+
+    def _say_folder(self, images, aside="", tone=None):
+        """Where the new files of ``images`` go: one folder, or one of that name in each of theirs."""
+        folders = sorted({self.output_dir_for(image) for image in images})
+        if len(folders) > 1:
+            self.files_page.put("Folder", self.out_dir_edit.text().strip(), aside or "in the folder of each image", tone)
+        else:
+            self.files_page.put("Folder", told_path(folders[0]) if folders else "", aside, tone)
+
+    def _how_large(self, kinds, files):
+        """How large the new files are together and how long they take, about."""
+        self._large = self.bytes_made(kinds, files) if kinds else None
+        if self._large is None:
+            return ""
+        return f"about {_size_text(self._large / 1024**2)} · {how_long(self.seconds(kinds, files))}"
+
+    def seconds(self, kinds, files):
+        """About how long a run takes."""
+        return 0
+
+    # ------------------------------------------------------------ where they go
+    def _look_at_place(self, tasks):
+        """See what is there already, and whether there is room, on a thread."""
+        key = tuple((image, output) for image, output, *_ in tasks)
+        if key == self._looked_at:
+            self._say_place(self._place)
+            return
+        self._looked_at, self._place = key, Place()
+        if self._look is not None:
+            self._look.stopped = True
+        self._look = ask_in_background(key, partial(look_at_place, list(tasks)), self._take_place)
+
+    def _take_place(self, key, place):
+        if key != self._looked_at or self._runner is not None or self._ran:
+            return
+        self._place = place if isinstance(place, Place) else Place()
+        self._say_place(self._place)
+
+    def _say_place(self, place):
+        page, images = self.files_page, [image for image, _output in self._looked_at]
+        if place.trouble:
+            page.put("Folder", place.trouble, tone="warning")
+            self.cannot("Choose another folder to save in")
+            return
+        if place.free < (self._large or 0):
+            self._say_folder(images, f"its disk has room for {_size_text(place.free / 1024**2)} only", "warning")
+        elif place.new:
+            self._say_folder(images, "a new folder")
+        there, total = len(place.there), len(self._looked_at)
+        if not there:
+            return
+        page.put(
+            "There already", "The file" if there == total == 1 else f"All {there:,} files" if there == total > 2 else
+            "Both files" if there == total else f"{there:,} of the {total:,} files", "you will be asked whether to replace them"
+            if there > 1 else "you will be asked whether to replace it")
+        lines = self.table.lines()
+        if len(lines) == total:
+            self.table.show_lines(
+                line._replace(state=THERE, said="there already") if line.output in place.there else line for line in lines)
+
+    # ---------------------------------------------------------------------- the run
+    def ready(self):
+        """Look at the folder once more; whether a run can start."""
+        self._settle.stop()
+        self.images.forget()
+        self.refresh()
+        if self.images.listing() is not None:
+            try:
+                wait_for(self, "Reading the folder…", self.images.listing())
+            except Cancelled:
+                return False
+            self.images.take_listing()
+            self.refresh()
+        return self.main_button.isEnabled()
+
+    def go(self):
+        if self._goes_on:
+            self._take_up()
+        elif self._runner is None and self.ready():
+            tasks = self.outputs_to_make(self.files())
+            if tasks:
+                self.run(tasks)
+
+    def outputs_to_make(self, images):
+        """What a run makes of ``images``, as (image, output, its Stokes plane
+        or None for all) for each file, once it is sure that they can be
+        written and the user has said, if some are there already, whether to
+        replace or skip those. None: the run is off."""
+        try:
+            if self.stokes() == "Split":
+                planes = run_in_background(self, "Reading which Stokes planes the images have…", stokes_planes, images)
+                tasks = [
+                    (path, with_plane(self.output_for(path), plane), plane)
+                    for path in images
+                    for plane in planes[path]
+                ]
+            else:
+                tasks = self.outputs(images)
+            there = run_in_thread(self, "Looking at the folder…", _existing_outputs, tasks)
+        except Cancelled:
+            return None
+        except Exception as e:
+            self.fail(reason(e), ("Another folder…", self.choose_output_folder))
+            return None
+        lines = [Line(image, output, WAITS) for image, output, *_ in tasks]
+        if there:
+            answer = self.ask_to_replace(there, len(tasks))
+            if answer is None:
+                return None
+            if answer == "skip":
+                lines = [line._replace(state=SKIPPED, said="there already") if line.output in there else line for line in lines]
+        self._rows_of = [row for row, line in enumerate(lines) if line.state == WAITS]
+        self._lines = lines
+        return [tasks[row] for row in self._rows_of]
+
+    def ask_to_replace(self, there, total):
+        """Ask what to do about the outputs ``there`` already, of ``total``:
+        "replace" or "skip" them, or None: do nothing."""
+        n = len(there)
+        one, some = n == 1, n < total
+        path = next(iter(there))
+        if total == 1:
+            text = f"{base(path)} is there already"
+        elif some:
+            text = f"{n:,} of the {total:,} files {'is' if one else 'are'} there already"
+        else:
+            text = f"{'Both' if n == 2 else f'All {n:,}'} files are there already"
+        them = "it" if one else "them"
+        box = message_box(
+            self, QMessageBox.Question, f"Replace {them}?", as_typed(f"{text}, in {told_path(os.path.dirname(path))}."),
+            buttons=QMessageBox.NoButton)
+        replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
+        replace.setObjectName("DangerButton")
+        skip = box.addButton(f"Skip {them}", QMessageBox.AcceptRole) if some else None
+        leave = box.addButton("Cancel", QMessageBox.RejectRole)
+        leave.setObjectName("GhostButton" if some else "PlainButton")
+        box.setDefaultButton(skip or leave)
+        box.setEscapeButton(leave)
+        box.exec_()
+        if box.clickedButton() is replace:
+            return "replace"
+        return "skip" if skip is not None and box.clickedButton() is skip else None
+
+    def start_batch(self, worker, tasks):
+        """Run ``worker`` on the (image, output, ...) ``tasks``, those that
+        outputs_to_make gave, each with what else the worker is to know."""
+        self._begin(worker, tasks, self._lines)
+
+    def _begin(self, worker, tasks, lines):
+        """``lines`` is the table, of which the ``tasks`` are to make the rows in
+        ``_rows_of``."""
+        self._worker, self._goes_on, self._leaves_after = worker, False, False
+        self._failed = {}  # of the tasks: why it could not be done
+        self._made = sum(line.state == MADE for line in lines)
+        self._total = sum(line.state != SKIPPED for line in lines)
+        self.pages.setCurrentWidget(self.files_page)
+        page = self.files_page
+        page.put("There already")
+        page.put("Left out")
+        self._say_folder([line.image for line in lines])
+        self.table.show_lines(lines, signs=True)
+        self.start_job(self.DOING, self.stop_batch)
+        runner = self._runner = BatchRunner(worker, tasks, processes_at_once(), parent=self, cleanup=_discard_output)
+        runner.result.connect(self._on_result)
+        runner.error.connect(self._on_error)
+        runner.finished.connect(self._on_finished)
+        self._say_run()
+        runner.start()
+
+    def batch_running(self):
+        return self._runner is not None
+
+    def stop_batch(self):
+        if self._runner is not None:
+            self._runner.abort()
+
+    def _say_run(self):
+        self._say_count(self.DOING)
+        self.progress(self._made + len(self._failed), self._total)
+
+    def _say_count(self, heading):
+        failed = f"{len(self._failed):,} could not be {self.DONE}" if self._failed else ""
+        self.files_page.say(
+            heading, f"{self._made:,} of {how_many(self._total, FILES)}", " · ".join(filter(None, (self._facts, failed))))
+
+    def _on_result(self, index, value):
+        self._made += 1
+        self._take(index, MADE, value if isinstance(value, str) else "")
+
+    def _on_error(self, index, message):
+        self._failed[index] = message
+        self._take(index, FAILED, message)
+
+    def _take(self, index, state, said):
+        row = self._rows_of[index]
+        self.table.put(row, self.table.lines()[row]._replace(state=state, said=said))
+        self._say_run()
+
+    def _on_finished(self):
+        runner, self._runner = self._runner, None
+        runner.wait()  # "finished" comes just before the thread ends
+        runner.deleteLater()
+        self._ran = True
+        lines = self.table.lines()
+        # What is not made is what the next run takes up, if it is to go on. What failed
+        # comes first in the table: with the rest all is well
+        left = [(task, row) for task, row in zip(runner.tasks, self._rows_of) if lines[row].state != MADE]
+        if self._failed:
+            order = sorted(range(len(lines)), key=lambda row: lines[row].state != FAILED)
+            self.table.show_lines([lines[row] for row in order], signs=True)
+            now_at = {row: at for at, row in enumerate(order)}
+            left = [(task, now_at[row]) for task, row in left]
+        self._left = left
+        self.made_images = [line.output for line in lines if line.state == MADE]
+        self.main_button.setText(f"{self.VERB} again")
+        if runner.aborted:
+            self._stopped()
+        elif self.made_images:
+            self._done()
+        else:
+            self._not_one()
+        if self._leaves_after:
+            self.reject()
+
+    def _stopped(self):
+        self._say_count("Stopped")
+        self._goes_on = bool(self.made_images)
+        if self._goes_on:
+            self.main_button.setText(f"{self.VERB} the rest")
+        self.stopped("What was done by then is kept" if self.made_images else "Stopped")
+
+    def _done(self):
+        made, failed = how_many(self.made_images, FILES), len(self._failed)
+        self.files_page.say("Done", made, self._facts)
+        path = self.made_images[0] if len(self.made_images) == 1 else os.path.dirname(self.made_images[0])
+        self.finish(f"{made} saved", path, ("Open in a new tab", self.open_result) if hasattr(self.parent(), "open_path") else None)
+        if failed:
+            them = base(self._left[0][0][0]) if failed == 1 else f"{failed:,} of the {self._total:,} files"
+            self.banner.say(
+                f"{them} could not be {self.DONE}: the reason stands beside {'it' if failed == 1 else 'each'}.", "warning", self._again())
+
+    def _not_one(self):
+        self.files_page.say("Not done", f"None of {how_many(self._total, FILES)}" if self._total > 1 else "No file", self._facts)
+        why = set(self._failed.values())
+        if self._total == 1:
+            text = f"{base(self._left[0][0][0])} could not be {self.DONE}: {why.pop()}"
+        elif len(why) == 1:
+            text = f"None of the {self._total:,} files could be {self.DONE}: {why.pop()}"
+        else:
+            text = f"None of the {self._total:,} files could be {self.DONE}: the reason stands beside each."
+        self.fail(text, self._again())
+
+    def _again(self):
+        return "Try again", self._take_up
+
+    def _take_up(self):
+        """Work on what is left of the last run: what failed, or what it had not come to."""
+        lines = list(self.table.lines())
+        self._rows_of = [row for _task, row in self._left]
+        for row in self._rows_of:
+            lines[row] = lines[row]._replace(state=WAITS, said="")
+        self._begin(self._worker, [task for task, _row in self._left], lines)
+
+    # -------------------------------------------------------------- what it has made
+    def open_result(self):
+        """Open the first image the run made in a new tab of the main window."""
+        self.open_in_viewer(self.made_images[0])
+
+    def open_in_viewer(self, path):
+        window = self.parent()
+        if hasattr(window, "open_path"):
+            window.open_path(path, window.add_new_tab(base(path)))
+            window.raise_()
+            window.activateWindow()
+
+    # ------------------------------------------------------------------- to leave it
+    def event(self, event):
+        if event.type() == QEvent.WindowActivate:
+            self._look_at_main_window()
+        return super().event(event)
+
+    def begin_with(self, image):
+        """The window was asked for once more, with ``image`` on screen."""
+        if self._runner is None:
+            self._ran = True  # (what it says of a run is over)
+            self.images.look_at(image)
+            self.refresh()
+
+    def _look_at_main_window(self):
+        """The image on screen may be another by now. (Not once the window has made
+        something: what is on screen then is likely that.)"""
+        shown = getattr(self.parent(), "file_on_screen", None)
+        if shown is not None and self._runner is None and not self.made_images:
+            self.images.look_at(shown())
+
+    def work_to_stop(self):
+        """What closing the window stops, for SolarViewer to ask about as it closes."""
+        if self._runner is None or self._runner.aborted:
+            return ""
+        return f"{super().work_to_stop()}: {self._made:,} of {how_many(self._total, FILES)} done (they stay)"
+
+    def may_leave(self):
+        """Whether the window may close now. One that is at work asks, and closes when
+        that has stopped."""
+        if self._runner is None:
+            return super().may_leave()
+        if self.work_to_stop():
+            if not ask(self, "Stop and close?", f"{self.work_to_stop()}.", "Stop and close", "Keep it open"):
+                return False
+            self.stop_work()
+        self._leaves_after = self._runner is not None
+        return not self._leaves_after

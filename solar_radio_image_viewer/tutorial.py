@@ -1198,16 +1198,13 @@ SECTIONS = (
         )),
     )),
     Section("tools-menu", "Save and convert", "The Tools menu", (
-        Para("The **Tools** menu makes new image files from others, and has a calculator. **Solar "
-             "phase centre shift** "
-             "works on one image or a folder of them; **Transform coordinates**, **Convert units** "
-             "and **Convert image format** work on a folder of images (for one image, use "
-             "{File > Save image data}: see [[exporting]]). Each of these opens a window with the "
-             "settings at the left, the folder of the open image among them, and at the right "
-             "**You'll get**: how many images, where they go and the first names. The main button "
-             "says what will happen (**Shift 59 images**, say); while it is greyed, **You'll get** "
-             "says what is missing."),
+        Para("The **Tools** menu makes new image files from others, and has a calculator. The images "
+             "themselves stay as they are: what you get are new files."),
         Bullets((
+            Item("{Tools > Convert files…} makes them of the image shown, of the images of its folder, or of "
+                 "files that you choose: in **K** (brightness temperature) or **Jy/beam**, in **Solar XY** or "
+                 "**RA/Dec**, with each Stokes plane in a file of its own, as FITS files or as CASA images. "
+                 "Several of these can be done in one go. CASA images are always in RA/Dec.", "Tools > Convert files…"),
             Item("{Tools > Move the Sun to its place…|Ctrl+P} moves an image's coordinates so that the "
                  "Sun is where it really was (the ionosphere displaces low-frequency images). "
                  "**Find the Sun by**: **Gaussian fit** or **Centre of mass**. **Move the Sun to the "
@@ -1217,12 +1214,6 @@ SECTIONS = (
             "centered_<name>.fits beside the image if left empty) or **A folder**: the shift is then "
             "worked out from the **Reference** image and applied to every matching image, which must "
             "have its size and pixels.",
-            "{Tools > Convert files > Coordinates…} converts the images of a folder to helioprojective "
-            "coordinates or to RA/Dec.",
-            "{Tools > Convert files > Units…} converts them to brightness temperature (K) or to flux density "
-            "(Jy/beam).",
-            "{Tools > Convert files > Format…} converts between FITS files and CASA images. The CASA "
-            "image of a helioprojective (Solar XY) FITS file is in RA/Dec.",
             "{File > Save video…} makes a video of a series of images: see [[videos]].",
         )),
         Heading("Solar radio calculator"),
@@ -1240,18 +1231,19 @@ SECTIONS = (
         )),
         Heading("In the windows for a folder"),
         Bullets((
-            "**Folder** and **Matching** choose the images (*.fits, say); **Save to** gives the folder "
-            "and the **Names** of the new files (* stands for the image's name). Images already in "
-            "the chosen system, unit or format are copied, and new files saved among the images are "
-            "not taken for images the next time.",
-            "**Stokes**, in **Solar phase centre shift** and **Transform coordinates**: **All** writes "
-            "every plane of an image in one file, **I**, **Q**, **U** or **V** that plane alone, and "
-            "**Split** a file for each plane.",
+            "At the top of **Convert files** stands what it works on: **This image**, **This folder** or "
+            "**Chosen files**. **Change…** has another folder, or only some of its files (*.fits, say).",
+            "Under **You will get** are the names of the new files before anything is written, about how "
+            "large they are together, and how long it takes. **Save in** is their folder, and in **Names** "
+            "* stands for the name of each image. Images that an earlier run made are left out.",
+            "**Stokes** is there for images that have more than Stokes I: all planes in one file, one file "
+            "for each of them, or only one.",
             "If some of the new files are there already, you are asked once whether to replace or to "
             "skip them. Skip them to go on with a run that was stopped.",
-            "While it runs, the window shows the progress and a log, and **Cancel** becomes **Stop**. "
-            "Then **Show folder** shows the folder with the new files, and **Open in new tab** the "
-            "first of them in the main window.",
+            "During a run the list says what has become of each image, and **Stop** keeps those that are "
+            "done. Then **Show in folder** shows them, and **Open in a new tab** opens the first of them. "
+            "If an image could not be converted, the reason stands beside it, and **Try again** works on "
+            "those alone.",
         )),
     )),
     Section("videos", "Save and convert", "Videos", (

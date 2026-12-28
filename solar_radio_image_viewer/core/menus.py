@@ -219,10 +219,9 @@ class MenusMixin:
     ``offer_sessions``, ``open_helioviewer_browser``, ``open_session``, ``open_spectrum``, ``paste_path``,
     ``reconnect_remote``, ``refresh_welcome``, ``reopen_last_session``, ``save_session``, ``save_sub_image``,
     ``save_tb_map_as_fits``, ``show_about_dialog``, ``show_cache_manager``, ``show_command_palette``,
-    ``show_coordinate_transformation_dialog``, ``show_create_video_dialog``, ``show_format_conversion_dialog``,
-    ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``, ``show_noaa_events_viewer``,
-    ``show_phase_shift_dialog``, ``show_radio_calculator``, ``show_remote_connection_dialog``,
-    ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``, ``show_unit_conversion_dialog``,
+    ``show_convert_files``, ``show_create_video_dialog``, ``show_keyboard_shortcuts``, ``show_log_console``,
+    ``show_metadata``, ``show_noaa_events_viewer``, ``show_phase_shift_dialog``, ``show_radio_calculator``,
+    ``show_remote_connection_dialog``, ``show_remote_file_browser``, ``show_first_steps``, ``show_time_series``,
     ``show_update_dialog``, ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
     """
 
@@ -885,11 +884,8 @@ class MenusMixin:
         ):
             add(name, partial(self._launch_pipeline_tool, tool), tip)
         menu.addSeparator()
-        convert = self._submenu(menu, "convert files")
-        self._add(convert, "convert format", self.show_format_conversion_dialog, "Between FITS and CASA images, one or a folder of them")
-        self._add(convert, "convert units", self.show_unit_conversion_dialog,
-                  "Between flux density (Jy/beam) and brightness temperature (K)")
-        self._add(convert, "convert coordinates", self.show_coordinate_transformation_dialog, "Between RA/Dec and Solar XY")
+        add("convert files", self.show_convert_files,
+            "New files of one image or of many: in K or Jy/beam, in Solar XY or RA/Dec, of one Stokes plane, as FITS files or CASA images")
         add("move the sun", self.show_phase_shift_dialog,
             "Give an image, or a folder of images, the right place of the Sun (solar phase centre)")
         menu.addSeparator()
