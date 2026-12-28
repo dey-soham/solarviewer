@@ -32,6 +32,7 @@ from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSign
 from PyQt5.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import (
     QAbstractSlider,
+    QApplication,
     QDialog,
     QFrame,
     QGridLayout,
@@ -154,8 +155,8 @@ SECTIONS = (
         Bullets((
             Item("**First steps** shows the main things on the window itself, on a few small cards. What a card asks "
                  "for can be done at once. [[main-window]] has all its parts.", "Help > First steps"),
-            Item("**Try an example** opens images of a made-up burst, and its spectrum. Nothing has to be "
-                 "downloaded.", "Help > Try an example"),
+            Item("**Try an example** opens images of a made-up burst. Nothing has to be downloaded. The arrow beside "
+                 "**Open…** then has its spectrum, too, among the files opened lately.", "Help > Try an example"),
             Item("Whatever you look for has a name: press `Ctrl+K` and type a part of it, such as contour, noise or "
                  "video.", "Help > Find a command…"),
             "Rest the pointer on a control, and it says what it is for. What is greyed says what it needs. For the rest "
@@ -319,9 +320,9 @@ SECTIONS = (
              "shows how bright a place is among those as far from the Sun. **Subtract background**, there for prepared "
              "images of LASCO and of the coronagraphs of STEREO, takes away the F corona and stray light."),
     ), also="display brightness contrast levels limits intensity range min max percentile auto autoscale autoscaling "
-            "vmin vmax colour map palette stretch scale histogram eq equalization zscale square root logarithmic preset "
-            "instrument reset radial filter nrgf fnrgf auto-apply instrument presets give images of known instruments their "
-            "usual look", places=("Image > Range", "Image > Colormap")),
+            "vmin vmax colour map palette stretch scale histogram eq equalization zscale square root sqrt logarithmic log scale "
+            "saturated saturation preset instrument reset radial filter nrgf fnrgf auto-apply instrument presets give images "
+            "of known instruments their usual look", places=("Image > Range", "Image > Colormap")),
     Section("on-the-picture", "Images", "On the picture", (
         Item("{Page Display > On the picture} has what helps to read the picture, each with a switch. The mark beside a "
              "switch that is on has its settings.", "Page Display > On the picture"),
@@ -401,7 +402,7 @@ SECTIONS = (
             "{View > Full screen|F11} has the picture alone, on the whole screen. Point at its foot, and the strip comes "
             "up. `Esc` brings the window back.",
         )),
-    ), also="navigation zoom pan move the view reset view mouse wheel interactive scroll zoom magnify",
+    ), also="navigation zoom pan move the view reset view mouse wheel touchpad pinch interactive scroll zoom magnify",
         places=("Mouse on the picture", "The picture", "Right click on the picture", "View > Zoom to a box")),
     # ------------------------------------------------------------ Combine images
     Section("composites", "Combine images", "Composite", (
@@ -653,6 +654,7 @@ SECTIONS = (
     ), also="exporting export print png pdf svg tiff eps resolution dpi publication paper one column two columns as on screen "
             "transparent background clipboard script subimage sub-image cutout crop helioprojective write"),
     Section("videos", "Save and convert", "Videos", (
+        Para("A video shows the images of a folder one after another, drawn as the main window shows an image."),
         Steps((
             "Make the picture as you want it: its colours, its range, the part in view, and what lies on it.",
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
@@ -683,11 +685,11 @@ SECTIONS = (
     Section("convert", "Save and convert", "Convert files, move the Sun", (
         Para("Both make new files. The images themselves stay as they are."),
         Heading("Convert files"),
-        Item("{Tools > Convert files…} makes other files of the image shown, of its folder, or of files you choose: in K "
-             "or Jy/beam, in Solar XY or RA/Dec, as FITS files or CASA images, or with each Stokes plane in a file of "
-             "its own. Several of these go in one run.", "Tools > Convert files…"),
+        Item("{Tools > Convert files…} makes new files of your images: in K or in Jy/beam, in Solar XY or in RA/Dec, each "
+             "Stokes plane by itself, as FITS files or as CASA images. Several of these go in one run, for the image "
+             "shown, for its folder, or for files you choose.", "Tools > Convert files…"),
         Heading("Move the Sun to its place"),
-        Item("In a radio image the Sun is often beside its place, because of the ionosphere or of the calibration. "
+        Item("The ionosphere, or a calibration without a good position, leaves the Sun beside its place. "
              "{Tools > Move the Sun to its place…|Ctrl+P} finds it by a **Gaussian fit**, by its **Centre of mass**, or "
              "**By hand**, and says how far it is from the ring where it belongs. The new files have the coordinates "
              "put right.", "Tools > Move the Sun to its place…"),
@@ -696,8 +698,8 @@ SECTIONS = (
             "itself. Choose a quiet one: a burst draws the fit away.",
             "In both windows, what **You will get** is told before anything is written. **Stop** keeps what is done.",
         )),
-    ), also="tools menu batch conversion converter phase shift phase centre center solar centre brightness temperature helioprojective "
-            "split stokes overwrite skip"),
+    ), also="tools menu batch conversion converter phase shift phase centre center solar centre refraction ionosphere brightness "
+            "temperature helioprojective split stokes overwrite skip"),
     # ------------------------------------------------------------ Other windows
     Section("downloads", "Other windows", "Get data", (
         Para("One window with two sides, **Images of the Sun** and **Radio spectra**. At the right it asks what, when "
@@ -738,9 +740,9 @@ SECTIONS = (
     ), "other", also="noaa events flares flare list cme active regions sunspots goes x-ray xray indices kp f10.7 context images callisto radio "
                      "spectra day calendar swpc"),
     Section("helioviewer", "Other windows", "Images of the Sun (Helioviewer)", (
-        Item("{File > Get data > Images of the Sun (Helioviewer)} shows what SDO, SOHO, STEREO and others saw at the time "
-             "of your image. Its line at the top says how far the picture is from yours in time.",
-             "File > Get data > Images of the Sun (Helioviewer)"),
+        Item("Helioviewer has what SDO, SOHO, STEREO and others saw, from 1991 to today. {File > Get data > Images of the "
+             "Sun (Helioviewer)} begins at the time of your image, with the picture nearest to it. Its line at the top "
+             "says how far the two are apart.", "File > Get data > Images of the Sun (Helioviewer)"),
         Bullets((
             "Choose another instrument in the list at the left, and go through time with `[` and `]`.",
             "**Put under my image** makes a [[composites|composite]] of the two in the main window, and **Beside it** "
@@ -796,12 +798,12 @@ SECTIONS = (
             "**Drift** (`D`): click where a burst begins, then where it ends, for its drift rate, the heights in the "
             "corona, and the speed of its source.",
             "**Profile** (`P`): a click has the light curve of that frequency, and the spectrum of that time.",
-            "**At this time** opens what there is of the time under the pointer: your own image, Solar activity, "
-            "Helioviewer.",
+            "A click holds a time. The foot of the panel opens what else there is of it: your own **Image**, **Solar "
+            "activity** and **Helioviewer**.",
             "{ds:File > Save cleaned FITS…|Ctrl+S} writes the spectrum, {ds:File > Save figure…|Ctrl+E} a figure.",
         )),
-    ), "other", also="dynamic spectra dynspec type iii type ii burst rfi flag clean mask background subtraction drift rate wind waves learmonth "
-                     "whole file pages time range image position follow the image"),
+    ), "other", also="dynamic spectra dynspec type iii type ii burst rfi flag clean mask background subtraction average averaging drift "
+                     "rate wind waves learmonth whole file pages time range image position follow the image"),
     Section("create-spectra", "Other windows", "Make a dynamic spectrum", (
         Para("A Measurement Set holds what a radio telescope has measured, before images are made of it. Its dynamic "
              "spectrum shows when there was a burst, and at which frequencies."),
@@ -890,8 +892,8 @@ SECTIONS = (
             "**Is there a newer version?** {Help > Check for updates…} says so, and can install it. "
             "{Help > About SolarViewer} says which one this is.",
         )),
-    ), also="troubleshooting problem error trouble broken crash report bug slow startup missing package disk space cache wayland x11 scale "
-            "update version log terminal solarviewer.log"),
+    ), also="troubleshooting problem error trouble broken cannot open nothing happens crash report bug slow startup missing package "
+            "memory disk space cache wayland x11 scale update version log terminal solarviewer.log"),
 )
 
 # ---------------------------------------------------------------------------
@@ -1582,7 +1584,10 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
     def _label(self, text, role=None):
         """The words ``text``, to be copied. The keys go to its links, and stop at
         none that has no link."""
-        label = LinkedLabel(to_html(text, theme_manager.palette))
+        palette = theme_manager.palette
+        if role == "Tip":  # (on its blue ground the grey one of the keys would hardly be seen)
+            palette = {**palette, "fill": palette["surface"]}
+        label = LinkedLabel(to_html(text, palette))
         label.setTextFormat(Qt.RichText)
         label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextBrowserInteraction if links(text) else Qt.TextSelectableByMouse)
@@ -1831,7 +1836,8 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
 
     # -- theme and memory
     def _on_theme_changed(self, _theme):
-        """The pages' colours are in their text: draw them again."""
+        """The pages' colours are in their text: draw them again, and stay where one reads."""
+        read = self.stack.currentWidget().verticalScrollBar().value()
         for page in self._pages.values():
             self.stack.removeWidget(page)
             page.deleteLater()
@@ -1839,6 +1845,8 @@ class TutorialDialog(TryIt, _KeepsItsSize, ReadingOrder, QDialog):
         self._try_links = []
         self._style_headings()
         self.show_section(self.current_section())
+        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)  # (how high the page is now)
+        self.stack.currentWidget().verticalScrollBar().setValue(read)
 
     @staticmethod
     def _remembered():

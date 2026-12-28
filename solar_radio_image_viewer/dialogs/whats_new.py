@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, Q
 from ..core.moved import Moved, Now
 from ..core.places import COMMANDS
 from ..ui.app import SETTINGS
-from ..ui.geometry import bring_forward
+from ..ui.geometry import bring_forward, go_aside
 from ..ui.icons import logo_pixmap
 from ..ui.messages import toast
 from ..ui.recent_files import recent_images
@@ -277,7 +277,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
     def show_me(self, thing):
         """Point at ``thing`` in the main window, once there is what it is about."""
         window = self._main
-        self.hide()
+        go_aside(self)
         window.activateWindow()
         if not thing.at:
             window.show_first_steps()

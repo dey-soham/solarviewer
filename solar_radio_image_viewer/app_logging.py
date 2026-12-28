@@ -103,6 +103,17 @@ class _StderrHandler(logging.StreamHandler):
         pass
 
 
+def _nobody_says(record):
+    """Whether no logger between that of the ``record`` and the root one writes
+    it already, as astropy's and sunpy's do."""
+    logger = logging.getLogger(record.name)
+    while logger.parent is not None:
+        if any(isinstance(handler, logging.StreamHandler) for handler in logger.handlers):
+            return False
+        logger = logger.parent
+    return True
+
+
 def setup(path=None):
     """Start the process's log (once): log records to stderr, and all output
     to the log file, ``path`` (by default the application's)."""
@@ -117,7 +128,15 @@ def setup(path=None):
     handler = _StderrHandler()
     handler.setFormatter(logging.Formatter("[%(levelname)s] %(message)s"))
     package.addHandler(handler)
-    package.propagate = False  # not twice if a library configures the root logger
+    package.propagate = False  # (else the root logger's handler says it again)
+
+    # The warnings of libraries. (One that sets up the root logger, as drms does when it
+    # is imported, finds that done: every warning of astropy's came twice after that.)
+    others = _StderrHandler()
+    others.setLevel(logging.WARNING)
+    others.setFormatter(logging.Formatter("[%(levelname)s] %(name)s: %(message)s"))
+    others.addFilter(_nobody_says)
+    logging.getLogger().addHandler(others)
 
     try:
         _log_file.parent.mkdir(parents=True, exist_ok=True)

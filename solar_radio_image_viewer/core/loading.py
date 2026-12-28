@@ -50,7 +50,6 @@ logger = logging.getLogger(__name__)
 BEAM_TIP = "The restoring beam, in the lower left corner"
 NO_BEAM = (
     "This image has no beam information" if CASA_AVAILABLE else f"The beam is read with CASA, which {NO_CASA}"
-
 )
 KNOWN = ImageNotShown, ImageUnreadable, CasaMissing  # errors that say themselves what is wrong
 
@@ -191,6 +190,19 @@ class LoadingMixin:
             int(ylow * factor), int((yhigh - 1) * factor + 1),
         )
 
+    def noise_box_in_full(self):
+        """The RMS box in the file's own pixels: where it is without Fast
+        load, so that what is saved or compared is the same with it."""
+        full, factor = self._full_image_shape, getattr(self, "_downsample", 1) or 1
+        if factor > 1 and list(self.current_rms_box) == default_rms_box(self.current_image_data.shape):
+            return tuple(default_rms_box(full))
+        x1, x2, y1, y2 = self._box_in_full(factor, self.current_rms_box)
+        return x1, min(x2, full[0]), y1, min(y2, full[1])
+
+    def _box_in_full(self, factor, box):
+        """The RMS ``box`` of every ``factor``th pixel in all of them: what it was made of, if it was."""
+        return self._boxes_in_full.get((factor, tuple(box)), tuple(round(v * factor) for v in box))
+
     def _rescale_for_fast_load(self):
         """Fast load was switched and the plane shown will have other pixels:
         everything kept in its pixels goes with them, before the read takes
@@ -229,9 +241,9 @@ class LoadingMixin:
         def there(box):
             """The RMS box ``box`` in the pixels to come: whole ones, so that back in all
             of them it is what it was there, not a pixel off."""
-            other = tuple(round(v * ratio) for v in box)
             if after == 1:
-                return self._boxes_in_full.get((before, tuple(box)), other)
+                return self._box_in_full(before, box)
+            other = tuple(round(v * ratio) for v in box)
             self._boxes_in_full[after, other] = tuple(box)
             return other
 
