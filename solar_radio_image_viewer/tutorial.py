@@ -193,7 +193,7 @@ _MENU_KEYS = (
     ("Ctrl+M", "{Image → Image metadata…}"),
     ("Alt+Up", "{Image → Same time, higher frequency}"),
     ("Alt+Down", "{Image → Same time, lower frequency}"),
-    ("F5", "{Image → Display presets → Auto}"),
+    ("F5", "{Image → Display presets → Full}"),
     ("F6", "{Image → Display presets → 1–99%}"),
     ("F7", "{Image → Display presets → 0.1–99.9%}"),
     ("F8", "{Image → Display presets → AIA → 171 Å}"),
@@ -271,7 +271,7 @@ SECTIONS = (
                  "File → Open image…"),
             "Find your way: the image is in the middle; how it is shown is set in the top bar above it "
             "and in the inspector at the right. [[main-window]] names every part.",
-            "Set the levels: in the inspector's **Display** tab press **Auto**, **1–99%** or **0.1–99.9%** "
+            "Set the levels: in the inspector's **Display** tab press **Full**, **1–99%** or **0.1–99.9%** "
             "(`F5`, `F6`, `F7`), or drag the two markers on the histogram. Pick a colormap and a "
             "stretch in the top bar. More in [[display]].",
             "Look closer: scroll over the image to zoom at the pointer, drag with the middle button to "
@@ -352,8 +352,8 @@ SECTIONS = (
             "double-click one to open it. The window follows the tab: to the image shown, to another "
             "folder, to files written since.",
             "The zoom and pan, the RA/Dec or Solar XY view and the Jy/beam or K unit carry over to "
-            "the next image. Each new image is shown from its minimum to its maximum (**Auto**), or "
-            "with its instrument's preset; turn on **Keep for next images** to keep the range and the "
+            "the next image. Each new image is shown from its minimum to its maximum (**Full**), or "
+            "with its instrument's preset; turn on **Same range for all images** to keep the range and the "
             "radial filter instead, for a time series ([[display]]).",
         )),
         Para("The [[timeline|timeline]] under the image shows them all in time, plays them, and goes to "
@@ -509,7 +509,7 @@ SECTIONS = (
             "**Arcsinh** is like **Log** for negative values too, and **Power** (the first choice) "
             "follows **Gamma**.",
             "**ZScale** finds its own range in the image, as DS9's ZScale does (**Min**, **Max**, "
-            "the histogram's markers and **Auto**, **1–99%** and **0.1–99.9%** are greyed while it "
+            "and the histogram's handles are greyed while it "
             "is on): the faint emission around a bright Sun shows, the Sun itself is saturated. "
             "**Histogram eq.** gives each colour about as many of the pixels between **Min** "
             "and **Max**, so the most common values (the noise, the faint emission) get most of "
@@ -522,14 +522,14 @@ SECTIONS = (
             "**Min** and **Max** are the values at the two ends of the colormap: type one and press "
             "`Enter`, or drag the markers on the histogram above them. Double-click the histogram "
             "for the image's whole range.",
-            "**Auto** (`F5`) is the image's minimum to its maximum, **1–99%** (`F6`) the 1st to the "
+            "**Full** (`F5`) is the image's minimum to its maximum, **1–99%** (`F6`) the 1st to the "
             "99th percentile, and **0.1–99.9%** (`F7`) the 0.1 to the 99.9 percentile: wider, it keeps "
             "more of a bright source without letting one hot pixel set the range. The button "
             "outlined is the one that set the range, and it does so again when other pixels are "
             "shown, after a new **Threshold** say.",
-            "{Image → Display presets} has these too, and **5–95%** and **Median ± 3σ**: the "
+            "{Image → Display presets} has these too, and **5–95%** and **Median ± 3 × noise**: the "
             "median, three times the noise in the RMS box either side.",
-            "**Keep for next images** shows the next images (`[`, `]`) with the same range, stretch, "
+            "**Same range for all images** shows the next images (`[`, `]`) with the same range, stretch, "
             "gamma, colormap and radial filter, for a time series; without it each new image starts "
             "from its minimum and maximum, or its instrument's preset. An image in another unit or "
             "Stokes product is scaled afresh.",
@@ -558,7 +558,7 @@ SECTIONS = (
         )),
         Heading("Overlays"),
         Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
-             "switch opens its settings; **Plot style…**, beside the heading, sets the title, labels, "
+             "switch opens its settings; **Title and labels…**, beside the heading, sets the title, labels, "
              "fonts, colours and margins of the plot."),
         Bullets((
             "**Beam**: the restoring beam, at the bottom left. **Coordinate grid**: lines of RA and "
@@ -582,11 +582,11 @@ SECTIONS = (
             "beside it says that the image shown was read so. Turn it off before you measure.",
             "**RMS box…** sets where the noise is measured: by default a band along the bottom "
             "of the image. The noise is the σ of the **Threshold** of the ratios and the angle, of "
-            "**Median ± 3σ** and of contours in **Sigma**, and what the dynamic ranges are over, so "
+            "**Median ± 3 × noise** and of contours in **Sigma**, and what the dynamic ranges are over, so "
             "choose a part with no source in it. The box is drawn on the image while its window is "
             "open; **Use region** takes the selected region's. It applies to the image shown: each "
             "new image, the next one with `]` too, starts again with the default band.",
-            "**Reload** reads the file again from disk, after it was written anew.",
+            "**Read again** reads the file again from disk, after it was written anew.",
         )),
     )),
     Section("stokes", "Images", "Stokes and polarization", (
@@ -676,7 +676,7 @@ SECTIONS = (
             "The title names both: 13:25:05.6 minus 13:25:00.3 UTC. `[` and `]` go on from difference "
             "to difference, and {Image → Difference → Off} shows the image itself again.",
             "The range is as wide below zero as above it, and leaves the few pixels that changed most "
-            "beyond its ends; with **Auto** it has them all. The middle of the colormap, a dark grey, "
+            "beyond its ends; with **Full** it has them all. The middle of the colormap, a dark grey, "
             "is no change; the colormap list offers others, and grey, while a difference is shown. A "
             "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
             "image come back with it.",
@@ -2049,7 +2049,7 @@ class MainWindowFigure(QWidget):
         self._box(painter, (854, 306, 134, 20), p["field"], line, 4)
         self._box(painter, (712, 334, 276, 20), None, line, 5)
         self._box(painter, (714, 336, 88, 16), None, accent, 4)
-        self._text(painter, scale, 758, 344, "Auto", text, 11, align=Qt.AlignHCenter)
+        self._text(painter, scale, 758, 344, "Full", text, 11, align=Qt.AlignHCenter)
         self._text(painter, scale, 850, 344, "1–99%", dim, 11, align=Qt.AlignHCenter)
         self._text(painter, scale, 942, 344, "0.1–99.9%", dim, 11, align=Qt.AlignHCenter)
         self._text(painter, scale, 714, 384, "IMAGE", accent, 10, bold=True)
@@ -2058,7 +2058,7 @@ class MainWindowFigure(QWidget):
             self._text(painter, scale, 714 + 92 * i, 420, value, text, 11)
         self._box(painter, (714, 442, 16, 8), off, None, 4)
         self._text(painter, scale, 738, 446, "Fast load", dim, 11)
-        self._text(painter, scale, 986, 446, "RMS box…   Reload", text, 11, align=Qt.AlignRight)
+        self._text(painter, scale, 986, 446, "RMS box…   Read again", text, 11, align=Qt.AlignRight)
         # The cursor block
         self._box(painter, (701, 472, 299, 106), p["surface"])
         self._line(painter, line, 700, 472, 1000, 472)

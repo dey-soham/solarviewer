@@ -1198,7 +1198,7 @@ class MainWindow(
         # to set the range by eye (as in SolarViewer's inspector); the
         # spectrum follows a drag every so often, and in full on release
         self.levels = LevelsHistogram()
-        self.levels.canvas.setToolTip(
+        self.levels.setToolTip(
             "Drag the markers to set the limits.\nDouble-click for the lowest to the highest value (Auto)."
         )
         self.levels.rangeEdited.connect(self._on_levels_dragged)

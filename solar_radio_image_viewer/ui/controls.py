@@ -111,6 +111,8 @@ class Switch(QCheckBox):
         return self.rect().contains(pos)
 
     def paintEvent(self, _event):
+        if self._glide.state() != Glide.Running:
+            self._knob = 1.0 if self.isChecked() else 0.0  # (it may have been set without its signals)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         width, height = self.TRACK.width(), self.TRACK.height()
@@ -211,6 +213,7 @@ class ToolButton(QToolButton):
     for a press on it, or for a long press."""
 
     moreRequested = pyqtSignal()
+    tip_side = "right"  # its tooltip stands beside it: below, it would cover the next tool (ui.tooltips)
     SIZE = QSize(76, 48)
     CORNER = 14  # pixels at the lower right that ask for more
 
@@ -386,7 +389,7 @@ class Section(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(SPACE_S)
-        head = QHBoxLayout()
+        self.head = head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(SPACE_S)
         self._fold = fold
