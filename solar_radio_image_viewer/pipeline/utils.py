@@ -1032,7 +1032,7 @@ class CustomJSONEncoder(json.JSONEncoder):
                 return list(obj)
 
             # Handle datetimes
-            if isinstance(obj, datetime.datetime):
+            if isinstance(obj, datetime):
                 return obj.isoformat()
 
             # Handle custom objects with __dict__
