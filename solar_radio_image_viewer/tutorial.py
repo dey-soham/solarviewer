@@ -1529,7 +1529,8 @@ SECTIONS = (
                  "image, the one taken nearest to that time.", "File > Get data > Download solar images…"),
             "Choose the instrument and its channel: the list says what each of them shows.",
             "**A time range** (UTC) brings all that was taken between two times, or, under **How often**, "
-            "one every minute, 5 minutes, 15 minutes or hour.",
+            "one every minute, 5 minutes, 15 minutes or hour. A time can be pasted as it stands in a header "
+            "or in the name of a file: %%2011-06-07T13:25%%, %%20110607_132500%%.",
             "The line of time shows when the images were taken. A click on another one takes that "
             "in place of the nearest.",
             "**Save in** is the base folder, %%~/solar_data%% at first: each download goes into a folder of "
