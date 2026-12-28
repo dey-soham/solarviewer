@@ -6,7 +6,6 @@ Pieces every window is built from, so they all read the same way.
   main action last, filled with the accent, and quiet ones beside it
 - ``foot_buttons``: the same width for the buttons of a window that lays them
   out itself, with something else between them
-- ``section``: a heading over a layout to fill
 - ``kicker``: a heading alone
 - ``segmented``: a row of choices on one track, one chosen
 - ``chips``: a row of choices each on a ground of its own, any number on
@@ -139,17 +138,6 @@ def foot_buttons(*buttons):
     those of button_bar."""
     for button in buttons:
         button.setProperty("foot", "true")
-
-
-def section(title, parent=None):
-    """A titled block: a heading over a layout to fill. Returns (widget,
-    layout)."""
-    widget = QWidget(parent)
-    layout = QVBoxLayout(widget)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(SPACE_S)
-    layout.addWidget(kicker(title))
-    return widget, layout
 
 
 def kicker(text, parent=None):

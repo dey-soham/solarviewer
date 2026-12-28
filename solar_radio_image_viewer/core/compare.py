@@ -18,7 +18,6 @@ page is what the window's tabs hold; ``tab_widget.currentWidget()`` is the
 current page's active pane.
 """
 
-import logging
 import os
 from contextlib import contextmanager
 
@@ -91,8 +90,6 @@ from .region_commands import is_region_file
 from .start_page import images_elsewhere
 from .status_line import PaneValues
 from .timeline import timeline_shown
-
-logger = logging.getLogger(__name__)
 
 MAX_PANES = 6
 LETTERS = "ABCDEF"

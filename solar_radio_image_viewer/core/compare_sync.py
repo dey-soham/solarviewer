@@ -49,7 +49,6 @@ from .header import without_spacecraft
 
 logger = logging.getLogger(__name__)
 
-LETTERS = "ABCDEF"
 FRAME_NAMES = {"radec": "RA/Dec", "solar": "Solar XY"}
 # The ways panes follow each other: key, the word for it on the page Images, on at first
 SYNC_WAYS = (

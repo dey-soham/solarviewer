@@ -80,7 +80,7 @@ from .ui.activity import begin_activity
 from .ui.app import SETTINGS
 from .ui.busy import is_busy
 from .ui.controls import SplitButton
-from .ui.date_picker import attach_date_picker
+from .ui.date_picker import TIME_FORMAT, attach_date_picker
 from .ui.icons import set_icon
 from .ui.messages import notice_of, toast
 from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, theme_manager
@@ -95,7 +95,6 @@ from .utils.words import counted
 logger = logging.getLogger(__name__)
 
 TITLE = "Images of the Sun (Helioviewer)"
-TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 MOST_RANGE = timedelta(hours=HelioAxis.MAX_SPAN)  # the longest range: what the time band can show
 ONE_SPAN = timedelta(hours=1)  # each side of the time: how far around it one image is looked for, and stepped from
 

@@ -8,13 +8,10 @@ the image downloads, so no two places hold their own copy of it.
 All times are naive UTC datetimes.
 """
 
-import logging
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
-
-logger = logging.getLogger(__name__)
 
 RSUN_ARCSEC = 959.63  # Helioviewer scales every image so the Sun has this radius
 
@@ -146,7 +143,6 @@ OBSERVATORY_ORDER = (
     "PUNCH", "IRIS", "TRACE", "Yohkoh", "RHESSI",
 )
 
-TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 LAYER_ID = re.compile(r"^\[(\d+),")
 AT_WORK = timedelta(days=3)  # an archive that had an image within them goes on
 CORONA_FROM = 4000  # arcsec across: only the instruments that see the corona have a field so wide

@@ -46,7 +46,7 @@ from ..utils.words import counted
 from .activity import Spinner, activity
 from .busy import busy
 from .controls import Switch
-from .date_picker import attach_date_picker
+from .date_picker import TIME_FORMAT, attach_date_picker
 from .download_parts import (
     LOG_LINES_SHOWN,
     FolderField,
@@ -77,7 +77,6 @@ IMAGES, SPECTRA = 0, 1  # its sides
 SIDES = ("Solar images", "Dynamic spectra")
 PACKAGES = ("solar_radio_image_viewer.solar_data_downloader", "solar_radio_image_viewer.radio_data_downloader")
 
-TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 TIME_HINT = "YYYY-MM-DD HH:MM:SS"
 DAY_FORMAT = "%Y-%m-%d"
 DAY_HINT = "YYYY-MM-DD"

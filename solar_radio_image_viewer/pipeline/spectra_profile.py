@@ -4,7 +4,6 @@ spectrum through the sample clicked with the Profile tool, to read, to
 compare and to save.
 """
 
-import logging
 import os
 from dataclasses import dataclass
 
@@ -35,8 +34,6 @@ from .spectra_common import (
     write_replacing,
 )
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem, crosses_days
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
