@@ -29,11 +29,10 @@ from ..ui.geometry import available_size, needed_height
 from ..ui.qt_exit import say_in_terminal
 from ..ui.snug import SnugDialog, Statement, ToCopy
 from ..ui.styles import SPACE_L, SPACE_XL
-from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar, discard, link_button
+from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar, discard, link_button, linked
 from ..ui.work_window import Block, closes_with_its_key, set_role
 from ..utils import update_checker as updates
 from ..version import __version__
-from .licences import linked
 
 logger = logging.getLogger(__name__)
 
