@@ -177,7 +177,7 @@ def readable_image_path(path, gunzip=True):
     file with its image in the primary HDU is returned as it is: astropy reads
     it, CASA does not.
     """
-    if not path or not os.path.isfile(path) or not path.lower().endswith(FITS_SUFFIXES):
+    if not path or not os.path.isfile(path) or not (path.lower().endswith(FITS_SUFFIXES) or begins_as_fits(path)):
         return path
 
     try:
@@ -425,10 +425,10 @@ def named_as_casa_image(name):
 
 
 def is_fits(path):
-    """Whether ``path`` is a FITS file by its name (``named_as_fits``). A
-    CASA image (a folder) is not, even so named. The one rule for choosing
+    """Whether ``path`` is a FITS file by its name, there or yet to be written, or by its
+    contents. A CASA image (a folder) is not, even so named. The one rule for choosing
     between FITS and CASA readers."""
-    return named_as_fits(path) and not is_casa_image(path)
+    return (named_as_fits(path) or begins_as_fits(path)) and not is_casa_image(path)
 
 
 def begins_as_fits(path):
@@ -437,7 +437,7 @@ def begins_as_fits(path):
     try:
         with open(path, "rb") as contents:
             return contents.read(9) == b"SIMPLE  ="
-    except OSError:
+    except (OSError, ValueError):  # (the latter: it can be no path)
         return False
 
 
