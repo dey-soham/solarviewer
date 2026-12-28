@@ -25,7 +25,7 @@ class KeysCard(QFrame):
         self.setFocusPolicy(Qt.NoFocus)
         self._over = None  # the area it stands in
         grid = QGridLayout(self)
-        grid.setContentsMargins(SPACE_M, SPACE_S, SPACE_S, SPACE_M)
+        grid.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_M)
         grid.setHorizontalSpacing(SPACE_M)
         grid.setVerticalSpacing(SPACE_XS)
         title = QLabel("Keys")

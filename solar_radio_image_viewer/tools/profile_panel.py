@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core.floating import EDGE, Floating, covered, middle_of
+from ..core.floating import LEAST_FOOT, Floating, covered, middle_of
 from ..processing.figure_files import KINDS, write_figure
 from ..processing.sky_view import position_text
 from ..processing.workers import reason
@@ -57,7 +57,7 @@ LINES = 2  # pixels between the lines of its numbers
 GRIP = 14  # pixels at the lower right corner that change its size
 AWAY = 12  # from the edges of the pane, and what the pointer at work keeps from it
 FOOT = 20  # from its lower edge, where the name of the axis is: whole under it ...
-LOW_FOOT = EDGE  # ... or hidden, all of it, by a low one, which has no room to give away
+LOW_FOOT = LEAST_FOOT  # ... or hidden, all of it, by a low one, which has no room to give away
 
 NUMBERS = (  # what the values come to
     ("Peak", "The highest value along the cut"),
@@ -119,7 +119,7 @@ class ProfilePanel(Floating):
         self.keep_button = QPushButton("Keep")
         self.keep_button.setObjectName("GhostButton")
         self.keep_button.setCheckable(True)
-        self.keep_button.setToolTip("Keep this curve in grey, to compare the next ones with it. Once more lets it go")
+        self.keep_button.setToolTip("Keep this curve in grey, to compare the next ones with it. Press again to let it go")
         self.keep_button.toggled.connect(self._keep)
         self.copy_button = QPushButton("Copy")
         self.copy_button.setObjectName("GhostButton")
@@ -182,7 +182,7 @@ class ProfilePanel(Floating):
         self.width_box.valueChanged.connect(self.pane.set_profile_width)
         name.setBuddy(self.width_box)
         self.gaussian_switch = Switch("Gaussian")
-        self.gaussian_switch.setToolTip("Fit a Gaussian over an even ground to the values")
+        self.gaussian_switch.setToolTip("Fit a Gaussian on a constant background to the values")
         self.gaussian_switch.setChecked(saved(GAUSSIAN, False))
         self.gaussian_switch.toggled.connect(self._gaussian_wanted)
         self.place_button = link_button("Position…", lambda: self.show_position())

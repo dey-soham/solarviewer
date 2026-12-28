@@ -18,7 +18,7 @@ from functools import partial
 import matplotlib
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QLineEdit, QPushButton, QWidget
 
 from ..processing.combine_choices import BESIDE, COMPOSITE, SIDE_BY_SIDE
 from ..processing.composite_choices import TITLES
@@ -32,11 +32,11 @@ from ..ui.product_names import product_name
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES, ZSCALE
 from ..utils.saved_settings import saved
-from .compare import PAGES, PANES
+from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .moved import MOVED, PREFERENCES, Now
-from .places import BETWEEN, COMMANDS, menu_path
+from .places import BETWEEN, CHOICES, COMMANDS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
 from .session import SUFFIX
@@ -58,7 +58,9 @@ ALSO = {
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
     "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
-    "Whole image": "statistics numbers mean average rms sum std minimum maximum peak position where brightest pixel",
+    "Whole image": "statistics numbers mean average rms sum std minimum maximum peak position where brightest pixel "
+                   "dynamic range signal to noise snr",
+    "What is this?": "what do the words mean explain peak rms noise dynamic range flux density",
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
     "Gamma": "contrast faint brightness power",
@@ -83,13 +85,18 @@ OFTEN = frozenset((
     "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
     "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
 ))
-# The page that a word means before anything else: 1.4 had a tab Statistics
-FIRST = {"Measure": ("statistics", "stats", "numbers")}
+# What a word means before anything else, though something else is called so: 1.4
+# had a tab Statistics, the strip's curve can be the mean, a stretch is Histogram
+FIRST = {
+    "Measure": ("statistics", "stats", "numbers"),
+    "Whole image": ("mean", "average", "rms", "sum", "std", "standard deviation", "peak"),
+    "The histogram of the values": ("histogram",),
+}
 # Menus of which every entry is listed otherwise: as a choice, or a recent file
 OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
 ELSEWHERE = ("Copy", "Hide timeline", "Title and labels…", "Reset the display", "All header entries…", "Solar activity…",
-             "Images of the Sun…")
+             "Images of the Sun…", "Light curve", "Delete all", "Save regions…", "Move the box…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
@@ -196,8 +203,7 @@ def window_entries(window):
         if page.inspector_tabs.isTabVisible(index):
             of_pages += _of_inspector(getattr(pane, attribute), f"Page {name}")
     if page.layout_size > 1:
-        of_pages += _of_inspector(page._compare_panel, PANES)
-        entries += _of_synced(page)
+        of_pages += _of_inspector(page._compare_panel, f"Page {IMAGES}")
     entries += [entry for entry in of_pages if entry.text not in named and entry.text not in ELSEWHERE]  # (a command has them)
     entries += _of_preferences(window)
     entries += _of_tabs(window)
@@ -210,7 +216,7 @@ def window_entries(window):
 def _give_words(entry, now, also=""):
     """``entry`` is found by what 1.4 called what is ``now``, and where it had it."""
     names, places = _BEFORE.get(now, ((), ()))
-    entry.first += names
+    entry.once += names
     entry.also = " ".join(filter(None, (entry.also, also, *names)))
     entry.was = " ".join(filter(None, (entry.was, *places)))
 
@@ -246,9 +252,9 @@ def _of_commands(window):
         if name in OF_A_SERVER and not served:
             why_not = SERVER_NEEDED
         state = ""
-        if action.isCheckable():
-            chosen = bool(action.property("one_of"))
-            state = ("in use" if chosen else "on") if action.isChecked() else "" if chosen else "off"
+        if action.isCheckable():  # (a way to look at the images is no switch either: it is on, or it is not)
+            chosen = "in use" if name in CHOICES else "on"
+            state = chosen if action.isChecked() else "" if name in CHOICES or name in ("all images", "full screen") else "off"
         keys = QKeySequence(command.keys[0]).toString(QKeySequence.NativeText) if command.keys else ""
         text, first = _plain(action.text()), command.first
         if command.full and text == command.name:
@@ -264,10 +270,11 @@ def _of_commands(window):
 def _of_what_is_shown(window, entries):
     """What 1.4 had that is none of the ``entries``: gestures, what a right click
     offers, what is about several images. These show where they are now."""
-    there = {text.rstrip("…") for entry in entries for text in (entry.text, entry.name)}
+    there = {  # (the stretch Histogram is not that of a region)
+        text.rstrip("…") for entry in entries if entry.place != "Stretch" for text in (entry.text, entry.name)}
     return [
         Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
-              also=one.name.lower(), was=one.place.lower(), shows=True)
+              also=one.name.lower(), was=one.place.lower(), first=FIRST.get(one.new_name, ()), shows=True)
         for one in MOVED if isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
     ]
 
@@ -469,7 +476,7 @@ def _of_sections(page, pane):
             if heading.objectName() in ("Heading", "FoldHeading") and heading.isVisibleTo(root) and heading.text():
                 entries.append(Entry(
                     heading.text(), f"Page {name}", lambda heading=heading: _go_to(page, heading),
-                    f"On the page {name}, at the right of the picture"))
+                    f"On the page {name}, at the right of the picture", first=FIRST.get(heading.text(), ())))
     return entries
 
 
@@ -479,17 +486,6 @@ def _go_to(page, heading):
         heading.setChecked(True)
     bring_up(page, heading.parentWidget())
     bring_up(page, heading)
-
-
-def _of_synced(page):
-    """What the panes of the page follow each other on."""
-    popover = page.sync_popover
-    popover.refresh()
-    return [
-        Entry(_plain(switch.text()), f"{PANES}{BETWEEN}Follow each other", switch.click,
-              "The panes of this tab do it together", state="on" if switch.isChecked() else "off", also="sync link")
-        for switch in popover.switches.values()
-    ]
 
 
 def _of_colormaps(pane):
@@ -516,10 +512,10 @@ def _of_inspector(root, tab):
         )) or isinstance(widget.parentWidget(), ColormapSelector):  # (every colormap is an entry of its own)
             continue
         lines = _said(widget.toolTip()) or [""]
-        # (a settings button is a mark alone: "Grid settings: its colour and lines")
-        mark = not widget.text()
-        name = widget.accessibleName() or widget.text() or lines[0].partition(":")[0]
-        opens = (mark or widget.text().endswith("…")) and not name.endswith("…")
+        name = widget.accessibleName() or widget.text()
+        if not name:  # (a link that has nothing to lead to now)
+            continue
+        opens = (not widget.text() or widget.text().endswith("…")) and not name.endswith("…")  # (a mark opens settings)
         entries.append(Entry(
             name + "…" * opens, BETWEEN.join(filter(None, (tab, _heading(widget, root)))), widget.click, " ".join(lines),
             why_not="" if widget.isEnabledTo(root) else lines[-1],
@@ -541,6 +537,8 @@ def _heading(widget, root):
     """The heading of the block of ``root`` that ``widget`` is in."""
     block = widget.parentWidget()
     while block is not root and not isinstance(block, Section) and not block.findChild(QLabel, "Heading"):
+        if block.findChild(QLineEdit, "HeadingField"):  # (the name of the region, to be changed there)
+            return "Region"
         block = block.parentWidget()
     if isinstance(block, Section):
         return block.heading.text()

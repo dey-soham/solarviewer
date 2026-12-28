@@ -41,6 +41,19 @@ def _about(path):
     return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "app-window", first)
 
 
+def images_elsewhere(window, but=()):
+    """(path, what it is) of each image that is open in a pane, not one of those in
+    ``but``, and not of a server's."""
+    seen = {pane.source_path() for pane in but if pane.imagename}
+    for pane in window.all_panes() if hasattr(window, "all_panes") else ():
+        path = pane.source_path() if pane.imagename else None
+        if not path or path in seen or pane._is_remote_mode:
+            continue
+        seen.add(path)
+        facts = facts_of(path)
+        yield path, joined(facts.clock, facts.source) or os.path.basename(path)
+
+
 class StartPageMixin:
     """Builds the page before an image.
 
@@ -133,16 +146,7 @@ class StartPageMixin:
         return Small("circle-alert", name, why, again, more=advice, links=tuple(links))
 
     def _images_elsewhere(self):
-        """(path, what it is) of each image that is open in another pane, but not of
-        a server's."""
-        seen, window = set(), self.window()
-        for pane in window.all_panes() if hasattr(window, "all_panes") else ():
-            path = pane.source_path() if pane is not self and pane.imagename else None
-            if not path or path in seen or pane._is_remote_mode:
-                continue
-            seen.add(path)
-            facts = facts_of(path)
-            yield path, joined(facts.clock, facts.source) or os.path.basename(path)
+        return images_elsewhere(self.window(), (self,))
 
     def _choose_data(self):
         """Which data to get: images, or dynamic spectra."""

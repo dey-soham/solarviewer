@@ -14,7 +14,8 @@ import numpy.ma as ma
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize, PowerNorm
 from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatter, Locator, NullFormatter
 
-from .spectra_common import PERCENTILES, log_steepness, rebin, utc, value_texts
+from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, utc, value_texts
+from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
 
 DAY0 = mdates.date2num(utc(0))  # (MJD seconds -> Matplotlib's days)
@@ -23,8 +24,10 @@ TEXT = 10  # and its text's size
 
 
 def limits_of(values, scale):
-    """(low, high) of ``values`` (masked) at the percentiles of the choice
-    of Limits ``scale`` (typed limits, of other values: 1–99%)."""
+    """(low, high) of ``values`` ((time, freq), masked) at the percentiles of the
+    rule for the range ``scale`` (typed limits, of other values: 1–99%)."""
+    if scale == AUTO:
+        return range_of(ma.filled(values, np.nan))
     good = ma.masked_invalid(values).compressed()
     if not good.size:  # (all of it masked)
         return 0.0, 1.0

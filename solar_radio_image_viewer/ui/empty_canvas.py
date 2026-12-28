@@ -791,9 +791,9 @@ class SmallForm(QWidget):
         word.setObjectName("Caption")
         word.setContentsMargins(SPACE_S, 0, 0, SPACE_XS)
         lines.addWidget(word)
-        self.others = []
+        self.others, self._called = [], [tab for _path, tab in small.others[:OTHERS_SHOWN]]
         for path, tab in small.others[:OTHERS_SHOWN]:
-            row = QPushButton(tab)
+            row = QPushButton(tab.replace("&", "&&"))
             row.setObjectName("OtherImage")
             row.setAutoDefault(False)
             row.setToolTip(as_typed(path))
@@ -821,6 +821,9 @@ class SmallForm(QWidget):
         """Show what there is room for in ``size``: the button, whatever that is."""
         width = max(1, min(SMALL_WIDTH, size.width() - 2 * SPACE_L))
         self.setFixedWidth(width)
+        for row, name in zip(self.others, self._called):
+            row.ensurePolished()  # (the font is the stylesheet's)
+            row.setText(row.fontMetrics().elidedText(name, Qt.ElideMiddle, width - 2 * SPACE_S).replace("&", "&&"))
         for gone in range(len(self._gives_way) + 1):
             for place, show in enumerate(self._gives_way):
                 show(place >= gone)
