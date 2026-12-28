@@ -79,7 +79,7 @@ from .compare_sync import (
     frame_kind,
     has_steps,
 )
-from .header import PageHeader, clock_text, without_spacecraft
+from .header import PageHeader, clock_text, of_cube, without_spacecraft
 from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
@@ -349,9 +349,17 @@ def pane_caption(pane):
     return " · ".join(words)
 
 
+def _parts(pane):
+    """What the image of ``pane`` is, the time first: ["13:26:41", "110.74 MHz"]; and
+    which one of its cube, ["channel 3 of 64"]."""
+    parts = pane_caption(pane).split(" · ")[::-1]
+    return [without_spacecraft(part) for part in parts if not of_cube(part)], [*filter(None, map(of_cube, parts))]
+
+
 def pane_words(pane):
-    """What the image of ``pane`` is, the time first: "13:26:41 · 110.74 MHz"."""
-    return " · ".join(without_spacecraft(part) for part in reversed(pane_caption(pane).split(" · ")))
+    """What the image of ``pane`` is, in a line: "13:26:41 · 110.74 MHz"."""
+    what, which = _parts(pane)
+    return " · ".join(what + which)
 
 
 def _caption_tip(pane):
@@ -1845,12 +1853,14 @@ class ImagePage(QWidget):
     def tab_caption(self):
         """The time and frequency of a tab's one image ("13:25:00 ·
         110.74 MHz"), which stand for a long file name. There is no room for
-        more than the two times of a difference."""
+        more than the two times of a difference, or for the channel that a
+        frequency is of."""
         if len(self.panes) != 1 or self.panes[0].shown_composite() is not None:
             return ""
         compared = self.panes[0].compared_on_screen()
         times = in_words(compared).clocks if compared is not None else ""
-        return times or pane_words(self.panes[0])
+        what, which = _parts(self.panes[0])
+        return times or " · ".join(what if len(what) > 1 else what + which)
 
     # --------------------------------------------------------- lifetime
     def hideEvent(self, event):
