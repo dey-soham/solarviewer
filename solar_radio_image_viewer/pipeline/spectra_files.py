@@ -26,7 +26,6 @@ from ..processing.workers import DAMAGED
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
-from ..ui.download_parts import abandon
 from ..ui.errors import ask
 from ..ui.geometry import bring_forward
 from ..ui.messages import THE_PAGE, fault
@@ -581,7 +580,7 @@ class SpectraFilesMixin:
                 return image.block_stats(time_dim, skip)
             return _local_block_stats(image, time_dim, skip)
 
-        job = _RemoteRead(work, self)
+        job = _RemoteRead(work)
         job.task = track_thread(job, "Reading every sample for the strip…", self, stop=self._stop_strip)
         self._overview_job = job
         hdul, index = self.hdul, self._image_index
@@ -1198,7 +1197,7 @@ class SpectraFilesMixin:
         if page_idx in self._remote_reads:
             return
         hdul = self.hdul
-        read = _RemoteRead(lambda: self._get_slice_data(page_idx, downsample=1), self)
+        read = _RemoteRead(lambda: self._get_slice_data(page_idx, downsample=1))
         read.waited = None  # the Activity, while the view waits for this read
         self._remote_reads[page_idx] = read
 
@@ -1292,24 +1291,17 @@ class SpectraFilesMixin:
     def _stop_remote_reads(self, wait=False):
         """Stop the background work on what is shown; with ``wait`` (closing), until
         it has stopped, STOPS_WITHIN_S at most in all: what a disk that does not
-        answer holds longer outlives the window."""
+        answer holds longer goes on without the window."""
         self._end_page_wait()
-        for job in (self._fill_job, self._rfi_job, *self._remote_reads.values()):
-            if job is not None:
-                job.stop()
+        jobs = [job for job in (self._fill_job, self._rfi_job, *self._remote_reads.values()) if job is not None]
+        for job in jobs:
+            job.stop()
         self._fill_job = self._rfi_job = None
         self._remote_reads.clear()
         self._pending_page = -1  # (nor is one read that was about to be)
-        if not wait:
-            return
-        # (The strip's too, and those of a file that was left in the middle of a long read: Qt
-        # ends the whole program if a window goes before a thread of its own has ended)
         deadline = time.monotonic() + STOPS_WITHIN_S
-        for job in self.findChildren(_RemoteRead):
-            job.stop()
-            if not job.wait(max(0, int(1000 * (deadline - time.monotonic())))):
-                job.setParent(None)
-                abandon(job)
+        for job in jobs if wait else ():
+            job.wait(max(0, int(1000 * (deadline - time.monotonic()))))
 
     def _close_file(self):
         """Forget the open file (e.g. when showing it failed)."""

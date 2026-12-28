@@ -231,6 +231,7 @@ def _kept_look(pane, saved, files):
         _rule(saved["rule"]),
         display,
         bool(saved.get("by_hand")),
+        _rule(saved.get("chosen")),
     )
 
 

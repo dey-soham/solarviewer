@@ -13,6 +13,7 @@ images of the open folder by their time, their number or a part of their name.
 
 import os
 import re
+from dataclasses import replace
 from functools import partial
 
 import matplotlib
@@ -57,7 +58,8 @@ ALSO = {
     "Info": "header metadata file path observation date time telescope beam",
     "Image": "telescope time exposure frequency bandwidth wavelength unit pixels field pixel size beam",
     "The Sun at this time": "position centre distance radius size north pole angle p b0 l0 carrington longitude latitude",
-    "Range": "brightness scale histogram contrast levels limits intensity vmin vmax min max gamma",
+    "Range": "brightness scale histogram contrast levels limits intensity vmin vmax min max gamma brighter darker "
+             "too bright dark",
     "Colours": "colormap stretch palette contrast brightness",
     "On the picture": "overlays beam grid disk contours scale bar",
     "Reading": "units brightness temperature kelvin flux frame coordinates solar xy",
@@ -71,11 +73,13 @@ ALSO = {
     "What is this?": "what do the words mean explain peak rms noise dynamic range flux density",
     "Min": "minimum lowest range level limit colour",
     "Max": "maximum highest range level limit colour",
-    "Gamma": "contrast faint brightness power",
+    "Gamma": "contrast faint brightness power brighter darker too bright dark",
     "L/I · how much of the light is linearly polarized": "lfrac fraction",
     "V/I · how much of the light is circularly polarized": "vfrac fraction",
     "Angle · which way the light is polarized, in degrees": "pang polarization angle",
 }
+# What the stretches were called, in 1.3, in 1.4 and elsewhere: the words of the terminal
+STRETCH_ALSO = {"histeq": "histogram eq. equalize equalise equalization equalisation", "arcsinh": "asinh sinh"}
 # The rows of the card "Combine" that are found by themselves, by their kind, and what else they may be looked for as
 IN_ONE = {
     "frequencies": "multi frequency spectrum rgb colours", "euv": "aia radio overlay superimpose under sdo suvi",
@@ -370,8 +374,8 @@ def _of_timeline(page, pane, named):
     for entry in _of_menu(strip.more_button.menu(), STRIP):
         if entry.text in curves:
             entry.place, entry.also = f"{PAGE_TIME}{BETWEEN}Curve in the strip", "light"
-        elif entry.text in scales:
-            entry.place = f"{PAGE_TIME}{BETWEEN}Curve in the strip"
+        elif entry.text in scales:  # ("Linear" is the stretch of the image before anything else)
+            entry = replace(entry, text=f"{entry.text} scale", place=f"{PAGE_TIME}{BETWEEN}Curve in the strip")
         if entry.text not in ELSEWHERE and entry.text not in named:
             entries.append(entry)
     return entries + [
@@ -423,9 +427,10 @@ def _of_choices(pane):
     for key, (name, tip) in STRETCHES.items():
         if key == ZSCALE:  # (a command, among those for the range)
             continue
+        also = f"{COMMANDS['stretch'].also} {key} {STRETCH_ALSO.get(key, '')}"
         entries.append(Entry(
             name, "Stretch", lambda key=key: pane.choose_stretch(key), tip, why_not=needed,
-            state="in use" if key == pane.stretch_combo.currentText() else "", also=COMMANDS["stretch"].also))
+            state="in use" if key == pane.stretch_combo.currentText() else "", also=also))
     return entries
 
 

@@ -15,6 +15,7 @@ an image with one made from that of its file.
 
 import logging
 import os
+import re
 import shutil
 import threading
 import traceback
@@ -498,6 +499,21 @@ class ExportsMixin:
 
         self._ask_for_figure(tab, self._drawn_panes(tab), OfChosen(images, cells, left_out))
 
+    def _name_of_figure(self, panes):
+        """When what is on it was taken, and at which frequency; of an image that is not
+        told by these from the others of its folder also what that is: the parts of the
+        second, or the name of its file. "" if that is not known."""
+        tab, facts = panes[0], [facts_of(pane) for pane in panes]
+        line, path = tab.timeline, tab.source_path()
+        digits = line.strip.track.decimals
+        clock = line.clock_of(path)
+        if len(panes) == 1 and digits and clock:  # (a title has a tenth at most)
+            facts = [[re.sub(rf"(?<=\d ){clock[:8]}(\.\d+)?(?= UTC)", clock, fact) for fact in facts[0]]]
+        name = telling_name(facts, to_the_second=not digits)
+        if name and len(panes) == 1 and line.own_part(path):
+            name += f" {image_stem(path)}"
+        return name
+
     def _save_figure(self, dialog):
         """Save the figure drawn in the window ``dialog``: asks for the file,
         whose name says of which kind it is. Whether it is saved."""
@@ -505,7 +521,7 @@ class ExportsMixin:
 
         panes, choices = list(dialog.panes()), dialog.choices
         tab = panes[0]
-        name = telling_name([facts_of(pane) for pane in panes])
+        name = self._name_of_figure(panes)
         if not name:  # (when it was taken is not known)
             name = _export_name(tab, *tab.converted_to(), alone=True)
             name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
