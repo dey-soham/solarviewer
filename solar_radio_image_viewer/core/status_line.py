@@ -24,7 +24,7 @@ from .compare_sync import format_value
 # The two parts of a position, by the frame it is in
 PARTS = {"RA/Dec": ("RA", "Dec"), "Solar XY": ("X", "Y")}
 NOTHING = "—"
-ALL_IMAGES = "Double-click to show an image, drag to select several, Esc to go back"
+ALL_IMAGES = "Double-click to show an image, drag to select several, type a time to find one, Esc to go back"
 
 
 def tool_line(pane):

@@ -114,6 +114,7 @@ GROUPS = (
         Row(("Arrow keys", "Home", "End", "Page"), "Go from picture to picture; with Shift, select them on the way", "overview"),
         Row(("Enter", "Double-click"), "Show that image", "overview"),
         Row(("Esc",), "Go back to the image it was opened from", "overview"),
+        Row(("Digits",), "Type a time or a number: find that image and go to it", "overview"),
         Row(("Ctrl+Space", "Ctrl+Click"), "Select one more, or one less", "overview"),
         Row(("Ctrl+A", "Drag"), "Select all of them, or those the box touches", "overview"),
         Row(("Ctrl+C",), "Copy the names of the selected images", "overview"),

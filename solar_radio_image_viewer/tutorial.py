@@ -424,7 +424,7 @@ SECTIONS = (
             "and their numbers, see [[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
-            "To see all images at once instead of one after another, open the [[overview|overview]].",
+            "To see all images at once instead of one after another, open [[overview|All images]].",
         )),
         Heading("Several frequencies"),
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
@@ -442,27 +442,36 @@ SECTIONS = (
         Tip("{View > Strip under the picture} hides it, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
-    Section("overview", "Images", "The overview", (
-        Para("{View > All images} shows all images of the folder at a glance in the place of the image: "
-             "small, each as the image itself would be shown, with its time. A double-click, or "
-             "`Enter`, goes to an image; `Esc` goes back to the one there was."),
+    Section("overview", "Images", "All images at a glance", (
+        Para("{View > All images} shows the images of the folder in the place of the image: small, each as "
+             "the image itself would be shown, with its time, and all of them in sight if they can be. A "
+             "double-click, or `Enter`, goes to an image; `Esc` goes back to the one there was. Type a time "
+             "to find the image taken then."),
         Bullets((
-            "With images at several frequencies there is a row for each and a column for each time, so "
-            "that a burst that drifts down in frequency is a diagonal. **Times** has them one after "
-            "another, by time, or the brightest first, or those that changed most.",
-            "With **Same range for all images** those of a frequency are shown in one range of values, "
-            "so that their brightness can be compared. Without it each has its own.",
+            "**By time** has the images at the frequency on screen one after another, or the brightest "
+            "first, or those that changed most. With images at several frequencies, **By time and "
+            "frequency** has a row for each and a column for each time, so that a burst that drifts down "
+            "in frequency is a diagonal.",
+            "The brightest is marked, and an image that seems broken: one with a peak of more than ten "
+            "times that of the images before and after it.",
+            "With **Same range for all images** they are shown in one range of values, by time and "
+            "frequency those of each frequency, so that their brightness can be compared. Without it each "
+            "has its own. The line under the pictures says which range that is.",
         )),
         Heading("Go on with several"),
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
-             "frequency at the edge for all of it. In the bar that comes up:"),
+             "frequency at the edge for all of it. What can be done with them is under the pictures:"),
         Bullets((
             "**Side by side** shows up to six in the panes of a new tab ([[comparing]]).",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
-            "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
+            "**Save figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
             "**Save video…** a video of them ([[videos]]).",
+            "**Step only through these** leaves the others out: the strip, its keys and Play go through "
+            "these alone, until you choose **All files**.",
         )),
+        Para("What you make of them is in one range that is found from the images you chose, and one that "
+             "seems broken does not count."),
     )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
