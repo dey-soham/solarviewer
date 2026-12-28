@@ -224,7 +224,7 @@ def go_by_name(regions):
 
 def names_shown(pane):
     """Whether the names of the regions of ``pane`` are written on its image:
-    if they go by them, unless Image > Regions > Names on the image is off."""
+    if they go by them, unless Measure > Names on the picture is off."""
     switch = getattr(pane.window(), "region_names_action", None)
     return (switch is None or switch.isChecked()) and go_by_name(pane.regions)
 

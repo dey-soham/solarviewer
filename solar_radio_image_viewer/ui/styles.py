@@ -195,7 +195,9 @@ ROLES = {
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
     "Clear": "nothing but what is in it",
     "Popover": "ui.card.Popover, a small window over the page (it paints its ground)",
-    "CommandPalette": "the QFrame of the command palette: a field over a list its delegate paints",
+    "CommandPalette": "the QFrame of the finder: a field over a list its delegate paints",
+    "FindField": "the field at the end of the menu bar that opens the finder (a QPushButton)",
+    "FindWords": "the words in it",
     "FocusRing": "the QFrame round the control that Tab came to (ui/focus_ring.py)",
     # Lists, rows, text
     "NavList": "a QListWidget of the sections of a window, in a Sidebar",
@@ -1905,6 +1907,26 @@ def _popups(p):
         border: none;
         border-radius: 0px;
         padding: 0px;
+    }}
+
+    /* commands: the field of the finder, at the end of the menu bar */
+    QPushButton#FindField {{
+        background-color: {p['fill']};
+        border: none;
+        border-radius: {RADIUS}px;
+        padding: 0px;
+        min-height: 0px;
+    }}
+    QPushButton#FindField:hover {{
+        background-color: {p['fill_hover']};
+    }}
+    QLabel#FindWords {{
+        color: {p['text_2']};
+    }}
+    QPushButton#FindField QLabel#Key {{
+        background-color: {p['window']};
+        min-height: 0px;
+        padding: 0px {SPACE_XS}px;
     }}
 
     QMenuBar {{
