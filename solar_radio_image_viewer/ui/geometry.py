@@ -31,6 +31,15 @@ def available_size(widget=None):
     return screen.availableGeometry().size()
 
 
+def edge_along(place, width, window):
+    """Where something ``width`` wide begins that opens below or above ``place``
+    (a control, in pixels of the screen): at its left edge, or with their right
+    edges in line, where it would stand out of its ``window`` otherwise."""
+    if place.left() + width > window.right() + 1 and place.right() + 1 - width >= window.left():
+        return place.right() + 1 - width
+    return place.left()
+
+
 def screen_round(point):
     """The free area of the screen that ``point`` is on, a QRect: what pops up
     there keeps within it."""

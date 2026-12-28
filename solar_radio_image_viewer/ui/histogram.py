@@ -62,6 +62,7 @@ class LevelsHistogram(QWidget):
         self._vmin, self._vmax = 0.0, 1.0
         self._colours = None  # (colormap, norm)
         self._strip = None  # the colours as they are painted, until something of them changes
+        self._bars_stay = False  # whatever the range is
         self._held = None  # "min" or "max" while a handle is held, "either" where they lie on each other
         self._moved = False  # ... and it has moved
         self._over = None  # the one under the pointer
@@ -129,7 +130,7 @@ class LevelsHistogram(QWidget):
         """Count anew if the bulk of the values and the range need another
         span. With ``widen_only`` (a handle is held: nothing shrinks under the
         pointer), only if the range has left the one there is."""
-        if self._counts is None:
+        if self._counts is None or self._bars_stay:
             return
         first, last = self._span
         low, high = min(self._bulk[0], self._vmin), max(self._bulk[1], self._vmax)
@@ -150,6 +151,12 @@ class LevelsHistogram(QWidget):
             self._vmin, self._vmax = vmin, vmax
             self._fit(widen_only=self._held is not None)
             self.update()
+
+    def hold_bars(self, on):
+        """The bars stay as they are counted, while the ranges of other images
+        pass, many in a second: only the handles go with them."""
+        self._bars_stay = on
+        self._fit()
 
     def set_colours(self, colormap, norm):
         """The colours of the picture: a Matplotlib ``colormap`` and the
@@ -264,7 +271,7 @@ class LevelsHistogram(QWidget):
     def _paint_handles(self, painter, colours):
         middle = BARS_HEIGHT + GAP + STRIP / 2
         for name, value in (("min", self._vmin), ("max", self._vmax)):
-            x = self._x_of(value)
+            x = self._x_of(min(max(value, self._span[0]), self._span[1]))  # (beyond the bars that stay: at their end)
             painter.setPen(QPen(QColor(colours["text"]), 1.5))
             painter.drawLine(QPointF(x, 0), QPointF(x, middle))
             if name in (self._held, self._over):
