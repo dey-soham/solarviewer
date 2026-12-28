@@ -444,7 +444,7 @@ def _channels(shown, around):
         apart = max((near[wave][0] for wave in waves if wave in near), default=0)
         said = "As red, green and blue"
         if away:
-            said += f", {listed([str(wave) for wave in away])} {FROM_HELIOVIEWER}"
+            said += f", {away[0] if len(away) == 1 else 'two'} {FROM_HELIOVIEWER}"
         else:
             said += f", {within(apart)}"
         layers = [

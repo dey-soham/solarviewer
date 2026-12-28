@@ -37,7 +37,7 @@ from ..processing.composite_choices import TITLES, Option, counted
 from .icons import IconLabel
 from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
 
-OPTIONS_WIDTH = 120
+OPTIONS_WIDTH = 132
 PICTURE = 40, 32
 LEAST = 2  # images that are combined
 

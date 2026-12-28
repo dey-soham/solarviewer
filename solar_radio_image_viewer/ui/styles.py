@@ -191,7 +191,8 @@ ROLES = {
     "WorkResult": "the large part of such a window, with what it makes",
     "WorkFoot": "its last line: what is going to happen, and the main button (a line above)",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
-    "tone=\"info\", \"success\", \"warning\" or \"error\"; under=\"line\": it keeps away from the one over it)",
+    "tone=\"info\", \"success\", \"warning\" or \"error\"; under=\"line\": it keeps away from the one over it, "
+    "over=\"edges\": and from what is under it, which goes from edge to edge)",
     # What lies over the page
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
@@ -507,6 +508,9 @@ def _grounds(p):
     QFrame#ImageWell QLabel {{
         color: {DARK_TOKENS['text_3']};
     }}
+    QFrame#ImageWell QLabel#Heading {{
+        color: {DARK_TOKENS['text']};
+    }}
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_TOKENS['accent_text']};
     }}
@@ -522,6 +526,10 @@ def _grounds(p):
     }}
     QFrame#MessageBanner[under="line"] {{
         margin-top: {SPACE_M}px;
+    }}
+    /* (what is under it goes from edge to edge) */
+    QFrame#MessageBanner[over="edges"] {{
+        margin-bottom: {SPACE_M}px;
     }}
     QFrame#MessageBanner[tone="success"] {{
         background-color: {p['success_soft']};

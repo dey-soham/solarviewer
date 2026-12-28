@@ -745,6 +745,27 @@ def to_ten_microseconds(when):
     return when + timedelta(microseconds=round(when.microsecond, -1) - when.microsecond)
 
 
+SOON = 0.5  # seconds: two times that are no further apart are not said to be
+
+
+def offset_text(seconds):
+    """"+2.4 s", "−3 min 29 s", "+1 h 05 min", "+2 d 03 h", "+27 d"; "" for next
+    to nothing."""
+    if abs(seconds) < SOON:
+        return ""
+    sign, tenths = "+" if seconds > 0 else "−", round(10 * abs(seconds))
+    if tenths < 600:
+        return f"{sign}{tenths / 10:.1f} s"
+    minutes, rest = divmod(round(abs(seconds)), 60)
+    if minutes < 60:
+        return f"{sign}{minutes} min {rest:02d} s"
+    hours, rest = divmod(round(abs(seconds) / 60), 60)
+    if hours < 24:
+        return f"{sign}{hours} h {rest:02d} min"
+    days, rest = divmod(round(abs(seconds) / 3600), 24)
+    return f"{sign}{days} d {rest:02d} h" if days < 10 else f"{sign}{round(days + rest / 24)} d"
+
+
 # What is above it (Hz; below a wavelength of 6 micrometres) is light: it goes by
 # its wavelength, and nothing that is done with radio images can be done with it
 LIGHT = 5e13
