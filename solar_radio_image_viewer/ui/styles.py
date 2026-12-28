@@ -189,7 +189,7 @@ ROLES = {
     "WorkResult": "the large part of such a window, with what it makes",
     "WorkFoot": "its last line: what is going to happen, and the main button (a line above)",
     "MessageBanner": "a line that says what is wrong in a window, with the way out (ui/messages.py; "
-    "tone=\"info\", \"success\", \"warning\" or \"error\")",
+    "tone=\"info\", \"success\", \"warning\" or \"error\"; under=\"line\": it keeps away from the one over it)",
     # What lies over the page
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
@@ -536,6 +536,9 @@ def _grounds(p):
         background-color: {p['info_soft']};
         border: none;
         border-radius: {RADIUS}px;
+    }}
+    QFrame#MessageBanner[under="line"] {{
+        margin-top: {SPACE_M}px;
     }}
     QFrame#MessageBanner[tone="success"] {{
         background-color: {p['success_soft']};
