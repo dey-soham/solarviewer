@@ -1018,7 +1018,6 @@ class OpenWindow(QDialog):
         button = QToolButton()
         button.setAutoRaise(True)
         button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
-        button.setCursor(Qt.PointingHandCursor)
         button.setToolTip(f"{tip} ({keys})" if keys else tip)
         button.setAccessibleName(tip)
         set_icon(button, name)
