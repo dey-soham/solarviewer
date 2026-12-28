@@ -351,7 +351,8 @@ class ThroughTime(Step):
         return now.place(now.pane.timeline.strip)
 
     def says(self, now):
-        what = "The planes of this cube" if now.pane.timeline.along_planes else "The images of the folder"
+        line = now.pane.timeline
+        what = f"The {line.kind}s of this cube" if line.along_planes else "The images of the folder"
         return f"{what} in their order. The curve is the highest value of each: what flares up stands out in it."
 
     def asks(self, now):
