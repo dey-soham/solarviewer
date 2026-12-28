@@ -865,7 +865,8 @@ SECTIONS = (
                  "Help > Report a problem…"),
             "**It has crashed?** The next start offers what was open. The crash report is in "
             "%%~/.solarviewer/crash_reports%%.",
-            "**Is there a newer version?** {Help > Check for updates…} says so, and can install it.",
+            "**Is there a newer version?** {Help > Check for updates…} says so, and can install it. "
+            "{Help > About SolarViewer} says which one this is.",
         )),
     ), also="troubleshooting problem error trouble broken crash report bug slow startup missing package disk space cache wayland x11 scale "
             "update version log terminal solarviewer.log"),
