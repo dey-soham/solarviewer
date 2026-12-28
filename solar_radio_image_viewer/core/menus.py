@@ -47,7 +47,6 @@ from ..ui.recent_files import (
     ask_disk,
     clear_recent_images,
     forget_image,
-    last_image_folder,
     recent_images,
     told_apart,
 )
@@ -921,19 +920,6 @@ class MenusMixin:
         current_tab = self.tab_widget.currentWidget()
         if current_tab:
             current_tab.select_file_or_directory()
-
-    def open_dynamic_spectrum(self):
-        """File > Open Dynamic Spectrum: choose a FITS file, opened where it
-        belongs (a spectrum in the Dynamic Spectrum Viewer)."""
-        from PyQt5.QtWidgets import QFileDialog
-
-        from ..ui.open_image import SPECTRUM_FILTER
-
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Open dynamic spectrum", last_image_folder(), SPECTRUM_FILTER
-        )
-        if path:
-            self.open_path(path)
 
     def add_recent(self, menu, paths):
         """Give ``menu`` a line for each of the files ``paths``: when it was taken
