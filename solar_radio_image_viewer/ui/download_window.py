@@ -59,7 +59,7 @@ from .download_parts import (
     ask_in_background,
     render_log,
 )
-from .errors import message_box, show_error
+from .errors import ask, message_box, show_error
 from .messages import toast
 from .saving import show_in_folder
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
@@ -1267,27 +1267,24 @@ def ask_about(window, closing):
     None to leave everything as it is."""
     names = [side.request_name() for side in window.downloading()]
     one = len(names) == 1
-    alone = closing is window
-    what = "It goes on in the background: the main window shows how far it is." if alone else (
-        f"Closing stops {'it' if one else 'them'}. The files that have arrived stay in their folder.")
-    if alone and not one:
-        what = "They go on in the background: the main window shows how far they are."
-    if alone and window.viewer is None:
-        what = f"{'It goes' if one else 'They go'} on while the window is minimised."
-    box = message_box(
-        closing, QMessageBox.Question, "Stop the download?" if one else "Stop the downloads?",
-        f"{_escape(' and '.join(names))} {'is' if one else 'are'} still downloading. {what}", buttons=QMessageBox.NoButton)
-    stop = box.addButton("Stop and close", QMessageBox.AcceptRole)
-    stop.setObjectName("DangerButton")
-    background = box.addButton("Continue in the background", QMessageBox.ActionRole) if alone else None
-    cancel = box.addButton("Cancel", QMessageBox.RejectRole)
-    box.setDefaultButton(background or cancel)
-    box.setEscapeButton(cancel)
+    title = "Stop the download?" if one else "Stop the downloads?"
+    said = f"{' and '.join(names)} {'is' if one else 'are'} still downloading. "
+    if closing is not window:
+        said += f"Closing stops {'it' if one else 'them'}. The files that have arrived stay in their folder."
+        return "stop" if ask(closing, title, said, "Stop and close", "Keep it open") else None
+    said += f"{'It' if one else 'They'} can go on "
+    if window.viewer is None:
+        said += "while the window is minimised."
+    else:
+        said += f"in the background: the main window shows how far {'it is' if one else 'they are'}."
+    box = message_box(closing, QMessageBox.Question, title, _escape(said), buttons=QMessageBox.NoButton)
+    stop = box.addButton("Stop and close", QMessageBox.DestructiveRole)
+    background = box.addButton("Continue in the background", QMessageBox.AcceptRole)
+    box.setDefaultButton(background)
+    box.setEscapeButton(box.addButton("Cancel", QMessageBox.RejectRole))
     box.exec_()
     pressed = box.clickedButton()
-    if pressed is stop:
-        return "stop"
-    return "background" if background is not None and pressed is background else None
+    return "stop" if pressed is stop else "background" if pressed is background else None
 
 
 class CloseWithOpener(QObject):
