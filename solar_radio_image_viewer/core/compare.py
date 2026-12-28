@@ -1530,7 +1530,7 @@ class ImagePage(QWidget):
             return beside
         if pane.shown_composite() is not None:
             return "Composite"
-        return "Difference" if pane.compared_on_screen() is not None else beside
+        return "Difference" if pane.difference is not None else beside  # (also on the base, which is an image itself)
 
     def show_alone(self):
         """The image of the active pane alone: the other panes go, a composite
@@ -1543,7 +1543,7 @@ class ImagePage(QWidget):
             self.set_layout(1)
         elif pane.shown_composite() is not None:
             pane.show_composite(False)
-        elif pane.compared is not None:
+        elif pane.difference is not None:
             pane.show_difference("")
 
     @property
