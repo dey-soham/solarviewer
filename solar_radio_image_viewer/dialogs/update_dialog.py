@@ -5,7 +5,6 @@ How it was installed, and the command that updates it, are in a closed block.
 """
 
 import logging
-import os
 import re
 import signal
 from math import ceil
@@ -32,6 +31,7 @@ from ..ui.styles import SPACE_L, SPACE_XL
 from ..ui.widgets import ElidedLabel, WrappedLabel, button_bar, discard, link_button, linked
 from ..ui.work_window import Block, closes_with_its_key, set_role
 from ..utils import update_checker as updates
+from ..utils.own_process import working_folder
 from ..version import __version__
 
 logger = logging.getLogger(__name__)
@@ -365,10 +365,7 @@ class UpdateDialog(SnugDialog):
         env.insert("PIP_DISABLE_PIP_VERSION_CHECK", "1")
         env.insert("PYTHONUNBUFFERED", "1")
         process.setProcessEnvironment(env)
-        cwd = os.getcwd()
-        process.setWorkingDirectory(
-            cwd if os.access(cwd, os.W_OK) else os.path.expanduser("~")
-        )
+        process.setWorkingDirectory(working_folder())
         process.readyReadStandardOutput.connect(self._show_pip_output)
         process.finished.connect(self._on_update_finished)
         process.errorOccurred.connect(self._on_update_error)

@@ -4,7 +4,7 @@ import os
 import site
 import sysconfig
 
-from .. import NO_CASA_LOOK
+from .. import NO_CASA_LOOK, leave_removed_folder
 
 # The folder this SolarViewer is imported from
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -26,3 +26,11 @@ def own_environment(**more):
     if ROOT not in installed:  # (first: there may be another copy on the path, too)
         env["PYTHONPATH"] = os.pathsep.join([ROOT, *(place for place in places if place != ROOT)])
     return env
+
+
+def working_folder():
+    """Where such a process runs, which may leave a file there: in the current
+    folder, or in the home folder if that cannot be written to or is gone."""
+    leave_removed_folder()
+    here = os.getcwd()
+    return here if os.access(here, os.W_OK) else os.path.expanduser("~")

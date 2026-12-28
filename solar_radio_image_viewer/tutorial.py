@@ -728,6 +728,8 @@ SECTIONS = (
             "The line over it says what was on at that time, and leads on from there: to your own image nearest to it, "
             "to Helioviewer, to the data.",
             "**Its place on your image** draws a ring where a flare or an active region was when your image was taken.",
+            "A click on one of the images of the Sun there shows it large. **Put under my image** makes a "
+            "[[composites|composite]] of it and yours.",
             "`Alt+Left` and `Alt+Right` go to the day before and after. **What is this?** says what the words of a page "
             "mean.",
         )),
@@ -1313,9 +1315,9 @@ class MainWindowFigure(QWidget):
             ink = "accent_text" if index == 0 else "text_2"
             plan.icon(icon, self.RAIL / 2, y + 18, 20, ink)
             plan.words(self.RAIL / 2, y + 39, name, ink, 12, at="middle")
-        plan.icon("minus", 13, top + 434)
+        plan.icon("minus", self.RAIL / 2 - 28, top + 434, 16)
         plan.words(self.RAIL / 2, top + 434, "100%", "text_2", 12, at="middle")
-        plan.icon("plus", self.RAIL - 13, top + 434)
+        plan.icon("plus", self.RAIL / 2 + 28, top + 434, 16)
 
     def _draw_picture(self, plan, painter):
         """The Sun at radio wavelengths, with a burst at its edge, and the colorbar."""

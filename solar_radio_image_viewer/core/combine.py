@@ -179,8 +179,7 @@ class CombineMixin:
         card.measured.connect(self._curve_grew)
         known = None if folder else self._around_known()
         look = self._look_around(folder, known)
-        if look.done.wait(SOON) and look is self._composite_look:
-            self._looked(look)
+        if look.done.wait(SOON) and self._take_look(look):
             known = self._around_known()
         offers = self._fill_card(known, look.why)
         if not part:
@@ -223,13 +222,17 @@ class CombineMixin:
             self.tell_the_card()
 
     def _looked(self, look):
+        if self._take_look(look) and self._composite_card is not None:
+            self._fill_card(self._around_known(), look.why)
+
+    def _take_look(self, look):
+        """Keep what a ``look`` has found. False if nobody waits for it any more."""
         if look is not self._composite_look:
-            return  # (nobody waits for it any more)
+            return False
         self._composite_look = None
         self._composite_found = look.around
         self._near_found = (look.path, look.when), look.near
-        if self._composite_card is not None:
-            self._fill_card(self._around_known(), look.why)
+        return True
 
     def _look_elsewhere(self):
         """The images of the other frequencies are in another folder, which the
