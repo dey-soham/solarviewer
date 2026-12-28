@@ -56,6 +56,7 @@ from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
+from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.painted_plot import paint_part
 from ..ui.saving import ask_save_path, save_image
@@ -95,7 +96,7 @@ from .spectra_reading import (
     read_context,
 )
 from .spectrum_files import SpectrumFile, learmonth_file
-from .widgets import ElidedLabel, Tiles, bring_up, icon_button, set_source_note, source_note
+from .widgets import ElidedLabel, Tiles, icon_button, set_source_note, source_note
 from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
 
 logger = logging.getLogger(__name__)
@@ -1788,7 +1789,7 @@ class RadioSpectraTabMixin:
         if self._spectrum_viewer is None:
             self._spectrum_viewer = SpectrumViewer(self)
         self._spectrum_viewer.show_source(source)
-        bring_up(self._spectrum_viewer)
+        bring_forward(self._spectrum_viewer)
 
     def has_data(self, source):
         """Whether the window Dynamic spectrum can show ``source``: it came as
@@ -1870,7 +1871,7 @@ class RadioSpectraTabMixin:
         if self._callisto_view is None:
             self._callisto_view = CallistoView(self)
         self._callisto_view.show_burst(day, burst)
-        bring_up(self._callisto_view)
+        bring_forward(self._callisto_view)
 
     def save_lwa_fits(self, url, size):
         """OVRO-LWA's day as FITS, public and large: its size is said before

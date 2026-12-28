@@ -549,14 +549,18 @@ class Model(QObject):
         return track.places[np.abs(track.x - track.x[at[0]]) < 1e-3] if at.size else at  # (as Track.one_a_time)
 
     # ------------------------------------------- images that stand out of all others
+    def standing_out(self, track, values, done):
+        """The places of ``values`` on ``track`` that stand out of those before and
+        after them, as only a broken image does (light_curve.standing_out)."""
+        return list(standing_out(values, done, track.x if self.timed else None))
+
     def broken(self, region, track, plane=None):
-        """The images on ``track`` that stand out of those before and after them
-        in ``region``, as only broken ones do (light_curve.standing_out)."""
+        """The images on ``track`` that seem to be broken, by their values in ``region``."""
         table = self.table(region, plane)
         if table is None:
             return track.places[:0]
         peak = table.values["peak" if self.finds == SOURCE else "max"][track.places]
-        return track.places[list(standing_out(peak, table.done[track.places]))]
+        return track.places[self.standing_out(track, peak, table.done[track.places])]
 
     def counted(self, region, track, plane=None):
         """Whether each image on ``track`` counts for the means and the fits of

@@ -489,7 +489,7 @@ class DifferenceMixin:
             if kept is not None and self.look_of(kept) != kind:
                 # (a step that passes through the file as it is, on its way
                 # to a converted view, began with a difference)
-                kept = self._converting.display if self._converting is not None else None
+                kept = self._go_on_in(self._looks.get(kind)) or self._converting and self._converting.display
             return False, kept
         self._looks[self._look_kind] = Look(
             before,
@@ -503,25 +503,36 @@ class DifferenceMixin:
         look = self._looks.get(kind)
         self._set_look(*(look.controls if look is not None else difference_look(kind == RATIO)))
         self.cmap_combo.offer(DIFFERENCE_COLORMAPS if kind else RADIO_COLORMAPS)
-        stays = look is not None and (look.image == image or self.range_locked)
-        radial, background = look.filters if stays else ("off", False)
+        radial, background = look.filters if self._holds_for_this(look) else ("off", False)
         self.set_background_subtraction(background, redraw=False)
         self.set_radial_filter(radial, redraw=False)
-        if not stays or look.display is None or look.display[0] != self.range_key():
-            return True, None
-        self.show_range_preset(look.rule)
-        return True, look.display
+        return True, self._go_on_in(look)
+
+    def _holds_for_this(self, look):
+        """Whether the range and the filters of ``look`` hold for the image read: they
+        were its own, or one range is for all. (That by a rule is not for an image
+        that is shown itself among differences: it opens as any other.)"""
+        if look is None or look.image == self._look_image:
+            return look is not None
+        return self.range_locked and not (look.rule and self.look_to_come() is not None)
+
+    def _go_on_in(self, look):
+        """The display of ``look``, to be kept now, its rule the one in use; None if
+        the image read opens in one of its own."""
+        if not self._holds_for_this(look) or look.display is None or look.display[0] != self.range_key():
+            return None
+        self.show_range_preset(look.rule, look.by_hand)
+        return look.display
 
     def show_in_its_look(self, kept):
         """Draw the image read again, which go_over_to_look gave another look
         and the display ``kept``: as it was shown last, or as a new one opens."""
         look = self._looks.get(self._look_kind)
-        same = look is not None and look.image == self._look_image
-        if same and look.rule:
+        if self._holds_for_this(look) and look.rule:
             self.apply_auto_range(look.rule)
         elif kept is not None:
             self.show_range(*kept[1:])
-            self.show_range_preset(None, by_hand=same and look.by_hand)
+            self.show_range_preset(None, look.by_hand)
             self.plot_from_controls()
         else:
             self._show_new_image(

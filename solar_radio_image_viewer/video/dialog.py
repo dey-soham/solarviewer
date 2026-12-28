@@ -29,6 +29,7 @@ from ..ui.background import Cancelled
 from ..ui.controls import Choice
 from ..ui.errors import ask
 from ..ui.free_dialogs import free_modal_dialogs
+from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.saving import remember_folder, told_path
 from ..ui.styles import set_hand_cursor
@@ -572,10 +573,7 @@ class VideoCreationDialog(
     def come_back(self):
         """The window was asked for again: to the front, with what it holds."""
         self._after_video = None  # (it was to close as soon as its video has stopped)
-        if self.isMinimized():
-            self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
-        self.raise_()
-        self.activateWindow()
+        bring_forward(self)
         self._look_at_main_window()
 
     def changeEvent(self, event):

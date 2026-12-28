@@ -47,6 +47,7 @@ from ..processing.image_meta import casa_header, exposure_time, image_header
 from ..processing.temp_files import socket_folder
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
+from ..ui.geometry import bring_forward
 from .external_tools import SPECTRUM_MAKER, SPECTRUM_VIEWER
 from .image_of_time import FAR, ROUNDED, by_headers, by_names
 from .on_screen import images_on_screen
@@ -300,10 +301,7 @@ class ToolLink(QObject):
         window = self.main_window
         if os.path.exists(path):
             window.open_path(path)
-        if window.isMinimized():
-            window.showNormal()
-        window.raise_()
-        window.activateWindow()
+        bring_forward(window, stays=True)
 
     def _status(self, text, timeout=8000):
         self.main_window.statusBar().showMessage(text, timeout)
@@ -612,9 +610,7 @@ class ToolLink(QObject):
     def _come_forward(self, passing):
         """The window is in front, unless a time is dragged along in the tool."""
         if passing is None:
-            window = self.main_window
-            window.raise_()
-            window.activateWindow()
+            bring_forward(self.main_window, stays=True)
 
     def _drag(self, tab, step, passing):
         """The time dragged along in a tool (``passing``), or let go there, is

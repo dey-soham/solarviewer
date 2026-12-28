@@ -164,7 +164,8 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         self.settings = QSettings(*SETTINGS)
         self.rows = {}  # what sets it, by the name of a setting
         self._elsewhere = []  # (what shows a setting that can be changed elsewhere, what reads it)
-        makers = {
+        self._pages = {}  # those that have been shown, by their names
+        self._makers = {
             "Look": self._look_page, "Images": self._images_page, "Starting": self._starting_page,
             "Work": self._work_page, "Storage": self._storage_page, "Advanced": self._advanced_page,
         }
@@ -191,8 +192,6 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         whole.setSpacing(0)
         whole.addWidget(sidebar)
         whole.addWidget(self.stack, 1)
-        for name in PAGES:
-            self.stack.addWidget(makers[name]())
         self.pages.currentRowChanged.connect(self._show_page)
         self.pages.setCurrentRow(0)
         theme_manager.register_callback(self._follow_theme)
@@ -200,7 +199,8 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         self._open_as_left("preferences", (840, 560))
 
     def show_page(self, name, setting=""):
-        """Show the page ``name``, one of PAGES, and give the keys to one ``setting`` there."""
+        """Show the page ``name``, one of PAGES (from then on its controls are there),
+        and give the keys to one ``setting`` on it."""
         self.pages.setCurrentRow(list(PAGES).index(name))
         if setting:
             row = self.rows[setting]
@@ -212,8 +212,13 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         self.pages.setCurrentRow((self.pages.currentRow() + step) % self.pages.count())
 
     def _show_page(self, row):
-        self.stack.setCurrentIndex(row)
-        if self.stack.currentWidget() is self.storage:  # (not before: there may be many files)
+        name = list(PAGES)[row]
+        if name not in self._pages:  # (all of them at once took as long as the rest of the window)
+            page = self._pages[name] = self._makers[name]()
+            self.stack.addWidget(page)
+            set_hand_cursor(page)
+        self.stack.setCurrentWidget(self._pages[name])
+        if name == "Storage":  # (not before: there may be many files)
             self.measure_space()
 
     def _add(self, group, name, says, control):
@@ -618,8 +623,8 @@ class PreferencesDialog(_KeepsItsSize, QDialog):
         row = self._add(
             group, "Window system",
             "What draws SolarViewer's windows on the screen. Wayland gives sharper text on scaled screens, but windows "
-            "get a plain title bar and cannot bring themselves to the front. Automatic uses Wayland on GNOME when a "
-            "screen is scaled." + (f" In use now: {now}." if now else ""),
+            "get a plain title bar, and one that comes to the front may get another place. Automatic uses Wayland on "
+            "GNOME when a screen is scaled." + (f" In use now: {now}." if now else ""),
             self.window_system,
         )
         if os.environ.get("QT_QPA_PLATFORM"):

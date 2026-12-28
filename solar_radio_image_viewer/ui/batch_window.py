@@ -42,6 +42,7 @@ from .download_parts import LinkText, _escape, _label, _muted, _size_text, ask_i
 from .download_window import how_long
 from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
+from .geometry import bring_forward
 from .icons import icon
 from .images_choice import FOLDER, ImagesChoice, base, how_many
 from .saving import told_path
@@ -873,8 +874,7 @@ class BatchWindow(WorkWindow):
         window = self.parent()
         if hasattr(window, "open_path"):
             window.open_path(path, window.add_new_tab(base(path)))
-            window.raise_()
-            window.activateWindow()
+            bring_forward(window, stays=True)
 
     # ------------------------------------------------------------------- to leave it
     def event(self, event):

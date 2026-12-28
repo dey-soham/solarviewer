@@ -153,14 +153,16 @@ def over_median(values, part=slice(None)):
     return values / (median if median > 0 else np.nan)
 
 
-def unbroken(rows):
+def unbroken(rows, timed=False):
     """The values of each of the ``rows`` of a SpectrumMap without those that set no
-    scale (light_curve.standing_out). Here a burst may well be in one image alone, as
-    it drifts on: what stands out counts where a frequency beside has some of it, too,
-    in the images of that time or in those before and after."""
+    scale (light_curve.standing_out; ``timed``: they are in seconds). Here a burst may
+    well be in one image alone, as it drifts on: what stands out counts where a
+    frequency beside has some of it, too, in the images of that time or in those
+    before and after."""
     found = [row.values for row in rows]
     for number, row in enumerate(rows):
-        for at in standing_out(row.values, np.ones(len(row.values), bool)):
+        times = (row.starts + row.ends) / 2 if timed else None
+        for at in standing_out(row.values, np.ones(len(row.values), bool), times):
             start, end, least = row.starts[at], row.ends[at], abs(row.values[at]) / STANDS_OUT
             beside = (*rows[max(0, number - 1) : number], *rows[number + 1 : number + 2])
             near = (other.values[(other.ends > 2 * start - end) & (other.starts < 2 * end - start)] for other in beside)
