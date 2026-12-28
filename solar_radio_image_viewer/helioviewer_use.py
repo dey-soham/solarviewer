@@ -259,6 +259,9 @@ def into_viewer(action, opener, path, frame, name, **more):
     in_the_way, said = why_not(action, opener), []  # (things have changed while the file came, perhaps)
     if in_the_way:
         return [(in_the_way,)]
+    pane = pane_of(opener)
+    if pane is not None:
+        pane.page.player.stop()  # (it is for the image on the screen)
     done = action(opener, path, frame, name, lambda *words: said.append(words), **more)
     viewer = main_window(opener) if done else None
     if viewer is None:
