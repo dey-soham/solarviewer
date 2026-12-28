@@ -762,7 +762,6 @@ class MainWindow(
         times = self._full_time_axis
         span = ""
         if times is not None and len(times):
-            self.openField.setText(self.current_filename)
             self.set_subject(self._subject())
             start, stop = self._page_bounds(self._current_page)
             span = self._span_text(start, max(start, stop - 1))
