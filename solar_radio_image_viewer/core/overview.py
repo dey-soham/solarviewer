@@ -645,10 +645,10 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self._offer_ways()
             return
         if table is not None:
-            days = _where_days_change(table.seconds)
+            days, self._decimals = _where_days_change(table.seconds), _digits(table.seconds)
             headings = Headings(
                 frequency_names(table.frequencies),
-                ["—" if when is None else time_text(when, _digits(table.seconds)) for when in table.seconds],
+                ["—" if when is None else time_text(when, self._decimals) for when in table.seconds],
                 [f"{moment(when):%Y-%m-%d}" if new else "" for when, new in zip(table.seconds, days)],
             )
             numbers = np.array([[self._number(path) if path else -1 for path in row] for row in table.paths])
@@ -740,6 +740,8 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
                 if row not in self._outstanding and all(number in self._ends for number in numbers.tolist() if number >= 0):
                     self._outstanding[row] = self._stand_out(numbers[numbers >= 0].tolist())
             highest, apart = (frozenset().union(*those) for those in list(zip(*self._outstanding.values())) or ((), ()))
+            if self._one_range.isChecked():  # (those left out of it are found before all of a row are read)
+                apart = apart.union(*self._broken.values())
         elif self._steps is line.steps and len(self._steps) > 2:
             track, word = line.strip.track, line.highest_word
             highest, apart = (
@@ -859,21 +861,28 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         whole = "Range: one for each frequency" if self._as_table() else "Range: one for all"
         if known < count:
             return [f"{whole}, from {known:,} of {count:,} images so far", whole, ""], "It holds those that are read by now"
-        ranges = sorted(self._ranges.items(), key=lambda item: item[0][1])
-        if self._as_table():
-            names = frequency_names(self._table.frequencies)
-            spans = [f"{names[row]}: {_span((its.low, its.high), kind[1])}" for (kind, row), its in ranges]
-            return [whole, ""], _listed(spans)
+        ranges, table = sorted(self._ranges.items(), key=lambda item: item[0][1]), self._as_table()
         spans = [_span((its.low, its.high), kind[1]) for (kind, _row), its in ranges]
         broken = sorted(set().union(*self._broken.values()), key=self._paths.__getitem__)
-        apart, tip = "", "It holds the range that each of them has by itself"
+        apart, tips = "", [] if table else ["It holds the range that each of them has by itself"]
         if broken:
-            names = [self.caption(number)[-1] for number in broken]
+            names = [self._called(number) for number in broken]
             apart = f" · 1 left out: {names[0]}" if len(broken) == 1 else f" · {len(broken):,} left out"
-            tip += f"\nLeft out, as {'it seems' if len(broken) == 1 else 'they seem'} broken: {', '.join(names[:NAMED])}"
-        if len(spans) != 1:  # (images of several kinds, each with its own unit)
-            return [f"{whole}{apart}", whole, ""], "\n".join([tip, *spans[:NAMED]])
-        return [f"{whole}, {spans[0]}{apart}", f"{whole}, {spans[0]}", whole, ""], tip
+            tips.append(f"Left out, as {'it seems' if len(broken) == 1 else 'they seem'} broken: {', '.join(names[:NAMED])}")
+        if table:
+            names = frequency_names(self._table.frequencies)
+            spans = [f"{names[row]}: {span}" for ((_kind, row), _its), span in zip(ranges, spans)]
+        elif len(spans) == 1:
+            return [f"{whole}, {spans[0]}{apart}", f"{whole}, {spans[0]}", whole, ""], "\n".join(tips)
+        return [f"{whole}{apart}", whole, ""], "\n".join([*tips, _listed(spans)])  # (each kind of image has its own unit)
+
+    def _called(self, number):
+        """An image in few words: when it was taken, or what stands beside and over it in a table."""
+        headings = self._standing[1]
+        if headings is None:
+            return self.caption(number)[-1]
+        row, column = self.grid.cells.where(number)
+        return f"{headings.rows[row]} {headings.columns[column]}"
 
     def row_name(self, number):
         """(For the grid.) When the first image of a row was taken."""
