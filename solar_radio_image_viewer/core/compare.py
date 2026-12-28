@@ -535,13 +535,25 @@ class PaneFrame(QFrame):
         self._page.player.stop()  # (it is of the image on screen)
         menu = self.pane.name_menu(self.header)
         menu.addSeparator()
-        follows = menu.entry("Follow the other panes", self.link_button.click)
-        follows.setCheckable(True)
-        follows.setChecked(self.pane.linked)
+        if self._has_others():
+            follows = menu.entry("Follow the other panes", self.link_button.click)
+            follows.setCheckable(True)
+            follows.setChecked(self.pane.linked)
         alone = self._page.enlarged is self.pane
-        menu.entry("All images again" if alone else "This image alone", lambda: self._page.enlarge(self.pane))
-        menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
+        menu.entry(self._all_of_them() if alone else "This image alone", lambda: self._page.enlarge(self.pane))
+        if self._has_others():
+            menu.entry("Close this pane", self.close_button.click)
         menu.popup(at)
+
+    def _has_others(self):
+        """Whether there is an image beside it: with empty places alone it has
+        nothing to follow, and its tab is what closes."""
+        return len(self._page.panes) > 1
+
+    def _all_of_them(self):
+        """What there is to go back to from this image alone."""
+        count = len(self._page.panes)
+        return {1: "Empty places", 2: "Both images"}.get(count, f"All {count} images")
 
     def set_letter(self, letter):
         self.badge.setText(letter)
@@ -557,24 +569,18 @@ class PaneFrame(QFrame):
         # pane that was alone and one added to it had images of two sizes
         QApplication.sendEvent(self, QEvent(QEvent.StyleChange))
 
-    def set_enlarged(self, count):
-        """It has the room of all ``count`` panes, and offers the way back to
-        them; 0: it is one among the others."""
-        self._enlarged = bool(count)
-        self.all_button.setText("Both images" if count == 2 else f"All {count} images")
-        self.all_button.setVisible(self._enlarged)
-        self.close_button.setVisible(not count)
+    def set_enlarged(self, enlarged):
+        """It has the room of all panes, and offers the way back to them; or it
+        is one among the others."""
+        self._enlarged = enlarged
+        self.all_button.setText(self._all_of_them())
+        self.all_button.setVisible(enlarged)
+        self.close_button.setVisible(self._has_others() and not enlarged)
         self.refresh_link()
 
     def set_active(self, active):
         self.setProperty("active", "true" if active else "false")
         _repolish(self)
-
-    def set_closable(self, closable):
-        self.close_button.setEnabled(closable)
-        self.close_button.setToolTip(
-            "Close this pane" if closable else "The only pane stays; close the tab instead"
-        )
 
     def refresh(self):
         """The header follows the pane's image."""
@@ -597,7 +603,7 @@ class PaneFrame(QFrame):
         word, why, cannot = goes_alone(pane, page)
         self.notice.say(word, why, cannot)
         self.name.setVisible(not word)  # (that takes its room)
-        self.link_button.setVisible(not (cannot or self._enlarged))
+        self.link_button.setVisible(self._has_others() and not (cannot or self._enlarged))
         if cannot:
             self.link_button.setToolTip(why)
         elif on:
@@ -1034,6 +1040,7 @@ class ImagePage(QWidget):
         _repolish(self._editing_badge)
         name = pane_name(pane)
         self._editing_name.setFullText(pane_words(pane) or name or "No image", name)
+        self._editing_apply.setVisible(len(self.panes) > 1)
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
             "Give every pane this pane's colormap, stretch, gamma and overlays, "
@@ -1678,8 +1685,7 @@ class ImagePage(QWidget):
                 frame = self.frames[pane]
                 frame.set_letter(LETTERS[index])
                 frame.set_single(single)
-                frame.set_closable(len(self.panes) > 1)
-                frame.set_enlarged(len(self.panes) if pane is self._enlarged else 0)
+                frame.set_enlarged(pane is self._enlarged)
                 self._grid.addWidget(frame, row, column)
                 frame.show()  # (only what is shown takes its room in the grid)
             else:
