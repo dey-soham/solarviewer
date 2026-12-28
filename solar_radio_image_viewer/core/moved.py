@@ -770,7 +770,7 @@ IN_WINDOWS = tuple(Moved("", name, place, Now(now, where, _row_of(where), tuple(
     ("Negative contours", f"{CONTOUR_SETTINGS} > Appearance", "The same below zero", CONTOURS),
     ("Show legend, Include negative contours", CONTOUR_SETTINGS, "Shown on the picture, Those below zero too", f"{ALL_OF_CONTOURS} > Key"),
     ("Label, Font size", CONTOUR_SETTINGS, "Name, Text", f"{ALL_OF_CONTOURS} > Key"),
-    ("Use default region, X min, X max, Y min, Y max", f"{CONTOUR_SETTINGS} > RMS", "The image's noise box, A box of its own",
+    ("Use default region, X min, X max, Y min, Y max", f"{CONTOUR_SETTINGS} > RMS", "The image's noise box, X, from and to, Y, from and to",
      f"{ALL_OF_CONTOURS} > Noise"),
     ("Full extent, Downsample", CONTOUR_SETTINGS, "As far as they go, Every other pixel", f"{ALL_OF_CONTOURS} > Large images"),
     ("Compute from the FITS header, Centre X, Centre Y, Diameter", "Solar disk settings > Position",
