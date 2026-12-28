@@ -152,7 +152,7 @@ SECTIONS = (
              "and frequency: that is what SolarViewer is for. These pages say how, one thing at a time."),
         Heading("Begin"),
         Bullets((
-            Item("**First steps** shows the main things on the window itself, on seven small cards. What a card asks "
+            Item("**First steps** shows the main things on the window itself, on a few small cards. What a card asks "
                  "for can be done at once. [[main-window]] has all its parts.", "Help > First steps"),
             Item("**Try an example** opens images of a made-up burst, and its spectrum. Nothing has to be "
                  "downloaded.", "Help > Try an example"),
