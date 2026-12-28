@@ -2,17 +2,19 @@
 The menus of a right click on the picture: what one wants with what is under
 the pointer, an annotation, a region or the place itself, and then what one
 wants most often. None has more than ten entries, nor one that cannot act.
-Beside the image they are about what is there, the colours or the axes.
+Beside the image they are about what is there, the colours or the axes; on the
+pages of the panel at the right, a number, a region of the table or a switch.
 
 A right drag zooms to a box (core/canvas.py).
 """
 
 import logging
 import math
+from functools import partial
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QCursor
-from PyQt5.QtWidgets import QApplication, QMenu
+from PyQt5.QtWidgets import QAbstractScrollArea, QApplication, QMenu
 
 from ..processing.composite_words import layer_row, picture_row
 from ..processing.layer_geometry import radec_system
@@ -21,9 +23,12 @@ from ..tools.annotation_model import TEXT, describe
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import CLICK_PX
 from ..ui.messages import toast
+from ..ui.overlay_row import OverlayRow
 from ..ui.popups import note
+from ..ui.value_rows import NONE, TAKEN, UNIT, ValueRows, true_minus
 from .menus import shown_key
 from .places import COMMANDS
+from .region_panel import RegionTable
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +70,12 @@ class CanvasMenuMixin:
 
     ``_annot_at``, ``annotations_can_be_held``, ``_cached_csys_record``, ``_cached_fits_header``,
     ``canvas``, ``centre_view``, ``chosen_annotations``, ``current_image_data``, ``delete_annotation``,
-    ``delete_region``, ``duplicate_annotation``, ``edit_annotation``, ``end_tool``, ``figure``,
-    ``_in_kelvin``, ``_nav_axes``, ``_observation_datetime``, ``page``,
+    ``delete_region``, ``display_page``, ``duplicate_annotation``, ``edit_annotation``, ``end_tool``, ``figure``,
+    ``image_stats_table``, ``_in_kelvin``, ``info_page``, ``levels``, ``measure_page``, ``_nav_axes``,
+    ``_observation_datetime``, ``page``,
     ``painted_composite``, ``region_at``, ``region_can_be_held``, ``select_annotation``,
     ``select_region``, ``set_annotation_tool``, ``show_annotation_properties``,
-    ``show_status_message``, ``_type_text``, ``value_unit``, ``window``
+    ``show_status_message``, ``stats_table``, ``_type_text``, ``value_unit``, ``window``
     """
 
     def init_canvas_menu(self):
@@ -176,9 +182,13 @@ class CanvasMenuMixin:
 
     def _offer_region(self, menu, region):
         """What one does with the ``region`` under the pointer, which is selected."""
-        window = self.window()
         menu.addSection(region.name)
         menu.entry("Show its numbers", lambda: self.page.show_page("Measure"))
+        self._offer_measured(menu)
+
+    def _offer_measured(self, menu):
+        """What one does with the selected region, on the picture or in the table."""
+        window = self.window()
         menu.commands("copy numbers", "fit a source", "light curves")
         menu.entry("Name, place, size and angle…", window.show_region_editor)
         menu.entry("Delete region", self.delete_region, shown_key("delete") if self.region_can_be_held() else "")
@@ -234,6 +244,78 @@ class CanvasMenuMixin:
         menu.commands("whole image", "the sun")
         menu.addSeparator()
         menu.commands("copy picture", "save figure", "find a command")
+        return menu
+
+    # ----------------------------------------------- on the pages of the panel
+    def init_page_menus(self):
+        """A right click on a page of the panel is answered as well, where there
+        is something to do with what is under it."""
+        for page in (self.display_page, self.measure_page, self.info_page):
+            page.setContextMenuPolicy(Qt.CustomContextMenu)
+            ground = page.viewport() if isinstance(page, QAbstractScrollArea) else page  # (what the place is told in)
+            page.customContextMenuRequested.connect(lambda at, ground=ground: self._open_page_menu(ground, at))
+
+    def _open_page_menu(self, ground, at):
+        make = self._menu_at(ground, at)
+        if make is None:
+            return
+        self.page.player.stop()  # (it is of the image on screen)
+        menu = make()
+        if menu is not None:
+            menu.exec_(ground.mapToGlobal(at))
+            menu.deleteLater()
+
+    def _menu_at(self, ground, at):
+        """What makes the menu of what is on a page at the place ``at`` of its
+        ``ground``, None if there is nothing to do with that."""
+        found = ground.childAt(at)
+        while found is not None and found is not ground:
+            if not found.isEnabledTo(ground):
+                return None
+            if isinstance(found, ValueRows):
+                return partial(self._value_menu, found, found.indexAt(found.viewport().mapFrom(ground, at)))
+            if isinstance(found, RegionTable):
+                return partial(self._row_menu, found, found.rowAt(found.viewport().mapFrom(ground, at).y()))
+            if isinstance(found, OverlayRow):
+                return partial(self._overlay_menu, found)
+            if found is self.levels:
+                return self.colours_menu
+            found = found.parentWidget()
+        return None
+
+    def _value_menu(self, rows, index):
+        """Of a number, or of its name: to take it along, or all of them."""
+        index = index.sibling(index.row(), max(1, index.column()))
+        if index.data() in (None, "", NONE):
+            return None
+        menu = SpotMenu(rows, self.window())
+        menu.addSection(rows.item(index.row(), 0).text())
+        menu.entry("Copy the value", lambda: self._copy(index.data(TAKEN) or index.data()),
+                   said=f"{true_minus(index.data())} {index.data(UNIT)}".rstrip())
+        if rows is self.stats_table:
+            menu.entry("Copy all numbers of the region", self.window().copy_region_numbers)
+        elif rows is self.image_stats_table:
+            menu.entry("Copy all numbers of the image", lambda: self.window().copy_image_numbers(self))
+        return menu
+
+    def _row_menu(self, table, row):
+        """Of a region in the ``table`` of all of them, which is selected."""
+        region = table.region_of(row)
+        if region is None:
+            return None
+        self.select_region(region)
+        menu = SpotMenu(table, self.window())
+        menu.addSection(region.name)
+        self._offer_measured(menu)
+        return menu
+
+    def _overlay_menu(self, row):
+        """Of what is on the picture or not: the same as in its ``row``, by name."""
+        menu = SpotMenu(row, self.window())
+        shown = menu.entry(row.label.text(), row.switch.click)
+        shown.setCheckable(True)
+        shown.setChecked(row.switch.isChecked())
+        menu.entry(f"{row.button.accessibleName()}…", row.button.click)
         return menu
 
     def _copy(self, text):

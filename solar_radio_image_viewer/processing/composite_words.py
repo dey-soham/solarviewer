@@ -492,6 +492,37 @@ def _offset_of(drawn, time):
     return "no time" if drawn.time is None else offset_text((drawn.time - time).total_seconds())
 
 
+def when_text(taken, picture=None):
+    """When an image was ``taken``: "13:26:41.5 UTC", with its day where the
+    ``picture`` it is in is of another one; "" if nobody says."""
+    if taken is None:
+        return ""
+    day = "" if picture is None or taken.date() == picture.date() else f"{taken:%Y-%m-%d} "
+    return f"{day}{_clock(taken)} UTC"
+
+
+def in_words(offset):
+    """What :func:`offset_text` gave, in words: "2.4 s later"; "" for ""."""
+    return f"{offset[1:]} {'later' if offset[0] == '+' else 'earlier'}" if offset[:1] in ("+", "−") else offset
+
+
+def meaning_text(facts):
+    """What the colours of a composite say, or its lines without any, in a sentence."""
+    composite = facts.composite
+    if composite.kind == "channels":
+        return "Each wavelength in one colour of light: where all of them are bright it is white"
+    if composite.kind == "polarization":
+        light, lines = "Brightness is Stokes I, red where V is above 0, blue where it is below", "Lines of Stokes V, dashed where it is below 0"
+        return light if composite.colour else lines
+    if not composite.colour:
+        return "Lines of equal brightness, each in the colour of its image"
+    if composite.kind == "times":
+        return "Grey is what stayed the same, a colour what was brighter at that time"
+    if len(composite.layers) < 2:
+        return ""
+    return "The colour says which image is the strongest there, the brightness how strong it is"
+
+
 def _listed(names):
     """"a, b and c"."""
     return " and ".join(part for part in (", ".join(names[:-1]), *names[-1:]) if part)

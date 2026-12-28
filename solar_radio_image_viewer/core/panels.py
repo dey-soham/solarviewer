@@ -34,7 +34,7 @@ class PanelsMixin:
     ``_apply_gamma_change``, ``_on_threshold_edited``,
     ``_toggle_tb_mode``, ``apply_auto_range``,
     ``_on_colormap_chosen``, ``contour_note``, ``current_image_data``, ``imagename``,
-    ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
+    ``init_page_menus``, ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
     ``offer_tools``, ``on_checkbox_changed``, ``on_contours_switched``,
     ``prepare_contours``, ``_contours_cancelled``, ``on_stokes_changed``,
     ``on_stretch_changed``, ``on_visualization_changed``,
@@ -58,7 +58,7 @@ class PanelsMixin:
         self.measure_page = ScrollPage(self._measure_page(), fades=True)
         self.time_page = ScrollPage(self._time_page(), fades=True)
         self.info_page = ScrollPage(self._info_page(), fades=True)
-        self.layers_page = ScrollPage(self._layers_page(), fades=True)
+        self.setup_layers_block()
         self.cursor_readout = PointerReadout(self)
         self.cursor_readout.follow_tools(self._tool_tips)
         self.inspector_tabs = None  # the tabs of the inspector's pages
@@ -66,11 +66,11 @@ class PanelsMixin:
         self._image_button_tips = {
             control: control.toolTip()
             for control in (
-                self.stokes_combo, self.reset_display_btn, self.rms_settings_btn, self.plot_button,
-                self.plot_style_btn, self.keep_range_switch,
-                self.stretch_combo, self.cmap_combo,
+                self.stokes_combo, self.reset_display_btn, self.plot_button, self.plot_style_btn,
+                self.keep_range_switch, self.stretch_combo, self.cmap_combo,
             )
         }
+        self.init_page_menus()
         self.show_image_context(None)
 
     def show_image_context(self, time):
@@ -119,8 +119,3 @@ class PanelsMixin:
         layout.setSpacing(SPACE_XL)
         return page, layout
 
-    def _layers_page(self):
-        page, layout = self._blank_page()
-        layout.addWidget(self.setup_layers_block())  # (where there is a composite)
-        layout.addStretch()
-        return page

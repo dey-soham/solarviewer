@@ -8,6 +8,7 @@ first; it is without Qt.
 """
 
 import functools
+import itertools
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -47,13 +48,21 @@ ROWS_SHOWN = 11
 # How many of the files of a folder are listed: a longer list is no quicker to
 # read than more of the name is to type
 FILES_SHOWN = 50
+HERE = "In this folder"
 # The states of what is chosen already, of several
 CHOSEN = ("in use", "shown")
-# Typed between the words that tell, but no part of most names
-LITTLE_WORDS = ("a", "an", "of", "the", "to", "in", "on", "my", "how", "do", "i")
+# What merely shows where it is comes so many points after what does something
+AFTER = 25
+# Typed with the words that tell ("how do I show the grid"), but no part of most names
+LITTLE_WORDS = frozenset(
+    "a an the my i me it is are what what's where how do does can to of in on off at for with and from "
+    "go show see hide change set make turn use add put adjust image images picture pictures".split())
 # A word with so many letters may have one that is wrong, missing, too many or
 # in the place of its neighbour, and one with so many two
 ONE_SLIP, TWO_SLIPS = 5, 8
+# How a word is found: as it was typed; by the first letters of the words ("sf",
+# Save figure…); by letters of them that are merely in this order
+AS_TYPED, INITIALS, LETTERS = 2, 1, 0
 
 
 # --------------------------------------------------------------------- matching
@@ -76,7 +85,8 @@ class Entry:
     state: str = ""  # of a switch or a choice ("on", "off", one of CHOSEN), or a number set
     colormap: str = ""  # shown beside its name
     also: str = ""  # other words somebody may look for it with
-    first: tuple = ()  # those that mean it before anything else
+    first: tuple = ()  # those that mean it before anything else, whatever is called so
+    once: tuple = ()  # what it was called in the version before
     was: str = ""  # other places it may be looked for in: where it was in the version before
     path: str = ""  # of the file it shows: that is listed once, as what fits best
     lasting: bool = True  # whether it comes first once used: not a file or a tab
@@ -144,9 +154,13 @@ def places_of(word, entry):
     if places is None:
         return 0, []
     # (less than anything that is as it was typed: "col" is no "Log console")
-    jumps = [after for before, after in zip(places, places[1:]) if after != before + 1]
-    points = 26 - sum(3 if place in entry.begins else 8 for place in jumps)
+    points = 26 - sum(3 if place in entry.begins else 8 for place in _jumps(places))
     return (points, places) if points > 0 else (0, [])
+
+
+def _jumps(places):
+    """Those of the ``places`` that are not right after the one before."""
+    return [after for before, after in zip(places, places[1:]) if after != before + 1]
 
 
 @functools.lru_cache(maxsize=20_000)
@@ -180,50 +194,59 @@ def _starts_a_word(typed, text):
 
 
 def _points(words, entry):
-    """(how well the ``words`` fit ``entry``, whether all of them are in it as
-    they were typed); (0, False) if one of them does not fit. A word can also
-    be of its place ("colormap hot"), or one of those it is called by others;
-    a little one ("angle of polarization") need not be there."""
+    """(how well the ``words`` fit ``entry``, the least of how they are found);
+    (0, LETTERS) if one of them does not fit. A word can also be of its place
+    ("colormap hot"), or one of those it is called by others; a little one
+    ("angle of polarization") need not be there, and tells only of two that fit
+    as well the one that has it ("how do I zoom in")."""
+    telling = [word for word in words if word not in LITTLE_WORDS]
     typed = " ".join(words)
-    if typed == entry.low.rstrip("…"):
-        return 125, True
-    if typed in entry.first:
-        return 115, True
-    in_that_menu = typed == _low(entry.place.rpartition(" > ")[2])
-    total, counted, place, typed, of_its_place = 0, 0, f"{entry.place} {entry.was}".lower(), True, True
+    told = " ".join(telling) or typed
+    if typed in entry.first or told in entry.first:
+        return 130 + AFTER * entry.shows, AS_TYPED
+    if entry.low.partition(" · ")[0].rstrip("…") in (typed, told):  # ("Stokes I · the total intensity")
+        return 125, AS_TYPED
+    if typed in entry.once:
+        return 115 + AFTER * entry.shows, AS_TYPED
+    in_that_menu = _low(entry.place.rpartition(" > ")[2]) in (typed, told)
+    total, counted, little, place, how, of_its_place = 0, 0, 0, f"{entry.place} {entry.was}".lower(), AS_TYPED, True
     for word in words:
+        if telling and word not in telling:
+            # (the last one may be the beginning of another: "in", of "info")
+            little += word in entry.low.split() or word == words[-1] and _starts_a_word(word, entry.low)
+            continue
         points, letters = places_of(word, entry)
         if points < 50:  # (its letters in their order at most)
             if _starts_a_word(word, entry.also):
                 points = 70
             elif word in place:
                 points, letters = max(points, 42 if _starts_a_word(word, place) else 10), []
-            elif word in LITTLE_WORDS:
-                continue
             else:
-                typed = False
+                how = min(how, INITIALS if set(_jumps(letters)) <= set(entry.begins) else LETTERS)
         if not points:
-            return 0, False
+            return 0, LETTERS
         total += points
         counted += 1
         of_its_place = of_its_place and not letters
     if not counted:
-        return 0, False
+        return 0, LETTERS
     points = max(total / counted, 72 * in_that_menu)  # (more than an everyday word for something else)
+    points += 3 * little
     if len(words) > 1 and _starts_a_word(" ".join(words), entry.low):
         points += 3  # ("stokes v" is Stokes V before it is Stokes I and V)
     # The one with less in its name that was not asked for comes first. What a
     # place alone was asked for has stays in the order it has there
-    return max(points - (0 if of_its_place else min(len(entry.text), 80) / 10), 0.1), typed
+    return max(points - (0 if of_its_place else min(len(entry.text), 80) / 10), 0.1), how
 
 
 def found(query, entries, used=(), files=None):
     """The ``entries`` that ``query`` finds, the best first; with nothing typed
     all of them: those ``used`` lately (their keys, the last one first), what is
-    done often, the others, and at the end what cannot act now. ``files``, if given, is a ``FolderFiles`` to look in too. Where
-    nothing is called that, those that say it of what they do ("theme"), and
-    those of which it is a slip ("contuors"), come before those that merely have
-    its letters."""
+    done often, the others, and at the end what cannot act now. ``files``, if
+    given, is a ``FolderFiles`` to look in too. Where nothing is called that,
+    those that say it of what they do ("theme"), and those of which it is a slip
+    ("contuors"), come before those that merely have its letters, which are left
+    out where something is."""
     words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
@@ -231,19 +254,20 @@ def found(query, entries, used=(), files=None):
             lately.get(entry.key, len(lately)), bool(entry.why_not), not entry.often)))
     fits = [_points(words, entry) for entry in entries]
     in_folder = list(files.found(words)) if files is not None else []
-    if not in_folder and not any(typed for _points, typed in fits):
+    is_called_so = bool(in_folder) or any(how == AS_TYPED for _points, how in fits)
+    if not is_called_so:
         fits = [
             (max(
                 points,
                 42 * all(_starts_a_word(word, _low(entry.tip)) for word in words),
                 40 * all(places_of(word, entry)[0] >= 50 or _starts_a_word(word, entry.also) or word in LITTLE_WORDS
                          or _mistyped(word, entry) for word in words),
-            ), False)
-            for entry, (points, _typed) in zip(entries, fits)
+            ), how)
+            for entry, (points, how) in zip(entries, fits)
         ]
     ranked = []
-    for index, (entry, (points, _typed)) in enumerate(zip(entries, fits)):
-        if not points:
+    for index, (entry, (points, how)) in enumerate(zip(entries, fits)):
+        if not points or is_called_so and how == LETTERS:
             continue
         # One of the many colormaps comes after a command, and if it only
         # begins so ("goes-rsuvi94") after those that others call that, too
@@ -252,7 +276,7 @@ def found(query, entries, used=(), files=None):
         # Of two that fit as well: the one used lately, the one that can act
         # and is not in use already, and one with a shortcut
         points += 12 / (1 + lately[entry.key]) + 4 if entry.key in lately else 0
-        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN) - 25 * entry.shows
+        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN) - AFTER * entry.shows
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
@@ -275,7 +299,7 @@ class FolderFiles:
     written, or without its marks ("1325" is in "sun_13_25_00.fits"); by their
     number in the folder ("17"); or by when they were taken ("13:26"), if their
     ``times`` are known (in seconds, None for one without): the one nearest to
-    it."""
+    it, and the others of that minute."""
 
     _MARKS = str.maketrans("", "", "_-:., ")
     _NUMBER = re.compile(r"(?:image )?#?(\d{1,6})")
@@ -301,19 +325,35 @@ class FolderFiles:
             if not away:
                 return None
             far, at = min(away)
-            text = f"{_clock(self._times[at])} UTC, image {at + 1:,} of {count:,}"
+            text = self._when(at)
             nearest = f"The nearest to {query} of this folder: " if far > 60 else ""
         else:
             return None
+        return 120, self._way_to(at, text, nearest)
+
+    def _when(self, at):
+        return f"{_clock(self._times[at])} UTC, image {at + 1:,} of {len(self._paths):,}"
+
+    def _way_to(self, at, text, nearest=""):
         path = self._paths[at]
-        return 120, Entry(
-            text, "Go to", lambda: self._open(path), tip=nearest + self._name_of(path), path=path, lasting=False)
+        return Entry(
+            text, HERE, lambda: self._open(path), tip=nearest + self._name_of(path), path=path, lasting=False)
+
+    def _of_that_time(self, query):
+        """The images taken in the minute, or the second, that is typed."""
+        time = self._TIME.fullmatch(query)
+        if time and self._times is not None and len(self._times) == len(self._paths):
+            begin = f"{int(time[1]):02}:{time[2]}" + (f":{time[3][:2]}" if time[3] else "")
+            of_it = (at for at, when in enumerate(self._times) if when is not None and _clock(when).startswith(begin))
+            for at in itertools.islice(of_it, FILES_SHOWN):
+                yield 110, self._way_to(at, self._when(at))
 
     def found(self, words):
         """(points, Entry) of those that have all the ``words``."""
         pointed = self.pointed_at(" ".join(words))
         if pointed is not None:
             yield pointed
+            yield from self._of_that_time(" ".join(words))
         words = [word.translate(self._MARKS) for word in words]
         words = [word for word in words if word]
         if not words or max(map(len, words)) < 2:
@@ -325,9 +365,7 @@ class FolderFiles:
             if all(word in name for word in words):
                 path = self._paths[index]
                 yield (70 if name.startswith(words[0]) else 48), Entry(
-                    self._name_of(path), "In this folder", lambda path=path: self._open(path), tip=path,
-                    path=path, lasting=False,
-                )
+                    self._name_of(path), HERE, lambda path=path: self._open(path), tip=path, path=path, lasting=False)
                 shown += 1
                 if shown == FILES_SHOWN:
                     return

@@ -261,8 +261,9 @@ class FindImageCard(StripCard):
             plane = self._pane.planes()[step]
             title, beside, name = plane.value or plane.name, "", plane.name if plane.value else ""
         else:
-            title = strip.when_text(place) if strip.named else f"Image {number}"
-            beside, name = line.frequency_name(), self._name(step)
+            title, beside, name = strip.when_text(place), line.frequency_name(), self._name(step)
+            if not strip.named:  # (its name is all that is known of it)
+                title, beside, name = name, "", ""
         if not self._live:
             return Row(title, name, end=number, there=there)
         if place == strip.track.base:

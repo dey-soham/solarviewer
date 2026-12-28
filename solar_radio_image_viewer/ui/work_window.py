@@ -82,11 +82,11 @@ from ..utils.saved_settings import saved
 from .controls import Section
 from .errors import ask
 from .geometry import fit_to_screen
-from .icons import icon_pixmap, set_icon
+from .icons import IconLabel, set_icon
 from .messages import Banner, JobLine, job_bar
 from .saving import show_in_folder, told_path
-from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, themed
-from .widgets import ElidedLabel, ScrollPage, as_typed, link_button, segmented
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS
+from .widgets import ElidedLabel, NameLabel, ScrollPage, as_typed, link_button, segmented
 
 OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
@@ -121,8 +121,7 @@ class Rows(QGridLayout):
         """``field`` (a widget or a layout) after its ``name``, or, if it is as
         ``wide`` as all the rows, under it. ``note`` is a line of small text under
         the field, about it. Returns the name's label."""
-        label, row = QLabel(name), self.rowCount()
-        label.setObjectName("Label")
+        label, row = NameLabel(name), self.rowCount()
         if note is not None:
             label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
             label.setBuddy(field)
@@ -284,8 +283,6 @@ class _Done(QWidget):
         super().__init__()
         self.path = ""
         self.setMinimumWidth(1)  # (it gives way before the buttons do)
-        sign = QLabel()
-        themed(sign, lambda palette: sign.setPixmap(icon_pixmap("circle-check", 16, palette["success"])))
         self.said = ElidedLabel(role="Strong")
         self.where = ElidedLabel(role="Label", mode="path")
         for label in (self.said, self.where):
@@ -301,7 +298,7 @@ class _Done(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SPACE_S)
-        for widget in (sign, self.said, self.where, self.folder_link, self.close_line):
+        for widget in (IconLabel("circle-check", ink="success"), self.said, self.where, self.folder_link, self.close_line):
             row.addWidget(widget)
         row.addStretch(1)
 

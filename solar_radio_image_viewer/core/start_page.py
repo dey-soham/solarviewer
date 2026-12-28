@@ -41,6 +41,19 @@ def _about(path):
     return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "app-window", first)
 
 
+def images_elsewhere(window, but=()):
+    """(path, what it is) of each image that is open in a pane, not one of those in
+    ``but``, and not of a server's."""
+    seen = {pane.source_path() for pane in but if pane.imagename}
+    for pane in window.all_panes() if hasattr(window, "all_panes") else ():
+        path = pane.source_path() if pane.imagename else None
+        if not path or path in seen or pane._is_remote_mode:
+            continue
+        seen.add(path)
+        facts = facts_of(path)
+        yield path, joined(facts.clock, facts.source) or os.path.basename(path)
+
+
 class StartPageMixin:
     """Builds the page before an image.
 
@@ -106,19 +119,24 @@ class StartPageMixin:
         """What the pane shows in place of the page: how to get the image it waits
         for, or, as one of several, how to put an image here. None: the page."""
         window, waiting, page = self.window(), self.session_waiting, getattr(self, "page", None)
+        among_others = page is not None and page.layout_size > 1
         if self.no_image is not None:
-            return self._its_image(page is not None and page.layout_size > 1)
-        if waiting is not None:  # (an image of a session, on a server)
+            thing = self._its_image(among_others)
+        elif waiting is not None:  # (an image of a session, on a server)
             its, name = waiting["file"]["server"], os.path.basename(waiting["file"]["path"])
             if self._connected_to() == its:  # (it did not come: the user cancelled, or it could not be had)
                 start = Start("", "Fetch it", f"Get it from {its}", lambda: window.open_waiting_images(self))
-                return Small("server", name, f"It is on {its}, and has not been fetched.", start)
-            start = Start("", "Connect…", f"Connect to {its}", window.show_remote_connection_dialog)
-            return Small("server", name, f"It is on {its}, and opens once SolarViewer is connected to it.", start)
-        if page is None or page.layout_size < 2:
+                thing = Small("server", name, f"It is on {its}, and has not been fetched.", start)
+            else:
+                start = Start("", "Connect…", f"Connect to {its}", window.show_remote_connection_dialog)
+                thing = Small("server", name, f"It is on {its}, and opens once SolarViewer is connected to it.", start)
+        elif among_others:
+            start = Start("", "Open…", "An image to show here", self.select_file_or_directory, "Ctrl+O")
+            thing = Small(
+                "image", "No image here yet", "", start, "or drop an image here", tuple(self._images_elsewhere()))
+        else:
             return None
-        start = Start("", "Open…", "An image to show here", self.select_file_or_directory, "Ctrl+O")
-        return Small("image", "No image here yet", "", start, "or drop an image here", tuple(self._images_elsewhere()))
+        return thing._replace(among_others=among_others)
 
     def _its_image(self, among_others):
         """What the pane says of the image it was to show (its ``no_image``)."""
@@ -133,16 +151,7 @@ class StartPageMixin:
         return Small("circle-alert", name, why, again, more=advice, links=tuple(links))
 
     def _images_elsewhere(self):
-        """(path, what it is) of each image that is open in another pane, but not of
-        a server's."""
-        seen, window = set(), self.window()
-        for pane in window.all_panes() if hasattr(window, "all_panes") else ():
-            path = pane.source_path() if pane is not self and pane.imagename else None
-            if not path or path in seen or pane._is_remote_mode:
-                continue
-            seen.add(path)
-            facts = facts_of(path)
-            yield path, joined(facts.clock, facts.source) or os.path.basename(path)
+        return images_elsewhere(self.window(), (self,))
 
     def _choose_data(self):
         """Which data to get: images, or dynamic spectra."""
