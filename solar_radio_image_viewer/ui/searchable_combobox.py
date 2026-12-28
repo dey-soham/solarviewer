@@ -16,7 +16,7 @@ from typing import Callable, NamedTuple, Optional
 
 import numpy as np
 from PyQt5.QtCore import QAbstractListModel, QEvent, QModelIndex, QRectF, QSettings, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush, QIcon, QImage, QPainter, QPixmap
+from PyQt5.QtGui import QBrush, QCursor, QIcon, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QComboBox,
     QFrame,
@@ -219,7 +219,8 @@ class ColormapCard(Popover):
         self.rows = ListRows(self.view, chosen=self._row_kept, notes_right=True)
         self.view.setItemDelegate(self.rows)
         self.view.viewport().installEventFilter(self)
-        self.view.entered.connect(self._over)
+        self.view.setAutoScroll(False)  # (a row that is half in sight stays there under the pointer)
+        self._pointer = QCursor.pos()
         self.view.clicked.connect(lambda index: self._keep(self.model.rows[index.row()]))
         # (the scroll bar stands between the rows and the edge, as far as there is one)
         beside, bar = QHBoxLayout(), self.view.verticalScrollBar()
@@ -323,7 +324,8 @@ class ColormapCard(Popover):
             row.look.apply()
 
     def _over(self, index):
-        if index.flags() & Qt.ItemIsEnabled:
+        """The pointer was moved over ``index``."""
+        if index.isValid() and index.flags() & Qt.ItemIsEnabled and index != self.view.currentIndex():
             self.view.setCurrentIndex(index)
             self._want(self.model.rows[index.row()])
 
@@ -335,6 +337,10 @@ class ColormapCard(Popover):
         kind = event.type()
         if watched is self.search and kind == QEvent.KeyPress:
             return self._key(event.key())
+        # (not where the list only runs under it, as the keys go down: Qt says "entered" for that too)
+        if kind == QEvent.MouseMove and watched is not self.search and event.globalPos() != self._pointer:
+            self._pointer = event.globalPos()
+            self._over(self.view.indexAt(event.pos()))
         if kind == QEvent.Leave and watched is not self.search:
             # (off the list, one looks at the image as it is)
             self._stand_on(self._row_kept() if not self.search.text() else -1)

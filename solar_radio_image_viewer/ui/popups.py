@@ -41,7 +41,7 @@ from PyQt5.QtWidgets import (
 )
 
 from . import geometry, tooltips
-from .controls import SliderClicks
+from .controls import SliderClicks, SplitButton
 from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark, width_of
 from .qt_exit import before_qt_exit
 from .styles import FONT_CAPTION, RADIUS_LG, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, reduce_motion, text_font, theme_manager
@@ -359,9 +359,7 @@ def _place_list(container):
     at = box.mapToGlobal(QPoint(0, 0))
     room = geometry.screen_round(at + QPoint(box.width() // 2, box.height() // 2))
     width = min(max(width, box.width()), room.width())
-    window, x = box.window().geometry(), at.x()
-    if x + width > window.right() + 1 and at.x() + box.width() - width >= window.left():
-        x = at.x() + box.width() - width  # (their right edges in line: it stays over its window)
+    x = geometry.edge_along(QRect(at, box.size()), width, box.window().geometry())
     x = max(min(x, room.right() + 1 - width), room.left())
     below, above = at.y() + box.height() + SPACE_XS, at.y() - SPACE_XS
     space_below, space_above = room.bottom() + 1 - below, above - room.top()
@@ -386,24 +384,37 @@ def note(action, words):
 
 
 def _stand_apart(menu):
-    """A little space between a ``menu`` and the button, or the word of the menu
-    bar, that it came out of: Qt has them touch."""
+    """A little space between a ``menu`` and the button, the word of the menu bar,
+    or the menu at its right, that it came out of: Qt has them touch. Out of a
+    button it stays over the window, if it can."""
+    x, y = menu.x(), menu.y()
+    room = geometry.screen_round(menu.geometry().center())
     for source in menu.menuAction().associatedWidgets():
         if not source.isVisible():
             continue
+        if isinstance(source, QMenu):
+            if x < source.x() <= x + menu.width() and source.x() - 1 - menu.width() >= room.left():
+                x = source.x() - 1 - menu.width()
+            break
         if isinstance(source, QMenuBar):
             place = source.actionGeometry(menu.menuAction())
-        elif isinstance(source, QAbstractButton):
+        elif isinstance(source, QAbstractButton):  # (the arrow of a split button opens it for both halves)
+            source = source.parentWidget() if isinstance(source.parentWidget(), SplitButton) else source
             place = source.rect()
         else:
             continue
-        top = source.mapToGlobal(place.topLeft()).y()
-        bottom = top + place.height()
-        if abs(menu.y() - bottom) <= 2:
-            menu.move(menu.x(), bottom + SPACE_XS)
-        elif abs(menu.y() + menu.height() - top) <= 2:
-            menu.move(menu.x(), top - SPACE_XS - menu.height())
-        return
+        place.moveTopLeft(source.mapToGlobal(place.topLeft()))
+        if abs(y - place.bottom() - 1) <= 2:
+            y = place.bottom() + 1 + SPACE_XS
+        elif abs(y + menu.height() - place.top()) <= 2:
+            y = place.top() - SPACE_XS - menu.height()
+        else:  # (a click of the right button opened it, somewhere else)
+            break
+        if not isinstance(source, QMenuBar):
+            x = geometry.edge_along(place, menu.width(), source.window().geometry())
+            x = max(min(x, room.right() + 1 - menu.width()), room.left())
+        break
+    menu.move(x, y)
 
 
 def _plain(text):
@@ -454,6 +465,10 @@ class _MenuStyle(QProxyStyle):
     def polish(self, what):
         if isinstance(what, QMenu):  # (one within another has this style from it, before the application's is asked)
             self._popups.dress(what)
+            if what.objectName() == "qt_edit_menu":  # Qt's own, of a line to type in
+                for action in what.actions():
+                    action.setIcon(QIcon())  # (the desktop's, of another family, and of one grey in both themes)
+                    action.setText(action.text().replace("Select All", "Select all"))
         return super().polish(what)
 
     # --- the size of a row
