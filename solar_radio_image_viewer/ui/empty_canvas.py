@@ -19,7 +19,7 @@ from typing import Callable, NamedTuple, Optional
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QIcon, QImage, QPainter, QPainterPath
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QBoxLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..core.places import menu_path
 from ..processing.fits_io import SPECTRUM
@@ -42,7 +42,7 @@ from .styles import (
     theme_manager,
     themed,
 )
-from .widgets import ElidedLabel, as_typed, discard, link_button
+from .widgets import ElidedLabel, as_typed, discard, elided_path, link_button
 
 COLUMN = 720  # pixels: the page at its widest
 APART = 16  # between two cards, and between two pictures
@@ -812,15 +812,14 @@ class SmallForm(QWidget):
             self.button.clicked.connect(lambda: small.start.run())
             column.addWidget(self.button, 0, Qt.AlignHCenter)
         self._links = QWidget()
-        beside = QHBoxLayout(self._links)
+        beside = QBoxLayout(QBoxLayout.LeftToRight, self._links)
         beside.setContentsMargins(0, SPACE_S, 0, 0)
-        beside.setSpacing(SPACE_S)
         beside.addStretch()
         for way in small.links:
             link = link_button(way.text, lambda _=False, run=way.run: run())
             link.setAutoDefault(False)
             link.setToolTip(as_typed(joined(way.line, way.keys)))
-            beside.addWidget(link)
+            beside.addWidget(link, 0, Qt.AlignHCenter)
             self.links.append(link)
         beside.addStretch()
         column.addWidget(self._links)
@@ -871,7 +870,16 @@ class SmallForm(QWidget):
         self.setFixedWidth(width)
         for row, name in zip(self.others, self._called):
             row.ensurePolished()  # (the font is the stylesheet's)
-            row.setText(row.fontMetrics().elidedText(name, Qt.ElideMiddle, width - 2 * SPACE_S).replace("&", "&&"))
+            metrics, room = row.fontMetrics(), width - 2 * SPACE_S
+            path = name.startswith(("/", "~"))
+            name = elided_path(metrics, name, room) if path else metrics.elidedText(name, Qt.ElideMiddle, room)
+            row.setText(name.replace("&", "&&"))
+        for link in self.links:
+            link.ensurePolished()
+        beside = self._links.layout()  # (the links: or under each other, where they are too long for it)
+        fits = sum(link.sizeHint().width() + SPACE_S for link in self.links) - SPACE_S <= width
+        beside.setDirection(QBoxLayout.LeftToRight if fits else QBoxLayout.TopToBottom)
+        beside.setSpacing(SPACE_S if fits else 0)
         for gone in range(len(self._gives_way) + 1):
             for place, show in enumerate(self._gives_way):
                 show(place >= gone)
