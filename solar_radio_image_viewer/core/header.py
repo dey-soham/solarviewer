@@ -212,6 +212,10 @@ class ShownTitle(QAbstractButton):
         """(Qt would lay the window out anew each time it is given another one.)"""
         return self._shown.first
 
+    def has_file_name(self):
+        """Whether it names the file: that does not say when it was taken, or at which frequency."""
+        return bool(self._shown.name)
+
     def show_line(self, shown):
         self._line = shown
         self._changed()

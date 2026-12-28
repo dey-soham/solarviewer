@@ -502,8 +502,12 @@ class FramePlanner(QObject):
         for given in ("composite_files", "composite_gaps"):
             if given in plan:
                 updates[given] = [plan[given][i] for i in keep]
+        files = [plan["image_files"][i] for i in keep]
+        if is_series and len(files) < len(image_files) and spec.remote is None:
+            few, threes = set(files), zip(image_files, image_files[1:], image_files[2:])
+            updates["beside_files"] = {path: (before, after) for before, path, after in threes if path in few}
         try:
-            files, options = self._compared(job, [plan["image_files"][i] for i in keep], updates, keep, result)
+            files, options = self._compared(job, files, updates, keep, result)
         except NoDifference as e:
             result.problem = ("No frames", str(e))
             result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "without a base")

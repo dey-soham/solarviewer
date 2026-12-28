@@ -185,12 +185,17 @@ class WhatYouSee(Step):
                 "Several images in one picture: what they are, and when they were taken. "
                 "The page Images, at the right, has them one by one."
             )
-        if now.pane.stokes_offered():
-            return (
-                "When the picture was taken, and at which frequency. Then what of it is shown: the polarization "
-                "(Stokes I is all of the light), the unit and the coordinates."
-            )
-        return "When the picture was taken, by which telescope, and in which coordinates it is."
+        pane = now.pane
+        if not pane.stokes_offered():
+            return "When the picture was taken, by which telescope, and in which coordinates it is."
+        # (what the file does not say the header does not have either)
+        first = f"When the picture was taken, and {'at which frequency' if pane.image_frequency() else 'by which telescope'}"
+        if now.page.header.title.has_file_name():
+            first = "Which picture it is, by the name of its file"
+        said = (("the unit", pane.tb_btn), ("the coordinates", pane.hpc_btn))
+        shown = ["the polarization (Stokes I is all of the light)", *(what for what, control in said if control.isEnabled())]
+        listed = " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
+        return f"{first}. Then what of it is shown: {listed}."
 
     def asks(self, now):
         pane = now.pane
@@ -198,7 +203,7 @@ class WhatYouSee(Step):
         if pane.tb_btn.current_label() == "Jy/beam" and pane.psf and pane.image_frequency():
             return "Press K: the values are temperatures then"
         if pane.hpc_btn.current_label() == "RA/Dec" and pane.sun_on_image()[0] is not None:
-            return "Press Solar XY: the Sun's middle is at 0 then"
+            return "Press Solar XY: the Sun's middle is at 0"
         return ""
 
     def state(self, now):
