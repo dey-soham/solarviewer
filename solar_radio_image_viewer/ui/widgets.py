@@ -38,7 +38,7 @@ Pieces every window is built from, so they all read the same way.
 import math
 import re
 
-from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRegExp, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QRegExp, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import (
     QClipboard,
     QColor,
@@ -48,6 +48,7 @@ from PyQt5.QtGui import (
     QPainter,
     QPalette,
     QRegExpValidator,
+    QTextDocument,
     QValidator,
 )
 from PyQt5.QtWidgets import (
@@ -449,21 +450,25 @@ def breakable(text, at="/_.-", longest=0):
 def start_clean_copies(app):
     """What is copied in ``app`` has no places to break at (``breakable``) in it: a
     path or a command with one, which nobody sees, does not work where it is pasted."""
-    board = app.clipboard()
 
-    def clean(mode, is_ours):
-        text = board.text(mode) if is_ours() else ""
+    def clean(mode):
+        # (asked for anew: Qt made it, and held by its own handlers alone it would go in
+        # Python's next garbage collection, and they with it: the next copy then crashed)
+        board = app.clipboard()
+        ours = board.ownsClipboard() if mode == QClipboard.Clipboard else board.ownsSelection()
+        text = board.text(mode) if ours else ""
         if "\u200b" in text:
             board.setText(text.replace("\u200b", ""), mode)
 
     # (a moment later: Qt is still busy with what was copied)
-    board.dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard, board.ownsClipboard)))
-    board.selectionChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Selection, board.ownsSelection)))
+    app.clipboard().dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard)))
+    app.clipboard().selectionChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Selection)))
 
 
 class WrappedLabel(QLabel):
     """Plain text that wraps, inside its long words too: an address or a path
-    has no space to end a line at, and was cut at the label's edge."""
+    has no space to end a line at, and was cut at the label's edge. A number
+    stays with its unit."""
 
     def __init__(self, text="", role=None, parent=None):
         super().__init__(parent)
@@ -475,6 +480,7 @@ class WrappedLabel(QLabel):
 
     def setText(self, text):
         self._full = text
+        text = re.sub(r"(?<=\d) (?=[^\W\d]{1,3}\b|[×%])|(?<=×) (?=\d)", "\u00a0", text)
         super().setText(re.sub(r"\S{25,}", lambda word: breakable(word[0], "/@:_.-"), text))
 
     def text(self):
@@ -484,10 +490,46 @@ class WrappedLabel(QLabel):
         return QSize(0, super().minimumSizeHint().height())  # (not as wide as its longest word)
 
 
+class LinkedLabel(QLabel):
+    """Words with links among them. The keys go from link to link, and the ring that
+    shows where they are (ui/focus_ring.py) lies round the link."""
+
+    keys_moved = pyqtSignal()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason):
+            self.focusNextPrevChild(event.reason() == Qt.TabFocusReason)  # (Qt stops at the words first)
+
+    def focusNextPrevChild(self, forward):
+        stays = super().focusNextPrevChild(forward)
+        self.keys_moved.emit()
+        return stays
+
+    def part_with_keys(self):
+        start, end = self.selectionStart(), self.selectionStart() + len(self.selectedText())
+        if start < 0:
+            return self.rect()
+        words = QTextDocument()  # (as the label lays them out, which does not say where its link is)
+        words.setDocumentMargin(0)
+        words.setDefaultFont(self.font())
+        words.setHtml(self.text())
+        words.setTextWidth(self.width())
+        top = (self.height() - words.size().height()) / 2  # (asked for that, it is laid out)
+        block, part = words.findBlock(start), QRectF()
+        layout, start, end = block.layout(), start - block.position(), end - block.position()
+        for line in map(layout.lineAt, range(layout.lineCount())):
+            first, last = max(start, line.textStart()), min(end, line.textStart() + line.textLength())
+            if first < last:
+                left, right = line.cursorToX(first)[0], line.cursorToX(last)[0]
+                part |= QRectF(left, line.y(), right - left, line.height())
+        return part.translated(layout.position()).translated(0, top).toAlignedRect()
+
+
 def linked(text, links):
     """A label of ``text`` with a link in the place of each {}: (name, address), or
     (name, what it does)."""
-    label = QLabel()
+    label = LinkedLabel()
     label.setWordWrap(True)
     label.setTextInteractionFlags(Qt.TextBrowserInteraction)  # (to be copied, too)
     does = {f"#{place}": to for place, (_name, to) in enumerate(links) if callable(to)}

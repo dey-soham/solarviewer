@@ -12,7 +12,7 @@ from ..ui.messages import notice_of, toast
 from .keys_card import KeysCard
 from .moved import Now
 from .places import COMMANDS
-from .pointing import Pointer, part_of
+from .pointing import TO_THE_LIST, Pointer, part_of
 
 KEYS_ON_PICTURE = "keys/on_the_picture"  # the setting
 
@@ -118,19 +118,20 @@ class HelpMixin:
             self._pointer = Pointer(self)
         return self._pointer
 
-    def show_place(self, one, back=None):
+    def show_place(self, one, back=None, returns=TO_THE_LIST):
         """Point at where ``one``, a record of core.moved, is now; ``back`` is the
-        way back to a list. False if it is not to be seen now."""
+        way back to where that was asked, which the link ``returns`` names. False if
+        it is not to be seen now."""
         pane = self.tab_widget.currentWidget()
         self.look_up_commands()
         for what in one.shown_by:
             words = one.new_name, one.new_place, one.keys, "" if what in one.itself else _there_for(one)
             if what in COMMANDS:
                 action = self.commands.get(what)
-                shown = action is not None and self.pointer.point_at_command(action, *words, back)
+                shown = action is not None and self.pointer.point_at_command(action, *words, back, returns)
             else:
                 part = part_of(pane, what)
-                shown = part is not None and self.pointer.point_at_part(part, *words, back)
+                shown = part is not None and self.pointer.point_at_part(part, *words, back, returns)
             if shown:
                 return True
         return False

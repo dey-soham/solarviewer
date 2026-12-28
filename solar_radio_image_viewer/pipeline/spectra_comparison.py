@@ -66,5 +66,5 @@ class ComparisonWindow(ViewWindow):
         with busy("Drawing the figure…", self):
             pair = [(title, in_view(parts, picture.view), *colours) for title, parts, *colours in self._pair]
         what = f"{self._file} · {' and '.join(title.lower() for title, *_ in pair)}"
-        subject = OfComparison(what, f"Dynamic spectrum · {self._file}", self._canvas, picture, pair)
+        subject = OfComparison(self._canvas, what, f"Dynamic spectrum · {self._file}", picture, pair)
         save_plot(self, subject, self._viewer.path_to_save("_comparison"))

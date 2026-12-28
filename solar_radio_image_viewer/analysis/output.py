@@ -6,20 +6,17 @@ drawn as a figure (analysis/save_figure.py asks how it is to look).
 
 import csv
 import math
-from functools import partial
 from typing import NamedTuple, Optional
 
 import matplotlib.patheffects as effects
 import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.colors import LogNorm, Normalize
-from matplotlib.dates import AutoDateLocator
 from matplotlib.text import Text
 from matplotlib.ticker import FixedLocator, Formatter, FuncFormatter, NullFormatter
 
 from ..dialogs.form import readable_number
-from ..pipeline.spectra_common import clock, utc
-from ..pipeline.spectra_figures import DAY0, INK, TEXT, name_frequencies, plain
+from ..pipeline.spectra_figures import DAY0, INK, TEXT, name_frequencies, name_times, plain
 from ..pipeline.spectra_profile import line_in_view
 from ..pipeline.spectrum_canvas import log_ticks
 from ..processing.figure_colours import colour_figure, figure_palette
@@ -33,13 +30,12 @@ COLUMNS = 2400  # points in a curve that can be told apart in it, more or less
 FEW = 80  # images whose points are drawn, too
 ROWS = 1200  # places along the line of a map that can be told apart in it, more or less
 AT_ONCE = 500  # rows of a table that are made texts of at a time
-# Seconds from one time that is written at an axis to the next
-STEPS = (1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
 # In a figure of that SIZE; there is room for less in a narrower one
-TIMES = 7  # of them at most
 ABOVE = 5, 84  # curves that are named above it, at most, and letters in all the names of a row
-BESIDE = 24  # more of them are named beside it, if no name has more letters than that,
+BESIDE = 24, 2  # more of them are named beside it, if no name has more letters, nor do they take more columns,
 WIDE = 6  # inches, and the figure is so wide at least
+LINE = 1.7 * (TEXT - 1)  # points from a name to the next below it
+UNDER = 40  # points of the height of a figure that are under and over its plot
 
 
 class Column(NamedTuple):
@@ -187,29 +183,8 @@ def _place(d, x):
 
 def _name_axis(ax, d):
     if d.timed:
-        low, high = _seconds(ax.get_xlim())
-        most = max(2, round(TIMES * _room(ax)))
-        step = next((step for step in STEPS if high - low <= most * step), None)
-        if step is not None and high - low >= 2:
-            ax.xaxis.set_major_locator(FixedLocator(_place(d, np.arange(np.ceil(low / step), high / step + 1e-6) * step)))
-        else:
-            ax.xaxis.set_major_locator(AutoDateLocator(minticks=min(3, most - 1), maxticks=most - 1))
-        ax.xaxis.set_major_formatter(FuncFormatter(partial(_time_text, ax.get_xlim())))
-    ax.set_xlabel(d.axis)
-
-
-def _seconds(places):
-    """The ``places`` on Matplotlib's axis of times, in MJD seconds."""
-    return [86400 * (x - DAY0) for x in places]
-
-
-def _time_text(ends, x, _at=None):
-    """What stands at ``x`` of an axis of times between these ``ends``: as it did
-    in the figures that are published, not as short as on screen."""
-    long, days = 86400 * (ends[1] - ends[0]), {utc(end, 3).date() for end in _seconds(ends)}
-    digits = 0 if long >= 5 else min(6, max(1, math.ceil(1 - math.log10(long))))
-    text = clock(*_seconds([x]), digits, dated=len(days) > 1)
-    return text if long < 900 else text[:-3]
+        name_times(ax)
+    ax.set_xlabel(d.axis)  # (the day of the images: with the room beside them the axis may reach into another)
 
 
 def _draw_map(ax, d):
@@ -318,16 +293,20 @@ def _draw_curves(ax, d, names):
     named = named_in(d) if names else []
     if named:
         longest = max(len(curve.name) for curve in named)
-        beside = len(named) > ABOVE[0] and longest <= BESIDE and ax.figure.get_figwidth() >= WIDE
+        # (longer than the plot is tall, they would take its room, and the last of them be cut off)
+        columns = math.ceil(len(named) / max(1, (72 * ax.figure.get_figheight() - UNDER) // LINE - bool(d.of)))
+        beside = (
+            len(named) > ABOVE[0] and longest <= BESIDE[0] and columns <= BESIDE[1] and ax.figure.get_figwidth() >= WIDE
+        )
         across = min(len(named), max(1, int(ABOVE[1] * _room(ax)) // (6 + longest)))  # (6: the line, and room)
         rows = math.ceil(len(named) / across)
         # (many do not take their room from the plot: one that is small has none to give)
         more = rows - 2 if ax.figure.get_figwidth() >= WIDE else rows - 1 + bool(d.of)
         if not beside and more > 0:
-            ax.figure.set_figheight(ax.figure.get_figheight() + more * 1.7 * (TEXT - 1) / 72)
+            ax.figure.set_figheight(ax.figure.get_figheight() + more * LINE / 72)
         ax.legend(
             [handles[id(curve)] for curve in named], [curve.name for curve in named], title=d.of or None,
             title_fontproperties={"size": TEXT - 1}, frameon=False, fontsize=TEXT - 1, alignment="left",
             loc="upper left" if beside else "lower left", bbox_to_anchor=(1.01, 1) if beside else (0, 1.0),
-            ncols=1 + len(named) // 25 if beside else across, borderaxespad=0.3,
+            ncols=columns if beside else across, borderaxespad=0.3,
         )

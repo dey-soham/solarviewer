@@ -316,7 +316,10 @@ class SpectraSavingMixin:
             st = settings
             used = [
                 name for name, on in (
-                    ("ConvRFI (Zhang et al. 2023)" + ("" if st.edges else ", without sharp edges"), st.convrfi),
+                    ("ConvRFI (Zhang et al. 2023)" + (
+                        ", without sharp edges" if not st.edges
+                        else ", sharp edges only where no burst rises" if self._spares_fronts() else ""
+                    ), st.convrfi),
                     ("SumThreshold (Offringa et al. 2010)", st.sumthreshold),
                     ("noise ratio", st.noise and self._noise_image() is not None),
                 ) if on
@@ -508,7 +511,7 @@ class SpectraSavingMixin:
 
         fill_mode = self._rfi_options["fill"]
         if settings is not None:
-            from .rfi_flagging import flag_page
+            from .rfi_flagging import search
 
             finite = data[np.isfinite(data)]
             if not finite.size or float(finite.min()) >= 0:
@@ -517,7 +520,9 @@ class SpectraSavingMixin:
                         stddev = None
                         if noise is not None:
                             stddev = self._noise_rows(noise, start, start + len(data), cache=False)
-                    flags = flag_page(data, settings, stddev)
+                    flags, without_edges = search(data, settings, stddev)
+                    if without_edges is not None and self._spares_fronts():
+                        flags = without_edges
                 flags = self._apply_keeps(flags, times)
                 data[flags] = np.nan
         data = self._apply_masks(data, times)
@@ -619,7 +624,7 @@ class SpectraSavingMixin:
         file = os.path.basename(self.current_filename)
         what = " · ".join([file, *([times_text(*picture.view[0])] if picture.timed else [])])
         subject = OfSpectrum(
-            what, f"Dynamic spectrum · {file}", canvas.graphics_widget, picture, parts, (canvas._vmin, canvas._vmax),
+            canvas.graphics_widget, what, f"Dynamic spectrum · {file}", picture, parts, (canvas._vmin, canvas._vmax),
             self._values_name(), tuple(drift) if len(drift) == 2 else None, tinted,
         )
         save_plot(self, subject, self.path_to_save("_spectrum"))

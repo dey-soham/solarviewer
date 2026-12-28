@@ -16,7 +16,6 @@ from PyQt5.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
-    QRadialGradient,
     QStandardItem,
     QStandardItemModel,
 )
@@ -35,6 +34,7 @@ from ..processing.colour_mixing import palette
 from ..processing.combine_choices import AGO_SAID, ago_from, so_far
 from ..processing.composite_choices import TITLES, Option, counted
 from .icons import IconLabel
+from .sketches import SKY, disk, glow, sun
 from .styles import SPACE_M, SPACE_S, set_tone, theme_manager, themed
 
 OPTIONS_WIDTH = 132
@@ -399,9 +399,6 @@ class TickBox(QComboBox):
 
 
 # --------------------------------------------------------- the small pictures
-DARK = "#06070c"  # the sky in them
-
-
 def small_picture(kind, live=True, ratio=1.0):
     """A small picture of what a row makes, dim where that cannot be made."""
     width, height = PICTURE
@@ -413,7 +410,7 @@ def small_picture(kind, live=True, ratio=1.0):
     frame = QPainterPath()
     frame.addRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5)
     painter.setClipPath(frame)
-    painter.fillRect(0, 0, width, height, QColor(DARK))
+    painter.fillRect(0, 0, width, height, QColor(SKY))
     painter.setOpacity(1.0 if live else 0.38)
     painter.setPen(Qt.NoPen)
     _PICTURES[kind](painter)
@@ -426,50 +423,26 @@ def small_picture(kind, live=True, ratio=1.0):
     return pixmap
 
 
-def _round(painter, x, y, radius, *stops):
-    """A disk whose colours are ``stops``: (how far from its middle, colour)."""
-    gradient = QRadialGradient(QPointF(x, y), radius)
-    for at, colour in stops:
-        gradient.setColorAt(at, QColor(colour))
-    painter.setBrush(gradient)
-    painter.drawEllipse(QPointF(x, y), radius, radius)
-
-
-def _glow(painter, x, y, radius, colour, strength=1.0):
-    """A radio source: its light is added to what is there."""
-    full, none = QColor(colour), QColor(colour)
-    full.setAlphaF(strength)
-    none.setAlphaF(0)
-    painter.setCompositionMode(QPainter.CompositionMode_Screen)
-    _round(painter, x, y, radius, (0, full), (0.45, full), (1, none))
-    painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
-
-
-def _disk(painter, x, y, radius):
-    """The Sun in the extreme ultraviolet."""
-    _round(painter, x, y, radius, (0, "#5a5a62"), (0.86, "#74747c"), (1, "#b4b4bb"))
-
-
 def _frequencies(painter):
-    _glow(painter, 12, 13, 11, "#4a2f7a", 0.8)
+    glow(painter, 12, 13, 11, "#4a2f7a", 0.8)
     for k, colour in enumerate(reversed(palette(5))):
-        _glow(painter, 17 + 3.6 * k, 14 + 2.7 * k, 4.6 + 1.1 * k, colour)
+        glow(painter, 17 + 3.6 * k, 14 + 2.7 * k, 4.6 + 1.1 * k, colour)
 
 
 def _euv(painter):
-    _disk(painter, 17, 16, 10.5)
-    _glow(painter, 28, 19, 7.5, "#ff8a1e", 0.95)
+    sun(painter, 17, 16, 10.5)
+    glow(painter, 28, 19, 7.5, "#ff8a1e", 0.95)
 
 
 def _corona(painter):
-    _round(painter, 20, 16, 19, (0, "#d9d9df"), (1, "#1d1d22"))
-    _round(painter, 20, 16, 9, (0, DARK), (1, DARK))
-    _disk(painter, 20, 16, 4.6)
+    disk(painter, 20, 16, 19, (0, "#d9d9df"), (1, "#1d1d22"))
+    disk(painter, 20, 16, 9, (0, SKY), (1, SKY))
+    sun(painter, 20, 16, 4.6)
 
 
 def _contours(painter):
     painter.fillRect(0, 0, *PICTURE, QColor("#3a1560"))
-    _round(painter, 17, 15, 12, (0, "#2b7f8c"), (0.8, "#3a4a86"), (1, "#3a1560"))
+    disk(painter, 17, 15, 12, (0, "#2b7f8c"), (0.8, "#3a4a86"), (1, "#3a1560"))
     painter.setBrush(Qt.NoBrush)
     for k, colour in enumerate(reversed(palette(4))):
         painter.setPen(QPen(QColor(colour), 1.3))
@@ -478,30 +451,30 @@ def _contours(painter):
 
 def _times(painter):
     for k, colour in enumerate(("#ff2a2a", "#2aff2a", "#3a4aff")):
-        _glow(painter, 15 + 5 * k, 18 - 2 * k, 7.5, colour)
+        glow(painter, 15 + 5 * k, 18 - 2 * k, 7.5, colour)
 
 
 def _stokes(painter):
-    _disk(painter, 20, 16, 10.5)
-    _glow(painter, 15, 13, 5.5, "#ff4a3a")
-    _glow(painter, 26, 19, 5.5, "#3a7bff")
+    sun(painter, 20, 16, 10.5)
+    glow(painter, 15, 13, 5.5, "#ff4a3a")
+    glow(painter, 26, 19, 5.5, "#3a7bff")
 
 
 def _page(painter):
     for k, colour in enumerate(("#ff5a4a", "#4fe05a", "#4a8cff")):
         turn = math.radians(120 * k)
-        _glow(painter, 20 + 5.2 * math.sin(turn), 16.6 - 5.2 * math.cos(turn), 8, colour, 0.9)
+        glow(painter, 20 + 5.2 * math.sin(turn), 16.6 - 5.2 * math.cos(turn), 8, colour, 0.9)
 
 
 def _with(painter):
-    _glow(painter, 16, 14, 9, "#ff7a2a", 0.95)
-    _glow(painter, 25, 19, 9, "#3a9aff", 0.95)
+    glow(painter, 16, 14, 9, "#ff7a2a", 0.95)
+    glow(painter, 25, 19, 9, "#3a9aff", 0.95)
 
 
 def _channels(painter):
-    _disk(painter, 20, 16, 11)
-    _glow(painter, 14, 12, 6, "#ffb03a", 0.7)
-    _glow(painter, 25, 20, 6, "#4ad6ff", 0.7)
+    sun(painter, 20, 16, 11)
+    glow(painter, 14, 12, 6, "#ffb03a", 0.7)
+    glow(painter, 25, 20, 6, "#4ad6ff", 0.7)
 
 
 # --- side by side
@@ -518,20 +491,20 @@ def _tiles(columns, rows, gap=2.0):
     ]
 
 
-def _tile(painter, place, source=None, colour="#ffd24a", disk=False):
+def _tile(painter, place, source=None, colour="#ffd24a", disk=False, ground="#2a1245", halo="#b04a7a"):
     """One of several pictures: its ground, the Sun in it, and a radio ``source``
     (x, y, radius, strength), as parts of its size."""
     painter.save()
     painter.setClipRect(place, Qt.IntersectClip)
-    painter.fillRect(place, QColor("#2a1245"))
+    painter.fillRect(place, QColor(ground))
     middle, size = place.center(), min(place.width(), place.height())
     if disk:
         painter.fillRect(place, QColor("#15151b"))
-        _disk(painter, middle.x(), middle.y(), 0.42 * size)
+        sun(painter, middle.x(), middle.y(), 0.42 * size)
     if source:
         x, y, radius, strength = source
-        _glow(painter, middle.x() + x * size, middle.y() + y * size, radius * size, "#b04a7a", strength)
-        _glow(painter, middle.x() + x * size, middle.y() + y * size, 0.55 * radius * size, colour, strength)
+        glow(painter, middle.x() + x * size, middle.y() + y * size, radius * size, halo, strength)
+        glow(painter, middle.x() + x * size, middle.y() + y * size, 0.55 * radius * size, colour, strength)
     painter.restore()
 
 
@@ -539,6 +512,11 @@ def _next(painter):
     first, second = _tiles(2, 1)
     _tile(painter, first, (0.05, 0.02, 0.5, 1.0))
     _tile(painter, second, disk=True)
+
+
+def _apart(painter):
+    for place, colour in zip(_tiles(3, 1), reversed(palette(3))):  # (as it has them on top of each other)
+        _tile(painter, place, (0.0, 0.0, 0.62, 1.0), colour, ground="#17171d", halo=colour)
 
 
 def _spectrum(painter):
@@ -590,7 +568,7 @@ def _change(painter, *blobs):
     for x, y, radius, (middle, colour, edge) in blobs:
         clear = QColor(edge)
         clear.setAlphaF(0)
-        _round(painter, x, y, radius, (0, middle), (0.4, colour), (0.7, edge), (1, clear))
+        disk(painter, x, y, radius, (0, middle), (0.4, colour), (0.7, edge), (1, clear))
 
 
 def _running(painter):
@@ -629,6 +607,7 @@ _PICTURES = {
     "channels": _channels,
     "radio": _euv,
     "next": _next,
+    "apart": _apart,
     "spectrum": _spectrum,
     "three": _three,
     "peak": _peak,
