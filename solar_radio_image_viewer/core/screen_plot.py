@@ -15,6 +15,7 @@ from functools import lru_cache
 import numpy as np
 from matplotlib.colors import to_rgba
 from matplotlib.contour import ContourSet
+from matplotlib.patheffects import AbstractPathEffect
 from matplotlib.ticker import ScalarFormatter
 from matplotlib.transforms import ScaledTranslation
 
@@ -53,6 +54,21 @@ INK = {  # the colours of the plot that nobody has chosen, by the names of ui/st
     "plot_bg_color": "canvas",
     "figure_bg_color": "canvas",
 }
+
+
+class _FaceOver(AbstractPathEffect):
+    """A shape of a few pixels, which is all casing, has its face over that again:
+    a small beam beside the image, in the dark window, was black on black."""
+
+    def draw_path(self, renderer, gc, tpath, affine, rgbFace):
+        renderer.draw_path(gc, tpath, affine, rgbFace)
+        box = tpath.get_extents(affine)
+        if min(box.width, box.height) < 2 * renderer.points_to_pixels(gc.get_linewidth()):
+            face = renderer.new_gc()
+            face.copy_properties(gc)
+            face.set_linewidth(0)
+            renderer.draw_path(face, tpath, affine, rgbFace)
+            face.restore()
 
 
 def screen_style(settings, dark, scale=1.0):
@@ -187,6 +203,7 @@ class ScreenPlotMixin:
         faint = beam.get_alpha()
         beam.set(alpha=None, facecolor=to_rgba(beam.get_facecolor(), faint))
         beam.set_edgecolor(to_rgba(beam.get_edgecolor(), max(faint, BEAM_CASING)))
+        beam.set_path_effects([_FaceOver()])
         return beam
 
     # ------------------------------------------------------------- its place

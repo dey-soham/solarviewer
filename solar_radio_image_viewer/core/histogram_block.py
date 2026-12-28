@@ -6,6 +6,7 @@ numbers of that region: it follows the region and the image.
 from PyQt5.QtCore import QSettings, QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QPushButton, QToolButton
 
+from ..tools.histogram import AT_ONCE
 from ..tools.histogram_plot import HistogramPlot
 from ..tools.region_histogram import LOGARITHMIC, LOGARITHMIC_TIP, HistogramFiles, RegionHistogram, SpanFields
 from ..ui.controls import Section, Switch
@@ -15,7 +16,7 @@ from ..utils.saved_settings import saved
 
 HEIGHT = 156  # pixels of the plot
 LOG_COUNTS = "measure/logarithmic_counts"  # a setting
-AT_ONCE, REST_MS = 300_000, 250  # a region of more pixels than this is counted once it has stood still for so long
+REST_MS = 250  # a region of more pixels than AT_ONCE is counted once it has stood still for so long
 
 
 class HistogramBlock(HistogramFiles, Section):
@@ -34,10 +35,12 @@ class HistogramBlock(HistogramFiles, Section):
         self.wanted = False  # by the user
         self.close_button = close
         close.clicked.connect(self._close)
-        self.plot = HistogramPlot(HEIGHT)
+        self.plot = HistogramPlot(HEIGHT, wheel=False)  # (the page is moved by that)
         self.plot.setFixedHeight(HEIGHT)
+        self.plot.moves.menuRequested.connect(self.show_plot_menu)
         self.span = SpanFields()
         self.span.changed.connect(self._count)
+        self.plot.taken.connect(self.span.take)
         self.logarithmic = Switch(LOGARITHMIC)
         self.logarithmic.setToolTip(LOGARITHMIC_TIP)
         self.logarithmic.setChecked(saved(LOG_COUNTS, False))
@@ -45,8 +48,8 @@ class HistogramBlock(HistogramFiles, Section):
         row = QHBoxLayout()
         row.setSpacing(SPACE_S)
         self.copy_button, self.save_button, self.large_button = (QPushButton(text) for text in ("Copy", "Save…", "Large…"))
-        self.copy_button.clicked.connect(self.copy)
-        self.save_menu(self.save_button)
+        self.copy_button.clicked.connect(self.copy_numbers)
+        self.add_save_menu(self.save_button)
         self.large_button.clicked.connect(self.open_large)
         for button, name, tip in (
             (self.copy_button, "Copy the histogram", "Copy the bars: a spreadsheet takes them as cells"),
@@ -114,6 +117,9 @@ class HistogramBlock(HistogramFiles, Section):
     def _drawn(self):
         return {"logarithmic": self.logarithmic.isChecked()}
 
+    def words(self):
+        return self._pane.region_in_words()
+
     def _scale_chosen(self, on):
         QSettings("SolarViewer", "SolarViewer").setValue(LOG_COUNTS, on)
         if self._of is not None:
@@ -125,7 +131,7 @@ class HistogramBlock(HistogramFiles, Section):
     def open_large(self):
         self.count_now()
         window = RegionHistogram(
-            self._pane, self.histogram, self._pane.region_in_words(), self.span.span, self.logarithmic.isChecked()
+            self._pane, self.histogram, self.words(), self.span.span, self.logarithmic.isChecked()
         )
         window.show()
         return window

@@ -507,7 +507,7 @@ class CanvasOverlay(QWidget):
 
 
 class RegionMark(NamedTuple):
-    """How a region is drawn while the Time series window measures it."""
+    """How a region is drawn while the window Light curves measures it."""
 
     colour: str  # its curve's
     name: str
@@ -729,7 +729,7 @@ class RoiStatsMixin:
     ``stokes_combo``, ``timeline``, ``tool_in_hand``, ``window``
     """
 
-    region_marks = None  # {key of a region: RegionMark} while the Time series window is open
+    region_marks = None  # {key of a region: RegionMark} while the window Light curves is open
 
     def show_roi_stats(self, found):
         """Show what is ``found`` in the selected region (region_panel.Measured),
