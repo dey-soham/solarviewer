@@ -11,7 +11,7 @@ import logging
 import os
 from functools import partial
 
-from PyQt5.QtCore import QEvent, QObject, QSettings, Qt
+from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAction, QApplication, QLabel, QMessageBox, QWidget
 
@@ -58,6 +58,7 @@ from .difference import OVER, Difference
 from .file_navigation import what_to_open
 from .last_change import deed
 from .places import COMMANDS, MENUS, ON_THE_PICTURE, menu_path, window_keys
+from .pointing import bring_up
 from .presets import AUTO_RANGES
 from .radial_filter import MODES
 from .region_commands import REGION_NAMES, REGIONS, is_region_file
@@ -671,7 +672,7 @@ class MenusMixin:
                       "The colormap, the stretch and the range usual for such an image",
                       (IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED))
         self._colormap_menu.addSeparator()
-        self._add(self._colormap_menu, "all colormaps", self._with_pane(lambda pane: pane.cmap_combo.show_search_dialog()),
+        self._add(self._colormap_menu, "all colormaps", self._with_pane(self._offer_colormaps),
                   "Every colormap there is, to find one by its name", (IMAGE_NEEDED, ONE_IMAGE_NEEDED))
         self._colormap_menu.aboutToShow.connect(self._fill_colormap_menu)
 
@@ -762,6 +763,11 @@ class MenusMixin:
             action.setStatusTip(item.toolTip())
             action.setToolTip("" if item.isEnabled() else item.toolTip())
             action.triggered.connect(lambda _on=False, name=name: self._choose("stokes", name))
+
+    def _offer_colormaps(self, pane):
+        """The list of them all, under its box on the page Display."""
+        bring_up(pane.page, pane.cmap_combo)
+        QTimer.singleShot(0, pane.cmap_combo.open_card)  # (once the page is laid out)
 
     def _fill_colormap_menu(self):
         """The colormaps offered first (of a difference they are others), and
