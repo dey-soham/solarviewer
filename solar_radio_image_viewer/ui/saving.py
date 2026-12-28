@@ -5,8 +5,10 @@ Whatever is saved, the dialog that asks for the place starts in the folder of
 what was saved last; before anything was, in that of the data.
 """
 
+import errno
 import os
 import re
+import shutil
 
 from PyQt5.QtCore import QBuffer, QSettings, QUrl
 from PyQt5.QtGui import QDesktopServices
@@ -19,6 +21,9 @@ from .errors import ask
 from .recent_files import ask_disk
 
 FOLDER = "save/folder"  # (setting) of what was saved last
+NO_ROOM = errno.ENOSPC, errno.EDQUOT, errno.EFBIG
+NOT_ALLOWED = errno.EACCES, errno.EPERM, errno.EROFS
+LEAST_FREE = 1 << 20  # bytes: with less a disk is full
 
 TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC")
 MHZ = re.compile(r"([\d.]+) MHz")
@@ -105,12 +110,29 @@ def save_image(image, path, kind):
         file.write(data.data())
 
 
+def why_not_written(error, path):
+    """Why ``path`` could not be written, in plain words that end a sentence:
+    "the disk is full". A program that writes for this one, as an encoder,
+    says only that it has ended: so the disk is looked at as well. Not on the
+    window's thread: a disk of the network can take its time."""
+    folder = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(folder):
+        return "its folder is not there"
+    number = getattr(error, "errno", None)
+    if number in NO_ROOM or shutil.disk_usage(folder).free < LEAST_FREE:
+        return "the disk is full"
+    if number in NOT_ALLOWED or not os.access(folder, os.W_OK):
+        return "files cannot be written in this folder"
+    said = getattr(error, "strerror", None) or str(error).strip() or type(error).__name__
+    return said.splitlines()[0]
+
+
 def told_path(path):
     """``path`` as a message says it: "~" for the home folder, "" for none."""
     if not path:
         return ""
     whole, home = os.path.abspath(path), os.path.expanduser("~")
-    return "~" + whole[len(home):] if whole.startswith(home + os.sep) else whole
+    return "~" + whole[len(home):] if (whole + os.sep).startswith(home + os.sep) else whole
 
 
 def show_in_folder(path):

@@ -281,7 +281,7 @@ def frame_times(source_id: int, start: datetime, end: datetime, cadence: Optiona
     )
     answer = _json(get(url))
     if not isinstance(answer, dict) or "frames" not in answer:
-        raise HelioviewerError(f"Helioviewer gave no frame times: {str(answer)[:200]}")
+        raise HelioviewerError(f"Helioviewer gave no times of images: {str(answer)[:200]}")
     times = sorted(from_unix(stamp) for stamp in answer["frames"] or [])
     return times, str(answer.get("message") or "")
 
@@ -646,7 +646,7 @@ def fits_for(frame, name: str, whole: bool = False, folder: Optional[Path] = Non
     if getattr(frame, "image_id", None) is None:
         found = closest(frame.source_id, frame.observed)
         if found.id is None:
-            raise HelioviewerError("Helioviewer has no image id for this frame")
+            raise HelioviewerError("Helioviewer has no file of this image")
         frame.image_id = found.id
         if found.date is not None and getattr(frame, "observed", None) != found.date:
             logger.info("Frame %s observed %s, archive image %s is of %s", frame.index, frame.observed, found.id, found.date)

@@ -35,6 +35,7 @@ from ..utils.saved_settings import saved
 from .compare import IMAGES, PAGES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
+from .menus import shown_key
 from .moved import MOVED, PREFERENCES, Now
 from .places import BETWEEN, CHOICES, COMMANDS, menu_path
 from .pointing import bring_up
@@ -90,6 +91,11 @@ BESIDE_IT = {
 OFTEN = frozenset((
     "open", "download images", "connect", "save figure", "save video", "copy picture", "the sun", "all images", "range 1-99",
     "same range", "region", "fit a source", "find an image", "light curves", "composite", "two images", "running difference",
+    "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
+))
+# and what one begins with, while there is no image
+AT_START = frozenset((
+    "open", "reopen session", "connect", "download images", "download spectra", "solar activity", "helioviewer",
     "spectrum viewer", "first steps", "example", "keyboard shortcuts", "where is it now",
 ))
 # What a word means before anything else, though something else is called so: 1.4
@@ -152,8 +158,7 @@ class CommandPaletteMixin:
 
     def make_find_field(self):
         """The field at the end of the menu bar that opens it."""
-        command = COMMANDS["find a command"]
-        self.find_field = FindField(command.name.rstrip("…"), QKeySequence(command.keys[0]).toString(QKeySequence.NativeText))
+        self.find_field = FindField(COMMANDS["find a command"].name.rstrip("…"), shown_key("find a command"))
         self.find_field.clicked.connect(self.show_command_palette)
         return self.find_field
 
@@ -252,6 +257,7 @@ def _of_commands(window):
     """The commands of the menus, in their order, those that a menu does not
     show now too."""
     entries, served = [], window.remote_connection is not None
+    often = AT_START if window.tab_widget.currentWidget().current_image_data is None else OFTEN
     for name, action in window.commands.items():
         command = COMMANDS[name]
         if action.menu() is not None:
@@ -269,13 +275,13 @@ def _of_commands(window):
         if action.isCheckable():  # (a way to look at the images is no switch either: it is on, or it is not)
             chosen = "in use" if name in CHOICES else "on"
             state = chosen if action.isChecked() else "" if name in CHOICES or name in ("all images", "full screen") else "off"
-        keys = QKeySequence(command.keys[0]).toString(QKeySequence.NativeText) if command.keys else ""
+        keys = shown_key(name) if command.keys else ""
         text, first = _plain(action.text()), command.first
         if command.full and text == command.name:
             text, first = command.full, (*first, command.name.lower().rstrip("…"))
         entry = Entry(
             text, command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
-            also=command.also, first=first, name=command.name, often=name in OFTEN)
+            also=command.also, first=first, name=command.name, often=name in often)
         _give_words(entry, name)
         entries.append(entry)
     return entries

@@ -92,7 +92,7 @@ Button = namedtuple("Button", "text try_it")  # a button doing ``try_it``
 # The windows whose menu paths the text gives as {scope:Menu > Item}, and
 # the modules that build those menus (the tests look for the names there)
 OTHER_WINDOWS = {
-    "ds": ("Dynamic spectrum viewer", ("pipeline/view_dynamic_spectra_GUI.py", "pipeline/image_position.py")),
+    "ds": ("Dynamic spectrum viewer", ("pipeline/spectra_menus.py", "pipeline/image_position.py")),
 }
 
 GROUPS = (
@@ -553,8 +553,8 @@ SECTIONS = (
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
             "appears under **Gamma** too. It is centred on the Sun, where the **Solar disk** has it.",
             "In the same menu, **Subtract background** takes away the background a prepared image "
-            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the **Background** row "
-            "(**Subtract the F corona and stray light**) does the same.",
+            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the page "
+            "**Display** has a switch of that name too.",
         )),
         Heading("Overlays"),
         Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
@@ -1258,87 +1258,90 @@ SECTIONS = (
         Para("{File > Save video…} makes a video (MP4, WebM, GIF, AVI or PNG frames) of a series "
              "of images."),
         Steps((
-            "Open the first image of the series and set it up in the main window: colormap, stretch, "
-            "range, contours, overlays.",
-            Item("Open {File > Save video…}: the window starts with the images of that image's "
-                 "folder, shown as it is: Stokes, colormap, stretch, coordinates, unit, solar disk, "
-                 "beam, grids, scale bar, annotations and plot style, and a range found in each "
-                 "frame where a preset finds it in each image. Press **Use current view** (in **Input**) to take "
-                 "its contours, its Min and Max (as a **Fixed range**) and its zoomed area as the "
-                 "video's region too; **Copy from main window**, in the **Contours** tab, takes the "
-                 "contours only.", "File > Save video…"),
-            "**Input**: **Show** **Image series** (one frame for each image of the **Folder** whose "
-            "name matches the **Pattern**, in the order of **Sort by**; **Scan** reads the folder "
-            "again), **Single image** (the same image in every frame, the frames following the "
-            "first contour layer that is a series) or **Composite** (the main window's, at the time "
-            "of each image: [[composites]]), and the **Stokes**.",
-            "The other tabs: **Contours**, **Frames** (a time range, every n-th frame, frames left "
-            "out), **Display** (colormap, stretch, range, difference movies, frame size, "
-            "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grids, scale bar, a "
-            "line plot under the image) and **Output** (the file, its format, frames per second).",
-            "The preview at the right shows a frame as it will be written; the slider under it goes "
-            "through the frames, and a click on one in the **Frames** tab shows it. Drag a box on "
-            "the preview, or use the zoom buttons above it, to set the video's region.",
-            "Press **Create video** (Ctrl+Enter).",
+            "Open an image of the series and set it up in the main window: colormap, stretch, "
+            "range, contours, what lies on the picture, and the part of it in view.",
+            Item("Open {File > Save video…}: the window begins with the images of that image's "
+                 "folder, shown as it is, and with the part of the strip that is marked. If the main "
+                 "window shows something else later, a line says so: **Take it over** brings that.",
+                 "File > Save video…"),
+            "What most videos need is in the rows at the right: **Times** (from, to, every image or "
+            "one of every few), **Shows** (**As on screen**, **Whole** or **A part**), **Brightness** "
+            "(**Same for all** or **Each its own**), **Speed**, **Size**, **In the picture** (the time, "
+            "the colorbar, a light curve) and **Save as**.",
+            "The blocks under them have the rest, and say what is set in them: **Colours**, "
+            "**Coordinates and unit**, **Part of the image**, **Overlays**, **Light curve**, "
+            "**Contours**, **Difference**, **Leave out images** and **File** (its format, quality and size).",
+            "The preview at the left shows a frame as it will be written; the slider under it goes "
+            "through the frames. Drag a box on it, or use its zoom buttons, to choose the part of the "
+            "image that the video shows.",
+            "Press **Save video** (Ctrl+Enter).",
         )),
         Bullets((
+            "**Change…**, beside the images' name at the top, chooses others: **A folder** (one frame "
+            "for each of its **Files**, **In order of** their time or name), **One image** (the same in "
+            "every frame, the frames following the first contours that are of a folder) or **The "
+            "composite** (the main window's, at the time of each image: [[composites]]), and the "
+            "**Stokes** product.",
             "Opened again on the same view, the window goes on with the settings it closed with; on "
-            "another one, with those of the text over the image, the frame size and the output. "
-            "**Reset** starts anew. **Save settings…** keeps every setting in a file, and **Load "
-            "settings…** brings them back.",
-            "For a brightness that does not change from frame to frame, choose **Global auto** as the "
-            "range **Mode** in **Display**.",
+            "another one, with those of the text over the image, the size and the file. In **Settings**, "
+            "**Save settings…** keeps every setting in a file, **Load settings…** brings them back, and "
+            "**Reset…** starts anew.",
+            "**Same for all** keeps the brightness from changing from frame to frame.",
             "A cube makes a video of its channels or its times; of several cubes each frame has the "
-            "plane shown. The line under **Sort by** says which.",
-            "**Images on** (in **Input**) can take the images from a server, over the main window's "
-            "connection ([[remote]]).",
+            "plane shown.",
+            "**On** (in the card of **Change…**) can take the images from a server, over the main "
+            "window's connection ([[remote]]).",
         )),
     )),
     # ------------------------------------------------------------ Other windows
     Section("spectrum-viewer", "Other windows", "Dynamic spectrum viewer", (
-        Para("A window of its own for dynamic spectra (time against frequency) in FITS files: to "
-             "look at them, clean them of interference and measure bursts (to make one from "
-             "Measurement Sets, see [[create-spectra]]). It has menus of its own: "
-             "the menu paths on this page are the viewer's, not the main window's."),
+        Para("A window of its own for dynamic spectra (how bright the Sun is at each radio frequency "
+             "over time) in FITS files: to look at them, take interference out of them and measure "
+             "bursts (to make one from Measurement Sets, see [[create-spectra]]). It has menus of its "
+             "own: the menu paths on this page are the viewer's, not the main window's."),
         Bullets((
             Item("{Tools > Dynamic spectrum viewer} opens it; a spectrum opened in the main window "
-                 "({File > Open…}, {File > Open…}, {File > Open recent}, a "
+                 "({File > Open…}, {File > Open recent}, a "
                  "drop) goes to it too.", "Tools > Dynamic spectrum viewer"),
-            "In the viewer, its {ds:File > Open FITS…|Ctrl+O} and {ds:File > Open from server…|Ctrl+Shift+O} "
-            "open a spectrum, or drop a file on the window. If the file holds several (the planes of "
-            "a Stokes cube, the noise), {ds:View > Data shown} chooses among them.",
+            "In the viewer, {ds:File > Open…|Ctrl+O} and {ds:File > Open from a server…|Ctrl+Shift+O} "
+            "open a spectrum, or drop a file on the window. Without one it offers the ways to one: "
+            "to open, to download, to create, or **Try an example**. If the file holds several "
+            "images (the planes of a Stokes cube, the noise), {ds:View > Data shown} chooses among them.",
         )),
         Heading("Move through time"),
         Bullets((
-            "In the time bar, **All** shows the whole file, **Pages** a page of a set length at a time "
-            "(`[` and `]` turn the pages), and **Range** the data between two times (`Ctrl+T`).",
-            "The overview strip shows the whole file, the part in view outlined: click or drag on it "
-            "to move, or drag an edge of the outline to show more or less.",
-            "The viewer's {ds:View > Go to time…|Ctrl+G} puts the cursor in the **Go to time** box at "
-            "the right of the time bar: type a time (UTC) and press `Enter`.",
-            "`+` and `-` zoom and `R` shows everything again. The wheel zooms at the cursor, over an "
+            "In the bar under the spectrum, **Whole file** shows all of it, **Pages** a page of a set "
+            "length at a time (`[` and `]` turn the pages), and **Time range** what is between two "
+            "times (`Ctrl+T`).",
+            "The strip under the spectrum shows the whole file, the part in view outlined: click or "
+            "drag on it to move, or drag an edge of the outline to show more or less.",
+            "The viewer's {ds:View > Go to time…|Ctrl+G} puts the cursor in the box **Go to time…** at "
+            "the right of that bar: type a time (UTC) and press `Enter`.",
+            "`+` and `-` zoom and `R` shows everything again. The wheel zooms at the pointer, over an "
             "axis along that one only, and the middle button moves the spectrum with any tool.",
             "The viewer's {ds:View > Frequency axis} lays the frequencies on a **Linear** or a "
             "**Logarithmic** axis (**Automatic** at first).",
         )),
         Heading("Tools"),
         Bullets((
-            "**Pan** (`Esc`): drag to move, scroll to zoom. **Mask** (`M`): drag a box to blank it. "
-            "**Keep** (`K`): drag a box the automatic flagging must leave alone.",
-            "To remove a mask or a Keep box, click it with the **Mask** or **Keep** tool and press "
-            "`Delete` (the viewer's {ds:Edit > Delete region}); `Esc` deselects it.",
+            "**Move** (`H`, or `Esc` from any other): drag to move, scroll to zoom. **Mask** (`M`): "
+            "drag a box over what to hide. **Keep** (`K`): drag a box over what is never to be taken "
+            "for interference, such as a burst. Over the spectrum a card says what to do next.",
+            "To remove a mask or a Keep box, click it with the tool **Mask** or **Keep** and press "
+            "`Delete` (the viewer's {ds:Edit > Remove the selected box}); `Esc` deselects it.",
             "**Profile** (`P`): click for the light curve at that frequency and the spectrum at that "
             "time. Their window follows the next clicks, and what cleaning changes, until **Follow "
-            "clicks** is switched off; **Save CSV…** saves the values, **Save plot…** a picture.",
-            "**Drift** (`D`): click a burst's start, then its end, for its drift rate and the speed of "
-            "its source in the Newkirk model (the **Drift** block of the side panel, whose **Copy** "
-            "takes them as text).",
-            "**Image at cursor** (it shows the time, as **Image at 10:42:05**) shows, in SolarViewer's "
-            "current tab, the image that was being taken then, or the nearest to it, at the frequency "
-            "nearest to that of the cursor: of that tab's folder, or of the FREQ_…MHz folders beside it, "
-            "and of a cube the channel. It needs the viewer opened from SolarViewer and an image of "
-            "the series open there; where none of that series is of about then, the status line says of when they "
-            "are. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "the clicks** is switched off; **Save CSV…** saves the values, **Save figure…** a picture.",
+            "**Drift** (`D`): click where a burst begins, then where it ends, for its drift rate, the "
+            "heights it began and ended at and the speed of its source, in Newkirk's model of the "
+            "corona. The panel's **Measured** keeps it: **Copy** takes it as text, **Save…** as a table.",
+            "**At this time**, at the foot of the panel, opens what there is of the time under the "
+            "pointer elsewhere: **Solar activity**, **Helioviewer** and, if the viewer was opened from "
+            "SolarViewer, its **Image**: the one that was being taken then, or the nearest to it, at "
+            "the frequency nearest to that of the pointer. It is looked for among the images of the "
+            "current tab's folder, or of the FREQ_…MHz folders beside it, and of a cube the channel. "
+            "Where there is none of about then, the viewer says of when they are. A click on the "
+            "spectrum holds the time; `Esc` lets it follow the pointer again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
             "SolarViewer's images pass as you go. The viewer's {ds:View > Follow the image} moves the "
@@ -1346,18 +1349,21 @@ SECTIONS = (
         )),
         Heading("Clean and save"),
         Bullets((
-            "The side panel's **Display** sets the colormap, scale and limits. **Clean** has three "
-            "steps: **Masks** (the boxes drawn, extended to all times if you wish), **RFI flagging** "
-            "(its switch turns the automatic flags on, **Settings…** says what to look for) and "
-            "**Background** (each channel's median divided out or subtracted).",
-            "The viewer's {ds:Edit > Compare original vs cleaned|Ctrl+Shift+C} shows both side by "
+            "In the panel at the right, **Remove interference and background** takes out what "
+            "transmitters on the ground add and the steady background of each channel, from "
+            "**Gentle** to **Strong**. Its **Steps** switch each of the two alone, choose whether the "
+            "background is divided out or subtracted, and say what is masked; **Settings…** has what "
+            "counts as interference and what comes in its place.",
+            "**Colours** and **Range** set the colormap, the stretch and the values it runs between. "
+            "A file opens on **Auto**: channels with interference do not count, so that bursts show.",
+            "The viewer's {ds:Clean > Compare with the original|Ctrl+Shift+C} shows both side by "
             "side, and its {ds:Edit > Undo|Ctrl+Z} undoes the last change to the masks or Keep boxes "
-            "({ds:Edit > Redo|Ctrl+Y} does it again). {ds:Edit > Revert to original} takes all the "
-            "cleaning off.",
-            "The viewer's {ds:File > Save FITS…|Ctrl+S} saves the cleaned spectrum, and its "
-            "{ds:File > Export figure…|Ctrl+E} the part in view as a figure. The masks and Keep boxes "
-            "are kept for each file, and come back when it is opened again; {ds:File > Save masks…} "
-            "and {ds:File > Load masks…} carry them to another file.",
+            "({ds:Edit > Redo|Ctrl+Y} does it again). {ds:Clean > Revert to the original} takes all "
+            "the cleaning off, until {ds:Edit > Undo}.",
+            "The viewer's {ds:File > Save cleaned FITS…|Ctrl+S} saves the cleaned spectrum, and its "
+            "{ds:File > Save figure…|Ctrl+E} the part in view as a figure. The masks and Keep boxes "
+            "are kept for each file, and come back when it is opened again; {ds:Clean > Save masks…} "
+            "and {ds:Clean > Load masks…} carry them to another file.",
         )),
     ), "other"),
     Section("create-spectra", "Other windows", "Create dynamic spectra", (
@@ -1433,8 +1439,8 @@ SECTIONS = (
             "The path field shows where a server's image is, as %%me@server:/folder/image.fits%%. "
             "While connected, a path typed or pasted like that opens too.",
             "The downloaded copies stay until they are cleared: {Edit > Preferences…}, **Storage**.",
-            "**Create video** can take its images over the same connection (**Images on**). The "
-            "dynamic spectrum viewer's **Open from server…** and **Create dynamic spectra** connect "
+            "**Save video** can take its images over the same connection. The "
+            "dynamic spectrum viewer's **Open from a server…** and **Create dynamic spectra** connect "
             "to the same server by themselves when you sign in with a key or the SSH agent; with a "
             "password, type it again in their **Connect to remote server** window.",
         )),
@@ -1552,19 +1558,22 @@ SECTIONS = (
             "median of them all. X and Y are the first and the second polarization of the table: R and L with "
             "circular feeds, which the table does not say.",
             "**Over frequency** and **Over time** have a plot for each antenna, a page of them at a time (`[` and "
-            "`]` turn the pages); **By antenna** has them side by side in one plot, and **Waterfall** shows all "
+            "`]` turn the pages): as many as fit, or as many as you choose beside the number of the page. "
+            "**By antenna** has them side by side in one plot, and **Waterfall** shows all "
             "antennas and channels at once, as colours. The keys `1` to `4` choose among them.",
             "**Find an antenna** (`Ctrl+F`) goes to one by its name or number and marks it. A right click on a "
             "plot shows its antenna alone, and has the exact limits of its axes; `Esc` goes back.",
             "The plots zoom and move as the images do: scroll, drag, double-click, a box with the right button, "
-            "and `R` for the whole plot.",
+            "and `R` for the whole plot. **Save figure…** (`Ctrl+S`) saves them as they are seen, in a size for a "
+            "paper or a slide, with the window that [[exporting|images]] have for it.",
             "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
             "Solutions appended at a time that the table had already are numbered (1 of 2).",
         )),
         Heading("Log files"),
         Bullets((
             Item("{Tools > Log files} shows a log as a table (time, level, source, message), and "
-                 "follows it while it is written.", "Tools > Log files"),
+                 "follows it while it is written. **Show the log**, in the message of something that went "
+                 "wrong, opens it there.", "Tools > Log files"),
             "It reads the logs of the SIMPL pipeline and of CASA, SolarViewer's own solarviewer.log, "
             "and any other text: a line without a time and a level, as those of a traceback, stands "
             "under the line it belongs to.",

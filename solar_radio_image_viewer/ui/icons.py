@@ -14,8 +14,8 @@ they are sharp at any scale and nobody has to set them again.
 - ``icon_url("check", colour)``: for a style sheet.
 
 16 pixels in buttons and rows, 20 on tools, 14 for the chevrons and ticks beside
-words, 32 where there is nothing else yet. ``DRAWINGS`` says what each means and
-where it stands.
+words, 24 beside a title, 32 where there is nothing else yet. ``DRAWINGS`` says
+what each means and where it stands.
 """
 
 import os
