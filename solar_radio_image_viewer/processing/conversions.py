@@ -94,7 +94,8 @@ def seconds_for(kind, wanted):
     """About how long one process works on an image of this ``kind``."""
     pixels = kind.bytes / kind.bytes_each / 1e6  # (million)
     turned = wanted.frame is not None and wanted.frame != kind.frame
-    return 0.1 + 0.05 * pixels + (0.4 * pixels if turned else 0) + (0.5 if wanted.casa or kind.casa else 0)
+    in_casa = wanted.casa or kind.casa and turned  # (a task of CASA, in a process of its own)
+    return 0.1 + 0.05 * pixels + (0.4 * pixels if turned else 0) + (2.5 if in_casa else 0)
 
 
 def convert_image(task):
