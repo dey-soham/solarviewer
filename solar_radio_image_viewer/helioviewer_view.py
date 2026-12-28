@@ -56,7 +56,7 @@ SUN_DISTANCE = 215.03  # solar radii, 1 AU: how far the grid's lines are seen fr
 OVERLAYS = ("limb", "axes", "events", "radio", "contours", "grid", "label")
 OFF_AT_FIRST = ("grid",)
 NO_COORDINATES = "These pictures come without coordinates"
-NO_POINTER = "Point at the picture to read Solar X and Y"
+NO_POINTER = "Point to read Solar X and Y"
 DRAW_A_BOX = "Draw a box round the part to show  ·  Esc leaves"
 SETTINGS = ("SolarViewer", "SolarViewer")
 SETTINGS_KEY = "helioviewer/overlays/{}"
@@ -1124,7 +1124,7 @@ class Readout(QWidget):
         super().__init__(parent)
         self.view = view
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(SPACE_S, 0, 0, 0)
         layout.setSpacing(SPACE_S)
         self.coords = ElidedLabel(NO_POINTER, role="SecondaryText", mode=Qt.ElideRight)
         layout.addWidget(self.coords, 1)
@@ -1175,6 +1175,9 @@ class Readout(QWidget):
             if not self.view.reframing:
                 self.coords.setFullText(self._pointer_text)
             return
+        if self._pointer_text == NO_COORDINATES:  # (that was said of the picture before)
+            self._pointer_text = self._blank()
+            self.coords.setFullText(self._pointer_text)
         self.aside.setText(f"{scale_text(g.true_scale)}″/px")
         self.aside.setToolTip(
             f"The picture's scale. It is {arcsec_text(g.fov_true)} wide{', as seen from ' + self.view.observer if self.view.observer else ''}.\n"

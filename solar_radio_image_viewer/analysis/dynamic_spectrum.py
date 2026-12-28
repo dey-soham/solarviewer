@@ -9,19 +9,20 @@ import re
 from typing import NamedTuple, Optional
 
 import numpy as np
-from PyQt5.QtWidgets import QPushButton
+from PyQt5.QtWidgets import QHBoxLayout, QPushButton
 
 from ..core.exports import FileKind
 from ..core.timeline import frequency_names
 from ..pipeline.spectra_common import write_replacing
 from ..ui.errors import show_error
+from ..ui.work_window import REACH
 from .along import TimeAxis
 from .curves import CurvesPage
 from .map_page import MapPage, there_is
 from .map_plot import MapReading, SpectrumPlot
 from .model import Track
 from .output import Column, MapDrawing, Sheet, write_spectrum
-from .page import Missing, choice, iso_time
+from .page import Missing, iso_time, scale_choice
 from .time_map import (
     AS_MEASURED,
     Row,
@@ -31,6 +32,7 @@ from .time_map import (
     one_time,
     over_median,
     spans,
+    unbroken,
     usual_range,
     usual_step,
 )
@@ -63,11 +65,11 @@ class SpectrumAxis(TimeAxis):
 class DynamicSpectrumPage(MapPage, CurvesPage):
     """The dynamic spectrum of one region, or of the whole image."""
 
-    name = "Dynamic spectrum"
+    name = word = "Dynamic spectrum"
     tip = "What the whole image or a region measures, against time and frequency: the dynamic spectrum of a source"
-    region_tip = "Drag a box over a source on the image, for the dynamic spectrum of it alone"
+    region_tip = "Drag a box over a source on the picture, for the dynamic spectrum of it alone"
     copies = "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)"
-    exports = "Save the spectrum as a figure for a paper: PNG, PDF or SVG"
+    exports = "Save the spectrum as a figure for a paper or a talk (Ctrl+S)"
     saves = "Save the spectrum as a table (CSV), or as a FITS file for the dynamic spectrum viewer"
     data_kinds = SPECTRUM_CSV, SPECTRUM_FITS
     COLORMAPS = {SPECTRUM: ("timeSeries/spectrumColormap", "inferno")}
@@ -75,7 +77,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
     _by_frequency = True  # (all of one region)
 
     def __init__(self, model):
-        self.logarithmic = self.divided = False
+        self.logarithmic = False
         self.map, self.unit = None, ""  # the one shown (a SpectrumMap), and what its values are in
         self.images = ()  # those of each of its rows (Images)
         super().__init__(model, SpectrumPlot())
@@ -83,43 +85,39 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         self.plot.tell = self._tell
 
     # --------------------------------------------------------- how it is made
-    def build_controls(self, column):
-        scale, self.scale_buttons = choice(
-            (
-                (False, "Linear", "The colours go by the values"),
-                (True, "Logarithmic", "The colours go by the logarithm of the values: what is faint shows beside a burst"),
-            ),
+    def build_rows(self):
+        self.build_region_row()
+        self.region_box.setToolTip("What the spectrum is of")
+        scale, self.scale_buttons = scale_choice(
+            "The colours go by the values", "The colours go by the logarithm of the values: what is faint shows beside a burst",
             lambda on: self._choose("logarithmic", on),
         )
-        divide, self.divide_buttons = choice(
-            (
-                (False, "As measured", "The values in their unit"),
-                (
-                    True, "÷ median",
-                    "Each frequency divided by its median over the time shown: what stays\n"
-                    "the same fades, and the frequencies can be compared",
-                ),
-            ),
-            lambda on: self._choose("divided", on),
+        self.rows.add("Scale", scale)
+        self.build_divide(
+            "Each frequency over its median in the time shown: what stays the same fades,\nand the frequencies can be compared"
         )
-        column.addWidget(scale)
-        column.addWidget(divide)
-        self.build_colours(column)
-        self.build_region_box(column)
-        self.region_box.setToolTip("What the spectrum is of")
 
-    def build_list(self, column):
+    def build_blocks(self, column):
         self.open_button = QPushButton("Open in the dynamic spectrum viewer")
         self.open_button.setAutoDefault(False)
         self.open_button.setToolTip(
-            "For drift rates, profiles, and to take out interference and the background.\nSave data… keeps the file"
+            "For drift rates, profiles, and to take out interference and the background.\nSave numbers… keeps the file"
         )
         self.open_button.clicked.connect(self._open_in_viewer)
-        column.addWidget(self.open_button)
+        beside = QHBoxLayout()
+        beside.setContentsMargins(REACH, 0, 0, 0)
+        beside.addWidget(self.open_button)
+        column.addLayout(beside)
+        self.build_colours(column)
+        self.build_follow(column, "Regions", "region")
 
-    def _choose(self, name, on):
-        setattr(self, name, on)
-        self.show_anew()
+    def possible(self):
+        model = self.model
+        times = any(len(track.x) > 1 for track in model.tracks)
+        return times and (model.several_frequencies or bool(self.channels_there)) or model.beside is not None
+
+    def how_to(self):
+        return "Click to go to the image of that time and frequency, drag over a part to see only that time, double-click to see all"
 
     # ------------------------------------------------------- what is chosen
     @property
@@ -154,10 +152,9 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             return missing
         if any((row.values > 0).any() for row in self.map.rows):
             return None
-        return Missing("No value here is above zero: there are no logarithms.", "Show it on a linear scale", self._show_linear)
+        return Missing("No value here is above zero", "There are no logarithms to show.", "Show it on a linear scale", self._show_linear)
 
     def _show_linear(self):
-        self.scale_buttons[False].setChecked(True)
         self._choose("logarithmic", False)
 
     def _find_images(self):
@@ -198,7 +195,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             ),
             np.log10(self._mhz) if self._logarithmic_axis else self._mhz, missing_between(self._mhz),
         )
-        seen = np.concatenate([values[part.start : part.stop] for values, part in zip(rows, shown)])
+        seen = np.concatenate([values[part.start : part.stop] for values, part in zip(unbroken(self.map.rows), shown)])
         typed = self.ranges.get(self.map_key)
         if typed is None or typed[0] <= self.lowest:
             typed = usual_range(AS_MEASURED, seen[seen > 0] if self.logarithmic else seen)
@@ -223,11 +220,12 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
 
     @property
     def values_name(self):
-        return f"{self.label} / median" if self.divided else self.label
+        return self.named(self.word_for_it)
 
     def draw(self):
         model, plot = self.model, self.plot
         self._offer_regions(True)
+        self.scale_buttons[self.logarithmic].setChecked(True)
         self._find_map()
         track = model.track_on_screen()
         plot.step = usual_step(track.x, track.gaps) if track is not None else 0.0
@@ -239,7 +237,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         plot.name_colours(self.values_name, self.unit)
         plot.show_map(self.map, self.levels, self.colours, model.whole, model.part, self.logarithmic)
         self.show_colours()
-        self.open_button.setEnabled(model.timed and self.has_numbers())
+        self.open_button.setVisible(model.timed and self.has_numbers())
         self.move()
 
     def move(self):
@@ -360,9 +358,9 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             return
         self.model.open_spectrum(path)
 
-    def drawing(self):
-        region = self._region
-        name = f"{self.values_name}, {region.name}" if region else self.values_name
+    def drawing(self, dark=False):
+        region, name = self._region, self.named(self.label)
+        name = f"{name}, {region.name}" if region else name
         return MapDrawing(
             self.map, self.plot.in_sight, self.axis.name(), self.plot.values_label,
             f"{name} ({self.unit})" if self.unit else name, self.levels, there_is(self.colormaps[self.kind]),
