@@ -634,7 +634,7 @@ class FetchWorker(StoppableThread):
             self.progress.emit(text)
 
     def _image_looked_up(self, done, total):
-        self._say(f"Fetching context images, {done} of {total}…", 5, counted=False)
+        self._say(f"Fetching images, {done} of {total}…", 5, counted=False)
 
     def _stands(self, name, cached_status):
         """Whether the date's saved ``name`` can be shown without asking again.
@@ -688,7 +688,7 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         events = None
         if not self.force_refresh and cached_status['events']:
-            self._say("Loading events from cache…", 1)
+            self._say("Loading the events kept here…", 1)
             events = cache.load_events(self.event_date)
 
         # A list saved before its file was final is asked for again: a
@@ -710,7 +710,7 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         active_regions = None
         if self._stands('active_regions', cached_status):
-            self._say("Loading active regions from cache…", 2)
+            self._say("Loading the active regions kept here…", 2)
             active_regions = cache.load_active_regions(self.event_date)
 
         if active_regions is None and not self.only_cached:
@@ -736,12 +736,12 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         conditions = None
         if self._stands('conditions', cached_status):
-            self._say("Loading conditions from cache…", 3)
+            self._say("Loading the indices kept here…", 3)
             conditions = cache.load_conditions(self.event_date)
 
         if conditions is None and not self.only_cached:
             try:
-                self._say("Fetching solar conditions…", 3)
+                self._say("Fetching indices…", 3)
                 conditions = rt.fetch_conditions_for_date(self.event_date)
                 # (empty where the files do not have the date, or not yet)
                 if conditions and conditions.failed:
@@ -751,7 +751,7 @@ class FetchWorker(StoppableThread):
                 elif conditions and (conditions.kp_index is not None or conditions.f107_flux is not None):
                     keep(cache.save_conditions, self.event_date, conditions)
             except Exception as cond_err:
-                logger.warning("The solar conditions could not be fetched: %s", cond_err)
+                logger.warning("The indices could not be fetched: %s", cond_err)
         return conditions
 
     def _cmes(self, cached_status):
@@ -760,12 +760,12 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         cmes = cme.cmes_not_covered(self.event_date)
         if cmes is None and self._stands('cmes', cached_status):
-            self._say("Loading CMEs from cache…", 4)
+            self._say("Loading the CMEs kept here…", 4)
             cmes = cache.load_cmes(self.event_date)
 
         if cmes is None and not self.only_cached:
             try:
-                self._say("Fetching CME alerts…", 4)
+                self._say("Fetching CMEs…", 4)
                 cmes = cme.fetch_and_parse_cme_events(self.event_date)
                 # (the stand-in apart, or DONKI's would never be fetched
                 # again; an empty list is DONKI's answer, once it had begun)
@@ -785,19 +785,19 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         images = None
         if self._stands('images', cached_status):
-            self._say("Loading context images from cache…", 5)
+            self._say("Loading the images kept here…", 5)
             images = cache.load_images(self.event_date)
 
             # Auto-heal cache for old images whose date cannot be told, or without the day's own
             if images and not self.only_cached and (
                 not ci.has_its_own(images) or any(ci.image_day(img) is None for img in images)
             ):
-                self._say("Refreshing the image list…", 5)
+                self._say("Fetching the list of images again…", 5)
                 images = None
 
         if images is None and not self.only_cached:
             try:
-                self._say("Fetching context images…", 5)
+                self._say("Fetching images…", 5)
                 fetched, saved = ci.fetch_context_images(self.event_date, progress=self._image_looked_up), cache.load_images(self.event_date)
                 if any(ci.image_day(image) is not None for image in fetched):
                     images = _images_kept(fetched, saved)
@@ -805,7 +805,7 @@ class FetchWorker(StoppableThread):
                 else:  # (nobody answered: what was saved stays, with what the groups have added to it)
                     images = saved or fetched
             except Exception as img_err:
-                logger.warning("The context images could not be looked up: %s", img_err)
+                logger.warning("The images of the day could not be looked up: %s", img_err)
 
         if images is None:
             images = cache.load_images(self.event_date) or []
@@ -815,7 +815,7 @@ class FetchWorker(StoppableThread):
         cache = _noaa_cache
         ecallisto_bursts = ne.ecallisto_not_covered(self.event_date)
         if ecallisto_bursts is None and self._stands('ecallisto_bursts', cached_status):
-            self._say("Loading e-CALLISTO bursts from cache…", 6)
+            self._say("Loading the e-CALLISTO bursts kept here…", 6)
             ecallisto_bursts = cache.load_ecallisto_bursts(self.event_date)
 
         if ecallisto_bursts is None and not self.only_cached:
@@ -1229,7 +1229,7 @@ class DHSpectraWorker(StoppableThread):
             cached = cached if cached and whole_on_disk(cached) else None
             # (Learmonth's file is its station's whole day from the first)
             if cached and (source == "learmonth" or not saved_early(cached, event_date)):
-                self.progress.emit(f"Loading {name} from cache…")
+                self.progress.emit(f"Loading {name}, kept here…")
                 if source == "learmonth":
                     self._learmonth_next()
                 self._found(source, cached, results)

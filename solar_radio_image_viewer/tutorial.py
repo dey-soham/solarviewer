@@ -339,7 +339,7 @@ SECTIONS = (
             "**Scale bar**: how long a solar radius or a minute of arc is, and where north and east are.",
         )),
         Item("**Title, labels and fonts…**, at the head of these, has the title, the names of the axes, the size of the "
-             "text and the ground of the picture.", "Image > Title, labels and fonts…"),
+             "text and the background of the picture.", "Image > Title, labels and fonts…"),
         Tip("What is switched on stays as you go to other images, and is in a figure you save, too ([[exporting]])."),
     ), also="overlays overlay sun grid limb ephemeris position centre newkirk saito leblanc density model fundamental harmonic "
             "heliographic compass customize plot axes ticks margins"),
@@ -661,7 +661,7 @@ SECTIONS = (
             Item("{File > Save video…} begins with the images of the folder, shown that way, or with the part of the "
                  "strip that is marked.", "File > Save video…"),
             "What most videos need is at the right: the **Times**, the part that it **Shows**, the **Brightness** "
-            "(**Same for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
+            "(**One for all**, or **Each its own**), the **Speed**, the **Size**, and what stands **Around the image**.",
             "Press **Save video**. The name and the format, MP4 or GIF among them, are chosen under **Save as**.",
         )),
         Bullets((

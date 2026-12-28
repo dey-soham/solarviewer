@@ -61,7 +61,7 @@ MONTHS = (
     "July", "August", "September", "October", "November", "December",
 )  # fmt: skip
 # What a difference is called under its times
-DIFFERENCES = {"running": "Running difference", "base": "Difference from the base", "ratio": "Ratio to the base"}
+DIFFERENCES = {"running": "Running difference", "base": "Difference from", "ratio": "Ratio to"}
 
 
 # ------------------------------------------------------------ what is shown
@@ -173,6 +173,10 @@ def what_is_shown(pane):
         first = [*of_what, clock]
     elif compared is not None:
         kind, words = DIFFERENCES[compared.kind], in_words(compared)
+        if compared.kind != "running":
+            from_first = pane.difference is not None and not pane.difference.base
+            which = f"{compared.other.time:%H:%M:%S}" if words.clocks else "another image"
+            kind = f"{kind} {'the first image' if from_first else which}"
         sign = f" {SIGNS[compared.kind]} "
         of_what = [part.replace(f" {WORDS[compared.kind]} ", sign) for part in of_what if part != words.times]
         first = [words.clocks or clock, *of_what]

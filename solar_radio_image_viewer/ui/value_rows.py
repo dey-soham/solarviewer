@@ -259,7 +259,8 @@ class _Row(QStyledItemDelegate):
         lines = 1
         if room > 0 and letters.horizontalAdvance(text) > room and " " in text:
             box = QRectF(0, 0, room, _ANY_HEIGHT)
-            lines = max(1, round(letters.boundingRect(box, Qt.TextWordWrap, text).height() / letters.lineSpacing()))
+            needs = letters.boundingRect(box, _wrap(letters, item.data(UNIT), room), text).height()
+            lines = max(1, round(needs / letters.lineSpacing()))
         return max(ROW, math.ceil(letters.height()) + OVER + UNDER) + math.ceil((lines - 1) * letters.lineSpacing())
 
     def paint(self, painter, option, index):
@@ -285,8 +286,8 @@ class _Row(QStyledItemDelegate):
         whole = with_unit(text, unit)
         number = whole.removesuffix(f" {unit}")  # (with a sign, which is as strong as it)
         too_long = letters.horizontalAdvance(whole) > room
-        if too_long and " " in number:
-            painter.drawText(box, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, whole)
+        if too_long and (" " in number or letters.horizontalAdvance(unit) > room):
+            painter.drawText(box, _wrap(letters, unit, room) | Qt.AlignLeft | Qt.AlignTop, whole)
         else:
             shown = letters.elidedText(number, Qt.ElideRight, room)
             painter.drawText(box, Qt.TextSingleLine | Qt.AlignLeft | Qt.AlignTop, shown)
@@ -303,6 +304,13 @@ class _Row(QStyledItemDelegate):
     def sizeHint(self, option, index):
         item = self.parent().item(*_at(index))
         return QSize(math.ceil(QFontMetricsF(self._font(item)).horizontalAdvance(item.text())), self.height(item))
+
+
+def _wrap(letters, unit, room):
+    """How a value goes on in the next line: between its words, or within them where its
+    ``unit`` has one that is longer than the ``room`` for a line."""
+    longest = max(map(letters.horizontalAdvance, (unit or "").split()), default=0)
+    return Qt.TextWordWrap if longest <= room else Qt.TextWrapAnywhere
 
 
 def _at(index):

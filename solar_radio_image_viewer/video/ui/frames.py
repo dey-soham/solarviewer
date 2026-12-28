@@ -42,8 +42,8 @@ TICK, TIME, IMAGE, CONTOURS, LAYERS = range(5)  # the table's columns
 APART = {
     "only subtracted": ("is only subtracted", "are only subtracted"),
     "none before it": ("has none before it", "have none before them"),
-    "the base": ("is the base", "are the bases"),
-    "without a base": ("is without a base", "are without a base"),
+    "the others divided by it": ("is what the others are divided by", "are what the others are divided by"),
+    "nothing to compare with": ("has nothing to compare with", "have nothing to compare with"),
 }
 
 

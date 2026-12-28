@@ -25,7 +25,7 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
-from ...processing.companions import HERE, OnServer, files_of, look
+from ...processing.companions import HERE, OnServer, files_of, look, of_the_kind
 from ...processing.composite import from_saved
 from ...processing.fits_io import is_casa_image, is_spectrum
 from ...processing.image_meta import observation_time
@@ -433,8 +433,10 @@ class FramePlanner(QObject):
                         return result
                     layer["series_files"] = self._sorted_by_time(job, found)
                 else:
-                    path = os.path.join(glob.escape(folder), pattern)
-                    layer["series_files"] = self._sorted_by_time(job, glob.glob(path))
+                    found = glob.glob(os.path.join(glob.escape(folder), pattern))
+                    if os.path.dirname(layer.get("series_like", "")) == folder:
+                        found = of_the_kind(layer["series_like"], found)
+                    layer["series_files"] = self._sorted_by_time(job, found)
                 if layer.get("enabled", True) and not layer["series_files"]:
                     path = posixpath.join(folder, pattern)
                     result.problem = ("No contour files", f"No files match {path}")
@@ -495,7 +497,7 @@ class FramePlanner(QObject):
             files, options = self._compared(job, files, updates, keep, result)
         except NoDifference as e:
             result.problem = ("No frames", str(e))
-            result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "without a base")
+            result.apart = dict.fromkeys(keep, "none before it" if spec.difference == "running" else "nothing to compare with")
             return result
         result.problem = self._why_not_shown(spec, result.facts, image_files)
         if result.problem:
@@ -513,7 +515,7 @@ class FramePlanner(QObject):
             return files, updates
         is_there = is_image if spec.remote is None else spec.remote.is_image
         if spec.difference_base and not is_there(spec.difference_base):
-            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another base under Difference")
+            raise NoDifference(f"There is no image {file_name(spec.difference_base)}: choose another one under Difference")
         times = updates["frame_times"]
         if spec.remote is None:
             frames = frames_of(files, times, lambda: self._superseded(job))
@@ -528,7 +530,7 @@ class FramePlanner(QObject):
         for place, path, other in zip(places, files, others):
             if not other:
                 running = "only subtracted" if path in subtracted else "none before it"
-                result.apart[place] = running if spec.difference == "running" else "the base"
+                result.apart[place] = {"base": "only subtracted", "ratio": "the others divided by it"}.get(spec.difference, running)
         return apply_difference(files, updates, others)
 
     def _planes_of(self, job, paths, result):

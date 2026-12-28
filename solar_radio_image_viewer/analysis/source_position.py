@@ -92,8 +92,8 @@ class SourcePositionPage(CurvesPage):
         "position_angle": ("Position angle", "In which direction from the Sun's centre it is, from solar north through east"),
         "solar_x": ("Solar X", "How far to the west of the Sun's centre it is; below zero to the east"),
         "solar_y": ("Solar Y", "How far to the north of the Sun's centre it is; below zero to the south"),
-        "major": ("Size, major axis", "The longer width at half height of the Gaussian, without the beam's part in it"),
-        "minor": ("Size, minor axis", "The shorter width at half height of the Gaussian, without the beam's part in it"),
+        "major": ("Size, major axis", "The longer width at half height of the Gaussian, without the blur of the beam"),
+        "minor": ("Size, minor axis", "The shorter width at half height of the Gaussian, without the blur of the beam"),
         "peak": ("Peak", "The brightest pixel, or the height of the Gaussian over what is round the source"),
         "x": ("X on the image", "Its pixel in each image, from 0"),
         "y": ("Y on the image", "Its pixel in each image, from 0"),
@@ -288,7 +288,7 @@ class SourcePositionPage(CurvesPage):
         """What the values shown are called, along the plot."""
         if self.quantity not in SIZES:
             return self.label
-        return f"{self.label}, {'without the beam' if self.found_as().startswith('own') else 'as seen'}"
+        return f"{self.label}, {'without the blur' if self.found_as().startswith('own') else 'as seen'}"
 
     def _unknown(self):
         model = self.model
@@ -536,9 +536,13 @@ class SourcePositionPage(CurvesPage):
         self.against_buttons[self.against_time].setChecked(True)
         rows.show_row(self.method_row, self.quantity not in SIZES)  # (a size is that of the Gaussian)
         self.method_buttons[self.method].setChecked(True)
-        known = model.series is not None and self._radius(self.regions[0]) is not None
-        self.length_unit = show_length_unit(self.unit_buttons, known)
-        rows.show_row(self.unit_row, known and SOURCE_QUANTITIES[self.found_as()].unit("") == "arcsec")
+        table = model.table(self.regions[0])
+        known = table is not None and self._radius(self.regions[0]) is not None
+        # (until an image is measured the row is there as for most: what is under it does not move then)
+        waits = table is None or not table.done.any()
+        chosen = show_length_unit(self.unit_buttons, known or waits)
+        self.length_unit = chosen if known else "arcsec"
+        rows.show_row(self.unit_row, (known or waits) and SOURCE_QUANTITIES[self.found_as()].unit("") == "arcsec")
         rows.show_row(self.line_row, self._can_have_line)
 
     # ------------------------------------------------------- the image on screen

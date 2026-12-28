@@ -147,14 +147,9 @@ class DifferenceMixin:
         a cube its plane: ("", 0), the first of them in time, if none."""
         return self.base if self._base_folder == self._folder_stepped_through() else ("", 0)
 
-    def base_in_words(self):
-        """Which image that is, for a sentence of it."""
-        base, plane = self.base_chosen()
-        own = not base or base == self.source_path()
-        name = self.planes()[plane].name if own and plane < self.plane_count > 1 else ""
-        if base:
-            return ", ".join(filter(None, [os.path.basename(base.rstrip("/")), name]))
-        return name if name and len(self._file_list) < 2 else FIRST
+    def first_in_words(self):
+        """Which image "the first image" is, for a sentence of it."""
+        return self.planes()[0].name if self.plane_count > 1 and len(self._file_list) < 2 else FIRST
 
     def _folder_stepped_through(self):
         folder = self._remote_base_dir if self._is_remote_mode else os.path.abspath(self._file_base_dir or ".")
@@ -183,7 +178,7 @@ class DifferenceMixin:
         shown = self.compare_with(self.source_path(), self.plane, ratio)
         if shown:
             how = WORDS[self.difference.kind]
-            self.show_status_message(f"{self.shown_name()} is the base: the others are shown {how} it")
+            self.show_status_message(f"The others are shown {how} {self.shown_name()}")
         return shown
 
     def choose_base(self):
@@ -365,7 +360,7 @@ class DifferenceMixin:
             words = words, words.removesuffix(" UTC")
         elif self.not_compared.startswith(IS_BASE):  # (else nothing would say what the next step does)
             tip = "Step to another image to see the difference, or take another one away…"
-            words = f"The base: the others are shown {WORDS[asked.kind]} it", "The base"
+            words = f"The others are shown {WORDS[asked.kind]} this image", "Shown itself"
         elif self.not_compared:
             words, tip = (f"No difference: {self.not_compared}", "No difference"), "Take another image away…"
         else:
@@ -573,9 +568,12 @@ class DifferenceMenuMixin:
         return pane
 
     def _show_difference(self, kind):
+        """As the menu says it: the first image is the first, whichever was chosen before."""
         pane = self._pane_to_compare()
         if kind == OVER:
             pane.ask_running_over()
+        elif kind in ("base", "ratio"):
+            pane.compare_with("", ratio=kind == "ratio")
         else:
             pane.show_difference(kind)
 
