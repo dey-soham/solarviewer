@@ -174,9 +174,9 @@ class Notice(QFrame):
             part.ensurePolished()  # (their fonts are the style sheet's)
         window, place, layout = self.parentWidget(), self._place(), self.layout()
         over = QRect(place.mapTo(window, QPoint(0, 0)), place.size())
-        margins = layout.contentsMargins()
-        before = margins.left() + self._icon.width() + SPACE_M
-        after = margins.right() + self.close_button.width() + SPACE_S
+        margins, edge = layout.contentsMargins(), self.contentsRect().left()  # (that of its border)
+        before = edge + margins.left() + self._icon.width() + SPACE_M
+        after = SPACE_S + self.close_button.width() + margins.right() + edge
         if not self.link.isHidden():
             after += self.link.sizeHint().width()
         lines = [self.text.sizeHint().width()]
@@ -185,7 +185,7 @@ class Notice(QFrame):
         needed = before + max(lines) + after
         if not self.notes.isHidden():
             wide = max(map(self.notes.fontMetrics().horizontalAdvance, self.notes.text().split("\n")))
-            needed = max(needed, before + wide + 4 + margins.right())
+            needed = max(needed, before + wide + 4 + margins.right() + edge)
         least = min(NARROWEST, over.width() - 2 * SPACE_S)
         width = min(max(needed, least), WIDEST, window.width() - 2 * SPACE_L)
         layout.invalidate()
