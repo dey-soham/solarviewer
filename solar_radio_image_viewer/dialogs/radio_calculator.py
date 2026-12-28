@@ -14,6 +14,8 @@ import logging
 import math
 import os
 import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from typing import NamedTuple
@@ -47,7 +49,7 @@ from ..processing.plasma import (
     plasma_frequency,
     speed_text,
 )
-from ..processing.radio_calculator import JANSKYS_IN_SFU, resolution, seconds_between, seconds_of
+from ..processing.radio_calculator import JANSKYS_IN_SFU, resolution, seconds_between, seconds_of, sun_on
 from ..processing.series_pool import series_pool
 from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.file_facts import day_text
@@ -68,7 +70,7 @@ TITLE = "Solar radio calculator"
 NAMES, FIELDS = 132, 302  # px: the longest name of a value, and what the values stand in
 INSIDE = 11  # px: from the edge of a field to its text, with which the results are in line
 WIDE = SPACE_L + NAMES + SPACE_M + FIELDS + SPACE_L
-HIGH = 570  # px: the first of the sums open, and the names of the others
+HIGH = 596  # px: any one of the sums open, and the names of the others
 LOOK_MS = 150  # an image has been there for so long: it is not one of many gone through
 LATE_MS = 400  # then what is said of the time before is greyed until the Sun is worked out
 DAY_FORMAT = "%Y-%m-%d"
@@ -665,8 +667,20 @@ class _Beam(_Part):
         self._follow()
 
 
+_beside = ThreadPoolExecutor(1, "sun-on-a-day")  # (one: the days that are typed come one after the other)
+
+
+def _ask_for_the_sun(when):
+    """The future that has the SunOn of ``when``. Where sunpy is loaded, as with any image
+    that has a time, that is a matter of 50 ms. Else a process loads it, which takes a second
+    or two: each of them, and the questions go round them."""
+    if "sunpy.coordinates.sun" in sys.modules:
+        return _beside.submit(sun_on, when)
+    return series_pool.submit(sun_on.__module__, sun_on.__name__, when)
+
+
 class _Sun(_Part):
-    """The Sun on a day, seen from the Earth. It is worked out in another process, while
+    """The Sun on a day, seen from the Earth. It is worked out beside the window, while
     one of the parts that show something of it is open."""
 
     changed = pyqtSignal()  # ``sun`` and ``when`` are others
@@ -752,7 +766,7 @@ class _Sun(_Part):
             self._asked = when
             self._is_late.start()
             try:
-                job = series_pool.submit("solar_radio_image_viewer.processing.radio_calculator", "sun_on", when)
+                job = _ask_for_the_sun(when)
             except Exception as e:  # (the program is being closed)
                 logger.info("The Sun was not asked for: %s", e)
                 return
