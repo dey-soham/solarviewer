@@ -246,11 +246,11 @@ class SolarRadioImageTab(
         # Grid style properties
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
 
-        # The Sun grid's and the scale bar's
+        # The solar grid's and the scale bar's
         self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
         self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
 
-        # Initialize RMS box values
+        # Initialize noise box values
         self.current_rms_box = [0, 200, 0, 130]
         self._boxes_in_full = {}  # {(downsample factor, a box in its pixels): what it was made of, in all pixels}
 
@@ -811,7 +811,7 @@ class SolarRadioImageTab(
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range(self.usual_range())
             elif reload_data and self.range_rule:
-                # Other pixels may be there now (another threshold, RMS box
+                # Other pixels may be there now (another threshold, noise box
                 # or resolution): a range found from them is found again
                 self.apply_auto_range(self.range_rule)
             else:

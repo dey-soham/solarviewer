@@ -287,13 +287,13 @@ def box_rms(contour_data, rms_box):
         rms = statistics(contour_data[box[0] : box[1], box[2] : box[3]])[0]["RMS"]
         if rms > 0:
             return rms
-    logger.warning("The RMS box has no signal, using the standard deviation")
+    logger.warning("There is no noise in the noise box: that of the contours is the standard deviation of the whole image")
     return np.nanstd(contour_data)
 
 
 def contour_levels(layer, contour_data, abs_max=None, rms=None):
     """(positive, negative) contour levels of ``layer`` for ``contour_data``:
-    fractions of the peak, multiples of the RMS in its RMS box, or absolute.
+    fractions of the peak, multiples of the RMS in its noise box, or absolute.
     ``abs_max`` / ``rms`` give the peak / RMS to use instead of the data's.
     Negative levels are given with or without their minus. None of either
     sign for data without a value (a ratio with nothing above its threshold):

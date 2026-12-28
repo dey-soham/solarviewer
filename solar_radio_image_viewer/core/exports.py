@@ -246,7 +246,7 @@ def _casa_region(tab):
     from .region_commands import region_image, spec_of
 
     region = tab.selected_region
-    if _is_box(region):  # (all the pixels between those measured, in Fast load too)
+    if _is_box(region):  # (all the pixels between those measured, at a lower resolution too)
         xlow, xhigh, ylow, yhigh = tab.roi_at_full_resolution()
         return f"box[[{xlow}pix, {ylow}pix], [{xhigh - 1}pix, {yhigh - 1}pix]]"
     return casa_line(spec_of(region)._replace(name=""), region_image(tab), "pixels")

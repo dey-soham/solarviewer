@@ -9,9 +9,9 @@ import re
 import numpy as np
 from PyQt5.QtCore import QTimer
 
-from ..remote.browser_parts import size_text
 from ..ui.errors import ask
 from ..ui.styles import set_tone
+from ..utils.sizes import size_text
 from .spectra_common import clock, read_rows, set_usable, utc
 
 logger = logging.getLogger(__name__)

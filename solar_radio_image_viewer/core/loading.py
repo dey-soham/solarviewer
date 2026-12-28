@@ -191,8 +191,8 @@ class LoadingMixin:
         )
 
     def noise_box_in_full(self):
-        """The RMS box in the file's own pixels: where it is without Fast
-        load, so that what is saved or compared is the same with it."""
+        """The noise box in the file's own pixels: where it is at the full
+        resolution, so that what is saved or compared is the same at a lower one."""
         full, factor = self._full_image_shape, getattr(self, "_downsample", 1) or 1
         if factor > 1 and list(self.current_rms_box) == default_rms_box(self.current_image_data.shape):
             return tuple(default_rms_box(full))
@@ -204,9 +204,9 @@ class LoadingMixin:
         return self._boxes_in_full.get((factor, tuple(box)), tuple(round(v * factor) for v in box))
 
     def _rescale_for_fast_load(self):
-        """Fast load was switched and the plane shown will have other pixels:
+        """The resolution was changed and the plane shown will have other pixels:
         everything kept in its pixels goes with them, before the read takes
-        the RMS box and the plot the regions. Returns (the downsample factor
+        the noise box and the plot the regions. Returns (the downsample factor
         to come, what puts everything back)."""
         before = getattr(self, "_downsample", 1) or 1
         full = getattr(self, "_full_image_shape", None)
@@ -239,7 +239,7 @@ class LoadingMixin:
                 item.update(values)
 
         def there(box):
-            """The RMS box ``box`` in the pixels to come: whole ones, so that back in all
+            """The noise box ``box`` in the pixels to come: whole ones, so that back in all
             of them it is what it was there, not a pixel off."""
             if after == 1:
                 return self._box_in_full(before, box)
@@ -364,7 +364,7 @@ class LoadingMixin:
             and uses_rms(read.stokes)
             and tuple(default_rms_box(read.pix.shape)) != rms_box
         ):
-            # A new image's ratios are measured against its own RMS box, not
+            # A new image's ratios are measured against its own noise box, not
             # the previous image's
             rms_box = tuple(default_rms_box(read.pix.shape))
             if read.rms_box != rms_box:  # read ahead
@@ -409,7 +409,7 @@ class LoadingMixin:
 
         if pix is not None:
             nx, ny = pix.shape  # the image is indexed [x, y]
-            # Only auto adjust RMS box dimensions when loading a new image:
+            # Only auto adjust noise box dimensions when loading a new image:
             # a band along the bottom, inset from the sides
             if auto_adjust_rms:
                 self.current_rms_box = default_rms_box(pix.shape)
@@ -417,7 +417,7 @@ class LoadingMixin:
             if self.solar_disk_auto_compute:
                 self.solar_disk_center = None  # (found anew when it is drawn)
 
-            # Make sure RMS box is within image bounds
+            # Make sure noise box is within image bounds
             if self.current_rms_box[1] > nx:
                 self.current_rms_box[1] = nx
             if self.current_rms_box[3] > ny:

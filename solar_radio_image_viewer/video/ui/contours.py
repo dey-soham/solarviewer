@@ -131,7 +131,7 @@ class ContoursMixin:
     def _layers_to_draw(self):
         """The contour layers as options for the frames: where the levels of
         those of the image itself go by its noise, it is measured in the
-        image's RMS box, if there is one, as in the main window."""
+        image's noise box, if there is one, as in the main window."""
         return [
             dict(layer, use_default_rms_region=False, rms_box=self.rms_box)
             if self.rms_box

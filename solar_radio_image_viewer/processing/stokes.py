@@ -9,7 +9,7 @@ A correlation plane is a product of its own, and an image of correlations
 also yields the standard parameters its pairs make (I = (RR + LL) / 2 ...).
 
 Planes are 2D arrays indexed [x, y] (CASA's order, drawn transposed), and an
-RMS box is (x1, x2, y1, y2) in the same pixels.
+noise box is (x1, x2, y1, y2) in the same pixels.
 """
 
 import logging
@@ -236,7 +236,7 @@ def product_unit(stokes, unit):
 
 
 def uses_rms(stokes):
-    """Whether the ``stokes`` product is thresholded against the RMS box."""
+    """Whether the ``stokes`` product is thresholded against the noise box."""
     return stokes not in STANDARD_STOKES and stokes not in CORRELATIONS and stokes != "L"
 
 
