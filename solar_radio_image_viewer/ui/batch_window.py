@@ -255,10 +255,8 @@ class BatchWindow(WorkWindow):
         return self.files_page
 
     # -------------------------------------------------- the folder and the names
-    def add_places(self, add_row=None):
-        """The rows that say where the new files go and what they are called (by
-        ``add_row``, that of a block, say)."""
-        add_row = add_row or self.add_row
+    def add_places(self):
+        """The rows that say where the new files go and what they are called."""
         self.out_dir_edit = PathEdit()
         self.out_dir_edit.setPlaceholderText("A folder")
         self.out_dir_edit.setToolTip(
@@ -271,9 +269,9 @@ class BatchWindow(WorkWindow):
             button.setToolTip("Choose another folder")
             button.setCursor(Qt.PointingHandCursor)
         self.output_pattern_edit = NameEdit()
-        add_row("Save in", self.out_dir_edit)
+        self.add_row("Save in", self.out_dir_edit)
         self.names_note = hint()
-        self._names_label = add_row("Names", self.output_pattern_edit, note=self.names_note)
+        self._names_label = self.add_row("Names", self.output_pattern_edit, note=self.names_note)
         for edit, name in ((self.out_dir_edit, "Save in"), (self.output_pattern_edit, "Names of the new files")):
             edit.setAccessibleName(name)
             edit.textChanged.connect(self._settle_soon)
