@@ -90,7 +90,7 @@ class CompositeControlsMixin(CombineMixin):
         Helioviewer fetched."""
         option = choice.option
         if option is not None and not (option.path or option.source or option.layers):  # (a file)
-            path = choose_image(self, TITLES[choice.kind], self.source_folder())
+            path = choose_image(self, TITLES[choice.kind], self.source_folder(), "Add")
             if not path:
                 return
             choice = choice._replace(options=(option._replace(path=path),), chosen=(0,))
@@ -111,7 +111,7 @@ class CompositeControlsMixin(CombineMixin):
 
     def _make_of_files(self):
         """The image with files that the user chooses."""
-        paths = choose_images(self, "Images for a composite", self.source_folder())
+        paths = choose_images(self, "Images for a composite", self.source_folder(), "Add")
         if paths:
             self.composite_with(paths)
 
