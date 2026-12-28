@@ -444,7 +444,6 @@ SUVI_NATIVE = {"2": 240, "1b": {"94": 40, "131": 80, "171": 120, "195": 35, "284
 COUNT_TIMEOUT_S = 600  # an MDI day is searched hour by hour
 THROUGHPUT_MB_S = {"vso": 1.5, "jsoc": 4.0}
 JSOC_STAGING_S = 60
-FOUND_FORMAT = "%Y-%m-%dT%H:%M:%S"  # of the times the archive's answer lists
 SETTINGS_GROUP = "SolarDownloader"
 # The missions' first and last days are not to the day those of the archive:
 # this near to them it is asked all the same
@@ -1209,7 +1208,7 @@ class SolarSide(DownloadSide):
         till it has said."""
         if self._found is None or self._found[0] != self._count_key:
             return None
-        return sorted(datetime.strptime(when, FOUND_FORMAT) for when in self._found[1])
+        return self._found[1]
 
     def estimate(self, found=None):
         """What the form asks for: count, size and time, None where it
@@ -1543,7 +1542,7 @@ class SolarSide(DownloadSide):
         self._count_worker.start()
 
     def _archive_answered(self, key, times):
-        """``times`` of the images the archive has, None when it did not
+        """``times`` (ISO) of the images the archive has, None when it did not
         answer."""
         if key != self._count_key:
             return
@@ -1555,9 +1554,10 @@ class SolarSide(DownloadSide):
         elif further:
             self._further += 1
         else:
-            self._found = key, times
+            # (read once: a week of AIA is 50,000 images, and every change of the form asks for them)
+            self._found = key, sorted(map(datetime.fromisoformat, times))
             if times and self._asked()[1] < datetime.utcnow() - timedelta(days=2):  # (nothing is added there any more)
-                self._answers[key] = times
+                self._answers[key] = self._found[1]
         self.update_summary()
         if further:
             self._ask_archive()

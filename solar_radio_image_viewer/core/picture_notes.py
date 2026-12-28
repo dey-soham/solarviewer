@@ -315,7 +315,7 @@ class PictureNotesMixin:
         """The picture on the canvas, empty without one."""
         if self._nav_axes() is None:
             return QRect()
-        return self._region_layer.axes_rect().toAlignedRect() & self.canvas.rect()
+        return self._region_layer.axes_rect().toRect() & self.canvas.rect()  # (where its frame is painted)
 
     def _tool_card_at(self):
         """Where the card of the tool in the hand is on this canvas, or None."""

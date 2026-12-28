@@ -98,6 +98,11 @@ class Option(NamedTuple):
     stays: bool = False  # it is this image at every step, not the nearest of its kind
     title: str = ""  # what the row is called with it, in the place of its title
 
+    @property
+    def which(self):
+        """What tells it from the others of its row: two images can have one name."""
+        return self.path, self.source, self.name, self.stays
+
 
 A_FILE = Option("Image file…", "A FITS file or CASA image you choose")
 
@@ -171,7 +176,7 @@ def _as_it_stands(row, shown, picked):
         same = picked is not None and picked[0] == row.options
         return row._replace(chosen=picked[1]) if same else row
     can = [i for i, option in enumerate(row.options) if not option.why]
-    last = next((i for i in can if picked in (i, row.options[i].name)), None)
+    last = next((i for i in can if picked in (i, row.options[i].source or row.options[i].name)), None)
     first_is_open = bool(row.options[can[0]].path)  # (which is what is wanted now, whatever was the last time)
     return row._replace(chosen=(can[0] if last is None or first_is_open else last,))
 
@@ -185,7 +190,7 @@ def to_remember(choice):
         return choice.options, choice.chosen
     if choice.kind == "times":
         return choice.chosen[0]
-    return choice.option.name if choice.option and not choice.option.path else None
+    return (choice.option.source or choice.option.name) if choice.option and not choice.option.path else None
 
 
 def _frequencies(shown, around):
@@ -248,8 +253,7 @@ def _euv(shown, around=None):
     if _is_looked_for(shown, "euv"):
         return Choice("euv", LOOKING, title, looking=True, possible=False)
     said = f"Nearest {shown.clock}, {FROM_HELIOVIEWER}"
-    options = *of_open_images(shown, "euv"), *_from_helioviewer(shown, EUV, said), A_FILE
-    return Choice("euv", said, title, options=options)
+    return Choice("euv", said, title, options=_of_a_kind(shown, "euv", EUV, said))
 
 
 def _corona(shown, around=None):
@@ -260,9 +264,18 @@ def _corona(shown, around=None):
     if shown.kind == "radio" and "euv" not in shown.under:
         middle = _in_the_middle(shown)
         said = f"{middle.name} in its middle, {FROM_HELIOVIEWER}" if middle else said
-    options = *of_open_images(shown, "corona"), *_from_helioviewer(shown, CORONAGRAPHS, said), A_FILE
+    options = _of_a_kind(shown, "corona", CORONAGRAPHS, said)
     options = tuple(one for one in options if one.name != shown.name or one.path)
     return Choice("corona", said, title, options=options)
+
+
+def _of_a_kind(shown, kind, names, said):
+    """The Options of a picture of this ``kind``: those that are open, those of the
+    instruments ``names`` of Helioviewer, a file."""
+    there, fetched = of_open_images(shown, kind), _from_helioviewer(shown, names, said)
+    if there:  # (the names alone would not say which is which)
+        fetched = [one._replace(listed=f"{one.name}, {FROM_HELIOVIEWER}") for one in fetched]
+    return *there, *fetched, A_FILE
 
 
 def _in_the_middle(shown):
@@ -358,15 +371,16 @@ def from_it(shown, time):
 def _from_helioviewer(shown, names, said):
     """An Option for each of these instruments of Helioviewer."""
     from ..helioviewer_catalog import KNOWN_SOURCES, named
+    from .composite_words import source_name
 
     options = []
-    for name in names:
-        why, source = "", named(KNOWN_SOURCES, name)
+    for source in names:
+        why, name, known = "", source_name(source), named(KNOWN_SOURCES, source)
         if shown.time is None:
             why = "The image on screen does not say when it was taken"
-        elif not source.covers(shown.time.date()):
-            why = f"Helioviewer has {name} {source.date_note(shown.time.date())}"
-        options.append(Option(name, said, why, source=name))
+        elif not known.covers(shown.time.date()):
+            why = f"Helioviewer has {name} {known.date_note(shown.time.date())}"
+        options.append(Option(name, said, why, source=source))
     return options
 
 

@@ -15,6 +15,7 @@ from PyQt5.QtGui import QColor, QKeySequence
 from PyQt5.QtWidgets import QApplication, QButtonGroup, QPushButton, QShortcut, QStackedWidget, QToolButton
 
 from ..dialogs.form import readable_number
+from ..processing.figure_colours import figure_palette
 from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.icons import set_icon
@@ -140,22 +141,19 @@ def write_csv(path, profile):
             out.write(f"{x:.6f},{v:.6g}\n" if p.has_axis else f"{int(x)},{v:.6g}\n")
 
 
-def write_figure(path, profile, view):
-    """The part of ``profile`` in ``view`` (from, to) as the figure file
-    ``path``, in a plain light style whatever the application's theme; off
-    the GUI thread."""
-    from .spectra_figures import DAY0, INK, light_figure, name_frequencies, name_times, plain, with_source
+def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
+    """The part of ``profile`` in ``view`` (from, to) on the empty ``figure``."""
+    from .spectra_figures import DAY0, Values, name_frequencies, name_times, plain
 
     p = profile
-    fig = light_figure(8, 4.5, dpi=150)
-    ax = fig.add_subplot(111)
+    ax = figure.add_subplot()
     timed = p.along_time and p.has_axis
     x, y = p.broken
 
     def place(values):
         return DAY0 + np.asarray(values) / 86400.0 if timed else np.asarray(values)
 
-    ax.plot(place(x), y, color="#4f46e5", linewidth=1.2)
+    ax.plot(place(x), y, color=figure_palette(dark)["curve"] if dark else "#4f46e5", linewidth=1.2)
     ax.set_xlim(*place(view))
     ax.set_ylim(*fitted(profile, view))
     if timed:
@@ -165,10 +163,12 @@ def write_figure(path, profile, view):
     else:
         ax.set_xlabel("Sample" if p.along_time else "Channel")
     ax.set_ylabel(p.values_name)
-    ax.set_title(p.title, color=INK, fontsize=10)
-    ax.grid(True, alpha=0.3, color="#b0b0b0", linewidth=0.8)
-    plain([ax])
-    fig.savefig(path, metadata=with_source(path, p.title, p.source))
+    ax.yaxis.set_major_formatter(Values())
+    if title:
+        ax.set_title(p.title)
+    if grid:
+        ax.grid(True, alpha=0.3, color="#b0b0b0", linewidth=0.8)
+    plain([ax], dark)
 
 
 def fitted(profile, view):
@@ -357,7 +357,7 @@ class ProfileWindow(ViewWindow):
         self.add_step(self.wholeBtn)
         self.add_step("Save CSV…", self.save_csv).setToolTip("All of the curve's values, with their times or frequencies")
         self.add_step("Save figure…", self.save_plot, main=True).setToolTip(
-            "The part of the curve in view, as PNG, PDF or SVG")
+            "The part of the curve in view, for a paper, a slide or the web")
 
         self.plots = [ProfilePlot(along_time=True), ProfilePlot(along_time=False)]
         self.stack = QStackedWidget()
@@ -450,31 +450,36 @@ class ProfileWindow(ViewWindow):
         self.status_line.pointed.show_words([Word("", place), Word("", value)] if place else [])
 
     # --------------------------------- Files ------------------------------------
-    def save_csv(self):
-        self._save("CSV", ".csv", "CSV (*.csv)", lambda profile, _: lambda path: write_csv(path, profile))
+    def _name_of_file(self):
+        """What files of the curve shown are named after: the spectrum, and where
+        the curve was taken."""
+        profile = self._plot().profile
+        place = "".join(c for c in profile.place if c.isalnum() or c in ".-")
+        return f"_{profile.kind.lower().replace(' ', '')}_{place}"
 
     def save_plot(self):
-        self._save(
-            "figure", ".png", "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;JPEG (*.jpg)",
-            lambda profile, view: lambda path: write_figure(path, profile, view),
+        """The curve shown as a figure: a window asks how it is to look."""
+        from ..dialogs.figure_window import save_plot
+        from .spectra_save_figure import OfProfile
+
+        plot = self._plot()
+        save_plot(
+            self, OfProfile(plot, plot.profile, plot.viewRange()[0]), self._viewer.path_to_save(self._name_of_file())
         )
 
-    def _save(self, what, extension, filters, writer):
-        """Ask for a file and write the curve shown to it, off the GUI thread."""
-        profile, view = self._plot().profile, self._plot().viewRange()[0]
+    def save_csv(self):
+        """The values of the curve shown, off the GUI thread."""
+        profile = self._plot().profile
         kind = profile.kind.lower()
-        place = "".join(c for c in profile.place if c.isalnum() or c in ".-")
         path = self._viewer._ask_save_path(
-            self, f"Save {kind} as {what}" if what == "CSV" else f"Save {what}",
-            f"_{kind.replace(' ', '')}_{place}{extension}", filters,
-            (".csv",) if what == "CSV" else (".png", ".pdf", ".svg", ".jpg", ".jpeg"),
+            self, f"Save {kind} as CSV", f"{self._name_of_file()}.csv", "CSV (*.csv)", (".csv",)
         )
         if not path:
             return
-        write = writer(profile, view)
         try:
             self._viewer._server_work(
-                f"Saving {os.path.basename(path)}…", lambda _, cancelled: write_replacing(path, write, cancelled), self
+                f"Saving {os.path.basename(path)}…",
+                lambda _, cancelled: write_replacing(path, lambda part: write_csv(part, profile), cancelled), self,
             )
         except Exception as e:
             if type(e).__name__ == "Cancelled":

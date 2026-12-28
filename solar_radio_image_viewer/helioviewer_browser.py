@@ -612,6 +612,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.beside_btn = self.head.add_step("Beside it", self.use_beside, icon="columns-2")
         self.use_menu = self.use_in_viewer_menu()
         self.use_split = self.head.add_step(SplitButton("Put under my image", "combine", self.use_main, self.use_menu, main=True))
+        self.use_split.arrow.setAccessibleName("More ways to use the image")  # (what the button says changes)
+        self.use_split.arrow.setToolTip("As contours, in a tab of its own, and in full size")
         self._use_way = "under"  # what its main button does: "under", "beside" or "tab"
 
     @staticmethod
@@ -862,6 +864,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             # The whole day, until the movie gives its first and last frames
             self._check_span(None)
             self.set_time(datetime.combine(target.movie_day, time(12)))
+            self._focus = None  # (no time of it was asked for)
         else:
             known = False
         self._show_mark()
@@ -956,8 +959,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self._open_state, self.open_image = state, found
         if found is not None and found.when is not None and (self.mark is None or self.mark[0] == YOUR_IMAGE):
             self.mark = (YOUR_IMAGE, found.when)
-        if self.target.fov is None:
-            self.radio_fov = found.view if found is not None else None
+        view = found.view if found is not None else None
+        if self.target.fov is None and (view is not None or self.field_key != AS_IMAGE):  # (one that is shown stays, when its image has gone)
+            self.radio_fov = view
         self._show_mark()
         if self.plan is not None or self.frames:
             self._offer_overlays()
@@ -998,8 +1002,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def _offer_fields(self):
         source = self.selected_source()
         near = not isinstance(source, catalog.Source) or source.near_earth
-        region = self.open_image.region if self.open_image is not None else None
-        self.column.field.fill(self.radio_fov is not None and near, region is not None and near, self.field_key == DRAWN)
+        image = near and self.radio_fov is not None
+        region = near and self.open_image is not None and self.open_image.region is not None or self.field_key == ROUND_REGION
+        self.column.field.fill(image, region, self.field_key == DRAWN)
         self.column.field.show_field(self.field_key)
 
     def changeEvent(self, event):
@@ -1327,7 +1332,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         when = frame.observed if frame is not None else self._focus
         if when is not None and not (self.time_edit.hasFocus() and self.time_edit.isModified()):
             self.time_edit.setText(f"{when:%Y-%m-%d %H:%M:%S}")
-        self.time_edit.setToolTip(self._provenance_tip(frame) if frame is not None else "")
+        self.time_edit.setToolTip(self._time_tip(frame))
+        self.readout.set_origin(self._origin(frame))
         words, far, back = "", False, None
         if frame is not None and self.lwa_mode:
             words = self.frame_notes.get(frame.index, "")
@@ -1348,7 +1354,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             seen = f"seen from {self.view.observer}"
             words = f"{words} · {seen}" if words else seen[:1].upper() + seen[1:]
         self.head.set_subject(words, back, "Back to it")
-        self.head.subject.setToolTip(words)
+        mark = f"{self._mark_words()}: {self.mark[1]:%Y-%m-%d %H:%M:%S} UTC" if self.mark is not None else ""
+        self.head.subject.setToolTip(mark[:1].upper() + mark[1:])
         set_tone(self.head.subject, "warning" if far else None)
         self.earlier_btn.setEnabled(frame is not None and (not self.movie or self.current > 0))
         self.later_btn.setEnabled(frame is not None and (not self.movie or self.current < len(self.frames) - 1))
@@ -1357,20 +1364,31 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         name = f"{self.source_name()}, {when:%Y-%m-%d} — " if self.frames and when is not None else ""
         self.setWindowTitle(f"{name}{TITLE}")
 
-    def _provenance_tip(self, frame) -> str:
-        lines = [f"Observed {frame.observed:%Y-%m-%d %H:%M:%S} UTC"]
+    def _time_tip(self, frame) -> str:
+        """What the field is for, and what else there is to say of the time in it."""
+        tip = "Time of the image, UTC: type another one, or pick a day, and the image nearest to it is shown"
+        if frame is None:
+            return tip
+        about = []
         if frame.wanted != frame.observed:
-            lines.append(f"Asked for {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
+            about.append(f"Asked for {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
         subtracted = self._reference_of(frame.index)
         if subtracted is not None:
-            lines.append(f"Minus the image of {self.frames[subtracted].observed:%H:%M:%S} UTC")
+            about.append(f"Minus the image of {self.frames[subtracted].observed:%H:%M:%S} UTC")
         if self.lwa_mode:
-            lines.append(self.frame_notes.get(frame.index, ""))
-            return "\n".join(line for line in lines if line)
-        lines.append(f"Image id {frame.image_id if frame.image_id is not None else 'not looked up yet'} · source {frame.source_id}")
-        lines.append(f"{frame.image_scale:.4g}″/px · scale correction {frame.scale_correction:.4f} · {frame.width:,} × {frame.height:,} px at ({frame.x0:g}, {frame.y0:g})″")
-        lines.append(frame.url)
-        return "\n".join(lines)
+            about.append(self.frame_notes.get(frame.index, ""))
+        about = "\n".join(filter(None, about))
+        return f"{tip}\n\n{about}" if about else tip
+
+    def _origin(self, frame) -> str:
+        """Which image of the archive ``frame`` is, and what was asked of it."""
+        if frame is None or self.lwa_mode:
+            return ""
+        number = f"Image {frame.image_id} of source" if frame.image_id is not None else "Source"
+        return (
+            f"{number} {frame.source_id} at Helioviewer, {frame.width:,} × {frame.height:,} px about ({frame.x0:g}, {frame.y0:g})″, "
+            f"scale correction {frame.scale_correction:.4f}\n\n{frame.url}"
+        )
 
     # ------------------------------------------------------------ the instruments
 
@@ -1471,6 +1489,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         if key == DRAW:
             self.toggle_box()
             return
+        if key == ROUND_REGION and (self.open_image is None or self.open_image.region is None):
+            return  # (it has gone since: where it was is shown)
         self._set_field(key, self._region_of_image() if key == ROUND_REGION else None)
         self._show_look()
 
@@ -2057,7 +2077,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             self._say_strip()
             return
         block.tell(f"{span_text(start, end)}\n{said}", "Make a movie")
-        self.movie_btn.setToolTip(f"A movie of {span_text(start, end)}\n{said}\n(Space; the block Movie at the right has the span)")
+        self.movie_btn.setToolTip(f"Make a movie (Space): {span_text(start, end)}, {said[0].lower()}{said[1:]}\nThe block Movie at the right has the span")
 
     def _view_of_movie(self) -> View:
         """The view that a movie would have now."""

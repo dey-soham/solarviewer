@@ -46,6 +46,7 @@ LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 GET_DATA = "get data"
 CONVERT = "convert files"
 MOVE_SUN = "move the sun"  # the window
+MEASUREMENT_SETS = "measurement sets"
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
@@ -53,7 +54,7 @@ WINDOWS = {
     "TimeSeriesWindow": LIGHT_CURVES, "OpenWindow": OPEN, "RemoteFileBrowser": OPEN, "ConnectionDialog": CONNECT,
     "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
-    "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN,
+    "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN, "DynamicSpectraDialog": MEASUREMENT_SETS,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
@@ -115,6 +116,7 @@ GROUPS = (
         Row(("Arrow keys", "Home", "End", "Page"), "Go from picture to picture; with Shift, select them on the way", "overview"),
         Row(("Enter", "Double-click"), "Show that image", "overview"),
         Row(("Esc",), "Go back to the image it was opened from", "overview"),
+        Row(("Digits",), "Type a time or a number: find that image and go to it", "overview"),
         Row(("Ctrl+Space", "Ctrl+Click"), "Select one more, or one less", "overview"),
         Row(("Ctrl+A", "Drag"), "Select all of them, or those the box touches", "overview"),
         Row(("Ctrl+C",), "Copy the names of the selected images", "overview"),
@@ -230,6 +232,9 @@ GROUPS = (
         Row(("Ctrl+F",), "Show the names with some letters in them only"),
         Row(("Ctrl+Tab",), "The files of the server that is connected, or those of this computer", "remote ssh"),
         Row(("F5",), "Read the folder again"),
+        Row(("Esc",), "Stop fetching; else empty the filter, or close the window"),
+        Row(("Ctrl+W",), "Close the window"),
+        Row(("F1",), "These keys"),
     ), OPEN),
     Group("Connect to a server", (
         Row(("Enter",), "Connect", "remote ssh"),
@@ -237,6 +242,8 @@ GROUPS = (
         Row(("F2",), "Give that server another name", "remote ssh rename"),
         Row(("Delete",), "Take that server out of the list", "remote ssh remove"),
         Row(("Esc",), "Stop connecting; else close the window", "remote ssh cancel"),
+        Row(("Ctrl+W",), "Close the window"),
+        Row(("F1",), "These keys"),
     ), CONNECT),
     Group("Calibration tables", (
         Row(("T",), "Amplitude or phase"),
@@ -283,6 +290,14 @@ GROUPS = (
         Row(("Arrow keys",), "On the picture: move the image by a pixel, with Shift by ten"),
         Row(("Double-click",), "Open a new file, on its row, in a new tab"),
     ), MOVE_SUN),
+    Group("Dynamic spectra from Measurement Sets", (
+        Row(("Enter",), "Create the spectrum; once it is there, open it"),
+        Row(("Enter",), "In the fields Data and Container: read the data"),
+        Row(("Ctrl+O",), "Choose the data"),
+        Row(("F5",), "Read the data again"),
+        Row(("Esc", "Ctrl+W"), "Close the window. It asks while a run goes on here; a job on a server goes on"),
+        Row(("F1",), "These keys"),
+    ), MEASUREMENT_SETS),
 )
 
 # The few that are shown on the picture, for who begins
