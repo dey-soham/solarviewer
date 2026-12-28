@@ -1216,7 +1216,7 @@ class RadioSpectraTabMixin:
 
     def _create_radio_spectra_tab(self, tab):
         self._spectra_paths = {}
-        self._spectra_wanted = set()  # the days whose spectra were asked for by themselves
+        self._spectra_wanted = set()  # the days whose spectra were asked for, to the end or till somebody pressed Stop
         self._spectrum_file = None  # what is being written for the window Dynamic spectrum
         self._spectrum_viewer = None
         self._lanes_coming = set()  # the sources of a date that is decoding, which keep the lanes' heights
@@ -1518,6 +1518,7 @@ class RadioSpectraTabMixin:
             return
 
         self._spectra_date = day
+        self._spectra_wanted.add(day)
         self._lanes_coming = set()
         keys = [key for key in expected_sources(day) if sources is None or key in sources]
         if sources is None:
@@ -1634,6 +1635,7 @@ class RadioSpectraTabMixin:
             return False
         abandon(self.dh_worker)  # (its last word can still be in the queue with its thread gone)
         self.dh_worker = None
+        self._spectra_wanted.discard(self._spectra_date)  # (cut short: asked for again when they are looked at)
         self.end_job("spectra")
         for key, lane in self.spectrum_lanes.items():
             if lane.state == WAITING and key not in self._spectra_paths:
@@ -1645,8 +1647,10 @@ class RadioSpectraTabMixin:
         return True
 
     def cancel_dh_spectra(self):
-        """Cancel: what has arrived stays, and what was here already comes back."""
+        """Cancel: what has arrived stays, and what was here already comes back.
+        They are not asked for again by themselves."""
         self.stop_dh_spectra()
+        self._spectra_wanted.add(self._spectra_date)
         for key in expected_sources(self._spectra_date):
             path = _noaa_cache.load_spectra_or_context(self._spectra_date, key)
             if path and key not in self._spectra_paths:

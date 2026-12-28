@@ -18,6 +18,10 @@ from PyQt5.QtWidgets import (
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_S
 from ..ui.widgets import segmented
 
+EVENTS, LISTS, SPECTRA, IMAGES, CMES, REGIONS, INDICES = (
+    "Events", "Flare lists", "Radio spectra", "Images", "CMEs", "Regions", "Indices"
+)  # fmt: skip
+
 
 class SharedLine(QWidget):
     """``first``, and at the end of its line what ``offer`` gives it; that has a

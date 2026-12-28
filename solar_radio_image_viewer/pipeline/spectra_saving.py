@@ -61,10 +61,10 @@ class SpectraSavingMixin:
 
     Host attributes/methods used:
 
-    ``_apply_keeps``, ``_apply_masks``, ``_apply_set``, ``_bandpass_method``,
-    ``_bandpass_scope``, ``_bin``, ``_binned``, ``_binned_axes``,
-    ``_calculate_window_samples``, ``_channel_count``, ``_could_not``,
-    ``_folder_here``, ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
+    ``_apply_masks``, ``_apply_set``, ``_bandpass_method``, ``_bandpass_scope``,
+    ``_bin``, ``_binned``, ``_binned_axes``, ``_calculate_window_samples``,
+    ``_channel_count``, ``_could_not``, ``_flags_of``, ``_folder_here``,
+    ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
     ``_global_masked_freq_indices``, ``_header_of``, ``_image``,
     ``_image_index``, ``_image_label``, ``_image_name``,
     ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``, ``_masked``,
@@ -72,8 +72,9 @@ class SpectraSavingMixin:
     ``_only_preview``, ``_original_data``, ``_page_origin``, ``_range``,
     ``_remote``, ``_rfi_enabled``, ``_rfi_options``, ``_rfi_page_flags``,
     ``_rfi_settings``, ``_server``, ``_server_work``, ``_shown_raw``,
-    ``_time_axis``, ``_time_dim``, ``_total_pages``, ``_without_background``,
-    ``canvas``, ``current_filename``, ``cursorReadout``, ``hdul``, ``logger``
+    ``_spares_fronts``, ``_time_axis``, ``_time_dim``, ``_total_pages``,
+    ``_without_background``, ``canvas``, ``current_filename``,
+    ``cursorReadout``, ``hdul``, ``logger``
     """
 
     # ------------------------------------------------------- where to save
@@ -520,10 +521,7 @@ class SpectraSavingMixin:
                         stddev = None
                         if noise is not None:
                             stddev = self._noise_rows(noise, start, start + len(data), cache=False)
-                    flags, without_edges = search(data, settings, stddev)
-                    if without_edges is not None and self._spares_fronts():
-                        flags = without_edges
-                flags = self._apply_keeps(flags, times)
+                    flags, _ = self._flags_of(*search(data, settings, stddev), times)
                 data[flags] = np.nan
         data = self._apply_masks(data, times)
         if settings is not None and fill_mode != "blank" and flags is not None and flags.any():
