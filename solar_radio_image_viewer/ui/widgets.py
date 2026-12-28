@@ -447,9 +447,17 @@ def breakable(text, at="/_.-", longest=0):
     return text
 
 
+def whole_options(command):
+    """``command`` with its options in one piece in a wrapped label, which breaks a line
+    after a hyphen as well: "--" at the end of one, "upgrade" on the next."""
+    return re.sub(r"(?<!\S)(-+)", "\\1\u2060", command)
+
+
 def start_clean_copies(app):
-    """What is copied in ``app`` has no places to break at (``breakable``) in it: a
-    path or a command with one, which nobody sees, does not work where it is pasted."""
+    """What is copied in ``app`` has no places to break at (``breakable``) in it, nor any
+    where it must not break (``whole_options``): a path or a command with one, which
+    nobody sees, does not work where it is pasted."""
+    unseen = str.maketrans("", "", "\u200b\u2060")
 
     def clean(mode):
         # (asked for anew: Qt made it, and held by its own handlers alone it would go in
@@ -457,8 +465,8 @@ def start_clean_copies(app):
         board = app.clipboard()
         ours = board.ownsClipboard() if mode == QClipboard.Clipboard else board.ownsSelection()
         text = board.text(mode) if ours else ""
-        if "\u200b" in text:
-            board.setText(text.replace("\u200b", ""), mode)
+        if text.translate(unseen) != text:
+            board.setText(text.translate(unseen), mode)
 
     # (a moment later: Qt is still busy with what was copied)
     app.clipboard().dataChanged.connect(lambda: QTimer.singleShot(0, lambda: clean(QClipboard.Clipboard)))

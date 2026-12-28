@@ -12,7 +12,7 @@ from .activity import Spinner
 from .icons import IconLabel, set_icon
 from .notice import TONE_ICONS
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_mono
-from .widgets import WrappedLabel
+from .widgets import WrappedLabel, whole_options
 
 SIGN = 20  # pixels
 
@@ -126,10 +126,11 @@ class ToCopy(QFrame):
         self.setText(text)
 
     def text(self):
-        return self.label.text()
+        return self._text
 
     def setText(self, text):
-        self.label.setText(text)
+        self._text = text
+        self.label.setText(whole_options(text))
         set_icon(self.button, "copy")
 
     def _copy(self):

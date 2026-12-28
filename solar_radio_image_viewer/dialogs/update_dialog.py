@@ -102,6 +102,21 @@ class _Notes(QTextBrowser):
         document.setTextWidth(self.viewport().width())
         return ceil(document.size().height()) + self.height() - self.viewport().height()
 
+    def without_a_cut_line(self, tall):
+        """``tall`` pixels, or less of them by the line that they would cut. (As wide as
+        ``height_at`` was told.)"""
+        frame, fits = self.height() - self.viewport().height(), tall
+        block = self.document().begin()
+        while block.isValid():
+            top, lines = self.document().documentLayout().blockBoundingRect(block).y(), block.layout()
+            for line in map(lines.lineAt, range(lines.lineCount())):
+                end = ceil(top + line.y() + line.height()) + frame
+                if end > tall:
+                    return fits
+                fits = end
+            block = block.next()
+        return tall
+
 
 class UpdateDialog(SnugDialog):
     """Whether there is a newer version, what is new in it, and the update itself."""
@@ -292,8 +307,8 @@ class UpdateDialog(SnugDialog):
         rest -= block.heightForWidth(width) if block.hasHeightForWidth() else block.sizeHint().height()
         rest += block.open_height() if block.is_open() else block.head.sizeHint().height()
         room = available_size(self).height() - TITLE_BAR - rest
-        says = self.notes_view.height_at(width)
-        self.notes_view.setMinimumHeight(min(says, max(NOTES_LEAST, min(NOTES_HEIGHT, room))))
+        says, tall = self.notes_view.height_at(width), max(NOTES_LEAST, min(NOTES_HEIGHT, room))
+        self.notes_view.setMinimumHeight(says if says <= tall else self.notes_view.without_a_cut_line(tall))
 
     def _show_by_hand(self, by_hand):
         """What to do instead of Update now: its words, then the command if it names one."""
