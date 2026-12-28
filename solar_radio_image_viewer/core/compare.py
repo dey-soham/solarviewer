@@ -1162,9 +1162,9 @@ class ImagePage(QWidget):
         self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
-            stack.removeWidget(widget)
-            theme_manager.forget_with(widget)  # (each may be the last to go)
-            discard(widget)
+            stack.removeWidget(widget)  # (it stays its child until it is deleted: without a parent Qt would
+            theme_manager.forget_with(widget)  # give all in it their look once more. Each may be the last to go)
+            widget.deleteLater()
         if self._active is pane:
             self._active = None
             # The nearest pane after it takes over, else the nearest before
@@ -1173,8 +1173,9 @@ class ImagePage(QWidget):
             self.set_active_pane(after[0] if after else before[-1])
         pane.cleanup()
         self._grid.removeWidget(frame)
+        frame.hide()
         theme_manager.forget_with(frame)
-        discard(frame)
+        frame.deleteLater()
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
         if len(self.panes) == 1 and not self._active.linked:
