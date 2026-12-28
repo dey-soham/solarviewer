@@ -35,7 +35,7 @@ from .compare import PAGES, PANES
 from .composite_controls import NOT_OF_THIS, needs_of
 from .light_curve import CURVES
 from .moved import MOVED, PREFERENCES, Now
-from .places import BETWEEN, COMMANDS, menu_path
+from .places import BETWEEN, CHOICES, COMMANDS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
 from .session import SUFFIX
@@ -244,9 +244,9 @@ def _of_commands(window):
         if name in OF_A_SERVER and not served:
             why_not = SERVER_NEEDED
         state = ""
-        if action.isCheckable():
-            chosen = bool(action.property("one_of"))
-            state = ("in use" if chosen else "on") if action.isChecked() else "" if chosen else "off"
+        if action.isCheckable():  # (a way to look at the images is no switch either: it is on, or it is not)
+            chosen = "in use" if name in CHOICES else "on"
+            state = chosen if action.isChecked() else "" if name in CHOICES or name in ("all images", "full screen") else "off"
         keys = QKeySequence(command.keys[0]).toString(QKeySequence.NativeText) if command.keys else ""
         text, first = _plain(action.text()), command.first
         if command.full and text == command.name:

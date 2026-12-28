@@ -252,6 +252,12 @@ DIFFERENCES = {
     "": "image itself", "running": "running difference", "running over": "running over", "base": "base difference",
     "ratio": "base ratio",
 }
+# ... and all there are: one of them is in use, and the others are not "off"
+CHOICES = frozenset((
+    *LAYOUTS.values(), *DIFFERENCES.values(), "less this image", "less another image", "jy/beam", "kelvin", "ra dec", "solar xy",
+    "full range", "range 1-99", "range 0.1-99.9", "range 5-95", "range above 0", "range by noise", "zscale",
+    "move", "region", "region ellipse", "ruler", "profile", "annotate",
+))
 
 
 def menu_path(name):

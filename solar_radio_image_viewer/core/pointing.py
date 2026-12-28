@@ -138,10 +138,10 @@ class Pointer(QObject):
             before = picture
             row = menu.actionGeometry(entry)
             place_of = picture.pos() + QPoint(picture.width() - SPACE_XS, row.top() - SPACE_XS)
-        self._say(name, place, keys, why_not, back)
         around = self._shown[1].geometry()
         for picture in self._shown[2:]:
             around |= picture.geometry()
+        self._say(name, place, keys, why_not, back)
         below = QPoint(around.left(), around.bottom() + SPACE_M)
         if below.y() + self.card.height() > room.bottom() - SPACE_S:
             below = QPoint(around.right() + SPACE_M, around.top())
