@@ -77,7 +77,7 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 ### 🔧 Radio Tools
 
 - **Dynamic spectrum viewer** — RFI flagging, masks, background, profiles, drift rates, figures; linear or logarithmic frequency axis; a line shows where the image on screen is in time and frequency: drag it to go through the images
-- **Create dynamic spectra** — A dynamic spectrum FITS (and PNG) from Measurement Sets (one per subband, or a single one with many channels), on this computer or on an SSH server, directly or as a Slurm job. The window says beforehand what the spectrum will hold and about how long the run takes; a job on a server goes on when the window is closed. Only the computer that runs it needs python-casacore (and paramiko is needed for servers)
+- **Dynamic spectra from Measurement Sets** — FITS and a plot, from one Measurement Set per subband or a single one with many channels, on this computer or on an SSH server, directly or as a Slurm job. The window says beforehand what you will get and about how long it takes, and shows the plot when it is done; a job on a server goes on when the window is closed. Only the computer that runs it needs python-casacore
 - **Calibration tables** — The gains of CASA's bandpass and self-calibration tables, and crossphase files
 - **Log files** — Read, search and follow the logs of the SIMPL pipeline, CASA and SolarViewer
 - **Convert files, Move the Sun to its place** — Coordinates, units and formats, and the Sun put where it belongs, for one image or a whole folder
@@ -159,7 +159,7 @@ uv venv ~/.sv -p 3.12 && source ~/.sv/bin/activate
 uv pip install solarviewer
 ```
 
-`python-casacore` is not installed on macOS (it would have to be compiled there). Only reading calibration tables and Create dynamic spectra with *Run on = This computer* need it; to use them, take it from conda-forge. See [INSTALLATION.md](INSTALLATION.md#macos-apple-silicon).
+`python-casacore` is not installed on macOS (it would have to be compiled there). Only calibration tables, and dynamic spectra from Measurement Sets with *Run on: This computer*, need it; to use them, take it from conda-forge. See [INSTALLATION.md](INSTALLATION.md#macos-apple-silicon).
 
 ### Install from Source
 
@@ -281,7 +281,7 @@ Each opens from the menus, or by a command of its own (`--help` says what it tak
 
 ```bash
 viewds spectrum.fits                  # Dynamic spectrum viewer
-createds *.ms                         # Create dynamic spectra from Measurement Sets
+createds *.ms                         # Dynamic spectra from Measurement Sets
 viewsolaractivity 2023-03-10          # Solar activity of a day
 heliobrowser 2023-03-10T13:25         # Images of SDO, SOHO and others around a time (UTC)
 viewcaltable bandpass.cal             # Calibration tables
@@ -342,7 +342,7 @@ Options:
 
 #### Opening and Saving
 - **Open…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), a CASA image, a dynamic spectrum, a region file or a session; **Open recent** has the last thirty
-- **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on Create dynamic spectra. A path copied elsewhere opens with Ctrl+V
+- **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on the window that makes dynamic spectra of them. A path copied elsewhere opens with Ctrl+V
 - **Save figure…** (Ctrl+S), **Save image data**, **Save regions**, **Save video…** and **Save session…** — In the menu File. **Copy picture** (Ctrl+C), **Copy numbers** and **Copy as Python** are in the menu Edit
 
 #### Going Through Images
@@ -415,7 +415,7 @@ solarviewer/
 │   ├── solar_data_downloader/  # SDO, IRIS, SOHO, GOES SUVI, STEREO, and their calibration
 │   ├── radio_data_downloader/  # Radio spectra from the archives
 │   ├── remote/                 # Files on a server (SSH/SFTP)
-│   ├── pipeline/               # Dynamic spectrum viewer, Create dynamic spectra, calibration
+│   ├── pipeline/               # Dynamic spectrum viewer, spectra from Measurement Sets, calibration
 │   │                           #   tables and log files; each split into reading, drawing, saving
 │   ├── helioviewer_*.py        # Images of the Sun (Helioviewer): window, catalogue, layers,
 │   │                           #   playing, exports
