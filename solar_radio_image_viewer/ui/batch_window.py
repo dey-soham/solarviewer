@@ -37,7 +37,7 @@ from ..remote.browser_parts import elide_name
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .batch import BatchRunner, discard_output, existing_outputs, processes_at_once, stokes_planes
-from .controls import RestOfChoice
+from .controls import OnceLetGo, RestOfChoice
 from .download_parts import LinkText, ask_in_background, escaped, in_colour, role_label, size_text
 from .download_window import how_long
 from .errors import ask, message_box
@@ -251,6 +251,7 @@ class BatchWindow(WorkWindow):
         for page in dict.fromkeys((self.ready_page, self.files_page)):
             self.pages.addWidget(page)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self.refresh)
+        self._refresh_once_let_go = OnceLetGo(self.refresh, self)
 
     def make_ready_page(self):
         """What is at the left once there are images (see FilesPage)."""
@@ -291,9 +292,11 @@ class BatchWindow(WorkWindow):
 
     def _typed(self, edit):
         """Enter was pressed in ``edit`` (which is the main button too, if this allows
-        it), or the keys are elsewhere: what is in it counts at once."""
+        it), or the keys are elsewhere: what is in it counts at once, or just before the
+        click that took them away does what it does."""
         if self._settle.isActive() or not edit.text().strip():
-            self.refresh()
+            self._settle.start()
+            self._refresh_once_let_go()
 
     def choose_output_folder(self):
         start = os.path.expanduser(self.out_dir_edit.text().strip())
