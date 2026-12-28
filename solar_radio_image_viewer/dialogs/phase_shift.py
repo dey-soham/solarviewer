@@ -105,10 +105,8 @@ class SunPage(QWidget):
         over.addWidget(self.sides, 0, Qt.AlignRight | Qt.AlignTop)
         column.addWidget(self.preview, 1)
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(SPACE_M)
+        self._grid = grid = QGridLayout()
         grid.setVerticalSpacing(SPACE_XS)
-        grid.setColumnMinimumWidth(0, NAMES)
         grid.setColumnStretch(1, 1)
         self.image = ElidedLabel()
         self.back_button, self.on_button = self._step("chevron-left", "The image before"), self._step("chevron-right", "The next image")
@@ -128,19 +126,26 @@ class SunPage(QWidget):
             grid.addWidget(label, row, 0, Qt.AlignTop if row else Qt.AlignVCenter)
             grid.addLayout(value, row, 1) if row == 0 else grid.addWidget(value, row, 1)
         column.addLayout(grid)
+        column.addStretch()  # (the picture takes all there is, while there is one)
         self._place = "…", ""  # (its row has its place from the beginning)
         self._put = {}  # name -> (what is said of the new files, what is said beside it)
         self._count = self._more = ""
         self._beside = False  # whether there is one new file, beside its image
-        self._small = False
+        self._small = None  # whether there is room for a part of it only
         themed(self, self._write)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         small = self.width() < SMALL[0] or self.height() < SMALL[1]
-        beside = SPACE_L if small else SPACE_XL
-        self._column.setContentsMargins(beside, SPACE_M if small else SPACE_L, beside, SPACE_M if small else SPACE_L)
+        if small == self._small:
+            return
         self._small = small
+        beside, above = (SPACE_L, SPACE_M) if small else (SPACE_XL, SPACE_L)
+        self._column.setContentsMargins(beside, above, beside, above)
+        self._grid.setHorizontalSpacing(0 if small else SPACE_M)
+        self._grid.setColumnMinimumWidth(0, 0 if small else NAMES)
+        self.title.setObjectName("Heading" if small else "Title")
+        set_tone(self.title, None)  # (it takes the look of that name)
         self._write()
 
     @staticmethod
@@ -177,7 +182,8 @@ class SunPage(QWidget):
     def show_sun(self, seen):
         """``seen`` is the Sun of the image, None if there is none to show."""
         self.preview.show_sun(seen, None if seen is None else coloured(seen.picture))
-        self.sides.setVisible(seen is not None)
+        for widget in (self.preview, self.sides):
+            widget.setVisible(seen is not None)
         if seen is None:
             self.say_place("")
 
@@ -230,8 +236,9 @@ class SunPage(QWidget):
             f"{self._count}{where}", *(() if self._small else ("beside the image" if self._beside else "", new, self._more)),
             "" if not there else "there already" if there == "The file" else f"{there[0].lower()}{there[1:]} there already",
             f"{left} left out, made by an earlier run" if left else ""))
+        self._names[0].setVisible(not self._small)
         for label, value, shown in zip(self._names[1:], (self.place, self.files), (self._place[0] and not self._small, self._count)):
-            label.setVisible(bool(shown))
+            label.setVisible(bool(shown) and not self._small)
             value.setVisible(bool(shown))
 
 
@@ -470,7 +477,7 @@ class PhaseShiftDialog(BatchWindow):
 
     def _what_waits(self, found, files, kinds, tasks):
         waits = super()._what_waits(found, files, kinds, tasks)
-        self._only_the_sun = waits is None and not self.each()
+        self._only_the_sun = waits is None and not self.each()  # (whatever may be missing yet)
         return self._sun_waits() if self._only_the_sun else waits
 
     def _sun_waits(self):
@@ -485,8 +492,9 @@ class PhaseShiftDialog(BatchWindow):
         return None
 
     def _say_ready(self, files, tasks, kinds, waits):
-        super()._say_ready(files, tasks, kinds, None if self._only_the_sun else waits)  # (the new files are known without it)
-        if waits is not None and self._only_the_sun:
+        known = self._only_the_sun and not isinstance(self._seen, Exception)  # which new files there will be
+        super()._say_ready(files, tasks, kinds, None if known else waits)
+        if known and waits is not None:
             self.sun_page.say_sun(waits.count, waits.said, waits.tone, waits.busy)
 
     def _say_sun(self, several):

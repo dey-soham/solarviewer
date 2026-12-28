@@ -9,11 +9,11 @@ Sun in it. The mouse drags it, and the arrow keys move it by a pixel of its own.
 
 import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import QSizePolicy, QWidget
 
 from .controls import Glide
-from .styles import RADIUS, theme_manager
+from .styles import FONT_CAPTION, RADIUS, SPACE_S
 
 SLIDE_MS = 450  # the image under the ring: slow enough to be seen to move
 LEAST, USUAL = QSize(200, 96), QSize(560, 320)
@@ -21,6 +21,7 @@ IN_VIEW = 1.7  # solar radii above and below the ring's middle that are seen at 
 ROUND_SUN = 1.25  # solar radii round the Sun where it is now that are seen, too
 KEYS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}  # (to the right, up)
 CROSS = 5  # px: half of the one in the middle of the ring
+HALO = QColor(0, 0, 0, 150)  # round what is white, to be seen on any colours
 
 
 class SunPreview(QWidget):
@@ -128,7 +129,7 @@ class SunPreview(QWidget):
         frame = QPainterPath()
         frame.addRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
         painter.setClipPath(frame)
-        painter.fillRect(self.rect(), QColor(theme_manager.palette["canvas"]))
+        painter.fillRect(self.rect(), Qt.black)  # (in either theme, as in every well with a picture)
         x_scale, y_scale = self._scale()
         middle = QPointF(self.width() / 2, self.height() / 2)
         left, bottom = (corner - 0.5 - at for corner, at in zip(self._seen.corner, self._at))
@@ -138,11 +139,18 @@ class SunPreview(QWidget):
             self._picture)
         self._draw_ring(painter, middle, self._seen.radius[0] * x_scale)
 
-    @staticmethod
-    def _draw_ring(painter, middle, radius):
+    def _draw_ring(self, painter, middle, radius):
         painter.setBrush(Qt.NoBrush)
-        for colour, width in ((QColor(0, 0, 0, 150), 3.5), (QColor("white"), 1.5)):  # (to be seen on any colours)
+        for colour, width in ((HALO, 3.5), (Qt.white, 1.5)):
             painter.setPen(QPen(colour, width))
             painter.drawEllipse(middle, radius, radius)
             painter.drawLine(middle - QPointF(CROSS, 0), middle + QPointF(CROSS, 0))
             painter.drawLine(middle - QPointF(0, CROSS), middle + QPointF(0, CROSS))
+        if self._seen.place is not None:  # what it is stands at its lower right
+            font = self.font()
+            font.setPointSizeF(FONT_CAPTION)
+            at = middle + QPointF(radius, radius) * 0.5**0.5 + QPointF(SPACE_S, QFontMetricsF(font).ascent())
+            words = QPainterPath()
+            words.addText(at, font, "its place")
+            painter.strokePath(words, QPen(HALO, 3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.fillPath(words, Qt.white)
