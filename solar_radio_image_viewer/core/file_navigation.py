@@ -24,6 +24,7 @@ from ..processing.fits_io import (
     casa_table_type,
     fits_kind,
     is_casa_image,
+    is_folder,
     named_as_fits,
     still_being_written,
 )
@@ -104,9 +105,18 @@ def _find_images(folder, pattern, known=()):
             # (which are folders comes with the listing: nothing more is
             # asked of the disk for a file, nor for an image known)
             if entry.path in known or (
-                is_casa_image(entry.path) if entry.is_dir() else named_as_fits(entry.name)
+                is_casa_image(entry.path) if is_folder(entry) else named_as_fits(entry.name)
             ):
                 yield entry.path
+
+
+def _has_images(folder):
+    """Whether there are any in ``folder``: in one that is closed to the user there
+    are none for it."""
+    try:
+        return any(_find_images(folder, "*"))
+    except OSError:
+        return False
 
 
 # What opens the CASA tables that hold no image, by their type
@@ -145,7 +155,7 @@ def what_to_open(path):
     try:
         images = _images_in_folder(path, "*")
         with os.scandir(path) as entries:
-            folders = any(entry.is_dir() for entry in entries)
+            folders = any(map(is_folder, entries))
     except OSError as e:
         return None, f"The folder {name} could not be read: {e.strerror or e}."
     others = {}
@@ -157,7 +167,7 @@ def what_to_open(path):
     for kind in (SPECTRUM, IMAGE):
         if kind in others:
             return kind, others[kind]
-    of_frequencies = [folder for _mhz, folder in sorted(frequency_folders(path)) if any(_find_images(folder, "*"))]
+    of_frequencies = [folder for _mhz, folder in sorted(frequency_folders(path)) if _has_images(folder)]
     if of_frequencies:
         return what_to_open(of_frequencies[len(of_frequencies) // 2])
     return None, f"The folder {name} holds no FITS files or CASA images" + (
