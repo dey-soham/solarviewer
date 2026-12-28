@@ -541,7 +541,7 @@ class ImageRangeMixin:
         why.setToolTip(f"The highest value of all is more than {VANISHES} times that of most images")
         self._log_link = link_button("Use the Log stretch", lambda: self.choose_stretch("log"))
         self._log_link.setToolTip(f"Quiet images vanish: {why.toolTip()[0].lower()}{why.toolTip()[1:]}")
-        self._keep_link = link_button("", self._keep_range_before)
+        self._keep_link = link_button("", self._keep_range_before, flush=True)
         for widget in (why, self._log_link, self._keep_link):
             layout.addWidget(widget)
         layout.addStretch()

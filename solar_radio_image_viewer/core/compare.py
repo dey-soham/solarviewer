@@ -973,10 +973,13 @@ class ImagePage(QWidget):
         self.cursor_values = PaneValues(self)
         return inspector
 
+    back_to_display = False  # whether the user went to that page while there were regions, and not to their numbers since
+
     def _keep_page(self, index):
         """The page the user went to is the one a new tab begins with."""
         if index >= 0:
             self._page_wanted = self.inspector_tabs.tabText(index)
+            self.back_to_display = self._page_wanted == "Display" and bool(self._active and self._active.regions)
             QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_PAGE, self._page_wanted)
 
     def _page_shown(self, index):

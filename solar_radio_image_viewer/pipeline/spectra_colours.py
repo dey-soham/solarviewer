@@ -7,7 +7,7 @@ import threading
 from contextlib import suppress
 
 import numpy as np
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QSignalBlocker, Qt, QTimer
 from PyQt5.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QWidget
 
 from ..processing.colormaps import ensure_solar_colormaps
@@ -142,6 +142,7 @@ class SpectraColoursMixin:
         for entry, name, end in ((self.vminEntry, "Min", "lowest"), (self.vmaxEntry, "Max", "highest")):
             entry.setAccessibleName(name)
             entry.setToolTip(f"The value drawn in the {end} colour. Enter applies it")
+            entry.returnPressed.connect(lambda: self.canvas.graphics_widget.setFocus())  # (the keys are the plot's again)
             entry.editingFinished.connect(self.onManualRangeChanged)
         take_comma(self.vminEntry, self.vmaxEntry)
         to = QLabel("to")
@@ -302,8 +303,11 @@ class SpectraColoursMixin:
             self._put_range(MANUAL if by_hand else AUTO)
 
     def _forget_ranges(self):
-        """Another file is coming: what was set by hand is of the values of the one
-        before (a rule holds for this one too)."""
+        """Another file is coming: what was set by hand, or stands in a field, is of the
+        values of the one before (a rule holds for this one too)."""
+        if self.focusWidget() in (self.vminEntry, self.vmaxEntry):
+            with QSignalBlocker(self.focusWidget()):  # (left, it would say that this was typed for the new one)
+                self.canvas.graphics_widget.setFocus()
         self._ranges_set.clear()
         self._by_hand.clear()
         if self._range_rule == MANUAL:
