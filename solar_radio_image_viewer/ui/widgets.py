@@ -936,7 +936,7 @@ def key_caps(keys):
     lines.setContentsMargins(0, 0, 0, 0)
     lines.setSpacing(SPACE_XS)
     parts = [part for key in keys for part in key_parts(key)]
-    stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 8)
+    stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 12)
     line = None
     for index, key in enumerate(keys):
         if line is None or stacked:

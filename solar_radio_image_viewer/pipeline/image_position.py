@@ -25,6 +25,7 @@ from PyQt5.QtCore import QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer,
 from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import QAbstractButton, QApplication
 
+from ..core.places import menu_path
 from ..ui.messages import notice_of
 from ..ui.styles import palette_for
 from .spectra_common import clock, digits_apart, set_tip, set_usable, utc
@@ -473,7 +474,8 @@ class ImagePositionMixin:
             ((float(np.interp(image.time, times, np.arange(count))) + 0.5) / count, image is images[0])
             for image in images if not image.layer and span[0] - half <= image.time <= span[1] + half
         ])
-        away = "" if self.link.connected else "Shows where SolarViewer's image is: open this viewer from its Apps menu"
+        away = "" if self.link.connected else (
+            f"Shows where SolarViewer's image is: open this viewer from there ({menu_path('spectrum viewer')})")
         set_usable(self.imagePositionAct, away)
         set_usable(
             self.followImageAct, away or ("" if self.imagePositionAct.isChecked() else "Turn on Image position first")

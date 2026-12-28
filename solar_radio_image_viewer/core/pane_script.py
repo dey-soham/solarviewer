@@ -45,7 +45,7 @@ from .places import menu_path
 
 FRAMES = {"radec": "RA/Dec", "solar": "Solar XY"}
 OVERLAYS = {
-    SunGrid: "the Sun grid: switch it off first",
+    SunGrid: "the solar grid: switch it off first",
     ScaleBar: "the scale bar: switch it off first",
     PlasmaLevels: "the plasma levels: switch them off first, in the settings of the solar disk",
 }

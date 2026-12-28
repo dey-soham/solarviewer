@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.focus_ring import FocusRing
+from ..ui.overlay_row import OverlayRow
 from ..ui.popups import Shade
 from ..ui.styles import RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
 from ..ui.widgets import key_caps, link_button
@@ -138,10 +139,10 @@ class Pointer(QObject):
             before = picture
             row = menu.actionGeometry(entry)
             place_of = picture.pos() + QPoint(picture.width() - SPACE_XS, row.top() - SPACE_XS)
-        self._say(name, place, keys, why_not, back)
         around = self._shown[1].geometry()
         for picture in self._shown[2:]:
             around |= picture.geometry()
+        self._say(name, place, keys, why_not, back)
         below = QPoint(around.left(), around.bottom() + SPACE_M)
         if below.y() + self.card.height() > room.bottom() - SPACE_S:
             below = QPoint(around.right() + SPACE_M, around.top())
@@ -251,23 +252,28 @@ def part_of(pane, path):
     section of the panel ("Page Display > Range"); of an action the button that
     has it. None if there is none."""
     if path.startswith(PAGE):
-        return _on_page(pane.page, path)
+        return _on_page(pane, path)
     found = pane
     for name in path.split("."):
         found = pane.window() if name == "window" else getattr(found, name, None)
     if isinstance(found, QAction):
         found = next((w for w in found.associatedWidgets() if isinstance(w, QAbstractButton)), None)
-    return found if isinstance(found, QWidget) else None
+    if not isinstance(found, QWidget):
+        return None
+    row = found.parentWidget()  # (of a switch, its row: the mark for its settings comes there with the pointer)
+    return row if isinstance(row, OverlayRow) else found
 
 
-def _on_page(page, place):
+def _on_page(pane, place):
     """The section that ``place`` names, or its page if that has none so called;
     None if the page is not there now."""
     name, _, section = place.removeprefix(PAGE).partition(BETWEEN)
-    tabs = page.inspector_tabs
+    tabs = pane.page.inspector_tabs
     root = next((tabs.widget(i) for i in range(tabs.count()) if tabs.tabText(i) == name and tabs.isTabVisible(i)), None)
     if root is None or not section:
         return root
+    if section == "Region":  # (it has the name of the region; without one, how one is drawn is there)
+        return pane.draw_block if pane.region_block.isHidden() else pane.region_block
     return next(
         (heading.parentWidget() for heading in root.findChildren(QWidget)
          if heading.objectName() in ("Heading", "FoldHeading") and heading.text() == section.split(BETWEEN)[0]), root)
