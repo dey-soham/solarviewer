@@ -3,10 +3,11 @@ What an annotation can be set to, on a card beside it: what it says, how it
 looks, and where it is, in the coordinates of the image's axes.
 """
 
-from PyQt5.QtCore import QRect, Qt
+from PyQt5.QtCore import QPoint, QRect, Qt
 from PyQt5.QtGui import QPolygonF
 from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QWidget
 
+from ..core.floating import covered, middle_of
 from ..dialogs.form import color_combo, line_style_combo, swatch_icon, width_spin
 from ..ui.card import Card
 from ..ui.controls import Switch
@@ -294,6 +295,19 @@ class AnnotationCard(Card):
         self._beside.setGeometry(box if not box.isEmpty() else QRect(canvas.rect().center(), canvas.rect().center()))
         self._beside.show()
         self.open_at(self._beside, "right")
+
+    def place_at(self, widget, side="right", apart=SPACE_S):
+        """On the side of the annotation where it covers least of that, and of the
+        middle of the picture."""
+        canvas, places = self.pane.canvas, []
+        corner = canvas.mapToGlobal(QPoint(0, 0))
+        middle = middle_of(self.pane._region_layer.axes_rect().toAlignedRect() & canvas.rect()).translated(corner)
+        itself = QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+        for side in ("right", "left", "below", "above"):
+            super().place_at(widget, side, apart)
+            box = self.geometry()
+            places.append((covered(box, itself), covered(box, middle), len(places), self.pos()))
+        self.move(min(places)[3])
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape and self._changed:
