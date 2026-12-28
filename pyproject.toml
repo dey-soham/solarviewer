@@ -111,3 +111,5 @@ select = ["F", "E9", "E722", "B006", "B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The images a test wrote go as soon as it has passed: a whole run writes gigabytes
+tmp_path_retention_policy = "failed"
