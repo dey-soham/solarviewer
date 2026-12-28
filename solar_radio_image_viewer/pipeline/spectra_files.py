@@ -41,6 +41,7 @@ from ..ui.recent_files import (
 )
 from ..utils.own_process import own_environment
 from ..utils.reasons import capital, clause, why_failed
+from ..utils.words import told_path
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)
@@ -845,7 +846,10 @@ class SpectraFilesMixin:
             if not opened and remote is None:
                 forget_spectrum(fileName)
                 self.emptyCanvas.refresh()
-            self.banner.say(why_not_opened(shown, e), "error", ("Open another…", self.openFile))
+            gone = remote is None and isinstance(e, FileNotFoundError)
+            self.banner.say(
+                f"There is no {told_path(fileName)}" if gone else why_not_opened(shown, e), "error", ("Open another…", self.openFile)
+            )
             return
 
         try:

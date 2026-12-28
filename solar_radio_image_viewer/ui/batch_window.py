@@ -34,7 +34,8 @@ from ..processing.outputs import CASA_EXTENSIONS, output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES
 from ..processing.workers import reason
 from ..remote.browser_parts import elide_name
-from ..utils.words import counted
+from ..utils.reasons import because, clause
+from ..utils.words import counted, told_path
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .batch import BatchRunner, discard_output, existing_outputs, processes_at_once, stokes_planes
@@ -46,7 +47,6 @@ from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
 from .geometry import bring_forward
 from .icons import icon
 from .images_choice import FOLDER, ImagesChoice, base
-from .saving import told_path
 from .start_page import StartPage
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import PathEdit, as_typed, hint, kicker, segmented
@@ -860,7 +860,7 @@ class BatchWindow(WorkWindow):
         """That the run made nothing of ``them``, and why."""
         why = set(self._failed.values())
         if len(why) == 1:
-            return f"{them} could not be {self.DONE}. {why.pop().rstrip('.')}."
+            return because(f"{them} could not be {self.DONE}", clause(why.pop()))
         return f"{them} could not be {self.DONE}: the reason stands beside each."
 
     def _again(self):

@@ -46,6 +46,7 @@ from ..ui.saving import (
     telling_name,
 )
 from ..ui.work_window import WorkWindow
+from ..utils.reasons import because, clause
 
 logger = logging.getLogger(__name__)
 
@@ -321,7 +322,7 @@ def _export_failed(parent, tab, path, error, again):
     elif isinstance(error, OSError) and error.filename not in read:  # (where it saves, not what it reads)
         what, why = could_not_save(path, error)
     if isinstance(parent, WorkWindow):  # (one goes on from there)
-        parent.fail(f"{what}: {why}.", link)
+        parent.fail(because(what, clause(why)), link)
     else:
         fault(parent, what, why, link, detail=traceback.format_exc(), about=SAVING)
 

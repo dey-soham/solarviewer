@@ -30,7 +30,8 @@ from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
-from ..ui.saving import told_path
+from ..utils.reasons import because, clause, ended
+from ..utils.words import told_path
 
 logger = logging.getLogger(__name__)
 
@@ -249,7 +250,7 @@ class ConvertedViewMixin:
         others = [(to, why) for to, its, why in zip(view, native, lacks) if to != its]
         to, why = next((other for other in others if other[1]), others[0])
         if why:  # (nothing is tried)
-            self.not_converted = f"{FAILED[to]}. {why}"
+            self.not_converted = because(FAILED[to], clause(why))
             return None
         coming = Coming(path, view, own)
         with busy(CONVERTING[to], self) as task:
@@ -264,7 +265,7 @@ class ConvertedViewMixin:
                 if isinstance(e, Cancelled) or self.closed:
                     raise
                 logger.error(FAILED[to], exc_info=e)
-                self.not_converted = f"{FAILED[to]}. {reason(e)}"
+                self.not_converted = because(FAILED[to], clause(reason(e)))
                 return None
 
     def _said_of(self, to):
@@ -440,11 +441,11 @@ class ConvertedViewMixin:
 
     def _say_it_cannot(self, text, why, quiet, detail=""):
         if quiet:
-            self.show_status_message(f"{text}. {why}")
+            self.show_status_message(because(text, clause(why)))
             return
         if self.batch_refused is not None:  # (one of several: said with the others)
             self.show_status_message(text)
-            self.batch_refused.append((f"{text}. {why}", detail))
+            self.batch_refused.append((ended(because(text, clause(why))), detail))
             return
         fault(self, text, why, detail=detail, about=THE_IMAGE)
 

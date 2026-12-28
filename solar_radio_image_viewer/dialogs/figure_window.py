@@ -60,6 +60,7 @@ from ..ui.styles import (
 )
 from ..ui.widgets import DecimalSpinBox, segmented
 from ..ui.work_window import Rows, WorkWindow
+from ..utils.reasons import because
 from ..utils.whole_files import whole_file
 
 DRAWING = "Drawing the figure…"
@@ -377,8 +378,7 @@ def _written(window, name):
         window.stopped(NOT_SAVED)
         return False
     except (OSError, ValueError) as e:
-        what, why = could_not_save(path, e)
-        window.fail(f"{what}: {why}.", (ELSEWHERE, window.go))
+        window.fail(because(*could_not_save(path, e)), (ELSEWHERE, window.go))
         return False
     toast(window.parent(), "Figure saved", path=path)
     return True
