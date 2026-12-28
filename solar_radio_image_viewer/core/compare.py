@@ -71,6 +71,7 @@ from ..ui.widgets import (
     as_typed,
     discard,
     link_button,
+    quiet_button,
     with_widest_digits,
 )
 from ..utils.saved_settings import saved
@@ -1053,16 +1054,16 @@ class ImagePage(QWidget):
         row = QFrame()
         row.setObjectName("EditingRow")
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 0, SPACE_L, 0)
+        layout.setContentsMargins(14, 0, SPACE_L - 10, 0)  # (the button's words end where the fields of the pages do)
         layout.setSpacing(8)
         self._editing_badge = QLabel("A")
         self._editing_badge.setObjectName("PaneBadge")
         layout.addWidget(self._editing_badge)
         self._editing_name = _Words()
         self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
-        layout.addWidget(self._editing_name)
-        layout.addStretch()
-        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all, flush=True)
+        layout.addWidget(self._editing_name, 1)
+        self._editing_apply = quiet_button("Apply to all panes", self.apply_display_to_all)
+        self._editing_apply.setProperty("dense", "true")
         layout.addWidget(self._editing_apply)
         row.hide()
         return row
