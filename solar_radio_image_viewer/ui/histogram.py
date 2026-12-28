@@ -63,7 +63,7 @@ class LevelsHistogram(QWidget):
         self._values = None  # the sample of the image's values
         self._nothing = "No image"  # what is said in place of the bars
         self._bulk = (0.0, 1.0)  # the values' 0.1-99.9 percentiles
-        self._counts = None
+        self._counts = None  # how many values are in each bar; None until they are painted
         self._span = (0.0, 1.0)  # the values from the first bar's left edge to the last one's right
         self._vmin, self._vmax = 0.0, 1.0
         self._colours = None  # (colormap, norm)
@@ -112,7 +112,7 @@ class LevelsHistogram(QWidget):
             else:
                 self._nothing = "Every pixel has the same value" if values.size else "Every pixel is blank"
         if self._values is None:
-            self._counts = self._strip = None
+            self._strip = None
             self.update()
             return
         # The bulk of the values, not the one hot pixel: the bars span
@@ -122,23 +122,21 @@ class LevelsHistogram(QWidget):
         if not high > low:
             low, high = float(self._values.min()), float(self._values.max())
         self._bulk = (float(low), float(high))
-        self._count(min(low, self._vmin), max(high, self._vmax))
+        self._spread(min(low, self._vmin), max(high, self._vmax))
 
-    def _count(self, low, high):
-        """Count the values from ``low`` to ``high``, as many to a bar as make
-        it a few pixels wide."""
+    def _spread(self, low, high):
+        """The bars are of the values from ``low`` to ``high``. (They are counted
+        as they are painted, once for all that changed until then.)"""
         if not high > low:
             high = low + 1.0
-        self._span, self._strip = (float(low), float(high)), None
-        # (in double precision: from 1234567 to 1234577 there are fewer single ones than bars, and NumPy refuses)
-        self._counts = np.histogram(self._values.astype(float, copy=False), bins=self._places()[2], range=self._span)[0]
+        self._span, self._counts, self._strip = (float(low), float(high)), None, None
         self.update()
 
     def _fit(self, widen_only=False):
         """Count anew if the bulk of the values and the range need another
         span. With ``widen_only`` (a handle is held: nothing shrinks under the
         pointer), only if the range has left the one there is."""
-        if self._counts is None or self._bars_stay:
+        if self._values is None or self._bars_stay:
             return
         first, last = self._span
         low, high = min(self._bulk[0], self._vmin), max(self._bulk[1], self._vmax)
@@ -148,7 +146,7 @@ class LevelsHistogram(QWidget):
         wider = low < first - slack or high > last + slack
         narrower = low > first + slack or high < last - slack
         if wider or (narrower and not widen_only):
-            self._count(low, high)
+            self._spread(low, high)
 
     def set_range(self, vmin, vmax):
         try:
@@ -174,11 +172,11 @@ class LevelsHistogram(QWidget):
 
     def note(self):
         """What is said in place of the bars: "" while there are any."""
-        return self._nothing if self._counts is None else ""
+        return self._nothing if self._values is None else ""
 
     def limits_shown(self):
         """Whether the handles are there, to be dragged."""
-        return self._counts is not None and self.isEnabled()
+        return self._values is not None and self.isEnabled()
 
     # ------------------------------------------------------------ the picture
     def _places(self):
@@ -210,13 +208,12 @@ class LevelsHistogram(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self._counts is not None:
-            self._count(*self._span)
+        self._strip = None
 
     def paintEvent(self, _event):
         painter = QPainter(self)
         colours = theme_manager.palette
-        if self._counts is None:
+        if self._values is None:
             painter.setFont(text_font(FONT_CAPTION))
             painter.setPen(QColor(colours["text_3"]))
             painter.drawText(QRectF(0, 0, self.width(), BARS_HEIGHT), Qt.AlignCenter, self._nothing)
@@ -230,8 +227,9 @@ class LevelsHistogram(QWidget):
 
     def _paint_bars(self, painter, colours):
         first, pitch, bars = self._places()
-        if bars != len(self._counts):  # (the window went to a screen of another scale)
-            self._count(*self._span)
+        if self._counts is None or bars != len(self._counts):  # (there are as many as there is room for)
+            # (in double precision: from 1234567 to 1234577 there are fewer single ones than bars, and NumPy refuses)
+            self._counts = np.histogram(self._values.astype(float, copy=False), bins=bars, range=self._span)[0]
         heights = np.log10(self._counts + 1.0)
         heights *= BARS_HEIGHT / (heights.max() or 1.0)
         gap = 1 / self.devicePixelRatioF() if pitch * self.devicePixelRatioF() < 8 else 2 / self.devicePixelRatioF()
@@ -252,12 +250,12 @@ class LevelsHistogram(QWidget):
         return QRectF(first, BARS_HEIGHT + GAP, pitch * bars, STRIP)
 
     def _paint_strip(self, painter, colours):
-        if self._colours is None and self._counts is not None:
+        if self._colours is None and self._values is not None:
             return
         place = self._strip_place()
         shape = QPainterPath()
         shape.addRoundedRect(place, STRIP / 2, STRIP / 2)
-        if self._counts is None:
+        if self._values is None:
             painter.fillPath(shape, QColor(colours["fill"]))
             return
         if self._strip is None:
@@ -366,7 +364,7 @@ class LevelsHistogram(QWidget):
         self._from = event.x()
 
     def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.LeftButton and self._counts is not None:
+        if event.button() == Qt.LeftButton and self._values is not None:
             self._held = None
             self._push_timer.stop()
             self.fitRequested.emit()
