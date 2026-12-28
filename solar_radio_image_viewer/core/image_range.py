@@ -157,7 +157,12 @@ class _Series:
         for place in spread(len(self.steps)).tolist():
             if self.jobs[place] is None:
                 job = self.jobs[place] = self._job(self.steps[place])
-                if job is not None and not is_known(job):
+                if job is None or is_known(job):
+                    continue
+                read = pictures.get(job)
+                if read is not None:  # (while nobody waited for it: it is not made, nor said to be there, again)
+                    learn(job, read)
+                if not is_known(job):
                     self.missing[job] = True
 
     @property
@@ -235,9 +240,15 @@ class OneRange(QObject):
     def _holds_here(self):
         """Whether what is on screen is drawn in a range that others have, too."""
         pane = self._pane
-        if not pane.range_locked or pane.current_image_data is None or pane.painted_composite() is not None:
+        if pane.current_image_data is None or not self._is_one_of_them():
             return False
         return pane.stretch_combo.currentText() != "zscale"  # (which finds one in each)
+
+    def _is_one_of_them(self):
+        """Whether one range is for all, and the pane shows what they do: no composite,
+        nor an image that is shown itself among differences."""
+        pane = self._pane
+        return pane.range_locked and pane.painted_composite() is None and pane.look_to_come() is None
 
     def holds(self, path):
         """Whether the image ``path`` is one of those the range is of (of the
@@ -276,7 +287,7 @@ class OneRange(QObject):
         pane, panes = self._pane, self._panes()
         if panes[0] is not pane:
             return panes[0].one_range.of_all(rule)
-        if not pane.range_locked or rule not in RULES or pane.painted_composite() is not None:
+        if rule not in RULES or not self._is_one_of_them():
             return None
         if self._side_by_side(panes):
             return *_in_sight(panes, rule), f"of the {len(panes)} images side by side"

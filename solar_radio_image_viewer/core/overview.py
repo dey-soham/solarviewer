@@ -688,6 +688,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
             self.layout().activate()
             self._pane.cursor_readout.refresh()  # (what can be done now)
         self._suit_size()
+        was_there = self.grid.cells.holds(self.grid.current)
         self.grid.arrange(numbers, self._picture_size(), headings, named)
         self._find_all_ranges()
         self._one_range_part.want(bool(numbers.size))
@@ -696,7 +697,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         self._say_left_out(self._pane.timeline.left_out if table is None else [])
         self._tell_title()
         self._offer_ways()
-        self._mark()
+        self._mark(anew=not was_there)
         self._tell_marks()
         self._show_foot()
         self._want()
@@ -741,11 +742,11 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         place = (pane if pane.timeline.along_planes else pane.timeline).place_on_screen()
         return self._numbers.get(images[place], -1) if 0 <= place < len(images) else -1
 
-    def _mark(self):
+    def _mark(self, anew=False):
         """The image on screen is marked, and seen where they are in the order
-        of time."""
+        of time. ``anew``: it had no picture till now, as with a file filter."""
         number = self._on_screen()
-        if number != self.grid.current:
+        if number != self.grid.current or anew:
             self.grid.set_current(number)
             if self._order == "time":
                 self.grid.bring_into_sight(number)

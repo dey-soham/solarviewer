@@ -724,6 +724,14 @@ class PaneTimeline(QObject):
         opened = self._opened
         return opened is not None and self._signed.get(opened[0], opened) != opened
 
+    @property
+    def opened(self):
+        """The file_signature of the file of the pane's image, as it was when the pane
+        has read it. None if it was only converted."""
+        opened = self._opened
+        own = opened is not None and opened[0] == os.path.abspath(self._pane.source_path())
+        return opened if own else None
+
     def _plays(self):
         """Whether its images are played."""
         return self._player is not None and self._player.playing and self._pane in self._player.panes()
