@@ -534,7 +534,7 @@ class DocumentTabs(QStackedWidget):
         110.74 MHz") stands for a name too long for it."""
         before = [self._bar.tabText(i) for i in range(self._bar.count())]
         self._bar.describe(index, text, caption)
-        if [self._bar.tabText(i) for i in range(self._bar.count())] != before:
+        if self._several() and [self._bar.tabText(i) for i in range(self._bar.count())] != before:  # (one is not seen)
             self._relayout()
 
     def setTabToolTip(self, index, text):
