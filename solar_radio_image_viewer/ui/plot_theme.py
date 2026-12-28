@@ -101,11 +101,22 @@ _TOOLBAR_ICONS = {
 def figure_toolbar(canvas, parent=None, coordinates=True):
     """Matplotlib's navigation toolbar with the application's icons, which
     follow the theme. ``coordinates``: whether it shows where the cursor is,
-    at its right end."""
+    at its right end. What it saves has the colours of files."""
     from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
     from PyQt5.QtCore import QSize
 
-    toolbar = NavigationToolbar2QT(canvas, parent, coordinates)
+    from ..processing.figure_colours import figure_palette
+
+    class Toolbar(NavigationToolbar2QT):
+        def save_figure(self, *args):
+            style_figure(canvas.figure, figure_palette(theme_manager.is_dark))
+            try:
+                return super().save_figure(*args)
+            finally:
+                style_figure(canvas.figure)
+                canvas.draw_idle()
+
+    toolbar = Toolbar(canvas, parent, coordinates)
     toolbar.setIconSize(QSize(16, 16))
 
     for called, name in _TOOLBAR_ICONS.items():
