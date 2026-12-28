@@ -1,6 +1,6 @@
 """
 "Try it" and "Show me": links in a window beside the main window that do what
-the main window has, or point at where it is (the tutorial's, and What's new's).
+the main window has, or point at where it is (the tutorial's).
 """
 
 import re
