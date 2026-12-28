@@ -75,8 +75,10 @@ class OverlayCard(Card):
         self.open_at(widget)
 
     def place_at(self, widget, side="left", apart=SPACE_XL):
-        super().place_at(widget, side, apart)
-        self.of = getattr(widget, "button", widget)  # (it stands beside the whole row of that)
+        """Beside the whole row that ``widget``, its button, is in."""
+        row = widget.parentWidget()
+        super().place_at(row if getattr(row, "button", None) is widget else widget, side, apart)
+        self.of = getattr(widget, "button", widget)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
