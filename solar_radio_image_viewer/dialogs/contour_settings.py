@@ -679,7 +679,6 @@ class ContourSettingsDialog(LiveWindow):
         else:
             note = "" if self.for_video else self.parent().contour_note()
             self.will(note or ("" if self.for_video else "Each change is drawn at once"))
-            self.main_button.setToolTip("Close this window: the contours stay as they are now")
 
     @staticmethod
     def _hint_says(hint, wrong, usual):

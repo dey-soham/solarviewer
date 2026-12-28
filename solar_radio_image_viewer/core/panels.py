@@ -66,9 +66,8 @@ class PanelsMixin:
         self._image_button_tips = {
             control: control.toolTip()
             for control in (
-                self.stokes_combo, self.reset_display_btn, self.rms_settings_btn, self.plot_button,
-                self.plot_style_btn, self.keep_range_switch,
-                self.stretch_combo, self.cmap_combo,
+                self.stokes_combo, self.reset_display_btn, self.plot_button, self.plot_style_btn,
+                self.keep_range_switch, self.stretch_combo, self.cmap_combo,
             )
         }
         self.init_page_menus()

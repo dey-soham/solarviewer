@@ -824,6 +824,7 @@ class ImagePage(QWidget):
             self._place_strip(alone)
         finally:
             self.layout().setEnabled(True)
+        self.cursor_values.refresh()
         if framed:
             self.header.refresh()
             self.lay_out()

@@ -133,9 +133,9 @@ ROLES = {
     # What is pressed
     "PrimaryButton": "the one main action of a window or dialog, filled with the accent",
     "GhostButton": "a quiet button, no ground until the pointer is on it: Cancel, Reset, \"Run in background\"",
-    "LinkButton": "a text button that goes somewhere (\"RMS box…\"; flush=\"true\": its text lines up "
+    "LinkButton": "a text button that goes somewhere (\"Show folder\"; flush=\"true\": its text lines up "
     "with the text above and below it; inline=\"true\": no higher than its text)",
-    "SmallLink": "the same in small type (\"Clear cache\")",
+    "SmallLink": "the same in small type, in a line of text (\"Clear cache\")",
     "IconOnlyNBGButton": "a quiet button that is an icon",
     "RowButton": "a small one, in a row of a list",
     "AloneButton": "an icon by itself in the main window's header (on=\"true\": part of the button that says how "
@@ -1976,6 +1976,9 @@ def _bars_of_progress(p):
     QStatusBar {{
         background-color: {p['window']};
         border-top: 1px solid {p['line']};
+    }}
+    QStatusBar[bare="true"] {{
+        border-top-color: {p['window']};
     }}
     QStatusBar, QStatusBar QLabel {{
         color: {p['text_3']};
