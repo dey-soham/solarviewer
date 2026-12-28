@@ -72,6 +72,12 @@
 *   **While It Is Made** you see its pictures, how long it will take, and **Stop**. Then **Open video** and **Show in folder** are there.
 *   **Its Name** says time and frequency, and it goes to the folder of your last video. Letters are as large as a slide needs them.
 
+### New Files of Many Images
+*   **Convert Files…** (menu Tools) does in one window, and in one run, what three did: K or Jy/beam, Solar XY or RA/Dec, Stokes planes by themselves, FITS or CASA images. It says how many files you will get, what they are called and where they go, and beforehand why an image cannot be had in K or Solar XY.
+*   **Move the Sun to Its Place…** (Ctrl+P), **Solar phase centre shift** before, shows the image under a ring that is the Sun's true place, before and after, and says how far it is from it. The Sun can be dragged into the ring by hand, and a folder moved each image by its own shift.
+*   **A Run That Was Stopped** goes on with **Convert the rest**. What became of each file stands in the table; what failed is first, with the reason and **Try again**.
+*   **Solar Radio Calculator**: seven sums on one page, each of which folds. Frequency, beam and time of the open image stand in the fields and go along from image to image, until you type something else. Every value is copied with its unit by a click.
+
 ### Dynamic Spectra
 *   **A First Page** says what a dynamic spectrum is and leads to a file, a server, the archives, an example, or to making one from Measurement Sets. The spectra you opened last are there as small pictures with their bursts.
 *   **Interference No Longer Hides the Sun**: A file opens in colours that leave out the channels with interference. The buttons for 0.5–99.5% and for the full range are beside it. A range set by hand holds for the file it was set in.
