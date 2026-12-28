@@ -436,7 +436,7 @@ class ImagesPage(QWidget):
         self._buttons[way].setChecked(True)
         self.panes.setVisible(way == BESIDE)
         waits = "The other image waits" if others == 1 else f"The other {others} images wait"
-        self.waiting.setText(f"{waits}: “{WAYS[BESIDE]}” shows {'both' if others == 1 else 'all'} again")
+        self.waiting.setText(f"{waits}: “{WAYS[BESIDE]}” shows {'both' if others == 1 else 'all'}")
         self.waiting.setVisible(way == ALONE and others > 0)
         self.composites.setVisible(pane is not None and pane.composite is not None and (way != BESIDE or pane.composite_is_on()))
 

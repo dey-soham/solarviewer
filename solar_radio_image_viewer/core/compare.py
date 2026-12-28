@@ -1251,7 +1251,8 @@ class ImagePage(QWidget):
         if connection is not None and connection.is_connected():
             self._add_remote_image(window, slot, "server" if there else "computer", start)
             return
-        path = choose_image(self.window(), "Open an image to compare", directory=start)
+        these = "this one" if len(self.panes) == 1 else "these"
+        path = choose_image(self.window(), f"An image side by side with {these}", directory=start)
         if path:
             self.open_in_new_pane(path, slot)
 
