@@ -431,7 +431,8 @@ class PresetsMixin:
             return
         without = ()
         if problem:
-            without = (f"Without the images, so not for the command line: {problem[1].rstrip('.')}",)
+            why = ". ".join(problem[1].splitlines()).rstrip(".")
+            without = (f"Without the images, so not for the command line: {why}",)
         toast(self, "Settings saved", *without, path=path)
 
     def load_settings(self, *_):

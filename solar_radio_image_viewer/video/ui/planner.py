@@ -54,7 +54,7 @@ from ..frame_data import (
 )
 from ..frame_difference import NoDifference, apply_difference, frames_of, others_of
 from ..titles import file_name, span_text
-from .helpers import is_image
+from .helpers import is_image, reason_of
 
 logger = logging.getLogger(__name__)
 
@@ -346,7 +346,7 @@ class FramePlanner(QObject):
                 if job.future is not None:
                     self._settle(job.future, exception=e)
                     continue
-                result = PlanResult(problem=("Could not read the frames", str(e)))
+                result = PlanResult(problem=("Could not read the images", f"Could not read the images\n{reason_of(e)}"))
             if job.future is not None:
                 self._settle(job.future, result=result)
             elif not self._stopped:
@@ -767,7 +767,7 @@ class FramePlanner(QObject):
                 paths = [p for p in remote.glob(folder, pattern) if remote.is_image(p)]
                 self._lists[key] = (paths, None)
             except Exception as e:
-                self._lists[key] = ([], f"Could not read {folder}: {e}")
+                self._lists[key] = ([], f"Could not read {folder}\n{reason_of(e)}")
         self._check(job)
         return self._lists[key]
 

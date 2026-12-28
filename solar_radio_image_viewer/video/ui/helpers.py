@@ -33,6 +33,13 @@ OWN_TIP = Qt.UserRole + 1  # an item's tooltip while it is offered (set_item_ena
 KEPT_AS = Qt.UserRole + 2  # what settings that are kept have for an item, if not its words
 
 
+def reason_of(error):
+    """Why something failed, where "Try again" can be pressed beside it: some say
+    that themselves."""
+    said = str(error).strip().removesuffix("Try again.").rstrip(" .")
+    return said or "No reason was given"
+
+
 def hint(text):
     """A word between the controls of a row."""
     label = QLabel(text)
