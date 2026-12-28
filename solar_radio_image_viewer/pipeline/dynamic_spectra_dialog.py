@@ -1762,7 +1762,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.log_view.setMaximumBlockCount(5000)
         self.log_view.setMinimumHeight(96)
         self.log_view.setAccessibleName("Log of the run")
-        self.last_btn = link_button("Open the last one", self._open_viewer)
+        self.last_btn = link_button("Open the last one", self._open_viewer, flush=True)
         self.last_btn.setToolTip("The spectrum that the last run made")
         self.last_btn.hide()
         self.log_section = Section("Log", self.last_btn, aside="", fold="create_spectra/log")
@@ -3218,14 +3218,14 @@ class DynamicSpectraDialog(WorkWindow):
         return str(_get("last_browse", os.path.expanduser("~")))
 
     def _browse_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Select the folder of Measurement Sets", self._start_dir())
+        d = QFileDialog.getExistingDirectory(self, "Choose the folder of the Measurement Sets", self._start_dir())
         if d:
             _put("last_browse", d)
             self.data_chosen(d)
 
     def _browse_files(self):
         """One or more MS (they are folders: the dialog is told to pick several)."""
-        dialog = QFileDialog(self, "Select Measurement Sets", self._start_dir())
+        dialog = QFileDialog(self, "Choose Measurement Sets", self._start_dir())
         dialog.setFileMode(QFileDialog.Directory)
         dialog.setOption(QFileDialog.DontUseNativeDialog, True)
         dialog.setOption(QFileDialog.ShowDirsOnly, False)
