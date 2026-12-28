@@ -57,7 +57,7 @@ from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .controls import Switch
 from .errors import show_error
-from .styles import SPACE_L, SPACE_M, theme_manager, themed
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager, themed
 from .widgets import PathEdit, ScrollPage, as_typed, foot_buttons
 
 
@@ -396,8 +396,8 @@ class BatchWindow(QDialog):
     def _build_form(self):
         self.form = QWidget()
         self.form_layout = QVBoxLayout(self.form)
-        self.form_layout.setContentsMargins(22, 18, 22, 18)
-        self.form_layout.setSpacing(20)
+        self.form_layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        self.form_layout.setSpacing(SPACE_XL)
         return ScrollPage(self.form)
 
     def finish_form(self):
@@ -452,7 +452,7 @@ class BatchWindow(QDialog):
         from .widgets import kicker, kicker_row
 
         layout = QVBoxLayout()
-        layout.setSpacing(10)
+        layout.setSpacing(SPACE_S)
         label = None
         if aside is not None:
             head, label = kicker_row(title, aside)
@@ -640,8 +640,8 @@ class BatchWindow(QDialog):
         self.parallel_row = QFrame()
         self.parallel_row.setObjectName("Surface")
         row = QHBoxLayout(self.parallel_row)
-        row.setContentsMargins(10, 8, 10, 8)
-        row.setSpacing(8)
+        row.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
+        row.setSpacing(SPACE_S)
         self.multiprocessing_check = Switch()
         self.multiprocessing_check.setAccessibleName("Several images at once")
         self.multiprocessing_check.setToolTip("Off: one image after the other, which takes the least memory")
@@ -857,8 +857,8 @@ class BatchWindow(QDialog):
         page = QWidget()
         scroll = ScrollPage(page)
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(14)
+        layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        layout.setSpacing(SPACE_M)
         layout.addWidget(kicker("You'll get"))
         head = QVBoxLayout()
         head.setSpacing(2)
@@ -867,15 +867,15 @@ class BatchWindow(QDialog):
         self.count_sub.setWordWrap(True)
         self.scan_spinner = Spinner(12)
         sub = QHBoxLayout()
-        sub.setSpacing(6)
+        sub.setSpacing(SPACE_S)
         sub.addWidget(self.scan_spinner, 0, Qt.AlignTop)
         sub.addWidget(self.count_sub, 1)
         head.addWidget(self.count_label)
         head.addLayout(sub)
         layout.addLayout(head)
         grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(6)
+        grid.setHorizontalSpacing(SPACE_M)
+        grid.setVerticalSpacing(SPACE_XS)
         self.summary_values = {}
         for i, key in enumerate(self.SUMMARY_ROWS):
             name = self._label(key, "Label")
@@ -918,15 +918,15 @@ class BatchWindow(QDialog):
 
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(14)
+        layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        layout.setSpacing(SPACE_M)
         head, self.elapsed_label = kicker_row(self.RUNNING, "0:00 elapsed")
         self.progress_kicker = head.findChild(QLabel, "Heading")
         layout.addWidget(head)
         block = QVBoxLayout()
-        block.setSpacing(6)
+        block.setSpacing(SPACE_S)
         numbers = QHBoxLayout()
-        numbers.setSpacing(8)
+        numbers.setSpacing(SPACE_S)
         self.progress_count = self._label("", "DialogTitle", rich=True)
         self.progress_left = self._label("", "Hint")
         numbers.addWidget(self.progress_count)
@@ -939,13 +939,13 @@ class BatchWindow(QDialog):
         block.addWidget(self.progress_bar)
         layout.addLayout(block)
         tiles = QHBoxLayout()
-        tiles.setSpacing(6)
+        tiles.setSpacing(SPACE_S)
         self.tile_values = {}
         for name in ("Done", "Failed"):
             tile = QFrame()
             tile.setObjectName("Tile")
             tile_layout = QVBoxLayout(tile)
-            tile_layout.setContentsMargins(9, 7, 9, 7)
+            tile_layout.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
             tile_layout.setSpacing(1)
             tile_layout.addWidget(self._label(name, "Meta"))
             value = self._label("0")
