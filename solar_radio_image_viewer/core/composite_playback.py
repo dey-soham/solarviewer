@@ -156,7 +156,7 @@ class CompositePictures(FolderPictures):
 
     def _search_now(self):
         pane = self._pane
-        if self._search is not None and self._asked:
+        if self._search is not None and self._asked and pane.composite is not None:  # (closed in this moment)
             self._search.start(pane.composite, list(self._asked), self._around, pane.composite_files()[0], pane.composite_folder)
 
     def _take(self, search, files, around):
