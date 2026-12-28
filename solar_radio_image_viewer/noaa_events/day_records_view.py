@@ -1,7 +1,7 @@
 """
-What the solar events viewer does with the day's records: asks for them behind
-everything else, and shows each where it belongs: the protons on the day band,
-the indices on the Indices page and the flare lists on theirs.
+What the Solar activity window does with the day's records: asks for them
+behind everything else, and shows each where it belongs: the protons on the day
+band, the indices on the page Indices and the flare lists on theirs.
 """
 
 import re

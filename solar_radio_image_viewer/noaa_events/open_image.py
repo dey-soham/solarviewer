@@ -1,17 +1,23 @@
 """
 The image that is open in the main window, for the Solar activity window: when
-it was taken, which of its folder is nearest to a time, and showing that one.
+it was taken, which of its folder is nearest to a time, showing that one, and
+marking places of the Sun on it.
 """
 
+import math
 import re
 from datetime import datetime, timedelta
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
+from ..processing.rotation import TURNS
 from ..ui.busy import busy
 from ..ui.timeline import EPOCH
 
 FOLLOW_MS = 150  # at most this often, as images are played
+# How far behind the limb, in solar radii, what the lists place there can be and is
+# seen on it: they give whole degrees, and to what stands over it W90 (5° are this)
+OVER_THE_LIMB = 0.087
 
 
 def parsed(text):
@@ -106,6 +112,43 @@ class OpenImage(QObject):
     def show(self, when):
         """The main window comes forward with the one taken at ``when``."""
         self._host()._tool_link_server().show_time(when.isoformat())
+
+    def shows_the_sun(self):
+        """Whether it is known where on the image on screen a place of the Sun is."""
+        without = getattr(self._pane(), "_no_sun_grid", None)
+        return without is not None and not without()
+
+    def mark_places(self, places):
+        """The main window comes forward with a ring on the image on screen at each
+        of ``places``, (name, latitude, longitude, the time those are of): where
+        the Sun's turning had taken it by the time of the image. Returns the names
+        of those that can have none: (what was behind the limb, what the image does
+        not reach)."""
+        pane, when = self._pane(), self.when()
+        with busy("Finding it on your image…", self._window):
+            turned = [lon + math.degrees(TURNS) * (when - of).total_seconds() for _name, _lat, lon, of in places]
+            pixels, before = pane.on_the_sun(turned, [lat for _name, lat, _lon, _of in places])
+        width, height = pane.current_image_data.shape[:2]
+        rings, behind, outside = [], [], []
+        for (name, *_place), (x, y), far in zip(places, pixels.tolist(), before):
+            if far < -OVER_THE_LIMB:
+                behind.append(name)
+            elif -0.5 <= x <= width - 0.5 and -0.5 <= y <= height - 0.5:
+                rings.append((x, y, name))
+            else:
+                outside.append(name)
+        if rings:
+            one = len(rings) == 1
+            notes = (("Behind the limb by then", behind), ("Not on this image's part of the sky", outside))
+            pane.name_places(rings)
+            pane.say_undoable(
+                f"{rings[0][2] if one else f'{len(rings)} active regions'} marked where {'it was' if one else 'they were'} at {when:%H:%M:%S}",
+                *(f"{words}: {', '.join(names)}" for words, names in notes if names),
+            )
+            host = self._host()
+            host.raise_()
+            host.activateWindow()
+        return behind, outside
 
     def open_spectrum(self, path):
         """The main window's Dynamic spectrum shows the file ``path``."""

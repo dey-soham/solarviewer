@@ -17,6 +17,9 @@ three lists of its pane:
   ``label``; and ``was_square``, of a rectangle that a square became on an
   image that is turned.
 
+The ring and the text of a place that was marked by its name have that name
+under ``of``: it is marked once.
+
 ``casing`` is a thin line round it, dark round a light colour, so that it is
 seen on any image; one of an older session has none.
 

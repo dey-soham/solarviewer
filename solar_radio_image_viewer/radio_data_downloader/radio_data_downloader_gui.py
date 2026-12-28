@@ -48,7 +48,7 @@ from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
 from ..ui.activity import Spinner
 from ..ui.controls import Switch
-from ..ui.download_parts import LinkText, SteadyCombo, _escape, _label, _muted, _size_text, ask_in_background
+from ..ui.download_parts import LinkText, SteadyCombo, _escape, _label, _size_text, ask_in_background
 from ..ui.download_window import (
     AROUND,
     CANCELLED,
@@ -57,6 +57,7 @@ from ..ui.download_window import (
     IN_FUTURE,
     SPECTRA,
     DownloadSide,
+    aside,
     facts,
     first_up,
     how_long,
@@ -74,12 +75,11 @@ from ..ui.styles import (
     SPACE_L,
     SPACE_M,
     SPACE_S,
-    SPACE_XXL,
     set_tone,
     text_font,
     theme_manager,
 )
-from ..ui.widgets import kicker, segmented
+from ..ui.widgets import ElidedLabel, kicker, segmented
 from ..utils.network import plain_reason
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,8 @@ logger = logging.getLogger(__name__)
 AROUND_IMAGE, DAY, RANGE = 0, 1, 2  # the choices of "When"
 WHENS = ("image", "day", "range")  # as the settings have them
 BURST_MARGIN = timedelta(minutes=5)  # around a burst picked from the list
+MOST_WIDE = 760  # px: in a longer row the eye loses its way from the burst to who saw it
+LEAST_SAID = 90  # px: in less than that nothing is said of what a burst is
 THROUGHPUT_MB_S = 2.0  # assumed, for the time estimate
 SETTINGS_GROUP = "RadioDownloader"
 
@@ -252,13 +254,13 @@ class _BurstRow(QStyledItemDelegate):
         x = inside.left()
         metrics = QFontMetricsF(body)
         kind = burst["type"] if burst["type"] == "CTM" else f"Type {burst['type']}"
-        for text, wide, font, colour in (
-            (span, metrics.horizontalAdvance("00:00–00:00" if len(span) <= 11 else "00-00 00:00–00:00") + SPACE_L, body, "text"),
-            (kind, metrics.horizontalAdvance("Type VIII") + SPACE_M, body, "text"),
-            (BURSTS_ARE.get(burst["type"], ""), room, small, "text_2"),
+        for text, wide, font, colour, least in (
+            (span, metrics.horizontalAdvance("00:00–00:00" if len(span) <= 11 else "00-00 00:00–00:00") + SPACE_L, body, "text", 0),
+            (kind, metrics.horizontalAdvance("Type VIII") + SPACE_M, body, "text", 0),
+            (BURSTS_ARE.get(burst["type"], ""), room, small, "text_2", LEAST_SAID),
         ):
             left = inside.left() + room - x
-            if left < SPACE_XXL:
+            if left < least:
                 break
             painter.setFont(font)
             painter.setPen(QColor(palette[colour]))
@@ -402,6 +404,7 @@ class RadioSide(DownloadSide):
     def _build_more(self, column):
         """The bursts that were reported on the day."""
         self.bursts = QWidget()
+        self.bursts.setMaximumWidth(MOST_WIDE)
         inside = QVBoxLayout(self.bursts)
         inside.setContentsMargins(0, 0, 0, 0)
         inside.setSpacing(SPACE_S)
@@ -410,11 +413,11 @@ class RadioSide(DownloadSide):
         self.bursts_head = kicker("")
         self.bursts_spinner = Spinner(12)
         self.bursts_spinner.setToolTip("Asking the lists of bursts")
-        self.bursts_by = _label(role="Caption")
+        self.bursts_by = ElidedLabel(role="Caption", mode="whole")
+        self.bursts_by.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.bursts_head)
         row.addWidget(self.bursts_spinner, 0, Qt.AlignVCenter)
-        row.addStretch(1)
-        row.addWidget(self.bursts_by)
+        row.addWidget(self.bursts_by, 1)
         inside.addLayout(row)
         self.bursts_label = LinkText("Hint")
         self.bursts_label.linkActivated.connect(self._summary_link)
@@ -756,7 +759,7 @@ class RadioSide(DownloadSide):
         if station == getattr(chosen, "every", None):
             station = ""
         self.bursts_head.setText(f"Radio bursts of {when}")
-        self.bursts_by.setText("reported by the RSTN stations" if rstn else "seen by the e-CALLISTO stations")
+        self.bursts_by.setFullText("reported by the RSTN stations" if rstn else "seen by the e-CALLISTO stations")
         if bursts is None or failed:
             shown, said = [], _escape(f"{failed} could not be reached. ") + link("bursts", "Try again") if failed else "Asking the lists of bursts…"
         else:
@@ -870,15 +873,15 @@ class RadioSide(DownloadSide):
             self.timeline.set_mark(self.image.time if self.image is not None else None, "your image")
             self.timeline.set_times([start + (end - start) * p for p in positions])
 
-        short = "" if bad else self._short_of_space(est["size_mb"])
-        self._say_note(short or (f"{_escape(night)}. {self._ways_out(start, end)}" if night else ""), "warning" if short else None)
+        trouble = "" if bad or spectra == 0 else self._folder_trouble(est["size_mb"])
+        self._say_note(trouble or (f"{_escape(night)}. {self._ways_out(start, end)}" if night else ""), "warning" if trouble else None)
 
         # the button (e-CALLISTO with no station listed yet would mean every station)
         nothing = "Nothing to download" if not (bad or failed or checking or spectra) else ""
-        needed = bad or self._folder_problem()
-        if not needed and source.listed and not station and not failed:
+        if not bad and source.listed and not station and not failed:
             nothing = nothing or "Waiting for the archive's list of stations"
-        self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download", needed or nothing, said=not needed)
+        self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download",
+                    bad or nothing or self._folder_problem(), said=not bad)
         self._ask_bursts(start, end)
         self._render_bursts()
 
@@ -893,16 +896,15 @@ class RadioSide(DownloadSide):
 
     def _show_details(self, est, nothing):
         source, start, end = self.source(), est["start"], est["end"]
-        muted = theme_manager.palette["text_3"]
         self._put("Receivers", "" if nothing else _escape(source.receivers(est)))
         if nothing:
             taken = files = ""
         elif self.whole_day():
-            taken = f"{self.day():%Y-%m-%d}" + _muted(f" · {source.day_note(self.choice())}", muted)
+            taken = f"{self.day():%Y-%m-%d}" + aside(source.day_note(self.choice()))
         else:
             taken = _escape(window_text(start, end))
         if not nothing:
-            files = "Dynamic spectrum as FITS" + _muted(f" · from {plural(est['files'], ('file', 'files'))} of the archive", muted)
+            files = "Dynamic spectrum as FITS" + aside(f"from {plural(est['files'], ('file', 'files'))} of the archive")
         self._put("Taken", taken)
         self._put("Files", files)
         if start is None or end is None or end <= start:
