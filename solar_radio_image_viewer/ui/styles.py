@@ -194,7 +194,7 @@ ROLES = {
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
     "Clear": "nothing but what is in it",
-    "Popover": "ui.widgets.Popover, a small window over the page (it paints its ground)",
+    "Popover": "ui.card.Popover, a small window over the page (it paints its ground)",
     "PickerRule": "the line over the date picker's time",
     "CommandPalette": "the QFrame of the command palette: a field over a list its delegate paints",
     "FocusRing": "the QFrame round the control that Tab came to (ui/focus_ring.py)",
