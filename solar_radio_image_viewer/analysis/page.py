@@ -678,7 +678,9 @@ class Page(QWidget):
         if len(known) < 2:
             where = f"these are all at {known[0].name}" if known else "these do not say theirs"
             needs = f"It needs images of several frequencies: {where}"
-            if model.beside is None or model.with_beside:
+            if model.with_beside and model.measurer.reading:
+                return Missing(f"Reading the headers of {images(model.measurer.total)}", f"The {what} follows.")
+            if model.beside is None or model.with_beside and not model.stopped:
                 return Missing(title, f"{needs}.", "Show the light curves", lambda: self.turned_to.emit("Light curves"))
             count = len(model.beside.folders)
             return Missing(
