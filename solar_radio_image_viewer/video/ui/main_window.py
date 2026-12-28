@@ -137,6 +137,9 @@ class MainWindowMixin:
         order they were taken: the others there are left out, and can be taken
         again under Leave out images. ``limits``: the range they are all
         in in the main window, which is that of the frames then, too."""
+        if self._making_video():
+            self.show_status_message("A video is still being made: ask for the next one when it is done")
+            return
         paths = {os.path.abspath(path) for path in paths}
         first, patterns = min(paths), {_own_pattern(path) for path in paths}
         pattern = patterns.pop() if len(patterns) == 1 else "*"

@@ -3,17 +3,22 @@ Zoom and move in the plots of a window as in the picture of the main one: the
 wheel, or a pinch, zooms about the pointer, a double click comes closer (with
 Shift it goes farther), a drag moves the plot, and a drag with the right button
 takes a box. The keys R, + and - and the arrows are those of the picture too.
-What is wanted exactly, or a scale by powers of ten, is set in Matplotlib's form.
 
-The plot under the pointer follows at once. The others that share its axis, and
-the numbers at the axes, come once it rests: to draw a page of many plots takes
-longer than one waits for between two turns of the wheel.
+``PlotMoves`` is that for a canvas of Matplotlib. What is wanted exactly, or a scale by
+powers of ten, is set there in Matplotlib's form. The plot under the pointer follows at
+once. The others that share its axis, and the numbers at the axes, come once it rests: to
+draw a page of many plots takes longer than one waits for between two turns of the wheel.
+
+``AxisMoves`` is the same for a plot that is gone along on one axis alone, whatever draws
+it: the times of a light curve, the values of a histogram, the hours of a day.
 """
 
+import math
 import time
 
-from PyQt5.QtCore import QEvent, QObject, QPoint, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QPalette
+from PyQt5.QtWidgets import QApplication
 
 # As for the picture (core/canvas.py)
 WHEEL_ZOOM = 1.2
@@ -95,7 +100,8 @@ class PlotMoves(QObject):
         return all(self._limits(ax) == limits for ax, limits in self._whole.items())
 
     def has_before(self):
-        return bool(self._before)
+        now = self._now(self._whole)
+        return any(view != now for view in self._before)
 
     @staticmethod
     def _limits(ax):
@@ -354,6 +360,294 @@ class PlotMoves(QObject):
         self.changed.emit()
 
 
+class AxisMoves(QObject):
+    """Moves a ``plot`` along its one axis. Of that it asks what the axis goes over, the
+    ``whole``, and what of it is in ``view``, both (from, to), and has it ``look_at(from,
+    to)``, at once. The plot calls :meth:`follow` whenever it shows something else. It can
+    say that ``least`` of the axis is in view at least; and, if somebody can scale its values,
+    whether they are ``fitted`` to what is in view, which ``fit()`` does again.
+
+    A drag with the left button moves the plot. With the whole in view there is nothing to
+    move, and it takes a part of it, as one with the right button always does: ``part`` is
+    that, for the plot to paint, while it is taken.
+
+    ``changed`` and ``menuRequested`` are as those of PlotMoves, but that this has the widget
+    in the place of the axes. ``rested`` is sent when the view stays: after each step, and
+    once for a turn of the wheel or a drag."""
+
+    changed = pyqtSignal()
+    rested = pyqtSignal()
+    menuRequested = pyqtSignal(QPoint, object)
+
+    def __init__(self, plot, parent):
+        super().__init__(parent)
+        self.plot = plot
+        self.part = None
+        self._hold = None  # what a drag has: (whether it takes a part, where on the axis it began)
+        self._before = []  # the views gone from
+        self._seen = self._whole = None  # what the plot has shown last, and of what
+        self._going = False  # it is told what to show
+        self._over = {}  # widget -> how it is listened to (see there)
+        self._pressed = None  # (button, where on the widget)
+        self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS)
+        self._settle.timeout.connect(self._come_to_rest)
+
+    # -------------------------------------------------------- what it shows
+    def begin(self):
+        """The plot is of something else, and shows it: there is nothing to go back to."""
+        self._before, self._whole, self._seen = [], self.plot.whole, self.plot.view
+        self.changed.emit()
+
+    def follow(self):
+        """The plot shows something else. What was there before can be gone back to, whoever
+        has chosen what is there now; but not that of another axis."""
+        view, whole = self.plot.view, self.plot.whole
+        if whole != self._whole:
+            self._before, self._whole = [], whole
+        elif view != self._seen and not self._going:
+            self._remember(self._seen)
+        self._seen = view
+        self.changed.emit()
+
+    def is_whole(self):
+        return self._all_in_view() and getattr(self.plot, "fitted", True)
+
+    def _all_in_view(self):
+        (low, high), (first, last) = self.plot.view, self.plot.whole
+        near = 1e-9 * abs(last - first)
+        return abs(low - first) <= near and abs(high - last) <= near
+
+    def has_before(self):
+        return any(view != self.plot.view for view in self._before)
+
+    @property
+    def moving(self):
+        """Whether the view is being changed, and has not come to rest."""
+        return self._hold is not None or self._settle.isActive()
+
+    @property
+    def pulls(self):
+        """Whether a drag moves the plot now."""
+        return self._hold is not None and not self._hold[0]
+
+    @property
+    def _least(self):
+        return getattr(self.plot, "least", None)
+
+    def _remember(self, view):
+        if not self._before or self._before[-1] != view:
+            self._before = self._before[1 - VIEWS_KEPT :] + [view]
+
+    def _go(self, low, high):
+        """Show that part, as far as there is one."""
+        wanted = _within(self.plot.whole, (low, high), self._least)
+        if wanted != self.plot.view:
+            self._going = True
+            self.plot.look_at(*wanted)
+            self._going = False
+
+    def _come_to_rest(self):
+        self._settle.stop()
+        self.changed.emit()
+        self.rested.emit()
+
+    # ---------------------------------------------------- the ways to move
+    def to(self, low, high):
+        """Show that part, which can be gone back from."""
+        self._remember(self.plot.view)
+        self._go(low, high)
+        self._come_to_rest()
+
+    def show_whole(self):
+        if not getattr(self.plot, "fitted", True):
+            self.plot.fit()
+        if not self._all_in_view():
+            self.to(*self.plot.whole)
+
+    def go_back(self):
+        """To the view before."""
+        while self._before:
+            view = self._before.pop()
+            if view != self.plot.view:
+                self._go(*view)
+                break
+        self._come_to_rest()
+
+    def zoom_in(self):
+        self._step(1 / STEP_ZOOM)
+
+    def zoom_out(self):
+        self._step(STEP_ZOOM)
+
+    def _step(self, factor):
+        """Closer or farther about the pointer, where that is on the plot, else about the
+        middle."""
+        self._remember(self.plot.view)
+        self._zoom(factor, next((at for at in map(self._pointed_at, self._over) if at is not None), None))
+        self._come_to_rest()
+
+    def _pointed_at(self, widget):
+        if not widget.underMouse():
+            return None
+        point = widget.mapFromGlobal(widget.cursor().pos())
+        return self._place(widget, point) if self._on_plot(widget, point) else None
+
+    def move(self, by):
+        """Along the axis by that part of what is in view."""
+        low, high = self.plot.view
+        self.to(*_beside(self.plot.whole, (low + by * (high - low), high + by * (high - low))))
+
+    def _zoom(self, factor, about=None):
+        """``factor`` times as much in view, and the place ``about`` where it is."""
+        low, high = self.plot.view
+        about = (low + high) / 2 if about is None else about
+        factor = max(factor, min(1, (self._least or 0) / (high - low)))
+        self._go(*(about + (end - about) * factor for end in (low, high)))
+
+    # -------------------------------------------- the mouse, by places on the axis
+    def turn(self, steps, at):
+        """The wheel was turned by so many ``steps`` over the place ``at``."""
+        self._pinch(WHEEL_ZOOM**-steps, at)
+
+    def _pinch(self, factor, at):
+        if not self._settle.isActive():  # (a turn of the wheel is one step back)
+            self._remember(self.plot.view)
+        self._zoom(factor, at)
+        self._settle.start()
+
+    def double_click(self, at, farther=False):
+        self._remember(self.plot.view)
+        self._zoom(DOUBLE_CLICK_ZOOM if farther else 1 / DOUBLE_CLICK_ZOOM, at)
+        self._come_to_rest()
+
+    def takes_part(self, button):
+        """Whether a drag with that ``button`` takes a part, and does not move the plot."""
+        return button == Qt.RightButton or button == Qt.LeftButton and self._all_in_view()
+
+    def take(self, button, at):
+        """A drag begins at the place ``at``."""
+        self._hold = self.takes_part(button), at
+        if not self._hold[0]:
+            self._remember(self.plot.view)
+
+    def pull(self, at):
+        """It has come to ``at``, which may be beyond the ends."""
+        if self._hold is None:
+            return  # (it was given up)
+        (part, began), (low, high) = self._hold, self.plot.view
+        if part:
+            self.part = tuple(sorted(_kept(end, low, high) for end in (began, at)))
+        else:
+            self._go(*_beside(self.plot.whole, (low + began - at, high + began - at)))
+
+    def let_go(self):
+        """It ends where it is."""
+        there, part = self._hold is not None, self.part
+        self._hold = self.part = None
+        if part is None:
+            if there:
+                self._come_to_rest()
+        elif self._columns(part) >= MIN_ZOOM_BOX:
+            self.to(*part)
+
+    def _columns(self, part):
+        """How many pixels wide a ``part`` is where it is painted."""
+        (low, high), ground = self.plot.view, next(iter(self._over.values()))[0]()
+        return (part[1] - part[0]) / (high - low) * ground.width()
+
+    def cancel(self):
+        """Give up a drag; True if it was taking a part."""
+        there = self.part is not None
+        self._hold = self.part = self._pressed = None
+        return there
+
+    # ------------------------------------------------- the mouse over a widget
+    def listen(self, widget, ground, place, painted=False, wheel=True):
+        """Hear of a pinch over ``widget``, and of the key for its menu; if it is ``painted``,
+        of all that the mouse does there. (pyqtgraph tells of the rest itself.) ``ground()``
+        is the QRectF that the plot has on it, and ``place(x)`` where on the axis a column
+        of it is. ``wheel``: whether that zooms by itself, or with Ctrl, on a page that it
+        moves."""
+        self._over[widget] = ground, place, painted, wheel
+        widget.installEventFilter(self)
+        if painted:
+            widget.setContextMenuPolicy(Qt.PreventContextMenu)  # (it comes as the button is let go: it may begin a part)
+
+    def _on_plot(self, widget, point):
+        return self._over[widget][0]().contains(QPointF(point))
+
+    def _place(self, widget, point):
+        return self._over[widget][1](point.x())
+
+    def eventFilter(self, widget, event):
+        if widget not in self._over:
+            return False  # (it goes: Python has let go of it before Qt)
+        kind, painted = event.type(), self._over[widget][2]
+        if kind == QEvent.NativeGesture and event.gestureType() == Qt.ZoomNativeGesture:
+            if self._on_plot(widget, event.pos()):
+                self._pinch(1 / max(0.1, 1 + event.value()), self._place(widget, event.pos()))
+            return True
+        if kind == QEvent.ContextMenu and event.reason() == event.Keyboard:
+            self.menuRequested.emit(event.pos(), widget)
+            return True
+        if painted and kind in _OF_THE_MOUSE:
+            return getattr(self, _OF_THE_MOUSE[kind])(widget, event)
+        return False
+
+    def _wheel(self, widget, event):
+        steps, alone = event.angleDelta().y() / 120, self._over[widget][3]
+        if not steps or not self._on_plot(widget, event.pos()) or not (alone or event.modifiers() & Qt.ControlModifier):
+            return False
+        self.turn(steps, self._place(widget, event.pos()))
+        event.accept()
+        return True
+
+    def _press(self, widget, event):
+        if self._pressed is None and self._on_plot(widget, event.pos()):
+            self._pressed = event.button(), event.pos()
+        return False
+
+    def _double(self, widget, event):
+        if event.button() != Qt.LeftButton or not self._on_plot(widget, event.pos()):
+            return False
+        self.double_click(self._place(widget, event.pos()), bool(event.modifiers() & Qt.ShiftModifier))
+        return True
+
+    def _drag(self, widget, event):
+        if self._pressed is None:
+            return False
+        button, began = self._pressed
+        if self._hold is None:
+            if abs(event.x() - began.x()) < QApplication.startDragDistance():
+                return False
+            self.take(button, self._place(widget, began))
+            if not self._hold[0]:
+                widget.setCursor(Qt.ClosedHandCursor)
+        self.pull(self._place(widget, event.pos()))
+        widget.update()
+        return False  # (what is under the pointer is the widget's)
+
+    def _release(self, widget, event):
+        if self._pressed is None or event.button() != self._pressed[0]:
+            return False
+        button, self._pressed = self._pressed[0], None
+        if self._hold is not None:
+            widget.unsetCursor()
+            self.let_go()
+            widget.update()
+            return True
+        if button == Qt.RightButton:
+            self.menuRequested.emit(event.pos(), widget)
+            return True
+        return False
+
+
+_OF_THE_MOUSE = {
+    QEvent.Wheel: "_wheel", QEvent.MouseButtonPress: "_press", QEvent.MouseMove: "_drag",
+    QEvent.MouseButtonRelease: "_release", QEvent.MouseButtonDblClick: "_double",
+}
+
+
 class _NoToolbar:
     """What Matplotlib asks of the toolbar of a canvas, for one without: it is told
     of another figure, and of limits that were set in the form for them."""
@@ -407,15 +701,16 @@ def _kept(value, low, high):
     return min(max(value, low), high)
 
 
-def _within(whole, wanted):
-    """The limits ``wanted`` of an axis, no more than the ``whole`` of it, nor so
-    little of it that its numbers are all alike."""
+def _within(whole, wanted, least=None):
+    """The limits ``wanted`` of an axis, no more than the ``whole`` of it, nor less than
+    the ``least`` (None: so little of it that its numbers are all alike)."""
     span, most = wanted[1] - wanted[0], whole[1] - whole[0]
     if abs(span) >= abs(most):
         return whole
-    if abs(span) < CLOSEST * abs(most):
-        middle, half = sum(wanted) / 2, CLOSEST * most / 2
-        wanted = middle - half, middle + half
+    least = CLOSEST * most if least is None else math.copysign(min(least, abs(most)), most)
+    if abs(span) < abs(least):
+        middle = sum(wanted) / 2
+        wanted = middle - least / 2, middle + least / 2
     return _beside(whole, wanted)
 
 

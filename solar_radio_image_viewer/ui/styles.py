@@ -253,7 +253,7 @@ PANE_COLORS_LIGHT = (
     ("#2b6d45", "#ffffff"),
     ("#443683", "#ffffff"),
 )
-# The regions of the Time series window, each curve in the colour its outline
+# The regions of the window Light curves, each curve in the colour its outline
 # has on the image: told apart by colour-blind eyes too, given out in this order
 CURVE_COLORS_DARK = (
     "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263",

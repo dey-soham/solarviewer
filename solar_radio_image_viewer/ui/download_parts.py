@@ -1,7 +1,7 @@
 """Pieces that the two sides of "Get data" (ui.download_window) are made of: the
 small widgets, the line of time with the images on it, the wrapping log, questions
 asked in the background, and the labelled wait for their first import.
-:func:`abandon` also serves the solar events viewer."""
+:func:`abandon` also serves the window Solar activity."""
 
 import importlib
 import os
