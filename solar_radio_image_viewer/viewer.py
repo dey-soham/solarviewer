@@ -254,21 +254,18 @@ class SolarRadioImageTab(
         self._is_remote_mode = False  # Whether current file is from remote
         self._server_image = None  # The image there (file_navigation.ServerImage)
 
-        # The Ruler (tools/ruler.py): its points, and what is drawn of them
+        # The Ruler (tools/ruler.py): its points, and what a figure has of them
         self._ruler_mode = False
         self._ruler_start = None
         self._ruler_ends = None
         self._ruler_marks = []
-        self._ruler_cids = []
 
         # The Profile tool (tools/profile.py), likewise
         self._profile_mode = False
         self._profile_method = "line"  # "line" or "radial"
         self._profile_start = None
         self._profile_cut = None
-        self._profile_dialog = None
         self._profile_marks = []
-        self._profile_cids = []
 
         self._measured_image = None  # the image a line was begun on
 
@@ -1027,7 +1024,7 @@ class SolarRadioImageTab(
     def _show_settings_windows(self, shown):
         """The settings windows are there while the image they are about is:
         over that of another tab, they would seem to be about it."""
-        for window in (*self.settings_windows.values(), self._annot_properties, self._profile_dialog):
+        for window in (*self.settings_windows.values(), self._annot_properties):
             if window is not None:
                 window.setAttribute(Qt.WA_ShowWithoutActivating)
                 window.setVisible(shown)

@@ -35,6 +35,7 @@ from ..ui.looks import (
 )
 from ..ui.open_image import choose_image
 from .file_navigation import images_beside
+from .picture_notes import Note
 
 # The kinds of look there are beside that of an image, as a range is kept by
 # them (range_key)
@@ -66,7 +67,7 @@ class DifferenceMixin:
     Host attributes/methods used:
 
     ``apply_auto_range``, ``_arriving``, ``background_subtracted``,
-    ``cmap_combo``, ``_converting``, ``_current_gamma``,
+    ``cmap_combo``, ``compared_on_screen``, ``_converting``, ``_current_gamma``,
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
     ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
@@ -342,6 +343,22 @@ class DifferenceMixin:
     def difference_words(self):
         """The same behind the name of the image: "minus 13:25:00.3 UTC"."""
         return "" if self.compared is None else in_words(self.compared).short
+
+    def difference_on_picture(self):
+        """What the picture says of the difference on screen, with the way back
+        to the image itself (a Note); None of an image."""
+        of = self.compared_on_screen()
+        if of is None:
+            return None
+        words = in_words(of).short
+        if self.difference is None:  # (a file that is one itself)
+            return Note(words)
+        return Note(words, words.removesuffix(" UTC"), end=self.leave_difference, end_tip="Show the image itself")
+
+    def leave_difference(self):
+        """Show the image itself (a movie goes on once that is read)."""
+        self.page.player.hold()
+        self.set_difference(None)
 
     def difference_suffix(self):
         """What the name of a file of the difference gets after the image's."""

@@ -83,7 +83,7 @@ class SunOverlaysMixin:
             place = lambda points: self.solar_disk_center + size * (true(points) - centre)  # noqa: E731
         # (the solar disk has the limb, where that is drawn)
         limb = self.sun_grid_style["limb"] and not self.show_solar_disk_checkbox.isChecked()
-        return SunGrid(globe, place, dict(self.sun_grid_style), zero, limb)
+        return SunGrid(globe, place, self.as_a_grid(self.sun_grid_style), zero, limb)
 
     def limb_is_drawn(self):
         """Whether the solar disk or the Sun grid draws the Sun's limb on the
