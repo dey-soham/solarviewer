@@ -1088,11 +1088,6 @@ class SolarRadioImageTab(
         self.cleanup()
         super().closeEvent(event)
 
-    def refresh_icons(self):
-        """What does not follow the theme by itself, as the icons do."""
-        for row in getattr(self, "_overlay_rows", ()):
-            row.refresh()  # the gears, in the theme's tones
-
 
 class SolarRadioImageViewerApp(
     MenusMixin,
@@ -1351,9 +1346,6 @@ class SolarRadioImageViewerApp(
             self.tab_widget.insertTab(place, page, name)
         pane.downsample_toggle.setChecked(self.fast_preview)
 
-        # Refresh icons to match current theme
-        page.refresh_icons()
-
         # Apply hand cursors to the new tab
         self._set_hand_cursor_recursive(page)
         return pane
@@ -1422,12 +1414,7 @@ class SolarRadioImageViewerApp(
         if link is not None:
             link.broadcast({"theme": new_theme})
 
-        # Update Qt application palette BEFORE refreshing icons
         self._update_application_palette()
-
-        # Icons are pictures of the theme
-        for page in self.tabs:
-            page.refresh_icons()
 
         for pane in self.all_panes():
             pane.recolour()
