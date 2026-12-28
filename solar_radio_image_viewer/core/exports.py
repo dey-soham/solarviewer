@@ -709,7 +709,7 @@ class ExportsMixin:
             return
         # A ratio, or the angle, as it is on screen
         threshold, sun_radius = tab._loaded_threshold, tab.sun_limit()
-        rms_box = tab.roi_at_full_resolution(tab.current_rms_box)
+        rms_box = tab.noise_box_in_full()
         cube = tab.plane_count > 1 and not _one_plane(tab)
         with self._saving(tab, "the FITS file in Solar XY"):
             with _written(self, path) as partial:
