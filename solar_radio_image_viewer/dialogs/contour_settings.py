@@ -54,6 +54,7 @@ from ..processing.stokes import get_available_stokes, missing_planes, uses_rms
 from ..ui.busy import busy
 from ..ui.controls import Switch
 from ..ui.file_facts import facts_of
+from ..ui.icons import TILE, draw_tile
 from ..ui.item_delegates import MARK, ListRows
 from ..ui.live_window import LiveWindow
 from ..ui.open_image import choose_image
@@ -215,7 +216,6 @@ class _SetRows(ListRows):
     that its levels."""
 
     HEIGHT = 44
-    SWATCH = 12
 
     def __init__(self, dialog):
         super().__init__(dialog)
@@ -239,11 +239,9 @@ class _SetRows(ListRows):
             painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)
         tick = self._tick_at(row)
         self._box(painter, tick, shown, True)
-        swatch = QRectF(tick.right() + SPACE_S, tick.center().y() - self.SWATCH / 2, self.SWATCH, self.SWATCH)
-        painter.setPen(QColor(palette["text_3"]))
-        painter.setBrush(QColor(layer["pos_color"]))
-        painter.drawRect(swatch.adjusted(0.5, 0.5, -0.5, -0.5))
-        left, right = swatch.right() + SPACE_S, row.right() - SPACE_S
+        tile = QRectF(tick.right() + SPACE_S, tick.center().y() - TILE / 2, TILE, TILE)
+        draw_tile(painter, tile, [layer["pos_color"]], palette["text_3"])
+        left, right = tile.right() + SPACE_S, row.right() - SPACE_S
         for text, font, token, top in (
             (index.data(Qt.DisplayRole), option.font, "text" if shown else "text_3", row.top() + 4),
             (level_words(layer, of=""), text_font(FONT_CAPTION), "text_3", row.top() + 23),

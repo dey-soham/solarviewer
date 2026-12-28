@@ -29,10 +29,11 @@ from ..processing.plot_style import (
 from ..processing.sun_artists import ARC, MEGAMETRES, RADII
 from ..ui.card import Card
 from ..ui.controls import Switch
+from ..ui.icons import tile_icon
 from ..ui.slider_field import SliderField
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XL, theme_manager
 from ..ui.widgets import DecimalSpinBox, chips, segmented
-from .form import color_combo, line_style_combo, swatch_icon, width_spin
+from .form import color_combo, line_style_combo, width_spin
 
 WIDTH = 340  # (the Sun's place on the sky is one line)
 COLORS = ("white", "black", "red", "green", "blue", "cyan", "magenta", "yellow", "gray")
@@ -200,7 +201,7 @@ def _set_colour(combo, colour):
     """``combo`` at ``colour``; one of an older session that the list has not
     joins it."""
     if combo.findData(colour) < 0:
-        combo.addItem(swatch_icon(colour, theme_manager.palette["text_3"]), str(colour).capitalize(), colour)
+        combo.addItem(tile_icon(colour, theme_manager.palette["text_3"]), str(colour).capitalize(), colour)
     _set(combo, colour)
 
 

@@ -4,7 +4,6 @@ the geomagnetic, solar wind and solar indices, and the X-ray curve.
 """
 
 import logging
-from datetime import datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QStackedLayout, QVBoxLayout, QWidget
@@ -14,14 +13,12 @@ from ..ui.busy import busy
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.messages import toast
-from ..ui.plot_theme import figure_toolbar, follow_theme
-from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
+from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS
 from ..ui.value_rows import ValueRows
 from ..ui.widgets import ScrollPage, empty_note, kicker, quiet_button
 
-from .day_events import flare_class, region_row
+from .day_events import region_row
 from .indices_view import IndicesPanel, kp_text, storm_tone
-from .large_view import OwnWindow
 from .widgets import EventTable, set_source_note, source_note
 from .workers import GOESPlotWorker
 
@@ -465,73 +462,11 @@ class ConditionsTabMixin:
             self._goes_ended()
 
     def _plot_goes(self, table, event_date, note=""):
-        """Plot the GOES flux in ``table`` in a figure of its own."""
+        """The GOES flux in ``table`` in a window of its own."""
         try:
-            import numpy as np
-            from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
-            from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, num2date
-            from matplotlib.figure import Figure
-            from pandas.plotting import register_matplotlib_converters
+            from .xray_curve import XRayCurve  # (Matplotlib is loaded for it alone)
 
-            register_matplotlib_converters()
-
-            fig = Figure(figsize=(12, 6), tight_layout=True)
-            ax = fig.add_subplot()
-            levels = []  # what is drawn in the theme's colours
-            channels = (("xrsa", "#1f77b4", "0.5–4 Å"), ("xrsb", "#d62728", "1–8 Å"))
-            for column, color, label in channels:  # (not the quality flags beside them)
-                if column in table.columns:
-                    flux = table[column].to_numpy(dtype=float)
-                    flux = np.where(flux > 0, flux, np.nan)  # nothing measured: a gap in the line
-                    ax.plot(table.index, flux, color=color, label=label, linewidth=1.0)
-
-            ax.set_yscale("log")
-            ax.set_ylim(1e-9, 1e-2)  # X100
-            for letter, level in {"A": 1e-8, "B": 1e-7, "C": 1e-6, "M": 1e-5, "X": 1e-4}.items():
-                levels.append(ax.axhline(y=level, linestyle="--", alpha=0.5, linewidth=0.8))
-                levels.append(ax.text(
-                    1.0, level, f" {letter}", transform=ax.get_yaxis_transform(),  # at the edge, wherever a zoom goes
-                    va="center", ha="left", fontsize=9,
-                ))
-            ax.legend(loc="upper right")
-            ax.grid(True, alpha=0.3, which="both")
-
-            # The whole day in hours, as in the band: the title has the date
-            start = datetime.combine(event_date, time())
-            ax.set_xlim(start, start + timedelta(days=1))
-            clock = ["%Y", "%b", "%d", "%H:%M", "%H:%M", "%H:%M:%S"]
-            locator = AutoDateLocator()
-            ax.xaxis.set_major_locator(locator)
-            ax.xaxis.set_major_formatter(
-                ConciseDateFormatter(locator, formats=clock, zero_formats=clock, show_offset=False)
-            )
-            ax.set_xlabel("Time (UTC)")
-            ax.set_ylabel("Flux (W/m²)")
-            title = f"GOES X-ray flux, {event_date:%Y-%m-%d}"
-            ax.set_title(" · ".join(part for part in (title, note) if part))
-
-            window = OwnWindow(None, "activity_xrays", f"X-ray curve, {event_date:%Y-%m-%d}", size=(1200, 640))
-            window.set_subject(f"X-ray curve · {event_date:%Y-%m-%d}")
-            canvas = FigureCanvasQTAgg(fig)
-            at_pointer = QLabel()  # (in the toolbar it would move the tools)
-            at_pointer.setObjectName("Label")
-            canvas.mpl_connect("motion_notify_event", lambda event: at_pointer.setText(
-                f"{num2date(event.xdata):%H:%M} UTC · {event.ydata:.1e} W/m² · {flare_class(event.ydata)}"
-                if event.inaxes is ax else ""
-            ))
-            window.add_step(at_pointer)
-            window.add_step(figure_toolbar(canvas, window, coordinates=False))
-            window.set_view(canvas)
-
-            def recolour(palette):
-                for artist in levels:
-                    artist.set_color(palette["text_3"])
-                ax.tick_params(which="both", grid_color=palette["line"])
-
-            themed(window, recolour)
-            follow_theme(window, fig, canvas)
-            self._show_window(window)
-
+            self._show_window(XRayCurve(table, event_date, note))
         except RuntimeError:
             pass
         except Exception as e:
