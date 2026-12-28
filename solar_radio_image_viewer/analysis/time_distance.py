@@ -297,6 +297,7 @@ class TimeDistancePage(MapPage):
         plot.name_values("Distance along the line", self.length_unit, False)
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())
+        plot.name_colours(self.colours_name, self.unit)
         plot.show_map(self.map, self.levels, self.colours, model.whole, model.part)
         self.show_colours()
         self.width_box.blockSignals(True)
@@ -534,13 +535,18 @@ class TimeDistancePage(MapPage):
             *(Column(name, title, np.array(values)) for name, title, values in numbers),
         ))
 
-    def drawing(self):
-        plot, product = self.plot, product_title(self.model.subject.settings.stokes)
-        name = {
-            AS_MEASURED: product or ("Brightness temperature" if self.unit == "K" else "Brightness"),
+    @property
+    def colours_name(self):
+        """What the colours of the map stand for."""
+        return {
+            AS_MEASURED: product_title(self.model.subject.settings.stokes)
+            or ("Brightness temperature" if self.unit == "K" else "Brightness"),
             DIFFERENCE: "Change since the image before",
             RATIO: "Value / median",
         }[self.quantity]
+
+    def drawing(self):
+        plot, name = self.plot, self.colours_name
         return MapDrawing(
             self.map, plot.in_sight, self.axis.name(), plot.values_label, f"{name} ({self.unit})" if self.unit else name,
             self.levels, there_is(self.colormaps[self.quantity]), plot.streaks, timed=self.model.timed,
