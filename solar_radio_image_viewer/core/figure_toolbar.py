@@ -1,12 +1,14 @@
 """
 A bar that gives way in steps where it is too narrow for all it holds, and the
-one under the image: the way through the files, the layout of the page.
+one under the image: the layout of the page.
 """
 
 from PyQt5.QtCore import QEvent
 from PyQt5.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QWidget
 
 from ..ui.styles import SPACE_S
+from .playback import ENDS_MOVIE
+
 
 def _least_width(layout):
     """(the least width ``layout`` needs, whether it holds anything shown):
@@ -130,6 +132,7 @@ class FigureToolbarMixin:
     def setup_figure_toolbar(self):
         """Returns the widget."""
         bar = _CanvasBar()
+        bar.setProperty(ENDS_MOVIE, True)
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(12, 6, 12, 6)
         layout.setSpacing(SPACE_S)
@@ -141,19 +144,8 @@ class FigureToolbarMixin:
             slot.setSpacing(SPACE_S)
         layout.addLayout(self.page_tools_slot)
         layout.addStretch()
-        layout.addWidget(self.setup_navigation())
-        layout.addStretch()
         layout.addLayout(self.page_controls_slot)
         composite = self.setup_composite_button()
         layout.addWidget(composite)
-        # What goes first in a narrow window: the keys O, { } and C do the same,
-        # the File list has the filter, the title says what the number of the
-        # plane is of
-        bar.optional = [
-            [self._overview_btn],
-            [self._first_file_btn, self._last_file_btn],
-            [composite],
-            [self._filter_btn],
-            [self.plane_stepper.word],
-        ]
+        bar.optional = [[composite]]  # (what goes in a narrow window: the key C does the same)
         return bar
