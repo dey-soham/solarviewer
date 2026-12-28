@@ -16,7 +16,6 @@ from ..processing.image_meta import casa_obs_time, plane_frequency
 from ..processing.layer_geometry import needs_casa, place_of
 from ..processing.plot_style import USUAL_DIAMETER
 from ..processing.sun_artists import PlasmaLevels, remove_from
-from ..shape_annotations import pixel_scales_deg
 from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
@@ -37,7 +36,7 @@ class SolarDiskMixin:
 
     ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``,
     ``_cached_fits_header``, ``_cached_summary``, ``current_image_data``,
-    ``current_wcs``, ``_get_wcs_object``, ``give_shade``, ``imagename``,
+    ``current_wcs``, ``degrees_per_pixel``, ``_get_wcs_object``, ``give_shade``, ``imagename``,
     ``disk_is_drawn``, ``_is_already_hpc``, ``overlay_cards``,
     ``_refresh_metadata_cache``, ``restyle_overlay``, ``show_status_message``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
@@ -175,7 +174,7 @@ class SolarDiskMixin:
     def disk_radius(self):
         """The radius of the disk placed on the image, in its pixels."""
         if self.current_wcs:
-            return self.solar_disk_diameter_arcmin / 120.0 / pixel_scales_deg(self.current_wcs)[0]
+            return self.solar_disk_diameter_arcmin / 120.0 / self.degrees_per_pixel()[0]
         return min(self.current_image_data.shape) / 8
 
     def disk_is_outside(self, centre):

@@ -281,6 +281,7 @@ class VisualizationApp(FileViewer):
         row = self._tracks_row if room >= self.choosers.sizeHint().width() else self._facts_row
         if row.indexOf(self.choosers) < 0:
             row.addWidget(self.choosers)
+            self.choosers.setVisible(self.table is not None)  # (at once: Qt would do it after the next painting)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
