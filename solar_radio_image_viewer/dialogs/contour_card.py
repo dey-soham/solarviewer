@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 # The levels that have a chip, drawn or not, in the numbers of the layer
 USUAL_LEVELS = {
     "fraction": tuple(part / 10 for part in range(1, 10)),
-    "sigma": (3, 5, 6, 10, 12, 20, 24, 50, 100),
+    "sigma": (3, 5, 6, 10, 12, 20, 24, 50),
     "absolute": (),
 }
 
@@ -42,6 +42,7 @@ class ContourCard(OverlayCard):
     several, the one that is chosen in it."""
 
     key, title = "contours", "Contours"
+    names = 0  # (its fields need the room)
 
     def add_fields(self):
         self._at = 0  # which of the sets it shows

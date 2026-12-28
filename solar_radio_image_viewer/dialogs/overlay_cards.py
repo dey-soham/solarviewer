@@ -45,6 +45,7 @@ class OverlayCard(Card):
 
     key = title = ""
     defaults = {}
+    names = 62  # pixels that the names of the rows have at least (the longest is "Longitude")
 
     def __init__(self, viewer):
         super().__init__(self.title, viewer, reset=self.reset, width=WIDTH)
@@ -123,6 +124,12 @@ class OverlayCard(Card):
             self.viewer.schedule_plot()
 
     # --- the fields that several have
+
+    def add_row(self, name, field):
+        """(The fields of all these cards begin at one line.)"""
+        label = super().add_row(name, field)
+        label.setMinimumWidth(self.names)
+        return label
 
     def _colour(self, of, colours=COLORS):
         field = color_combo(colours, None, of)
@@ -249,7 +256,7 @@ class SunGridCard(OverlayCard):
             "or one that turns with the Sun (Carrington)",
         )
         self.spacing_combo = self._choice(
-            [("Auto", "By how large the disk is on screen", "auto"), *((f"{n}°", "", n) for n in SPACINGS)],
+            [("Automatic", "By how large the disk is on screen", "auto"), *((f"{n}°", "", n) for n in SPACINGS)],
             "Between one line and the next, in longitude and in latitude",
         )
         self.color_combo = self._colour("Of the lines and of the degrees on them")
@@ -292,7 +299,7 @@ class ScaleBarCard(OverlayCard):
     def add_fields(self):
         self.unit_combo = self._choice(
             (
-                ("Auto", "Solar radii in a wide view, minutes and seconds of arc in a close one", "auto"),
+                ("Automatic", "Solar radii in a wide view, minutes and seconds of arc in a close one", "auto"),
                 ("Minutes and seconds of arc", "", ARC),
                 ("Solar radii", "", RADII),
                 ("Megametres", "At the Sun's distance", MEGAMETRES),
@@ -304,6 +311,7 @@ class ScaleBarCard(OverlayCard):
             "The corner it stands in, beside the beam or a legend that is there",
         )
         self.color_combo = self._colour("Of the bar, its length and the arrows", ("auto", *COLORS))
+        self.color_combo.setItemText(0, "Automatic")
         self.color_combo.setItemData(0, "Black or white, whichever stands out where the bar is", Qt.ToolTipRole)
         self.add_row("Unit", self.unit_combo)
         self.add_row("Corner", self.corner_combo)
