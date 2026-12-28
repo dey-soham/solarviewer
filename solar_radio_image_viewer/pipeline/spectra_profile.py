@@ -198,7 +198,7 @@ def draw_profile(figure, profile, view, title=True, grid=True, dark=False):
     ax.set_ylabel(p.values_name)
     ax.yaxis.set_major_formatter(Values())
     if title:
-        ax.set_title(p.title)
+        ax.set_title(p.title, wrap=True)
     if grid:
         ax.grid(True, alpha=0.3, color="#b0b0b0", linewidth=0.8)
     plain([ax], dark)

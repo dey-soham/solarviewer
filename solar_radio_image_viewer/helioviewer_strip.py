@@ -5,13 +5,14 @@ along a band, where a click chooses one.
 """
 
 import math
+from datetime import timedelta
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from .helioviewer_timeline import FrameBand, Playback
-from .noaa_events.day_axis import GOES_COLOUR, GUTTER
+from .noaa_events.day_axis import GOES_COLOUR, GUTTER, KeptPicture, decades_of, draw_curve, goes_text
 from .ui.icons import set_icon
 from .ui.messages import JobLine, job_bar
 from .ui.styles import CONTROL_HEIGHT, FONT_CAPTION, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, text_font, theme_manager
@@ -28,6 +29,7 @@ class HelioBand(FrameBand):
 
     def __init__(self, axis=None, parent=None, inset=SPACE_L):
         self.goes = {}  # date -> one value per minute, None in a gap
+        self._curve = KeptPicture()
         super().__init__(axis, parent, inset)
 
     def set_goes(self, curves):
@@ -53,6 +55,13 @@ class HelioBand(FrameBand):
                     points.append(None)  # a gap
         return points
 
+    def _flux_at(self, hours):
+        """At the nearest minute: (its hours, the flux or None)."""
+        minutes = round(hours * 60)
+        flux = self.goes.get(self.axis.day + timedelta(days=minutes // 1440), ())
+        value = flux[minutes % 1440] if len(flux) == 1440 else None
+        return minutes / 60, value if value is not None and value > 0 else None
+
     def paintEvent(self, event):
         super().paintEvent(event)
         if not self.goes:
@@ -66,14 +75,13 @@ class HelioBand(FrameBand):
         painter.setPen(QColor(palette["text_3"]))
         painter.drawText(QRectF(self.inset, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, "GOES 1–8 Å")
         points = self._goes_points()
-        values = [v for p in points if p is not None for v in (p[1],)]
+        decades = decades_of(point[1] for point in points if point is not None)
         area = QRectF(left, top, right - left, self.GOES)
-        if not values:
+        if decades is None:
             painter.drawText(area, Qt.AlignCenter, "No GOES data in this range")
             painter.end()
             return
-        low = math.floor(math.log10(min(values)))
-        high = max(math.ceil(math.log10(max(values))), low + 2)
+        low, high = decades
         y_of = lambda value: top + self.GOES - 1 - (math.log10(value) - low) / (high - low) * (self.GOES - 2)
         painter.setFont(text_font(FONT_CAPTION))
         last_label_y = None
@@ -88,20 +96,18 @@ class HelioBand(FrameBand):
                     painter.setPen(QColor(palette["text_3"]))
                     painter.drawText(QRectF(left - 14, label_y - 7, 11, 14), Qt.AlignRight | Qt.AlignVCenter, name)
                     last_label_y = label_y
-        painter.save()
-        painter.setClipRect(area)
-        painter.setPen(QPen(QColor(GOES_COLOUR), 1.2))
-        run = []
-        for point in points:
-            if point is None:
-                if run:
-                    painter.drawPolyline(QPolygonF(run))
-                run = []
-            else:
-                run.append(QPointF(self.axis.x_of(point[0], self), y_of(point[1])))
-        if run:
-            painter.drawPolyline(QPolygonF(run))
-        painter.restore()
+
+        def curve(painter):
+            across = self.axis.across(self)
+            painter.setClipRect(area)
+            painter.setPen(QPen(QColor(GOES_COLOUR), 1.2))
+            draw_curve(painter, (point and QPointF(across(point[0]), y_of(point[1])) for point in points))
+
+        self._curve.paint(painter, self, (area, self.axis.view, self.axis.whole, self.goes), curve)
+        if self._pointer is not None and self.axis.moves.part is None and area.contains(QPointF(self._pointer)):
+            hours, flux = self._flux_at(self.axis.hours_at(self._pointer.x(), self))
+            told = (hours, "no data", None) if flux is None else (hours, goes_text(flux), (y_of(flux), GOES_COLOUR))
+            self.axis.paint_told(self, painter, palette, told, self._pointer, self.RULER - 2, self.height() - 2)
         painter.end()
 
 

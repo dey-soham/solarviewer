@@ -411,6 +411,6 @@ def draw_pair(figure, picture, pair, titles=True, colorbar=True, dark=False):
         if image is not None and colorbar:
             bars.append(picture.colorbar(figure, image, ax, name).ax)
         if titles:
-            ax.set_title(title)
+            ax.set_title(title, wrap=True)
     picture.label(axes)
     plain([*axes, *bars], dark)

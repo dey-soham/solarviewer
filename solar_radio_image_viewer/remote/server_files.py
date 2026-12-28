@@ -497,6 +497,8 @@ class ServerDisk(Disk):
         return held
 
     def facts_of(self, files):
+        if not self.connection.is_connected():
+            raise ConnectionLost()  # (nothing was read of them: they are asked for again)
         # (of a CASA image its tables would have to be fetched: its name has to do)
         headers = self._headers([file.path for file in files if file.kind != CASA])
         return [_facts(file.path, headers.get(file.path)) for file in files]
