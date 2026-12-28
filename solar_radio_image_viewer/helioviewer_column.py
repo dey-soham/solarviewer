@@ -19,7 +19,7 @@ from .ui.controls import Section
 from .ui.item_delegates import KIND_ROLE, NOTE_ROLE
 from .ui.overlay_row import OverlayRow
 from .ui.slider_field import SliderField
-from .ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL
+from .ui.styles import SPACE_L, SPACE_M
 from .ui.widgets import ScrollPage, link_button
 from .ui.work_window import COLUMN, REACH, Block, Rows
 
@@ -343,17 +343,14 @@ class PictureColumn(QFrame):
         body = QWidget()
         column = QVBoxLayout(body)
         column.setContentsMargins(SPACE_L - REACH, SPACE_L, SPACE_L, SPACE_L)
-        column.setSpacing(SPACE_XL)
+        column.setSpacing(SPACE_L)
         self.field, self.shown = FieldSection(), OverlaySection(view)
         self.difference, self.movie, self.second = DifferenceBlock(), MovieBlock(start_edit, end_edit), SecondBlock()
         for part in (self.field, self.shown):
             part.setContentsMargins(REACH, 0, 0, 0)  # (in line with the words of the blocks, whose arrows stand before them)
             column.addWidget(part)
-        blocks = QVBoxLayout()
-        blocks.setSpacing(SPACE_S)
         for part in (self.difference, self.movie, self.second):
-            blocks.addWidget(part)
-        column.addLayout(blocks)
+            column.addWidget(part)
         column.addStretch(1)
         self.ways = Section("At this time")
         self.ways.setContentsMargins(REACH, 0, 0, 0)

@@ -74,7 +74,7 @@ from .helioviewer_list import FOOT, InstrumentList, cadence_text
 from .helioviewer_loader import FrameLoader, memory_note
 from .helioviewer_start import StartPage
 from .helioviewer_strip import MovieStrip
-from .helioviewer_timeline import EventsFetch, HelioAxis, offset_text
+from .helioviewer_timeline import YOUR_IMAGE, EventsFetch, HelioAxis, offset_text
 from .noaa_events import cache as noaa_cache
 from .ui.activity import begin_activity
 from .ui.app import SETTINGS
@@ -114,7 +114,7 @@ MESSAGE_WIDTH = 420  # px, the widest line of a message in the picture's place
 LINK_TIPS = {"Try again": "Ask again for what did not come", "Load the rest": "Download the images that are not in yet"}
 KEY = "helioviewer/browser/{}"
 LWA_ORIGIN = "ovro-lwa"  # Frame.origin of the movie's frames: no Helioviewer geometry, link or archive image
-YOUR_IMAGE = "Radio image"  # the label of a mark that is the open image's time
+
 # Why a control is off for them
 NO_PICTURE = "There is no picture yet"
 NO_DIFFERENCE = (
@@ -639,7 +639,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.bar.setObjectName("CanvasBar")
         self.bar.setFixedHeight(FOOT)
         row = QHBoxLayout(self.bar)
-        row.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
+        row.setContentsMargins(SPACE_XS, 0, SPACE_M, 0)
         row.setSpacing(SPACE_S)
         self.movie_btn = QPushButton(MAKE_A_MOVIE)
         self.movie_btn.setObjectName("GhostButton")
@@ -1310,7 +1310,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         self.load()
 
     def _mark_words(self) -> str:
-        return "your image" if self.mark[0] == YOUR_IMAGE else f"the {self.mark[0]}"
+        name = self.mark[0]
+        if name == YOUR_IMAGE:
+            return "your image"
+        return f"the {name[0].lower() + name[1:] if name[1:2].islower() else name}"  # (not of "CME")
 
     def _tell(self):
         """In the header the time of the image looked at, and how far that is
@@ -1336,6 +1339,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             back = None if self._time_sought() == mark or known and nearest.observed == when else self.from_image
         elif frame is not None and abs((when - self._time_sought()).total_seconds()) > FAR_S:
             words, far = apart((when - self._time_sought()).total_seconds(), "the time asked for"), True
+        if frame is not None and not self.lwa_mode and not self.view.earth_view:  # (else it goes without saying)
+            seen = f"seen from {self.view.observer}"
+            words = f"{words} · {seen}" if words else seen[:1].upper() + seen[1:]
         self.head.set_subject(words, back, "Back to it")
         self.head.subject.setToolTip(words)
         set_tone(self.head.subject, "warning" if far else None)
