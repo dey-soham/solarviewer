@@ -81,7 +81,6 @@ from .dynamic_spectra_parts import (
 )
 from .viewer_link import ViewerLink
 from ..remote.file_cache import server_name
-from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
@@ -4144,6 +4143,8 @@ class DynamicSpectraDialog(WorkWindow):
     @staticmethod
     def _unknown_key_in(error):
         """The UnknownHostKey behind ``error`` (a RemoteError chains the cause), or None."""
+        from ..remote.ssh_manager import UnknownHostKey  # (not before there is a server: it takes as long as the window)
+
         seen = 0
         while error is not None and seen < 8:
             if isinstance(error, UnknownHostKey):
@@ -4163,8 +4164,10 @@ class DynamicSpectraDialog(WorkWindow):
             return
         if handle is not self._handle or self._state != REMOTE:
             return  # the job ended or the window moved on while the question was open: trust nothing
+        from ..remote import ssh_manager
+
         try:
-            trust_host_key(key.hostname, key.key)  # only after the explicit click
+            ssh_manager.trust_host_key(key.hostname, key.key)  # only after the explicit click
         except Exception as e:
             self._stop_answered(handle, False, f"the key of {node} could not be saved: {plain_error(e)}")
             return
