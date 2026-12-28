@@ -37,6 +37,15 @@ def clock(seconds, digits=2, dated=False):
     return f"{when:%m-%d} {text}" if dated else text
 
 
+def time_axis_name(first, last):
+    """What an axis of times from ``first`` to ``last`` (MJD seconds) is called,
+    with the day, or both."""
+    first, last = utc(first, 3), utc(last, 3)
+    if first.date() == last.date():
+        return f"Time on {first:%Y-%m-%d} (UTC)"
+    return f"Time from {first:%Y-%m-%d} to {last:%Y-%m-%d} (UTC)"
+
+
 def digits_apart(values, least=2, most=6):
     """How many digits after the point (``least`` to ``most``) tell the first
     thousand of ``values``, in seconds or in MHz, apart as they are written."""
