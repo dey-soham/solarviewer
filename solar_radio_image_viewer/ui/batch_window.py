@@ -227,6 +227,7 @@ class BatchWindow(WorkWindow):
         self._left = []  # of the last run: (task, row) of those that are not made
         self._goes_on = False  # the main button takes them up
         self._leaves_after = False
+        self._starts = False  # a run is being made ready: nothing changes what it was asked for
         self._ran = False  # the page is about a finished run, until something changes
         self._suggested = "", ""  # for the folder and the names, last
         self._place = Place()
@@ -235,6 +236,7 @@ class BatchWindow(WorkWindow):
         self._facts, self._large = "", None  # what is said of the new files, and how large they are
         self.images = ImagesChoice(self, image)
         self.images.changed.connect(self.refresh)
+        self.images.learnt.connect(self._learnt)
 
         self.pages = QStackedWidget()  # (in its place before it is filled: what changes its parents is styled anew)
         self.set_result(self.pages)
@@ -378,6 +380,7 @@ class BatchWindow(WorkWindow):
         self.stokes_note = hint()
         self.stokes_label = self.add_row("Stokes", self.stokes_track, note=self.stokes_note)
         self._planes = ()  # those there are, of which one can be chosen alone
+        self._stokes_wish = TOGETHER  # what the user chose last: these images may not have it
         self.stokes_track.chosen.connect(self._stokes_chosen)
         self.stokes_alone.chosen.connect(self._plane_chosen)
 
@@ -385,37 +388,33 @@ class BatchWindow(WorkWindow):
         planes = [plane for plane in STANDARD_STOKES if any(plane in kind.stokes for kind in kinds)]
         several = any(len(kind.stokes) > 1 for kind in kinds)
         self.show_row(self.stokes_label, several)
-        if planes == self._planes:
-            return
-        before, self._planes = self.stokes(), planes
-        self.stokes_alone.offer([(f"Only {plane}", "") for plane in planes])
-        if before in planes:
-            self._choose_plane(planes.index(before))
-        elif before not in (TOGETHER, APART) or not several:
-            self.stokes_track.choose(0)
-        self._say_stokes()
+        if planes != self._planes:
+            self._planes = planes
+            self.stokes_alone.offer([(f"Only {plane}", "") for plane in planes])
+        there = several and self._stokes_wish in (TOGETHER, APART, *planes)
+        self._show_stokes(self._stokes_wish if there else TOGETHER)
 
-    def _stokes_chosen(self, _at):
-        self.stokes_alone.choose(-1)
-        self._say_stokes()
-        self.refresh()
+    def _stokes_chosen(self, at):
+        self._wish_for_stokes((TOGETHER, APART)[at])
 
     def _plane_chosen(self, number):
-        self._choose_plane(number)
+        self._wish_for_stokes(self._planes[number])
+
+    def _wish_for_stokes(self, how):
+        self._stokes_wish = how
+        self._show_stokes(how)
         self.refresh()
 
-    def _choose_plane(self, number):
-        """One plane alone: none of the words before it."""
-        group = self.stokes_track.layout().itemAt(0).widget().group()
+    def _show_stokes(self, how):
+        """``how`` as ``stokes()`` gives it: for one plane alone none of the words before it."""
+        words = {self.stokes_track.layout().itemAt(at).widget(): way for at, way in enumerate((TOGETHER, APART))}
+        group = next(iter(words)).group()
         group.setExclusive(False)
-        for button in group.buttons():
-            button.setChecked(False)
+        for button, way in words.items():
+            button.setChecked(way == how)
         group.setExclusive(True)
-        self.stokes_alone.choose(number)
-        self._say_stokes()
-
-    def _say_stokes(self):
-        self.stokes_note.setText({TOGETHER: "All planes in one file", APART: "A file for each plane"}.get(self.stokes(), "That plane alone"))
+        self.stokes_alone.choose(self._planes.index(how) if how in self._planes else -1)
+        self.stokes_note.setText({TOGETHER: "All planes in one file", APART: "A file for each plane"}.get(how, "That plane alone"))
 
     def stokes(self):
         """How the planes are written: TOGETHER or APART; or the one of STANDARD_STOKES that is."""
@@ -543,7 +542,7 @@ class BatchWindow(WorkWindow):
 
     def refresh(self, *_):
         """Something has changed: say what the next run would make."""
-        if self._runner is not None:
+        if self._runner is not None or self._starts:
             return
         self._settle.stop()
         if self._ran:  # (the run may have added to the folder, or somebody else has)
@@ -576,6 +575,12 @@ class BatchWindow(WorkWindow):
             return
         self.will(self.promise(files))
         self._look_at_place(tasks)
+
+    def _learnt(self):
+        """More is known of the images. (What a run has made stays on the page: it may have
+        been over sooner.)"""
+        if not self._ran:
+            self.refresh()
 
     def verb(self, files):
         """The words of the main button."""
@@ -669,7 +674,7 @@ class BatchWindow(WorkWindow):
     def ready(self):
         """Look at the folder once more; whether a run can start."""
         self._settle.stop()
-        self.images.forget()
+        self.images.look_again()
         self.refresh()
         if self.images.listing() is not None:
             try:
@@ -683,10 +688,16 @@ class BatchWindow(WorkWindow):
     def go(self):
         if self._goes_on:
             self._take_up()
-        elif self._runner is None and self.ready():
-            tasks = self.outputs_to_make(self.files())
-            if tasks:
-                self.run(tasks)
+        elif self._runner is None and not self._starts and self.ready():
+            self._starts = True
+            try:
+                tasks = self.outputs_to_make(self.files())
+                if tasks:
+                    self.run(tasks)
+            finally:
+                self._starts = False
+            if not tasks:
+                self.refresh()  # (more may be known of the images by now)
 
     def outputs_to_make(self, images):
         """What a run makes of ``images``, as (image, output, its Stokes plane

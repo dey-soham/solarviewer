@@ -46,8 +46,9 @@ def _listed(words, last="and"):
 
 class Change(QWidget):
     """One thing that can be changed of the images: words on a track, the first of
-    which is what they are ``now``. ``value`` is None as long as nothing changes, or what
-    was chosen of ``choices`` {value: (its word, what it is, ...)}."""
+    which is what they are ``now``. ``value`` is None where nothing changes, or what is
+    chosen of ``choices`` {value: (its word, what it is, ...)}. What the user chose is
+    kept in mind while there are images that cannot be made that."""
 
     chosen = pyqtSignal()
 
@@ -55,6 +56,7 @@ class Change(QWidget):
         super().__init__()
         self.choices = choices
         self.value = None
+        self._wish = []  # the value the user chose last, if any
         self._offered = None  # (what they are now, the values on the track)
         self._row = QHBoxLayout(self)
         self._row.setContentsMargins(0, 0, 0, 0)
@@ -68,20 +70,19 @@ class Change(QWidget):
         they are now, and ``but`` are choices that cannot be made: {value: why not}."""
         first = [] if now is None and usual is not None else [None]
         values = first + [value for value in self.choices if value != now]
-        if self._offered != (now, values):
-            keep = self.value if self.value is not None and self.value in values else usual if usual in values else values[0]
+        chosen = next(value for value in (*self._wish, usual, *values) if value in values and value not in but)
+        others = self._offered != (now, values)
+        if others:
             self._offered = now, values
             words = [self._word(value, now) for value in values]
             self._put(segmented(words, stretch=True))
             self.track.chosen.connect(self._choose)
             self.buttons = {value: self.track.layout().itemAt(at).widget() for at, value in enumerate(values)}
-            self._show(keep)
+        if others or chosen != self.value:
+            self._show(chosen)
         for value, button in self.buttons.items():
-            why_not = but.get(value) if but else None
-            button.setEnabled(not why_not)
-            button.setToolTip(why_not or self.choices.get(now if value is None else value, ("", "Each as it is now"))[1])
-        if but and self.value in but:
-            self._show(values[0])
+            button.setEnabled(value not in but)
+            button.setToolTip(but[value] if value in but else self.choices.get(now if value is None else value, ("", "Each as it is now"))[1])
 
     def _word(self, value, now):
         if value is not None:
@@ -111,12 +112,18 @@ class Change(QWidget):
 
     def _choose(self, at):
         self.value = self._offered[1][at]
+        self._wish = [self.value]
         self.chosen.emit()
+
+    def wish_for(self, value):
+        """``value`` is chosen from now on, for all images that can be made that."""
+        self._wish = [value]
+        self._show(value)
 
     def choose(self, value):
         """Choose ``value``, if it can be, as a click on its word does."""
-        if self.track is not None and value in self.buttons and self.buttons[value].isEnabled():
-            self._show(value)
+        if self.can(value):
+            self.wish_for(value)
             self.chosen.emit()
 
     def can(self, value):
@@ -167,7 +174,7 @@ class ConvertFiles(BatchWindow):
             other = {UNIT: ("K", "Jy/beam"), FRAME: ("solar", "radec"), FORMAT: (CASA, FITS)}[what]
             wanted = next((value for value in other if change.can(value)), None)
             if wanted is not None and change.value is None:
-                change._show(wanted)
+                change.wish_for(wanted)
 
     def _follow_unit(self, kinds):
         scales = {kind.scale for kind in kinds}
