@@ -82,7 +82,8 @@ from .widgets import ElidedLabel, ScrollPage, link_button
 OPENS_AT = QSize(1200, 760)  # the largest it opens
 LEAST = QSize(720, 440)
 COLUMN = 320  # the settings, in pixels
-NAMES = 96  # and of these their names, at least
+NAMES = 88  # and of these their names, at least
+REACH = 6  # how far a block's heading begins before them, for its arrow to stand in line with the names
 HEAD, FOOT = 48, 52
 MOST_ROWS = 7
 
@@ -133,6 +134,7 @@ class Block(Section):
         said.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         said.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         super().__init__(title, action=said, fold=fold)
+        self.body.setContentsMargins(REACH, 0, 0, 0)
         self.aside = said
         self._rows = None
 
@@ -388,12 +390,13 @@ class WorkWindow(_KeepsItsSize, QDialog):
         self._blocks.setContentsMargins(0, 0, SPACE_L, 0)  # (the scroll bar stands in the margin)
         self._blocks.setSpacing(SPACE_L)
         self._rows = Rows()
+        self._rows.setContentsMargins(REACH, 0, 0, 0)
         self.rows = {}  # name -> (its label, its field)
         self.blocks = {}  # name -> its Section
         self._blocks.addLayout(self._rows)
         self._blocks.addStretch(1)
         self.settings = ScrollPage(self.column)
-        self.settings.setFixedWidth(COLUMN + SPACE_L)
+        self.settings.setFixedWidth(REACH + COLUMN + SPACE_L)
 
         self.foot = _Foot(verb)
         self.main_button, self.cancel_button = self.foot.main_button, self.foot.cancel_button
@@ -408,7 +411,7 @@ class WorkWindow(_KeepsItsSize, QDialog):
         whole.addWidget(self.head)
         middle = QHBoxLayout()
         middle.setContentsMargins(SPACE_L, 0, 0, SPACE_L)
-        middle.setSpacing(SPACE_XL)
+        middle.setSpacing(SPACE_XL - REACH)
         middle.addWidget(self.result_area, 1)
         middle.addWidget(self.settings)
         whole.addLayout(_under(self.banner, middle), 1)
