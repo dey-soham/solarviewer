@@ -269,6 +269,7 @@ class JobLine(QWidget):
         self.far = QLabel()
         self.far.setObjectName("Label")
         self.stop_button = QPushButton(STOP)
+        self.stop_button.setAutoDefault(False)  # (Esc stops it, not Enter)
         self.stop_button.clicked.connect(self._ask_to_stop)
         self._row = row = QHBoxLayout()
         row.setSpacing(SPACE_S)

@@ -46,6 +46,7 @@ from ..ui.status_line import UnderPointer
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
 from ..utils.reasons import because, clause, sentence, why_failed
+from ..utils.saved_settings import saved
 from ..utils.words import told_path
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
@@ -379,7 +380,7 @@ class VisualizationApp(FileViewer):
     # --------------------------------------------------------------- opening
     @staticmethod
     def last_folder():
-        folder = QSettings("SolarViewer", "SolarViewer").value(LAST_FOLDER, "", type=str)
+        folder = saved(LAST_FOLDER, "")
         return folder if os.path.isdir(folder) else ""
 
     def choose(self):

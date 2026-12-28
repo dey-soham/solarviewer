@@ -1147,7 +1147,7 @@ class SolarRadioImageViewerApp(
         self._restarting = False  # closing to start again
         on_stage = on_stage or (lambda text, percent: None)
 
-        # Initialize bundled fonts before any widgets are created
+        # (before there is a widget; ui.app.create_app has done it, if it made the application)
         theme_manager.initialize_fonts()
 
         self.setWindowTitle("SolarViewer")
@@ -1197,7 +1197,7 @@ class SolarRadioImageViewerApp(
         # or the switch in the window of Help > Check for updates…)
         self._update_thread = CheckUpdateThread()
         self._update_thread.update_available.connect(self._on_update_available)
-        if self.settings.value(CHECK_AT_STARTUP, True, type=bool):
+        if saved(CHECK_AT_STARTUP, True):
             self._update_thread.start()
 
         # Import what the first image will need while the user picks one

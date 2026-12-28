@@ -63,7 +63,6 @@ class _Foot(QFrame):
         self.bar = job_bar(self)  # (along its upper edge)
         self.job = JobLine(bar=self.bar)
         self.job.stop_button.setProperty("dense", "true")
-        self.job.stop_button.setAutoDefault(False)
         self.said = ElidedLabel(role="Label", mode=Qt.ElideRight)
         self.said.setSizePolicy(self.job.text.sizePolicy())
         self._does = None
