@@ -92,8 +92,8 @@ class SourcePositionPage(CurvesPage):
         "position_angle": ("Position angle", "In which direction from the Sun's centre it is, from solar north through east"),
         "solar_x": ("Solar X", "How far to the west of the Sun's centre it is; below zero to the east"),
         "solar_y": ("Solar Y", "How far to the north of the Sun's centre it is; below zero to the south"),
-        "major": ("Size, major axis", "The longer width at half height of the Gaussian, without the beam's part in it"),
-        "minor": ("Size, minor axis", "The shorter width at half height of the Gaussian, without the beam's part in it"),
+        "major": ("Size, major axis", "The longer width at half height of the Gaussian, without the blur of the beam"),
+        "minor": ("Size, minor axis", "The shorter width at half height of the Gaussian, without the blur of the beam"),
         "peak": ("Peak", "The brightest pixel, or the height of the Gaussian over what is round the source"),
         "x": ("X on the image", "Its pixel in each image, from 0"),
         "y": ("Y on the image", "Its pixel in each image, from 0"),
@@ -288,7 +288,7 @@ class SourcePositionPage(CurvesPage):
         """What the values shown are called, along the plot."""
         if self.quantity not in SIZES:
             return self.label
-        return f"{self.label}, {'without the beam' if self.found_as().startswith('own') else 'as seen'}"
+        return f"{self.label}, {'without the blur' if self.found_as().startswith('own') else 'as seen'}"
 
     def _unknown(self):
         model = self.model

@@ -1125,7 +1125,7 @@ class _Details(QFrame):
         self.grid.setColumnMinimumWidth(0, 72)
         self.grid.setColumnStretch(1, 1)
         inside.addWidget(self._table)
-        self.header_link = link_button("Whole header…", self._show_header, flush=True)
+        self.header_link = link_button("All header entries…", self._show_header, flush=True)
         inside.addWidget(self.header_link, 0, Qt.AlignLeft)
         inside.addStretch()
         self.say(None)
