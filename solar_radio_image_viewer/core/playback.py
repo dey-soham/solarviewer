@@ -91,8 +91,9 @@ TURNED = (QAbstractSlider, QAbstractSpinBox, QComboBox)  # by the wheel
 TYPED = (QLineEdit, QAbstractSpinBox)
 WATCHED = (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick, QEvent.KeyPress, QEvent.Wheel)
 # The property of a widget that leaves the image alone, with all it holds:
-# pressed, it does not stop a movie
-APART = "leavesImageAlone"
+# pressed, it does not stop a movie. And of one that begins something else on the
+# image, as a tool does: that ends the movie, which would otherwise go on after
+APART, ENDS_MOVIE = "leavesImageAlone", "endsMovie"
 
 
 class PictureStore(QObject):
@@ -815,7 +816,8 @@ class Player(QObject):
         return self._step(pane, way, along=PLANES if planes else False)
 
     def step_along(self, pane, way):
-        """A step of ``pane`` along its timeline, on (1) or back (-1)."""
+        """A step of ``pane`` along its timeline, on (1) or back (-1), as the wheel
+        over it takes."""
         if not self._step(pane, way, along=True) and not is_busy():
             step = next(iter(self._ahead(pane, way, along=True)), None)
             if step is not None:
@@ -1363,7 +1365,7 @@ class Player(QObject):
             return self.stop if draws and not pane._in_pan_mode() else None
         if not isinstance(widget, TURNED if wheel else WORKED) or isinstance(widget, QScrollBar):
             return None
-        if _is_apart(widget):
+        if _is_in(widget, APART):
             return None
         window = widget.window()
         if window is not page.window():
@@ -1372,8 +1374,7 @@ class Player(QObject):
             return self.stop if own and window.windowType() in (Qt.Window, Qt.Dialog) else None
         if not page.isAncestorOf(widget):
             return None  # (the menus, whose commands see to it themselves, the tabs)
-        in_bar = any(pane.canvas_bar.isAncestorOf(widget) for pane in page.panes)
-        return self.stop if in_bar or isinstance(widget, TYPED) else self.hold
+        return self.stop if _is_in(widget, ENDS_MOVIE) or isinstance(widget, TYPED) else self.hold
 
 
 def hands_off():
@@ -1393,8 +1394,9 @@ def _above(widget):
         widget = widget.parentWidget()
 
 
-def _is_apart(widget):
-    return any(above.property(APART) for above in _above(widget))
+def _is_in(widget, kind):
+    """Whether ``widget`` has the property ``kind``, or is in one that has it."""
+    return any(above.property(kind) for above in _above(widget))
 
 
 def _at_exit():

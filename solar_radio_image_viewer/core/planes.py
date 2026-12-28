@@ -1,15 +1,13 @@
 """
 Which plane of a cube a pane shows (processing/planes.py), and its control in
-the bar under the image, which is there for cubes only.
+the strip under the image, which is there for cubes only.
 """
 
 import os
-import re
 from contextlib import contextmanager
-from types import SimpleNamespace
 
-from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QSizePolicy, QStackedWidget, QToolButton, QWidget
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QSizePolicy, QStackedWidget, QWidget
 
 from ..processing.contour_layers import forget_loaded
 from ..processing.image_parts import write_plane
@@ -18,68 +16,17 @@ from ..processing.temp_files import session_folder
 from ..tools.converted_view import CONVERTING, FAILED
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.styles import SPACE_S, set_tone
-from ..ui.widgets import vrule
+from ..ui.styles import set_tone
+from ..ui.timeline import Arrows, Words
 from .session import pane_entry
 
 
-def _ever_shorter(label):
-    """What may stand for the ``label`` of a plane where there is less and
-    less room: "3 / 64 · 102.30 MHz", then "Channel 3 / 64", then "3 / 64"."""
-    facts = label.split(" · ")
-    for count in range(len(facts), 0, -1):
-        text = " · ".join(facts[:count])
-        yield text
-        yield text.partition(" ")[2]  # (without the word before the number)
-
-
-class _PlaneText(QToolButton):
-    """The plane shown, "Channel 3 / 64 · 102.30 MHz", or as much of that as
-    the bar has room for (the image's title has the rest)."""
-
-    def __init__(self):
-        super().__init__()
-        self.setAutoRaise(True)
-        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self._texts = [""]  # the whole, then ever less of it
-        self._ends = [("", "")]  # the name and the whole of it, of the first plane and the last ones
-        self._named = True
-
-    def show_plane(self, planes, plane):
-        self._texts = list(_ever_shorter(planes[plane].label))
-        self._ends = [(planes[at].name, planes[at].label) for at in (0, len(planes) // 2, -1)]
-        self.updateGeometry()
-        self._fit()
-
-    def set_named(self, named):
-        """Whether it asks for room for "Channel 3 / 64" at least, or in the
-        narrowest bar only for "3 / 64"."""
-        self._named = named
-        self.updateGeometry()
-
-    def _width_of(self, text):
-        return self.fontMetrics().horizontalAdvance(text) + 12
-
-    def _room_for(self, texts):
-        """The room for the longest of ``texts`` whatever its digits are: the
-        button beside it would move as one steps if it were less."""
-        widest = max("0123456789", key=self.fontMetrics().horizontalAdvance)
-        return max(self._width_of(re.sub(r"\d", widest, text)) for text in texts)
-
-    def _fit(self):
-        fitting = (text for text in self._texts if self._width_of(text) <= self.width())
-        self.setText(next(fitting, self._texts[-1]))
-
-    def sizeHint(self):
-        return QSize(self._room_for(whole for _least, whole in self._ends), super().sizeHint().height())
-
-    def minimumSizeHint(self):
-        least = (name if self._named else name.partition(" ")[2] for name, _whole in self._ends)
-        return QSize(self._room_for(least), super().sizeHint().height())
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit()
+def plane_words(planes, plane):
+    """What names a plane in the strip: ("102.30 MHz", "channel 3 of 64"), or
+    without values ("3 of 64", "channel")."""
+    kind, value = planes.kind.lower(), planes[plane].value
+    place = f"{plane + 1:,} of {len(planes):,}"
+    return (value, f"{kind} {place}") if value else (place, kind)
 
 
 class _PlaneField(QLineEdit):
@@ -110,14 +57,15 @@ class _PlaneField(QLineEdit):
 
 
 class PlaneStepper(QWidget):
-    """The planes of a cube, beside the file buttons: back, the plane shown,
-    on. The plane pressed gives way to a field for the one to go to."""
+    """The planes of a cube, in the strip: the one shown, and up and down to
+    the next. The plane pressed gives way to a field for the one to go to."""
 
-    def __init__(self, back, on, pane):
+    def __init__(self, pane):
         super().__init__()
         self._pane = pane
-        self._back, self._on = back, on
-        self._text, self._field = _PlaneText(), _PlaneField()
+        self._text, self._field, self._arrows = Words("Channel"), _PlaneField(), Arrows()
+        self._back, self._on = self._arrows.down, self._arrows.up
+        self._arrows.stepped.connect(lambda way: pane.step_by_button("next" if way > 0 else "prev", "plane"))
         self._text.clicked.connect(self.ask)
         self._field.entered.connect(self._go)
         self._field.left.connect(self._leave)
@@ -125,25 +73,23 @@ class PlaneStepper(QWidget):
         self._pages.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         for page in (self._text, self._field):
             self._pages.addWidget(page)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(0)
-        for widget in (back, self._pages, on):
-            buttons.addWidget(widget)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
-        layout.addWidget(vrule(16))
-        layout.addLayout(buttons)
-        # The word before the number, for the bar to put away as its buttons
-        self.word = SimpleNamespace(setVisible=self._text.set_named)
+        layout.setSpacing(0)
+        layout.addWidget(self._pages)
+        layout.addWidget(self._arrows)
         self.hide()
 
     def show_planes(self, planes, plane):
-        """``plane`` of ``planes`` is shown; the control goes with a cube."""
-        self.setVisible(len(planes) > 1)
+        """``plane`` of ``planes`` is shown; the control goes with a cube, and
+        where the planes themselves are along the strip, which says it all."""
+        self.setVisible(len(planes) > 1 and not self._pane.timeline.along_planes)
         if len(planes) < 2:
             return
-        self._text.show_plane(planes, plane)
+        self._text.set_words(*plane_words(planes, plane))
+        ends = [plane_words(planes, at) for at in (0, len(planes) // 2, len(planes) - 1)]
+        self._text.keep_room(*(max(texts, key=len) for texts in zip(*ends)))
+        self._pane.timeline.strip.give_way()
         self._text.setToolTip(f"{planes[plane].label}\nPress to go to another: {planes.asked_for}")
         self._text.setAccessibleName(f"{planes[plane].label}: go to another")
         self._field.setToolTip(f"{planes.asked_for[0].upper()}{planes.asked_for[1:]}. Enter goes there, Esc does not")
