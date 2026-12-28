@@ -16,13 +16,14 @@ from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import header_time, pixel_scales_deg
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import ScaleBar, SunGrid, remove_from
+from .disk_switch import DiskSwitchMixin
 
 SUN_GRID_TIP = "Lines of heliographic longitude and latitude on the Sun's disk"
 SCALE_BAR_TIP = "A bar of a round length, and which way north and east are"
 GRID_TIP = "Lines of equal coordinate over the picture"
 
 
-class SunOverlaysMixin:
+class SunOverlaysMixin(DiskSwitchMixin):
     """The Sun grid and the scale bar: their drawing.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
@@ -31,8 +32,8 @@ class SunOverlaysMixin:
 
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``current_wcs``,
     ``disk_is_outside``, ``imagename``, ``_observed_at``, ``scale_bar_style``,
-    ``show_grid_checkbox``, ``show_scale_bar_checkbox``,
-    ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
+    ``on_checkbox_changed``, ``show_grid_checkbox``, ``show_scale_bar_checkbox``,
+    ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``, ``shown_composite``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
     ``solar_disk_diameter_arcmin``, ``sun_grid_style``, ``sun_on_image``
     """
@@ -86,7 +87,7 @@ class SunOverlaysMixin:
         """The Sun grid of an image, whose ``globe`` and the rest are as
         _globe gives them."""
         # (the solar disk has the limb, where that is drawn)
-        limb = self.sun_grid_style["limb"] and not self.show_solar_disk_checkbox.isChecked()
+        limb = self.sun_grid_style["limb"] and not self.disk_is_drawn()
         return SunGrid(globe, self._on_the_disk(globe, place), self.as_a_grid(self.sun_grid_style), zero, limb)
 
     def on_the_sun(self, lon, lat):
@@ -98,11 +99,22 @@ class SunOverlaysMixin:
         points = from_observer(globe, lon, lat)
         return self._on_the_disk(globe, place)(points), globe.distance - points[..., 0] - 1 / globe.distance
 
-    def limb_is_drawn(self):
-        """Whether the solar disk or the Sun grid draws the Sun's limb on the
-        image shown."""
-        grid = self.show_sun_grid_checkbox.isChecked() and self.sun_grid_style["limb"]
-        return self.show_solar_disk_checkbox.isChecked() or (grid and not self._no_sun_grid())
+    # --------------------------------- the disk's switch (tools/disk_switch.py)
+    @property
+    def disk_switch(self):
+        return self.show_solar_disk_checkbox
+
+    def composite_needs_edge(self):
+        from ..processing.composite_look import needs_limb
+
+        drawing = self.shown_composite()
+        return drawing is not None and needs_limb(drawing)
+
+    def grid_has_edge(self):
+        return self.show_sun_grid_checkbox.isChecked() and self.sun_grid_style["limb"] and not self._no_sun_grid()
+
+    def draw_disk(self):
+        self.on_checkbox_changed()
 
     def _draw_sun_overlays(self, ax):
         """The Sun grid and the scale bar on ``ax``, those that are shown, in

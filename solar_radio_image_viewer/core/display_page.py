@@ -646,7 +646,7 @@ class DisplayPageMixin:
         self.show_beam_checkbox.blockSignals(False)
         self.show_solar_disk_checkbox, self.solar_disk_center_button = row(
             "Solar disk", "solar-disk", "The Sun's outline, where the image's coordinates have it",
-            "Solar disk settings", self.set_solar_disk_center,
+            "Solar disk settings", self.set_solar_disk_center, self.on_disk_switched,
         )
         self.show_sun_grid_checkbox, self.sun_grid_settings_button = row(
             "Solar grid", "solar-grid", SUN_GRID_TIP, "Solar grid settings", self.show_sun_grid_settings
@@ -672,6 +672,12 @@ class DisplayPageMixin:
         self.plot_style_btn.setVisible(not folded)
         self.overlays_block.set_aside(", ".join(on) if len(on) < 3 else f"{len(on)} of {len(rows)}")
         self.overlays_block.aside.setToolTip(", ".join(on) if len(on) > 2 else "")
+
+    def refresh_overlay_rows(self):
+        """The switches were set without their signals: all that shows them follows."""
+        for row in self._overlay_rows:
+            row.refresh()
+        self._say_what_is_on()
 
     def _open_card(self, key):
         """The settings of the overlay ``key`` ("beam"), in a card beside its

@@ -63,6 +63,12 @@ class OverlayCard(Card):
     def switch(self):
         return getattr(self.viewer, f"show_{self.key}_checkbox", None) or getattr(self.viewer, f"show_{self.key}_check")
 
+    def is_shown(self):
+        return self.switch.isChecked()
+
+    def show_it(self, on):
+        self.switch.setChecked(on)
+
     # --- opening it, and taking back
 
     def open_beside(self, widget):
@@ -71,7 +77,7 @@ class OverlayCard(Card):
         self._before = self._state()
         self.show_style()
         if self.switch.isEnabled():
-            self.switch.setChecked(True)
+            self.show_it(True)
         self.open_at(widget)
 
     def place_at(self, widget, side="left", apart=SPACE_XL):
@@ -86,12 +92,12 @@ class OverlayCard(Card):
         super().keyPressEvent(event)  # (which puts it away)
 
     def _state(self):
-        return copy.deepcopy(self.style), self.switch.isChecked()
+        return copy.deepcopy(self.style), self.is_shown()
 
     def _restore(self, style, shown):
         self.style.clear()
         self.style.update(style)
-        self.switch.setChecked(shown)
+        self.show_it(shown)
 
     def take_back(self):
         if self._before is not None and self._state() != self._before:
@@ -354,11 +360,26 @@ class ScaleBarCard(OverlayCard):
         }
 
 
-class SolarDiskCard(OverlayCard):
+class DiskCard(OverlayCard):
+    """Of the solar disk, whose switch can be on for the edge that a composite
+    has (tools/disk_switch.py): opened, the card has the disk instead of it."""
+
+    key, defaults = "solar_disk", DEFAULT_SOLAR_DISK_STYLE
+
+    def is_shown(self):
+        return self.viewer.disk_is_drawn()
+
+    def show_it(self, on):
+        if on != self.is_shown():
+            self.viewer.set_disk(on)
+            self.viewer.draw_disk()
+
+
+class SolarDiskCard(DiskCard):
     """With the place of the disk where the ``viewer`` shows one image; each
     frame of a video has it where the Sun is."""
 
-    key, title, defaults = "solar_disk", "Solar disk", DEFAULT_SOLAR_DISK_STYLE
+    title = "Solar disk"
 
     def add_fields(self):
         self.color_combo = self._colour("Of the disk, its centre and the circles of the plasma levels")
@@ -499,11 +520,11 @@ class SolarDiskCard(OverlayCard):
                 self.viewer.solar_disk_center, self.viewer.solar_disk_diameter_arcmin = placed
 
 
-class PlasmaLevelsCard(OverlayCard):
+class PlasmaLevelsCard(DiskCard):
     """Which plasma levels are drawn round the solar disk, whose look has them,
     and by which model of the corona's density."""
 
-    key, title, defaults = "solar_disk", "Plasma levels", DEFAULT_SOLAR_DISK_STYLE
+    title = "Plasma levels"
 
     def add_fields(self):
         self.level_boxes = {}
