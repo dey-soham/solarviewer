@@ -28,9 +28,7 @@ from ..processing.composite_sorting import composite_of, in_files, kind_of
 from ..processing.instruments import short_name
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED, say_image_needed
-from ..ui.icons import set_icon
 from ..ui.open_image import choose_image, choose_images
-from ..ui.widgets import segmented
 from .places import menu_path
 
 logger = logging.getLogger(__name__)
@@ -125,11 +123,11 @@ class CompositeControlsMixin:
 
     Host attributes/methods used:
 
-    ``_available_stokes``, ``call_later``, ``canvas_bar``, ``compared``, ``composite``, ``composite_around``,
+    ``_available_stokes``, ``call_later``, ``compared``, ``composite``, ``composite_around``,
     ``composite_files``, ``current_header``, ``current_image_data``, ``fetch_images``, ``_fetching``,
     ``image_frequency``, ``_is_remote_mode``, ``own_name``, ``page``, ``_place_of_axes``, ``plane``, ``planes``,
     ``set_composite``, ``show_status_message``, ``shown_composite``, ``source_folder``, ``source_path``,
-    ``stokes_combo``, ``_time_of_image``, ``_tool_button``, ``_view_kind``, ``window``
+    ``stokes_combo``, ``_time_of_image``, ``_view_kind``, ``window``
     """
 
     _picked: dict = {}  # what was chosen the last time in the rows of the card, by their kind (to_remember)
@@ -137,16 +135,12 @@ class CompositeControlsMixin:
     _composite_look = None  # a _Look that runs
     _composite_found = None  # the Around found last
 
-    # ------------------------------------------------------- the button
-    def setup_composite_button(self):
-        """The button that starts a composite, in a group of its own. Returns
-        that."""
+    # ------------------------------------------------------- the command
+    def setup_composite_action(self):
+        """What starts a composite."""
         action = self.composite_action = QAction("Composite", self)
         action.setToolTip(BUTTON_TIP)
         action.triggered.connect(lambda: self.offer_composites())  # (not with its state for a folder)
-        button = self.composite_button = self._tool_button(action)
-        set_icon(action, "blend")
-        return segmented([button])
 
     # --------------------------------------------------------- the card
     def offer_composites(self, folder=None, kind=""):
@@ -171,8 +165,7 @@ class CompositeControlsMixin:
         card.closed.connect(self._card_closed)
         known = None if folder else self._around_known()
         self._fill_card(known)
-        bar = self.canvas_bar
-        card.show_above(self.composite_button if self.composite_button.isVisibleTo(bar) else bar, kind)
+        card.show_above(self.page.header.combine_button, kind)
         self._look_around(folder, known)
 
     def _card_closed(self):

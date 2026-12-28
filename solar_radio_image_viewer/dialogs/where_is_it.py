@@ -176,7 +176,6 @@ class WhereIsItDialog(QDialog):
         self.list.setItemDelegate(_Row(self.list))
         self.list.setUniformItemSizes(True)
         self.list.setMouseTracking(True)
-        self.list.setCursor(Qt.PointingHandCursor)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.list.clicked.connect(self._show)
@@ -222,13 +221,15 @@ class WhereIsItDialog(QDialog):
 
     def point_at(self, one):
         """Whether the place of ``one``, a record of MOVED, can be shown."""
-        command = one.now if isinstance(one.now, str) else one.now.part if one.now.part in COMMANDS else ""
-        if command:
-            action = self._main.commands.get(command)
+        return any(self._shows(one, what) for what in one.shown_by)
+
+    def _shows(self, one, what):
+        """Whether ``what``, one of its ``shown_by``, is there to be pointed at now."""
+        if what in COMMANDS:
+            action = self._main.commands.get(what)
             return action is not None and self._pointer.point_at_command(
                 action, one.new_name, one.new_place, one.keys, self._back)
-        pane = self._main.tab_widget.currentWidget()
-        part = part_of(pane, one.now.part) if one.now.part else None
+        part = part_of(self._main.tab_widget.currentWidget(), what)
         return part is not None and self._pointer.point_at_part(part, one.new_name, one.new_place, self._back)
 
     def _why_not(self, one):

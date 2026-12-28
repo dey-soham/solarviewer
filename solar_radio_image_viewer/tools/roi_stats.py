@@ -12,13 +12,14 @@ from typing import NamedTuple, Optional
 import numpy as np
 from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PyQt5.QtWidgets import QMessageBox, QWidget
+from PyQt5.QtWidgets import QWidget
 
 from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..dialogs.form import name_in_title, readable_number
 from ..processing.regions import put_on_pixels, region_pixels, statistics
 from ..processing.sky_view import OFF, snap
 from ..ui.errors import say_region_needed
+from ..ui.messages import toast
 from ..ui.styles import DARK_TOKENS
 from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
 from .geometry import turned as _turned
@@ -690,7 +691,7 @@ class RoiStatsMixin:
         roi_flat = roi_flat[np.isfinite(roi_flat)]  # (a ratio can be inf too)
 
         if roi_flat.size == 0:
-            QMessageBox.warning(self, "Empty region", "The region has no valid pixels in it")
+            toast(self, "The region has no values", "Every pixel in it is blank.", tone="warning")
             return
 
         x1, x2, y1, y2 = self.current_roi

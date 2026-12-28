@@ -89,7 +89,7 @@ class Change(NamedTuple):
     """A change that can be undone or redone."""
 
     number: int  # later changes have higher ones, whichever pane they are of
-    what: str  # "Annotation", "Region" or "Line"
+    what: str  # "Annotation", "Region", "Line" (of a time-distance map), "Ruler" or "Profile"
     kept: object  # what to go back to
 
 
@@ -286,18 +286,18 @@ class AnnotationsMixin:
     # ------------------------------------------------------------------
 
     def remember_change(self, what, kept):
-        """``what`` ("Annotation", "Region" or "Line") is about to be changed:
-        ``kept``, how it is now, is what undoing goes back to."""
+        """``what`` ("Annotation", "Region" and others: Change) is about to be
+        changed: ``kept``, how it is now, is what undoing goes back to."""
         self._withdraw_undo()
         self._annot_undo.append(Change(next(_numbers), what, kept))
         del self._annot_undo[:-HISTORY]
         self._annot_redo.clear()
 
-    def say_undoable(self, text):
+    def say_undoable(self, text, *notes):
         """What was done, over the foot of the picture, with Undo: the last
-        change there is."""
+        change there is. ``notes`` are lines under it."""
         self.window().statusBar().clearMessage()  # (it may be about what is gone)
-        self.page.undo_offered = toast(self, text, link=("Undo", self.undo_annotation)), text
+        self.page.undo_offered = toast(self, text, *notes, link=("Undo", self.undo_annotation)), text
 
     def _withdraw_undo(self):
         """The notice with Undo goes: that would take back another change now."""
@@ -372,7 +372,10 @@ class AnnotationsMixin:
             return
         self._withdraw_undo()
         getattr(pane, history).remove(change)
-        restore = {"Region": pane.restore_regions, "Line": pane.restore_line}.get(change.what, pane._annot_restore)
+        restore = {
+            "Region": pane.restore_regions, "Line": pane.restore_line, "Ruler": pane.restore_ruler,
+            "Profile": pane.restore_cut,
+        }.get(change.what, pane._annot_restore)
         getattr(pane, other).append(Change(next(_numbers), change.what, restore(change.kept)))
         self._annot_changed()
         self.show_status_message(f"{change.what} change {done}")
@@ -498,7 +501,7 @@ class AnnotationsMixin:
         if self.selected_annotation is not None and self.selected_annotation[1] is annotation:
             self.selected_annotation = None
         self._annot_changed()
-        self.show_status_message(f"{describe(kind, annotation)} deleted (Ctrl+Z brings it back)")
+        self.say_undoable(f"{describe(kind, annotation)} deleted")
 
     def duplicate_annotation(self):
         selected = self.selected_annotation
@@ -535,7 +538,7 @@ class AnnotationsMixin:
             getattr(self, name).clear()
         self.selected_annotation = None
         self._annot_changed()
-        self.show_status_message("Annotations deleted (Ctrl+Z brings them back)")
+        self.say_undoable("Annotation deleted" if count == 1 else f"{count} annotations deleted")
 
     def set_annotation_color(self, color):
         """``color`` for the selected annotation, and for the next ones."""

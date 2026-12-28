@@ -111,7 +111,7 @@ COMMANDS = {
     "timeline": Command("View > Timeline", (), "strip light curve under the picture"),
     "ra dec": Command("View > RA/Dec", (), "coordinates frame equatorial sky j2000"),
     "solar xy": Command("View > Solar XY", (), "coordinates frame helioprojective hpc x/y arcsec rotate north up convert"),
-    "inspector": Command("View > Inspector", ("I",), "panel sidebar hide fold away right"),
+    "inspector": Command("View > Panel at the right", ("I",), "inspector sidebar settings hide fold away more room"),
     "dark theme": Command("View > Dark theme", ("Ctrl+D",), "light mode night colours appearance"),
     "full screen": Command("View > Full screen", ("F11",), "fullscreen maximize presentation"),
     # ----------------------------------------------------------------- Image

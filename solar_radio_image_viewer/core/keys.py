@@ -80,7 +80,7 @@ GROUPS = (
         "new tab", "close tab",
         Row(("Ctrl+Tab", "Ctrl+PgDown"), "Next tab"),
         Row(("Ctrl+Shift+Tab", "Ctrl+PgUp"), "Previous tab"),
-        "full screen", "dark theme", "image information", "light curves", "move the sun", "preferences", "messages",
+        "inspector", "full screen", "dark theme", "image information", "light curves", "move the sun", "preferences", "messages",
         "exit",
     )),
     Group("Find help", ("find a command", "keyboard shortcuts")),

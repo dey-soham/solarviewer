@@ -326,6 +326,7 @@ class UpdateDialog(QDialog):
             f"This runs:\n\n{self.install.command_text()}\n\n"
             "The new version is used once SolarViewer starts again.",
             "Update now",
+            loses=False,
         ):
             return
 

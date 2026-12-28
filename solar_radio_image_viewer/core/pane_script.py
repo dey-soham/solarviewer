@@ -129,9 +129,9 @@ def _look_at(pane):
         raise CannotWrite(f"A script cannot subtract the background: switch that off first ({menu_path('subtract background')})")
     if any(layer["source"] != "same" for layer, _style in _contours_on(pane)):
         raise CannotWrite("A script cannot draw the contours of another image: switch that layer off first")
-    if pane._ruler_marks or pane._profile_marks:
-        tool = "Ruler" if pane._ruler_marks else "Profile"
-        raise CannotWrite(f"A script cannot draw a measured line: leave the {tool} tool first")
+    if pane._ruler_ends or pane._profile_cut:
+        tool = "Ruler" if pane._ruler_ends else "Profile"
+        raise CannotWrite(f"A script cannot draw a measured line: take the {tool}'s away first")
     if any(layer.shows() for layer in pane.series_layers):
         raise CannotWrite("A script cannot draw what the window Light curves and spectra has on the image: close that window first")
 

@@ -9,10 +9,8 @@ import time
 import traceback
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (
-    QMessageBox,
-)
+from PyQt5.QtCore import QObject, QPoint, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtWidgets import QMenu, QMessageBox
 
 from ..processing import fits_io
 from ..ui.activity import track_thread
@@ -31,10 +29,6 @@ logger = logging.getLogger(__name__)
 # connect again before the next (the last one from then on): a server
 # that is down, or a laptop off the network, is not asked every 5 s
 RECONNECT_WAITS = (10, 20, 40, 80, 160, 300)
-
-
-# What the status bar's button says it does with no server
-NOT_CONNECTED = "Connect to a server, to open the images on it (Ctrl+Shift+R)"
 
 
 def _wait_text(seconds):
@@ -82,7 +76,7 @@ def _helioviewer_dir():
     return helioviewer_api.cache_root()
 
 
-# The caches, in the order Manage cache lists them: name, and what each holds
+# The caches, in the order their window lists them: name, and what each holds
 _CACHES = {
     "remote": ("Server files", "Images and other files opened from servers over SSH."),
     "pieces": ("Dynamic spectrum slices", "Parts of dynamic spectra read from servers."),
@@ -207,9 +201,14 @@ def _disconnect(connection):
 
 
 class _Measured(QObject):
-    """Brings the size found on a thread back to the window."""
+    """Brings the size found on a thread back to who asked for it, ``asker``, if
+    that is still there."""
 
     done = pyqtSignal(object)  # bytes (Qt's int stops at 2 GB), or None
+
+    def __init__(self, asker):
+        super().__init__(asker)
+        self.done.connect(self.deleteLater)
 
 
 # A silent server is given this long (s) to answer a health check's ping
@@ -280,7 +279,7 @@ class RemoteModeMixin:
 
     Host attributes/methods used:
 
-    ``all_panes``, ``browse_remote_act``, ``clear_cache_act``,
+    ``all_panes``, ``browse_remote_act``,
     ``connect_remote_act``, ``disconnect_remote_act``, ``_open_dialogs``,
     ``open_waiting_images``, ``reconnect_remote_act``, ``refresh_welcome``,
     ``remote_cache``, ``remote_connection``,
@@ -460,24 +459,22 @@ class RemoteModeMixin:
             )
         )
 
+        # (the status line has nothing to say of a server while there is none)
         button = self.remote_status_btn
         text, tip = {
-            "": ("Not connected", NOT_CONNECTED),
-            "connected": (server, f"Connected to {server}. Click to disconnect"),
+            "": ("", ""),
+            "connected": (server, f"Connected to {server}. Click for its images, or to disconnect"),
             "lost": (
                 "Connection lost",
                 f"The connection to {server} was lost. It is tried again now and then; click to try now",
             ),
             "refused": ("Login refused", f"{server} refused the login. Click to sign in again"),
-            "reconnecting": (
-                "Reconnecting…",
-                f"Connecting to {server} again. {menu_path('disconnect')} gives up",
-            ),
+            "reconnecting": ("Reconnecting…", f"Connecting to {server} again. Click to give up"),
         }[state]
         button.setText(text)
         button.setToolTip(tip)
         button.set_on(connected, lost=state in ("lost", "refused"))
-        button.setEnabled(state != "reconnecting")
+        button.setVisible(bool(state))
 
         for pane in self.all_panes():
             pane.follow_server()
@@ -486,15 +483,16 @@ class RemoteModeMixin:
             QTimer.singleShot(0, self.open_waiting_images)
 
     def _on_remote_status_clicked(self):
-        """The status bar's button: connect, disconnect at once, or make the
-        lost connection again."""
-        state = self._connection_state()
-        if state == "connected":
-            self.disconnect_remote()
-        elif state:
-            self.reconnect_remote()
-        else:
-            self.show_remote_connection_dialog()
+        """The server in the status line: a menu over it, of what can be done
+        with it now."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.addActions([
+            action for action in (self.reconnect_remote_act, self.browse_remote_act, self.disconnect_remote_act)
+            if action.isVisible()
+        ])
+        corner = self.remote_status_btn.mapToGlobal(QPoint(self.remote_status_btn.width(), 0))
+        menu.popup(corner - QPoint(menu.sizeHint().width(), menu.sizeHint().height()))
 
     def _start_connection_health_timer(self):
         """Start a timer to periodically check connection health."""
@@ -583,7 +581,7 @@ class RemoteModeMixin:
         return keys
 
     def _clear_caches(self, selected_keys):
-        """Clear the caches ticked in Manage cache, and close it."""
+        """Clear the caches ticked in their window, and close it."""
         dialog = self._cache_manager_dialog
         selected_keys = self._may_clear(selected_keys)
         if not selected_keys:
@@ -603,7 +601,7 @@ class RemoteModeMixin:
                 f"Stopped: {name} is still being cleared, the caches after it are kept",
                 8000,
             )
-            self._update_cache_menu_item()
+            self._measure_again()
             dialog.reject()
             return
 
@@ -613,7 +611,7 @@ class RemoteModeMixin:
             if hasattr(RemoteFileBrowser, "_listing_cache"):
                 RemoteFileBrowser._listing_cache.clear()
 
-        self._update_cache_menu_item()
+        self._measure_again()
         self.refresh_welcome()
         if cleared:
             self.statusBar().showMessage(f"Cleared: {', '.join(cleared)}", 8000)
@@ -641,36 +639,31 @@ class RemoteModeMixin:
 
         return f"{size_bytes:.1f} {power_labels[n]}B"
 
-    def _update_cache_menu_item(self):
-        """Update the Manage Cache menu item with current total cache size.
-        Called as the menu opens, which must not wait for that: the item says
-        the last size found until the new one is in."""
-        if not hasattr(self, "clear_cache_act") or getattr(self, "_cache_measurer", None):
-            return
+    def measure_caches(self, tell):
+        """``tell``, a method of a QObject, is called with the size of all that
+        is kept on this computer ("4.6 KB"), once it is known: many files take a
+        while, on a thread. With "" if they cannot be measured."""
 
         def measure():
             try:
-                total_size = _total_cache_size()
+                size = self._format_size(_total_cache_size())
             except Exception as e:
-                # Fallback if something goes wrong
-                logger.warning(f"Failed to update cache size: {e}")
-                total_size = None
+                logger.warning(f"The size of what is kept could not be measured: {e}")
+                size = ""
             try:
-                self._cache_measurer.done.emit(total_size)
+                measured.done.emit(size)
             except RuntimeError:
-                pass  # (the window has gone)
+                pass  # (who asked has gone)
 
-        self._cache_measurer = _Measured(self)
-        self._cache_measurer.done.connect(self._show_cache_size)
+        measured = _Measured(tell.__self__)
+        measured.done.connect(tell)
         threading.Thread(target=measure, name="cache-size", daemon=True).start()
 
-    def _show_cache_size(self, total_size):
-        self._cache_measurer.deleteLater()
-        self._cache_measurer = None
-        if total_size is None:
-            self.clear_cache_act.setText("Manage cache…")
-        else:
-            self.clear_cache_act.setText(f"Manage cache ({self._format_size(total_size)})…")
+    def _measure_again(self):
+        """Something was cleared: the preferences say so, if they are open."""
+        for dialog in self._open_dialogs:
+            if hasattr(dialog, "measure_space"):
+                dialog.measure_space()
 
     def _check_connection_health(self):
         """Ask the server for a sign of life; if there is none, connect again."""

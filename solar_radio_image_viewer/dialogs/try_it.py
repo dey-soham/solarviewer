@@ -3,7 +3,9 @@
 window has (the tutorial's, and What's new's).
 """
 
-from PyQt5.QtWidgets import QAbstractButton, QSizePolicy
+import re
+
+from PyQt5.QtWidgets import QAbstractButton, QAction, QSizePolicy
 
 from ..core.places import BETWEEN, COMMANDS
 from ..ui.widgets import link_button
@@ -41,13 +43,19 @@ def find_button(window, name):
     tab = tabs.currentWidget() if tabs is not None else None
     if tab is None:
         return None
-    # The tab's own controls, wherever they are shown (the inspector of a
-    # page of several images is the page's, not the tab's, as is the bar
-    # under the image)
-    owned = [value for value in vars(tab).values() if isinstance(value, QAbstractButton)]
-    for place in (tab, getattr(tab, "canvas_bar", None)):
-        owned += place.findChildren(QAbstractButton) if place is not None else []
-    return next((button for button in owned if name in (button.accessibleName(), button.text())), None)
+    # The tab's own controls, wherever they are shown: what is round the images
+    # is the page's (a tool with several forms has an action for each)
+    owned = [value for value in vars(tab).values() if isinstance(value, (QAbstractButton, QAction))]
+    for place in tab.chrome():
+        owned += place.findChildren(QAbstractButton)
+    return next((control for control in owned if name in _names(control)), None)
+
+
+def _names(control):
+    """What a button, or the action of a tool, is called."""
+    if isinstance(control, QAction):
+        return control.text(), re.split(r" \(|:", control.toolTip())[0]
+    return control.accessibleName(), control.text()
 
 
 # A target that is no menu command: what it is, and where
@@ -96,19 +104,19 @@ class TryIt:
         return True
 
     def refresh_try_links(self):
-        """Each Try it link shown only if the main window has its command
-        (and it is visible), greyed while that is disabled, with the reason."""
+        """Each Try it link is there if the main window has its command, and
+        greyed while that cannot act, with the reason: the menus leave out what
+        is about a cube while there is none, a text that speaks of it says so."""
         alive = []
         for button, target in self._try_links:
             try:
                 found = find_target(self._main, target)
-                hidden = found is None or (not isinstance(found, QAbstractButton) and not found.isVisible())
-                button.setVisible(not hidden)
-                button.setEnabled(not hidden and found.isEnabled())
+                button.setVisible(found is not None)
+                button.setEnabled(found is not None and found.isEnabled())
                 # (a greyed menu command says in its status tip what it lacks)
                 button.setToolTip(
                     f"Does it in the main window: {_target_words(target)}"
-                    if button.isEnabled() or hidden
+                    if button.isEnabled() or found is None
                     else found.statusTip() or found.toolTip()
                 )
                 alive.append((button, target))

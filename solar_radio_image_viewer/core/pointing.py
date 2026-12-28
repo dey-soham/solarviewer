@@ -28,6 +28,8 @@ from ..ui.focus_ring import FocusRing
 from ..ui.popups import Shade
 from ..ui.styles import RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
 from ..ui.widgets import key_caps, link_button
+from .moved import PAGE
+from .places import BETWEEN
 
 # What takes it away
 ENDS = (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.Wheel, QEvent.Resize)
@@ -45,7 +47,6 @@ class _Picture(QWidget):
         menu.resize(menu.sizeHint())  # (adjustSize keeps to two thirds of the screen)
         self._picture, self._row, self._leads = menu.grab(), QRectF(row), leads
         self.setFixedSize(menu.size())
-        self.setCursor(Qt.PointingHandCursor)
 
     def paintEvent(self, _event):
         painter, palette = QPainter(self), theme_manager.palette
@@ -233,22 +234,24 @@ class Pointer(QObject):
 
 def _menus_of(action):
     """The way to ``action``: [(the menu bar, the menu's title), (the menu, its
-    entry), ...], the last entry being ``action``; [] if it is in no menu."""
-    path = []
-    while True:
-        source = next((w for w in action.associatedWidgets() if isinstance(w, (QMenu, QMenuBar))), None)
-        if source is None:
-            return []
-        path.insert(0, (source, action))
+    entry), ...], the last entry being ``action``; [] if it is in none of the
+    menu bar's. (Buttons have menus with the same entries.)"""
+    for source in action.associatedWidgets():
         if isinstance(source, QMenuBar):
-            return path
-        action = source.menuAction()
+            return [(source, action)]
+        above = _menus_of(source.menuAction()) if isinstance(source, QMenu) else []
+        if above:
+            return [*above, (source, action)]
+    return []
 
 
 def part_of(pane, path):
     """The widget that ``path`` names, from the ``pane`` on ("vmin_entry",
-    "timeline.strip") or from its window ("window.tab_widget.strip"); of an
-    action the button that has it. None if there is none."""
+    "timeline.strip") or from its window ("window.tab_widget.strip"), or a
+    section of the panel ("Page Display > Range"); of an action the button that
+    has it. None if there is none."""
+    if path.startswith(PAGE):
+        return _on_page(pane.page, path)
     found = pane
     for name in path.split("."):
         found = pane.window() if name == "window" else getattr(found, name, None)
@@ -257,14 +260,26 @@ def part_of(pane, path):
     return found if isinstance(found, QWidget) else None
 
 
+def _on_page(page, place):
+    """The section that ``place`` names, or its page if that has none so called;
+    None if the page is not there now."""
+    name, _, section = place.removeprefix(PAGE).partition(BETWEEN)
+    tabs = page.inspector_tabs
+    root = next((tabs.widget(i) for i in range(tabs.count()) if tabs.tabText(i) == name and tabs.isTabVisible(i)), None)
+    if root is None or not section:
+        return root
+    return next(
+        (heading.parentWidget() for heading in root.findChildren(QWidget)
+         if heading.objectName() in ("Heading", "FoldHeading") and heading.text() == section.split(BETWEEN)[0]), root)
+
+
 def bring_up(page, widget):
     """Have the ``page`` show ``widget``: its tab of the inspector, unfolded,
     scrolled to where it is."""
     tabs = page.inspector_tabs
     for index in range(tabs.count()):
         if tabs.widget(index).isAncestorOf(widget) and tabs.isTabVisible(index):
-            if hasattr(page, "unfold_inspector"):
-                page.unfold_inspector(True)
+            page.unfold_inspector(True)
             tabs.setCurrentIndex(index)
     above = widget.parentWidget()
     while above is not None and above is not page:

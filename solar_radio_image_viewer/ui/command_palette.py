@@ -469,7 +469,6 @@ class FindField(QPushButton):
         self.setObjectName("FindField")
         self.setAccessibleName(text)
         self.setToolTip("Any command, setting, colormap, tab or image, by a few letters of its name")
-        self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)  # (Ctrl+K is its key)
         row = QHBoxLayout(self)
         row.setContentsMargins(SPACE_S, 0, SPACE_XS, 0)
@@ -483,7 +482,8 @@ class FindField(QPushButton):
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
         row.addWidget(self._lens)
         row.addWidget(self._words, 1)
-        row.addWidget(self._cap)
+        self._cap.setFixedHeight(self.HEIGHT - 6)
+        row.addWidget(self._cap, 0, Qt.AlignVCenter)
         self.setFixedSize(self.WIDE, self.HEIGHT)
         themed(self, lambda palette: self._lens.setPixmap(icon_pixmap("search", 14, palette["text_3"])))
 

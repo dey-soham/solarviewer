@@ -10,9 +10,6 @@ drawing; the tab's state changes only once the read is complete.
 import logging
 import os
 
-from PyQt5.QtWidgets import (
-    QMessageBox,
-)
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
 from ..processing.casa_tasks import CasaMissing
@@ -39,6 +36,7 @@ from ..processing.image_data import (
 )
 from ..processing.stokes import StokesUnavailable, missing_planes, product_title, uses_rms
 from ..ui.errors import show_error
+from ..ui.messages import toast
 from ..ui.stokes_picker import offer_products
 from .places import menu_path
 
@@ -417,9 +415,7 @@ class LoadingMixin:
             )
             if isinstance(e, StokesUnavailable):
                 # e.g. "The image has no Stokes Q plane (its planes are I, V)."
-                QMessageBox.warning(
-                    self, "Stokes not available", f"Cannot show Stokes {stokes}.\n\n{e}"
-                )
+                toast(self, f"Cannot show Stokes {stokes}", str(e), tone="warning")
             elif not cancelled:
                 said = why_not_shown(f"Stokes {stokes} of {self.shown_name()}", e)
                 show_error(

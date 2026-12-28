@@ -11,10 +11,12 @@ from typing import NamedTuple
 
 from .places import BETWEEN, COMMANDS
 
+PAGE = "Page "  # what the place of something in the panel at the right begins with
+
 
 class Now(NamedTuple):
-    """What is no command of the menus: what it is called, where it is, and which
-    part of a pane it is, by its attribute there ("" for a gesture and the like)."""
+    """What is no command of the menus: what it is called, where it is, and, if
+    it is a control that can be pointed at itself, its attribute in the pane."""
 
     name: str
     place: str
@@ -44,6 +46,18 @@ class Moved(NamedTuple):
     def keys(self):
         return () if isinstance(self.now, Now) else COMMANDS[self.now].keys
 
+    @property
+    def shown_by(self):
+        """What can be pointed at for it (core/pointing.py), the best first: a
+        command of core.places, a part of the pane, or a place on a page of the
+        panel ("Page Display > Range")."""
+        if not isinstance(self.now, Now):
+            return [self.now]
+        place = self.now.place
+        on_page = [place] if place.startswith(PAGE) else []
+        others = [what for start, what in SHOWN_BY.items() if place.startswith(start)]
+        return [what for what in (self.now.part, *on_page, *others) if what]
+
 
 # Places that are in no menu
 HEADER = "Over the picture"
@@ -51,7 +65,6 @@ STRIP = "The strip under the picture"
 STATUS = "The status line"
 MOUSE = "Mouse on the picture"
 RIGHT = "Right click on the picture"
-RIGHT_REGION = "Right click on a region"
 RIGHT_ANNOTATION = "Right click on an annotation"
 CARD = "The card of Annotate, beside the tools"
 TABS = "The tabs"
@@ -68,7 +81,21 @@ WHOLE, REGION, REGIONS = "Page Measure > Whole image", "Page Measure > Region", 
 PLAY, CURVE = "Page Time > Play", "Page Time > Curve in the strip"
 IMAGES = "Page Images"
 PANES = "Page Images > Panes"
-COMPOSITES = "Combine > Composite…"
+COMPOSITES = COMMANDS["composite"].place
+PREFERENCES = COMMANDS["preferences"].place
+PANEL = "The panel at the right"
+A_PANE, AN_EMPTY_PANE = "The head of a pane", "An empty pane"
+RIGHT_TAB = "Right click on a tab"
+
+# What to point at for places that begin so, a command or a part of the pane: the
+# way to what is not there now, as a page that comes with several images
+SHOWN_BY = {
+    OVERVIEW: "all images", COMPOSITES: "composite", CARD: "annotate", START: "new tab", PREFERENCES: "preferences",
+    STRIP: "timeline.strip", STATUS: "cursor_readout", TABS: "window.tab_widget.strip", PANEL: "inspector",
+    PANES: "two images", IMAGES: "composite", A_PANE: "two images", AN_EMPTY_PANE: "two images",
+    RIGHT_TAB: "window.tab_widget.strip",
+    **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
+}
 
 MOVED = tuple(Moved(*one) for one in (
     # ------------------------------------------------------------ to open
@@ -101,7 +128,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("zoom-box", "Right-drag: zoom to a box", "Mouse on the image", "zoom to a box"),
     ("pan-tool", "Pan", "Bar under the image", "move"),
     ("pan-keys", "Arrow keys: move the image", "Image", Now("Arrow keys: move the picture", PICTURE)),
-    ("scroll-zoom-switch", "Scroll to zoom", "View", Now("Scroll to zoom", "Edit > Preferences… > Images")),
+    ("scroll-zoom-switch", "Scroll to zoom", "View", Now("Scroll to zoom", f"{PREFERENCES} > Images")),
     ("centre-here", "Centre here", "Right click on the image", Now("Centre here", RIGHT)),
     ("frame", "RA/Dec | Solar XY", "Inspector, its header", Now("RA/Dec | Solar XY", HEADER, "hpc_btn")),
     ("unit", "Jy/beam | K", "Inspector, its header", Now("Jy/beam | K", HEADER, "tb_btn")),
@@ -117,7 +144,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("statistics-image", "Image (Min, Max, Mean, Std dev, Sum, RMS, Box RMS…)", "Inspector > Statistics",
      Now("The numbers of the whole image", WHOLE, "image_stats_table")),
     ("inspector-tabs", "Display | Statistics | Compare", "Inspector, its tabs",
-     Now("Display | Measure | Time | Images | Info", "The panel at the right")),
+     Now("Display | Measure | Time | Images | Info", PANEL)),
     ("fast-load", "Fast load", "Inspector > Display > Image", Now("Fast load", READING, "downsample_toggle")),
     ("reload", "Reload", "Inspector > Display > Image", "read again"),
     ("redraw", "Enter: redraw the image", "Image", Now("Enter: draw the picture again", PICTURE)),
@@ -158,7 +185,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("overlay-scale-bar-settings", "Scale bar settings (gear)", "Inspector > Display > Overlays",
      Now("How the scale bar is drawn", ON_PICTURE, "show_scale_bar_checkbox")),
     ("presets-auto-apply", "Auto-apply instrument presets", "Image > Display presets",
-     Now("Give images of known instruments their usual look", "Edit > Preferences… > Images")),
+     Now("Give images of known instruments their usual look", f"{PREFERENCES} > Images")),
     ("preset-aia", "AIA (94–4500 Å)", "Image > Display presets",
      Now("Looks of instruments: AIA", f"{COLOURS} > Colormap", "cmap_combo")),
     ("preset-hmi", "HMI (Magnetogram, Continuum, Doppler velocity)", "Image > Display presets",
@@ -251,10 +278,10 @@ MOVED = tuple(Moved(*one) for one in (
     ("layout-two", "Two images side by side", "Bar under the image", "two images"),
     ("layout-four", "Up to four images in a grid", "Bar under the image", "four images"),
     ("layout-six", "Up to six images in two rows of three", "Bar under the image", "six images"),
-    ("pane-add", "Add image…", "Empty pane of the page", Now("Open… or drop an image here", "An empty pane")),
-    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a pane", "A pane")),
-    ("pane-close", "Close pane", "Header of a pane", Now("Close pane", "The head of a pane")),
-    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other panes", "The head of a pane")),
+    ("pane-add", "Add image…", "Empty pane of the page", Now("Open… or drop an image here", AN_EMPTY_PANE)),
+    ("pane-choose", "Click on a pane", "Pane of the page", Now("Click on a pane", A_PANE)),
+    ("pane-close", "Close pane", "Header of a pane", Now("Close pane", A_PANE)),
+    ("pane-link", "Follow the other panes", "Header of a pane", Now("Follow the other panes", A_PANE)),
     ("sync", "How the panes follow each other (chain, A B)", "Bar under the image", Now("Panes follow each other", PANES)),
     ("sync-view", "Zoom & pan", "Panes follow each other on", Now("Zoom and place", PANES)),
     ("sync-cursor", "Cursor crosshair", "Panes follow each other on", Now("Pointer", PANES)),
@@ -330,13 +357,13 @@ MOVED = tuple(Moved(*one) for one in (
     ("new-tab", "New tab", "File", "new tab"),
     ("close-tab", "Close tab", "File", "close tab"),
     ("choose-tab", "(a tab)", "Tab strip", Now("Ctrl+Tab, Ctrl+PgDown: the next tab", TABS)),
-    ("rename-tab", "Rename…", "Right click on a tab", Now("Rename…", "Right click on a tab")),
-    ("close-others", "Close the others", "Right click on a tab", Now("Close the others", "Right click on a tab")),
+    ("rename-tab", "Rename…", "Right click on a tab", Now("Rename…", RIGHT_TAB)),
+    ("close-others", "Close the others", "Right click on a tab", Now("Close the others", RIGHT_TAB)),
     ("all-tabs", "All open tabs", "Tab strip, when they do not all fit", Now("All open tabs", TABS)),
     ("preferences", "Preferences…", "File", "preferences"),
     ("theme", "Switch to light mode", "View", "dark theme"),
     ("palette", "Command palette…", "View", "find a command"),
-    ("cache", "Manage cache…", "File", Now("What is kept on this computer", "Edit > Preferences… > Storage")),
+    ("cache", "Manage cache…", "File", Now("Storage", PREFERENCES)),
     ("log-console", "Log console", "View", "messages"),
     ("whats-new", "What's new", "Help", "what's new"),
     ("shortcuts", "Keyboard shortcuts", "Help", "keyboard shortcuts"),

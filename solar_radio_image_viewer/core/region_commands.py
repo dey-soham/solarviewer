@@ -11,7 +11,7 @@ import os
 
 import numpy as np
 from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PyQt5.QtWidgets import QApplication, QFileDialog
 
 from ..processing.fits_io import image_stem
 from ..processing.layer_geometry import radec_system
@@ -23,11 +23,10 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import (
     REGIONS_NEEDED,
     SELECTION_NEEDED,
-    message_box,
     say_image_needed,
     show_error,
 )
-from ..ui.widgets import as_typed
+from ..ui.messages import toast
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from ..version import __version__
@@ -281,20 +280,14 @@ class RegionCommandsMixin:
             return False
         pane.add_regions(found.regions)
         count = len(found.regions)
+        left_out = (
+            f"Not taken: {_left_out_words(found.left_out)}. A region here is a rectangle or an ellipse, turned ones too."
+            if found.left_out else ""
+        )
         if count:
-            self.statusBar().showMessage(
-                f"{regions(count)} from {name} (Ctrl+Z takes {'it' if count == 1 else 'them'} off again)", 8000
-            )
-        if found.left_out:
-            message_box(
-                self,
-                QMessageBox.Information,
-                f"Imported {regions(count)}" if count else "No region imported",
-                as_typed(
-                    f"Not taken from {name}: {_left_out_words(found.left_out)}.\n\n"
-                    "The regions of SolarViewer are rectangles and ellipses, turned ones too."
-                ),
-            ).exec_()
+            pane.say_undoable(f"{regions(count)} from {name}", left_out)
+        elif left_out:
+            toast(self, f"No region from {name}", left_out, tone="warning")
         return bool(count)
 
     # ----------------------------------------------------- the numbers taken along
@@ -315,7 +308,7 @@ class RegionCommandsMixin:
         if np.isfinite(found.flux):
             lines.append(f"Flux density\t{found.flux:.9g}\tJy")
         QApplication.clipboard().setText("\n".join(lines) + "\n")
-        self.statusBar().showMessage(f"Copied the numbers of {region.name}", 8000)
+        toast(self, f"Numbers of {region.name} copied")
 
     def copy_regions_table(self):
         """Copy table, on the Statistics tab: all the regions, for a spreadsheet."""
@@ -325,7 +318,7 @@ class RegionCommandsMixin:
         from ..analysis.output import as_text
 
         QApplication.clipboard().setText(as_text(regions_sheet(pane)))
-        self.statusBar().showMessage(f"Copied a table of {regions(len(pane.regions))}", 8000)
+        toast(self, f"Table of {regions(len(pane.regions))} copied")
 
     def save_regions_table(self):
         """Save table…, on the Statistics tab: all the regions, as a CSV file."""

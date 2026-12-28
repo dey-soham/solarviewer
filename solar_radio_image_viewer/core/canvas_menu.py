@@ -20,6 +20,7 @@ from ..processing.sky_view import plain_position, position_text
 from ..tools.annotation_model import TEXT, describe
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import CLICK_PX
+from ..ui.messages import toast
 from ..ui.popups import note
 from .menus import shown_key
 from .places import COMMANDS
@@ -124,10 +125,10 @@ class CanvasMenuMixin:
         region = None if annotation is not None else self.region_at(x, y)
         menu = SpotMenu(self.canvas, self.window())
         if annotation is not None:
-            self._add_annotation(menu, annotation)
+            self._offer_annotation(menu, annotation)
         elif region is not None:
-            self._add_region(menu, region)
-        self._add_place(menu, x, y)
+            self._offer_region(menu, region)
+        self._offer_place(menu, x, y)
         if annotation is None and region is None:
             menu.addSeparator()
         if annotation is None:
@@ -139,12 +140,12 @@ class CanvasMenuMixin:
         if region is None:
             menu.commands("copy picture", "save figure")
         if annotation is None and region is None and self._observation_datetime() is not None:
-            self._add_this_time(menu)
+            self._offer_this_time(menu)
         menu.addSeparator()
         menu.commands("find a command")
         return menu
 
-    def _add_annotation(self, menu, annotation):
+    def _offer_annotation(self, menu, annotation):
         """What one does with the ``annotation`` under the pointer. To change it
         takes the Annotate tool, which is taken for it."""
 
@@ -165,7 +166,7 @@ class CanvasMenuMixin:
         menu.entry("Delete", lambda: self.delete_annotation(annotation), shown_key("delete") if self.annotating else "")
         menu.addSeparator()
 
-    def _add_region(self, menu, region):
+    def _offer_region(self, menu, region):
         """What one does with the ``region`` under the pointer."""
         window = self.window()
         self.select_region(region)
@@ -176,7 +177,7 @@ class CanvasMenuMixin:
         menu.entry("Delete region", self.delete_region, shown_key("delete") if self.region_can_be_held() else "")
         menu.addSeparator()
 
-    def _add_place(self, menu, x, y):
+    def _offer_place(self, menu, x, y):
         """What can be copied of the place, and what that is."""
         position, shown, values = self._position_at(x, y), self._short_position_at(x, y), self._values_at(x, y)
         if "\n" in values:
@@ -187,7 +188,7 @@ class CanvasMenuMixin:
         if position:
             menu.entry("Copy the place", lambda: self._copy(position), said=shown)
 
-    def _add_this_time(self, menu):
+    def _offer_this_time(self, menu):
         """The Sun at the time of the image, elsewhere."""
         elsewhere = menu.addMenu("This time in")
         window = self.window()
@@ -218,7 +219,10 @@ class CanvasMenuMixin:
     def _copy(self, text):
         QApplication.clipboard().setText(text)
         lines = text.splitlines()
-        self.show_status_message(f"Copied {len(lines)} values" if len(lines) > 1 else f"Copied {text}")
+        if len(lines) > 1:
+            toast(self, f"{len(lines)} values copied")
+        else:
+            toast(self, "Copied", text)
 
     def _short_position_at(self, x, y):
         """The coordinates of the place as the readout has them, or its pixel."""

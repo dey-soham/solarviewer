@@ -62,11 +62,13 @@ ALSO = {
 # The page that a word means before anything else: 1.4 had a tab Statistics
 FIRST = {"Measure": ("statistics", "stats", "numbers")}
 # In the strip's menu or on a page, but the menus of the window have them by other names
-ELSEWHERE = ("Hide timeline", "One range", "Title and labels…", "Reset the display", "RMS box settings…")
+ELSEWHERE = ("Hide timeline", "One range", "Title and labels…", "Reset the display", "RMS box settings…",
+             "Search all colormaps…", "All header entries…", "Solar activity…", "Images of the Sun…")
+PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py). (The commands
 # of the menus see to it themselves.)
-WHILE_IT_PLAYS = ("Timeline", "Open tab", "Inspector", *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
+WHILE_IT_PLAYS = ("Timeline", "Open tab", PANEL, *(menu_path(name).split(BETWEEN)[0] for name in ("open", "undo", "timeline",
                   "stokes", "move", "play", "composite", "calculator", "about")))
 # Commands about a server, which are there only while there is one
 OF_A_SERVER = ("open from server", "reconnect", "disconnect")
@@ -169,6 +171,7 @@ def window_entries(window):
         of_pages += _of_inspector(page._compare_panel, PANES)
         entries += _of_synced(page)
     entries += [entry for entry in of_pages if entry.text not in named and entry.text not in ELSEWHERE]  # (a command has them)
+    entries += _of_preferences(window)
     entries += _of_tabs(window)
     entries += _of_recent_files(window)
     for entry in entries:
@@ -255,7 +258,7 @@ def _of_timeline(page, pane, named):
         return []
     entries = _of_menu(strip.speed_menu, f"Timeline{BETWEEN}Speed")
     for entry in entries:
-        entry.also = "faster slower"
+        entry.also, entry.first = "faster slower fps", ("speed", "fps", "faster", "slower")
     if strip.frequency_button.isVisibleTo(strip):
         entries += _of_menu(strip.frequency_menu, f"Timeline{BETWEEN}Frequency")
     # ("Mean" alone does not say of what)
@@ -281,6 +284,17 @@ def _why_greyed(pane, widget, line=-1):
     if widget.isEnabledTo(pane.page):
         return ""
     return IMAGE_NEEDED if pane.current_image_data is None else _said(widget.toolTip())[line]
+
+
+def _of_preferences(window):
+    """The tabs of the preferences."""
+    from ..dialogs.preferences import TABS  # (which imports this folder)
+
+    return [
+        Entry(name, menu_path("preferences"), lambda name=name: window._open_preferences_dialog(name),
+              f"The tab {name} of the preferences", also=words)
+        for name, words in TABS.items()
+    ]
 
 
 def _of_choices(pane):
@@ -348,11 +362,16 @@ def _of_inspector_tabs(page):
     """The tabs of the inspector."""
     tabs = page.inspector_tabs
     return [
-        Entry(tabs.tabText(index), "Inspector", lambda index=index: tabs.setCurrentIndex(index),
+        Entry(tabs.tabText(index), PANEL, lambda index=index: _show_page(page, index),
               f"The page {tabs.tabText(index)}, at the right of the picture",
               state="shown" if index == tabs.currentIndex() else "", first=FIRST.get(tabs.tabText(index), ()))
         for index in range(tabs.count()) if tabs.isTabVisible(index)
     ]
+
+
+def _show_page(page, index):
+    page.unfold_inspector(True)
+    page.inspector_tabs.setCurrentIndex(index)
 
 
 def _of_sections(page, pane):

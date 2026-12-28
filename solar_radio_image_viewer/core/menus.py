@@ -259,7 +259,7 @@ class MenusMixin:
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``, ``show_noaa_events_viewer``,
     ``show_phase_shift_dialog``, ``show_radio_calculator``, ``show_remote_connection_dialog``,
     ``show_remote_file_browser``, ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``,
-    ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_theme``
+    ``show_whats_new``, ``tab_widget``, ``tabs``, ``toggle_inspector``, ``toggle_theme``
     """
 
     def create_menus(self):
@@ -422,6 +422,12 @@ class MenusMixin:
         for line, what in self._headings:
             line.setVisible(not missing[what])
         self.offer_sessions()
+
+    def offer_in(self, menu, *names):
+        """The commands ``names`` in another ``menu`` as well, with the words, the
+        keys and the ticks that they have in the menu bar (look_up_commands comes first)."""
+        menu.setToolTipsVisible(True)
+        menu.addActions([self.commands[name] for name in names])
 
     def look_up_commands(self, menu=None):
         """What the menus are not told of when it changes: the ticks, what a
@@ -599,6 +605,9 @@ class MenusMixin:
             self._add_conversion(menu, name, "hpc_btn", PLACE_NEEDED)
 
         menu.addSeparator()
+        add("inspector", self.toggle_inspector,
+            "How the image is shown, its numbers and what is known of it. Without the panel the picture has its room",
+            why=lambda pane: "" if pane.page.framed() else IMAGE_NEEDED, tick=lambda pane: pane.page.inspector_unfolded())
         self.theme_action = self._add(
             menu, "dark theme", self.toggle_theme, "Light on dark, in this window and in those opened from it",
             tick=lambda pane: theme_manager.is_dark)

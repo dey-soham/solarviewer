@@ -12,6 +12,7 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error, show_warning
+from ..ui.messages import toast
 from ..ui.open_image import path_from_text
 from ..ui.styles import theme_manager
 
@@ -46,8 +47,8 @@ class CopyingMixin:
             dpi = SHARPER * pane.figure.dpi
             picture = as_image(page.pixels(dpi), dpi)
         QApplication.clipboard().setImage(picture)
-        what = f"the picture of {pane.shown_name()}" if pane.overview_open() else "the picture"  # (it is not in sight)
-        self.statusBar().showMessage(f"Copied {what} · {picture.width():,} × {picture.height():,} px", SAID_MS)
+        what = f"Picture of {pane.shown_name()}" if pane.overview_open() else "Picture"  # (it is not in sight)
+        toast(self, f"{what} copied, {picture.width():,} × {picture.height():,} pixels")
 
     def copy_as_python(self):
         """Edit > Copy as Python: a script that draws the figure of the
@@ -70,7 +71,7 @@ class CopyingMixin:
             show_error(self, "Copy as Python", f"The file of the image could not be read: {reason(e)}")
         else:
             QApplication.clipboard().setText(script)
-            self.statusBar().showMessage(f"Copied a script of {len(script.splitlines())} lines", SAID_MS)
+            toast(self, f"Python script copied, {len(script.splitlines())} lines", "Paste it into a file or a notebook: it draws this figure.")
 
     @staticmethod
     def why_not_as_python(pane):
@@ -91,18 +92,19 @@ class CopyingMixin:
             self.copy_region_numbers()
             return
         QApplication.clipboard().setText(image_numbers(pane))
-        self.statusBar().showMessage("Copied the numbers of the whole image", SAID_MS)
+        toast(self, "Numbers of the whole image copied")
 
     def paste_path(self):
         """Edit > Paste path: open the file, or each of the files, whose path
         is on the clipboard, copied in a terminal or a file manager."""
         paths = paths_on_clipboard()
         if not paths:
-            self.statusBar().showMessage("There is no path on the clipboard: copy that of an image first", SAID_MS)
+            toast(self, "There is no path on the clipboard", "Copy that of an image first, in a terminal or a file manager.",
+                  tone="warning")
             return
         gone = [path for path in paths if not os.path.exists(path)]
         if gone and not self.tab_widget.currentWidget().open_server_place(gone[0]):
-            self.statusBar().showMessage(f"No such file or folder: {gone[0]}", SAID_MS)
+            toast(self, "There is no such file or folder", gone[0], tone="warning")
         elif not gone:
             self.open_paths([os.path.abspath(path) for path in paths])
 
