@@ -123,6 +123,7 @@ class Source:
         about="",
         shows="",
         name=None,
+        alone="",
         channels=(),
         channel_param="wavelength",
         channel_name="Channel",
@@ -147,6 +148,7 @@ class Source:
         self.first, self.last = first, last  # the days its images begin and, for one that has, end
         self.shows = shows  # what one gets it for, in a few words
         self.about = about  # what its images show
+        self.alone = alone  # what the only channel shows, for one that has no more
         self.channels = list(channels)  # (label, value, the line it is taken in, what it shows)
         self.channel_param = channel_param
         self.channel_name = channel_name
@@ -190,30 +192,31 @@ class Source:
         return self.description
 
     def years(self):
-        return f"{self.first:%Y-%m} to {self.last:%Y-%m}" if self.last else f"since {self.first:%Y-%m}"
+        return f"{self.first.year}–{self.last.year}" if self.last else f"since {self.first.year}"
 
 
-# What each EUV and UV passband shows, with the temperature of its main ion
-# (Lemen et al. 2012, Table 1; 195 and 284 Å from the EIT and EUVI papers)
+# Each EUV and UV passband: its main ion with the temperature that this is of
+# (Lemen et al. 2012, Table 1; 195 and 284 Å from the EIT and EUVI papers), and
+# what one sees in it
 EUV_SHOWS = {
-    "94": ("Fe XVIII", "hot plasma of flares, 6.3 MK"),
-    "131": ("Fe VIII, XXI", "flares, 0.4 and 10 MK"),
-    "171": ("Fe IX", "quiet corona and its loops, 0.6 MK"),
-    "193": ("Fe XII, XXIV", "corona and hot flares, 1.6 and 20 MK"),
-    "195": ("Fe XII", "corona, 1.6 MK"),
-    "211": ("Fe XIV", "active-region corona, 2 MK"),
-    "284": ("Fe XV", "active-region corona, 2 MK"),
-    "304": ("He II", "chromosphere and prominences, 0.05 MK"),
-    "335": ("Fe XVI", "active regions, 2.5 MK"),
+    "94": ("Fe XVIII, 6.3 MK", "hot plasma of flares"),
+    "131": ("Fe VIII and XXI, 0.4 and 10 MK", "flares"),
+    "171": ("Fe IX, 0.6 MK", "quiet corona and its loops"),
+    "193": ("Fe XII and XXIV, 1.6 and 20 MK", "corona and hot flares"),
+    "195": ("Fe XII, 1.6 MK", "corona"),
+    "211": ("Fe XIV, 2 MK", "corona of active regions"),
+    "284": ("Fe XV, 2 MK", "corona of active regions"),
+    "304": ("He II, 0.05 MK", "chromosphere and prominences"),
+    "335": ("Fe XVI, 2.5 MK", "active regions"),
     "1330": ("C II", "chromosphere"),
     "1400": ("Si IV", "transition region"),
-    "1600": ("C IV + continuum", "upper photosphere, flare ribbons, 0.1 MK"),
-    "1700": ("continuum", "photosphere, 5000 K"),
+    "1600": ("C IV + continuum, 0.1 MK", "upper photosphere, flare ribbons"),
+    "1700": ("continuum, 5000 K", "photosphere"),
     "2796": ("Mg II k", "chromosphere"),
     "2832": ("Mg II wing", "photosphere"),
-    "4500": ("continuum", "photosphere in white light, 5000 K"),
+    "4500": ("continuum, 5000 K", "photosphere in white light"),
 }
-FIELD, WHITE = "magnetic field along the line of sight", "photosphere in white light, sunspots"
+FIELD, WHITE = "magnetic field along the line of sight", "sunspots in white light"
 MOTION = "motions along the line of sight"
 
 
@@ -255,6 +258,7 @@ def _stereo(craft, detector):
         **common,
         shows=f"{'inner' if detector == 'COR1' else 'outer'} corona and mass ejections, {where}",
         about=f"The corona in white light, {field}",
+        alone=f"corona from {field}",
         native=300 if detector == "COR1" else 900,
         size_mb=6.3,
         prepared="level 1",
@@ -297,7 +301,7 @@ SOURCES = [
             ("Doppler velocity · 45 s", "V_45s", "", MOTION),
             ("Magnetogram · 720 s", "M_720s", "", FIELD),
             ("Continuum · 720 s", "Ic_720s", "", WHITE),
-            ("Flat continuum · 720 s", "Ic_noLimbDark_720s", "", "white light, the limb darkening taken out"),
+            ("Flat continuum · 720 s", "Ic_noLimbDark_720s", "", "sunspots, limb darkening removed"),
             ("Doppler velocity · 720 s", "V_720s", "", MOTION),
         ],
         channel_param="series",
@@ -319,9 +323,9 @@ SOURCES = [
         first=date(2013, 7, 20),
         shows="small fields in fine detail, in ultraviolet light",
         about="Slit-jaw images of the small field IRIS pointed at, 0.17″ per pixel",
-        channels=[*_wavelengths("1330", "1400", "2796", "2832"), ("All channels", None, "", "")],
+        channels=[*_wavelengths("1330", "1400", "2796", "2832"), ("All channels", None, "", "photosphere to transition region")],
         size_mb=None,
-        prepared="one file per exposure",
+        prepared="single images",
         description="One file per exposure, with its own time and pointing, in counts per second, north up",
         output="One FITS per exposure",
         unit=("observation", "observations"),
@@ -377,8 +381,8 @@ SOURCES = [
         channels=[
             ("Magnetogram · 96 min", "M_96m", "", FIELD),
             ("Continuum · 6 h", "Ic_6h", "", WHITE),
-            ("Magnetogram · 1 min", "magnetogram", "", f"{FIELD}, on some days"),
-            ("Continuum · 12 min", "continuum", "", f"{WHITE}, on some days"),
+            ("Magnetogram · 1 min", "magnetogram", "", "magnetic field, on some days"),
+            ("Continuum · 12 min", "continuum", "", "white light, on some days"),
         ],
         channel_param="physobs",
         channel_name="Product",
@@ -835,18 +839,19 @@ class SolarSide(DownloadSide):
     def _build_form(self):
         self.instrument_combo = SteadyCombo("Instrument")
         for source in SOURCES:
-            years = f"{source.first.year} to {source.last.year}" if source.last else f"since {source.first.year}"
-            self.instrument_combo.add(source.label, source.slug, f"{source.shows} · {years}", f"{source.about} · {source.years()}")
+            self.instrument_combo.add(source.label, source.slug, f"{source.shows} · {source.years()}", source.about)
         self.instrument_combo.setMaxVisibleItems(len(SOURCES))
         self.instrument_combo.currentIndexChanged.connect(self.on_instrument_changed)
-        self.add_row("Instrument", self.instrument_combo)
+        # (what there is to know of a channel stands under it, or under the instrument
+        # itself where there is nothing else to choose)
+        self.instrument_note, self.channel_note = self._note_of_two_lines(), self._note_of_two_lines()
+        self.add_row("Instrument", self.instrument_combo, note=self.instrument_note)
 
         self.channel_combo = SteadyCombo("Channel")
         self.channel_combo.setIconSize(QSize(10, 10))
         self.channel_combo.setMaxVisibleItems(12)
         self.channel_combo.currentIndexChanged.connect(self.on_channel_changed)
-        self.instrument_note = self._note_of_two_lines()
-        self.channel_label = self.add_row("Channel", self.channel_combo, note=self.instrument_note)
+        self.channel_label = self.add_row("Channel", self.channel_combo, note=self.channel_note)
 
         self.level = segmented(["Composites", "Exposures"], stretch=True)  # (of SUVI)
         for button, tip in zip(self.level.findChildren(QPushButton), (
@@ -909,8 +914,8 @@ class SolarSide(DownloadSide):
         self.keep_originals_checkbox = QCheckBox("Keep the files as downloaded, too")
         self.keep_originals_checkbox.setToolTip("Leave the files as the archive sent them next to the prepared ones")
         self._options = {  # setting -> (its box, at first, what is said when it is not as at first)
-            "degradation": (self.degradation_checkbox, True, "sensitivity not made up for"),
-            "exposure": (self.exposure_norm_checkbox, True, "counts not per second"),
+            "degradation": (self.degradation_checkbox, True, "sensitivity as is"),
+            "exposure": (self.exposure_norm_checkbox, True, "plain counts"),
             "psf": (self.psf_checkbox, False, "sharpened"),
             "keep_originals": (self.keep_originals_checkbox, False, "originals kept"),
         }
@@ -1112,9 +1117,8 @@ class SolarSide(DownloadSide):
             only = "only at JSOC" if source.routes.get(value) == "jsoc" else ""
             colour = CHANNEL_COLORS.get(str(value))
             self.channel_combo.add(label, value, " · ".join(filter(None, (line, shows, only))), icon=colour and _dot_icon(colour))
-        if not source.channels:
-            self.channel_combo.add("White light")
-        self.channel_combo.setEnabled(bool(source.channels))
+        self.show_row(self.channel_label, bool(source.channels))
+        self.instrument_note.setVisible(not source.channels)
         self.channel_label.setText(source.channel_name)
         self.channel_combo.setAccessibleName(source.channel_name)
         wanted = self._remembered("channel") or source.default_channel
@@ -1162,8 +1166,8 @@ class SolarSide(DownloadSide):
         self.archive_block.set_aside("JSOC, for a registered address" if jsoc else "VSO, no account needed")
         only = "Only JSOC has this series. " if self.source.route(self.channel()) == "jsoc" else ""
         self.source_hint.setText(
-            f"{only}It makes the files ready for an email address that is registered there, which takes about a minute" if jsoc
-            else "The Virtual Solar Observatory finds the files in the archives of the missions")
+            f"{only}It asks for an email address registered there, and takes about a minute longer" if jsoc
+            else "The Virtual Solar Observatory searches the missions' archives")
         self.archive_block.show_row(self.email_label, jsoc)
         if jsoc and self.archive_block.isVisibleTo(self) and not self._address():
             self.archive_block.set_open(True, remember=False)
@@ -1193,10 +1197,11 @@ class SolarSide(DownloadSide):
             for text, seconds in choices:
                 self.cadence_combo.addItem(text, seconds)
             self.cadence_combo.setCurrentIndex(next((i for i, (_text, seconds) in enumerate(choices) if str(seconds) == wanted), 0))
-        line, shows = next((rest for _label, value, *rest in source.channels if value == self.channel()), ("", ""))
-        taken = f"{'usually ' if variable else ''}one every {_cadence_text(native)}" if native else ""
-        self.instrument_note.setText(facts(" · ".join(filter(None, (first_up(shows or source.about), taken, source.years())))))
-        self.instrument_note.setToolTip(" · ".join(filter(None, (line, source.about))))
+        line, shows = next((rest for _label, value, *rest in source.channels if value == self.channel()), ("", source.alone))
+        taken = f"{about}every {_cadence_text(native)}" if native else ""
+        for note in (self.instrument_note, self.channel_note):
+            note.setText(facts(" · ".join(filter(None, (first_up(shows), taken, source.years())))))
+            note.setToolTip(" · ".join(filter(None, (line, source.about))))
 
     # ------------------------------------------------------------ summary
     def found(self):
@@ -1265,7 +1270,8 @@ class SolarSide(DownloadSide):
         on = self.calibrate_checkbox.isChecked()
         level = f"level {self.suvi_level()}" if self.source.instrument == "GOES SUVI" else self.source.prepared
         changed = [said for box, default, said in self._options.values() if on and not box.isHidden() and box.isChecked() != default]
-        self.processing.set_aside(", ".join([level if on else "off", *changed]))
+        self.processing.set_aside(
+            "off" if not on else f"{len(changed)} changes" if len(changed) > 1 else changed[0] if changed else level)
         self.processing_desc.setText(self.source.description_of(self.channel()) if on else "The files stay as the archive sends them")
         for box, *_ in self._options.values():
             box.setEnabled(on)
@@ -1332,7 +1338,8 @@ class SolarSide(DownloadSide):
         needed = "" if nothing else bad or self._needed()
         self._show_note(est, bad or nothing)
         some = found or self.nearest() and not nothing and not bad
-        self._offer(f"Download {plural(count, unit)}" if some and count else "Download", nothing or needed, said=bool(nothing))
+        self._offer(f"Download {plural(count, unit)}" if some and count else "Download",
+                    nothing or needed or self._folder_problem(), said=not needed)
 
     def _unit_said(self):
         """What is counted: of three exposures through a polarizer one image is
@@ -1432,23 +1439,20 @@ class SolarSide(DownloadSide):
 
     def _needed(self):
         """What the form still needs before a download, or ""."""
-        missing = self.use_jsoc() and not self._address()
-        set_tone(self.email_input, "error" if missing and self.email_input.text().strip() else None)
-        if missing:
-            return "JSOC asks for an email address that is registered there"
-        return self._folder_problem()
+        missing, begun = self.use_jsoc() and not self._address(), self.email_input.text().strip()
+        set_tone(self.email_input, "error" if missing and begun else None)
+        return f"The email address for JSOC is {'not complete' if begun else 'missing'}" if missing else ""
 
     def _show_note(self, est, nothing):
-        """What every image would be, or that there is no room for what is asked."""
-        short = "" if nothing else self._short_of_space(est["size_mb"])
-        text = short
-        if self._failed and self._other_archive():
+        """What every image would be, or that what is asked cannot be saved."""
+        trouble = text = "" if nothing else self._folder_trouble(est["size_mb"])
+        if not trouble and self._failed and self._other_archive():
             text = _escape("JSOC has these images, too. ") + link("jsoc", "Ask JSOC")
-        elif not short and not nothing and est["native_count"]:
+        elif not trouble and not nothing and est["native_count"]:
             size = _size_text(est["native_size_mb"]).replace(" ", "\u00a0")  # (never "3.5" / "GB")
             text = _escape(f"Every image, {_cadence_text(est['native'])} apart, would be about "
                            f"{est['native_count']:,} · {size}. ") + link("native", "Use every image")
-        self._say_note(text, "warning" if short else None)
+        self._say_note(text, "warning" if trouble else None)
 
     def _summary_link(self, target):
         if target == "native":

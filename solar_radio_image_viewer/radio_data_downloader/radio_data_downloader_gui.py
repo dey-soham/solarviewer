@@ -873,15 +873,15 @@ class RadioSide(DownloadSide):
             self.timeline.set_mark(self.image.time if self.image is not None else None, "your image")
             self.timeline.set_times([start + (end - start) * p for p in positions])
 
-        short = "" if bad else self._short_of_space(est["size_mb"])
-        self._say_note(short or (f"{_escape(night)}. {self._ways_out(start, end)}" if night else ""), "warning" if short else None)
+        trouble = "" if bad or spectra == 0 else self._folder_trouble(est["size_mb"])
+        self._say_note(trouble or (f"{_escape(night)}. {self._ways_out(start, end)}" if night else ""), "warning" if trouble else None)
 
         # the button (e-CALLISTO with no station listed yet would mean every station)
         nothing = "Nothing to download" if not (bad or failed or checking or spectra) else ""
-        needed = bad or self._folder_problem()
-        if not needed and source.listed and not station and not failed:
+        if not bad and source.listed and not station and not failed:
             nothing = nothing or "Waiting for the archive's list of stations"
-        self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download", needed or nothing, said=not needed)
+        self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download",
+                    bad or nothing or self._folder_problem(), said=not bad)
         self._ask_bursts(start, end)
         self._render_bursts()
 

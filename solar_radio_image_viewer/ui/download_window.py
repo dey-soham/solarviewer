@@ -94,7 +94,7 @@ def link(target, text):
 def facts(text):
     """``text``, facts with "·" between them, for a label that wraps: a line
     never begins with the "·", nor breaks within a short fact."""
-    parts = [part.replace(" ", "\u00a0") if len(part) <= 16 else part for part in text.split(" · ")]
+    parts = [part.replace(" ", "\u00a0") if len(part) <= 20 else part for part in text.split(" · ")]
     return "\u00a0· ".join(parts)
 
 
@@ -410,11 +410,11 @@ class DownloadSide(WorkSide):
     def _note_of_two_lines():
         """Small text under a field, with room for two lines: what comes after it
         does not move with what it says."""
-        note = _label(role="Hint")
+        note = _label("two\nlines", role="Hint")
         note.setWordWrap(True)
         note.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         note.ensurePolished()  # (its font is the style sheet's)
-        note.setMinimumHeight(2 * note.fontMetrics().lineSpacing())
+        note.setMinimumHeight(note.sizeHint().height())
         return note
 
     def time_field(self, name, edited, tip="", band=None, now=None, fmt=TIME_FORMAT):
@@ -660,12 +660,16 @@ class DownloadSide(WorkSide):
             text = "\u00a0· ".join([plural(len(files), self.RESULTS), *ways])
         self._put("Already here", text)
 
-    def _short_of_space(self, size_mb):
-        """What to say when the disk has no room for ``size_mb``, else ""."""
-        free = self._here[1]["free_mb"] if self._here and self._here[0] == self._here_key else None
-        if free is None or not size_mb or size_mb < free:
-            return ""
-        return f"The folder's disk has only {_size_text(free)} free. " + link("elsewhere", "Save in another folder")
+    def _folder_trouble(self, size_mb):
+        """What is wrong with the folder, and the way out, or "": nothing can be
+        saved in it, or its disk has no room for ``size_mb``."""
+        said = self._folder_problem()
+        if not said:
+            free = self._here[1]["free_mb"] if self._here and self._here[0] == self._here_key else None
+            if free is None or not size_mb or size_mb < free:
+                return ""
+            said = f"The folder's disk has only {_size_text(free)} free"
+        return f"{_escape(said)}. {link('elsewhere', 'Save in another folder')}"
 
     def _folder_problem(self):
         """Why nothing can be saved in the folder, or ""."""
@@ -674,7 +678,7 @@ class DownloadSide(WorkSide):
             folder = os.path.dirname(folder)
         if folder and os.path.isdir(folder) and os.access(folder, os.W_OK):
             return ""
-        return f"Cannot write in {_short_home(self.base_dir)}: choose another folder"
+        return f"Cannot write in {_short_home(self.base_dir)}"
 
     # ----------------------------------------------------------- download
     def _show_ended(self):

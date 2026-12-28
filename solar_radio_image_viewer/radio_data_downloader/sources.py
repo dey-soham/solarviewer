@@ -173,7 +173,7 @@ class Rstn(Source):
 
     def note(self, station):
         site = rdd.RSTN_SITES[station]
-        return f"{self.band} every 3 s · {self._years(site)} · observes about {_hours_text(site['hours'])}"
+        return f"{self.band} every 3 s · {self._years(site)}, daily about {_hours_text(site['hours'])}"
 
     def title(self, station):
         return f"RSTN {station}"
@@ -345,7 +345,7 @@ class OvroLwa(Source):
         return [("Total intensity", "I", "", "")]
 
     def note(self, choice):
-        return f"{self.band} every 0.26 s · since {lwa.LWA_FIRST:%Y-%m} · observes about {_hours_text(lwa.LWA_HOURS)}"
+        return f"{self.band} every 0.26 s · since {lwa.LWA_FIRST.year}, daily about {_hours_text(lwa.LWA_HOURS)}"
 
     def day_note(self, choice):
         return f"its observing day, about {_hours_text(lwa.LWA_HOURS)} (about 1 GB)"
@@ -425,11 +425,13 @@ class Spacecraft(Source):
         receivers = [self.config["receivers"][r] for r in self._receivers(choice)]
         band = next(band for _name, key, band, _tip in self.choices() if key == choice)
         what = receivers[0]["note"] if len(receivers) == 1 else ", ".join(filter(None, (band, "from two receivers")))
-        return f"{what[0].upper()}{what[1:]} · {_years_text(self.config['first_year'])}"
+        last = receivers[0].get("last") if len(receivers) == 1 else None
+        return f"{what[0].upper()}{what[1:]} · {_years_text(self.config['first_year'], last and last.year)}"
 
     def details(self, choice):
         receivers = [self.config["receivers"][r] for r in self._receivers(choice)]
-        return "\n".join([self.tip, *(f"{r['label']}: {r['note']}" for r in receivers), "Daily files from NASA's SPDF"])
+        each = (f"{r['label']}: {r['note']}" + (f", until {r['last']}" if "last" in r else "") for r in receivers)
+        return "\n".join([self.tip, *each, "Daily files from NASA's SPDF"])
 
     def folder(self, choice):
         return self.config["slug"]
