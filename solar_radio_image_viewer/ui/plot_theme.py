@@ -9,8 +9,6 @@ Matplotlib's rcParams only reach figures made after they are set, so a figure
 that lives through a theme change calls ``follow_theme``.
 """
 
-import pyqtgraph as pg
-
 from .icons import set_icon
 from .styles import FONT_BODY, FONT_CAPTION, text_font, theme_manager, themed
 
@@ -21,7 +19,7 @@ def style_plot(plot, palette, sides=("left", "bottom")):
     plot.setBackground(palette["window"])
     frame = plot.getViewBox()
     frame.setBackgroundColor(palette["surface"])
-    frame.setBorder(pg.mkPen(palette["line"], width=1))
+    frame.setBorder(palette["line"], width=1)
     for side in sides:
         axis = plot.getAxis(side)
         style_axis(axis, palette)
@@ -30,7 +28,7 @@ def style_plot(plot, palette, sides=("left", "bottom")):
 
 def style_axis(axis, palette):
     """An axis of pyqtgraph: its values, and no line of its own."""
-    axis.setPen(pg.mkPen(None))
+    axis.setPen(None)
     axis.setTextPen(palette["text_2"])
     axis.setTickFont(text_font(FONT_CAPTION))
     axis.setStyle(tickLength=0, tickAlpha=0, tickTextOffset=8)  # (a tick of no length is a dot)
