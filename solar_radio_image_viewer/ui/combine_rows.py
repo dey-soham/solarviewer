@@ -54,7 +54,7 @@ class ChoiceRow(QFrame):
         self.setObjectName("ChoiceRow")
         self.kind, self.there, self._choice = "", False, None
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE_S, 6, SPACE_S, 6)
+        layout.setContentsMargins(SPACE_S - 2, 6, SPACE_S - 2, 6)  # (its line, for the keys, is 2 wide)
         layout.setSpacing(SPACE_M)
         self.picture = QLabel()
         layout.addWidget(self.picture)
