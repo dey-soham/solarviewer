@@ -1070,6 +1070,7 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self.timeline.close()
+        self.fits.close()
         if self._overview is not None:
             self._overview.close_down()
         self.forget_composite()

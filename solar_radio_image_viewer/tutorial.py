@@ -135,7 +135,7 @@ _MAIN_WINDOW_LEGEND = (
     (
         "Inspector header",
         "**Jy/beam** | **K** and **RA/Dec** | **Solar XY** ([[coordinates]]), and two buttons that open "
-        "[[activity|Solar activity]] and the [[helioviewer|Helioviewer browser]] at the "
+        "[[activity|Solar activity]] and the [[helioviewer|Images of the Sun]] at the "
         "image's time.",
     ),
     (
@@ -204,7 +204,7 @@ _MENU_KEYS = (
     ("Ctrl+Shift+A", "{Measure > Arrow}"),
     ("Ctrl+Z", "{Edit > Undo}"),
     (("Ctrl+Shift+Z", "Ctrl+Y"), "{Edit > Redo}"),
-    ("Ctrl+G", "{Measure > Fit a source…}"),
+    ("Ctrl+G", "{Measure > Fit a source}"),
     ("Ctrl+C", "{Edit > Copy picture}"),
     ("Ctrl+Shift+T", "{Time > Light curves and spectra…}"),
     ("Ctrl+P", "{Tools > Move the Sun to its place…}"),
@@ -243,7 +243,7 @@ SECTIONS = (
             "**Previous** and **Next** at the bottom go through the topics in order. The tutorial "
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
-            "{Measure > Fit a source…} means the **Fit 2D Gaussian** item of the **Image** menu.",
+            "{Measure > Fit a source} means the **Fit 2D Gaussian** item of the **Image** menu.",
             "Most controls say what they do when the pointer rests on them, and a greyed command says "
             "what it needs: an image, or a region.",
         )),
@@ -828,7 +828,7 @@ SECTIONS = (
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
             "bins, a log scale, and a Gaussian or Poisson fit.",
-            "**Fit Gaussian**: a 2D Gaussian fitted in the region ([[measuring]]).",
+            "**Fit a source**: a 2D Gaussian fitted in the region ([[measuring]]).",
             "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
@@ -849,21 +849,23 @@ SECTIONS = (
         Heading("Fit a 2D Gaussian"),
         Steps((
             "Draw a region round the source, a little larger than it ([[regions]]).",
-            Item("{Measure > Fit a source…|Ctrl+G}, or **Fit Gaussian** in the **Statistics** tab.",
-                 "Measure > Fit a source…"),
-            "Choose **Fit offset** if the source sits on a background that is not zero, else "
-            "**Zero background**.",
-            "**Fit result** gives the fitted component (its position, **Size (FWHM)**, **Position "
-            "angle**, **Flux** and **Peak**) and its size deconvolved from the beam, with their errors; "
-            "**Copy** copies them. The log, in {Help > Messages of SolarViewer|Ctrl+L}, has the pixel position and "
-            "the beam too.",
+            Item("{Measure > Fit a source|Ctrl+G}, or **Fit a source** on the page **Measure**.",
+                 "Measure > Fit a source"),
+            "**Fitted source**, under the region's numbers, gives its flux density, its peak, its place and "
+            "its size, as seen and without the blur of the beam, with their errors. The ellipse on the "
+            "picture is where it is half as high as its peak.",
+            "**Background** is **Fitted**, a constant one under the source, or **Zero**. **Left over** says "
+            "how much of the values the fit does not explain.",
+            "It is fitted anew when the region or the image changes. **Copy** takes the numbers along, with "
+            "the pixel and the beam; **Remove** takes them and the ellipse away.",
         )),
         Para("The fit is CASA's imfit, run on the file's own pixels in the plane shown; a derived "
              "product is fitted as Stokes I. It takes every pixel of an upright box: that around the "
              "region, if this is an ellipse or turned."),
-        Para("The position angle goes from the north through the east, in Solar XY from solar north. "
-             "The flux is in Jy for an image in K too, if it says its frequency; it is left out where "
-             "the image does not say its beam or is in another unit."),
+        Para("**Length** and **Width** are full widths at half maximum (FWHM). The angle goes from the "
+             "north through the east, in Solar XY from solar north. The flux density is there for an "
+             "image in K too, if it says its frequency; it is left out where the image does not say its "
+             "beam or is in another unit."),
         Heading("Measure a distance"),
         Steps((
             "Choose **Ruler** (`L`) beside the picture.",
@@ -1091,7 +1093,7 @@ SECTIONS = (
             "Click a pane to make it the active one: the top bar and the inspector then show and set "
             "its image, and `[` `]` step through its folder.",
         )),
-        Para("The menus work on the active pane too: {Measure > Fit a source…} fits in it, and "
+        Para("The menus work on the active pane too: {Measure > Fit a source} fits in it, and "
              "{Edit > Copy picture} copies it. {File > Save figure…} saves that pane, or all of "
              "them as one figure ([[exporting]])."),
         Heading("What is kept in step"),
@@ -1455,7 +1457,7 @@ SECTIONS = (
             "whole day; `[` and `]` go to the previous or next event.",
             "The cursor is shared by the tabs: the tables scroll to the nearest event, and **Context "
             "images** has **Show images at** (the images nearest the cursor's time) and **Browse "
-            "around** (the [[helioviewer|Helioviewer browser]] around it).",
+            "around** (the [[helioviewer|Images of the Sun]] around it).",
             "The tabs: **Events**, **Radio spectra** (the day's spectra from many observatories, on "
             "the same time axis), **Context images**, **CMEs**, and **Regions and indices**.",
             "A click on a row of **Events** or **CMEs** moves the cursor to it, and **Open**, at the end "
@@ -1464,30 +1466,34 @@ SECTIONS = (
             "{Edit > Preferences…} in the main window, **Storage**, clears what was fetched.",
         )),
     ), "other"),
-    Section("helioviewer", "Other windows", "Helioviewer browser", (
-        Para("Solar images from Helioviewer (SDO, SOHO, STEREO and more) over a time range, to see "
-             "a radio image in context. It needs the network."),
+    Section("helioviewer", "Other windows", "Images of the Sun (Helioviewer)", (
+        Para("What SDO, SOHO, STEREO and others saw at the time of a radio image, to see it in "
+             "context. The pictures come from Helioviewer over the network; those seen before are "
+             "kept on this computer."),
         Bullets((
-            Item("{File > Get data > Images of the Sun (Helioviewer)} opens on the image in the current tab, as the sun button in "
-                 "its inspector header does: it loads the images of half an hour either side of its time "
-                 "at once, and marks that time on the band (**Your image**). Without an image, it opens "
-                 "on the last range used.",
+            Item("{File > Get data > Images of the Sun (Helioviewer)} opens on the image in the current "
+                 "tab: the picture nearest in time is there at once, and the line at the top says how far "
+                 "it is from yours (\"3 s earlier than your image\"). Without an image, it asks for a day "
+                 "and an instrument.",
                  "File > Get data > Images of the Sun (Helioviewer)"),
-            "Double-click an instrument in the list at the left to load it (hold `Ctrl` and click a second "
-            "one to lay it over the first). For other times, set **Start** and **End** (UTC), or a "
-            "**Span** about the middle (48 hours at most), and press **Load**.",
-            "Step through the frames, or play them, with the buttons under the image (`P` plays and "
-            "pauses, `[` and `]` step); the band under it shows the frames and the flares of the "
-            "range.",
-            "The difference buttons show each frame minus the one before it (**Running**) or minus a "
-            "base frame (**Base**, or **Base = radio time** when opened on an image), and "
-            "**Reframe** loads a region you drag at full detail.",
-            "**Export…** writes a movie (MP4, GIF) or PNG frames, **Save frame…** the frame shown, and "
-            "**Use in viewer** fetches the frame's FITS image for SolarViewer: in a new tab, beside "
-            "the radio image, or as a contour layer. **Copy Helioviewer link** puts a link to the same "
-            "view on helioviewer.org on the clipboard.",
+            "**Put under my image** makes a [[composites|composite]] of the two in the main window, and "
+            "**Beside it** shows them side by side. The arrow after it has the contours of the picture, "
+            "and a tab of its own.",
+            "A click on an instrument in the list at the left shows the same time in it. The arrows at "
+            "the top (or `[` and `]`) go to the picture before and to the next one, and a time typed "
+            "there to the one nearest to it.",
+            "**Make a movie** (or `Space`) fetches the pictures round that time and plays them; the block "
+            "**Movie** at the right has its span, its step and its speed. The band under the picture shows "
+            "each of them at its time, the flares, and the time of your image.",
+            "At the right are also the **Field** (the whole Sun, as in your image, around your region, or a "
+            "box you draw with `G`), what is drawn on the picture (the contours of your image, active "
+            "regions, the solar grid), **Difference** (minus the image before, or the first one) and "
+            "**Second instrument**, which lies over the first.",
+            "**Save** writes the picture as it is shown. Its arrow has the movie (MP4, GIF), every image as "
+            "a picture, the FITS file, a script for the science data, and a link to the same view on "
+            "helioviewer.org.",
         )),
-        Tip("The browser stays open when the tab of the image it was opened from is closed."),
+        Tip("The window stays open when the tab of the image it was opened from is closed."),
     ), "other"),
     Section("downloads", "Other windows", "Downloading data", (
         "**Get data** is one window with two sides, **Images of the Sun** and **Radio spectra** (at its "
