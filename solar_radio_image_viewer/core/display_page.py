@@ -37,7 +37,7 @@ from ..ui.product_names import product_words
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import ZSCALE, StretchCombo, stretch_name
 from ..ui.styles import SPACE_L, SPACE_S
-from ..ui.widgets import field_row, inline_unit, link_button, segmented, take_comma
+from ..ui.widgets import field_row, inline_unit, segmented, take_comma
 from .image_range import SAME_RANGE_TIP, SAME_RANGE_WORDS
 from .loading import BEAM_TIP
 from .panels import NO_IMAGE, STATS_TO_COME
@@ -752,10 +752,9 @@ class DisplayPageMixin:
 
     # -------------------------------------------------------- how it is read
     def _reading_section(self, page):
-        """How the image is read: at which resolution, with how many pixels then,
-        and again."""
+        """How the image is read: at which resolution, and with how many pixels then."""
         section = Section("Reading", aside="", fold="reading", parent=page)
-        section.heading.setToolTip("How large images are read, and reading this one again")
+        section.heading.setToolTip("How large images are read")
         self.downsample_status = section.aside  # says so of an image that is reduced (show_image_stats)
         self.downsample_toggle = Switch("Read large images at a lower resolution")
         self.downsample_toggle.setToolTip(
@@ -767,13 +766,6 @@ class DisplayPageMixin:
         self.image_summary_meta = QLabel("")
         self.image_summary_meta.setObjectName("Caption")
         section.body.addWidget(self.image_summary_meta)
-        # Changes on this page apply as they are made; this reads the image
-        # again, which is rarely needed
-        self.plot_button = link_button("Read again", self.reload_image, flush=True)
-        self.plot_button.setToolTip(
-            "Read the image again from disk. One on a server is fetched again if it has changed there"
-        )
-        section.body.addWidget(self.plot_button, 0, Qt.AlignLeft)
         return section
 
     def _on_fast_load_switched(self, checked):
