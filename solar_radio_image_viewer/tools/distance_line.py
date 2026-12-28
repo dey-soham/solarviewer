@@ -108,9 +108,9 @@ class LineLayer(SeriesLayer):
     # ---------------------------------------------------------- drawing one
     def draw_line(self):
         """The next clicks, or a drag, on the image draw the line."""
+        self._tab.end_tool()  # (whose card says something else to do; the keys go to the picture)
         self._begun, self._image = [], self._tab.imagename
         self._mouse = self._pressed = self._held = self._dragged = None
-        self._tab.canvas.setFocus()
         self._tab.canvas.setCursor(Qt.CrossCursor)
         self._tab.show_status_message(HINT)
         self.refresh()
