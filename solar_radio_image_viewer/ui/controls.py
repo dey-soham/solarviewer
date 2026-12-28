@@ -585,12 +585,13 @@ class Choice(QToolButton):
 class SplitButton(QWidget):
     """A main action with its icon and its word, and at its arrow what belongs to
     it: ``button`` and ``arrow``, two buttons that look like one. ``quiet`` ones
-    have no ground at rest. The arrow opens ``menu``, or sends ``opened`` (for a
-    card of one's own). The key Down on the button does what the arrow does."""
+    have no ground at rest, a ``main`` one is filled with the accent: the one
+    that most people came for. The arrow opens ``menu``, or sends ``opened`` (for
+    a card of one's own). The key Down on the button does what the arrow does."""
 
     opened = pyqtSignal()
 
-    def __init__(self, text, icon_name=None, slot=None, menu=None, quiet=False, parent=None):
+    def __init__(self, text, icon_name=None, slot=None, menu=None, quiet=False, parent=None, main=False):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -599,13 +600,15 @@ class SplitButton(QWidget):
         self.button.setObjectName("SplitQuiet" if quiet else "SplitMain")
         self.button.installEventFilter(self)
         if icon_name:
-            set_icon(self.button, icon_name)
+            set_icon(self.button, icon_name, ink="on_accent" if main else "text_2")
         if slot is not None:
             self.button.clicked.connect(slot)
         self.arrow = QToolButton()
         self.arrow.setObjectName("SplitQuietArrow" if quiet else "SplitArrow")
         self.arrow.setAccessibleName(f"More: {text.rstrip('…')}")
-        set_icon(self.arrow, "chevron-down", 14, ink="text_3")
+        set_icon(self.arrow, "chevron-down", 14, ink="on_accent" if main else "text_3")
+        for half in (self.button, self.arrow):
+            half.setProperty("main", "true" if main else "false")
         layout.addWidget(self.button)
         layout.addWidget(self.arrow)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
