@@ -1010,7 +1010,7 @@ def _buttons(p):
     QToolButton#FoldHeading {{
         border-radius: {RADIUS_S}px;
         padding: 0px {SPACE_XS}px 0px 0px;
-        min-height: 24px;
+        min-height: {CONTROL_HEIGHT - 3}px;
         color: {p['text']};
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
