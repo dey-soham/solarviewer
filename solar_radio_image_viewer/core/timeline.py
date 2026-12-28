@@ -1555,7 +1555,8 @@ class PaneTimeline(QObject):
     def why_not_follow(self):
         """Why the folder cannot be followed, "" where it can."""
         if self.along_planes:
-            return "These are the channels of a cube: a folder of images can be followed"
+            what = "time" if self.kind == "image" else self.kind
+            return f"These are the {what}s of a cube: a folder of images can be followed"
         if not self._pane._can_look_again():
             return (
                 "These images are on a server, whose folder is not watched: "
