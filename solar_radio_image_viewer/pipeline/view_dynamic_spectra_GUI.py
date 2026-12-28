@@ -89,6 +89,7 @@ from ..ui.widgets import (
 from .colormap_strip import colormap_strip
 from .image_position import ImagePositionMixin
 from .spectra_common import (
+    AUTO,
     PERCENTILES,
     _channel_medians,
     clock,
@@ -1166,13 +1167,13 @@ class MainWindow(
         gammaLayout.addWidget(self.gammaValue)
         addRow(self.gammaLabel, self.gammaRow)
 
-        # Limits: Auto (minimum to maximum), a percentile range (click it
-        # again for the others) or Custom
+        # Limits: Auto, a percentile range (click it again for the others)
+        # or Custom
         self._percentile = "0.5-99.5%"
         self._limitsButtons = {}
         group = QButtonGroup(block)
         for key, text, tip in (
-            ("auto", "Auto", "Colours from the lowest value to the highest"),
+            ("auto", "Auto", "Colours over the values of the channels without interference, so that bursts show"),
             ("pct", "", "Colours between these percentiles of the values. Click again for others"),
             ("custom", "Custom", "Colours between the two values you set, from the limits in use"),
         ):
@@ -1193,9 +1194,9 @@ class MainWindow(
             act.setChecked(option == self._percentile)
             group.addAction(act)
             self._percentActs[option] = act
-        self._limits_choice = "pct"
+        self._limits_choice = "auto"
         self._limitsButtons["pct"].setText(self._dash(self._percentile))
-        self._limitsButtons["pct"].setChecked(True)
+        self._limitsButtons["auto"].setChecked(True)
         addRow("Limits", segmented(list(self._limitsButtons.values()), stretch=True))
 
         # The values' histogram with the range on it, its markers dragged
@@ -1203,7 +1204,7 @@ class MainWindow(
         # spectrum follows a drag every so often, and in full on release
         self.levels = LevelsHistogram()
         self.levels.setToolTip(
-            "Drag the markers to set the limits.\nDouble-click for the lowest to the highest value (Auto)."
+            "Drag the markers to set the limits.\nDouble-click for the range that shows the bursts (Auto)."
         )
         self.levels.rangeEdited.connect(self._on_levels_dragged)
         self.levels.rangeChanged.connect(self._on_levels_set)
@@ -2206,8 +2207,9 @@ class MainWindow(
         self.canvas.set_cmap(cmap_name)
 
     def _choose_limits(self, key):
-        """Auto (0-100%), the percentile range (a second click offers the
-        others) or Custom (Manual: the min and max boxes)."""
+        """Auto (without the channels that have interference), the percentile
+        range (a second click offers the others) or Custom (Manual: the min
+        and max boxes)."""
         again = key == "pct" and self._limits_choice == "pct"
         self._limits_choice = key
         if again:
@@ -2219,7 +2221,7 @@ class MainWindow(
             kept = self._limits_set.get(self._values_kind())
             self.canvas.set_manual_range(*(kept or (self.canvas._vmin, self.canvas._vmax)))
             self._limits_of = self._values_kind()
-        option = {"auto": "0-100%", "pct": self._percentile, "custom": "Manual"}[key]
+        option = {"auto": AUTO, "pct": self._percentile, "custom": "Manual"}[key]
         self.onScaleRangeChanged(option)
 
     def _choose_percentile(self, option):
@@ -2238,7 +2240,7 @@ class MainWindow(
     def _suit_limits(self):
         """Custom limits set for other values than those about to be drawn
         (the background now divided out, another image) give way to those
-        last set for these, or to the percentiles."""
+        last set for these, or to Auto."""
         kind = self._values_kind()
         if self._limits_choice != "custom" or kind == self._limits_of:
             return
@@ -2246,10 +2248,10 @@ class MainWindow(
             self._limits_of = kind
             self.canvas._vmin_manual, self.canvas._vmax_manual = self._limits_set[kind]
             return
-        self._limits_choice = "pct"
-        self._limitsButtons["pct"].setChecked(True)
+        self._limits_choice = "auto"
+        self._limitsButtons["auto"].setChecked(True)
         self._show_row(self.manualLimitsLabel, self.manualLimitsWidget, False)
-        self.canvas._smart_scale = self._percentile
+        self.canvas._smart_scale = AUTO
 
     def _set_limits(self, vmin, vmax):
         """Draw between two values set by hand (Limits: Custom)."""
