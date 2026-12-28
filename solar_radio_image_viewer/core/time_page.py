@@ -18,11 +18,11 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
-from ..ui.controls import Choice, Section, Segments, Switch
+from ..ui.controls import Choice, Section, Switch
 from ..ui.icons import set_icon
-from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS
+from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.timeline import Arrows
-from ..ui.widgets import FIELDS_AT, ElidedLabel, as_typed, link_button, segmented
+from ..ui.widgets import FIELDS_AT, ElidedLabel, as_typed, field_row, link_button, segmented
 from .playback import APART
 
 LINE = 26  # px, the height of a line of text, with or without a link in it
@@ -34,23 +34,6 @@ AT_THE_END = (
     ("back", "Back and forth", "After the last image it plays back to the first, and on again"),
     ("once", "Once", "It stops at the last image"),
 )
-
-
-def _row(name, field):
-    """``field`` after its ``name``, from where the fields of all pages begin to
-    the right edge."""
-    row, label = QHBoxLayout(), QLabel(name)
-    row.setSpacing(0)
-    row.addStrut(CONTROL_HEIGHT)
-    label.setObjectName("Label")
-    label.setFixedWidth(FIELDS_AT)
-    row.addWidget(label)
-    if field.sizePolicy().expandingDirections() & Qt.Horizontal or isinstance(field, Segments):
-        row.addWidget(field, 1)
-    else:
-        row.addWidget(field)
-        row.addStretch()
-    return row
 
 
 def _segments(buttons):
@@ -249,7 +232,7 @@ class TimePageMixin:
     def _play_section(self):
         section = Section("Play")
         speeds = _of_actions(self.timeline.strip.speeds.actions())
-        section.body.addLayout(_row("Images/s", speeds))
+        section.body.addWidget(field_row("Images/s", speeds))
         self._goes_group, buttons = QButtonGroup(self), []
         for number, (goes, word, tip) in enumerate(AT_THE_END):
             button = QPushButton(word)
@@ -273,9 +256,9 @@ class TimePageMixin:
         self._curve_choice = Choice(menu=QMenu(self))
         self._curve_choice.menu().setToolTipsVisible(True)
         self._curve_choice.menu().addActions(line.curves.values())
-        section.body.addLayout(_row("Value", self._curve_choice))
-        section.body.addLayout(_row("Measured", _of_actions(line.measured_in.values())))
-        section.body.addLayout(_row("Scale", _of_actions(line.scalings.values())))
+        section.body.addWidget(field_row("Value", self._curve_choice))
+        section.body.addWidget(field_row("Measured", _of_actions(line.measured_in.values())))
+        section.body.addWidget(field_row("Scale", _of_actions(line.scalings.values())))
         return section
 
     def _make_section(self):
