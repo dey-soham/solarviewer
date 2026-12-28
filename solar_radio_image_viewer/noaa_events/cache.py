@@ -755,38 +755,8 @@ class NOAAEventsCache:
             'conditions': _there(cache_dir / "conditions.json"),
             'cmes': _there(cache_dir / "cmes.json"),
             'images': _there(cache_dir / "images.json"),
-            'spectra_wind': _there(self.get_spectra_path(event_date, 'wind')),
-            'spectra_stereo_a': _there(self.get_spectra_path(event_date, 'stereo_a')),
-            'spectra_stereo_b': _there(self.get_spectra_path(event_date, 'stereo_b')),
-            'spectra_norp': _there(self.get_spectra_path(event_date, 'norp')),
-            'spectra_orfees': _there(self.get_spectra_path(event_date, 'orfees')),
-            'spectra_nda': _there(self.get_spectra_path(event_date, 'nda')),
-            'spectra_yamagawa': _there(self.get_spectra_path(event_date, 'yamagawa')),
-            'spectra_hiras': _there(self.get_spectra_path(event_date, 'hiras')),
-            'spectra_eovsa': _there(self.get_spectra_path(event_date, 'eovsa')),
-            'spectra_lwa': _there(self.get_spectra_path(event_date, 'lwa')),
-            'spectra_context': _there(self.get_spectra_path(event_date, 'context')),
-            'spectra_learmonth': _there(self.get_spectra_path(event_date, 'learmonth')),
             'ecallisto_bursts': _there(cache_dir / "ecallisto_bursts.json")
         }
-    
-    def has_any_spectra(self, event_date: date) -> bool:
-        """Check if any radio spectra are cached for this date."""
-        status = self.get_cached_status(event_date)
-        return any([
-            status.get('spectra_wind'),
-            status.get('spectra_stereo_a'),
-            status.get('spectra_stereo_b'),
-            status.get('spectra_norp'),
-            status.get('spectra_orfees'),
-            status.get('spectra_nda'),
-            status.get('spectra_yamagawa'),
-            status.get('spectra_hiras'),
-            status.get('spectra_eovsa'),
-            status.get('spectra_lwa'),
-            status.get('spectra_context'),
-            status.get('spectra_learmonth'),
-        ])
 
 
 # Global cache instance

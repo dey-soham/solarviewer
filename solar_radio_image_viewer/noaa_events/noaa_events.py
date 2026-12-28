@@ -778,31 +778,3 @@ def fetch_and_parse_ecallisto_bursts(event_date: date) -> Optional[List[ECallist
         return NotCovered(f"There is no e-CALLISTO burst list for {event_date:%Y-%m}")
     return parse_ecallisto_bursts(raw_text, event_date)
 
-
-
-if __name__ == "__main__":
-    # Test with sample date
-    from datetime import date
-
-    test_date = date(2023, 10, 2)
-    print(f"Fetching events for {test_date}...")
-
-    events = fetch_and_parse_events(test_date)
-    if events:
-        print(f"Found {len(events)} events")
-
-        categories = categorize_events(events)
-        for cat, cat_events in categories.items():
-            if cat_events:
-                print(f"\n{cat.upper()} ({len(cat_events)} events):")
-                for e in cat_events[:3]:
-                    print(
-                        f"  {e.time_range} | {e.event_type} | {e.particulars} | AR {e.active_region}"
-                    )
-
-        stats = get_event_statistics(events)
-        print("\nStatistics:")
-        print(f"  Max X-ray class: {stats['max_xray_class']}")
-        print(f"  Active regions: {stats['active_regions']}")
-    else:
-        print("No events found or fetch failed")
