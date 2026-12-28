@@ -1628,6 +1628,12 @@ def _lists(p):
         background-color: {p['accent_soft']};
         color: {p['text']};
     }}
+    QAbstractItemView::item:disabled {{
+        color: {p['text_off']};
+    }}
+    QAbstractItemView::item:selected:disabled {{
+        background-color: {p['fill']};
+    }}
     /* (as large as the step from a row to those under it, 16 px: SourceTree) */
     QTreeView::branch {{
         background-color: transparent;
@@ -1970,6 +1976,7 @@ def _bars_of_progress(p):
         border-radius: 2px;
         min-height: 4px;
         max-height: 4px;
+        color: transparent;  /* (Qt writes "40%" over it, of which 4 px are seen) */
     }}
     QProgressBar::chunk, QProgressBar#ThinProgress::chunk, QProgressBar#JobBar::chunk {{
         background-color: {p['accent_text']};

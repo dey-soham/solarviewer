@@ -37,6 +37,7 @@ class _WrappingTable(QTableWidget):
         self.verticalHeader().setVisible(False)
         self.verticalHeader().setMinimumSectionSize(1)
         self.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.horizontalHeader().setHighlightSections(False)  # (bold over a chosen row)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
 
     def resizeEvent(self, event):
