@@ -10,6 +10,7 @@ from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
 from ..ui.geometry import bring_forward
 from ..ui.messages import notice_of, toast
+from ..utils.saved_settings import saved
 from .full_screen import HIDES
 from .keys_card import KeysCard
 from .moved import Now
@@ -100,7 +101,7 @@ class HelpMixin:
         pane = self.tab_widget.currentWidget()
         first = "All images" if pane is not None and pane.overview_open() else ""
         dialog = self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(
-            self, first, (self.settings.value(KEYS_ON_PICTURE, False, type=bool), self.show_keys_card)))
+            self, first, (saved(KEYS_ON_PICTURE, False), self.show_keys_card)))
         if words:
             dialog.search.setText(words)
 
@@ -167,7 +168,7 @@ class HelpMixin:
     def place_keys_card(self):
         """Have the card where it belongs: over the picture of the page shown,
         and nowhere without one."""
-        wanted = self.settings.value(KEYS_ON_PICTURE, False, type=bool)
+        wanted = saved(KEYS_ON_PICTURE, False)
         if wanted and self.keys_card is None:
             self.keys_card = KeysCard(self, lambda: self.show_keys_card(False))
         if self.keys_card is not None:

@@ -28,6 +28,7 @@ from PyQt5.QtWidgets import QAbstractButton, QApplication
 from ..core.places import menu_path
 from ..ui.messages import notice_of
 from ..ui.styles import palette_for
+from ..utils.saved_settings import saved
 from .spectra_common import clock, digits_apart, set_tip, set_usable, utc
 from .spectrum_canvas import crosses_days, frequency_text, mark_colour, tick_font
 
@@ -425,7 +426,7 @@ class ImagePositionMixin:
         self.imagePositionAct, self.followImageAct = (
             self._action(
                 name, lambda on, key=key: self._set_image_position(key, on), tip,
-                checked=settings.value(key, usual, type=bool),
+                checked=saved(key, usual, settings),
             )
             for name, key, usual, tip in (
                 ("Image position", "image_position", True, self.IMAGE_TIP),

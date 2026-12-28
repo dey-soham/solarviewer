@@ -289,7 +289,7 @@ def create_app(theme=None, argv=None):
             qInstallMessageHandler(_quiet_wayland)
         app.setDesktopFileName(DESKTOP_FILE_NAME)
         app.setWindowIcon(app_icon())
-        if not QSettings(*SETTINGS).value(LOOK_FOR_NEWER, True, type=bool):
+        if not saved(LOOK_FOR_NEWER, True):
             os.environ[NO_CASA_LOOK] = "1"  # (for the processes it starts too)
             configure_casa()
     theme_manager._current_theme = theme or saved_theme()

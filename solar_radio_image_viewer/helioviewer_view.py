@@ -35,6 +35,7 @@ from .noaa_events.widgets import ImageZoomView
 from .processing.figure_colours import MARKS_TEXT, figure_palette
 from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import ElidedLabel
+from .utils.saved_settings import saved
 
 logger = logging.getLogger(__name__)
 
@@ -850,8 +851,7 @@ class FrameView(ImageZoomView):
     # -- settings
 
     def _saved(self, name) -> bool:
-        settings = self._settings or QSettings(*SETTINGS)
-        return settings.value(SETTINGS_KEY.format(name), name not in OFF_AT_FIRST, type=bool)
+        return saved(SETTINGS_KEY.format(name), name not in OFF_AT_FIRST, self._settings)
 
     def set_overlay(self, name: str, on: bool):
         """Turn the overlay ``name`` (one of ``OVERLAYS``) on or off, and remember it."""

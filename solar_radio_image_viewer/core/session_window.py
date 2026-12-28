@@ -709,7 +709,7 @@ class SessionsMixin:
         ``paths``. Not if one was cut short since: something in it may be why
         (the welcome page offers it). Whether it was reopened."""
         again = os.environ.pop(STARTED_AGAIN, None) is not None
-        wanted = not paths and QSettings("SolarViewer", "SolarViewer").value(REOPEN_AT_START, False, type=bool)
+        wanted = not paths and saved(REOPEN_AT_START, False)
         last, offered = self.kept_sessions.last, self.kept_sessions.to_reopen()
         if (again and last in offered) or (wanted and offered[:1] == [last]):
             return bool(self.reopen_session(last))

@@ -44,6 +44,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
 from ..ui.errors import SELECTION_NEEDED
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip
+from ..utils.saved_settings import saved
 from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
@@ -85,7 +86,7 @@ SCALINGS = (
 
 def timeline_shown():
     """Whether View > Strip under the picture is on."""
-    return QSettings("SolarViewer", "SolarViewer").value(TIMELINE, True, type=bool)
+    return saved(TIMELINE, True)
 
 
 class Line:
@@ -234,11 +235,10 @@ class PaneTimeline(QObject):
         self._few_times.connect(self._take_few_times, Qt.QueuedConnection)
         self._looked.connect(self._take_look, Qt.QueuedConnection)
         self._folders_found.connect(self._take_folders, Qt.QueuedConnection)
-        settings = QSettings("SolarViewer", "SolarViewer")
-        name = settings.value(*CURVE)
+        name = saved(*CURVE)
         self.quantity = name if name in CURVES else CURVE[1]  # what the curve is of the images (CURVES)
-        self._by_region = settings.value(*OF_REGION, type=bool)
-        scaling = settings.value(*SCALING)
+        self._by_region = saved(*OF_REGION)
+        scaling = saved(*SCALING)
         self._scaling = scaling if scaling in [name for name, *_said in SCALINGS] else SCALING[1]
         self._of = None  # what the curve is of
         self._region_was = None  # (its key, how often it was changed) of the region it is of
