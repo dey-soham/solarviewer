@@ -1331,6 +1331,8 @@ SECTIONS = (
             "open a spectrum, or drop a file on the window. Without one it offers the ways to one: "
             "to open, to download, to create, or **Try an example**. If the file holds several "
             "images (the planes of a Stokes cube, the noise), {ds:View > Data shown} chooses among them.",
+            "{ds:View > Spectrum information…|Ctrl+M} says in words what the file is of and how it was made, "
+            "and has every line of its headers, with one search over both.",
         )),
         Heading("Move through time"),
         Bullets((

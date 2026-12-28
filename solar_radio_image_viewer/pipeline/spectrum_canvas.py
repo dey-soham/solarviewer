@@ -32,6 +32,7 @@ from .spectra_common import (
     clock,
     dark_in_linear,
     digits_apart,
+    length_text,
     log_steepness,
     time_axis_name,
     time_step,
@@ -1907,12 +1908,8 @@ class OverviewStrip(QWidget):
 
     def set_span(self, seconds):
         """The file's length, for the words over it ("Whole file · 12.5 h")."""
-        self._span = ""
-        if seconds is not None and np.isfinite(seconds) and seconds > 0:
-            for unit, length in (("days", 86400), ("h", 3600), ("min", 60), ("s", 1)):
-                if seconds >= 0.995 * (2 if unit == "days" else 1) * length or unit == "s":
-                    self._span = f"{round(seconds / length, 1):g} {unit}"
-                    break
+        there = seconds is not None and np.isfinite(seconds) and seconds > 0
+        self._span = length_text(seconds) if there else ""
         self.update()
 
     def set_image_times(self, marks):
