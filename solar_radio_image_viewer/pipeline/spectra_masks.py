@@ -42,19 +42,19 @@ class SpectraMasksMixin:
     Host attributes/methods used:
 
     ``_NOISE_NAMES``, ``_ask_save_path``, ``_binned``, ``_channel_count``,
-    ``_cleaning``, ``_could_not``, ``_do``, ``_file_ranges``, ``_fill_cache``,
-    ``_fill_job``, ``_folder``, ``_full_freq_axis``, ``_full_time_axis``,
-    ``_global_masked_freq_indices``, ``_image``, ``_image_index``, ``_images``,
-    ``_keeps``, ``_mask_version``, ``_masks``, ``_offer_undo``,
-    ``_only_preview``, ``_part``, ``_previewing``, ``_redisplay``, ``_remote``,
-    ``_rfi_cache``, ``_rfi_enabled``, ``_rfi_front``, ``_rfi_job``,
-    ``_rfi_options``, ``_rfi_page_flags``, ``_rfi_refused``, ``_rfi_share``,
-    ``_rfi_timer``, ``_sample_dt``, ``_selected_region``, ``_show_steps``,
-    ``_shown_raw``, ``_spectrum_index``, ``_time_dim``,
-    ``_update_status_summary``, ``canvas``, ``cleanSwitch``,
-    ``current_filename``, ``edgesBtn``, ``extendMaskBtn``, ``extendSelectedAct``,
-    ``keepBtn``, ``logger``, ``maskSummary``, ``rfiNote``, ``rfiSettingsBtn``,
-    ``rfiSlider``, ``roiButton``
+    ``_cleaning``, ``_could_not``, ``_current_page``, ``_do``, ``_file_ranges``,
+    ``_fill_cache``, ``_fill_job``, ``_folder``, ``_full_freq_axis``,
+    ``_full_time_axis``, ``_global_masked_freq_indices``, ``_image``,
+    ``_image_index``, ``_images``, ``_keeps``, ``_mask_version``, ``_masks``,
+    ``_offer_undo``, ``_only_preview``, ``_page_bounds``, ``_part``,
+    ``_previewing``, ``_redisplay``, ``_remote``, ``_rfi_cache``,
+    ``_rfi_enabled``, ``_rfi_front``, ``_rfi_job``, ``_rfi_options``,
+    ``_rfi_page_flags``, ``_rfi_refused``, ``_rfi_share``, ``_rfi_timer``,
+    ``_sample_dt``, ``_selected_region``, ``_show_steps``, ``_shown_raw``,
+    ``_spectrum_index``, ``_time_dim``, ``_update_status_summary``, ``canvas``,
+    ``cleanSwitch``, ``current_filename``, ``edgesBtn``, ``extendMaskBtn``,
+    ``extendSelectedAct``, ``keepBtn``, ``logger``, ``maskSummary``,
+    ``rfiNote``, ``rfiSettingsBtn``, ``rfiSlider``, ``roiButton``
     """
 
     MOST_FLAGGED = 0.5  # a page's share flagged above which the message says how to flag less
@@ -603,6 +603,16 @@ class SpectraMasksMixin:
         self._selected_region = selection
         self.canvas.set_selected_box(self._view_box(selection[1]) if selection else None)
         self._update_status_summary()
+
+    def _let_go_elsewhere(self):
+        """The region selected is let go once none of it is on the page (or in the
+        range) that is shown: Delete would remove what nobody sees."""
+        if self._selected_region is None:
+            return
+        first, end = self._selected_region[1][:2]
+        start, stop = self._page_bounds(self._current_page)
+        if first >= stop or end <= start:
+            self._select_region(None)
 
     def deleteSelectedRegion(self):
         """Remove the selected mask or Keep region (Undo restores it)."""

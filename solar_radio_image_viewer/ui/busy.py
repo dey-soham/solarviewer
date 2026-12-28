@@ -24,6 +24,7 @@ from .qt_exit import before_qt_exit
 _depth = 0
 _activities = []  # one for each begin_busy() still open
 _waits = 0  # how many parts of some work are waited for, with the events handled
+_shows = 0  # how many have the events handled once, for what they changed to be seen
 
 
 class _DialogCursor(QObject):
@@ -70,8 +71,7 @@ def begin_busy(label=None, parent=None):
     if _depth == 1:
         _dialog_cursor = _DialogCursor()
         QApplication.instance().installEventFilter(_dialog_cursor)
-        # Let the cursor change reach the screen before the work blocks
-        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        show_now()  # (the cursor)
     return task
 
 
@@ -102,6 +102,23 @@ def waiting():
         yield
     finally:
         _waits -= 1
+
+
+def show_now():
+    """What has changed is on the screen before work that blocks begins. A timer
+    may come meanwhile, in the middle of something: see is_showing."""
+    global _shows
+    _shows += 1
+    try:
+        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+    finally:
+        _shows -= 1
+
+
+def is_showing():
+    """Whether the events are handled only for something to be seen (``show_now``):
+    what a timer begins now can wait until what goes on has ended."""
+    return _shows > 0
 
 
 def is_busy():

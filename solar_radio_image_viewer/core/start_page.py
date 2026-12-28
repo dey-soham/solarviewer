@@ -38,7 +38,8 @@ def _about(path):
         logger.info(f"The session {path}: {e}")
         return Recent(name, "Session", folder, icon="app-window")
     first = next((str(image.get("path", "")) for image in images_in(session) if not image.get("server")), "")
-    return Recent(name, joined("Session", summary(session)), folder, first and picture_of(first), "app-window", first)
+    picture = picture_of(first) if first else None
+    return Recent(name, joined("Session", summary(session)), folder, picture, "app-window", first)
 
 
 def images_elsewhere(window, but=()):

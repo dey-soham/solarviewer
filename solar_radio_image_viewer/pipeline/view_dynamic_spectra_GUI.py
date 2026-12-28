@@ -1064,6 +1064,7 @@ class MainWindow(
         if not fast:
             self.canvas.renew_profiles()
             self._renew_point()
+        self._let_go_elsewhere()
         self._updateNavigationStats()
         if self._goto_time is not None and not fast:
             target, self._goto_time = self._goto_time, None

@@ -311,7 +311,7 @@ def bring_up(page, widget):
     above = widget.parentWidget()
     while above is not None and above is not page:
         if hasattr(above, "set_open"):  # (a section that is folded away)
-            above.set_open(True)
+            above.set_open(True, remember=False)
         if isinstance(above, QScrollArea):
             above.widget().layout().activate()
             above.ensureWidgetVisible(widget, SPACE_L, SPACE_L)

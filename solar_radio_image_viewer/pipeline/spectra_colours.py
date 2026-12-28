@@ -306,6 +306,14 @@ class SpectraColoursMixin:
         if by_hand or self._range_rule == MANUAL:
             self._put_range(MANUAL if by_hand else AUTO)
 
+    def _forget_ranges(self):
+        """Another file is coming: what was set by hand is of the values of the one
+        before (a rule holds for this one too)."""
+        self._ranges_set.clear()
+        self._by_hand.clear()
+        if self._range_rule == MANUAL:
+            self._put_range(AUTO)
+
     def _set_range(self, vmin, vmax):
         """Draw between two values set by hand."""
         self._ranges_set[self._values_kind()] = (vmin, vmax)

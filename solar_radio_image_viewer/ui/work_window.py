@@ -122,6 +122,7 @@ class Rows(QGridLayout):
         ``wide`` as all the rows, under it. ``note`` is a line of small text under
         the field, about it. Returns the name's label."""
         label, row = NameLabel(name), self.rowCount()
+        label.rows = self  # (whose it is: to look for it among all that is in a window takes milliseconds)
         if note is not None:
             label.setMinimumHeight(CONTROL_HEIGHT)  # (it stands beside the field, not between that and the note)
             label.setBuddy(field)
@@ -548,10 +549,7 @@ class _WorkParts:
     def show_row(self, label, shown):
         """The row that ``label`` names is there only while ``shown``: what it sets
         has a meaning."""
-        rows = self._rows  # (looked for in the blocks only if need be: that takes a millisecond)
-        if rows.indexOf(label) < 0:
-            rows = next(rows for rows in self.findChildren(Rows) if rows.indexOf(label) >= 0)
-        rows.show_row(label, shown)
+        label.rows.show_row(label, shown)
 
     def add_block(self, title, name, says=""):
         """A block of what few people set, closed until somebody opens it, and
