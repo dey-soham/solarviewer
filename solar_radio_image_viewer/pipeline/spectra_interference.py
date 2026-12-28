@@ -131,6 +131,8 @@ class InterferenceCard(Card):
 
     # ------------------------------------------------------- what they are
     def _set(self, **options):
+        if options.get("edges") == (not self._edges_stay):  # (as by itself: chosen, it would be so in every file)
+            options["edges"] = None
         self._options.update(options)
         self._suit()
         self.changed.emit(options)
