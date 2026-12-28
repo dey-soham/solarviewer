@@ -90,6 +90,8 @@ class StartPageMixin:
             return []
         news = f"What's new in {whats_new.VERSION}" if whats_new.unread() else "What's new"
         return [
+            Start("", "First steps", "Cards on the window itself show the main things, one after the other",
+                  window.show_first_steps),
             Start("", "Keyboard shortcuts", "Every key and mouse gesture, with a field to find one (F1)",
                   window.show_keyboard_shortcuts),
             Start("", news, "The main things, each with a link to try it", window.show_whats_new),
@@ -148,11 +150,17 @@ class StartPageMixin:
             show_error(self, "No example", f"It is made the first time, and {where} could not be written: {why}.")
             return
         remember_image(example.spectrum)
-        if self.open_path(example.first):
+        window = self.window()
+        if self.open_path(example.first) and getattr(window, "first_steps", None) is None:
             toast(
                 self, f"A made-up burst: {example.images} images, {FREQUENCIES[0]:.0f} to {FREQUENCIES[-1]:.0f} MHz",
+                link=("First steps", window.show_first_steps) if hasattr(window, "show_first_steps") else None,
                 tone="info",
             )
+
+    def open_example_spectrum(self):
+        """The dynamic spectrum of the burst whose images are open, in its viewer."""
+        self.open_path(make_example().spectrum)
 
     def _show_recent_menu(self):
         """File > Open recent, at the page's button for it."""
