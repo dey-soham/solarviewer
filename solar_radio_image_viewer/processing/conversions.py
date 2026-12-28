@@ -11,6 +11,7 @@ For worker processes, so no Qt here.
 """
 
 import os
+import re
 import shutil
 from typing import NamedTuple, Optional
 
@@ -22,12 +23,29 @@ from .planes import header_planes
 from .stokes import get_available_stokes
 from .workers import reason
 
+# What the system and the libraries say of what failed, and what is said for it
+IN_WORDS = (
+    ("No space left on device|Not enough space on disk|Disk quota exceeded", "The disk is full"),
+    (r" in (wcs|lin)set\(\)", "The coordinates in the image's header are not valid"),
+    ("^No data in ", "There is no image in it"),
+    ("encoded as UTF-8|surrogates not allowed", "Its name has letters that are not valid: give it another name"),
+)
 NO_UNIT = "The image does not say what unit it is in (it has no BUNIT)"
 COPIED, IN_RADEC = "copied", "in RA/Dec"  # what a worker says of a new file
 
 # An image that is turned to Solar XY has room for its corners: with the Sun's axis up
 # to 26 degrees from the sky's, 1 to 1.8 times as many pixels
 SOLAR_GROWS = 1.6
+
+
+def why_not(error, image):
+    """Why the work on the ``image`` (None: on something else) failed, in words for the user."""
+    from .series_frames import why
+
+    if image is not None and isinstance(error, OSError) and error.filename == image:  # (it is gone, or may not be read)
+        return why(error)
+    said = reason(error, image)
+    return next((words for theirs, words in IN_WORDS if re.search(theirs, said)), said)
 
 
 class Kind(NamedTuple):
@@ -81,7 +99,7 @@ def kind_of(path):
         )
         return kind if kind.packed else _with_what_it_lacks(kind, path, header)  # (it would be unpacked for that)
     except Exception as e:  # (the header of a file can say anything, or it was cut off)
-        return Kind(is_casa_image(path), trouble=reason(e, path))
+        return Kind(is_casa_image(path), trouble=why_not(e, path))
 
 
 def _with_what_it_lacks(kind, image, header, when=None):

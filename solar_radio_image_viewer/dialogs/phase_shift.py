@@ -27,7 +27,7 @@ from ..processing.series_pool import series_pool
 from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
 from ..ui.activity import Spinner
-from ..ui.batch import in_words, processes_at_once
+from ..ui.batch import processes_at_once
 from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, hint, with_asides
 from ..ui.download_parts import LinkText, _escape, _label, ask_in_background
 from ..ui.icons import set_icon
@@ -503,7 +503,7 @@ class PhaseShiftDialog(BatchWindow):
         if self._seen is None:
             return Waits("Finding the Sun…", busy=True)
         if isinstance(self._seen, Exception):
-            return Waits("The Sun cannot be found", in_words(f"{self._seen}"), "Choose another image")
+            return Waits("The Sun cannot be found", f"{self._seen}", "Choose another image")
         if self._centre() is None:
             why = sun_shift.why_not_found(self._seen.shift)
             why = f"{why[:1].upper()}{why[1:]}"
