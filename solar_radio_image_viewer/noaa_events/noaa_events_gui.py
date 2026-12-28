@@ -1281,7 +1281,7 @@ class NOAAEventsViewer(
             names = [*lists, *self._missing.get("curve", ()), *([f"spectra of {_listed(spectra)}"] if spectra else [])]
             text = f"Could not fetch the {_listed(names)}." if names else ""
             if self._missing.get("kept"):
-                text = f"{text} Could not refresh the {_listed(self._missing['kept'])}: here they are as saved before.".strip()
+                text = f"{text} Could not fetch the {_listed(self._missing['kept'])} again: here they are as saved before.".strip()
         if text and text != self._told:
             self.banner.say(text, "warning", ("Try again", self._try_again))
         elif not text:

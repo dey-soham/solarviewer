@@ -455,12 +455,17 @@ class AtThisTime(Section):
 
     def __init__(self, model):
         super().__init__("At this time", aside="")
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_M)
+        room = 0
         for words, tip, does in self.WAYS:
-            row.addWidget(way(words, partial(does, model), tip))
-        row.addStretch()
-        self.body.addLayout(row)
+            link = way(words, partial(does, model), tip)
+            link.ensurePolished()  # (before that it has another font)
+            if link.sizeHint().width() > room:  # (one more would push all that is in the panel over its edge)
+                row, room = QHBoxLayout(), COLUMN
+                row.setSpacing(SPACE_M)
+                row.addStretch()
+                self.body.addLayout(row)
+            row.insertWidget(row.count() - 1, link)
+            room -= link.sizeHint().width() + SPACE_M
 
     def say(self, when):
         """It is of the image taken ``when``, a datetime; None: of one that does not say it."""
@@ -678,7 +683,9 @@ class Page(QWidget):
         if len(known) < 2:
             where = f"these are all at {known[0].name}" if known else "these do not say theirs"
             needs = f"It needs images of several frequencies: {where}"
-            if model.beside is None or model.with_beside:
+            if model.with_beside and model.measurer.reading:
+                return Missing(f"Reading the headers of {images(model.measurer.total)}", f"The {what} follows.")
+            if model.beside is None or model.with_beside and not model.stopped:
                 return Missing(title, f"{needs}.", "Show the light curves", lambda: self.turned_to.emit("Light curves"))
             count = len(model.beside.folders)
             return Missing(

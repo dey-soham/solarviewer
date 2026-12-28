@@ -43,8 +43,8 @@ AS_IN_VIEWER, UP_TO_HIGHEST = "as in the viewer", "highest"
 DIFFERENCES = (
     ("The images themselves", "none", "None"),
     ("Minus the image before", "running", "Running (each frame minus the one before)"),
-    ("Minus the base", "base", "Base (each frame minus the base)"),
-    ("Divided by the base", "ratio", "Ratio (each frame divided by the base)"),
+    ("Minus the first image", "base", "Base (each frame minus the base)"),
+    ("Divided by the first image", "ratio", "Ratio (each frame divided by the base)"),
 )
 # Whose colours and range that has, and the settings these are
 LOOKS = {"none": "image", "running": "difference", "base": "difference", "ratio": "ratio"}
@@ -71,7 +71,7 @@ class ColoursMixin:
     # ---------- Brightness ----------
 
     def _make_brightness_row(self):
-        self.brightness = segmented(("Same for all", "Each its own"), stretch=True)
+        self.brightness = segmented(("One for all", "Each its own"), stretch=True)
         self.brightness.chosen.connect(self._choose_brightness)
         # What is worth knowing of the range of all
         self.quiet_label = QLabel("Quiet images vanish")
@@ -255,7 +255,7 @@ class ColoursMixin:
         self.show_row(self._gamma_words, stretch == "power" and not painted)
         enable_with_reason(
             self.brightness, not own,
-            "Same for all: the images can be compared, a burst is brighter than the quiet Sun.\n"
+            "One for all: the images can be compared, a burst is brighter than the quiet Sun.\n"
             "Each its own: faint images show too, and brightness says nothing from one to the next.",
             "ZScale finds a range of its own in each image",
         )
@@ -373,10 +373,10 @@ class ColoursMixin:
         self.difference_combo.setAccessibleName("Difference")
         self.difference_combo.setToolTip(
             "Show what changes, as under Combine in the main window: each image minus the one\n"
-            "before it (a running difference), minus one that stays the same, the base (a base\n"
-            "difference), or divided by that; of its frequency, laid on it by the Sun. The base is\n"
-            "no frame, nor is an image with none before it. Contours and the light curve stay\n"
-            "those of the images."
+            "before it (a running difference), minus the first one or another that stays the same\n"
+            "(a base difference), or divided by that; of its frequency, laid on it by the Sun.\n"
+            "That one is no frame, nor is an image with none before it. Contours and the light\n"
+            "curve stay those of the images."
         )
         self.difference_combo.currentIndexChanged.connect(self._follow_difference)
         self.difference_combo.activated.connect(self._change_look)
@@ -408,15 +408,16 @@ class ColoursMixin:
         ))
 
         self.difference_base_edit = PathEdit()
-        self.difference_base_edit.setAccessibleName("Base")
+        self.difference_base_edit.setAccessibleName("Another image than the first")
         self.difference_base_edit.setPlaceholderText("The first image")
         self.difference_base_edit.setToolTip(
             "The image all others are compared with, of any folder: type, paste or\n"
             "choose it. Empty for the first in time, at each frequency."
         )
         browse = link_button("Choose…", self._browse_base)
-        browse.setToolTip("Choose the base")
-        self._base_words = block.add_row("Base", beside((self.difference_base_edit, 1), browse))
+        browse.setToolTip("Choose the image that the others are compared with")
+        self.difference_base_edit.textChanged.connect(self._say_difference)
+        self._base_words = block.add_row("Or another", beside((self.difference_base_edit, 1), browse))
 
         # For coronagraph images, as in the main window
         self.radial_combo = QComboBox()
@@ -452,10 +453,7 @@ class ColoursMixin:
         self.show_row(self._radial_words, of_coronagraph(self._instrument) or radial)
         self.background_check.setVisible(self._has_background or background)
         self._difference_block.set_title("Difference and filters" if filters else "Difference")
-        said = [] if kind == "none" else [self.difference_combo.currentText().lower()]
-        said += [self.radial_combo.currentText().lower()] if radial else []
-        said += ["background subtracted"] if background else []
-        self._difference_block.set_aside(", ".join(said) or "none")
+        self._say_difference()
         self.colormap_combo.offer(RADIO_COLORMAPS if kind == "none" else DIFFERENCE_COLORMAPS)
         self._follow_colours()
 
@@ -473,6 +471,22 @@ class ColoursMixin:
         their place."""
         return "none" if self._paints_composite() else self.difference_combo.currentData()
 
+    def _difference_said(self):
+        """What a frame shows of its image, "minus the image before"; "" for the image itself."""
+        if self._difference() == "none":
+            return ""
+        said = self.difference_combo.currentText().lower()
+        return said.replace("the first", "another") if self.difference_base_edit.text().strip() else said
+
+    def _say_difference(self, *_):
+        """What is set in the block, for beside its title while it is closed."""
+        said = [
+            self._difference_said(),
+            self.radial_combo.currentText().lower() if self.radial_combo.currentIndex() > 0 else "",
+            "background subtracted" if self.background_check.isChecked() else "",
+        ]
+        self._difference_block.set_aside(", ".join(filter(None, said)) or "none")
+
     def _difference_options(self):
         """What the video's options say of it (see frame_difference.asked_of)."""
         kind = self._difference()
@@ -489,7 +503,8 @@ class ColoursMixin:
         if self.remote is not None:
             path = self._pick_remote("file", posixpath.dirname(typed) or self.input_directory_edit.text().strip())
         else:
-            path = choose_image(self, "Choose the base", self.get_smart_start_directory(typed))
+            title = "Divided by which image?" if self._difference() == "ratio" else "Minus which image?"
+            path = choose_image(self, title, self.get_smart_start_directory(typed))
         if path:
             self.difference_base_edit.setText(path)
 

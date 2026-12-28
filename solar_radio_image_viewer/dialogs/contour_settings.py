@@ -399,9 +399,8 @@ class ContourSettingsDialog(LiveWindow):
         self.external_image_radio.clicked.connect(self._of_another)
         self.series_radio.clicked.connect(self._of_a_folder)
         offered = (self.same_image_radio, self.external_image_radio, *([self.series_radio] if self.for_video else []))
-        self.add_row("Of", segmented(offered, stretch=True))
         self.difference_hint = hint(OF_THE_IMAGE)
-        self._difference_row = self.add_row("", self.difference_hint)
+        self.add_row("Of", segmented(offered, stretch=True), note=self.difference_hint)
 
         # (another image: what it is, and which file)
         self.image_label = ElidedLabel(least=10, mode=Qt.ElideRight)
@@ -456,9 +455,8 @@ class ContourSettingsDialog(LiveWindow):
             self.level_type_combo.setItemData(self.level_type_combo.count() - 1, tip, Qt.ToolTipRole)
         self.level_type_combo.setToolTip("What the numbers are")
         self.level_type_combo.currentIndexChanged.connect(self._type_chosen)
-        self.add_row("", self.level_type_combo)
         self.level_hint = hint()
-        self._hint_row = self.add_row("", self.level_hint)
+        self.add_row("", self.level_type_combo, note=self.level_hint)
 
         self.pos_color_combo, self.pos_linewidth_spin, self.pos_linestyle_combo = self._line_fields()
         self.add_row("Colour", self.pos_color_combo)
@@ -575,8 +573,8 @@ class ContourSettingsDialog(LiveWindow):
         layer = self.layers[self._row]
         another, series = layer["source"] == "external", layer["source"] == "series"
         difference = getattr(self.parent(), "compared", None) is not None and not self.for_video
+        self.difference_hint.setVisible(difference and layer["source"] == "same")
         for row, shown in (
-            (self._difference_row, difference and layer["source"] == "same"),
             (self._image_row, another), (self._apart_row, another),
             (self.plane_label, another and self.plane_combo.count() > 1),
             (self._follow_row, another and not self.for_video and bool(layer["external_image"])),
@@ -659,7 +657,7 @@ class ContourSettingsDialog(LiveWindow):
         self._hint_says(self.rms_hint, box_wrong, self._noise_words(layer))
         wrong = self._wrong_levels()
         self._hint_says(self.level_hint, wrong, self._level_meaning(layer))
-        self.show_row(self._hint_row, bool(self.level_hint.text()))
+        self.level_hint.setVisible(bool(self.level_hint.text()))
         if wrong or box_wrong:
             self.cannot(wrong.partition(". ")[0] or box_wrong)
         else:
@@ -1010,6 +1008,8 @@ class ContourSettingsDialog(LiveWindow):
         if self.for_video:
             settings["series_dir"] = self.series_dir_edit.text().strip()
             settings["series_pattern"] = self.series_pattern_edit.text().strip() or "*.fits"
+            if settings["series_pattern"] != layer.get("series_pattern"):
+                settings.pop("series_like", None)  # (which of them, the user says now)
         settings.update(self._levels_from_fields(layer, kind))
         for what, field in (("color", self.neg_color_combo.currentData()), ("linewidth", self.neg_linewidth_spin.value())):
             # (those below zero go with those above, unless they have a look of their own)

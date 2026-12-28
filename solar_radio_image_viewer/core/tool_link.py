@@ -124,6 +124,7 @@ class ToolLink(QObject):
         self._refused = ""  # why no image was shown for the time asked for last, "" if one was
         self._looking = None  # the request of a time dragged along whose image is looked for
         self._waits = None  # the last time it was dragged to since then, which is asked for after that
+        self._until_listed = None  # (the tab whose folder on a server is being listed, the last time asked for)
         self._showing = False  # an image is being opened for one, waiting in an event loop
         self._dragged = None  # the pane and the step a time dragged along in a tool is at
         self._rests = QTimer(self, singleShot=True, interval=REST_MS)
@@ -326,6 +327,8 @@ class ToolLink(QObject):
             self._waits = iso, freq_mhz, passing
             return
         tab = self.main_window.tab_widget.currentWidget()
+        if self._until_listed is not None and self._until_listed[0] is not tab:
+            self._until_listed = None  # (that was asked before this)
         plane = self._plane_about(tab, target, freq_mhz)
         if plane is not None:
             self._request += 1
@@ -402,10 +405,13 @@ class ToolLink(QObject):
         """When the tab shows a cached copy of a server image but steps
         through the local cache (e.g. opened from its cached path), list the
         server's folder for it instead, and ask for ``iso`` again when that
-        is done. True if it did."""
+        is done, or for what is asked for in the meantime. True if it did."""
         from ..remote.file_cache import server_name
         from .file_navigation import ServerImage
 
+        if self._until_listed is not None:
+            self._until_listed = tab, (iso, freq_mhz, passing)
+            return True
         window = self.main_window
         connection = getattr(window, "remote_connection", None)
         cache = getattr(window, "remote_cache", None)
@@ -421,9 +427,14 @@ class ToolLink(QObject):
         tab._note_server_image(ServerImage.of(connection, source[1], image))
         tab._file_list, tab._file_list_index = [], -1
 
+        self._until_listed = tab, (iso, freq_mhz, passing)
+
         def listed():
+            if sip.isdeleted(self) or self._until_listed is None or self._until_listed[0] is not tab:
+                return
+            asked, self._until_listed = self._until_listed[1], None
             if tab._file_list:
-                self.show_time(iso, freq_mhz, passing)
+                self.show_time(*asked)
             else:
                 self._refuse(f"Could not list {folder} on the server")
 
