@@ -121,6 +121,7 @@ NO_DIFFERENCE = (
     "Not for OVRO-LWA: its frames switch between original and refraction corrected images, "
     "so a difference would show the switch, not the Sun"
 )
+NO_FLARES = "Not for OVRO-LWA: the flares are only marked for the images from Helioviewer"
 NO_REGION = "Not for OVRO-LWA: its frames come whole, with no coordinates to pick a region by"
 
 # Threads that outlive the window (a request cannot be interrupted), kept until they end
@@ -2735,6 +2736,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
     def step_flare(self, way):
         """To the image nearest the peak of the next flare, or of the one before."""
         if not self.band.flare_peaks():
+            if self.lwa_mode:
+                self.say(NO_FLARES)
+                return
             self._fetch_missing_flares()
             self.say("Finding the flares…" if self.events_thread is not None else "No flare is known in this range")
             return
