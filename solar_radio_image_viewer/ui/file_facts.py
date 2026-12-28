@@ -213,10 +213,11 @@ def keep_facts(path):
     header = header_of_record(info.csys_record)
     frequency = plane_frequency(None, info.csys_record)
     begins, day = _taken(header)
-    facts = Facts(IMAGE, begins, None, day, short_name(header, path) if frequency is None else f"{frequency * 1e-6:.2f} MHz")
+    source = short_name(header, path) if frequency is None else f"{frequency * 1e-6:.2f} MHz"
     target = _file_of(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps([begins and begins.isoformat(), day and day.isoformat(), facts.source]), encoding="utf-8")
+    kept = [begins and begins.isoformat(), day and day.isoformat(), source, str(info.brightness_unit or "").strip()]
+    target.write_text(json.dumps(kept), encoding="utf-8")
     _facts.cache_clear()
 
 
@@ -226,7 +227,8 @@ def _kept(path):
         kept = _file_of(path)
         if kept.stat().st_mtime < os.path.getmtime(path):
             return None
-        begins, day, source = json.loads(kept.read_text(encoding="utf-8"))
-        return Facts(IMAGE, begins and datetime.fromisoformat(begins), None, day and date.fromisoformat(day), source)
+        begins, day, source, *unit = json.loads(kept.read_text(encoding="utf-8"))
+        begins, day = begins and datetime.fromisoformat(begins), day and date.fromisoformat(day)
+        return Facts(IMAGE, begins, None, day, source, unit="".join(unit))
     except (OSError, ValueError, TypeError):
         return None

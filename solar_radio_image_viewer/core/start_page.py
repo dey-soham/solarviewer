@@ -60,7 +60,7 @@ class StartPageMixin:
             helps=self._helps,
             small=self._one_thing,
         )
-        self.empty_canvas.pathRequested.connect(self.open_path)
+        self.empty_canvas.pathRequested.connect(lambda path: self.open_path(path, chosen=True))
         self.empty_canvas.sessionRequested.connect(lambda path: self.window().reopen_session(Path(path)))
         self.empty_canvas.allRecentRequested.connect(self._show_recent_menu)
         return self.empty_canvas
