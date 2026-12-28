@@ -9,7 +9,6 @@ import math
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
-from ..dialogs.form import readable_number
 from ..processing.plasma import R_SUN_KM
 from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..utils.saved_settings import saved
@@ -31,6 +30,13 @@ def position_angle(start, end, to_west=False):
     east = math.sin(across) * math.cos(lat2)
     north = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(across)
     return math.degrees(math.atan2(-east if to_west else east, north)) % 360
+
+
+def _three_digits(value):
+    """``value`` as "1.50", "10.4" or "1,050": with the zeros at its end, for
+    a text that stands still while an end of the line is dragged."""
+    decimals = 2 - math.floor(math.log10(value)) if value else 2
+    return f"{round(value, decimals):,.{max(0, decimals)}f}"
 
 
 class RulerMixin:
@@ -142,7 +148,7 @@ class RulerMixin:
         texts = [length_text(lengths[2]) + (f" · PA {angle:.1f}°" if angle is not None else "")]
         on_sun = self._lengths_on_sun(lengths[2])
         if on_sun is not None:
-            texts.append(f"{readable_number(on_sun[0], 3)} R☉ · {readable_number(on_sun[1], 3)} Mm")
+            texts.append(f"{_three_digits(on_sun[0])} R☉ · {_three_digits(on_sun[1])} Mm")
         return texts
 
     def ruler_table(self):
