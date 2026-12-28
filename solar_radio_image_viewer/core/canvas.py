@@ -18,6 +18,7 @@ from ..processing.sky_view import position_text
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import CanvasOverlay, RegionLayer
+from ..ui.errors import say_image_needed
 from .curtain import Curtain
 from .picture_names import PictureNamesMixin
 from .picture_notes import PictureNotesMixin
@@ -514,6 +515,8 @@ class CanvasMixin(PictureNotesMixin, PictureNamesMixin):
         elif key in _ARROW_PAN_STEPS:
             if not self.step_by_arrow(event):
                 self.pan_view(*_ARROW_PAN_STEPS[key])
+        elif key in TOOL_KEYS and self.current_image_data is None:
+            say_image_needed(self)  # (what is in the hand is not to be seen without one)
         elif key in TOOL_KEYS:
             # As its button: on a compare page, every pane's (a chosen tool
             # stays chosen)
