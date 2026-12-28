@@ -22,7 +22,6 @@ from PyQt5.QtWidgets import QActionGroup, QDialog
 from PyQt5.QtCore import QSettings
 
 from ..processing.fits_io import mend_header
-from ..remote.browser_parts import progress_text, size_text
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, on_thread, wait_for
 from ..ui.busy import busy
@@ -38,6 +37,7 @@ from ..ui.recent_files import (
     remember_spectrum,
 )
 from ..utils.own_process import own_environment
+from ..utils.sizes import progress_text, size_text
 from .spectra_common import _RemoteRead, _local_block_stats, read_view
 
 logger = logging.getLogger(__name__)

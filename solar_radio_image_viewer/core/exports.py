@@ -247,7 +247,7 @@ def _casa_region(tab):
     from .region_commands import region_image, spec_of
 
     region = tab.selected_region
-    if _is_box(region):  # (all the pixels between those measured, in Fast load too)
+    if _is_box(region):  # (all the pixels between those measured, at a lower resolution too)
         xlow, xhigh, ylow, yhigh = tab.roi_at_full_resolution()
         return f"box[[{xlow}pix, {ylow}pix], [{xhigh - 1}pix, {yhigh - 1}pix]]"
     return casa_line(spec_of(region)._replace(name=""), region_image(tab), "pixels")
@@ -316,7 +316,7 @@ def _export_failed(parent, tab, what, path, error):
         said = not_written(path, error)
     if isinstance(parent, WorkWindow):  # (it says so itself, and one goes on from there)
         logger.error(f"Could not save {what}", exc_info=error)
-        parent.fail(f"Could not save {what}. {said}", ("Save it elsewhere…", parent.go))
+        parent.fail(f"Could not save {what}. {said}", ("Save elsewhere…", parent.go))
         return
     show_error(parent, f"Could not save {what}", said, traceback.format_exc())
 
@@ -353,7 +353,7 @@ class ExportsMixin:
             f"Read {tab.shown_name(path)} again?",
             "It was written again after it was opened, and no longer holds what is on the screen. "
             "What is saved comes from the file: look at it first, then save it.",
-            "Read it again",
+            "Read again",
             loses=False,
         ):
             tab.reload_image()

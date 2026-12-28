@@ -155,10 +155,10 @@ class DocumentTabBar(QTabBar):
     def menu_of(self, index):
         """What a right-click on the tab offers."""
         menu = QMenu(self)
-        menu.addAction("Rename…").triggered.connect(lambda: self.ask_name(index))
+        menu.addAction("Rename tab…").triggered.connect(lambda: self.ask_name(index))
         menu.addSeparator()
-        menu.addAction("Close").triggered.connect(lambda: self.tabCloseRequested.emit(index))
-        others = menu.addAction("Close the others")
+        menu.addAction("Close tab").triggered.connect(lambda: self.tabCloseRequested.emit(index))
+        others = menu.addAction("Close the other tabs")
         others.setEnabled(self.count() > 1)
         others.triggered.connect(lambda: self.close_others(index))
         return menu

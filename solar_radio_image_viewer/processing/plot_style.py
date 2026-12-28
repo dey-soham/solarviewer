@@ -1,6 +1,6 @@
 """
 Plot appearance shared by the main window and videos: the default styles of
-the overlays (solar disk, beam, coordinate grid, Sun grid, scale bar), and the
+the overlays (solar disk, beam, coordinate grid, solar grid, scale bar), and the
 plot customization settings (labels, fonts, colours, ticks, borders) with the
 code applying them.
 

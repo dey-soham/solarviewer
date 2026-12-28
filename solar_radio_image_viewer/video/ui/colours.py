@@ -42,9 +42,9 @@ AS_IN_VIEWER, UP_TO_HIGHEST = "as in the viewer", "highest"
 # of 1.4 for it)
 DIFFERENCES = (
     ("The images themselves", "none", "None"),
-    ("Running difference", "running", "Running (each frame minus the one before)"),
-    ("Base difference", "base", "Base (each frame minus the base)"),
-    ("Base ratio", "ratio", "Ratio (each frame divided by the base)"),
+    ("Minus the image before", "running", "Running (each frame minus the one before)"),
+    ("Minus the base", "base", "Base (each frame minus the base)"),
+    ("Divided by the base", "ratio", "Ratio (each frame divided by the base)"),
 )
 # Whose colours and range that has, and the settings these are
 LOOKS = {"none": "image", "running": "difference", "base": "difference", "ratio": "ratio"}
@@ -151,13 +151,13 @@ class ColoursMixin:
             box = QSpinBox()
             box.setRange(0, largest)
             box.setSingleStep(10)
-            box.setSpecialValueText("Auto")
+            box.setSpecialValueText("Automatic")
             box.setSuffix(" px")
             box.setKeyboardTracking(False)
             box.setAccessibleName(name)
             box.setToolTip(
-                f"The {name.lower()} in pixels, made even. Auto: as long as the image needs with what\n"
-                "is written round it; with both on Auto the longer side has 1,000"
+                f"The {name.lower()} in pixels, made even. Automatic: as long as the image needs with what\n"
+                "is written round it; with both on Automatic the longer side has 1,000"
             )
             box.valueChanged.connect(self._follow_size)
             return box
@@ -301,7 +301,7 @@ class ColoursMixin:
             chosen = UP_TO_HIGHEST if self.range_mode == GLOBAL else AS_IN_VIEWER
         else:
             items = [(rule.name, key) for key, rule in AUTO_RANGES.items()]
-            items += [("Own percentiles", PERCENTILES), ("As typed", TYPED)]
+            items += [("Own percentiles", PERCENTILES), ("By hand", TYPED)]
             chosen = TYPED if self.range_mode == FIXED else self.range_rule or PERCENTILES
         if [combo.itemData(index) for index in range(combo.count())] != [data for _words, data in items]:
             combo.clear()
@@ -372,9 +372,11 @@ class ColoursMixin:
         offer(self.difference_combo, DIFFERENCES)
         self.difference_combo.setAccessibleName("Difference")
         self.difference_combo.setToolTip(
-            "Show what changes, as under Combine in the main window: each image minus another\n"
-            "of its frequency, laid on it by the Sun. The base is no frame, nor is an image\n"
-            "with none before it. Contours and the light curve stay those of the images."
+            "Show what changes, as under Combine in the main window: each image minus the one\n"
+            "before it (a running difference), minus one that stays the same, the base (a base\n"
+            "difference), or divided by that; of its frequency, laid on it by the Sun. The base is\n"
+            "no frame, nor is an image with none before it. Contours and the light curve stay\n"
+            "those of the images."
         )
         self.difference_combo.currentIndexChanged.connect(self._follow_difference)
         self.difference_combo.activated.connect(self._change_look)
@@ -427,9 +429,10 @@ class ColoursMixin:
         )
         self.radial_combo.currentIndexChanged.connect(self._follow_difference)
         self._radial_words = block.add_row("Radial filter", self.radial_combo)
-        self.background_check = QCheckBox("Less the F corona and stray light")
+        self.background_check = QCheckBox("Subtract background")
         self.background_check.setToolTip(
-            "Draw each image less the background stored with it, leaving the K corona"
+            "Draw each image less the background stored with it (the F corona, stray light),\n"
+            "which leaves the K corona"
         )
         self.background_check.toggled.connect(self._follow_difference)
         block.body.addWidget(self.background_check)
@@ -451,7 +454,7 @@ class ColoursMixin:
         self._difference_block.set_title("Difference and filters" if filters else "Difference")
         said = [] if kind == "none" else [self.difference_combo.currentText().lower()]
         said += [self.radial_combo.currentText().lower()] if radial else []
-        said += ["less the F corona"] if background else []
+        said += ["background subtracted"] if background else []
         self._difference_block.set_aside(", ".join(said) or "none")
         self.colormap_combo.offer(RADIO_COLORMAPS if kind == "none" else DIFFERENCE_COLORMAPS)
         self._follow_colours()

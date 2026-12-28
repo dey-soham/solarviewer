@@ -554,7 +554,7 @@ class MenusMixin:
                 why=lambda pane, back=back, nothing=nothing: "" if deed(pane, back) else nothing)
         menu.addSeparator()
         add("copy picture", self.copy_picture,
-            "Put the picture on the clipboard as this pane shows it, twice as sharp", IMAGE_NEEDED)
+            "Put the picture on the clipboard as it is shown, twice as sharp", IMAGE_NEEDED)
         add("copy numbers", self.copy_numbers,
             "Copy the numbers of the selected region, or of the whole image, as a table", IMAGE_NEEDED)
         self.copy_python_action = add(
@@ -876,9 +876,9 @@ class MenusMixin:
             # (with a composite the key goes between that and the image)
             words=lambda pane: COMMANDS["composite"].name + (f"\t{key}" if pane.composite is None else ""))
         add("this image alone", self._with_pane(lambda pane: pane.composite_or_image()),
-            "The image of the pane without the others of the composite, and the composite again",
+            "This image without the others of the composite, and the composite again",
             (IMAGE_NEEDED, COMPOSITE_NEEDED), tick=lambda pane: pane.composite is not None and pane.shown_composite() is None)
-        add("close composite", self._close_composite, "The image of the pane alone from now on, as it was before",
+        add("close composite", self._close_composite, "This image alone from now on, as it was before the composite",
             (IMAGE_NEEDED, COMPOSITE_NEEDED))
         self._heading(menu, "Side by side")
         for size, name in LAYOUTS.items():

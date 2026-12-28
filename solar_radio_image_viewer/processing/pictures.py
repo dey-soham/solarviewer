@@ -64,7 +64,7 @@ class Reading(NamedTuple):
     # what stays as the file has it
     view: tuple = (None, None)
     sun: bool = False  # whether to find the Sun on it, which takes as long as reading it
-    grid: str = ""  # ...and its globe, for a Sun grid in this frame: "stonyhurst" or "carrington"
+    grid: str = ""  # ...and its globe, for a solar grid in this frame: "stonyhurst" or "carrington"
     # Of a cube the plane of this number, one of so many: of an image with
     # another number of them the first
     plane: int = 0
@@ -128,7 +128,7 @@ class Picture(NamedTuple):
     compared: Optional[tuple] = None  # of a difference: what it is of, a differences.Compared
     beam: Optional[tuple] = None  # width, height (pixels) and angle of its ellipse
     sun: Optional[tuple] = None  # x, y and radius in pixels, where asked for and known
-    # What its Sun grid is of, where asked for and known: the globe
+    # What its solar grid is of, where asked for and known: the globe
     # (sun_globe.Globe), the Sun's axes on an RA/Dec image's sky (None on one
     # in Solar X/Y), and the longitude the grid has for Stonyhurst's 0
     globe: Optional[tuple] = None

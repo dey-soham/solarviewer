@@ -26,6 +26,7 @@ from ...ui.saving import NOT_IN_NAMES, SHORTER, save_folder, told_path
 from ...ui.styles import SPACE_XS
 from ...ui.widgets import ElidedLabel, as_typed, link_button
 from ...utils.saved_settings import saved
+from ...utils.sizes import size_text
 from ...utils.words import counted
 from ..creator import QUALITY_CRF
 from ..output import EXTENSIONS, H264_EXTENSIONS, with_extension, with_format
@@ -53,13 +54,6 @@ def encoded_size(frame, ext, options):
             return sum(os.path.getsize(os.path.join(tmp, p)) for p in os.listdir(tmp))
     except Exception:
         return None
-
-
-def _size_in_words(size):
-    """About how large a file of ``size`` bytes is."""
-    if size < 1e5:
-        return "less than 0.1 MB"
-    return f"about {size / 1e6:.1f} MB" if size < 1e9 else f"about {size / 1e9:.1f} GB"
 
 
 def of_times(times):
@@ -368,7 +362,7 @@ class FileMixin:
             said.append(_format_duration(images / fps))
         said.append(f"{width} × {height} px")
         if self._estimate is not None and self._estimate[0] == self._estimate_settings() and self._estimate[2]:
-            said.append(_size_in_words(self._estimate_size(self._estimate[2], images)))
+            said.append(f"about {size_text(self._estimate_size(self._estimate[2], images))}")
         return " · ".join(said)
 
     def _update_estimate(self, *_):

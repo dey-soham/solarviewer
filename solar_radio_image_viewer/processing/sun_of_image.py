@@ -31,7 +31,7 @@ class SunThen(NamedTuple):
 def sun_of(path, when, day_alone=False):
     """The :class:`SunThen` of the image at ``path``, taken at ``when`` (a
     datetime in UTC; of a ``day_alone`` its beginning). The numbers are those
-    the solar disk and the Sun grid are drawn with, and P is that of the
+    the solar disk and the solar grid are drawn with, and P is that of the
     calculator."""
     from astropy.time import Time
     from sunpy.coordinates import sun

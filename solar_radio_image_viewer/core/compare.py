@@ -59,7 +59,7 @@ from ..processing.composite_choices import clocks, far_apart, listed
 from ..processing.differences import in_words
 from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy, is_busy
+from ..ui.busy import busy, delete_after_work, is_busy
 from ..ui.controls import show_state
 from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
@@ -520,8 +520,8 @@ class PaneFrame(QFrame):
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")
         self.close_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
-        self.close_button.setToolTip("Close this pane")
-        self.close_button.setAccessibleName("Close pane")
+        self.close_button.setToolTip("Close this picture")
+        self.close_button.setAccessibleName("Close picture")
         set_icon(self.close_button, "x")
         self.close_button.setAutoRaise(True)
         self.close_button.clicked.connect(lambda: self._page.close_pane(self.pane))
@@ -552,13 +552,13 @@ class PaneFrame(QFrame):
         menu = self.pane.name_menu(self.header)
         menu.addSeparator()
         if self._has_others():
-            follows = menu.entry("Follow the other panes", self.link_button.click)
+            follows = menu.entry("Follow the other pictures", self.link_button.click)
             follows.setCheckable(True)
             follows.setChecked(self.pane.linked)
         alone = self._page.enlarged is self.pane
         menu.entry(self._all_of_them() if alone else "This image alone", lambda: self._page.enlarge(self.pane))
         if self._has_others():
-            menu.entry("Close this pane", self.close_button.click)
+            menu.entry("Close this picture", self.close_button.click)
         menu.popup(at)
 
     def _has_others(self):
@@ -625,10 +625,10 @@ class PaneFrame(QFrame):
             self.link_button.setToolTip(why)
         elif on:
             self.link_button.setToolTip(
-                "Follows the other panes (click to let it go its own way)" + stays_behind(pane, page)
+                "Follows the other pictures (click to let it go its own way)" + stays_behind(pane, page)
             )
         else:
-            self.link_button.setToolTip("Goes its own way (click to follow the other panes)")
+            self.link_button.setToolTip("Goes its own way (click to follow the other pictures)")
 
 
 def unfollowed(pane, page):
@@ -652,13 +652,13 @@ def unfollowed(pane, page):
         theirs = FRAME_NAMES.get(active_kind, "no sky frame")
         return (
             f"Linked, but its own view: a {own} image cannot follow the "
-            f"{theirs} image in pane {letter}",
+            f"{theirs} image of picture {letter}",
             "Other frame",
         )
     distance = apart(pane, active)
     if distance is not None:
         return (
-            f"Linked, but its own view: this image and pane {letter}'s share no "
+            f"Linked, but its own view: this image and that of picture {letter} share no "
             f"sky ({format_angle(distance)} apart, centre to centre), so zoom, pan, "
             "the crosshair and regions do not reach it. Open an image of the "
             "same part of the sky to compare them.",
@@ -693,7 +693,7 @@ def stays_behind(pane, page):
     if shared and pane not in shared:
         here = "a composite" if pane.painted_composite() is not None else " · ".join(filter(None, pane.range_key()))
         there = " · ".join(filter(None, page.active_pane.range_key()))
-        said += f"\nIts intensity range is its own: {here} here, {there} in pane {page.letter(page.active_pane)}"
+        said += f"\nIts range is its own: {here} here, {there} in picture {page.letter(page.active_pane)}"
     return said
 
 
@@ -1063,7 +1063,7 @@ class ImagePage(QWidget):
         self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
         self._editing_name.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)  # (beside its letter, also alone)
         layout.addWidget(self._editing_name)
-        self._editing_apply = quiet_button("Apply to all panes", self.apply_display_to_all)
+        self._editing_apply = quiet_button("Apply to all pictures", self.apply_display_to_all)
         self._editing_apply.setProperty("dense", "true")
         layout.addWidget(self._editing_apply)
         row.hide()
@@ -1083,7 +1083,7 @@ class ImagePage(QWidget):
         self._editing_apply.setVisible(len(self.panes) > 1)
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
-            "Give every pane this pane's colormap, stretch, gamma and overlays, "
+            "Give every picture the colormap, stretch and gamma of this one and what is on it, "
             "and its range where the Stokes product and unit match.\n" + (OWN_COLOURS if name else "Open an image first")
         )
 
@@ -1105,7 +1105,7 @@ class ImagePage(QWidget):
         the first pane added is the active one. Its image is ``coming`` next,
         or not."""
         if len(self.panes) >= MAX_PANES:
-            raise ValueError(f"a page holds at most {MAX_PANES} panes")
+            raise ValueError(f"a page holds at most {MAX_PANES} pictures")
         if slot is None or not (0 <= slot < len(self.slots)) or self.slots[slot] is not None:
             slot = self.free_slot()
         pane.page = self
@@ -1167,7 +1167,7 @@ class ImagePage(QWidget):
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)  # (it stays its child until it is deleted: without a parent Qt would
             theme_manager.forget_with(widget)  # give all in it their look once more. Each may be the last to go)
-            widget.deleteLater()
+            delete_after_work(widget)
         if self._active is pane:
             self._active = None
             # The nearest pane after it takes over, else the nearest before
@@ -1178,7 +1178,7 @@ class ImagePage(QWidget):
         self._grid.removeWidget(frame)
         frame.hide()
         theme_manager.forget_with(frame)
-        frame.deleteLater()
+        delete_after_work(frame)
         if has_keys and self._active.canvas_shown():  # (or what comes next in the window would have them)
             self._active.canvas.setFocus()
         if len(self.panes) == 1 and not self._active.linked:
@@ -1500,7 +1500,7 @@ class ImagePage(QWidget):
         self._redraw_over()
         if len(panes) < 2:
             return
-        task = begin_activity("Drawing the panes…", self, blocking=False)
+        task = begin_activity("Drawing the pictures…", self, blocking=False)
         task.update(done=0, total=len(panes))
         self._redraw = (task, panes, len(panes))
         QTimer.singleShot(VEIL_HOLD_MS * len(panes), lambda task=task: self._redraw_over(task))
@@ -1530,7 +1530,7 @@ class ImagePage(QWidget):
         }
         others = [pane for pane in self.panes if pane is not source]
         apart = [pane for pane in others if pane.current_image_data is not None and pane._look_kind != source._look_kind]
-        with busy("Applying the display to the panes…", self) as task:
+        with busy("Applying the display to the pictures…", self) as task:
             for index, pane in enumerate(others):
                 if len(others) > 1:
                     task.update(done=index, total=len(others))
@@ -1542,12 +1542,12 @@ class ImagePage(QWidget):
         self._compare_panel.refresh_overlays()
         letter, kept = self.letter(source), " ".join(self.letter(pane) for pane in apart)
         if composite:
-            said = f"Pane {letter}'s overlays applied to every pane: its colours are those of a composite"
+            said = f"What is on picture {letter} is on all pictures now: its colours are those of a composite"
         elif apart:
             keep = "keeps its colours" if len(apart) == 1 else "keep their colours"
-            said = f"Pane {letter}'s display applied to every pane; {kept} {keep}: a difference has its own"
+            said = f"The display of picture {letter} applied to all pictures; {kept} {keep}: a difference has its own"
         else:
-            said = f"Pane {letter}'s display applied to every pane"
+            said = f"The display of picture {letter} applied to all pictures"
         self.window().statusBar().showMessage(said)
 
     def _take_display(self, pane, colours, display, overlays):
@@ -1799,7 +1799,7 @@ class ImagePage(QWidget):
             action.setToolTip(
                 dict((s, t) for s, _i, t in LAYOUTS)[size]
                 if size >= len(self.panes)
-                else "Close a pane first"
+                else "Close a picture first"
             )
         self._compare_panel.refresh()
         self.refresh_sync()

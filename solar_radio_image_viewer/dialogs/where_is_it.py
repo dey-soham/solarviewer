@@ -1,6 +1,7 @@
 """
-Help > Where is it now?: every command of the versions before beside what it is
-called now and where it is, with a field to find one by its old name, its new
+Help > Where is it now?: what the versions before had, in their main window and
+in the others, beside what it is called now and where it is: under the menus and
+windows that it was in, with a field to find something by its old name, its new
 one, or an everyday word. A click on one shows the place in the main window.
 """
 
@@ -19,27 +20,27 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.keys import native
-from ..core.moved import BEFORE, KNOWN_BY
+from ..core.moved import BEFORE, KNOWN_BY, by_place
 from ..core.places import COMMANDS, Command
 from ..ui.command_palette import Entry, found
 from ..ui.geometry import bring_forward, fit_to_screen, go_aside
 from ..ui.icons import as_search_field
 from ..ui.item_delegates import draw_mark
-from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_manager
+from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, SPACE_XS, text_font, theme_manager
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, link_button, rule
 
-ROW = 44  # pixels: two lines
+ROW, HEADING = 44, 34  # pixels: two lines, and the words over some rows
 ARROW = 28  # the arrow between then and now, with the room round it
 WIDE = 780
 _ROOT = QModelIndex()
 
 
 class _Rows(QAbstractListModel):
-    """What the field finds, as the records of ``BEFORE``."""
+    """What the field finds, as the records of ``BEFORE``; a heading is its words."""
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.rows = list(BEFORE)
+        self.rows = []
 
     def show(self, rows):
         self.beginResetModel()
@@ -49,12 +50,16 @@ class _Rows(QAbstractListModel):
     def rowCount(self, parent=_ROOT):
         return 0 if parent.isValid() else len(self.rows)
 
+    def flags(self, index):
+        return Qt.NoItemFlags if isinstance(self.rows[index.row()], str) else super().flags(index)
+
     def data(self, index, role=Qt.DisplayRole):
         one = self.rows[index.row()]
+        heads = isinstance(one, str)
         if role == Qt.UserRole:
-            return one
+            return None if heads else one
         if role in (Qt.DisplayRole, Qt.AccessibleTextRole):
-            return f"{one.name}, {one.place}: now {one.new_name}, {one.new_place}"
+            return one if heads else f"{one.name}, {one.place}: now {one.new_name}, {one.new_place}"
         return None
 
 
@@ -63,13 +68,19 @@ class _Row(QStyledItemDelegate):
     the end the key."""
 
     def sizeHint(self, option, index):
-        return QSize(100, ROW)
+        return QSize(100, HEADING if index.data(Qt.UserRole) is None else ROW)
 
     def paint(self, painter, option, index):
         one, palette = index.data(Qt.UserRole), theme_manager.palette
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         row = QRectF(option.rect).adjusted(0, 1, 0, -1)
+        if one is None:
+            painter.setFont(text_font(FONT_BODY, "medium"))
+            painter.setPen(QColor(palette["text"]))
+            painter.drawText(row.adjusted(SPACE_M, 0, -SPACE_M, -SPACE_XS), Qt.AlignLeft | Qt.AlignBottom, index.data())
+            painter.restore()
+            return
         if option.state & QStyle.State_Selected:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(palette["accent_soft"]))
@@ -152,13 +163,14 @@ class WhereIsItDialog(QDialog):
         # (what the list finds one by: as in the finder, but its old name counts first)
         self._entries = [
             Entry(one.name, one.place, lambda one=one: one, was=one.new_place, first=known.first,
+                  once=tuple(name.lower().rstrip("…") for name in one.names),
                   also=f"{one.new_name} {one.now if known.place else ''} {known.also} {KNOWN_BY.get(one.key, '')}".lower())
             for one in BEFORE
             for known in (COMMANDS.get(one.now, Command("")) if isinstance(one.now, str) else Command(""),)
         ]
 
         layout = dialog_layout(self)
-        said = QLabel("SolarViewer 2.0 has other menus and other words. Nothing is gone: look here for what you knew.")
+        said = QLabel("SolarViewer 2.0 has other menus and other words: look here for what you knew.")
         said.setObjectName("Hint")
         said.setWordWrap(True)
         layout.addWidget(said)
@@ -177,7 +189,6 @@ class WhereIsItDialog(QDialog):
         self.model = _Rows(self.list)
         self.list.setModel(self.model)
         self.list.setItemDelegate(_Row(self.list))
-        self.list.setUniformItemSizes(True)
         self.list.setMouseTracking(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setVerticalScrollMode(QListView.ScrollPerPixel)
@@ -201,18 +212,21 @@ class WhereIsItDialog(QDialog):
 
         self.setMinimumSize(520, 360)
         fit_to_screen(self, WIDE, 640)
-        self.list.setCurrentIndex(self.model.index(0))
+        self.show_matching("")
         self.search.setFocus()
 
     def show_matching(self, text):
-        """List what ``text`` finds, the best first; without one all of them, by
-        what one does with them."""
-        rows = [entry.run() for entry in found(text, self._entries)] if text.strip() else list(BEFORE)
+        """List what ``text`` finds, the best first; without one all of them, under
+        the menus and windows that they were in."""
+        if text.strip():
+            rows = [entry.run() for entry in found(text, self._entries)]
+        else:
+            rows = [row for heading, ones in by_place() for row in (heading, *ones)]
         self.model.show(rows)
         self.list.setVisible(bool(rows))
         self._none.setVisible(not rows)
         if rows:
-            self.list.setCurrentIndex(self.model.index(0))
+            self.list.setCurrentIndex(self.model.index(int(isinstance(rows[0], str))))
             self.list.scrollToTop()
 
     def _show(self, index):

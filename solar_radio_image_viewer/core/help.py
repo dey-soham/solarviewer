@@ -124,8 +124,8 @@ class HelpMixin:
             dialog.search.setText(words)
 
     def show_where_is_it(self, words=""):
-        """The commands of 1.4 beside what they are called now, and where; or
-        those for ``words``."""
+        """What the versions before had beside what it is called now, and where; or
+        what there is of it for ``words``."""
         dialog = self._show_one(WhereIsItDialog)
         if words:
             dialog.search.setText(words)
@@ -159,10 +159,12 @@ class HelpMixin:
         """Why the place of ``one`` cannot be shown now."""
         if self.full_screen.on:
             return HIDES
-        action = None if isinstance(one.now, Now) else self.commands.get(one.now)
-        if action is not None and action.isVisible() and self.menuBar().isNativeMenuBar():
-            return "It is in the menu bar, at the top of the screen"  # (as on a Mac: nothing can be drawn over that)
-        why = "" if action is None else self.why_not(one.now)
+        command = one.window or (None if isinstance(one.now, Now) else one.now)
+        action = self.commands.get(command)
+        if action is not None and action.isVisible() and self.menuBar().isNativeMenuBar():  # (as on a Mac: nothing is drawn over that)
+            opens = COMMANDS[command].place
+            return f"{opens} opens that window" if one.window else "It is in the menu bar, at the top of the screen"
+        why = "" if action is None else self.why_not(command)
         if why:
             return f"Not in the menu now. {why}"
         return _there_for(one) or "It is not to be seen just now"
@@ -210,4 +212,6 @@ class HelpMixin:
 
 def _there_for(one):
     """What brings ``one``, a record of core.moved, "" if that is always there."""
+    if one.window:
+        return "It is in the window that this opens"
     return f"It is there for {one.there_for}" if one.there_for else ""

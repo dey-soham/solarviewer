@@ -275,7 +275,7 @@ class _Script:
     def _read(self, with_header):
         """The planes, read from the file, and what is made of them."""
         drawing, path = self.drawing, self.drawing.source_path()
-        step = getattr(drawing, "_downsample", 1) or 1  # (Fast load)
+        step = getattr(drawing, "_downsample", 1) or 1  # (a lower resolution)
         self.add("", f"path = {_t(os.path.abspath(path))}", "")
         labels, plane = self._open_fits(step, with_header) if self.found else self._open_casa(path, step)
         factor, unit = "", drawing.converted_to()[1]

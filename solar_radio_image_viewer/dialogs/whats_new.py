@@ -103,7 +103,7 @@ CHANGED = (
     "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar XY",
     "Gaussian fits in Solar XY: the position angle, and with it the size without the beam. The flux of Stokes Q, U and V "
     "was 0",
-    "Contours in σ: up to 9% too low, and more where the RMS box had been moved",
+    "Contours in σ: up to 9% too low, and more where the noise box had been moved",
     "Contours of a STEREO or Solar Orbiter image over one taken from Earth",
     "Brightness temperatures of images in mJy/beam, and of channels cut out of a cube",
     "Colorbars with the Square root or Arcsinh stretch, or with a gamma: each colour stood beside the number of "
