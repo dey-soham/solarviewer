@@ -50,7 +50,6 @@ logger = logging.getLogger(__name__)
 BEAM_TIP = "The restoring beam, in the lower left corner"
 NO_BEAM = (
     "This image has no beam information" if CASA_AVAILABLE else f"The beam is read with CASA, which {NO_CASA}"
-
 )
 KNOWN = ImageNotShown, ImageUnreadable, CasaMissing  # errors that say themselves what is wrong
 

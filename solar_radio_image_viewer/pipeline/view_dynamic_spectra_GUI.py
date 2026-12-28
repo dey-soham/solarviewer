@@ -358,7 +358,6 @@ class MainWindow(
         self._saved_cleaning = None  # the Cleaning the file was last saved with
         self._scale_chosen = False  # by hand: a file opened keeps it then
         self._scale_open = False  # to be chosen for the file being shown
-        self._setupLogger()
         self._createActions()
         self._createMenuBar()
         self._createMainWidgets()
@@ -370,18 +369,6 @@ class MainWindow(
         self._updateNavigationStats()  # (the state that it begins in)
         self.link.lost.connect(self._link_lost)
         self.link.listen(self._on_link_message)
-
-    def _setupLogger(self):
-        import logging
-
-        self.logger = logging.getLogger("DynamicSpectrumViewer")
-        self.logger.setLevel(logging.DEBUG)
-        if not self.logger.handlers:
-            ch = logging.StreamHandler()
-            ch.setLevel(logging.DEBUG)
-            formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
-            ch.setFormatter(formatter)
-            self.logger.addHandler(ch)
 
     # ------------------------------------------------------ files dropped on it
     def dragEnterEvent(self, event):
