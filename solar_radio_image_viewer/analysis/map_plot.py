@@ -13,7 +13,8 @@ from PyQt5.QtCore import QPointF, QRectF, QSizeF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
 
 from ..tools.geometry import segment_distance
-from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS
+from ..ui.plot_theme import name_style
+from ..ui.styles import FONT_CAPTION, SPACE_S, SPACE_XS, theme_manager
 from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot
 
 GRIP = 34  # px from its foot, that the mark is dragged by where a drag draws a speed
@@ -221,7 +222,7 @@ class MapPlot(SeriesPlot):
         self.getViewBox().setYRange(*(self.map.reach if self.map is not None else (0.0, 1.0)), padding=0)
         self.values_label = f"{self._name} ({self._unit})"
         axis.picture = None
-        axis.setLabel(self.values_label, **self._label_style())
+        axis.setLabel(self.values_label, **name_style(theme_manager.palette))
 
     def _draw_curves(self, _low, _high, _columns):
         if self._image is None:

@@ -819,7 +819,6 @@ class RemoteFileBrowser(QDialog):
         set_icon(button, icon)
         button.setToolTip(tip)
         button.setAccessibleName(tip.split(" (")[0])
-        button.setCursor(Qt.PointingHandCursor)
         button.setFocusPolicy(Qt.NoFocus)
         button.clicked.connect(slot)
         return button

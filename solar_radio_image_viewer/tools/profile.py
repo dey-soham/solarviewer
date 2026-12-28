@@ -32,7 +32,7 @@ from ..ui.errors import say_image_needed, show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
 from ..ui.saving import ask_save_path
-from ..ui.styles import set_hand_cursor, themed
+from ..ui.styles import FONT_CAPTION, set_hand_cursor, themed
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
 from ..utils.whole_files import whole_file
 from .measuring import GIVEN_UP, point_text, take_off
@@ -545,16 +545,16 @@ class ProfileMixin:
         except ValueError as e:
             # Not a single clear peak: say why there is no FWHM
             note = ax.text(
-                0.99, 0.98, f"No FWHM: {e}", transform=ax.transAxes, ha="right", va="top", fontsize=8
+                0.99, 0.98, f"No FWHM: {e}", transform=ax.transAxes, ha="right", va="top", fontsize=FONT_CAPTION
             )
 
         def colour(palette):
-            curve.set_color(palette["accent_text"])
-            filled.set_facecolor(palette["accent_text"])
+            curve.set_color(palette["curve"])
+            filled.set_facecolor(palette["curve"])
             for mark in half_marks:
                 mark.set_color(palette["warning"])
             if half_marks:
-                ax.legend(loc="best", fontsize=9)  # (it copies the colours)
+                ax.legend(loc="best", fontsize=FONT_CAPTION)  # (it copies the colours)
             if note is not None:
                 note.set_color(palette["text_3"])
 

@@ -1245,7 +1245,6 @@ class SolarRadioImageViewerApp(
         # Remote connection status indicator in status bar (clickable),
         # its dot green while connected and red while not
         self.remote_status_btn = StatusDotButton("Not connected")
-        self.remote_status_btn.setCursor(Qt.PointingHandCursor)
         self.remote_status_btn.setToolTip(NOT_CONNECTED)
         self.remote_status_btn.clicked.connect(self._on_remote_status_clicked)
         self.statusBar().addPermanentWidget(self.remote_status_btn)
@@ -1254,7 +1253,6 @@ class SolarRadioImageViewerApp(
         self.update_btn = QPushButton("Update available")
         self.update_btn.setObjectName("StatusButton")
         set_tone(self.update_btn, "success")
-        self.update_btn.setCursor(Qt.PointingHandCursor)
         self.update_btn.setVisible(False)
         self.update_btn.clicked.connect(self._on_update_clicked)
         self.statusBar().addPermanentWidget(self.update_btn)
@@ -1512,7 +1510,7 @@ class SolarRadioImageViewerApp(
         self._set_hand_cursor_recursive(self)
 
     def _set_hand_cursor_recursive(self, widget):
-        """Recursively set PointingHandCursor for all buttons and interactive widgets."""
+        """Show the pointing hand over the links under ``widget``."""
         set_hand_cursor(widget)
 
 
