@@ -4,7 +4,6 @@ frequencies, from when to when, and what of them. They are those of the pane the
 user works in; here a part of them is chosen, or those of the folders beside.
 """
 
-import re
 from datetime import datetime
 
 import numpy as np
@@ -13,15 +12,16 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLa
 
 from ..pipeline.spectra_common import utc
 from ..ui.card import Card
+from ..ui.product_names import product_name
 from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import ElidedLabel
 from ..ui.work_window import Rows
+from ..utils.typed_times import TYPE_A_TIME, typed_time
 from .model import MJD_1970
 from .page import DRAW_REGION, hint, one_of, way
 
 BESIDE = "beside"  # among the frequencies: those of the folders beside, too
 WIDTH = 380
-_TIME = re.compile(r"(?:(\d{4}-\d\d-\d\d)[T ]+)?(\d{1,2}):(\d\d)(?::(\d\d)(\.\d+)?)?")
 
 
 class RangeEdit(QLineEdit):
@@ -52,16 +52,11 @@ class RangeEdit(QLineEdit):
         that is said to be of that time is in the range, whatever was rounded."""
         if self.day is None:
             return float(text) if text.isdigit() else None
-        found = _TIME.fullmatch(text)
-        if found is None:
+        typed = typed_time(text)
+        when = typed and typed.clock is not None and typed.on(self.day)
+        if not when:
             return None
-        day, hours, minutes, seconds, part = found.groups()
-        try:
-            day = datetime.strptime(day, "%Y-%m-%d") if day else self.day
-        except ValueError:
-            return None
-        when = (day - datetime(1970, 1, 1)).total_seconds() + 3600 * int(hours) + 60 * int(minutes)
-        when += int(seconds or 0) + float(part or 0)
+        when = (when - datetime(1970, 1, 1)).total_seconds()
         digits = max(len(end.partition(".")[2]) for end in (text, self._shown))
         # (rounded to these, but without any the second as a clock shows it: spectra_common.clock)
         rounded = (-0.501, 0.501) if digits else (-0.0004, 0.9994)
@@ -120,11 +115,13 @@ class MeasuredCard(Card):
         for widget in (self.from_edit, QLabel("to"), self.to_edit, self.unit_label):
             row.addWidget(widget)
         row.addStretch()
+        self.refused = hint()  # what was typed cannot be taken, and why
+        set_tone(self.refused, "error")
         self.time_label = _Said()  # in their place where there is one time
         times = QWidget()
         column = QVBoxLayout(times)
         column.setContentsMargins(0, 0, 0, 0)
-        for widget in (ends, self.time_label):
+        for widget in (ends, self.refused, self.time_label):
             column.addWidget(widget)
         self.times_name = rows.add("Times", times, note=self.whole_button)
 
@@ -143,7 +140,7 @@ class MeasuredCard(Card):
         regions = [region.name for region in model.subject.regions]
         self.region_label.setFullText(", ".join([*regions, "the whole image"]) if regions else "None yet: the whole image")
         settings = model.subject.settings
-        self.shown_label.setFullText(f"{settings.stokes}, as on the picture")
+        self.shown_label.setFullText(f"{product_name(settings.stokes)}, as on the picture")
         self._show_times(page)
         self._show_frequencies(page)
 
@@ -151,6 +148,7 @@ class MeasuredCard(Card):
         model = self.model
         low, high = model.part or model.whole
         several = bool(model.whole[0] < model.whole[1])
+        self.refused.hide()
         self._ends.setVisible(several)
         self.time_label.setVisible(not several)
         self.time_label.setFullText(f"{page.time_text(low)} UTC" if model.timed else "The image does not say when it was taken")
@@ -214,5 +212,9 @@ class MeasuredCard(Card):
         low, high = self.model.part or self.model.whole
         if end is not None:
             low, high = (low, end) if edit is self.to_edit else (end, high)
-        if end is None or low > high or not self.model.choose_part((low, high)):
-            set_tone(edit, "error")
+            if low <= high and self.model.choose_part((low, high)):
+                return
+        set_tone(edit, "error")
+        how = TYPE_A_TIME if self.model.timed else "Type the number of an image"
+        self.refused.setText(how if end is None else "None of the images is in this range")
+        self.refused.show()

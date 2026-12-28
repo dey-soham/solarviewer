@@ -225,6 +225,17 @@ def keeps_its_room(widget):
     widget.setSizePolicy(policy)
 
 
+def stacked(*widgets, apart=SPACE_XS):
+    """The ``widgets`` one under the other, as one."""
+    whole = QWidget()
+    column = QVBoxLayout(whole)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(apart)
+    for widget in widgets:
+        column.addWidget(widget)
+    return whole
+
+
 def quiet_button(text, slot=None, parent=None):
     """A button of the block or the line it is in ("Reset", "Draw a region"),
     with no ground until the pointer is on it."""
@@ -434,12 +445,14 @@ class ElidedLabel(QLabel):
             self._elide()
 
     def sizeHint(self):
-        metrics = self.fontMetrics()
-        return QSize(metrics.horizontalAdvance(self._full) + 4, metrics.height())
+        return self._with_margins(self.fontMetrics().horizontalAdvance(self._full) + 4)
 
     def minimumSizeHint(self):
-        metrics = self.fontMetrics()
-        return QSize(metrics.horizontalAdvance("M") * self._least, metrics.height())
+        return self._with_margins(self.fontMetrics().horizontalAdvance("M") * self._least)
+
+    def _with_margins(self, width):
+        margins = self.contentsMargins()
+        return QSize(width + margins.left() + margins.right(), self.fontMetrics().height() + margins.top() + margins.bottom())
 
     def resizeEvent(self, event):
         self._elide()
