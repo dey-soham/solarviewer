@@ -21,7 +21,7 @@ from .ui.overlay_row import OverlayRow
 from .ui.slider_field import SliderField
 from .ui.styles import SPACE_L, SPACE_M
 from .ui.widgets import ScrollPage, link_button
-from .ui.work_window import COLUMN, REACH, Block, Rows
+from .ui.work_window import COLUMN, Block, Rows
 
 # What the field can be besides Helioviewer's presets
 AS_IMAGE, ROUND_REGION, DRAWN, DRAW = "image", "region", "drawn", "draw"
@@ -346,18 +346,14 @@ class PictureColumn(QFrame):
         self.page = ScrollPage(body)
         outer.addWidget(self.page)
         column = QVBoxLayout(body)
-        column.setContentsMargins(SPACE_L - REACH, SPACE_L, SPACE_L, SPACE_L)
+        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         column.setSpacing(SPACE_L)
         self.field, self.shown = FieldSection(body), OverlaySection(view, body)
         self.difference, self.movie, self.second = DifferenceBlock(body), MovieBlock(start_edit, end_edit, body), SecondBlock(body)
-        for part in (self.field, self.shown):
-            part.setContentsMargins(REACH, 0, 0, 0)  # (in line with the words of the blocks, whose arrows stand before them)
-            column.addWidget(part)
-        for part in (self.difference, self.movie, self.second):
+        for part in (self.field, self.shown, self.difference, self.movie, self.second):
             column.addWidget(part)
         column.addStretch(1)
         self.ways = Section("At this time", parent=body)
-        self.ways.setContentsMargins(REACH, 0, 0, 0)
         row = QHBoxLayout()
         row.setSpacing(SPACE_M)  # (all three in one line)
         self.way_links = []

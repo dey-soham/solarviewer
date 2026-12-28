@@ -45,7 +45,7 @@ from ..ui.product_names import product_words
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, theme_manager
 from ..ui.value_rows import true_minus
 from ..ui.widgets import ScrollPage, empty_note, link_button, segmented
-from ..ui.work_window import COLUMN, REACH, Block, Rows
+from ..ui.work_window import COLUMN, Block, Rows
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .measuring import NUMBERS, images
@@ -55,7 +55,6 @@ from .speeds import RSUN
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
 ALL_CSV = FileKind("CSV files, every quantity", (".csv",))
 LENGTH_UNIT = "timeSeries/lengthUnit", "arcsec"
-SIDE = REACH + COLUMN  # px, the column of what can be set
 NOTE_WIDTH = 440  # px, of the lines that say what is missing
 MANY = 6  # curves: with more there is a button to hide them all
 DIGITS = 5  # of a value: as many as mean something
@@ -300,22 +299,13 @@ class _CurveBox(QCheckBox):
         painter.drawControl(QStyle.CE_CheckBox, option)
 
 
-class Heading(Section):
-    """A block that is always open, its heading and what is in it in line with the rows."""
-
-    def __init__(self, title, action=None):
-        super().__init__(title, aside="", action=action)
-        for part in (self.head, self.body):
-            part.setContentsMargins(REACH, 0, 0, 0)
-
-
-class CurveList(Heading):
+class CurveList(Section):
     """The curves of a plot by their names: a tick shows or hides each, and
     at the right is its value at the image on screen."""
 
     def __init__(self, toggled, toggled_all):
         self._all = way("Hide all", lambda: toggled_all(self._any_shown))
-        super().__init__("Curves", action=self._all)
+        super().__init__("Curves", aside="", action=self._all)
         self._toggled = toggled  # called with the key of a curve
         self.where = self.aside
         self._any_shown = True
@@ -423,7 +413,7 @@ class Nothing(QWidget):
             widget.setVisible(bool(there))
 
 
-class AtThisTime(Heading):
+class AtThisTime(Section):
     """The ways to the other windows, at the time of the image on screen."""
 
     WAYS = (
@@ -439,7 +429,7 @@ class AtThisTime(Heading):
     )
 
     def __init__(self, model):
-        super().__init__("At this time")
+        super().__init__("At this time", aside="")
         row = QHBoxLayout()
         row.setSpacing(SPACE_M)
         for words, tip, does in self.WAYS:
@@ -495,7 +485,7 @@ class Page(QWidget):
         self._instead = None  # the Missing that is shown in the plot's place
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE_L, 0, 0, SPACE_M)
-        layout.setSpacing(SPACE_XL - REACH)
+        layout.setSpacing(SPACE_XL)
         self._stack = QStackedWidget()
         self._nothing = Nothing()
         self._note, self._remedy = self._nothing.note, self._nothing.remedy
@@ -504,7 +494,7 @@ class Page(QWidget):
         self._stack.addWidget(self._nothing)
         layout.addWidget(self._stack, 1)
         self.side = ScrollPage(self._build_side())
-        self.side.setFixedWidth(SIDE + SPACE_L)
+        self.side.setFixedWidth(COLUMN + SPACE_L)
         layout.addWidget(self.side)
 
     def _build_side(self):
@@ -514,7 +504,6 @@ class Page(QWidget):
         column.setContentsMargins(0, 0, SPACE_L, 0)  # (the scroll bar stands in the margin)
         column.setSpacing(SPACE_L)
         self.rows = Rows()
-        self.rows.setContentsMargins(REACH, 0, 0, 0)
         column.addLayout(self.rows)
         names = [(self.called.get(name, self.quantities[name][0]), name, self.quantities[name][1]) for name in self.offered]
         self.quantity_box = one_of(names)

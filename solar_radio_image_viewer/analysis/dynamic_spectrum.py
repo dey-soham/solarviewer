@@ -9,12 +9,11 @@ import re
 from typing import NamedTuple, Optional
 
 import numpy as np
-from PyQt5.QtWidgets import QHBoxLayout, QPushButton
+from PyQt5.QtWidgets import QPushButton
 
 from ..core.exports import FileKind
 from ..pipeline.spectra_common import write_replacing
 from ..ui.errors import show_error
-from ..ui.work_window import REACH
 from .along import TimeAxis, names_of_channels
 from .curves import CurvesPage
 from .map_page import MapPage, there_is
@@ -103,10 +102,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             "For drift rates, profiles, and to take out interference and the background.\nSave numbers… keeps the file"
         )
         self.open_button.clicked.connect(self._open_in_viewer)
-        beside = QHBoxLayout()
-        beside.setContentsMargins(REACH, 0, 0, 0)
-        beside.addWidget(self.open_button)
-        column.addLayout(beside)
+        column.addWidget(self.open_button)
         self.build_colours(column)
         self.build_follow(column, "Regions", "region")
 

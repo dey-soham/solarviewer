@@ -12,6 +12,7 @@ from ..core.exports import FileKind
 from ..processing.colormaps import DIVERGING
 from ..processing.stokes import product_title
 from ..tools.distance_line import LineLayer
+from ..ui.controls import Section
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.value_rows import true_minus
@@ -20,7 +21,7 @@ from .map_page import MapPage, there_is
 from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
-from .page import Heading, Missing, choice, hint, iso_time, length_choice, show_length_unit, way
+from .page import Missing, choice, hint, iso_time, length_choice, show_length_unit, way
 from .speeds import IN_THE_SKY, RSUN, Speed, in_unit, speed_text, told_otherwise
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
@@ -144,7 +145,7 @@ class TimeDistancePage(MapPage):
         self.drag_row = self.rows.add("Drag over the map to", self._drags, wide=True)
 
     def build_blocks(self, column):
-        self.speeds = Heading("Speeds")
+        self.speeds = Section("Speeds", aside="")
         self.speed_list = SpeedList(self._remove_speed)
         note = hint(f"{IN_THE_SKY}.")
         note.setToolTip(
