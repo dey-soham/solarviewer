@@ -7,9 +7,10 @@ a box of pixels); and how a number is written.
 import math
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPixmap
+from PyQt5.QtGui import QFontMetrics
 from PyQt5.QtWidgets import QComboBox, QGridLayout, QLabel, QSpinBox, QVBoxLayout
 
+from ..ui.icons import tile_icon
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XL, themed
 from ..ui.widgets import DecimalSpinBox, kicker
 
@@ -47,20 +48,8 @@ def form_block(layout, title=None, pairs=1, longest=""):
     return grid
 
 
-def swatch_icon(color, outline, size=14):
-    """``color`` as a square with an outline, so that white and black show
-    on any ground."""
-    pixmap = QPixmap(size, size)
-    pixmap.fill(QColor(color))
-    painter = QPainter(pixmap)
-    painter.setPen(QColor(outline))
-    painter.drawRect(0, 0, size - 1, size - 1)
-    painter.end()
-    return QIcon(pixmap)
-
-
 def follow_swatches(combo):
-    """Keep the swatches of ``combo``'s items (their data is the colour; "auto"
+    """Keep the tiles of ``combo``'s items (their data is the colour; "auto"
     has an empty one) in the theme's outline."""
 
     def outline(palette):
@@ -68,7 +57,7 @@ def follow_swatches(combo):
             color = combo.itemData(index)
             if color:
                 fill = palette["surface"] if color == "auto" else color
-                combo.setItemIcon(index, swatch_icon(fill, palette["text_3"]))
+                combo.setItemIcon(index, tile_icon(fill, palette["text_3"]))
 
     themed(combo, outline)
 

@@ -64,7 +64,7 @@ from .day_records_view import SPECTRUM_TIP, DayRecordsMixin
 from .explained import explain
 from .moment import Moment, Way, fill_menu
 from .open_image import OpenImage
-from .pages import Pages
+from .pages import CMES, EVENTS, IMAGES, INDICES, LISTS, REGIONS, SPECTRA, Pages
 from .radio_spectra_tab import RadioSpectraTabMixin
 from .widgets import (
     FACTS_APART,
@@ -90,9 +90,6 @@ JOB_WIDTH, JOB_NARROW, JOB_FROM = 240, 192, 1000  # pixels for what is under way
 COMPACT_HEIGHT = 690  # with less than this under the head the X-ray curve in the band is lower
 AROUND_H = 1.0  # hours to each side of a time that Helioviewer opens on
 
-EVENTS, LISTS, SPECTRA, IMAGES, CMES, REGIONS, INDICES = (
-    "Events", "Flare lists", "Radio spectra", "Images", "CMEs", "Regions", "Indices"
-)  # fmt: skip
 PAGES = {
     EVENTS: "The day's flares, radio bursts and CMEs, in order of time",
     LISTS: "Flares that EOVSA and STIX found, fainter ones than NOAA's among them, and HEK's coronal waves",
@@ -247,7 +244,8 @@ class NOAAEventsViewer(
         self._missing = {}  # what could not be had of the day on show: kind -> its names
         self._told = ""  # what the banner says of that
         self._closing = False
-        self._asked = set()  # the days that were asked for by themselves
+        self._asked = {}  # the days that were asked for by themselves, and when (time.monotonic)
+        self._lacking = False  # whether the day on show was here, but not all of its lists
         self._cursor_after_load = None  # where the cursor goes when the date being loaded is in
         self._with_image = False  # the time marked is that of the open image, and goes with it
         self._facts_before_bad_date = ""
@@ -284,16 +282,21 @@ class NOAAEventsViewer(
             self.go_to(datetime.combine(day, datetime.min.time()) + timedelta(hours=typed[1]))
             return
         self._set_date(day)  # (as it is written everywhere)
+        on_show = day == self.shown_date and self.day_axis.day == day
         if "fetch" in self._jobs:  # (its result may be queued with the thread gone)
             if self.worker.event_date == day:
                 return
+            if not self.worker.only_cached:
+                self._asked.pop(self.worker.event_date, None)  # (cut short: the rest is asked for once it is on show again)
             self._cancel_fetch()
-        if day == self.shown_date and self.day_axis.day == day:
+        elif on_show:
             return
         self._ask_timer.stop()
         self._ask_after = ASK_AFTER_MS["stepped to" if stepped else "chosen"]
+        if on_show:
+            self._ask_timer.start(self._ask_after)  # (back before the other was in: what that one stopped goes on)
+            return
         self.stop_dh_spectra()
-        self.setWindowTitle(f"{day} — {TITLE}")
         if _noaa_cache.was_fetched(day):
             self._start_fetch(day, only_cached=True)
         else:
@@ -303,9 +306,18 @@ class NOAAEventsViewer(
 
     def _ask_by_itself(self):
         """The day has been on show for a moment: what is not here of it is
-        asked for, once for as long as the window is open."""
-        self._asked.add(self.shown_date)
-        self.fetch_data(with_spectra=False, day=self.shown_date)  # (the field may have another half typed)
+        asked for: its lists or, with those here, the images of the groups that
+        are on, and the spectra if their page is looked at."""
+        day = self.shown_date
+        if self.on_its_way() or self._lacking:
+            self._asked[day] = time.monotonic()
+            self.fetch_data(with_spectra=False, day=day)  # (the field may have another half typed)
+        elif not self._day_text:
+            self._ask_groups()
+            if not self.images_shown:
+                self._show_current_list()  # (it says that they are coming)
+            if self.pages.name() == SPECTRA:
+                self.want_spectra()
 
     def _show_nothing(self, day, text):
         """The date has no data yet: nothing of another date stays under it.
@@ -315,6 +327,7 @@ class NOAAEventsViewer(
         self._spectra_date = None  # the lanes go by the date on show
         self._missing = {}
         self._tell_missing()
+        self._lacking = False
         self.chosen = None
         self._day_text = text
         self.day_band.set_chosen([])
@@ -340,6 +353,7 @@ class NOAAEventsViewer(
     def _set_shown(self, day):
         """``day`` is the one on show from now on."""
         self.shown_date = day
+        self.setWindowTitle(f"{day} — {TITLE}")
         self.day_axis.set_day(day)
         self.plot_goes_btn.setVisible(not _in_the_future(day))
         self._follow_jobs()  # (Fetch again is not for a day to come)
@@ -993,7 +1007,7 @@ class NOAAEventsViewer(
             Way("Get data…", f"Images of the Sun, or radio spectra, of about {when:%H:%M} as files", lambda: self._get_data(when)),
         ]
         if self.pages.name() != SPECTRA:
-            ways.insert(0, Way("Radio spectra", "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
+            ways.insert(0, Way(SPECTRA, "The dynamic spectra of this day, with this time marked", lambda: self._to_spectra(when)))
         return ways
 
     def _open_images(self, when, event=None):
@@ -1078,11 +1092,13 @@ class NOAAEventsViewer(
         if day is None:
             return
         self._ask_timer.stop()
+        if with_spectra is None:
+            with_spectra = day in self._spectra_wanted
+        self.stop_dh_spectra()
         if _in_the_future(day):
             self._show_nothing(day, NOT_YET.format(day=day))
             return
-        self.stop_dh_spectra()
-        self._start_fetch(day, with_spectra=self._spectra_date == day if with_spectra is None else with_spectra)
+        self._start_fetch(day, with_spectra=with_spectra)
 
     def _start_fetch(self, day, only_cached=False, with_spectra=False):
         self._fetch_spectra = with_spectra
@@ -1137,6 +1153,7 @@ class NOAAEventsViewer(
         day = self.worker.event_date
         self._cancel_fetch()
         self._cancel_goes_day()
+        self._lacking = False  # (it is left as it is)
         if self._day_text or self.shown_date is None:
             self._show_nothing(day, NOT_FETCHED.format(day=day))
         elif self.shown_date != self.selected_date():
@@ -1210,24 +1227,34 @@ class NOAAEventsViewer(
         in, and the X-ray flux and the day's records fill behind everything. Of
         a day that was here already, what it lacks is asked for as well."""
         self.fetch_dh_spectra(day, only_cached=not (self._fetch_spectra or self.pages.name() == SPECTRA))
-        again = only_cached and day not in self._asked and self._lacks_lists(day)
-        self._load_goes_day(day, again)
-        self._ask_day_records(day, again)
-        if again:
+        self._lacking = only_cached and self._wants_lists(day)
+        self._load_goes_day(day, self._lacking)
+        self._ask_day_records(day, self._lacking)
+        if only_cached and not _in_the_future(day):
             self._ask_timer.start(self._ask_after)
 
+    def _wants_lists(self, day):
+        """Whether the lists of ``day``, which is here, are asked for by
+        themselves: once for as long as the window is open, those that can
+        still grow once in a while."""
+        asked = self._asked.get(day)
+        due = asked is None or still_growing(day) and time.monotonic() - asked > ASK_ANEW_S
+        return due and self._lacks_lists(day)
+
     def _lacks_lists(self, day):
-        """Whether a list of ``day`` is not here, or can have grown since."""
+        """Whether a list of ``day`` is not here, or can have grown since: one
+        saved while the day was under way lacks its end, however long ago."""
         if _in_the_future(day):
             return False
         lists = {"active_regions", "conditions", "cmes_cdaw" if day < DONKI_FIRST else "cmes", "images"}
         if day >= ne.EVENTS_FIRST:
             lists.add("events")
+        paths = [_noaa_cache.saved_path(day, f"{name}.json") for name in lists]
         try:
-            saved = min(_noaa_cache.saved_path(day, f"{name}.json").stat().st_mtime for name in lists)
+            saved = min(path.stat().st_mtime for path in paths)
         except OSError:
             return True
-        return still_growing(day) and time.time() - saved > ASK_ANEW_S
+        return time.time() - saved > ASK_ANEW_S and any(saved_early(path, day) for path in paths)
 
     def _update_comprehensive_summary(self, events, active_regions, conditions, cmes, fetched=True, kept=()):
         """The day in one line, and what a fetch could not get of it, or not
@@ -1241,6 +1268,8 @@ class NOAAEventsViewer(
         self._missing["lists"] = missing
         self._missing["kept"] = [name for name in (*parts, "bursts") if name in kept]
         self._tell_missing()
+        if missing or kept:
+            self._asked.pop(self.shown_date, None)  # (asked for once more when somebody comes back to the day)
         facts = day_events.headline(self.events_rows, events, active_regions, cmes, conditions, self.shown_date)
         if isinstance(events, ne.EmptyList):
             facts.append(self._empty_list())

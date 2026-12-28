@@ -8,9 +8,10 @@ from PyQt5.QtGui import QPolygonF
 from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QWidget
 
 from ..core.floating import covered, middle_of
-from ..dialogs.form import color_combo, line_style_combo, swatch_icon, width_spin
+from ..dialogs.form import color_combo, line_style_combo, width_spin
 from ..ui.card import Card
 from ..ui.controls import Switch
+from ..ui.icons import tile_icon
 from ..ui.slider_field import SliderField
 from ..ui.styles import SPACE_S, set_tone, theme_manager
 from ..ui.widgets import DecimalSpinBox, segmented
@@ -36,7 +37,7 @@ def _choose(combo, value):
     """``combo`` at ``value``; a colour that it has not (of an older session, or
     from the system's own window) joins it."""
     if combo.findData(value) < 0:
-        combo.addItem(swatch_icon(value, theme_manager.palette["text_3"]), str(value).capitalize(), value)
+        combo.addItem(tile_icon(value, theme_manager.palette["text_3"]), str(value).capitalize(), value)
     combo.setCurrentIndex(combo.findData(value))
 
 

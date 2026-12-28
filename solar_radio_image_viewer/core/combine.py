@@ -31,7 +31,7 @@ from ..processing.combine_choices import (
     offered,
 )
 from ..processing.companions import HERE, Away, look
-from ..processing.composite_choices import Open, Shown, choices, layers_of
+from ..processing.composite_choices import Open, Shown, choices, layers_of, listed_clocks
 from ..processing.composite_sorting import kind_of
 from ..processing.differences import Difference
 from ..processing.instruments import short_name
@@ -179,8 +179,7 @@ class CombineMixin:
         card.measured.connect(self._curve_grew)
         known = None if folder else self._around_known()
         look = self._look_around(folder, known)
-        if look.done.wait(SOON) and look is self._composite_look:
-            self._looked(look)
+        if look.done.wait(SOON) and self._take_look(look):
             known = self._around_known()
         offers = self._fill_card(known, look.why)
         if not part:
@@ -223,13 +222,17 @@ class CombineMixin:
             self.tell_the_card()
 
     def _looked(self, look):
+        if self._take_look(look) and self._composite_card is not None:
+            self._fill_card(self._around_known(), look.why)
+
+    def _take_look(self, look):
+        """Keep what a ``look`` has found. False if nobody waits for it any more."""
         if look is not self._composite_look:
-            return  # (nobody waits for it any more)
+            return False
         self._composite_look = None
         self._composite_found = look.around
         self._near_found = (look.path, look.when), look.near
-        if self._composite_card is not None:
-            self._fill_card(self._around_known(), look.why)
+        return True
 
     def _look_elsewhere(self):
         """The images of the other frequencies are in another folder, which the
@@ -462,10 +465,13 @@ class CombineMixin:
         facts = drawing.facts
         layers, files = facts.composite.layers, self.layer_files()
         cube, of_v = of_channels(layers), facts.composite.kind == "polarization"
-        for number, layer in enumerate(layers):
-            if files[number] and not facts.layers[number].error:
-                placed = Placed(files[number], not layer.like, layer.plane if cube else None, layer.stokes if of_v else "")
-                images.append((layer_row(facts, number).name, placed))
+        there = [number for number in range(len(layers)) if files[number] and not facts.layers[number].error]
+        names, times = [layer_row(facts, number).name for number in there], [facts.layers[number].time for number in there]
+        if facts.composite.kind == "times" and times and all(times):
+            names = listed_clocks(*times)  # (as the other rows of the card have them)
+        for name, number in zip(names, there):
+            layer, plane = layers[number], layers[number].plane if cube else None
+            images.append((name, Placed(files[number], not layer.like, plane, layer.stokes if of_v else "")))
         for number, picture in enumerate(facts.composite.pictures):
             if picture.path and not facts.pictures[number].error:
                 images.append((picture_row(facts, number).name, Placed(picture.path)))

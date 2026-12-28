@@ -37,10 +37,11 @@ from ..ui.controls import RestOfChoice
 from ..ui.empty_canvas import Small, Start
 from ..ui.file_viewer import FileViewer
 from ..ui.icons import as_search_field, set_icon
-from ..ui.plot_moves import PlotMoves
+from ..ui.plot_moves import PlotMoves, place_of
 from ..ui.plot_theme import style_figure
+from ..ui.plot_window import HOW_TO_MOVE, add_moves, zoom_buttons, zoom_keys
 from ..ui.recent_files import TABLES
-from ..ui.status_line import READ_ON_MS, Word
+from ..ui.status_line import UnderPointer
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
 from . import caltable_missing_text, caltables
@@ -60,7 +61,6 @@ ABOUT = (
 )
 WHERE_FROM = "CASA's bandpass and gaincal write them, as folders."
 ABOUT_CROSSPHASE = "A phase between X and Y for each frequency, which the SIMPL pipeline writes (.kcross or .npy)"
-HOW_TO_MOVE = "Drag to move, scroll to zoom, double-click to go closer"
 NO_ROOM = "There is no room for so many antennas here. Make the window larger, or show fewer on a page."
 
 
@@ -129,7 +129,7 @@ class PlotArea(QStackedWidget):
         if ax is None:
             self.left.emit()
         else:
-            self.pointed.emit(plots.words_at(ax, event.xdata, event.ydata))
+            self.pointed.emit(plots.words_at(ax, *place_of(event)))
 
 
 class VisualizationApp(FileViewer):
@@ -167,19 +167,16 @@ class VisualizationApp(FileViewer):
         column.addWidget(self.tracks)
         self.plot = PlotArea()
         self.canvas, self.figure = self.plot.canvas, self.plot.figure
-        self.plot.pointed.connect(self._say_pointed)
-        self.plot.left.connect(self._pointer_left)
+        self.pointed = UnderPointer(self.status_line, "")
+        self.plot.pointed.connect(self.pointed.say)
+        self.plot.left.connect(self.pointed.leave)
         self.plot.settled.connect(self._follow_size)
-        self._pointed = []
-        self._reading = QTimer(self, singleShot=True, interval=READ_ON_MS)  # what was under the pointer is read
-        self._reading.timeout.connect(lambda: self._say_pointed([]))
         self.plot.moves.changed.connect(self._follow_view)
         self.plot.moves.menuRequested.connect(self._show_menu)
         column.addWidget(self.plot, 1)
         column.addLayout(self._foot())
         self.set_body(body)
         body.setFocusProxy(self.plot)
-        self._say_pointed([])
         missing = caltable_missing_text()
         self.offer(Small(
             "table", "No table open", missing or ABOUT, more="" if missing else WHERE_FROM, drop="or drop one here",
@@ -349,21 +346,7 @@ class VisualizationApp(FileViewer):
         self.find_field.installEventFilter(self)
         row.addWidget(self.find_field, 1)
         row.addSpacing(SPACE_M - SPACE_S)
-        moves = []
-        for name, keys, icon, slot in (
-            ("The view before", "Backspace", "undo-2", lambda: self.plot.moves.go_back()),
-            ("Zoom out", "-", "zoom-out", lambda: self.plot.moves.zoom_out()),
-            ("Zoom in", "+", "zoom-in", lambda: self.plot.moves.zoom_in()),
-            ("Whole plot", "R", "maximize", lambda: self.plot.moves.show_whole()),
-        ):
-            button = QToolButton()
-            set_icon(button, icon)
-            button.setAccessibleName(name)
-            button.setToolTip(f"{name} ({keys})")
-            button.clicked.connect(lambda _checked, slot=slot: slot())
-            moves.append(button)
-        self.back_button, self.farther_button, self.closer_button, self.whole_button = moves
-        self.zoom_track = segmented(moves)
+        self.zoom_track = zoom_buttons(self.plot.moves)
         row.addWidget(self.zoom_track)
         return row
 
@@ -382,17 +365,13 @@ class VisualizationApp(FileViewer):
             ("B", of_table(lambda: self._show_quantities(BOTH))),
             *((str(1 + at), of_table(lambda way=way: self._show_way(way))) for at, way in enumerate(plots.WAYS)),
             ("Ctrl+F", of_table(self._ask_antenna)),
-            ("R", self.plot.moves.show_whole),
-            ("+", self.plot.moves.zoom_in),
-            ("=", self.plot.moves.zoom_in),
-            ("-", self.plot.moves.zoom_out),
-            ("Backspace", self.plot.moves.go_back),
             ("Ctrl+S", self.save_figure),
             ("Ctrl+C", self.copy_picture),
             ("F5", self.read_again),
             ("Esc", self.step_back),
         ):
             QShortcut(QKeySequence(keys), self, lambda slot=slot: slot() if self.path is not None else None)
+        zoom_keys(self, self.plot.moves)
 
     # --------------------------------------------------------------- opening
     @staticmethod
@@ -722,23 +701,7 @@ class VisualizationApp(FileViewer):
         drawn = self.plot.is_drawn()
         self.save_button.setEnabled(drawn)
         self.zoom_track.setEnabled(drawn)
-        self.back_button.setEnabled(drawn and self.plot.moves.has_before())
-        self.whole_button.setEnabled(drawn and not self.plot.moves.is_whole())
-
-    def _say_pointed(self, words):
-        """What is under the pointer, or how to move."""
-        self._reading.stop()
-        self._pointed = words
-        if words:
-            self.status_line.pointed.show_words([Word(*word) for word in words])
-        else:
-            self.status_line.pointed.show_line(HOW_TO_MOVE if self.path is not None else "")
-
-    def _pointer_left(self):
-        """What was under it can still be read, to write it down."""
-        if self._pointed and not self._reading.isActive():
-            self.status_line.pointed.show_words([Word(*word) for word in self._pointed], left=True)
-            self._reading.start()
+        self.pointed.explain(HOW_TO_MOVE if self.path is not None else "")
 
     # ------------------------------------------------------ with the picture
     def _show_menu(self, at, ax):
@@ -749,12 +712,7 @@ class VisualizationApp(FileViewer):
         elif antenna is not None and self._grid_before != 1:
             menu.addAction("Show several again\tEsc", lambda: self._show_grid(self._grid_before))
         menu.addSeparator()
-        before = menu.addAction("The view before\tBackspace", self.plot.moves.go_back)
-        before.setEnabled(self.plot.moves.has_before())
-        whole = menu.addAction("Whole plot\tR", self.plot.moves.show_whole)
-        whole.setEnabled(not self.plot.moves.is_whole())
-        if ax is not None:
-            menu.addAction("Axes and curves…", lambda: self.plot.moves.edit(ax))
+        add_moves(menu, self.plot.moves, ax)
         menu.addSeparator()
         menu.addAction("Copy picture\tCtrl+C", self.copy_picture)
         menu.addAction("Save figure…\tCtrl+S", self.save_figure)

@@ -56,6 +56,8 @@ def times_text(first, last):
     brief = last - first < 600  # (seconds: the minutes alone would say little)
     first, last = (utc(t if brief else t + 30, 0) for t in (first, last))
     shown = "%H:%M:%S" if brief else "%H:%M"
+    if first == last:
+        return f"{first:%Y-%m-%d}, {first:{shown}} UTC"
     if first.date() == last.date():
         return f"{first:%Y-%m-%d}, {first:{shown}} to {last:{shown}} UTC"
     return f"{first:%Y-%m-%d {shown}} to {last:%Y-%m-%d {shown}} UTC"
@@ -64,8 +66,14 @@ def times_text(first, last):
 def time_axis_name(first, last):
     """What an axis of times from ``first`` to ``last`` (MJD seconds) is called, on
     the screen and in a figure: with the day, or both."""
-    first, last = (f"{utc(at, 3):%Y-%m-%d}" for at in (first, last))
+    first, last = (f"{utc(at, 3):%Y-%m-%d}" for at in (first, _within_the_day(first, last)))
     return f"UTC · {first}" + (f" – {last}" if last != first else "")
+
+
+def _within_the_day(first, last):
+    """Where times from ``first`` on end, if ``last`` is their end: midnight, to the
+    millisecond, is the end of the day before and not of the one that begins."""
+    return max(first, last - 1e-3)
 
 
 # Seconds between the times along an axis, from which the first with room is taken
@@ -80,7 +88,7 @@ def round_times(first, last, step):
 
 def on_one_day(times):
     """Whether all of the ``times`` (ascending) are: else the day stands before each."""
-    return not len(times) or times[0] // 86400 == times[-1] // 86400
+    return not len(times) or times[0] // 86400 == _within_the_day(times[0], times[-1]) // 86400
 
 
 def time_step(first, last, room, room_of_minutes):
@@ -104,16 +112,22 @@ def time_texts(times, step):
     that allows, with the day before them where they run into another."""
     # (parts of a second with as many digits as they need)
     digits = 0 if step >= 1 else min(6, int(np.ceil(-np.log10(step) - 1e-9)))
+    day = "" if on_one_day(np.round(np.sort(times), digits)) else "%m-%d "
     try:
         times = [utc(t, digits) for t in times]
     except (OverflowError, ValueError):
         return [f"{t:.0f}" for t in times]
     if step >= 86400:
         return [f"{t:%Y-%m-%d}" for t in times]
-    day = "%m-%d " if len({t.date() for t in times}) > 1 else ""
     if step >= 1:
         return [t.strftime(day + ("%H:%M" if step >= 60 else "%H:%M:%S")) for t in times]
     return [t.strftime(day + "%H:%M:%S.%f")[: digits - 6 or None] for t in times]
+
+
+def unit_in(name):
+    """The unit that the ``name`` of an axis ends with, if it does: "Jy" of
+    "Intensity (Jy)"."""
+    return name[name.rindex("(") + 1 : -1] if name.endswith(")") and "(" in name else ""
 
 
 def digits_apart(values, least=2, most=6):
