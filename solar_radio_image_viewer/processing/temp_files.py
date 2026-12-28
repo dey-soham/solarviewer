@@ -144,7 +144,8 @@ def _running(pid):
         return True
 
 
-def _size(path):
+def size_of(path):
+    """How many bytes the file ``path`` has, or all files in the folder."""
     if os.path.isdir(path) and not os.path.islink(path):
         return sum(
             os.path.getsize(os.path.join(root, name))
@@ -158,7 +159,7 @@ def _size(path):
 def _remove(path):
     """Remove a file or folder; its size in bytes (0 if it couldn't be)."""
     try:
-        size = _size(path)
+        size = size_of(path)
         if os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path)
         else:
@@ -260,7 +261,7 @@ def trim_cache(cache_dir, max_age_days=CACHE_MAX_AGE_DAYS, max_bytes=CACHE_MAX_B
                     if os.path.isdir(path)
                     else [os.path.getmtime(path)]
                 )
-                entries.append([used, _size(path), path])
+                entries.append([used, size_of(path), path])
             except OSError:
                 continue
     except OSError:
