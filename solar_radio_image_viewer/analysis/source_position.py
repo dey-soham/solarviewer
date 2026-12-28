@@ -791,7 +791,7 @@ class SourcePositionPage(CurvesPage):
             jumps += self._said_of_jumps(f"{of} at {track.name}" if self._by_frequency else of, track, region)
         head = [
             *self.said_first(()), *(self.said_of(region) for region in there if region is not None),
-            *self._said_of_places(there, True),
+            *self._said_of_places(there, True), *self._said_of_broken(there, "the straight lines"),
             "Outwards: the slope of the distance from the Sun's centre against time; below zero inwards",
             "Speed and direction: in the plane of the sky (projected), from the slopes of Solar X and Solar Y against time; the "
             "direction from solar north through east",
