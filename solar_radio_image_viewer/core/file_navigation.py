@@ -893,8 +893,9 @@ class FileNavigationMixin:
 
         def current():
             """Whether this is the newest listing (an older one may end
-            after it), of the folder the tab still steps through."""
-            return thread is self._populate_thread and self._remote_base_dir == folder
+            after it), of the folder the tab still steps through, if it is
+            not closed."""
+            return not sip.isdeleted(self) and thread is self._populate_thread and self._remote_base_dir == folder
 
         def on_listed(entries):
             if current():
@@ -922,10 +923,7 @@ class FileNavigationMixin:
         folder, FITS or CASA."""
         self._remote_file_list = images_listed(entries)
         self._filter_server_images()
-        try:
-            self._update_nav_buttons()
-        except RuntimeError:
-            pass  # (the tab was closed meanwhile)
+        self._update_nav_buttons()
 
     def _filter_server_images(self):
         """The file list: the images of the server's folder that match the

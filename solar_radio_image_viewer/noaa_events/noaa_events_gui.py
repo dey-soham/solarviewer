@@ -1545,6 +1545,7 @@ def show_noaa_events_viewer(parent=None, initial_date: Optional[date] = None):
 
 def main():
     """The command viewsolaractivity."""
+    from ..crash_handler import look_after
     from ..ui.app import create_app
     from ..ui.qt_exit import close_on_interrupt
     from ..utils.command_line import command, utc
@@ -1560,6 +1561,7 @@ def main():
 
     app = create_app(args.theme)
     viewer = show_noaa_events_viewer(initial_date=args.time)  # (kept, or it would go again)
+    look_after(viewer, "the Solar activity window")
     close_on_interrupt(viewer)
     code = app.exec_()
     # What is left is waiting on a socket, and has nothing to save: Python would

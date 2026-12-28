@@ -15,6 +15,7 @@ import math
 import os
 
 from matplotlib.colors import is_color_like
+from PyQt5 import sip
 
 from ..coordinates.sun_globe import SPACINGS
 from ..dialogs.form import LINE_STYLES
@@ -121,7 +122,7 @@ def _others_on(server, state):
 
 def _with_its_difference(pane):
     """What an image of a server is less is known once its folder is listed."""
-    if pane.difference is not None and pane.compared is None:
+    if not sip.isdeleted(pane) and pane.difference is not None and pane.compared is None:
         pane.set_difference(pane.difference)
 
 

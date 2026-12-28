@@ -313,8 +313,6 @@ class PictureGrid(QAbstractScrollArea):
             self.cursor_at, self._keyed = -1, False
         if not self.cells.holds(self._anchor):
             self._anchor = -1
-        if not self.cells.holds(self.under):
-            self.under = -1
 
     def set_current(self, number):
         """The image on screen."""
@@ -435,6 +433,7 @@ class PictureGrid(QAbstractScrollArea):
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + away.x())
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() + away.y())
         self.viewport().update()
+        self._look_again()
         self.moved.emit()
 
     def steady(self):
@@ -944,6 +943,11 @@ class PictureGrid(QAbstractScrollArea):
             self._refresh((before, number))
             self.looked_at.emit(number)
 
+    def _look_again(self):
+        """Others may have come under the mouse, which rests, or none."""
+        if self.under >= 0:
+            self._look_at(self._picture_at(self.viewport().mapFromGlobal(self.cursor().pos())))
+
     def viewportEvent(self, event):
         if event.type() == QEvent.Leave:
             self._look_at(-1)
@@ -1063,8 +1067,7 @@ class PictureGrid(QAbstractScrollArea):
         else:
             view.scroll(dx, dy, area)
             self._refresh_headings()
-        if self.under >= 0:  # (others came under the mouse)
-            self._look_at(self._picture_at(view.mapFromGlobal(self.cursor().pos())))
+        self._look_again()
         self.moved.emit()
 
     def resizeEvent(self, event):
