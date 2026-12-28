@@ -301,7 +301,8 @@ SECTIONS = (
             "Or drag an end of the bar under the histogram, or type the two values. A double-click on the histogram "
             "takes the full range.",
             Item("Each image has a range of its own by the rule that is chosen. **Same range for all images** gives them "
-                 "one, so that their brightness can be compared as you go through them.",
+                 "one, so that their brightness can be compared as you go through them. To have the numbers of this image "
+                 "for all of them, press `Enter` in one of the two fields first.",
                  "Image > Range > Same range for all images"),
         )),
         Heading("Colours"),
