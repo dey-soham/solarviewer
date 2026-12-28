@@ -100,6 +100,7 @@ from ..ui.widgets import (
     PathEdit,
     as_typed,
     discard,
+    elided_path,
     link_button,
     segmented,
     toggle_row,
@@ -231,17 +232,17 @@ def run_stage_text(log):
     "": the rows take the bar to 100%, and the writing comes after them."""
     stage = log.info.get("stage")
     if stage == "writing":
-        return "Writing the FITS file…"
+        return "Writing the FITS file"
     if stage == "plotting":
-        return "Drawing the plot…"
+        return "Drawing the plot"
     if stage == "done":
-        return "Finishing…"
+        return "Finishing"
     if log.total > 0:
-        return "Finishing the spectrum…" if log.done >= log.total else ""
+        return "Finishing the spectrum" if log.done >= log.total else ""
     if stage == "reading":
-        return f"Opening {count_sets(log.info.get('found'))}…"
+        return f"Opening {count_sets(log.info.get('found'))}"
     if stage in ("inputs", "plan"):
-        return "Preparing the data…"
+        return "Preparing the data"
     return ""
 
 
@@ -1687,6 +1688,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._viewer_timer.setSingleShot(True)
         self._viewer_timer.timeout.connect(self._viewer_started)
         self._setup_ui()
+        self._bring_settings(False)  # (before they are drawn for the first time)
         self._load_settings()
         self._wire()
         set_hand_cursor(self)
@@ -1730,6 +1732,7 @@ class DynamicSpectraDialog(WorkWindow):
         """The large part: the card of an earlier job, one page at a time, and
         under it the log of the last run, folded."""
         whole = QWidget()
+        self.set_result(whole)  # (first: a widget is dressed anew each time that it is moved with what holds it)
         column = QVBoxLayout(whole)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -1744,10 +1747,16 @@ class DynamicSpectraDialog(WorkWindow):
         column.addWidget(self.resume_bar)
 
         self.pages = QStackedWidget()
-        self.empty_page = EmptyPage()
+        column.addWidget(self.pages, 1)
+
+        def page(new):
+            self.pages.addWidget(new)
+            return new
+
+        self.empty_page = page(EmptyPage())
         self.empty_page.form.pathRequested.connect(self.data_chosen)
         self._offered = None  # what the empty page says now
-        self.get_page = Page("You will get")
+        self.get_page = page(Page("You will get"))
         self.scan_spinner, self.scan_label = self.get_page.spinner, self.get_page.text
         self._remarks = QVBoxLayout()
         self._remarks.setSpacing(SPACE_S)
@@ -1758,13 +1767,13 @@ class DynamicSpectraDialog(WorkWindow):
         column_of_page.addWidget(self.coverage, 3)
         column_of_page.addWidget(self.get_facts)
         column_of_page.addStretch(1)
-        self.connect_page = Page("The server")
+        self.connect_page = page(Page("The server"))
         self.connect_page.spinner.show()
         stop = self.connect_page.add_action("Stop", self._stop_connecting)
         stop.setToolTip("Give up connecting")
         self.connect_page.offer(stop)
         self.connect_page.column.addStretch(1)
-        self.trouble_page = Page("The data could not be read")
+        self.trouble_page = page(Page("The data could not be read"))
         self.software_btn = self.trouble_page.add_action("Give the path of one…", lambda: self._show_field("container"))
         self.software_btn.setToolTip("The field Container, under How it runs")
         self.again_btn = self.trouble_page.add_action("Try again", self._scan_soon)
@@ -1772,7 +1781,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.sign_in_btn = self.trouble_page.add_action("Sign in again…", self._connect_dialog)
         self.sign_in_btn.setToolTip("The server may want a password or a code")
         self.trouble_page.column.addStretch(1)
-        self.run_page = Page()
+        self.run_page = page(Page())
         self.status_label = self.run_page.text
         self.run_page.note.setToolTip("How long it has taken so far")
         self.run_sign_in_btn = self.run_page.add_action("Sign in again…", self._connect_dialog)
@@ -1789,9 +1798,6 @@ class DynamicSpectraDialog(WorkWindow):
         self.run_page.column.addWidget(self.run_facts)
         self.run_page.column.addWidget(self.plot_picture, 1)
         self.run_page.column.addStretch(0)
-        for page in (self.empty_page, self.connect_page, self.get_page, self.trouble_page, self.run_page):
-            self.pages.addWidget(page)
-        column.addWidget(self.pages, 1)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("Console")
@@ -1814,7 +1820,6 @@ class DynamicSpectraDialog(WorkWindow):
         self._left = column
         self.log_section.heading.toggled.connect(self._log_folded)
         self._log_folded(self.log_section.is_open())
-        self.set_result(whole)
 
     def _setting(self, key, field, note=None, block=None):
         """``field`` is that of the setting ``key``, which can be wrong; the line
@@ -2908,7 +2913,8 @@ class DynamicSpectraDialog(WorkWindow):
         """The settings come with the data, or once reading it takes a moment (not
         with each letter of a path), and beside the titles of the blocks stands
         what is set in them."""
-        self.show_row(self.data_name, not self._away())
+        if self.data_name.isHidden() != self._away():
+            self.show_row(self.data_name, not self._away())
         if self.pages.currentWidget() in (self.empty_page, self.connect_page):
             self._bring_settings(False)
         elif not self._scanning or time.monotonic() - self._scan_begun >= SETTINGS_AFTER_S:
@@ -3232,14 +3238,14 @@ class DynamicSpectraDialog(WorkWindow):
     def _data_menu(self):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)  # (the whole paths)
-        menu.addAction("Folder of Measurement Sets…", self._browse_folder)
-        menu.addAction("One or more Measurement Sets…", self._browse_files)
+        menu.addAction("Choose a folder…", self._browse_folder)
+        menu.addAction("Several Measurement Sets…", self._browse_files)
         now = self.data_edit.text().strip()
         lately = [path for path in MEASUREMENT_SETS.paths() if path != now][:LATELY]
         if lately:
             menu.addSeparator()
         for path in lately:
-            action = menu.addAction(menu.fontMetrics().elidedText(told_path(path), Qt.ElideMiddle, 360).replace("&", "&&"))
+            action = menu.addAction(elided_path(menu.fontMetrics(), told_path(path), 360).replace("&", "&&"))
             action.setToolTip(as_typed(path))
             action.triggered.connect(lambda _=False, path=path: self.data_chosen(path))
         return menu
@@ -3727,7 +3733,7 @@ class DynamicSpectraDialog(WorkWindow):
             self._tick_timer.start(1000)
         else:
             self._tick_timer.stop()
-        self.start_job({STARTING: "Starting", DOWNLOADING: "Downloading the result"}.get(state, self.JOB), self._stop_run)
+        self.start_job("Downloading the result" if state == DOWNLOADING else self.JOB, self._stop_run)
         self.stop_btn.setToolTip(stop)
         self._tick()
         self._update_state()
@@ -3742,8 +3748,13 @@ class DynamicSpectraDialog(WorkWindow):
         self._offer_resume()  # (the others that were left on the server)
 
     def _say_run(self, figure, text="", tone=None):
-        """What the page of the run says."""
-        self.run_page.heading.setText(self.JOB)
+        """What the page of the run says: where it is, and what it is at (how far,
+        and the time left, are in the foot)."""
+        if self._state in (REMOTE, DOWNLOADING) or self._is_server():
+            host = server_name(self._conn) if self._conn is not None else "the server"
+            self.run_page.heading.setText(f"{'From' if self._state == DOWNLOADING else 'On'} {host}")
+        else:
+            self.run_page.heading.setText("On this computer")
         self.run_page.say(figure, text, tone)
 
     def _log(self, text):
@@ -4028,7 +4039,7 @@ class DynamicSpectraDialog(WorkWindow):
         self._remote_result = remote_path
         self._enter(DOWNLOADING)
         self._show_title("Downloading")
-        self._say_run("Downloading", f"The spectrum is made. It is copied to {told_folder(self._p['download_dir'])}")
+        self._say_run("The spectrum is made", f"It is copied to {told_folder(self._p['download_dir'])}")
         self._fetch = _Fetch(
             self._remote(), self._conn, self._handle, self._p["download_dir"],
             self._p["saveplot"],
@@ -4241,23 +4252,18 @@ class DynamicSpectraDialog(WorkWindow):
         lost = silent or remote and self._unknown_reason and self._unknown_node is None
         goes_on = known and not lost and not self._stopping
         stage = run_stage_text(log)
-        share = f"{100 * log.done / log.total:.0f}%" if log.total > 0 else ""
         lines = []
         if self._stopping:
             figure = "Stopping…"
         elif pending:
             figure = "In the queue"
             lines.append(f"Waiting in the Slurm queue{queue_text(self._slurm_reason)}")
-        elif stage and log.total <= 0:
-            figure = "Starting"
-            lines.append(stage)
         elif stage:
-            figure = "Almost done"
-            lines.append(stage)
-        elif share:
-            figure = share + (" when last seen" if lost else "")
-            what = "autocorrelations" if log.info.get("autocorr") else "baselines"
-            lines.append(f"Averaging the {what} of {count_sets(log.info.get('ms') or log.info.get('found'))}")
+            figure = stage
+        elif log.total > 0:
+            figure = f"Averaging the {'autocorrelations' if log.info.get('autocorr') else 'baselines'}"
+            if lost:
+                lines.append(f"{100 * log.done / log.total:.0f}% done when last seen")
         elif not known:  # (picked up again, and not answered for yet)
             figure = "No answer yet" if silent else "Job not found" if self._gave_up else "Asking the server"
             lines += [] if silent or self._gave_up else ["How the job is doing is known in a moment"]
@@ -4340,15 +4346,19 @@ class DynamicSpectraDialog(WorkWindow):
         info, handle, facts = self._runlog.info, self._handle, []
         if info.get("ntime") and info.get("nfreq"):
             facts.append(("Makes", f"{info['ntime']:,} times × {info['nfreq']:,} channels", ""))
+        sets = info.get("ms") or info.get("found")
+        if sets:
+            facts.append(("From", count_sets(sets) if sets > 1 else "One Measurement Set", ""))
         fits = self._params.get("outfits", "")
         if self._state == REMOTE and handle is not None:
-            job = ("Job", f"Slurm job {handle.pid_or_slurm_id} on {handle.host}", "") if handle.mode == "slurm" else (
-                "Runs on", handle.host, "")
-            facts += [("File", posixpath.basename(fits), fits), job, ("Its log", handle.log_path, "")]
+            facts.append(("File", posixpath.basename(fits), fits))
+            if handle.mode == "slurm":
+                facts.append(("Slurm job", handle.pid_or_slurm_id, ""))
+            facts.append(("Its log", handle.log_path, ""))
         else:
             facts.append(("File", os.path.basename(fits), as_typed(fits)))
             if info.get("ncpu"):
-                facts.append(("Runs on", f"this computer, {info['ncpu']} CPU{'s' if info['ncpu'] != 1 else ''}", ""))
+                facts.append(("CPUs", str(info["ncpu"]), ""))
         self.run_facts.say(facts)
 
     # --- ending

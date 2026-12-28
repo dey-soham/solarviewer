@@ -21,6 +21,7 @@ Pieces every window is built from, so they all read the same way.
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
 - ``WrappedLabel``: one that wraps its text, inside a path or an address too
 - ``NameLabel``: the name of a field beside it, with the field's tooltip
+- ``linked``: a label of words with links in them
 - ``as_typed``: a file's name, or other words that are not ours, for a tooltip
   or a message
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
@@ -64,7 +65,7 @@ from PyQt5.QtWidgets import (
 
 from .controls import Segments
 from .geometry import fit_width_to_text
-from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, STATUS_DOT, set_tone, theme_manager
+from .styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, STATUS_DOT, set_tone, theme_manager, themed
 
 
 def dialog_layout(dialog):
@@ -455,6 +456,19 @@ class WrappedLabel(QLabel):
 
     def minimumSizeHint(self):
         return QSize(0, super().minimumSizeHint().height())  # (not as wide as its longest word)
+
+
+def linked(text, links):
+    """A label of ``text`` with a link, (name, address), in the place of each {}."""
+    label = QLabel()
+    label.setWordWrap(True)
+    label.setOpenExternalLinks(True)
+    label.setTextInteractionFlags(Qt.TextBrowserInteraction)  # (to be copied, too)
+    # (a label keeps the link colour it first laid out with)
+    themed(label, lambda palette: label.setText(text.format(*(
+        f'<a href="{address}" style="color: {palette["accent_text"]}">{name}</a>' for name, address in links
+    ))))
+    return label
 
 
 class NameLabel(QLabel):

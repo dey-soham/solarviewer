@@ -45,6 +45,7 @@ HELIOVIEWER, SOLAR_ACTIVITY, SPECTRUM, LIGHT_CURVES, OPEN, CONNECT, CALIBRATION,
 LARGE_PICTURE = "large picture"  # one of Solar activity in a window of its own
 GET_DATA = "get data"
 CONVERT = "convert files"
+MESSAGES = "messages"
 MOVE_SUN = "move the sun"  # the window
 MEASUREMENT_SETS = "measurement sets"
 
@@ -56,6 +57,7 @@ WINDOWS = {
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
     "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN, "DynamicSpectraDialog": MEASUREMENT_SETS,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
+    "LogConsole": MESSAGES,
 }
 
 GROUPS = (
@@ -276,6 +278,13 @@ GROUPS = (
         Row(("F5",), "Read it again"),
         Row(("Ctrl+S", "Ctrl+E"), "Save the lines as CSV"),
     ), LOG_FILES),
+    Group("Messages of SolarViewer", (
+        Row(("Ctrl+F",), "Search; or just type"),
+        Row(("Down",), "From the search to the messages"),
+        Row(("Esc",), "Show all messages again; with all of them there, close the window"),
+        Row(("End",), "Go to the latest message, which stays in view as more come"),
+        Row(("Ctrl+C",), "Copy the text selected"),
+    ), MESSAGES),
     Group("Save video", (
         Row(("Ctrl+Enter",), "Make the video"),
         Row(("Space",), "Take the frame of the list, or leave it out"),
