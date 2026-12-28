@@ -224,45 +224,25 @@ def _figure(painter, colours):
         _box(painter, (38, 95 + 7 * n, wide, 2.2), "#b9bac4", 1)
 
 
-def _data(painter, colours):
-    """The Sun as other telescopes saw it, on the X-rays of the day."""
-    _box(painter, (0, 0, WIDTH, HEIGHT), colours["surface"])
-    size, top = 42, 10
-    for n in range(4):
-        left = 10 + n * (size + 6.6)
-        painter.save()
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(left, top, size, size), 3, 3)
-        painter.setClipPath(path, Qt.IntersectClip)
-        _box(painter, (left, top, size, size), SKY)
-        x, y = left + size / 2, top + size / 2
-        if n == 0:  # (SDO/AIA 171 Å)
-            disk(painter, x, y, 19, (0, "#8a5d17"), (0.72, "#b98228"), (0.8, "#8a5d17"), (1, "#00000000"))
-            glow(painter, x - 5, y - 4, 5, "#ffd98a", 0.8)
-            glow(painter, x + 7, y + 5, 3.5, "#ffd98a", 0.7)
-        elif n == 1:  # (304 Å)
-            disk(painter, x, y, 17, (0, "#a3321a"), (0.82, "#d1512c"), (0.88, "#8a2a14"), (1, "#00000000"))
-            glow(painter, x + 4, y - 5, 4, "#ffb08a", 0.8)
-        elif n == 2:  # (sunspots)
-            disk(painter, x, y, 15.5, (0, "#e9e2d2"), (0.75, "#cfc5ae"), (1, "#8f8672"))
-            for spot, tall, radius in ((-5, -4, 1.6), (-2.4, -3.4, 1.0), (6, 5, 1.4)):
-                disk(painter, x + spot, y + tall, radius, (0, "#2a241c"), (1, "#5a5142"))
-        else:  # (a coronagraph)
-            disk(painter, x, y, 26, (0, "#4a76c8"), (0.45, "#33589f"), (1, "#0a1226"))
-            glow(painter, x + 11, y - 9, 11, "#9fc2ff", 0.75)
-            disk(painter, x, y, 8.5, (0, "#0a1226"), (1, "#0a1226"))
-            painter.setPen(QPen(QColor("#ffffff"), 0.8))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawEllipse(QPointF(x, y), 4.2, 4.2)
-            painter.setPen(Qt.NoPen)
-        painter.restore()
-    _line(painter, colours["edge"], [(10, 106), (WIDTH - 10, 106)], 1)
-    _line(painter, colours["info"],
-          _curve((10, 62, WIDTH - 20, 42), (0.12, 0.3), (0.38, 0.95), (0.7, 0.45), floor=0.1), 1.5)
-    _line(painter, colours["accent_text"], [(82, 60), (82, 106)], 1.4)
+def _spectrum(painter, colours):
+    """A dynamic spectrum with the time and the frequency of an image, and the image."""
+    x, y = np.meshgrid(np.linspace(0, 1, WIDTH), np.linspace(0, 1, HEIGHT))
+    bright = 0.1 + 0.05 * y
+    for peak, height in ((0.1, 0.35), (0.3, 0.85), (0.38, 0.5), (0.72, 0.3)):
+        late = x - peak - 0.13 * y ** 1.7
+        bright += height * np.where(late < 0, np.exp(late / 0.012), np.exp(-late / (0.02 + 0.07 * y)))
+    _values(painter, (0, 0, WIDTH, HEIGHT), np.clip(bright, 0, 1), "inferno")
+    at, place = QPointF(75, 62), (128, 26, 64, 64)
+    _line(painter, "#c0000000", [(at.x(), 0), (at.x(), HEIGHT)], 3.4)
+    _line(painter, "#ffffff", [(at.x(), 0), (at.x(), HEIGHT)], 1.4)
+    _line(painter, "#ffffff", [(at.x() + 5, at.y()), (place[0], at.y())], 1.2)
+    disk(painter, at.x(), at.y(), 5.5, (0, "#ffffff"), (1, "#ffffff"))
+    disk(painter, at.x(), at.y(), 3.5, (0, "#5040c4"), (1, "#5040c4"))
+    _box(painter, (place[0] - 2, place[1] - 2, place[2] + 4, place[3] + 4), "#ffffff", 3)
+    _radio(painter, place, 0.6, 0.4, 0.13)
 
 
 PICTURES = {
     "window": _window, "composite": _composite, "strip": _strip, "all images": _all_images,
-    "curves": _curves, "measure": _measure, "figure": _figure, "data": _data,
+    "curves": _curves, "measure": _measure, "spectrum": _spectrum, "figure": _figure,
 }
