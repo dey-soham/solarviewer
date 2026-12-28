@@ -477,22 +477,22 @@ class SpectraMenusMixin:
             show_error(self, "Could not open Get data", "Its window could not be made.", e)
 
     def createSpectra(self):
-        """Create dynamic spectra, a program of its own: SolarViewer starts it if
-        this window is one of its own, so that there is one of them."""
+        """Dynamic spectra from Measurement Sets, a program of its own: SolarViewer starts
+        it if this window is one of its own, so that there is one of them."""
         if self.link.send({"start_tool": "create_dynamic_spectra"}):
-            self.statusBar().showMessage("Create dynamic spectra is opening", 8000)
+            self.statusBar().showMessage("The window that makes dynamic spectra is opening", 8000)
             return
         try:
-            with busy("Opening Create dynamic spectra…", self):
+            with busy("Opening the window that makes dynamic spectra…", self):
                 subprocess.Popen(
                     [sys.executable, "-m", "solar_radio_image_viewer.pipeline.launch",
                      "create_dynamic_spectra", self.current_theme],
                     start_new_session=True, env=own_environment(), cwd=os.path.expanduser("~"),
                 )
         except OSError as e:
-            show_error(self, "Could not open Create dynamic spectra", "The program could not be started.", e)
+            show_error(self, "Could not open the window that makes dynamic spectra", "The program could not be started.", e)
             return
-        self.statusBar().showMessage("Create dynamic spectra is opening", 8000)
+        self.statusBar().showMessage("The window that makes dynamic spectra is opening", 8000)
 
     # ------------------------------------------------------------- the finder
     commandPalette = None  # while it is open
