@@ -23,6 +23,16 @@ CLOSEST = 1e-5  # of the whole axis: numbers that differ by less all look alike
 SETTLE_MS = 150
 VIEWS_KEPT = 50  # to go back to
 _ARROWS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}
+# What somebody can change of a plot, here and in Matplotlib's form: of its axes, of
+# its curves and of its images, by the names of what gets it and sets it
+_CHANGED = {
+    "axes": ("xscale", "yscale", "xlim", "ylim", "title", "xlabel", "ylabel"),
+    "lines": (
+        "label", "linestyle", "drawstyle", "linewidth", "color",
+        "marker", "markersize", "markerfacecolor", "markeredgecolor",
+    ),
+    "images": ("label", "cmap", "clim", "interpolation"),
+}
 
 
 class PlotMoves(QObject):
@@ -42,6 +52,7 @@ class PlotMoves(QObject):
         self._whole = {}  # axes -> their limits as they were drawn
         self._first = ([], [])  # of axes that share their x, or their y, the one that moves it for all
         self._before = []  # the views gone from, each as _whole
+        self._drawn = {}  # what of _CHANGED the figure had as it was drawn
         self._drag = None  # (button, axes, where it is, in pixels, whether it has moved)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS)
         self._settle.timeout.connect(self._come_to_rest)
@@ -62,6 +73,7 @@ class PlotMoves(QObject):
         self._settle.stop()
         self._drag = None
         self._before = []
+        self._drawn = _as_it_is(self.canvas.figure)
         self._whole = self._now(ax for ax in self.canvas.figure.axes if ax.get_visible() and ax.get_navigate())
         for first, shared in zip(self._first, ("get_shared_x_axes", "get_shared_y_axes")):
             first.clear()
@@ -115,6 +127,16 @@ class PlotMoves(QObject):
         """The limits were set in that form: what they show is the whole now."""
         self._whole = self._now(self._whole)
         self.changed.emit()
+
+    def repeat_on(self, figure):
+        """``figure`` shows the same, drawn anew: it gets what somebody has changed
+        of this one since it was drawn, its view and what was set in that form."""
+        for (number, kind, at, name), value in _as_it_is(self.canvas.figure).items():
+            if self._drawn.get((number, kind, at, name)) != value:
+                getattr(_artists(figure.axes[number], kind)[at], f"set_{name}")(value)
+        for ax, seen in zip(figure.axes, self.canvas.figure.axes):
+            if seen.get_legend() is not None and ax.get_legend() is None:
+                ax.legend()  # (one that the form has made, of the names given there)
 
     def _show(self, view):
         for ax, (xlim, ylim) in view.items():
@@ -316,6 +338,21 @@ class _NoToolbar:
         form = getattr(self._moves.canvas, "_fedit_dialog", None)
         if form is not None:
             form.close()  # (it is about axes that are gone)
+
+
+def _artists(ax, kind):
+    return [ax] if kind == "axes" else getattr(ax, kind)
+
+
+def _as_it_is(figure):
+    """What of _CHANGED ``figure`` has: (which axes, its kind, which of these, what) -> it."""
+    return {
+        (number, kind, at, name): getattr(artist, f"get_{name}")()
+        for number, ax in enumerate(figure.axes)
+        for kind, names in _CHANGED.items()
+        for at, artist in enumerate(_artists(ax, kind))
+        for name in names
+    }
 
 
 def _grid_of(ax):

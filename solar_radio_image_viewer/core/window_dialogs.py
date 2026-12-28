@@ -131,7 +131,7 @@ class WindowDialogsMixin:
                 if not self._closing_after:  # (else it is about to close, and this window after it)
                     self._video_dialog.come_back()
             else:
-                with busy("Opening Create video…", self):
+                with busy("Opening Save video…", self):
                     from ..video.dialog import VideoCreationDialog
 
                     self._video_dialog = video = VideoCreationDialog(self, self._current_file())
@@ -145,8 +145,8 @@ class WindowDialogsMixin:
             if only:
                 self._video_dialog.take_only(only, limits)
         except Exception:
-            logger.exception("Could not open Create video")
-            show_error(self, "Could not open Create video", OPEN_FAILED, traceback.format_exc())
+            logger.exception("Could not open Save video")
+            show_error(self, "Could not open Save video", OPEN_FAILED, traceback.format_exc())
 
     def show_noaa_events_viewer(self):
         """Show the NOAA Solar Events Viewer."""
