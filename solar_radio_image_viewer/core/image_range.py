@@ -73,10 +73,14 @@ _ends = OrderedDict()  # (path, Reading, Look) -> its Ends, None for an image wi
 
 def read_as(pane):
     """How the images of ``pane`` are read for what is found from their values:
-    the pictures.Reading, what of the Look changes them, and the difference
-    they are of."""
-    look = pane.look(pane._shown_display())
-    made = Look(radial=look.radial, centre=look.centre if look.radial != "off" else None, subtract=look.subtract)
+    the pictures.Reading, what of the Look changes them (as PlaybackMixin.look
+    has it, also while a new image is not drawn yet), and the difference they
+    are of."""
+    made = Look()
+    if pane.look_to_come() is None:
+        radial = pane.radial_filter
+        round_what = None if radial == "off" or pane.solar_disk_auto_compute else pane.solar_disk_center
+        made = Look(radial=radial, centre=round_what, subtract=pane.background_subtracted)
     return pane.reading()._replace(sun=False, grid=""), made, pane.difference
 
 

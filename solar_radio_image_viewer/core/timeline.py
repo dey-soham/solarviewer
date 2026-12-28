@@ -61,6 +61,7 @@ MEASURE_MS = 600  # the images are measured once nothing has moved for this long
 MANY = 200  # images: of so many it is said that their times are being read
 NAMES_AT_ONCE = 1000  # files whose names are read before their folder is shown, in some 20 ms: more are on a thread
 WHOLE, NAME_WIDTH = "whole image", 24  # what the curve is of; a region's name in no more letters
+SHORT_NAME = 9  # ... and on the page Time, where it stands beside another word
 GROWING_MS = 1000  # a file still being written is looked at again after this long
 # While images play, or their folder is followed, some may be written again
 # under their names: their files are looked at after so long (s), or after so
@@ -519,8 +520,17 @@ class PaneTimeline(QObject):
         pane = self._pane
         if self.along_planes:
             return pane.plane if pane.passing is None else pane.passing.step
-        place = pane.place_on_screen()
+        return self._file_at(pane.place_on_screen())
+
+    def _file_at(self, place):
         return self._files[place] if 0 <= place < len(self._files) else None
+
+    def own_name(self):
+        """What the pane's own image is called along the track, whichever is on
+        screen: its time, or its number; "" if it is not there."""
+        pane = self._pane
+        step = pane.plane if self.along_planes else self._file_at(pane._file_list_index)
+        return self.name_of(step) if self.place(step) >= 0 else ""
 
     def _take_files(self):
         """There are other files: what their headers say is read on a thread.
@@ -1126,11 +1136,15 @@ class PaneTimeline(QObject):
 
     def _region_name(self):
         """What of the images is measured, in two or three words."""
-        region, regions = self._pane.selected_region, self._pane.regions
         if self._of is None or self._of.region is None:
             return WHOLE
+        return self._name_among_regions() or "region"
+
+    def _name_among_regions(self):
+        """What the selected region is called where there are others, else ""."""
+        region, regions = self._pane.selected_region, self._pane.regions
         if len(regions) < 2 or region not in regions:
-            return "region"
+            return ""
         return region.name if len(region.name) <= NAME_WIDTH else f"{region.name[:NAME_WIDTH - 1].rstrip()}…"
 
     def state(self):
@@ -1405,11 +1419,12 @@ class PaneTimeline(QObject):
         )
         self.measured_in = _choice(menu, "Measured", [
             (False, "Of the whole image", "Whole image", "The curve is of all of each image"),
-            (True, "Of the selected region", "Selected region",
+            (True, "Of the selected region", "Region",
              "The curve is of the region selected on the image, and of the whole image while there is none"),
         ], self._choose_region)
         self.scalings = _choice(
-            menu, "Scale", [(name, text, None, tip) for name, text, tip in SCALINGS], self._choose_scaling
+            menu, "Scale", [(name, text, "Log" if name == "log" else None, tip) for name, text, tip in SCALINGS],
+            self._choose_scaling
         )
         menu.addSeparator()
         hide = menu.addAction("Hide timeline")
@@ -1421,8 +1436,11 @@ class PaneTimeline(QObject):
     def refresh_choices(self):
         """The menu, and the page Time, say how things are."""
         self.curves[self.quantity].setChecked(True)
-        self.measured_in[self._by_region].setChecked(True)
         self.scalings[self._scaling].setChecked(True)
+        name, of_it = self._name_among_regions(), self.measured_in[True]
+        of_it.setText(f"Of {name}" if name else "Of the selected region")
+        of_it.setIconText(name if 0 < len(name) <= SHORT_NAME else "Region")
+        self.measured_in[self._by_region].setChecked(True)
 
     def why_not_follow(self):
         """Why the folder cannot be followed, "" where it can."""

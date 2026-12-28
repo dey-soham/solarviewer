@@ -1395,24 +1395,20 @@ class PlaybackMixin:
 
     Host attributes/methods used:
 
-    ``background_subtracted``, ``canvas``, ``composite_to_come``, ``converted_to``,
-    ``current_image_data``, ``current_rms_box``,
-    ``curtain``, ``difference``, ``difference_of``, ``dir_entry``, ``figure``, ``_file_list``,
-    ``_file_list_index``, ``_file_pos_label``, ``image_info_label``,
-    ``image_plot``, ``image_stats_table``, ``image_summary_values``,
-    ``_last_norm_params``, ``layer_numbers``, ``levels``, ``_levels_data_ref``,
-    ``_load_target_size``, ``look_to_come``, ``name_layers``, ``observation_time``, ``page``, ``painted_composite``,
-    ``plane``, ``plane_count``, ``planes``, ``plane_stepper``, ``plot_title``,
-    ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
-    ``saved_as``, ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
-    ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``,
-    ``stats_table``, ``stokes_combo``, ``sun_grid_style``, ``sun_limit``,
-    ``_sync_levels``, ``threshold``, ``timeline``
+    ``background_subtracted``, ``canvas``, ``composite_to_come``, ``converted_to``, ``current_image_data``,
+    ``current_rms_box``, ``cursor_readout``, ``curtain``, ``difference``, ``difference_of``, ``dir_entry``,
+    ``figure``, ``_file_list``, ``_file_list_index``, ``_file_pos_label``, ``image_plot``, ``image_summary_meta``,
+    ``_last_norm_params``, ``levels``, ``_load_target_size``, ``look_to_come``, ``name_layers``, ``name_own_image``,
+    ``numbers_of_label``, ``observation_time``, ``page``, ``painted_composite``, ``plane``, ``plane_count``,
+    ``plane_stepper``, ``planes``, ``plot_title``, ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
+    ``saved_as``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``, ``shown_composite``,
+    ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``, ``stokes_combo``, ``sun_grid_style``,
+    ``sun_limit``, ``threshold``, ``timeline``
     """
 
     passing = None  # the Passing on screen before the pane's own image
     _passing_since = 0.0
-    _put_away = ()  # (a cell of the inspector, what it said of the pane's own image)
+    _said_whose = False  # the inspector says that its numbers are not of the image on screen
     _places = (None, {})  # a file list, and where each path is in it
 
     def picture_source(self, before=None):
@@ -1490,51 +1486,45 @@ class PlaybackMixin:
         first, self.passing = self.passing is None, passing
         self.curtain.show(passing.picture, passing.full_title)
         self._name_on_screen()
-        if passing.picture.range is not None:
-            self.show_range(*passing.picture.range)
         if first:
+            self.levels.hold_bars(True)
             self._refresh_cursor()
             self._passing_since = time.monotonic()
-        if not self._put_away and not (brief and time.monotonic() - self._passing_since < BRIEF_S):
-            self._put_numbers_away()
+        if passing.picture.range is not None:
+            self.show_range(*passing.picture.range)
+            self.levels.set_range(*passing.picture.range)
+        if not self._said_whose and not (brief and time.monotonic() - self._passing_since < BRIEF_S):
+            self._say_whose()
 
-    def _put_numbers_away(self):
-        """The statistics and the histogram are of the pane's own image: the
-        inspector does not say them of others."""
-        tables = self.image_stats_table, self.stats_table
-        cells = [table.item(row, 1) for table in tables for row in range(table.rowCount())]
-        values, times = self.layer_numbers()
-        cells += (self.image_info_label, *self.image_summary_values.values(), *values)
-        self._put_away = [(cell, cell.text()) for cell in (*cells, *times)]
-        for cell in cells:
-            cell.setText("—")
-        for cell in times:
-            cell.setText("")
-        self.image_info_label.setText("Measured once the images stop")
-        self.levels.set_data(None, nothing="")
-        self._levels_data_ref = None
-        self.page.regions_changed()  # (the tables of the Compare tab)
+    def _say_whose(self):
+        """The statistics and the bars of the histogram stay those of the
+        pane's own image, and where the inspector has them it says so."""
+        self._said_whose = True
+        own = self.own_label(product=False), self.timeline.own_name()
+        whose = f"Of {' at '.join(filter(None, own)) or 'the image before'}, until the images stop"
+        for label in (self.numbers_of_label, self.image_summary_meta):
+            label.setText(whose)
+            label.show()
 
     def end_passing(self):
         """The pane shows its own image from its next drawing on: the one it
         goes over to, whose numbers come with it."""
         self.passing = None
-        self._put_away = ()
         self.curtain.open()
+        self.levels.hold_bars(False)
+        self.cursor_readout.image_passes()
+        if self._said_whose:
+            self._said_whose = False
+            self.name_own_image()
 
     def show_own(self):
         """The pane's own image is on screen again, and gives the names and
-        the numbers."""
-        put_away = self._put_away
+        the range."""
         self.end_passing()
         self.canvas.draw_idle()
         self._name_on_screen()
         self.show_range(*self._last_norm_params[:2])
-        if put_away:
-            for cell, text in put_away:
-                cell.setText(text)
-            self._sync_levels(self.current_image_data, *self._last_norm_params[:2])
-            self.page.regions_changed()
+        self.levels.set_range(*self._last_norm_params[:2])
 
     def image_on_screen(self):
         """(path, title, observation time) of the image that is on screen:
@@ -1561,6 +1551,7 @@ class PlaybackMixin:
         self._file_pos_label.setText(f"{self.place_on_screen() + 1:,}/{len(self._file_list):,}")
         self.name_layers()
         self.timeline.show_place()
+        self.cursor_readout.image_passes()
         self.page.pane_passes(self)
 
     def place_on_screen(self):

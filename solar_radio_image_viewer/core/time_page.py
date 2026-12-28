@@ -4,15 +4,24 @@ what the curve of the strip under the picture is, and what can be made of them.
 """
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout
+from PyQt5.QtWidgets import (
+    QButtonGroup,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QToolButton,
+    QVBoxLayout,
+)
 
 from ..dialogs.form import readable_number
-from ..ui.controls import Choice, Section, Switch
+from ..ui.controls import Choice, Section, Segments, Switch
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_S, SPACE_XS
+from ..ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS
 from ..ui.widgets import ElidedLabel, as_typed, link_button, segmented
+from .display_page import FIELDS_AT
 
-NAMES = 76  # px: so far from the page's left edge the fields begin
 LINE = 26  # px, the height of a line of text, with or without a link in it
 # Where a movie goes at its end (as playback.GOES), its word, and what that means
 AT_THE_END = (
@@ -23,15 +32,30 @@ AT_THE_END = (
 
 
 def _row(name, field):
-    """``field`` after its ``name``, in line with those of the other rows."""
+    """``field`` after its ``name``, from where the fields of all pages begin to
+    the right edge."""
     row, label = QHBoxLayout(), QLabel(name)
     row.setSpacing(0)
+    row.addStrut(CONTROL_HEIGHT)
     label.setObjectName("Label")
-    label.setFixedWidth(NAMES)
+    label.setFixedWidth(FIELDS_AT)
     row.addWidget(label)
-    row.addWidget(field)
-    row.addStretch()
+    if field.sizePolicy().expandingDirections() & Qt.Horizontal or isinstance(field, Segments):
+        row.addWidget(field, 1)
+    else:
+        row.addWidget(field)
+        row.addStretch()
     return row
+
+
+def _segments(buttons):
+    """The ``buttons`` as one choice, as wide as there is room: each what its
+    words need, and a share of the rest."""
+    group = segmented(buttons, stretch=True)
+    group.setProperty("tight", True)
+    for place, button in enumerate(buttons):
+        group.layout().setStretch(place, button.sizeHint().width())
+    return group
 
 
 def _of_actions(actions):
@@ -43,7 +67,7 @@ def _of_actions(actions):
         button.setToolButtonStyle(Qt.ToolButtonTextOnly)
         button.setAccessibleName(action.text())
         buttons.append(button)
-    return segmented(buttons)
+    return _segments(buttons)
 
 
 class TimePageMixin:
@@ -78,7 +102,8 @@ class TimePageMixin:
         # From when to when they go: two links, to the first and to the last
         self._to_label, self._zone_label = QLabel("to"), QLabel("UTC")
         lines.addLayout(self._line(self._first_file_btn, self._to_label, self._last_file_btn, self._zone_label))
-        self._highest_label = QLabel()
+        self._highest_label = ElidedLabel(mode=Qt.ElideRight, least=12)
+        self._highest_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.highest_button = link_button("Go there", self._go_to_highest)
         lines.addLayout(self._line(self._highest_label, self.highest_button))
         section.body.addLayout(lines)
@@ -117,7 +142,7 @@ class TimePageMixin:
             button.clicked.connect(lambda _on, goes=goes: self.page.player.set_goes(goes))
             self._goes_group.addButton(button, number)
             buttons.append(button)
-        section.body.addLayout(_row("At the end", segmented(buttons)))
+        section.body.addWidget(_segments(buttons))
         self.part_switch = Switch("Play a part only")
         self.part_switch.clicked.connect(self.timeline.mark_part_here)
         self._part_label = QLabel()
@@ -182,9 +207,9 @@ class TimePageMixin:
         if highest >= 0:
             when = strip.when_text(highest) if timed else strip.number_text(highest)
             value = f"{readable_number(track.values[highest])} {line.unit}".strip()
-            self._highest_label.setText(f"{word} {when} · {value}")
+            self._highest_label.setFullText(f"{word} {when} · {value}")
         else:
-            self._highest_label.setText(f"{word}: being measured" if line.measures else "")
+            self._highest_label.setFullText(f"{word}: being measured" if line.measures else "")
 
         self.follow_switch.setChecked(line.following)
         why_not = line.why_not_follow()
