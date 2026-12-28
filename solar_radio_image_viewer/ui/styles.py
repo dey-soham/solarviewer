@@ -1064,10 +1064,6 @@ def _buttons(p):
         font-size: {FONT_SECTION}pt;
         font-weight: {WEIGHT_SEMIBOLD};
     }}
-    /* (that it is open its arrow says, and what is under it) */
-    QToolButton#FoldHeading:checked {{
-        background-color: transparent;
-    }}
     QToolButton#FoldHeading:hover {{
         background-color: {p['fill']};
     }}
@@ -1077,7 +1073,7 @@ def _buttons(p):
     QToolButton#FoldHeading:disabled {{
         color: {p['text_off']};
     }}
-    /* (that it is open is nothing that is on) */
+    /* (that it is open its arrow says, and what is under it: nothing is on) */
     QToolButton#FoldHeading:checked {{
         background-color: transparent;
     }}

@@ -23,7 +23,7 @@ from functools import lru_cache
 import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QVariantAnimation
-from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -34,13 +34,15 @@ from PyQt5.QtWidgets import (
     QMenu,
     QMenuBar,
     QProxyStyle,
+    QSlider,
     QStyle,
     QStyleOptionMenuItem,
     QWidget,
 )
 
 from . import geometry, tooltips
-from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark
+from .controls import SliderClicks
+from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark, width_of
 from .qt_exit import before_qt_exit
 from .styles import FONT_CAPTION, RADIUS_LG, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, reduce_motion, text_font, theme_manager
 
@@ -462,10 +464,10 @@ class _MenuStyle(QProxyStyle):
         if option.menuItemType == QStyleOptionMenuItem.Separator:
             if not option.text:
                 return QSize(1, RULE)  # (one with no width is left out)
-            words = QFontMetrics(text_font(FONT_CAPTION, "medium")).horizontalAdvance(option.text)
+            words = width_of(option.text, text_font(FONT_CAPTION, "medium"))
             return QSize(words + 2 * SPACE_S, HEADING + (0 if self._leads(widget, option.text) else RULE))
         words, key = _plain(option.text)
-        width = SPACE_S + self._column(option) + QFontMetrics(option.font).horizontalAdvance(words) + SPACE_S
+        width = SPACE_S + self._column(option) + width_of(words, option.font) + SPACE_S
         said = self._notes(widget).get(option.text.partition("\t")[0])
         if said:
             names, longest = self._note_columns(widget, option.font)
@@ -494,10 +496,10 @@ class _MenuStyle(QProxyStyle):
     def _note_columns(self, menu, font):
         """The width of the longest name that has a note, and of the longest note."""
         notes = self._notes(menu)
-        names, small = QFontMetrics(font), QFontMetrics(text_font(FONT_CAPTION))
+        small = text_font(FONT_CAPTION)
         return (
-            max((names.horizontalAdvance(_plain(name)[0]) for name in notes), default=0),
-            max((small.horizontalAdvance(said) for said in notes.values()), default=0),
+            max((width_of(_plain(name)[0], font) for name in notes), default=0),
+            max((width_of(said, small) for said in notes.values()), default=0),
         )
 
     # --- how it is drawn
@@ -561,7 +563,7 @@ class _MenuStyle(QProxyStyle):
             painter.setFont(small)
             painter.setPen(QColor(palette["text_3" if offered else "text_off"]))
             painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignRight, key)
-            right -= QFontMetrics(small).horizontalAdvance(key) + SPACE_S
+            right -= width_of(key, small) + SPACE_S
         painter.setFont(option.font)
         painter.setPen(QColor(palette["text" if offered else "text_off"]))
         letters = Qt.TextShowMnemonic if _keys_in_menus() else Qt.TextHideMnemonic
@@ -580,9 +582,9 @@ class _MenuStyle(QProxyStyle):
 
 
 class _Style(QProxyStyle):
-    """Qt's Fusion, which hands the popups over and answers a few questions
-    otherwise. Python is asked only here: to draw it would be asked hundreds
-    of times for one window."""
+    """Qt's Fusion, which hands the popups over, has the mouse do the same on
+    any slider, and answers a few questions otherwise. Python is asked only here: to
+    draw it would be asked hundreds of times for one window."""
 
     HINTS = {
         QStyle.SH_ToolTip_WakeUpDelay: 500,
@@ -595,6 +597,7 @@ class _Style(QProxyStyle):
         self._popups = popups()
         self.menus = _MenuStyle(self._popups)
         self.menus.setParent(app)
+        self._slider_clicks = SliderClicks(app)
 
     def styleHint(self, hint, option=None, widget=None, data=None):
         answer = self.HINTS.get(hint)
@@ -613,6 +616,8 @@ class _Style(QProxyStyle):
             _dress_list(what)
         elif type(what) is QLabel and _is_tip(what):
             self._popups.dress(what)
+        elif isinstance(what, QSlider):
+            what.installEventFilter(self._slider_clicks)
         return super().polish(what)
 
 

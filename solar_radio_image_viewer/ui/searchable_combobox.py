@@ -427,10 +427,9 @@ class ColormapSelector(QWidget):
     colormapSelected = pyqtSignal(str)
     colormapSeen = pyqtSignal(str)
 
-    def __init__(self, parent=None, preferred_items=None, all_items=None):
+    def __init__(self, parent=None, preferred_items=()):
         super().__init__(parent)
-        self.preferred_items = list(preferred_items or [])
-        self.all_items = list(all_items or [])
+        self.preferred_items = list(preferred_items)
         self.looks = None  # returns the Looks of instruments, if there are any to offer
         self.current_colormap = self.preferred_items[0] if self.preferred_items else "viridis"
         self.card = self._leaving = None  # while it is open, and as it goes
@@ -541,7 +540,7 @@ class ColormapSelector(QWidget):
         def rows(keys):
             return [_Row("map", colormap_name(key), key if colormap_name(key) != key else "", key) for key in keys]
 
-        there = set(matplotlib.colormaps) | {key for key in self.all_items if self.known(key)}
+        there = set(matplotlib.colormaps)
         usual = [key for key in dict.fromkeys([*self.preferred_items, self.current_colormap]) if key in there]
         parts = [("usual", "", "", rows(usual)), ("used", "Last used", "", rows(key for key in self.used() if key not in usual))]
         left = {key for key in there if key not in _TWICE and key.removesuffix("_r") not in _TWICE}

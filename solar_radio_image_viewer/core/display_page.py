@@ -9,7 +9,6 @@ a pane reads them, by their names here.
 import logging
 import math
 
-import matplotlib.pyplot as plt
 from PyQt5.QtCore import QPoint, Qt, QTimer
 from PyQt5.QtWidgets import (
     QButtonGroup,
@@ -184,7 +183,7 @@ class DisplayPageMixin:
         section = Section("Colours", action=self.reset_display_btn)
 
         # Colormap and stretch (as take_usual_look sets them)
-        self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps()))
+        self.cmap_combo = ColormapSelector(preferred_items=RADIO_COLORMAPS)
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSelected.connect(self.update_display)
@@ -198,6 +197,7 @@ class DisplayPageMixin:
         self.gamma_slider = QSlider(Qt.Horizontal)
         self.gamma_slider.setRange(round(GAMMA_MIN * GAMMA_STEPS), round(GAMMA_MAX * GAMMA_STEPS))
         self.gamma_slider.setValue(GAMMA_STEPS)
+        self.gamma_slider.setProperty("usual", GAMMA_STEPS)  # (a double click goes back to it)
         self.gamma_slider.valueChanged.connect(self.update_gamma_value)
         self.gamma_slider.sliderReleased.connect(self._on_gamma_let_go)
         self.gamma_entry = QLineEdit("1.0")
