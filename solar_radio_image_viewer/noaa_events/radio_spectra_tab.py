@@ -59,7 +59,7 @@ from ..ui.errors import show_error
 from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.painted_plot import paint_part
-from ..ui.saving import ask_save_path, save_image
+from ..ui.saving import ask_save_path, not_written, save_image, told_path
 from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_CAPTION,
@@ -74,6 +74,7 @@ from ..ui.styles import (
 from ..ui.widgets import empty_note, link_button, segmented
 from ..utils.whole_files import whole_file
 
+from ..utils.words import counted
 from .cache import _noaa_cache, keep
 from .day_axis import SCALE_INSET
 from .day_events import station_burst
@@ -97,7 +98,7 @@ from .spectra_reading import (
 )
 from .spectrum_files import SpectrumFile, learmonth_file
 from .widgets import ElidedLabel, Tiles, icon_button, set_source_note, source_note
-from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
+from .workers import NOT_WRITTEN, DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,6 @@ DATA_TIP = "The values themselves, not this picture of them: to zoom, clean and 
 SAVE_STACK_TIP = "Save these lanes as they are here as a PNG, for a paper or a slide"
 SAVE_ALL_TIP = "Save every image as the archive sent it, into one folder"
 NO_DATA = "The archive's plots show no data for this date"
-NO_ROOM = "Could not keep the file: the cache's disk is full or read-only"
 NOT_READY = "Not in the archive's plots yet: this date is recent, and they can still come"
 NOT_YET = "This date is recent, and archives are still adding to it: hours with no data can still come"
 NOT_YET_FIGURE = "This date is recent, and archives are still adding to it"  # (nothing comes to a figure)
@@ -1044,7 +1044,7 @@ class SpectrumTile(QWidget):
         name.setFixedHeight(CAPTION_HEIGHT)  # the sheet counts on this for the well's aspect
         caption.addWidget(name, 0)
         self.band = ElidedLabel()  # the name stays whole, the band gives way
-        self.band.setObjectName("Meta")
+        self.band.setObjectName("Caption")
         self.band.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         caption.addWidget(self.band, 1)
         layout.addLayout(caption)
@@ -1724,7 +1724,7 @@ class RadioSpectraTabMixin:
             lane.set_state(UNREACHABLE, f"Could not reach {lane.source.archive}", reason)
             self._arrange_spectra()
         elif kind == "no_room":
-            lane.set_state(UNREACHABLE, NO_ROOM, reason)
+            lane.set_state(UNREACHABLE, f"Could not keep the file: {reason}", f"It goes into {told_path(_noaa_cache.cache_dir)}")
             self._arrange_spectra()
         else:
             self._say_no_file(source)
@@ -1915,10 +1915,8 @@ class RadioSpectraTabMixin:
     def _on_fits_failed(self, error, again=None):
         self.cancel_lwa_fits()
         logger.warning("The FITS file could not be saved: %s", error)
-        toast(
-            self, "Could not save the FITS file", "The download stopped, and nothing was kept.",
-            link=again and ("Try again", again), tone="error",
-        )
+        why = error if error.startswith(NOT_WRITTEN) else "The download stopped, and nothing was kept."
+        toast(self, "Could not save the FITS file", why, link=again and ("Try again", again), tone="error")
 
     def cancel_lwa_fits(self):
         saver, self._fits_saver = self._fits_saver, None
@@ -1967,7 +1965,7 @@ class RadioSpectraTabMixin:
             else:
                 save_image(image if real == "srs" else QImage(path), target, suffix.upper())
         except OSError as e:
-            show_error(window, "Could not save the image", f"The image could not be saved to:\n{target}", str(e))
+            show_error(window, "Could not save the image", not_written(target, e), e)
             return
         toast(window, "Spectrum saved", path=target)
 
@@ -1997,9 +1995,9 @@ class RadioSpectraTabMixin:
                 with whole_file(name) as unfinished:
                     shutil.copyfile(paths[source], unfinished)
         except OSError as e:
-            show_error(self, "Could not save the images", f"The images could not be saved to:\n{folder}", str(e))
+            show_error(self, "Could not save the images", not_written(name, e), e)
             return
-        toast(self, f"{len(names)} file{'' if len(names) == 1 else 's'} saved", path=folder)
+        toast(self, f"{counted(len(names), 'file')} saved", path=folder)
 
     def save_spectra_stack(self):
         day = self._spectra_date
@@ -2012,7 +2010,7 @@ class RadioSpectraTabMixin:
         try:
             save_image(picture, target, "PNG")
         except OSError as e:
-            show_error(self, "Could not save the picture", f"The picture could not be saved to:\n{target}", str(e))
+            show_error(self, "Could not save the picture", not_written(target, e), e)
             return
         toast(self, "Picture saved", path=target)
 

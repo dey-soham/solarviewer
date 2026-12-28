@@ -42,10 +42,10 @@ from .ui.file_viewer import EmptyPage
 from .ui.icons import as_search_field, set_icon
 from .ui.messages import toast
 from .ui.saving import show_in_folder, told_path
-from .ui.status_line import StatusLine
-from .ui.styles import SPACE_L, SPACE_M, set_hand_cursor, theme_manager
+from .ui.styles import SPACE_L, SPACE_M, theme_manager
 from .ui.widgets import ElidedLabel, link_button, linked, segmented
 from .ui.work_window import ViewWindow
+from .utils.words import counted
 
 _CAME = QTextBlockFormat.UserProperty  # of a line: its time
 _PROBLEM = re.compile(
@@ -250,7 +250,6 @@ class LogConsole(ViewWindow):
         for keys, slot in (("Ctrl+F", self._to_the_search), ("Escape", self._on_escape), ("Ctrl+Q", self.close)):
             QShortcut(QKeySequence(keys), self, slot)
         QShortcut(QKeySequence(Qt.Key_Down), self.search_input, self.text_edit.setFocus, context=Qt.WidgetShortcut)
-        set_hand_cursor(self)
         self.text_edit.setFocus()
         listen().tell(self)
         self._say_what_is_shown()
@@ -274,7 +273,7 @@ class LogConsole(ViewWindow):
         self.search_input.setMaximumWidth(260)
         self.head.layout().setStretchFactor(self.search_input, 100)
         self.search_input.textChanged.connect(lambda _text: self._sift_all())
-        self.btn_copy = self.add_step("Copy all", self.copy_logs, "copy")
+        self.btn_copy = self.add_step("Copy all", self.copy_logs, icon="copy")
         self.add_step(self._more())
 
     def _more(self):
@@ -298,7 +297,7 @@ class LogConsole(ViewWindow):
         self.follow_action = switch(
             "Go to new messages", "The latest stays in view, until you go further up", True, lambda _on: self._follow()
         )
-        self.wrap_action = switch(
+        switch(
             "Wrap long lines", "They go on in the next line, not beyond the edge of the window", False, self._wrap
         )
         menu.addSeparator()
@@ -314,8 +313,7 @@ class LogConsole(ViewWindow):
 
     def _foot(self):
         log = app_logging.current_log()
-        self.status_line = StatusLine()
-        self.setStatusBar(self.status_line)
+        self.add_status_line()
         self.new_button = link_button("New messages below", self._to_the_end)
         self.new_button.setObjectName("SmallLink")
         self.new_button.setToolTip("Go to them (End)")
@@ -430,9 +428,9 @@ class LogConsole(ViewWindow):
         if not document.lastBlock().text():  # (what comes next begins there)
             lines -= 1
             shown -= document.lastBlock().isVisible()
-        counted = f"{lines:,} line{'' if lines == 1 else 's'}" if lines else ""
+        every = counted(lines, "line") if lines else ""
         sifted = bool(lines and (self._level or self._sought))
-        self.status_line.pointed.show_line(f"{shown:,} of {counted}" if sifted else counted)
+        self.status_line.pointed.show_line(f"{shown:,} of {every}" if sifted else every)
         self.btn_copy.setEnabled(bool(lines))
         self.btn_copy.setToolTip(
             "Every message, also those not shown now, with the version" if lines else "There is no message yet"
@@ -443,7 +441,7 @@ class LogConsole(ViewWindow):
         elif shown:
             self.stack.setCurrentWidget(self.text_edit)
         elif self._sought:
-            self._say_none("search", f"No {kind} with this text", f"All {counted} are still here.", "Show all")
+            self._say_none("search", f"No {kind} with this text", f"All {every} are still here.", "Show all")
         else:
             self._say_none("circle-check", f"No {kind}s", f"Nothing went wrong since {self._since}.", "Show all")
 

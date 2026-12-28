@@ -38,6 +38,8 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.image_meta import header_time, offset_text, utc_time
+from ..utils.typed_times import TYPE_A_TIME, typed_time
+from ..utils.words import counted
 from .activity import Spinner, activity
 from .busy import busy
 from .controls import Switch
@@ -49,7 +51,6 @@ from .download_parts import (
     QuietText,
     Timeline,
     _duration_text,
-    _short_home,
     abandon,
     add_log_line,
     ask_in_background,
@@ -63,8 +64,8 @@ from .errors import ask, message_box, show_error
 from .geometry import bring_forward
 from .messages import toast
 from .qt_exit import close_on_interrupt
-from .saving import show_in_folder
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
+from .saving import show_in_folder, told_path, why_not_written
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from .widgets import ScrollPage, discard, kicker, link_button
 from .work_window import NAMES, WorkSide, WorkSides
 
@@ -79,8 +80,6 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 TIME_HINT = "YYYY-MM-DD HH:MM:SS"
 DAY_FORMAT = "%Y-%m-%d"
 DAY_HINT = "YYYY-MM-DD"
-# How a time stands in headers, in the names of files and in other programs
-WRITTEN = re.compile(r"(\d{4})([-/.]?)(\d\d)\2(\d\d)(?:[T_ ]+(\d\d)(:?)(\d\d)(?:\6(?:(\d\d)(?:\.\d*)?)?)?)?\s*(?:Z|UTC)?", re.I)
 AROUND = timedelta(minutes=30)  # the time range is so much on both sides of an image
 COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 LOOK_DELAY_MS = 200  # and before the folder is looked in
@@ -112,35 +111,24 @@ def aside(text):
     return in_colour(f"\u00a0· {text}", theme_manager.palette["text_3"])
 
 
-def read_time(text, form):
-    """The time (the day, with DAY_FORMAT) that ``text`` gives, in the ``form`` or as
-    it is copied from elsewhere: "2011-06-07T13:25:00.3Z", "20110607_1325". None
-    when it is no time, or of a year no archive has (near those that Python's
-    dates end with)."""
-    text = text.strip()
-    found = WRITTEN.fullmatch(text)
-    if found and found[5] is None and form == TIME_FORMAT:  # (a day alone)
+def read_time(text, form, day=None):
+    """The time (the day, with DAY_FORMAT) that ``text`` gives, a time alone that of
+    the ``day``. None when it is no time, or of a year no archive has (near those
+    that Python's dates end with)."""
+    typed = typed_time(text)
+    if typed is None or (typed.day if form == DAY_FORMAT else typed.clock) is None:
         return None
-    try:
-        if found:
-            moment = datetime(*(int(found[part] or 0) for part in (1, 3, 4, 5, 7, 8)))
-        else:
-            moment = datetime.strptime(text, form)
-    except ValueError:
+    moment = typed.on(day)
+    if moment is None or not 1900 <= moment.year < 3000:
         return None
     if form == DAY_FORMAT:
-        moment = datetime.combine(moment.date(), datetime.min.time())
-    return moment if 1900 <= moment.year < 3000 else None
+        return datetime.combine(moment.date(), datetime.min.time())
+    return moment.replace(microsecond=0)
 
 
 def first_up(text):
     """``text`` as the beginning of a sentence."""
     return text[:1].upper() + text[1:]
-
-
-def plural(n, noun):
-    """``n`` with its ``noun`` (one, several): "1 image", "13 images"."""
-    return f"{n:,} {noun[n != 1]}"
 
 
 def window_text(start, end):
@@ -328,6 +316,8 @@ class DownloadSide(WorkSide):
         self._here_key = None
         self._here_worker = None
         self._updating = False
+        self.start_edit = self.end_edit = None
+        self._days = {}  # field: the day of the time that it had last
         self._by_hand = set()  # the times (and which of them) that were set by hand: they do not go along with the image
         self._window_seconds = 2 * AROUND.total_seconds()
         self.base_dir = self._setting("base_dir", os.path.join(os.path.expanduser("~"), "solar_data"))
@@ -354,7 +344,6 @@ class DownloadSide(WorkSide):
     def _ready(self):
         """The form is there: its texts, and the theme's part of them."""
         themed(self, self._restyle)
-        set_hand_cursor(self)
 
     def _restyle(self, _palette):
         """Rich text and the log hold the theme's colours: they are written again."""
@@ -440,41 +429,65 @@ class DownloadSide(WorkSide):
         """A field for a time (a day, by its ``fmt``), with a calendar."""
         field, hint = QLineEdit(), TIME_HINT if fmt == TIME_FORMAT else DAY_HINT
         field.setPlaceholderText(hint)
-        field.setToolTip(f"UTC, as {hint} (Alt+Down: calendar)" + (f"\n{tip}" if tip else ""))
+        alone = "" if fmt == DAY_FORMAT else ", or the time alone for the same day"
+        field.setToolTip(f"UTC, as {hint}{alone} (Alt+Down: calendar)" + (f"\n{tip}" if tip else ""))
         field.setAccessibleName(f"{name}, UTC")
         field.textEdited.connect(edited)
         field.editingFinished.connect(partial(self._write_out, field, fmt))
-        attach_date_picker(field, edited, band=band, fmt=fmt, now=now, read=partial(read_time, form=fmt))
+        attach_date_picker(field, edited, band=band, fmt=fmt, now=now, read=lambda _text: self.time_in(field, fmt))
         return field
 
     def _write_out(self, field, fmt):
         """What was typed or pasted, once it is done, in the form of all times here."""
-        moment = read_time(field.text(), fmt)
+        moment = self.time_in(field, fmt)
         if moment is not None and field.text() != moment.strftime(fmt):
             self._show_time(field, moment, fmt)
 
+    def time_in(self, field, fmt=TIME_FORMAT):
+        """What a time field holds, None if that is no time: one without its day is
+        of the day the field had, and the end of the range the first after its start."""
+        start = self.time_in(self.start_edit) if field is self.end_edit else None
+        moment = read_time(field.text(), fmt, start or self._days.get(field))
+        if None not in (start, moment) and moment <= start and typed_time(field.text()).day is None:
+            moment += timedelta(days=1)
+        if moment is not None:
+            self._days[field] = moment.date()
+        return moment
+
     def _range_fields(self):
-        """The start and the end of the range."""
+        """The start and the end of the range, and the line under them."""
         until_now = ("Until now", "Moves the whole range, so that it ends now",
                      lambda: datetime.utcnow() - timedelta(seconds=self._window_seconds))
         self.start_edit = self.time_field(
             "From", self._start_edited, "The end moves with it", band=lambda: self.range_times()[1], now=until_now)
         self.end_edit = self.time_field(
             "To", self._end_edited, "Sets how long the range is", band=lambda: self.range_times()[0])
+        self.range_note = LinkText("Hint")
+        self.range_note.linkActivated.connect(self._summary_link)
 
     def range_times(self):
-        """(start, end) as the two fields hold them, None where one is not a
-        time."""
-        return tuple(read_time(edit.text(), TIME_FORMAT) for edit in (self.start_edit, self.end_edit))
+        """(start, end) as the two fields hold them, None where one is not a time."""
+        return self.time_in(self.start_edit), self.time_in(self.end_edit)
+
+    @staticmethod
+    def _say_how(note, how):
+        """The ``note`` under a field that cannot be read says ``how`` to type one;
+        with "" it goes on with what it says."""
+        set_tone(note, "error" if how else None)
+        if how:
+            note.setText(how)
 
     def _range_problem(self):
-        """What is wrong with the two fields, or ""; the wrong one is marked."""
+        """What is wrong with the two fields, or ""; the wrong one is marked, and
+        the line under them says how a time is typed where one cannot be read."""
         start, end = self.range_times()
         backwards = start is not None and end is not None and end <= start
         set_tone(self.start_edit, "error" if start is None else None)
         set_tone(self.end_edit, "error" if end is None or backwards else None)
-        if start is None or end is None:
-            return f"Write the {'start' if start is None else 'end'} as {TIME_HINT}"
+        unread = "start" if start is None else "end" if end is None else ""
+        self._say_how(self.range_note, TYPE_A_TIME if unread else "")
+        if unread:
+            return f"The {unread} cannot be read"
         return "The end must be after the start" if backwards else ""
 
     def set_window(self, start, end):
@@ -488,9 +501,9 @@ class DownloadSide(WorkSide):
             self._show_time(edit, moment)
         self._window_seconds = (end - start).total_seconds()
 
-    @staticmethod
-    def _show_time(field, moment, fmt=TIME_FORMAT):
+    def _show_time(self, field, moment, fmt=TIME_FORMAT):
         field.setText(moment.strftime(fmt))
+        self._days[field] = moment.date()
         field.setCursorPosition(0)  # (a narrow field shows its beginning)
 
     def _start_edited(self, _text):
@@ -588,7 +601,7 @@ class DownloadSide(WorkSide):
         self.download_button.setText(verb)
         self._say(why_not if beside else "", why_not)
         if not why_not:
-            self.download_button.setToolTip(f"Save in {_short_home(self.output_dir())}")
+            self.download_button.setToolTip(f"Save in {told_path(self.output_dir())}")
         self.changed.emit()
 
     def _summary_link(self, target):
@@ -683,7 +696,7 @@ class DownloadSide(WorkSide):
             ways = [link("folder", "Show in folder")]
             if self.viewer is not None:
                 ways.insert(0, link("open here", "Open" if len(files) == 1 else "Open one"))
-            text = "\u00a0· ".join([plural(len(files), self.RESULTS), *ways])
+            text = "\u00a0· ".join([counted(len(files), *self.RESULTS), *ways])
         self._put("Already here", text)
 
     def _folder_trouble(self, size_mb):
@@ -704,7 +717,7 @@ class DownloadSide(WorkSide):
             folder = os.path.dirname(folder)
         if folder and os.path.isdir(folder) and os.access(folder, os.W_OK):
             return ""
-        return f"Cannot write in {_short_home(self.base_dir)}"
+        return f"Cannot write in {told_path(self.base_dir)}"
 
     # ----------------------------------------------------------- download
     def _show_ended(self):
@@ -759,7 +772,7 @@ class DownloadSide(WorkSide):
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as e:
-            said = f"Could not make the folder {_short_home(folder)}: {e.strerror or e}"
+            said = f"The folder {told_path(folder)} could not be made: {why_not_written(e, e.filename or folder)}"
             self.banner.say(said, "error", ("Another folder…", self.browse_output_dir))
             return
         self.files = []
@@ -779,7 +792,7 @@ class DownloadSide(WorkSide):
             logger.warning("No log file: %s", e)
             self._log_file = None
         self.log_link.setVisible(self._log_file is not None)
-        self.log_link.setToolTip(f"Open {_short_home(self._log_path)}")
+        self.log_link.setToolTip(f"Open {told_path(self._log_path)}")
         self._begin()
         self.progress_kicker.setText(f"Downloading {self.request_name()}")
         self.outcome_label.hide()
@@ -875,13 +888,13 @@ class DownloadSide(WorkSide):
         if self._phase == "ended":
             n = len(self.files)
             if n:
-                count = plural(n, self.RESULTS)
+                count = counted(n, *self.RESULTS)
             elif self._fetched:
-                count = f"{self._fetched:,} of {plural(total, self._unit)}"
+                count = f"{self._fetched:,} of {counted(total, *self._unit)}"
             else:
                 count = "Nothing has arrived"
         elif self._fetched or self._processed:
-            count = f"{self._fetched:,} of {plural(total, self._unit)}" if total else plural(self._fetched, self._unit)
+            count = f"{self._fetched:,} of {counted(total, *self._unit)}" if total else counted(self._fetched, *self._unit)
         else:
             count = self._waiting_for or "Starting…"
         self.progress_count.setText(count)
@@ -957,7 +970,7 @@ class DownloadSide(WorkSide):
         """``files`` have come, not without ``trouble``, in sentences."""
         self.files = list(files)
         self._ended("done", escaped(trouble), "warning" if trouble else None)
-        count = plural(len(files), self.RESULTS)
+        count = counted(len(files), *self.RESULTS)
         self.download_button.setText("Download again")
         where = files[0] if len(files) == 1 else os.path.dirname(files[0])
         opens = (self.OPEN_TEXT, self.open_in_viewer) if self.viewer is not None else None
@@ -1083,7 +1096,6 @@ class GetData(WorkSides):
         self._told = None  # (the notice of the main window, what it says of a download that has ended)
         self._closing = False
         self.head.add_step(self._ways())
-        set_hand_cursor(self.head)
 
     # --------------------------------------------------------- its sides
     def make_side(self, number):

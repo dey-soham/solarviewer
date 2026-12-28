@@ -23,6 +23,7 @@ from ..processing.regions import put_on_pixels, region_pixels
 from ..processing.sky_view import OFF, snap
 from ..ui.styles import DARK_TOKENS
 from ..ui.value_rows import true_minus
+from ..utils.words import counted
 from .fitting import ellipse_outline
 from .geometry import HANDLES, TURN_STEP, handle_points, outline_distance
 from .geometry import turned as _turned
@@ -70,7 +71,7 @@ def blank_count(size, measured):
 
 def pixel_count(size, measured):
     """How many pixels, and how many of them are blank: "1,681 pixels, 37 blank"."""
-    return f"{size:,} pixel{'s' * (size != 1)}{blank_count(size, measured)}"
+    return counted(size, "pixel") + blank_count(size, measured)
 
 
 def pixels_left_out(tab):
@@ -1004,15 +1005,10 @@ class RoiStatsMixin:
             self.select_annotation(None)
         self.refresh_tool_card()
 
-    def init_region_editor(self, ax):
+    def init_region_editor(self):
         """After a plot or a change of tool: the regions painted again, and
         measured again if the image changed under them. (One that is off this
         image stays: the next may reach there, as the last one did.)"""
-        if getattr(self, "_passing_image", False):
-            # A file loaded as it is on the way to its conversion, unseen
-            # (a step through converted images): the regions are placed
-            # on, and measured in, the image it becomes
-            return
         if self.regions and self._measured_data is not self.current_image_data:
             self._measure_selected()
         self.region_tool_changed()

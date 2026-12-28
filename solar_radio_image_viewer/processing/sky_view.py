@@ -27,8 +27,6 @@ logger = logging.getLogger(__name__)
 # An image wider than this (degrees) is that of a heliospheric imager. (Those
 # of LASCO C3, 16 degrees wide, are read in arcseconds by custom)
 WIDE_FIELD = 18
-# marks_map's answer for an image that is only passed through
-PASSING = "passing"
 # The x and the y, in pixels, of what is marked where the image has no place for
 # it (core/marks.py): further off than any image is wide
 OFF = -1e6
@@ -46,7 +44,7 @@ class KeptView(NamedTuple):
     xlim: tuple
     ylim: tuple
     # Of an image converted to another sky frame, during a step to the
-    # next file (which is loaded as it is, then converted as this was) or plane
+    # next file or plane, which is converted as this was
     turned: bool
     kind: Optional[str]  # its sky frame (wcs_kind)
     wcs: object  # its 2D WCS, or None
@@ -492,11 +490,7 @@ def limits_for(view, shape, wcs=None, header=None):
     if view.zoom is not None and (_whole(view) or view.another and kind == view.kind == "solar" and not same):
         view = view.zoom
     if view.kind and kind and kind != view.kind:
-        # (the file a step through converted images passes, as it is and
-        # unseen, on the way to its own conversion: nobody's view)
-        if view.turned or view.wcs is None or _whole(view):
-            return None
-        return _same_sky(view, shape, wcs, header or {})
+        return None if view.wcs is None or _whole(view) else _same_sky(view, shape, wcs, header or {})
     if _other_pixels(view, shape, wcs) or _other_sun(view, wcs, header or {}):
         return None if _whole(view) else _same_sky(view, shape, wcs, header or {})
     shift = _shift(view, shape, wcs)
@@ -511,9 +505,7 @@ def marks_map(view, shape, wcs=None, header=None, on_surface=True):
     ``shape`` (its 2D ``wcs`` and FITS ``header``) that replaces it, for
     what is marked on it (regions, annotations) to stay where it is on
     the sky: a function of arrays of pixel positions (xs, ys), giving
-    them as arrays. None where they lie as they did, and PASSING for the
-    file a step through converted images loads as it is, unseen, before
-    converting it: the marks wait for the converted image.
+    them as arrays. None where they lie as they did.
 
     As ``limits_for`` has the view: the same pixels in the same sky
     frame (in Solar XY moved with the Sun, else with the image's middle for a
@@ -524,8 +516,6 @@ def marks_map(view, shape, wcs=None, header=None, on_surface=True):
     """
     shape, kind = tuple(shape), wcs_kind(wcs)
     if view.kind and kind and kind != view.kind:
-        if view.turned:
-            return PASSING
         return _sky_map(view, shape, wcs, header or {}, on_surface) if view.wcs is not None else None
     if _other_pixels(view, shape, wcs) or _other_sun(view, wcs, header or {}):
         return _sky_map(view, shape, wcs, header or {}, on_surface)
@@ -638,8 +628,8 @@ def put_shape(shape, box):
 
 def keeps_view(method):
     """The image ``method`` (of a pane) leaves shown, a conversion of the one
-    it started with, keeps its view: see ``limits_for``. Inside a step to
-    another file, the view the step keeps stays the one kept."""
+    it started with, keeps its view: see ``limits_for``. Where another view is
+    to be kept already, it is that one."""
 
     @wraps(method)
     def wrapper(self, *args, **kwargs):

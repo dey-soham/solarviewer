@@ -106,7 +106,7 @@ class ShortcutsDialog(QDialog):
         for group, _, _ in self._groups:
             group.layout().setColumnMinimumWidth(0, keys_width)
         self._column_width = keys_width + TEXT_WIDTH + SPACE_L
-        self.setMinimumSize(self._column_width + 4 * SPACE_M, 320)
+        self.setMinimumSize(max(self._column_width + 4 * SPACE_M, layout.minimumSize().width()), 320)
         fit_to_screen(self, 2 * self._column_width + 5 * SPACE_L, 760)
         self.search.setFocus()
 

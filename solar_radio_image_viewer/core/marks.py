@@ -29,7 +29,6 @@ from ..processing.image_meta import header_of_record
 from ..processing.layer_geometry import two_places
 from ..processing.sky_view import (
     OFF,
-    PASSING,
     KeptView,
     limits_for,
     marks_map,
@@ -259,8 +258,8 @@ class MarksMixin:
 
     ``arrow_annotations``, ``carry_annotation_history``, ``converted_to``, ``current_header``,
     ``current_image_data``, ``distance_line``, ``forget_annotation_history``,
-    ``imagename``, ``init_region_editor``, ``marks_asked``, ``_nav_axes``,
-    ``_profile_cut``, ``regions``, ``_ruler_ends``, ``schedule_plot``,
+    ``imagename``, ``marks_asked``, ``_nav_axes``,
+    ``_profile_cut``, ``regions``, ``_ruler_ends``,
     ``chosen_annotations``, ``shape_annotations``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``source_path``, ``text_annotations``, ``timeline``,
     ``_view_target``
@@ -408,48 +407,26 @@ class MarksMixin:
     def _carry_marks(self, view, shape, wcs, header):
         """What is marked on the image the pane showed (that of ``view``) goes
         where it lies on the one drawn now, of ``shape``, ``wcs`` and ``header``.
-        Once for a view; an image only passed through leaves it for the next, and that
-        of the view, drawn again while the next is being read, has it still."""
-        self._passing_image = False
+        Once for a view; the image of the view itself, drawn again while it is being
+        converted, has it still. On one that could not be converted as that before it
+        was, and says too little to place anything on it, it stays at its pixels, and
+        goes on to the next from the image before."""
         if view is None or self._marks_carried is view:
             return
         # (that of a CASA image does not say how it lies on the sky)
         if header.get("CTYPE1") and (tuple(shape), header) == (tuple(view.shape), view.header):
             return
         onto, before = partial(marks_map, shape=shape, wcs=wcs, header=header), self._on_to(view)
+        self._marks_carried, self._unplaced = view, None
+        if view.turned and wcs_kind(wcs) not in (None, view.kind) and not _is_known(before, shape, wcs, header):
+            self._unplaced = self.imagename, view
+            return
         try:
-            move = onto(before)
-            if move is PASSING:
-                self._passing_image = True
-                return
-            self._marks_carried = view
-            self._move_marks(self.marks_asked() or move, before, onto)
+            self._move_marks(self.marks_asked() or onto(before), before, onto)
         except ValueError as e:  # (an image without a time, say)
             logger.info("The regions and annotations stay at their pixels: %s", e)
         except Exception:
             logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
-            self._marks_carried = view
-
-    def _settle_marks(self, view):
-        """A step through converted images ended on the file as it is (its
-        conversion failed, or was cancelled): what was marked on the
-        converted image before it goes where it lies on this one, the same
-        part of the sky is shown, and the regions are measured."""
-        ax = self._nav_axes()
-        if ax is None or view is None:
-            return
-        shown = self._image_shown()
-        self._marks_carried = self._unplaced = None
-        own = view._replace(turned=False)
-        if _is_known(own, *shown):
-            self._carry_marks(own, *shown)
-            limits = self._limits_kept(own, *shown)
-            if limits is not None:
-                self._set_view(ax, *limits)
-        else:
-            self._unplaced = self.imagename, view
-        self.init_region_editor(ax)
-        self.schedule_plot()
 
     def _move_marks(self, move, view=None, onto=None):
         """All that is marked goes where ``move`` (a marks_map; None: nowhere)
@@ -527,8 +504,6 @@ class MarksMixin:
                     view = _view_of(image)
                     moves[id(image)] = view, onto(self._on_to(view))
                 view, move = moves[id(image)]
-                if move is PASSING:
-                    continue
                 mark.come_back()
                 home = _Home(view, mark.place)
                 if _go([mark], move):

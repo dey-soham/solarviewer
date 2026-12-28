@@ -30,7 +30,6 @@ from .ui.styles import (
     SPACE_M,
     SPACE_S,
     theme_manager,
-    set_hand_cursor,
     set_tone,
 )
 from .ui.app import apply_theme, start_again_at_exit
@@ -40,7 +39,6 @@ from .ui.widgets import StatusDotButton, to_type_over
 from .ui.looks import LOWER_RESOLUTION
 from .utils.saved_settings import saved
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
-from .version import __version__
 from .tools import (
     RegionMode,
     RoiStatsMixin,
@@ -98,14 +96,14 @@ from .core.region_commands import RegionCommandsMixin
 from .core.region_panel import RegionPanelMixin
 from .core.screen_plot import SIZES_THERE
 from .core.remote_mode import RemoteModeMixin
-from .core.session import KeptSessions
+from .core.session import Files, KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
 from .core.window_commands import CommandPaletteMixin
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy, is_busy, is_showing, show_now, waiting
+from .ui.busy import busy, delete_after_work, is_busy, is_showing, show_now, waiting
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE, NO_CASA
 from .processing.prefetch import image_prefetcher
@@ -159,7 +157,7 @@ class CheckUpdateThread(QThread):
 
     def run(self):
         try:
-            is_available, latest_ver, error = check_for_updates(__version__)
+            is_available, latest_ver, error = check_for_updates()
             if is_available and latest_ver:
                 self.update_available.emit(latest_ver)
         except Exception:
@@ -287,6 +285,7 @@ class SolarRadioImageTab(
         self.file_unit = None  # "jy" or "k", that of the file shown, whatever is shown of it
         self._converted = {}  # The temporary copies in others, by (frame, unit)
         self._converted_from = None  # The file they are copies of
+        self._copies_before = []  # Those of the image before, till this one is on screen
         self._factor = 1.0  # What those in the other unit multiplied it by
         self._converting = None  # What is kept while one is loaded (Kept)
 
@@ -367,12 +366,6 @@ class SolarRadioImageTab(
         on_stage = on_stage or (lambda text, percent: None)
         self.setup_ui(on_stage)
         on_stage("Setting up the controls…", 96)
-        self._set_button_cursors()
-
-    def _set_button_cursors(self):
-        """Set pointing hand cursor on all buttons and interactive widgets for better UX"""
-        for widget in self.chrome():
-            set_hand_cursor(widget)
 
     def show_status_message(self, message, timeout=0, flush=True):
         """Helper method to show messages in the status bar
@@ -504,9 +497,8 @@ class SolarRadioImageTab(
 
     def _display_to_keep(self, path):
         """The display the image about to be loaded, at ``path``, keeps: the one
-        a movie was in or, where one range is for all, a file step started from
-        (the views a converted image passes through on the way are not the
-        user's); that of the image shown, if it is only converted (show_view)
+        a movie was in or, where one range is for all, a file step started
+        from; that of the image shown, if it is only converted (show_view)
         or has the same range; else none."""
         if self._step_display is not None:
             return self._step_display
@@ -640,7 +632,7 @@ class SolarRadioImageTab(
         self.on_visualization_changed(colormap_name=colormap_name, reload_data=False)
 
     def on_visualization_changed(
-        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="Display updated"
+        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="Display updated", view=None
     ):
         """
         Handle visualization parameter changes.
@@ -654,6 +646,9 @@ class SolarRadioImageTab(
                 ``dir_load``). The tab goes over to it once it is read: if it
                 cannot be, or the user cancels, the tab is as it was.
             said: What the status line says then of the image shown before
+            view: Of a step to ``path``: the sky frame and the unit it is
+                converted to first, each None for its own. The same part of
+                the sky stays in view
 
         Returns True once shown, False if loading or drawing failed (after
         saying why), None if the user cancelled loading.
@@ -665,18 +660,29 @@ class SolarRadioImageTab(
             return False
 
         label = self.load_label(path) if reload_data else "Updating the display…"
-        with busy(label, self), disk_asked_once():
-            return self._update_visualization(colormap_name, dir_load, reload_data, path, said)
+        try:
+            with busy(label, self), disk_asked_once():
+                return self._update_visualization(colormap_name, dir_load, reload_data, path, said, view)
+        finally:
+            if path:
+                self.read_as_it_is = self.state_before = None
+                self.canvas.setUpdatesEnabled(True)
+            self.drop_copies_before()
 
-    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said):
+    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said, view):
         """on_visualization_changed's work, run with the wait cursor."""
         # Whether the tab is the new image's, or still that of the one before
         gone_over = path is None
 
-        def go_over():
+        def go_over(coming):
             nonlocal gone_over
             gone_over = True
-            self._go_over_to(path)
+            # Till it is drawn, which may wait for its composite or for contours, the one
+            # before is seen, and a session is of that: not half the one and half the other
+            if hasattr(main_window, "_pane_state"):
+                self.state_before = main_window._pane_state(self, Files())
+            self.canvas.setUpdatesEnabled(False)
+            self._go_over_to(path, coming, view)
 
         main_window = self.window()
         if main_window:
@@ -754,10 +760,9 @@ class SolarRadioImageTab(
                     and not (self._converting is not None and self._converting.pixels),
                     fallback_stokes="I" if dir_load else None,
                     on_read=go_over if path else None,
+                    view=view or (None, None),
                 )
                 self._range_stokes = stokes
-                if self._step_given is not None:
-                    self.give_again(*self._step_given)
                 another_look, kept = self.go_over_to_look(kept)
                 if another_look:
                     stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()
@@ -788,12 +793,8 @@ class SolarRadioImageTab(
                     # filters (no preset)
                     vmin_val, vmax_val = self._taken_range() or held
                     self.show_range(vmin_val, vmax_val)
-                    if kept is self._step_display:
-                        # (as it was found before the step, which may have passed through
-                        # the file as it is; that of a movie was given, by no rule)
-                        found = self._step_rule[0] if self.range_locked else None, self._step_rule[1]
-                        if found != (self.range_rule, self.range_by_hand):
-                            self.show_range_preset(*found)
+                    if kept is self._step_display and not self.range_locked:
+                        self.show_range_preset(None, self.range_by_hand)  # (that of a movie was given, by no rule)
                     self.plot_image(
                         vmin_val,
                         vmax_val,
@@ -834,6 +835,8 @@ class SolarRadioImageTab(
                 QTimer.singleShot(0, self._prefetch_neighbour_files)
             return True
         except Exception as e:
+            if self.closed:
+                return None
             import traceback
 
             name = self.shown_name(path)
@@ -864,6 +867,7 @@ class SolarRadioImageTab(
         if not for_now:
             self.forget_composite()
             self._reset_hpc_state()
+            self.drop_copies_before()
             self.forget_difference()
             self.imagename = None
             self.current_wcs = self.psf = self.current_header = None
@@ -904,7 +908,10 @@ class SolarRadioImageTab(
             if given is None:
                 rule = self.range_chosen or self.usual_range()
                 vmin_val, vmax_val, _note = self.range_by(rule)
-                self.set_range(vmin_val, vmax_val)
+                if self.read_as_it_is is None:
+                    self.set_range(vmin_val, vmax_val)
+                else:
+                    self.show_range(vmin_val, vmax_val)  # (that of its file, whatever the values it was converted to)
                 self.show_range_preset(rule)
             else:
                 vmin_val, vmax_val = given
@@ -1103,6 +1110,7 @@ class SolarRadioImageTab(
         self.forget_composite()
         self.leave_composite_server()
         self._drop_copies()
+        self.drop_copies_before()
         zoom_box, self._zoom_box = getattr(self, "_zoom_box", None), None
         if zoom_box is not None:  # (matplotlib keeps the canvas, and so the tab, for as long as this is there)
             zoom_box.disconnect_events()
@@ -1225,9 +1233,6 @@ class SolarRadioImageViewerApp(
         self._place_tab_strip()  # (first: a strip in no window would stand on the screen as one)
         self.tab_widget.put_beside(self.make_find_field())
 
-        # Set hand cursor for all interactive elements programmatically
-        self._set_hand_cursor_recursive(self)
-
         on_stage("Building the first tab…", 81)
         first = self.add_new_tab(EMPTY_TAB, on_stage)
         if self._start_paths:
@@ -1324,7 +1329,6 @@ class SolarRadioImageViewerApp(
     def _on_update_available(self, latest_ver):
         """Show the update button when an update is found (one the user
         asked not to hear of again stays unannounced)."""
-        self.latest_version = latest_ver
         if latest_ver == self.settings.value(SKIPPED_UPDATE, ""):
             return
         self.update_btn.setText(f"Update available: {latest_ver}")
@@ -1349,7 +1353,7 @@ class SolarRadioImageViewerApp(
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
             theme_manager.forget_with(page)
-            page.deleteLater()
+            delete_after_work(page)
             # (closing the current tab moves on without always saying so)
             self.update_window_title()
             if has_keys:  # (or what comes next in the window would have them)
@@ -1379,9 +1383,6 @@ class SolarRadioImageViewerApp(
             self.tabs.insert(place, page)
             self.tab_widget.insertTab(place, page, name)
         pane.downsample_toggle.setChecked(self.fast_preview)
-
-        # Apply hand cursors to the new tab
-        self._set_hand_cursor_recursive(page)
         return pane
 
     def all_panes(self):
@@ -1456,13 +1457,6 @@ class SolarRadioImageViewerApp(
 
         for pane in self.all_panes():
             pane.recolour()
-
-        # Re-apply hand cursors to any recreated or theme-affected widgets
-        self._set_hand_cursor_recursive(self)
-
-    def _set_hand_cursor_recursive(self, widget):
-        """Show the pointing hand over the links under ``widget``."""
-        set_hand_cursor(widget)
 
 
     def activity_area(self):

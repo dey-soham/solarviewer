@@ -5,7 +5,7 @@ searched and copied: the windows Image information and Spectrum information.
 
 import os
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
@@ -37,6 +37,8 @@ class FileInfoWindow(ViewWindow):
     its header, and one search over both. ``title`` is what the menu calls the window,
     and ``remembers`` the name under which its size is kept."""
 
+    least = QSize(840, 440)  # (what the words leave: the comments of the header have room for a few words in a line)
+
     def __init__(self, title, remembers, parent=None):
         super().__init__(title, remembers, parent, size=(1080, 680))
         self.title = title
@@ -48,7 +50,7 @@ class FileInfoWindow(ViewWindow):
         as_search_field(self.search)
         self.search.textChanged.connect(self._show_matching)
         self.add_step(self.search)
-        self.copy_button = self.add_step("Copy all", self._copy)
+        self.copy_button = self.add_step("Copy all", self._copy, icon="copy")
         self.copy_button.setToolTip("Copy it as text: the path, what it says in words and the header")
 
         view = QWidget()

@@ -43,7 +43,7 @@ from ..ui.plot_theme import letters_as_drawn_by_qt, style_figure
 from ..ui.plot_window import HOW_TO_MOVE, add_moves, zoom_buttons, zoom_keys
 from ..ui.recent_files import TABLES
 from ..ui.status_line import UnderPointer
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
 from ..ui.widgets import ElidedLabel, FittedCombo, as_typed, empty_note, segmented
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
@@ -152,7 +152,7 @@ class VisualizationApp(FileViewer):
         self.first = 0  # the antenna whose page is shown
         self._found = None  # the antenna that is marked, by its number
 
-        self.save_button = self.add_file_step("Save figure…", self.save_figure, main=True)
+        self.save_button = self.add_file_step("Save figure…", self.save_figure, icon="save")
         self.save_button.setToolTip("Save figure (Ctrl+S): the plots as a picture or a PDF, for a paper or a talk")
         self.more_button = self.add_step(self._more())
         body = QWidget()
@@ -187,7 +187,6 @@ class VisualizationApp(FileViewer):
         ))
         self._set_keys()
         themed(self, lambda _palette: self.redraw() if self.path is not None else None)
-        set_hand_cursor(self)
 
     def activity_area(self):
         """What is going on is said over the plots, clear of the controls."""

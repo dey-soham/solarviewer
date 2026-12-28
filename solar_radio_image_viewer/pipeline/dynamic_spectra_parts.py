@@ -22,21 +22,10 @@ from ..ui.styles import (
     text_font,
     theme_manager,
 )
-from ..ui.widgets import ElidedLabel, ScrollPage, WrappedLabel, quiet_button
+from ..ui.widgets import ElidedLabel, ScrollPage, WrappedLabel, quiet_button, stacked
 from ..ui.work_window import NAMES
 
 SIGNS = {"warning": "triangle-alert", "error": "circle-alert"}
-
-
-def stacked(*widgets, apart=SPACE_XS):
-    """The ``widgets`` one under the other, as one."""
-    whole = QWidget()
-    column = QVBoxLayout(whole)
-    column.setContentsMargins(0, 0, 0, 0)
-    column.setSpacing(apart)
-    for widget in widgets:
-        column.addWidget(widget)
-    return whole
 
 
 def from_to(first, last):

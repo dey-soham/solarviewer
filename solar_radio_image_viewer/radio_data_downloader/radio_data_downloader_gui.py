@@ -43,6 +43,7 @@ except ImportError:
     print("  pip install PyQt5")
     sys.exit(1)
 
+from ..utils.words import counted
 from . import radio_data_downloader as rdd
 from . import sources
 from ..noaa_events import noaa_events as _noaa_events  # noqa: F401 (loaded here: its package imports Qt, never from a worker thread)
@@ -53,7 +54,6 @@ from ..ui.download_window import (
     AROUND,
     CANCELLED,
     DAY_FORMAT,
-    DAY_HINT,
     IN_FUTURE,
     SPECTRA,
     DownloadSide,
@@ -62,8 +62,6 @@ from ..ui.download_window import (
     first_up,
     how_long,
     link,
-    plural,
-    read_time,
     shortened,
     show_get_data,
     window_text,
@@ -81,6 +79,7 @@ from ..ui.styles import (
 )
 from ..ui.widgets import ElidedLabel, kicker, segmented
 from ..utils.network import plain_reason
+from ..utils.typed_times import TYPE_A_DAY
 
 logger = logging.getLogger(__name__)
 
@@ -325,7 +324,7 @@ def _seen_by(burst, station):
         return seen[0], own
     if own:
         return station + (f" and {len(seen) - 1} more" if len(seen) > 1 else ""), True
-    return plural(len(seen), ("station", "stations")), False
+    return counted(len(seen), "station"), False
 
 
 # ------------------------------------------------------------------- the side
@@ -403,8 +402,6 @@ class RadioSide(DownloadSide):
         self.mode_note.setWordWrap(True)
         self.day_label = self.add_row("Day", self.day_edit, note=self.mode_note)
         self._range_fields()
-        self.range_note = LinkText("Hint")
-        self.range_note.linkActivated.connect(self._summary_link)
         self.start_label = self.add_row("From", self.start_edit)
         self.end_label = self.add_row("To", self.end_edit, note=self.range_note)
         yesterday = datetime.combine(datetime.utcnow().date() - timedelta(days=1), datetime.min.time())
@@ -492,7 +489,7 @@ class RadioSide(DownloadSide):
         return self.when.index() == DAY
 
     def day(self):
-        moment = read_time(self.day_edit.text(), DAY_FORMAT)
+        moment = self.time_in(self.day_edit, DAY_FORMAT)
         return moment and moment.date()
 
     def times(self):
@@ -906,7 +903,8 @@ class RadioSide(DownloadSide):
             return self._range_problem()
         good = self.day() is not None
         set_tone(self.day_edit, None if good else "error")
-        return "" if good else f"Write the day as {DAY_HINT}"
+        self._say_how(self.mode_note, "" if good else TYPE_A_DAY)
+        return "" if good else "The day cannot be read"
 
     def update_summary(self, *args):
         if self._updating:
@@ -935,7 +933,7 @@ class RadioSide(DownloadSide):
             count, said, tone = "No spectra", escaped(self._no_data_reason()), "warning"
             said, night = f"{said}{self._ways_out(start, end, night)}", ""  # (that it is night is the reason)
         else:
-            count = plural(spectra, self.RESULTS)
+            count = counted(spectra, *self.RESULTS)
             said = escaped(f"About {size_text(est['size_mb'])} · {how_long(est['seconds'])}")
         self._say_count(count, said, tone, asking=checking)
         # (while the archive is asked all keeps its place: one presses one burst after another)
@@ -954,7 +952,7 @@ class RadioSide(DownloadSide):
         nothing = "Nothing to download" if not (bad or failed or checking or spectra) else ""
         if not bad and source.listed and not station and not failed:
             nothing = nothing or "Waiting for the archive's list of stations"
-        self._offer(f"Download {plural(spectra, self.RESULTS)}" if spectra else "Download",
+        self._offer(f"Download {counted(spectra, *self.RESULTS)}" if spectra else "Download",
                     bad or nothing or self._folder_problem())
         self._ask_bursts(start, end)
         self._render_bursts()
@@ -1005,7 +1003,7 @@ class RadioSide(DownloadSide):
         else:
             taken = escaped(window_text(start, end))
         if not nothing:
-            known = est["files"] and aside(f"from {plural(est['files'], ('file', 'files'))} of the archive")
+            known = est["files"] and aside(f"from {counted(est['files'], 'file')} of the archive")
             files = "Dynamic spectrum as FITS" + (known or "")
         self._put("Taken", taken)
         self._put("Files", files)
@@ -1086,7 +1084,7 @@ class RadioSide(DownloadSide):
             reasons = self._missed[step]
             if reasons:
                 why = Counter(reasons).most_common(1)[0][0]
-                said.append(f"{plural(len(reasons), ('file', 'files'))} {what} ({why})")
+                said.append(f"{counted(len(reasons), 'file')} {what} ({why})")
         return ". ".join(said)
 
     def download_finished(self, files):

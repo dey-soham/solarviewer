@@ -40,16 +40,17 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import readable_number
 from ..processing.image_meta import observation_time
-from ..ui.controls import Choice, Switch
+from ..ui.controls import Choice, Switch, show_state
 from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
 from ..ui.icons import set_icon
 from ..ui.messages import say
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
-from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.timeline import EPOCH, Bubble, moment, time_text
 from ..ui.widgets import as_typed, empty_note, empty_page, link_button, quiet_button, segmented
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from .figure_toolbar import _CanvasBar
 from .finding import OR, how_chosen
 from .folder_watch import POLL_MS
@@ -250,7 +251,6 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
         pane.timeline.measured.connect(self._measured)
         self._drawn = pane.canvas.mpl_connect("draw_event", lambda _event: self._settle.start(0))
         pane.one_range.changed.connect(self._follow_range)  # (for which nothing may be drawn)
-        set_hand_cursor(self)
         self._offer_ways()
         self._show_foot()
 
@@ -712,7 +712,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
     def _tell_title(self):
         """Which images these are: how many, of which frequency, and from when to when."""
         count, line, table = len(self.grid.cells.numbers), self._pane.timeline, self._table if self._as_table() else None
-        self._title.setText(f"{count:,} image{'' if count == 1 else 's'}")
+        self._title.setText(counted(count, "image"))
         chosen = "" if line.along_planes else self._pane.files_chosen()
         if table is not None:
             what, times = f"{len(table.frequencies)} frequencies", table.seconds
@@ -850,11 +850,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
     # ------------------------------------------------------------- what is said
     def _follow_range(self):
         """The images are in one range now, or in one each; or what that is found by may be another."""
-        on = self._pane.range_locked
-        if on != self._one_range.isChecked():
-            self._one_range.blockSignals(True)
-            self._one_range.setChecked(on)
-            self._one_range.blockSignals(False)
+        show_state(self._one_range, self._pane.range_locked)
         self.follow()
 
     def _tell_ranges(self):

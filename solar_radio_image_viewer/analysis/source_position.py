@@ -14,6 +14,7 @@ from ..processing.series import BEYOND, SOURCE_QUANTITIES, UNPLACED
 from ..ui.controls import Switch
 from ..ui.plot_window import how_to_go_about
 from ..ui.value_rows import true_minus
+from ..ui.widgets import hint
 from ..utils.saved_settings import saved
 from .along import FrequencyAxis, TimeAxis
 from .curves import CurvesPage, whole_image_grey
@@ -27,7 +28,6 @@ from .page import (
     column_name,
     frame_time,
     frequency_colours,
-    hint,
     in_short,
     iso_time,
     key_of,

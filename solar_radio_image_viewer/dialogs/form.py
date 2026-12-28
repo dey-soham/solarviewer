@@ -1,18 +1,18 @@
 """
-The pieces of a small window's flat form: blocks of rows under a heading, each
-row after its name, and the fields that several of them have (a colour, a line,
-a box of pixels); and how a number is written.
+The pieces of a small window's flat form: the name of a row, and the fields that
+several of them have (a colour, a line, a box of pixels); and how a number is
+written.
 """
 
 import math
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFontMetrics
-from PyQt5.QtWidgets import QComboBox, QGridLayout, QLabel, QSpinBox, QVBoxLayout
+from PyQt5.QtWidgets import QComboBox, QLabel, QSpinBox
 
 from ..ui.icons import tile_icon
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XL, themed
-from ..ui.widgets import DecimalSpinBox, kicker
+from ..ui.styles import SPACE_S, themed
+from ..ui.widgets import DecimalSpinBox
 
 
 def field_label(text):
@@ -23,29 +23,6 @@ def field_label(text):
     width = max(metrics.horizontalAdvance(text), metrics.horizontalAdvance("Reference"))
     label.setMinimumWidth(width + SPACE_S)
     return label
-
-
-def form_block(layout, title=None, pairs=1, longest=""):
-    """A block added to ``layout``: ``title`` as a heading over a grid of
-    rows with ``pairs`` of (name, field) side by side. ``longest`` is the
-    longest name in the blocks of a window, so that their fields line up.
-    Returns the grid."""
-    block = QVBoxLayout()
-    block.setSpacing(SPACE_S)
-    if title and layout.count():  # (a heading is nearer to its rows than to those before it)
-        block.setContentsMargins(0, max(SPACE_XL - layout.spacing(), 0), 0, 0)
-    if title:
-        block.addWidget(kicker(title))
-    grid = QGridLayout()
-    grid.setHorizontalSpacing(SPACE_M)
-    grid.setVerticalSpacing(SPACE_S)
-    for pair in range(pairs):
-        grid.setColumnStretch(2 * pair + 1, 1)
-        if longest:
-            grid.setColumnMinimumWidth(2 * pair, field_label(longest).minimumWidth())
-    block.addLayout(grid)
-    layout.addLayout(block)
-    return grid
 
 
 def follow_swatches(combo):

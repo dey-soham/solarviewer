@@ -43,7 +43,8 @@ from ...ui.styles import (
     theme_manager,
 )
 from ...ui.widgets import WrappedLabel, link_button, with_widest_digits
-from .helpers import counted, reason_of
+from ...utils.words import counted
+from .helpers import reason_of
 
 logger = logging.getLogger(__name__)
 

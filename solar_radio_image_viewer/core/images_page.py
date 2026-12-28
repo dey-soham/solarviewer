@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
 from ..dialogs.form import readable_number
 from ..processing.regions import STATISTICS
 from ..tools.image_stats import FLUX, IMAGE_STATISTICS, IN_A_REGION, IN_AN_IMAGE, IN_THE_BOX, OF_THE_NOISE, flux_unit, names_of, tips_of
-from ..ui.controls import Section, Switch
+from ..ui.controls import Section, Switch, show_state
 from ..ui.image_rows import ImageRows, PaneLine, PaneRow
 from ..ui.styles import FONT_BODY, SPACE_L, SPACE_S, SPACE_XL, text_font
 from ..ui.value_rows import HEAD, ValueRows, names_width, true_minus
@@ -343,11 +343,7 @@ class PanesBlock(QWidget):
         """What they follow each other on, and whether any goes its own way."""
         page = self._page
         for key, switch in self.switches.items():
-            if switch.isChecked() != page.sync.on[key]:
-                switch.blockSignals(True)
-                switch.setChecked(page.sync.on[key])
-                switch.blockSignals(False)
-                switch.update()
+            show_state(switch, page.sync.on[key])
         self.all_button.setVisible(any(not pane.linked for pane in page.panes))
 
     def refresh_overlays(self):

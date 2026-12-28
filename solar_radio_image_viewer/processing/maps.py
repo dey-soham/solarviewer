@@ -188,6 +188,14 @@ def unit_factor(imagename, header, unit, cube=None):
     return factor * (flux or 1) if kelvin else 1 / factor
 
 
+def in_other_unit(value, factor):
+    """``value`` in a unit ``factor`` times as small. Back again it is what it was:
+    700, not 700.0000000000001."""
+    value *= factor
+    round_one = float(f"{value:.12g}")
+    return round_one if math.isclose(value, round_one, rel_tol=1e-14) else value
+
+
 def why_not_in(imagename, header, unit):
     """Why the values of the image ``imagename`` cannot be given in ``unit``,
     "K" or "Jy/beam", in words for the user; "" if they can. ``header`` is its

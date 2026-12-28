@@ -21,7 +21,7 @@ from ..ui.busy import busy
 from ..ui.errors import ask, ask_text, message_box, show_error, show_warning
 from ..ui.messages import toast
 from ..ui.recent_files import recent_spectra
-from ..ui.saving import ask_save_path
+from ..ui.saving import ask_save_path, not_written
 from .spectra_common import NAMES, QUANTITIES, file_stem, rebin, times_text, utc, write_replacing
 
 logger = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ class SpectraSavingMixin:
     ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
     ``_global_masked_freq_indices``, ``_header_of``, ``_image``,
     ``_image_index``, ``_image_label``, ``_image_name``,
-    ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``, ``_masked``,
+    ``_is_bandpass_enabled``, ``_keeps``, ``_masked``,
     ``_masks``, ``_nav_mode``, ``_noise_image``, ``_noise_rows``,
     ``_only_preview``, ``_original_data``, ``_page_origin``, ``_range``,
     ``_remote``, ``_rfi_enabled``, ``_rfi_options``, ``_rfi_page_flags``,
@@ -187,9 +187,8 @@ class SpectraSavingMixin:
         try:
             self._save_to(fileName, extent)
         except Exception as e:
-            self._say_not_saved(e, "Could not save the file", f"Nothing was written to {fileName}.")
+            self._say_not_saved(e, "Could not save the file", not_written(fileName, e))
             return
-        self._mark_cleaning_saved()
         toast(self, "Cleaned spectrum saved", path=fileName)
 
     def _say_not_saved(self, error, title, message):
@@ -255,7 +254,6 @@ class SpectraSavingMixin:
         except Exception as e:
             self._say_not_saved(e, *failed)
             return
-        self._mark_cleaning_saved()
         toast(self, "Cleaned spectrum saved", f"{files.host}:{path}")
 
     def _cleaned_header(self, shape, time_axis, freq_axis, settings, part=False):

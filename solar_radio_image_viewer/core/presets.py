@@ -16,6 +16,7 @@ itself) and, if it should be applied automatically on load, a rule in
 """
 
 import logging
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Dict, Optional, Tuple, Union
@@ -25,8 +26,12 @@ import numpy as np
 
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
+from ..processing.fits_io import is_fits
+from ..processing.image_data import default_rms_box
+from ..processing.image_meta import fits_header
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
-from ..processing.ranges import display_range, range_found  # noqa: F401
+from ..processing.ranges import display_range, range_found
+from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.looks import as_shown, difference_look, usual_look
 from ..ui.searchable_combobox import Look, colormap_name
@@ -232,8 +237,8 @@ class PresetsMixin:
 
     ``about_the_middle``, ``blank_product_note``, ``choose_range``, ``cmap_combo``,
     ``current_header``, ``current_image_data``, ``current_rms_box``, ``difference_of``, ``display_data``,
-    ``display_unit``, ``gamma_entry``, ``imagename``, ``is_ratio``, ``plot_image``, ``put_gamma``,
-    ``set_range``, ``show_range``, ``show_range_preset``,
+    ``display_unit``, ``_factor``, ``gamma_entry``, ``imagename``, ``is_ratio``, ``plot_image``, ``put_gamma``,
+    ``read_as_it_is``, ``set_range``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
     """
@@ -267,8 +272,20 @@ class PresetsMixin:
         else is to be said of it: of this image, or of all where they are in
         one (image_range.py). That of a difference reaches as far to both
         sides of no change."""
-        vmin, vmax, note = self.one_range.of_all(mode) or self._range_found(mode)
+        found = self.one_range.of_all(mode)
+        if found is None and self.read_as_it_is is not None:
+            return *self._range_of_file(mode), ""
+        vmin, vmax, note = found or self._range_found(mode)
         return *self.about_the_middle(vmin, vmax), note
+
+    def _range_of_file(self, mode):
+        """The same for an image just converted: found in its file as it is, so that
+        it is the same one in every view (an image turned to Solar XY has corners
+        without a value), and multiplied as the values are."""
+        own = self.read_as_it_is
+        vmin, vmax, _found_by = range_found(own.pix, mode, default_rms_box(own.pix.shape))
+        times = 1 if uses_rms(own.stokes) or self.is_ratio() else self._factor
+        return tuple(end * times for end in display_range(*self.about_the_middle(vmin, vmax)))
 
     def _range_found(self, mode):
         """range_by's work, of the values as they are."""
@@ -379,15 +396,22 @@ class PresetsMixin:
         """Apply the preset matching the loaded image (in the range
         ``vrange`` if given, or by the rule the user chose). Returns True if
         one did."""
-        match = detect_instrument(
-            getattr(self, "current_header", {}) or {}, self.source_path()
-        )
+        match = self._instrument()
         if match is None:
             return False
         preset = get_preset(*match)
         with busy(f"Applying the look of {preset.label}…", self):
             self._apply_preset(replace(preset, range=self.range_chosen or preset.range), vrange)
         return True
+
+    def _instrument(self):
+        """What detect_instrument tells of the image. The header of its file says more
+        of that than one of a converted copy does."""
+        path, header = self.source_path(), getattr(self, "current_header", None)
+        if path != self.imagename and is_fits(path):
+            with suppress(OSError):  # (the file may be gone since)
+                header = fits_header(path)
+        return detect_instrument(header or {}, path)
 
     # ------------------------------------------------------------- reset
     def _presets_automatic(self):
@@ -400,7 +424,7 @@ class PresetsMixin:
         opening."""
         if self.difference_of() is not None or not self._presets_automatic():
             return None
-        match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
+        match = self._instrument()
         return None if match is None else get_preset(*match)
 
     def usual_display(self):

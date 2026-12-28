@@ -123,7 +123,6 @@ def job_bar(parent=None):
     """The thin line that shows how far some work is, not there while it is
     not known."""
     bar = QProgressBar(parent)
-    bar.setObjectName("JobBar")
     bar.setTextVisible(False)
     bar.hide()
     return bar
