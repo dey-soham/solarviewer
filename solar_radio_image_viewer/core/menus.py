@@ -13,7 +13,7 @@ from functools import partial
 
 from PyQt5.QtCore import QEvent, QObject, QSettings, Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QApplication, QMessageBox, QWidget
+from PyQt5.QtWidgets import QAction, QApplication, QLabel, QMessageBox, QWidget
 
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.fits_io import IMAGE, SPECTRUM
@@ -110,6 +110,7 @@ DIFFERENCES = {
     "ratio": "base ratio",
 }
 # The rules for the range, by the mode of core/presets.py
+NONE_OPENED = "No image was opened yet"
 RANGES = {
     "minmax": "full range", "p1_99": "range 1-99", "p01_999": "range 0.1-99.9", "p5_95": "range 5-95",
     "above_0": "range above 0", "median_rms": "range by noise",
@@ -216,10 +217,17 @@ class TabKeys(QObject):
     presses before the widget with the keyboard has them. Not shortcuts: a
     desktop matches Ctrl+Shift+Tab against both Ctrl+Shift+Tab and
     Ctrl+Backtab, and a key that matches two shortcuts is ambiguous to Qt,
-    which then does nothing."""
+    which then does nothing.
+
+    Where words are selected in a label, Ctrl+C is theirs before it is a
+    command's (Edit > Copy picture), in every window."""
 
     def eventFilter(self, receiver, event):
-        if event.type() == QEvent.KeyPress and isinstance(receiver, QWidget):
+        if event.type() == QEvent.ShortcutOverride:
+            if isinstance(receiver, QLabel) and receiver.hasSelectedText() and event.matches(QKeySequence.Copy):
+                event.accept()
+                return True
+        elif event.type() == QEvent.KeyPress and isinstance(receiver, QWidget):
             step = tab_step(event.key(), event.modifiers())
             window = receiver.window() if step else None
             if isinstance(window, MenusMixin):
@@ -332,8 +340,8 @@ class MenusMixin:
             action.triggered.connect(lambda _on=False: self.settle_player(ends=bool(needs)))
         action.triggered.connect(lambda _on=False: slot())
         menu.addAction(action)
-        if needs:
-            self.needs(action, needs)
+        if needs or why is not None:  # (what is greyed for a reason is offered again once that is gone)
+            self.needs(action, needs or ())
         for asked, answers in ((tick, self._ticks), (why, self._reasons), (words, self._words)):
             if asked is not None:
                 answers[action] = asked
@@ -472,6 +480,8 @@ class MenusMixin:
         add("open", self.open_image,
             "Open an image (FITS or CASA), a dynamic spectrum, a region file or a session")
         self.recent_menu = self._submenu(menu, "recent files")
+        self._add(self.recent_menu, "forget recent files", self._clear_recent, "Only the list: the files stay",
+                  why=lambda pane: "" if recent_images() else NONE_OPENED)
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         add("open session", self.choose_session, "Open a saved session: its tabs and images, as they were")
         self.reopen_session_act = add(
@@ -498,7 +508,8 @@ class MenusMixin:
             self.server_menu, "reconnect", self.reconnect_remote, "Make the lost connection to the server again")
         self.disconnect_remote_act = self._add(
             self.server_menu, "disconnect", self.disconnect_remote, "End the connection to the server")
-        self.server_menu.menuAction().setVisible(False)  # (until there is one: remote_mode._show_connection_state)
+        for action in (self.server_menu.menuAction(), *self.server_menu.actions()):
+            action.setVisible(False)  # (until there is one: remote_mode._show_connection_state)
 
         menu.addSeparator()
         add("save figure", self.export_data,
@@ -969,12 +980,9 @@ class MenusMixin:
             action.setStatusTip(path)
             action.triggered.connect(lambda _=False, p=path: self.open_recent_image(p))
         if not paths:
-            menu.addAction("No image was opened yet").setEnabled(False)
-            return
+            menu.addAction(NONE_OPENED).setEnabled(False)
         menu.addSeparator()
-        clear = menu.addAction(COMMANDS["forget recent files"].name)
-        clear.setToolTip("Only this list: the files stay")
-        clear.triggered.connect(self._clear_recent)
+        menu.addAction(self.commands["forget recent files"])
 
     def _clear_recent(self):
         clear_recent_images()

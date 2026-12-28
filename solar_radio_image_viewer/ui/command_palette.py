@@ -82,6 +82,7 @@ class Entry:
     path: str = ""  # of the file it shows: that is listed once, as what fits best
     lasting: bool = True  # whether it comes first once used: not a file or a tab
     name: str = ""  # what it is always called, if its text changes ("Undo", of "Undo delete region")
+    shows: bool = False  # where it is, and does nothing: after what does something
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
 
@@ -183,8 +184,12 @@ def _points(words, entry):
     they were typed); (0, False) if one of them does not fit. A word can also
     be of its place ("colormap hot"), or one of those it is called by others;
     a little one ("angle of polarization") need not be there."""
-    if " ".join(words) in entry.first:
+    typed = " ".join(words)
+    if typed == entry.low.rstrip("…"):
+        return 125, True
+    if typed in entry.first:
         return 115, True
+    in_that_menu = typed == _low(entry.place.rpartition(" > ")[2])
     total, counted, place, typed, of_its_place = 0, 0, f"{entry.place} {entry.was}".lower(), True, True
     for word in words:
         points, letters = places_of(word, entry)
@@ -204,7 +209,7 @@ def _points(words, entry):
         of_its_place = of_its_place and not letters
     if not counted:
         return 0, False
-    points = total / counted
+    points = max(total / counted, 72 * in_that_menu)  # (more than an everyday word for something else)
     if len(words) > 1 and _starts_a_word(" ".join(words), entry.low):
         points += 3  # ("stokes v" is Stokes V before it is Stokes I and V)
     # The one with less in its name that was not asked for comes first. What a
@@ -246,7 +251,7 @@ def found(query, entries, used=(), files=None):
         # Of two that fit as well: the one used lately, the one that can act
         # and is not in use already, and one with a shortcut
         points += 12 / (1 + lately[entry.key]) + 4 if entry.key in lately else 0
-        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN)
+        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN) - 25 * entry.shows
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])

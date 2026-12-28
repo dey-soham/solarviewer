@@ -447,10 +447,12 @@ class RemoteModeMixin:
         server = self.remote_connection.connection_info if state else ""
         connected, away = state == "connected", state not in ("", "connected")
 
-        # (while there is a server, what can be done with it stands in the place of Connect)
-        self.connect_remote_act.setVisible(not state)
+        # (with a server, what can be done with it stands in the place of Connect;
+        # while it cannot be reached, another can be connected to)
+        self.connect_remote_act.setVisible(not connected)
         self.server_menu.setTitle(f"Server ({server})" if state else "Server")
-        self.server_menu.menuAction().setVisible(bool(state))
+        for action in (self.server_menu.menuAction(), self.browse_remote_act, self.disconnect_remote_act):
+            action.setVisible(bool(state))
         self.reconnect_remote_act.setVisible(away)
         self.reconnect_remote_act.setEnabled(state != "reconnecting")
         self.reconnect_remote_act.setText(

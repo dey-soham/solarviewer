@@ -8,7 +8,11 @@ from PyQt5.QtCore import Qt
 from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
 from ..dialogs.whats_new import WhatsNewDialog
 from ..dialogs.where_is_it import WhereIsItDialog
+from ..ui.messages import toast
 from .keys_card import KeysCard
+from .moved import THERE_FOR, Now
+from .places import COMMANDS
+from .pointing import Pointer, part_of
 
 KEYS_ON_PICTURE = "keys/on_the_picture"  # the setting
 
@@ -20,11 +24,12 @@ class HelpMixin:
 
     Host attributes/methods used:
 
-    ``_open_dialogs``, ``activity_area``, ``refresh_welcome``, ``settings``,
-    ``tab_widget``, ``update_btn``
+    ``_open_dialogs``, ``activity_area``, ``commands``, ``look_up_commands``,
+    ``refresh_welcome``, ``settings``, ``tab_widget``, ``update_btn``
     """
 
     keys_card = None  # the few keys on the picture, while they are there
+    _pointer = None  # what points at a place, once something was asked for
 
     def _show_one(self, kind, make=None):
         """Show the window of the class ``kind``: the one open, brought to
@@ -82,6 +87,45 @@ class HelpMixin:
         dialog = self._show_one(WhereIsItDialog)
         if words:
             dialog.search.setText(words)
+
+    @property
+    def pointer(self):
+        """What points at a place in this window (core/pointing.py)."""
+        if self._pointer is None:
+            self._pointer = Pointer(self)
+        return self._pointer
+
+    def show_place(self, one, back=None):
+        """Point at where ``one``, a record of core.moved, is now; ``back`` is the
+        way back to a list. False if it is not to be seen now."""
+        pane = self.tab_widget.currentWidget()
+        self.look_up_commands()
+        for what in one.shown_by:
+            if what in COMMANDS:
+                action = self.commands.get(what)
+                shown = action is not None and self.pointer.point_at_command(
+                    action, one.new_name, one.new_place, one.keys, back)
+            else:
+                part = part_of(pane, what)
+                shown = part is not None and self.pointer.point_at_part(part, one.new_name, one.new_place, one.keys, back)
+            if shown:
+                return True
+        return False
+
+    def why_no_place(self, one):
+        """Why the place of ``one`` cannot be shown now."""
+        action = None if isinstance(one.now, Now) else self.commands.get(one.now)
+        if action is not None and not action.isEnabled() and action.statusTip():
+            why = action.statusTip()
+            return f"Not in the menu now: {why[:1].lower()}{why[1:]}"
+        there_for = next((THERE_FOR[what] for what in one.shown_by if what in THERE_FOR), "")
+        return f"It is there for {there_for}" if there_for else "It is not to be seen just now"
+
+    def say_place(self, one):
+        """Point at where ``one`` is, or say in words where, and why it is not
+        to be seen: what the finder does with what is no command."""
+        if not self.show_place(one):
+            toast(self, f"{one.new_name}: {one.new_place}", f"{self.why_no_place(one)}.")
 
     def show_keys_card(self, on):
         """Have a few keys on the picture, or not; kept for the next start."""

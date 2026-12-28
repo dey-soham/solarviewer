@@ -16,11 +16,13 @@ PAGE = "Page "  # what the place of something in the panel at the right begins w
 
 class Now(NamedTuple):
     """What is no command of the menus: what it is called, where it is, and, if
-    it is a control that can be pointed at itself, its attribute in the pane."""
+    it is a control that can be pointed at itself, its attribute in the pane;
+    ``keys`` that do some of it."""
 
     name: str
     place: str
     part: str = ""
+    keys: tuple = ()
 
 
 class Moved(NamedTuple):
@@ -44,7 +46,7 @@ class Moved(NamedTuple):
 
     @property
     def keys(self):
-        return () if isinstance(self.now, Now) else COMMANDS[self.now].keys
+        return self.now.keys if isinstance(self.now, Now) else COMMANDS[self.now].keys
 
     @property
     def shown_by(self):
@@ -84,6 +86,7 @@ PANES = "Page Images > Panes"
 COMPOSITES = COMMANDS["composite"].place
 PREFERENCES = COMMANDS["preferences"].place
 PANEL = "The panel at the right"
+MORE_STOKES = "an image with more than Stokes I"
 A_PANE, AN_EMPTY_PANE = "The head of a pane", "An empty pane"
 RIGHT_TAB = "Right click on a tab"
 
@@ -91,10 +94,16 @@ RIGHT_TAB = "Right click on a tab"
 # way to what is not there now, as a page that comes with several images
 SHOWN_BY = {
     OVERVIEW: "all images", COMPOSITES: "composite", CARD: "annotate", START: "new tab", PREFERENCES: "preferences",
-    STRIP: "timeline.strip", STATUS: "cursor_readout", TABS: "window.tab_widget.strip", PANEL: "inspector",
+    STRIP: "timeline.strip", STATUS: "window.status_line", TABS: "window.tab_widget.strip", PANEL: "inspector",
     PANES: "two images", IMAGES: "composite", A_PANE: "two images", AN_EMPTY_PANE: "two images",
     RIGHT_TAB: "window.tab_widget.strip",
     **dict.fromkeys((RIGHT, RIGHT_ANNOTATION, MOUSE, PICTURE, WINDOW), "canvas"),
+}
+
+# What these are there for, which are not always there
+THERE_FOR = {
+    "stokes_picker": MORE_STOKES, POLARIZATION: MORE_STOKES, REGIONS: "several regions",
+    "timeline.strip": "the images of a folder",
 }
 
 MOVED = tuple(Moved(*one) for one in (
@@ -103,7 +112,7 @@ MOVED = tuple(Moved(*one) for one in (
     ("open-path", "Image shown (the path field)", "Bar over the image", Now("File", "Page Info", "dir_entry")),
     ("paste-path", "Paste path", "Start page", "paste path"),
     ("drop-files", "Drop files anywhere", "Window", Now("Drop files anywhere", WINDOW)),
-    ("open-recent", "Open recent > (a file)", "File", "recent files"),
+    ("open-recent", "Open recent", "File", "recent files"),
     ("all-recent", "All recent files", "Start page", Now("All recent files", START)),
     ("clear-recent", "Clear list", "File > Open recent", "forget recent files"),
     ("open-session", "Open session…", "File", "open session"),
@@ -140,7 +149,7 @@ MOVED = tuple(Moved(*one) for one in (
      Now("Blank further from the Sun than", POLARIZATION, "sun_limit_entry")),
     ("metadata", "Image metadata…", "Image", "image information"),
     ("cursor-readout", "Cursor (pixel, coordinates, value)", "Inspector, its foot",
-     Now("What is under the pointer", STATUS, "cursor_readout")),
+     Now("What is under the pointer", STATUS)),
     ("statistics-image", "Image (Min, Max, Mean, Std dev, Sum, RMS, Box RMS…)", "Inspector > Statistics",
      Now("The numbers of the whole image", WHOLE, "image_stats_table")),
     ("inspector-tabs", "Display | Statistics | Compare", "Inspector, its tabs",
@@ -187,9 +196,9 @@ MOVED = tuple(Moved(*one) for one in (
     ("presets-auto-apply", "Auto-apply instrument presets", "Image > Display presets",
      Now("Give images of known instruments their usual look", f"{PREFERENCES} > Images")),
     ("preset-aia", "AIA (94–4500 Å)", "Image > Display presets",
-     Now("Looks of instruments: AIA", f"{COLOURS} > Colormap", "cmap_combo")),
+     Now("Looks of instruments: AIA", f"{COLOURS} > Colormap", "cmap_combo", COMMANDS["aia look"].keys)),
     ("preset-hmi", "HMI (Magnetogram, Continuum, Doppler velocity)", "Image > Display presets",
-     Now("Looks of instruments: HMI", f"{COLOURS} > Colormap", "cmap_combo")),
+     Now("Looks of instruments: HMI", f"{COLOURS} > Colormap", "cmap_combo", COMMANDS["magnetogram look"].keys)),
     ("preset-eit", "SOHO/EIT (171–304 Å)", "Image > Display presets",
      Now("Looks of instruments: SOHO/EIT", f"{COLOURS} > Colormap", "cmap_combo")),
     ("preset-lasco", "SOHO/LASCO (C2, C3)", "Image > Display presets",
@@ -357,8 +366,8 @@ MOVED = tuple(Moved(*one) for one in (
     ("new-tab", "New tab", "File", "new tab"),
     ("close-tab", "Close tab", "File", "close tab"),
     ("choose-tab", "(a tab)", "Tab strip", Now("Ctrl+Tab, Ctrl+PgDown: the next tab", TABS)),
-    ("rename-tab", "Rename…", "Right click on a tab", Now("Rename…", RIGHT_TAB)),
-    ("close-others", "Close the others", "Right click on a tab", Now("Close the others", RIGHT_TAB)),
+    ("rename-tab", "Rename…", "Right click on a tab", Now("Rename tab…", RIGHT_TAB)),
+    ("close-others", "Close the others", "Right click on a tab", Now("Close the other tabs", RIGHT_TAB)),
     ("all-tabs", "All open tabs", "Tab strip, when they do not all fit", Now("All open tabs", TABS)),
     ("preferences", "Preferences…", "File", "preferences"),
     ("theme", "Switch to light mode", "View", "dark theme"),

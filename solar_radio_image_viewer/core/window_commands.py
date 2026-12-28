@@ -30,7 +30,7 @@ from ..ui.stretch_combo import STRETCHES
 from ..utils.saved_settings import saved
 from .compare import PAGES, PANES
 from .light_curve import CURVES
-from .moved import MOVED, Now
+from .moved import MOVED, PREFERENCES, Now
 from .places import BETWEEN, COMMANDS, menu_path
 from .pointing import bring_up
 from .presets import INSTRUMENTS
@@ -44,6 +44,7 @@ REMEMBERED = 30
 # What else what is in no menu may be looked for as, by what it is called here:
 # the sections of the pages, their numbers, the tabs and the products
 ALSO = {
+    "Mean": "average",
     "Rename tab…": "title caption",
     "Display": "colours brightness histogram contrast range overlays",
     "Measure": "statistics numbers mean average rms sum std minimum maximum peak position brightest pixel",
@@ -61,8 +62,10 @@ ALSO = {
 }
 # The page that a word means before anything else: 1.4 had a tab Statistics
 FIRST = {"Measure": ("statistics", "stats", "numbers")}
+# Menus of which every entry is listed otherwise: as a choice, or a recent file
+OTHERWISE = ("stokes", "stretch", "colormap", "recent files")
 # In the strip's menu or on a page, but the menus of the window have them by other names
-ELSEWHERE = ("Hide timeline", "One range", "Title and labels…", "Reset the display", "RMS box settings…",
+ELSEWHERE = ("Copy", "Delete", "Hide timeline", "One range", "Title and labels…", "Reset the display", "RMS box settings…",
              "Search all colormaps…", "All header entries…", "Solar activity…", "Images of the Sun…")
 PANEL = COMMANDS["inspector"].name  # where the pages are
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
@@ -76,13 +79,13 @@ OF_A_SERVER = ("open from server", "reconnect", "disconnect")
 
 def _as_they_were():
     """What 1.4 called them, and where it had them: {the name of a command, or
-    what is called so now: (the names, the places)}."""
+    what is called so now: (the names, the places)}, both as tuples."""
     names, places = {}, {}
     for one in MOVED:
         now = one.now.name if isinstance(one.now, Now) else one.now
-        names.setdefault(now, []).append(one.name.lower())
+        names.setdefault(now, []).append(one.name.lower().rstrip("…").replace("–", "-"))
         places.setdefault(now, []).append(one.place.lower())
-    return {now: (" ".join(names[now]), " ".join(places[now])) for now in names}
+    return {now: (tuple(names[now]), tuple(places[now])) for now in names}
 
 
 _BEFORE = _as_they_were()
@@ -173,13 +176,18 @@ def window_entries(window):
     entries += [entry for entry in of_pages if entry.text not in named and entry.text not in ELSEWHERE]  # (a command has them)
     entries += _of_preferences(window)
     entries += _of_tabs(window)
-    entries += _of_recent_files(window)
     for entry in entries:
         if not entry.name:  # (a command has its own words)
-            names, places = _BEFORE.get(entry.text, ("", ""))
-            entry.also = " ".join(filter(None, (entry.also, ALSO.get(entry.text, ""), names)))
-            entry.was = entry.was or places
-    return entries + _of_colormaps(pane)
+            _give_words(entry, entry.text, ALSO.get(entry.text, ""))
+    return entries + _of_what_is_shown(window, entries) + _of_recent_files(window) + _of_colormaps(pane)
+
+
+def _give_words(entry, now, also=""):
+    """``entry`` is found by what 1.4 called what is ``now``, and where it had it."""
+    names, places = _BEFORE.get(now, ((), ()))
+    entry.first += names
+    entry.also = " ".join(filter(None, (entry.also, also, *names)))
+    entry.was = " ".join(filter(None, (entry.was, *places)))
 
 
 def _plain(text):
@@ -200,9 +208,14 @@ def _of_commands(window):
     show now too."""
     entries, served = [], window.remote_connection is not None
     for name, action in window.commands.items():
-        if action.menu() is not None:
-            continue
         command = COMMANDS[name]
+        if action.menu() is not None:
+            if name not in OTHERWISE:  # (what it has that is no command: the ways to even out)
+                for entry in _of_menu(action.menu(), command.place, but=window.commands.values()):
+                    entry.also = command.also
+                    _give_words(entry, name)
+                    entries.append(entry)
+            continue
         needs, tip = window._commands.get(action, ((), action.statusTip()))
         why_not = "" if action.isEnabled() else action.statusTip()
         if name in OF_A_SERVER and not served:
@@ -212,22 +225,34 @@ def _of_commands(window):
             chosen = bool(action.property("one_of"))
             state = ("in use" if chosen else "on") if action.isChecked() else "" if chosen else "off"
         keys = QKeySequence(command.keys[0]).toString(QKeySequence.NativeText) if command.keys else ""
-        names, places = _BEFORE.get(name, ("", ""))
-        entries.append(Entry(
+        entry = Entry(
             _plain(action.text()), command.place.rpartition(BETWEEN)[0], action.trigger, tip, keys, why_not, state,
-            also=f"{command.also} {names}", first=command.first, was=places, name=command.name))
+            also=command.also, first=command.first, name=command.name)
+        _give_words(entry, name)
+        entries.append(entry)
     return entries
 
 
+def _of_what_is_shown(window, entries):
+    """What 1.4 had that is none of the ``entries``: gestures, what a right click
+    offers, what is about several images. These show where they are now."""
+    there = {entry.text.rstrip("…") for entry in entries}
+    return [
+        Entry(one.new_name, one.new_place, lambda one=one: window.say_place(one), "Shows where it is",
+              also=one.name.lower(), was=one.place.lower(), shows=True)
+        for one in MOVED if isinstance(one.now, Now) and one.new_name.rstrip("…") not in there
+    ]
+
+
 # ------------------------------------------------------- a menu that is a choice
-def _of_menu(menu, place, reason=""):
-    """The entries of ``menu`` and its sub-menus; none acts with a ``reason``
-    why not."""
+def _of_menu(menu, place, reason="", but=()):
+    """The entries of ``menu`` and its sub-menus, ``but`` for those actions; none
+    acts with a ``reason`` why not."""
     menu.aboutToShow.emit()  # (some are filled, or greyed, only as they open)
-    entries = []
+    entries, but = [], list(but)
     for action in menu.actions():
         name, inner = _plain(action.text()), action.menu()
-        if action.isSeparator() or not action.isVisible():
+        if action.isSeparator() or not action.isVisible() or action in but:
             continue
         why_not = reason or ("" if action.isEnabled() else _own_tip(action) or "Not now")
         if inner is not None:
@@ -287,13 +312,17 @@ def _why_greyed(pane, widget, line=-1):
 
 
 def _of_preferences(window):
-    """The tabs of the preferences."""
+    """The tabs of the preferences, and the switches that are nowhere else."""
     from ..dialogs.preferences import TABS  # (which imports this folder)
 
     return [
-        Entry(name, menu_path("preferences"), lambda name=name: window._open_preferences_dialog(name),
+        Entry(name, PREFERENCES, lambda name=name: window._open_preferences_dialog(name),
               f"The tab {name} of the preferences", also=words)
         for name, words in TABS.items()
+    ] + [
+        Entry(action.text(), f"{PREFERENCES}{BETWEEN}Images", action.trigger, action.statusTip(),
+              state="on" if action.isChecked() else "off")
+        for action in window.switches.values() if action not in window.commands.values()
     ]
 
 
@@ -329,7 +358,7 @@ def _of_looks(pane):
     return [
         Entry(preset.label, "Looks of instruments", lambda name=name, variant=variant: pane.apply_instrument_preset(name, variant),
               "The colormap, the stretch and the range usual for such an image", why_not=needed,
-              also="preset display presets colormap euv")
+              also="preset display presets euv")
         for name, instrument in INSTRUMENTS.items() if instrument.in_menu
         for variant, preset in instrument.presets.items() if preset.label not in commands
     ]

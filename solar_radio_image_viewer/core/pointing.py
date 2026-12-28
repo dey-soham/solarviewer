@@ -103,7 +103,7 @@ class Pointer(QObject):
     def __init__(self, window):
         super().__init__(window)
         self._window, self._shown, self._shades = window, [], []
-        self._card = self._ring = self._watched = None
+        self.card = self._ring = self._watched = None
 
     def point_at_command(self, action, name, place, keys, back=None):
         """Show the entry ``action`` in its menu. False if it is not in one now."""
@@ -143,12 +143,12 @@ class Pointer(QObject):
         for picture in self._shown[2:]:
             around |= picture.geometry()
         below = QPoint(around.left(), around.bottom() + SPACE_M)
-        if below.y() + self._card.height() > room.bottom() - SPACE_S:
+        if below.y() + self.card.height() > room.bottom() - SPACE_S:
             below = QPoint(around.right() + SPACE_M, around.top())
         self._show_at(below)
         return True
 
-    def point_at_part(self, widget, name, place, back=None):
+    def point_at_part(self, widget, name, place, keys=(), back=None):
         """Put a ring round ``widget``, on whatever page it is. False if it is
         not to be seen now."""
         self.leave()
@@ -159,7 +159,7 @@ class Pointer(QObject):
         self._ring = FocusRing(self._window)
         self._ring.go_round(widget)
         self._shown = [self._ring]
-        self._say(name, place, (), "" if widget.isEnabled() else widget.toolTip(), back)
+        self._say(name, place, keys, "" if widget.isEnabled() else widget.toolTip(), back)
         self._ring.installEventFilter(self)  # (it follows the control as the page takes its place)
         self._beside_ring()
         return True
@@ -176,7 +176,7 @@ class Pointer(QObject):
             thing.hide()
             thing.deleteLater()
         self._shown, self._shades = [], []
-        self._card = self._ring = None
+        self.card = self._ring = None
 
     # ------------------------------------------------------------------ inside
     def _say(self, name, place, keys, why_not, back):
@@ -184,16 +184,16 @@ class Pointer(QObject):
             self.leave()
             back()
 
-        self._card = _Card(self._window, name, place, keys, why_not, None if back is None else return_to_list)
-        self._card.adjustSize()
-        self._shown.append(self._card)
+        self.card = _Card(self._window, name, place, keys, why_not, None if back is None else return_to_list)
+        self.card.adjustSize()
+        self._shown.append(self.card)
 
     def _show_at(self, place):
         """All of it, the card at ``place``, until the next click or key."""
         room = self._window.rect()
-        self._card.move(
-            max(SPACE_S, min(place.x(), room.right() - self._card.width() - SPACE_S)),
-            max(SPACE_S, min(place.y(), room.bottom() - self._card.height() - SPACE_S)))
+        self.card.move(
+            max(SPACE_S, min(place.x(), room.right() - self.card.width() - SPACE_S)),
+            max(SPACE_S, min(place.y(), room.bottom() - self.card.height() - SPACE_S)))
         for thing in self._shown:
             if thing is not self._ring:
                 shade = Shade(self._window)
@@ -209,7 +209,7 @@ class Pointer(QObject):
     def _beside_ring(self):
         """The card beside the control: to its left where there is room, as over
         the picture for what is in the inspector."""
-        ring, card = self._ring.geometry(), self._card
+        ring, card = self._ring.geometry(), self.card
         left = ring.left() - card.width() - SPACE_M
         place = QPoint(left, ring.top()) if left >= SPACE_S else QPoint(ring.left(), ring.bottom() + SPACE_M)
         if place.y() + card.height() > self._window.height() - SPACE_S and left < SPACE_S:
@@ -226,7 +226,7 @@ class Pointer(QObject):
             if kind in (QEvent.Move, QEvent.Resize):
                 self._beside_ring()
         elif kind in ENDS and not (
-            kind == QEvent.MouseButtonPress and self._card is not None and self._card.geometry().contains(event.pos())
+            kind == QEvent.MouseButtonPress and self.card is not None and self.card.geometry().contains(event.pos())
         ):
             QTimer.singleShot(0, self.leave)  # (once what was pressed has had the click)
         return False

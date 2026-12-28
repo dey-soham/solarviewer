@@ -18,9 +18,8 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.keys import native
-from ..core.moved import MOVED, Now
+from ..core.moved import MOVED
 from ..core.places import COMMANDS, Command
-from ..core.pointing import Pointer, part_of
 from ..ui.command_palette import Entry, found
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import as_search_field
@@ -145,7 +144,6 @@ class WhereIsItDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Where is it now?")
         self._main = parent
-        self._pointer = Pointer(parent) if parent is not None else None
         # (what the list finds one by: as in the finder, but its old name counts first)
         self._entries = [
             Entry(one.name, one.place, lambda one=one: one, was=one.new_place, first=known.first,
@@ -211,33 +209,13 @@ class WhereIsItDialog(QDialog):
         """Show the place of the one at ``index`` in the main window, or say why
         it is not there to be seen now."""
         one = index.data(Qt.UserRole) if index.isValid() else None
-        if one is None or self._pointer is None:
+        if one is None:
             return
-        if self.point_at(one):
+        if self._main.show_place(one, self._back):
             self.hide()
             self._main.activateWindow()
         else:
-            self.said.setFullText(f"{one.new_name}: {one.new_place}. {self._why_not(one)}".rstrip())
-
-    def point_at(self, one):
-        """Whether the place of ``one``, a record of MOVED, can be shown."""
-        return any(self._shows(one, what) for what in one.shown_by)
-
-    def _shows(self, one, what):
-        """Whether ``what``, one of its ``shown_by``, is there to be pointed at now."""
-        if what in COMMANDS:
-            action = self._main.commands.get(what)
-            return action is not None and self._pointer.point_at_command(
-                action, one.new_name, one.new_place, one.keys, self._back)
-        part = part_of(self._main.tab_widget.currentWidget(), what)
-        return part is not None and self._pointer.point_at_part(part, one.new_name, one.new_place, self._back)
-
-    def _why_not(self, one):
-        """Why it cannot be shown; "" for what is nothing to point at, a gesture."""
-        action = self._main.commands.get(one.now) if isinstance(one.now, str) else None
-        if action is not None and action.statusTip():
-            return f"Not in the menu now: {action.statusTip()[:1].lower()}{action.statusTip()[1:]}"
-        return "" if isinstance(one.now, Now) and not one.now.part else "It is not to be seen just now."
+            self.said.setFullText(f"{one.new_name}: {one.new_place}. {self._main.why_no_place(one)}.")
 
     def _back(self):
         self.show()
@@ -246,6 +224,5 @@ class WhereIsItDialog(QDialog):
         self.search.setFocus()
 
     def done(self, result):
-        if self._pointer is not None:
-            self._pointer.leave()
+        self._main.pointer.leave()
         super().done(result)

@@ -89,7 +89,7 @@ COMMANDS = {
     # ------------------------------------------------------------------ Edit
     "undo": Command("Edit > Undo", ("Ctrl+Z",), "back mistake restore"),
     "redo": Command("Edit > Redo", ("Ctrl+Shift+Z", "Ctrl+Y"), "again"),
-    "copy picture": Command("Edit > Copy picture", ("Ctrl+C",), "clipboard image screenshot"),
+    "copy picture": Command("Edit > Copy picture", ("Ctrl+C",), "clipboard image screenshot", ("copy",)),
     "copy numbers": Command("Edit > Copy numbers", (), "clipboard table values statistics flux peak"),
     "copy as python": Command("Edit > Copy as Python", (), "clipboard script code matplotlib astropy"),
     "paste path": Command("Edit > Paste path", ("Ctrl+V",), "clipboard open file"),
@@ -97,7 +97,7 @@ COMMANDS = {
                            "settings options configure theme ui scale bigger text font size updates wayland",
                            ("settings", "options", "configure")),
     # ------------------------------------------------------------------ View
-    "whole image": Command("View > Whole image", ("R", "Ctrl+0"), "reset view zoom fit to window home full all"),
+    "whole image": Command("View > Whole image", ("R", "Ctrl+0"), "reset view zoom fit to window home full all", ("reset",)),
     "the sun": Command("View > The Sun", (), "zoom to disk solar", ("sun",)),
     "one degree": Command("View > 1° × 1°", ("1",), "zoom degree sky"),
     "zoom in": Command("View > Zoom in", ("+", "=", "Ctrl++", "Ctrl+="), "closer larger magnify enlarge"),
@@ -187,7 +187,7 @@ COMMANDS = {
                             "evolution find the burst", ("light curve", "lightcurve")),
     # --------------------------------------------------------------- Combine
     "composite": Command("Combine > Composite…", ("C",),
-                         "combine overlay layers superimpose superpose blend rgb multi frequency frequencies on top of put over "
+                         "combine stack overlay layers superimpose superpose blend rgb multi frequency frequencies on top of put over "
                          "under together"),
     "this image alone": Command("Combine > This image alone", ("C",), "composite off hide"),
     "close composite": Command("Combine > Close the composite", (), "remove end layers"),
