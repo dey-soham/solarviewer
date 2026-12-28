@@ -329,8 +329,10 @@ def _context(grey, day):
 
 
 CONTEXT_ABOVE_LWA = 2306  # a row between the EOVSA panel and the OVRO-LWA one
-CONTEXT_GAPS_NOTE = "The composite's OVRO-LWA panel closes up its gaps: the cursor there follows the FITS's true times"
-CONTEXT_UNPROVEN_NOTE = "The cursor stops above the composite's OVRO-LWA panel, whose times could not be proved for this date"
+CONTEXT_GAPS_NOTE = "The composite's OVRO-LWA panel closes up its gaps: the time marked there follows the FITS's true times"
+CONTEXT_UNPROVEN_NOTE = (
+    "The time marked stops above the composite's OVRO-LWA panel, whose times could not be proved for this date"
+)
 
 
 def composite_view(image, day, times):
