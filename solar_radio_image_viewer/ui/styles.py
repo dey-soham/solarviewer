@@ -234,7 +234,7 @@ ROLES = {
     "PathEdit": "the QLineEdit the path bar turns into, no frame of its own",
     "PathSuggestions": "the QFrame that drops down under it: the folders that complete what is typed, or a note",
     "PlaceRow": "a quiet row of its column of places (current=\"true\": the folder shown)",
-    "ServerRow": "a QFrame row of a saved server (selected=\"true\"; focused=\"true\": it has the keys)",
+    "ServerRow": "a QFrame card of a saved server (selected=\"true\"; focused=\"true\": it has the keys)",
 }
 
 # The panes of a compare page, A to F: (background, letter) of each badge.
@@ -1729,6 +1729,9 @@ def _rows(p):
         background-color: transparent;
         border: none;
         border-radius: {RADIUS}px;
+    }}
+    QFrame#ServerRow {{
+        background-color: {p['window']};
     }}
     QFrame#ChoiceRow[live="true"]:hover, QFrame#LayerRow:hover,
     QFrame#ServerRow:hover, QPushButton#PlaceRow:hover {{
