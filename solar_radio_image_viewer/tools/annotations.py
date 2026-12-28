@@ -2,18 +2,20 @@
 The Annotate tool: text, arrows and shapes put on the image with the mouse,
 and changed there.
 
-With the tool on (the pencil in the bar under the image, or A), a strip at
-the image's corner says what a press on the image draws: a click places
-text, typed where it goes; a drag draws an arrow or a shape. A click on an
-annotation selects it: it is dragged to move it, by its handles to resize
-or turn it, double-clicked to change it (a text's words where they are,
-anything else in the properties window), and Delete removes it.
+With the tool in the hand its card says what a press on the image draws: a
+click places text, typed where it goes; a drag draws an arrow or a shape. With
+it, and with Move, a click on an annotation chooses it (Shift: one more): it is
+dragged to move it, by its handles to resize or turn it, double-clicked to
+change it (a text's words where they are, anything else on a card beside it),
+and Delete removes it.
 
 Every change can be undone. The history (``remember_change``) is the
-pane's, and holds the changes to its regions (``tools/roi_stats.py``) too.
+pane's, and holds the changes to its regions (``tools/roi_stats.py``) and to
+the measured lines (``tools/measuring.py``) too.
 
 What an annotation is is in ``tools/annotation_model.py``; what the tool
-shows in ``tools/annotation_ui.py``; how annotations are drawn in
+shows over the picture in ``tools/annotation_ui.py``, the card beside an
+annotation in ``tools/annotation_card.py``; how annotations are drawn in
 ``shape_annotations.py``.
 """
 
@@ -29,7 +31,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtGui import QCursor
-from PyQt5.QtWidgets import QMenu, QMessageBox
+from PyQt5.QtWidgets import QMenu
 
 from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, say_image_needed
 from ..ui.messages import toast
@@ -39,6 +41,7 @@ from .annotation_model import (
     EVEN,
     LISTS,
     SHAPE,
+    SIZES,
     SOLAR_RADII,
     TEXT,
     TOOL_NAMES,
@@ -67,6 +70,7 @@ from .geometry import (
     turned,
     turned_angle,
 )
+from .roi_stats import CLICK_PX, GRAB_PX, HANDLE_GRAB_PX, shift_held, turn_cursor
 
 logger = logging.getLogger(__name__)
 
@@ -76,15 +80,11 @@ _numbers = itertools.count()
 # A press this soon after typed text was kept by clicking away from it only
 # ends the typing (seconds)
 TYPING_ENDED_S = 0.3
-HINT = (
-    "Annotate: click to place text, or drag to draw an arrow or a shape; click an annotation "
-    "to select it, double-click to change it"
-)
 
 # What the next annotation is drawn with and looks like: the same in every
 # pane and tab, and kept between sessions
 _SETTINGS_KEY = "annotations/next"
-_shared = {"tool": "text", "color": DEFAULT_COLOR, "styles": {TEXT: {}, ARROW: {}, SHAPE: {}}}
+_shared = {"tool": "text", "color": DEFAULT_COLOR, "casing": True, "styles": {TEXT: {}, ARROW: {}, SHAPE: {}}}
 _shared_read = False
 
 
@@ -108,6 +108,7 @@ def shared():
                 _shared["tool"] = kept["tool"]
             if isinstance(kept.get("color"), str) and kept["color"]:
                 _shared["color"] = kept["color"]
+            _shared["casing"] = bool(kept.get("casing", True))
             for kind in (TEXT, ARROW, SHAPE):
                 if isinstance(kept.get("styles", {}).get(kind), dict):
                     _shared["styles"][kind] = kept["styles"][kind]
@@ -126,7 +127,7 @@ def _keep_shared():
 def next_style(kind):
     """The look of the next annotation of ``kind``."""
     state = shared()
-    return {**state["styles"][kind], "color": state["color"]}
+    return {**state["styles"][kind], "color": state["color"], "casing": state["casing"]}
 
 
 class AnnotationsMixin:
@@ -136,19 +137,21 @@ class AnnotationsMixin:
 
     Host attributes/methods used:
 
-    ``annotate_action``, ``arrow_annotations``, ``canvas``, ``_data_in_axes``,
-    ``figure``, ``_nav_axes``, ``page``, ``_region_press_at``, ``region_tool_changed``,
-    ``restore_regions``, ``shape_annotations``, ``share_tool``,
-    ``show_status_message``, ``text_annotations``
+    ``annotate_action``, ``arrow_annotations``, ``canvas``, ``card_can_come_back``,
+    ``_data_in_axes``, ``end_tool``, ``figure``, ``keep_card_clear``,
+    ``_measure_press``, ``_nav_axes``, ``page``, ``refresh_tool_card``,
+    ``_region_press_at``, ``region_tool_changed``, ``restore_cut``,
+    ``restore_line``, ``restore_regions``, ``restore_ruler``, ``selected_region``,
+    ``select_region``, ``shape_annotations``, ``share_tool``,
+    ``show_status_message``, ``text_annotations``, ``tool_in_hand``
     """
 
     annotating = False  # whether the Annotate tool is the one in use
-    selected_annotation = None  # (kind, annotation)
+    chosen_annotations = ()  # (kind, annotation) of each
     _annot_press_at = None
     _annot_live = None
-    _annot_bar = None
     _annot_editor = None
-    _annot_properties = None
+    _annot_card = None  # what the one chosen can be set to, while that is open
     _annotation_layer = None
 
     def init_annotations(self):
@@ -166,6 +169,15 @@ class AnnotationsMixin:
     # ------------------------------------------------------------------
     # What the pane holds
     # ------------------------------------------------------------------
+
+    @property
+    def selected_annotation(self):
+        """(kind, annotation) of the one that was chosen last, or None."""
+        return self.chosen_annotations[-1] if self.chosen_annotations else None
+
+    @selected_annotation.setter
+    def selected_annotation(self, one):
+        self.chosen_annotations = [] if one is None else [one]
 
     def annotation_lists(self):
         return {kind: getattr(self, name) for kind, name in LISTS.items()}
@@ -199,8 +211,8 @@ class AnnotationsMixin:
     def _add_annotation(self, kind, annotation, select=False):
         self.annotation_checkpoint()
         getattr(self, LISTS[kind]).append(annotation)
-        if select and self.annotating:
-            self.selected_annotation = (kind, annotation)
+        if select and self.annotations_can_be_held():
+            self.select_annotation(kind, annotation)
         self._annot_changed()
         return annotation
 
@@ -213,11 +225,9 @@ class AnnotationsMixin:
             if self.current_image_data is not None:
                 self.show_status_message("The Sun is not on this image's part of the sky: no circle was added")
             return None
+        shape.update(color=shared()["color"], casing=shared()["casing"])
         self._add_annotation(SHAPE, shape, select=True)
-        self.show_status_message(
-            f"Circle at {multiplier:g} R☉ added"
-            + ("" if self.annotating else ". The Annotate tool (A) moves, changes or deletes it")
-        )
+        self.show_status_message(f"Circle at {multiplier:g} R☉ added")
         return shape
 
     # ------------------------------------------------------------------
@@ -242,27 +252,24 @@ class AnnotationsMixin:
         self.canvas.draw_idle()
 
     def _annot_changed(self, by=None):
-        """An annotation was added, changed or removed."""
+        """An annotation was added, changed or removed (``by``: the card that
+        did it, and so knows)."""
         self.redraw_annotations()
-        self._annot_refresh(by)
+        self._annot_chosen(by)
 
-    def _annot_refresh(self, by=None):
-        """The handles, the strip and the properties window, as the
-        selection and the annotations are now (``by``: who changed them,
-        and so knows)."""
+    def _annot_chosen(self, by=None):
+        """Others are chosen, or those that are have changed: the handles and
+        the tool's card, and the one beside the annotation, which is of one."""
+        self.refresh_annotation_layer()
+        self.refresh_tool_card()
+        card = self._annot_card
+        if card is not None and card is not by:
+            card.close()
+
+    def refresh_annotation_layer(self):
+        """The handles, where the annotation is in the view as it is now."""
         if self._annotation_layer is not None:
             self._annotation_layer.refresh()
-        bar = self._annot_bar
-        if bar is not None:
-            selected = self.selected_annotation
-            bar.set_selected(selected is not None)
-            bar.set_color(selected[1].get("color", shared()["color"]) if selected else shared()["color"])
-            bar.set_history(bool(self._annot_undo), bool(self._annot_redo), bool(self.annotation_count()))
-            if bar.isVisible():
-                bar.raise_()
-        properties = self._annot_properties
-        if properties is not None and properties is not by:
-            properties.bind(self.selected_annotation)
 
     def annotation_text_box(self, annotation):
         """Where a text annotation is drawn, (x0, y0, x1, y1) in
@@ -336,26 +343,18 @@ class AnnotationsMixin:
         self._annot_redo.clear()
         self._history_off = 0.0
 
-    def _annot_selected_index(self):
-        selected = self.selected_annotation
-        if selected is None:
-            return None
-        kind, annotation = selected
-        for index, item in enumerate(getattr(self, LISTS[kind])):
-            if item is annotation:
-                return kind, index
-        return None
-
     def _annot_restore(self, kept):
-        """The annotations are as ``kept`` (a snapshot) has them again.
-        Returns how they were till now."""
-        till_now = snapshot(self.annotation_lists())
-        index = self._annot_selected_index()
-        for kind, name in LISTS.items():
-            getattr(self, name)[:] = copy.deepcopy(kept[kind])
-        self.selected_annotation = None
-        if index is not None and index[1] < len(getattr(self, LISTS[index[0]])):
-            self.selected_annotation = (index[0], getattr(self, LISTS[index[0]])[index[1]])
+        """The annotations are as ``kept`` (a snapshot) has them again, and
+        the same ones are chosen. Returns how they were till now."""
+        till_now, lists = snapshot(self.annotation_lists()), self.annotation_lists()
+        places = [
+            (kind, number)
+            for kind, chosen in self.chosen_annotations
+            for number, one in enumerate(lists[kind]) if one is chosen
+        ]
+        for kind, items in lists.items():
+            items[:] = copy.deepcopy(kept[kind])
+        self.chosen_annotations = [(kind, lists[kind][at]) for kind, at in places if at < len(lists[kind])]
         return till_now
 
     def undo_annotation(self):
@@ -409,155 +408,137 @@ class AnnotationsMixin:
             return
         shared()["tool"] = name
         _keep_shared()
-        if not self.annotating:
-            self.annotate_action.setChecked(True)  # (-> _toggle_annotate_mode)
+        if self.annotating:
+            self.select_annotation(None)  # (what is said is how to draw one)
         else:
-            self._show_annotation_bar()
-            self.show_status_message(self._tool_hint())
-
-    def _tool_hint(self):
-        return {
-            "text": "Text: click on the image where it goes, and type",
-            "arrow": "Arrow: drag from its tail to its head",
-            "rectangle": "Rectangle: drag to draw one (Shift: a square)",
-            "ellipse": "Ellipse: drag to draw one (Shift: a circle)",
-        }[self.annotation_tool] + "; click an annotation to select it, double-click to change it"
+            self.annotate_action.setChecked(True)  # (-> _toggle_annotate_mode)
 
     def _toggle_annotate_mode(self, checked):
         self.annotating = checked
-        self.region_tool_changed()  # (the regions are left be meanwhile)
         if checked:
-            self._show_annotation_bar()
             self.canvas.setCursor(Qt.CrossCursor)
             page = getattr(self, "page", None)
             if page is None or page.active_pane is self:  # (not a pane that only takes the page's tool)
                 self.canvas.setFocus()  # (for Delete, Enter and Esc)
-                self.show_status_message(self._tool_hint() if self.current_image_data is not None else HINT)
             self.share_tool()  # (on a compare page, every pane's)
         else:
             self._end_typing()
-            self._annot_press_at = None
-            self._annot_live = None
-            self.selected_annotation = None
-            if self._annot_properties is not None:
-                self._annot_properties.close()
-        self.refresh_annotation_bar()
-        self._annot_refresh()
+            self.chosen_annotations = []
+        self._annot_press_at = self._annot_live = None
+        self.region_tool_changed()  # (the regions are left be meanwhile; and the tool's card)
+        self._annot_chosen()
 
-    def _annotation_bar(self):
-        if self._annot_bar is None:
-            from .annotation_ui import AnnotationBar
-
-            bar = self._annot_bar = AnnotationBar(self.canvas)
-            bar.tool_chosen.connect(self.set_annotation_tool)
-            bar.color_chosen.connect(self.set_annotation_color)
-            bar.properties_asked.connect(self.show_annotation_properties)
-            bar.delete_asked.connect(self.delete_annotation)
-            bar.radius_asked.connect(self.add_radius_circle)
-            bar.undo_asked.connect(self.undo_annotation)
-            bar.redo_asked.connect(self.redo_annotation)
-            bar.clear_asked.connect(self.clear_annotations)
-        return self._annot_bar
-
-    def _show_annotation_bar(self):
-        bar = self._annotation_bar()
-        bar.set_tool(self.annotation_tool)
-        self.refresh_annotation_bar()
-
-    def refresh_annotation_bar(self):
-        """The strip shows while the tool is on: on a compare page, on the
-        active pane alone."""
-        bar = self._annot_bar
-        if bar is None:
-            return
-        page = getattr(self, "page", None)
-        wanted = self.annotating and (page is None or page.active_pane is self)
-        if wanted:
-            bar.set_tool(self.annotation_tool)
-            bar.place()
-        bar.setVisible(wanted)
+    def annotations_can_be_held(self):
+        """Whether a press takes hold of an annotation: with their tool, and
+        with Move, as it does of a region and of a measured line."""
+        return self.tool_in_hand() in ("annotate", "move")
 
     def annotation_overlays(self):
-        """The tool's widgets over the canvas: kept out of pictures of it."""
-        return [w for w in (self._annotation_layer, self._annot_bar) if w is not None]
+        """What is over the canvas for the annotations: kept out of pictures of it."""
+        return [] if self._annotation_layer is None else [self._annotation_layer]
 
     # ------------------------------------------------------------------
     # Selecting and changing
     # ------------------------------------------------------------------
 
-    def select_annotation(self, kind=None, annotation=None):
-        self.selected_annotation = (kind, annotation) if annotation is not None else None
-        self._annot_refresh()
+    def select_annotation(self, kind=None, annotation=None, more=False):
+        """Choose ``annotation``, or none; with ``more`` besides those that are
+        chosen, or not any more if it was one of them."""
+        others = [one for one in self.chosen_annotations if one[1] is not annotation] if more else []
+        if annotation is not None and not (more and len(others) < len(self.chosen_annotations)):
+            others.append((kind, annotation))
+        self.chosen_annotations = others
+        if others and self.tool_in_hand() == "move":  # (what Delete takes is one thing)
+            self._choose_line(None)
+            if self.selected_region is not None:
+                self.select_region(None)
+        self._annot_chosen()
+
+    def select_all_annotations(self):
+        self.chosen_annotations = [
+            (kind, one) for kind, items in self.annotation_lists().items() for one in items if not one.get("away")
+        ]
+        self._annot_chosen()
 
     def delete_annotation(self, selected=None):
-        """Delete the selected annotation."""
-        selected = selected or self.selected_annotation
-        if selected is None:
+        """Delete the chosen annotations, or the one ``selected``."""
+        gone = [
+            (kind, one) for kind, one in ([selected] if selected is not None else self.chosen_annotations)
+            if any(item is one for item in getattr(self, LISTS[kind]))
+        ]
+        if not gone:
             self.show_status_message("No annotation is selected")
             return
-        kind, annotation = selected
-        items = getattr(self, LISTS[kind])
-        if not any(item is annotation for item in items):
-            return
         self.annotation_checkpoint()
-        items[:] = [item for item in items if item is not annotation]
-        if self.selected_annotation is not None and self.selected_annotation[1] is annotation:
-            self.selected_annotation = None
+        for kind, annotation in gone:
+            items = getattr(self, LISTS[kind])
+            items[:] = [item for item in items if item is not annotation]
+        said = f"{describe(*gone[0])} deleted" if len(gone) == 1 else f"{len(gone)} annotations deleted"
+        self.chosen_annotations = []
         self._annot_changed()
-        self.say_undoable(f"{describe(kind, annotation)} deleted")
+        self.say_undoable(said)
 
     def duplicate_annotation(self):
-        selected = self.selected_annotation
+        """The chosen ones once more, a little to the right and down on screen."""
         ax = self._nav_axes()
-        if selected is None or ax is None:
+        if not self.chosen_annotations or ax is None:
             return
-        kind, annotation = selected
-        twin = copy.deepcopy(annotation)
-        # A little to the right and down on screen
         dpr = self.canvas.device_pixel_ratio
         (x0, y0), (x1, y1) = ax.transData.inverted().transform([(0, 0), (14 * dpr, -14 * dpr)])
-        moved(kind, twin, x1 - x0, y1 - y0)
+        twins = copy.deepcopy(list(self.chosen_annotations))
         self.annotation_checkpoint()
-        getattr(self, LISTS[kind]).append(twin)
-        self.selected_annotation = (kind, twin)
+        for kind, twin in twins:
+            moved(kind, twin, x1 - x0, y1 - y0)
+            getattr(self, LISTS[kind]).append(twin)
+        self.chosen_annotations = twins
         self._annot_changed()
 
     def clear_annotations(self):
-        """Delete every annotation of this image, once the user agrees."""
+        """Delete every annotation of this image; Undo brings them back."""
         count = self.annotation_count()
         if not count:
             self.show_status_message("There are no annotations on this image")
             return
-        if QMessageBox.question(
-            self,
-            "Delete annotations",
-            f"Delete {'the annotation' if count == 1 else f'all {count} annotations'} on this image?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        ) != QMessageBox.Yes:
-            return
         self.annotation_checkpoint()
         for name in LISTS.values():
             getattr(self, name).clear()
-        self.selected_annotation = None
+        self.chosen_annotations = []
         self._annot_changed()
         self.say_undoable("Annotation deleted" if count == 1 else f"{count} annotations deleted")
 
-    def set_annotation_color(self, color):
-        """``color`` for the selected annotation, and for the next ones."""
-        shared()["color"] = color
+    def set_annotation_look(self, **look):
+        """``look`` (color, casing) for the chosen annotations, and for the
+        next ones of every kind."""
+        shared().update(look)
         _keep_shared()
-        selected = self.selected_annotation
-        if selected is not None and selected[1].get("color") != color:
-            self.annotation_checkpoint()
-            selected[1]["color"] = color
-            self._annot_changed()
-        else:
-            self._annot_refresh()
+        self._change_chosen(lambda _kind: look)
+
+    def set_annotation_size(self, name):
+        """The size ``name`` ("S", "M" or "L") for the chosen annotations, and
+        for the next ones of their kind; without any, of what the tool draws."""
+        kinds = {kind for kind, _one in self.chosen_annotations} or {TOOLS[self.annotation_tool][0]}
+        for kind in kinds:
+            shared()["styles"][kind] = {**shared()["styles"][kind], **SIZES[kind][name]}
+        _keep_shared()
+        self._change_chosen(lambda kind: SIZES[kind][name])
+
+    def _change_chosen(self, look_of):
+        """The chosen annotations take ``look_of(kind)``, as one step to undo."""
+        others = [
+            (kind, one) for kind, one in self.chosen_annotations
+            if any(one.get(key) != value for key, value in look_of(kind).items())
+        ]
+        if not others:
+            self.refresh_tool_card()
+            return
+        self.annotation_checkpoint()
+        for kind, one in others:
+            one.update(look_of(kind))
+        self._annot_changed()
 
     def annotation_edited(self, kind, annotation, by=None):
-        """``annotation`` was changed in the properties window: it is drawn
-        so, and the next of its kind will look like it."""
+        """``annotation`` was changed on its card: it is drawn so, and the
+        next of its kind will look like it."""
         state = shared()
         state["styles"][kind] = style_of(kind, annotation)
         if annotation.get("color"):
@@ -567,7 +548,7 @@ class AnnotationsMixin:
 
     def edit_annotation(self):
         """Change the selected annotation: a text's words where they are,
-        anything else in the properties window."""
+        anything else on its card."""
         selected = self.selected_annotation
         if selected is None:
             self.show_status_message("Click an annotation first, to select it")
@@ -577,26 +558,42 @@ class AnnotationsMixin:
             self.show_annotation_properties()
 
     def show_annotation_properties(self):
-        from .annotation_ui import AnnotationProperties
+        """What the selected annotation can be set to, on a card beside it."""
+        from .annotation_card import AnnotationCard
 
-        window = self._annot_properties
-        if window is None:
-            window = self._annot_properties = AnnotationProperties(self.window(), self)
-            window.destroyed.connect(lambda: setattr(self, "_annot_properties", None))
-        window.bind(self.selected_annotation)
-        window.show()
-        window.raise_()
-        window.activateWindow()
+        if self.selected_annotation is None:
+            self.show_status_message("Click an annotation first, to select it")
+            return
+        self.selected_annotation = self.selected_annotation  # (of several that one alone)
+        self._annot_chosen()
+        self._annot_card = AnnotationCard(self)
+        self._annot_card.open_beside_it()
+
+    def take_back_annotation(self, by):
+        """What the card ``by`` has changed is as it was: Esc on it."""
+        self._annot_restore(self._annot_undo.pop().kept)
+        self._annot_changed(by=by)
+
+    def annotation_card_gone(self, card):
+        if self._annot_card is card:
+            self._annot_card = None
 
     def annotation_step(self):
         """How far one is with the tool, for the line of its card."""
-        return "chosen" if self.selected_annotation is not None else self.annotation_tool
+        if self._annot_editor is not None and self._annot_editor.active():
+            return "typing"
+        chosen = len(self.chosen_annotations)
+        return "several" if chosen > 1 else "chosen" if chosen else self.annotation_tool
 
     def selected_annotation_outline(self):
-        """Points round the selected annotation, on the canvas; none without one."""
-        if self.selected_annotation is None or self._nav_axes() is None:
+        """Points round the chosen annotations, on the canvas; none without one."""
+        if self._nav_axes() is None:
             return []
-        (kind, annotation), layer = self.selected_annotation, self._annotation_layer
+        return [point for kind, one in self.chosen_annotations for point in self.annotation_outline(kind, one)]
+
+    def annotation_outline(self, kind, annotation):
+        """Points round ``annotation``, on the canvas."""
+        layer = self._annotation_layer
         if kind == TEXT:
             box = self.annotation_text_box(annotation)
             return [] if box is None else [layer.from_display(x, y) for x in box[::2] for y in box[1::2]]
@@ -639,6 +636,7 @@ class AnnotationsMixin:
             bold=look.get("fontweight") == "bold",
             italic=look.get("fontstyle") == "italic",
         )
+        self.refresh_tool_card()  # (what the keys do now)
 
     def _end_typing(self, keep=True):
         if self._annot_editor is not None:
@@ -656,16 +654,13 @@ class AnnotationsMixin:
                 self.annotation_checkpoint()
                 self.text_annotations.append(annotation)
                 self.selected_annotation = (TEXT, annotation)
-                self.show_status_message(
-                    "Text added: drag it to move it, double-click to change it, Delete removes it"
-                )
         elif keep and not words:
             self.delete_annotation((TEXT, existing))
         elif keep and words != existing.get("text"):
             self.annotation_checkpoint()
             existing["text"] = words
         self._annot_changed()
-        if self.annotating:
+        if self.annotations_can_be_held():
             self.canvas.setFocus()
 
     # ------------------------------------------------------------------
@@ -673,15 +668,14 @@ class AnnotationsMixin:
     # ------------------------------------------------------------------
 
     def _annot_tolerance(self):
-        from .roi_stats import GRAB_PX
-
         return GRAB_PX * self.canvas.device_pixel_ratio
 
     def _annot_display(self, points):
         return [tuple(p) for p in self._nav_axes().transData.transform(points)]
 
     def _annot_hit(self, kind, annotation, point, tolerance):
-        """Whether ``point`` (display pixels) is on ``annotation``."""
+        """Whether ``point`` (display pixels) is on ``annotation``. (With Move
+        the picture is dragged in a shape that is filled, too.)"""
         if kind == ARROW:
             tail, head = self._annot_display(
                 [(annotation["x1"], annotation["y1"]), (annotation["x2"], annotation["y2"])]
@@ -696,7 +690,7 @@ class AnnotationsMixin:
         outline = self._annot_display(shape_outline(annotation, self.pixels_per_arcsec()))
         if outline_distance(point, outline) <= tolerance:
             return True
-        return bool(annotation.get("fill")) and inside(point, outline)
+        return self.annotating and bool(annotation.get("fill")) and inside(point, outline)
 
     def _annot_at(self, event):
         """The annotation under the mouse, the one drawn on top first:
@@ -714,61 +708,67 @@ class AnnotationsMixin:
         return None
 
     def _annot_grab(self, event):
-        """What of the selected annotation the mouse at ``event`` would
-        take: ("end", 0 or 1) of an arrow, ("handle", index) or
-        ("turn", None) of a shape, ("move", None), or None."""
-        from .roi_stats import GRAB_PX
-
-        selected = self.selected_annotation
-        if selected is None or event.x is None or self._nav_axes() is None:
+        """What of the chosen annotations the mouse at ``event`` would take:
+        of one that is alone ("end", 0 or 1) of an arrow, or ("handle", index)
+        or ("turn", None) of a shape; ("move", None) of them all; or None."""
+        if event.x is None or self._nav_axes() is None:
             return None
-        kind, annotation = selected
-        point, tolerance = (event.x, event.y), self._annot_tolerance()
+        if len(self.chosen_annotations) == 1:
+            grab = self._annot_handle(*self.chosen_annotations[0], (event.x, event.y))
+            if grab is not None:
+                return grab
+        return None if self._chosen_at(event) is None else ("move", None)
+
+    def _annot_handle(self, kind, annotation, point):
+        """The handle of ``annotation`` that is at ``point`` (display pixels)."""
+        layer = self._annotation_layer
+        mouse = layer.from_display(*point)
+
+        def far(at):
+            return math.hypot(at.x() - mouse.x(), at.y() - mouse.y())
+
         if kind == ARROW:
-            ends = self._annot_display(
-                [(annotation["x1"], annotation["y1"]), (annotation["x2"], annotation["y2"])]
-            )
-            for index in (1, 0):  # (the head first, where they meet)
-                if math.hypot(ends[index][0] - point[0], ends[index][1] - point[1]) <= tolerance + 2:
-                    return ("end", index)
-        elif kind == SHAPE:
-            layer = self._annotation_layer
-            corners, angle = shape_box(annotation, self.pixels_per_arcsec()), shape_angle(annotation)
-            mouse = layer.from_display(*point)
-            if annotation.get("type") in TURNS:
-                knob, _foot = layer.turn_handle(corners, angle)
-                if math.hypot(knob.x() - mouse.x(), knob.y() - mouse.y()) <= GRAB_PX + 2:
-                    return ("turn", None)
-            even = annotation.get("type") in EVEN
-            near = [
-                (math.hypot(at.x() - mouse.x(), at.y() - mouse.y()), index)
-                for index, at in layer.shown_handles(corners, angle)
-                if not even or index < 4
-            ]
-            if near and min(near)[0] <= GRAB_PX:
-                return ("handle", min(near)[1])
-        if self._annot_hit(kind, annotation, point, tolerance):
-            return ("move", None)
-        return None
+            ends = layer.to_widget([(annotation["x1"], annotation["y1"]), (annotation["x2"], annotation["y2"])])
+            index = min((1, 0), key=lambda index: far(ends[index]))  # (the head, where they meet)
+            return ("end", index) if far(ends[index]) <= HANDLE_GRAB_PX else None
+        if kind != SHAPE:
+            return None
+        corners, angle = shape_box(annotation, self.pixels_per_arcsec()), shape_angle(annotation)
+        if annotation.get("type") in TURNS and far(layer.turn_handle(corners, angle)[0]) <= HANDLE_GRAB_PX:
+            return ("turn", None)
+        even = annotation.get("type") in EVEN
+        near = [(far(at), index) for index, at in layer.shown_handles(corners, angle) if not even or index < 4]
+        return ("handle", min(near)[1]) if near and min(near)[0] <= HANDLE_GRAB_PX else None
+
+    def annotation_hold(self, event):
+        """What a press at ``event`` takes hold of: (what of it: _annot_grab,
+        the annotation, or None for those that are chosen); None for nothing."""
+        if not self.annotations_can_be_held():
+            return None
+        grab = self._annot_grab(event)
+        if grab is not None:
+            return grab, None
+        hit = self._annot_at(event)
+        return None if hit is None else (("move", None), hit)
 
     def annotation_cursor(self, event):
-        """The cursor for the mouse at ``event`` with the Annotate tool;
-        None with another tool."""
-        if not self.annotating:
-            return None
+        """The cursor for the mouse at ``event``: what a press would do; None
+        where that is another tool's."""
         press = self._annot_press_at
-        grab = press["grab"] if press is not None else self._annot_grab(event)
-        if grab is None:
-            if press is None and self._annot_at(event) is not None:
-                return Qt.PointingHandCursor
-            return Qt.IBeamCursor if self.annotation_tool == "text" else Qt.CrossCursor
+        if press is not None and press["grab"] is not None:
+            grab = press["grab"]
+        else:
+            hold = self.annotation_hold(event)
+            if hold is None:
+                if not self.annotating:
+                    return None
+                return Qt.IBeamCursor if self.annotation_tool == "text" else Qt.CrossCursor
+            grab = hold[0]
         if grab[0] == "move":
             return Qt.SizeAllCursor
         if grab[0] in ("end", "draw"):
             return Qt.CrossCursor
         if grab[0] == "turn":
-            from .roi_stats import turn_cursor
-
             return turn_cursor(self.canvas.device_pixel_ratio)
         # The way the handle pulls on screen (an axis may run backwards)
         shape = self.selected_annotation[1]
@@ -788,7 +788,10 @@ class AnnotationsMixin:
 
     def _annot_press(self, event):
         ax = self._nav_axes()
-        if not self.annotating or ax is None or event.inaxes is not ax or self.current_image_data is None:
+        if (
+            not self.annotations_can_be_held() or ax is None or event.inaxes is not ax
+            or self.current_image_data is None
+        ):
             return
         typing_ended = time.monotonic() - getattr(self, "_annot_typing_ended", 0.0) < TYPING_ENDED_S
         if self._annot_editor is not None and self._annot_editor.active():
@@ -798,17 +801,17 @@ class AnnotationsMixin:
             # (a right drag zooms to a box: the menu is for a click)
             self._annot_menu_press = (event.x, event.y)
             return
-        if event.button != 1:
+        if event.button != 1 or self._taken_already():
             return
-        grab = self._annot_grab(event)
-        if grab is None:
-            hit = self._annot_at(event)
-            if hit is not None:
-                self.select_annotation(*hit)
-                grab = ("move", None)
-        if event.dblclick:
-            if grab is not None:
-                self.edit_annotation()
+        more, hold = shift_held(event), self.annotation_hold(event)
+        grab, hit = hold if hold is not None else (None, None)
+        if hit is not None:
+            self.select_annotation(*hit, more=more)
+        elif grab is None and self.tool_in_hand() == "move":
+            if self.chosen_annotations and not more:
+                self.select_annotation(None)
+            return  # (the picture is dragged)
+        if event.dblclick and grab is None:
             return
         self._annot_press_at = dict(
             x=event.x,
@@ -816,12 +819,25 @@ class AnnotationsMixin:
             data=(event.xdata, event.ydata),
             grab=grab,
             dragging=False,
+            opens=event.dblclick,  # (once the button is up: a card has the mouse from then on)
             only_ends_typing=typing_ended and grab is None,
+            # (one of those chosen, clicked with Shift, is let go)
+            lets_go=self._chosen_at(event) if more and grab == ("move", None) and hit is None else None,
         )
+
+    def _chosen_at(self, event):
+        point, tolerance = (event.x, event.y), self._annot_tolerance()
+        return next((one for one in self.chosen_annotations if self._annot_hit(*one, point, tolerance)), None)
+
+    def _taken_already(self):
+        """Whether the press is of a region or of a measured line, which lie over
+        the annotations."""
+        region = self._region_press_at
+        return self._measure_press is not None or region is not None and region["grab"] is not None
 
     def _annot_begin_drag(self, press):
         """The first move of a drag: on nothing, a new arrow or shape is
-        begun; on the selected annotation, it is about to change. False if
+        begun; on what is chosen, that is about to change. False if
         the drag is of nothing."""
         scale = self.pixels_per_arcsec()
         if press["grab"] is None:
@@ -839,53 +855,63 @@ class AnnotationsMixin:
             press["grab"] = ("draw", None)
         else:
             self.annotation_checkpoint()
+        press["start"] = copy.deepcopy([one for _kind, one in self.chosen_annotations])
         kind, annotation = self.selected_annotation
-        press["start"] = copy.deepcopy(annotation)
         if kind == SHAPE:
             press["box"] = (shape_box(annotation, scale), shape_angle(annotation))
         return True
 
     def _annot_motion(self, event):
         press = self._annot_press_at
-        if press is None or event.x is None or not self.annotating:
+        if press is None or event.x is None:
             return
-        from .roi_stats import CLICK_PX, shift_held
-
         if not press["dragging"]:
-            if max(abs(event.x - press["x"]), abs(event.y - press["y"])) <= CLICK_PX:
-                return
-            if not self._annot_begin_drag(press):
+            away = max(abs(event.x - press["x"]), abs(event.y - press["y"]))
+            if away <= CLICK_PX * self.canvas.device_pixel_ratio or not self._annot_begin_drag(press):
                 return
             press["dragging"] = True
-        selected = self.selected_annotation
-        if selected is None:
+        if not self.chosen_annotations:
             return  # (deleted meanwhile)
-        kind, annotation = selected
         x, y = (float(v) for v in self._data_in_axes(event))
-        x0, y0 = press["data"]
-        shift = shift_held(event)
-        grab, start, scale = press["grab"], press["start"], self.pixels_per_arcsec()
-        if grab[0] == "move":
-            annotation.update(copy.deepcopy(start))
-            moved(kind, annotation, x - x0, y - y0)
-        elif grab[0] == "end" or (grab[0] == "draw" and kind == ARROW):
-            index = 1 if grab[0] == "draw" else grab[1]
+        if press["grab"][0] == "move":
+            self._annot_move(press, x, y, shift_held(event))
+        else:
+            self._annot_shape(press, x, y, shift_held(event))
+        self.keep_card_clear(event)
+        self._annot_draw_live()
+        self._annotation_layer.refresh()
+
+    def _annot_move(self, press, x, y, straight):
+        """What is chosen goes with the mouse, to (x, y): ``straight`` along
+        the rows or the columns alone."""
+        dx, dy = x - press["data"][0], y - press["data"][1]
+        if straight:
+            dx, dy = (dx, 0.0) if abs(dx) >= abs(dy) else (0.0, dy)
+        for (kind, one), start in zip(self.chosen_annotations, press["start"]):
+            one.update(copy.deepcopy(start))
+            moved(kind, one, dx, dy)
+
+    def _annot_shape(self, press, x, y, even):
+        """The one that is chosen is drawn, sized or turned by the mouse at
+        (x, y): ``even`` with equal sides, or in steps of 15°."""
+        (kind, annotation), (start,) = self.selected_annotation, press["start"]
+        (grab, index), (x0, y0), scale = press["grab"], press["data"], self.pixels_per_arcsec()
+        if kind == ARROW:
+            index = 1 if grab == "draw" else index
             other = (start["x1"], start["y1"]) if index == 1 else (start["x2"], start["y2"])
-            if shift:
+            if even:
                 x, y = snapped_end(other[0], other[1], x, y)
             annotation[f"x{index + 1}"], annotation[f"y{index + 1}"] = x, y
-        elif grab[0] == "draw":
-            box = even_box(x0, y0, x, y) if shift else (x0, y0, x, y)
+        elif grab == "draw":
+            box = even_box(x0, y0, x, y) if even else (x0, y0, x, y)
             set_shape_box(annotation, box, pixels_per_arcsec=scale)
-        elif grab[0] == "turn":
+        elif grab == "turn":
             corners, angle = press["box"]
-            annotation["angle"] = turned_angle(corners, angle, (x0, y0), (x, y), snap=shift)
+            annotation["angle"] = turned_angle(corners, angle, (x0, y0), (x, y), snap=even)
         else:
             corners, angle = press["box"]
-            even = shift or annotation.get("type") in EVEN
-            set_shape_box(annotation, resized_box(corners, grab[1], x, y, angle, even), pixels_per_arcsec=scale)
-        self._annot_draw_live(kind, annotation)
-        self._annotation_layer.refresh()
+            even = even or annotation.get("type") in EVEN
+            set_shape_box(annotation, resized_box(corners, index, x, y, angle, even), pixels_per_arcsec=scale)
 
     def _annot_release(self, event):
         if event.button == 3:
@@ -894,116 +920,112 @@ class AnnotationsMixin:
         if event.button != 1:
             return
         press, self._annot_press_at = self._annot_press_at, None
-        if press is None or not self.annotating:
+        if press is None:
             return
+        self.card_can_come_back()
         if press["dragging"]:
             self._annot_live = None
-            kind, annotation = self.selected_annotation or (None, None)
-            drawn = press["grab"][0] == "draw"
-            if annotation is None:
-                pass
-            elif drawn and not self._annot_big_enough(kind, annotation):
+            if not self.chosen_annotations:
+                pass  # (deleted meanwhile)
+            elif press["grab"][0] == "draw" and not self._annot_big_enough(*self.selected_annotation):
                 # Too small to be meant: as if nothing had been drawn
                 self._annot_restore(self._annot_undo.pop().kept)
-                self.selected_annotation = None
-            elif annotation == press["start"]:
+                self.chosen_annotations = []
+            elif [one for _kind, one in self.chosen_annotations] == press["start"]:
                 self._annot_undo.pop()  # (moved back to where it was)
-            elif drawn:
-                self.show_status_message(
-                    f"{describe(kind, annotation)} added: drag it or its handles, double-click "
-                    "for its properties, Delete removes it"
-                )
             self._annot_changed()
-            return
-        if press["grab"] is not None:
-            kind, annotation = self.selected_annotation
-            self.show_status_message(
-                f"{describe(kind, annotation)} selected: drag it to move it"
-                + (", its handles to resize it" if kind == SHAPE else ", its ends to point it" if kind == ARROW else "")
-                + "; double-click to change it, Delete removes it, Esc deselects"
-            )
-        elif press["only_ends_typing"]:
+        elif press["opens"]:
+            self.edit_annotation()
+        elif press["lets_go"] is not None:
+            self.select_annotation(*press["lets_go"], more=True)
+        elif press["grab"] is not None or press["only_ends_typing"]:
             pass
         elif self.annotation_tool == "text":
             self.select_annotation(None)
             self._type_text(*press["data"])
-        else:
-            if self.selected_annotation is not None:
-                self.select_annotation(None)
-            self.show_status_message(self._tool_hint())
+        elif self.chosen_annotations:
+            self.select_annotation(None)
 
     def _annot_big_enough(self, kind, annotation):
         """Whether a drawn arrow or shape is more than a click across on
         screen."""
-        from .roi_stats import CLICK_PX
-
+        least = CLICK_PX * self.canvas.device_pixel_ratio
         if kind == ARROW:
             (x1, y1), (x2, y2) = self._annot_display(
                 [(annotation["x1"], annotation["y1"]), (annotation["x2"], annotation["y2"])]
             )
-            return math.hypot(x2 - x1, y2 - y1) > 2 * CLICK_PX
+            return math.hypot(x2 - x1, y2 - y1) > 2 * least
         x1, y1, x2, y2 = shape_box(annotation, self.pixels_per_arcsec())
         (px1, py1), (px2, py2) = self._annot_display([(x1, y1), (x2, y2)])
-        return min(abs(px2 - px1), abs(py2 - py1)) > CLICK_PX
+        return min(abs(px2 - px1), abs(py2 - py1)) > least
 
     def _annot_menu_release(self, event):
         """A right click (not a drag, which zooms) on an annotation: its menu."""
-        from .roi_stats import CLICK_PX
-
         pressed, self._annot_menu_press = getattr(self, "_annot_menu_press", None), None
-        if not self.annotating or pressed is None or event.x is None:
+        if not self.annotations_can_be_held() or pressed is None or event.x is None:
             return
         if max(abs(event.x - pressed[0]), abs(event.y - pressed[1])) > CLICK_PX * self.canvas.device_pixel_ratio:
             return
         hit = self._annot_at(event)
         if hit is None:
             return
-        self.select_annotation(*hit)
+        if not any(one is hit[1] for _kind, one in self.chosen_annotations):
+            self.select_annotation(*hit)
         menu = QMenu(self.canvas)
-        if hit[0] == TEXT:
-            menu.addAction("Edit text").triggered.connect(self.edit_annotation)
-        menu.addAction("Properties…").triggered.connect(self.show_annotation_properties)
-        menu.addAction("Duplicate").triggered.connect(self.duplicate_annotation)
+        if len(self.chosen_annotations) == 1:
+            if hit[0] == TEXT:
+                menu.addAction("Edit text").triggered.connect(lambda: self.edit_annotation())
+            menu.addAction("Properties…").triggered.connect(lambda: self.show_annotation_properties())
+        menu.addAction("Duplicate").triggered.connect(lambda: self.duplicate_annotation())
         menu.addSeparator()
-        menu.addAction("Delete").triggered.connect(lambda: self.delete_annotation())
+        menu.addAction("Delete\tDel").triggered.connect(lambda: self.delete_annotation())
         menu.exec_(QCursor.pos())
+        menu.deleteLater()
 
     def _annot_key(self, event):
-        """With the Annotate tool: Delete or Backspace deletes the selected
-        annotation, Enter changes it, Esc drops a drag or deselects."""
-        if not self.annotating:
+        """Delete or Backspace deletes the chosen annotations, Enter changes
+        the one there is. Esc drops a drag, or lets go of what is chosen, or
+        else puts the Annotate tool away."""
+        if not self.annotations_can_be_held() or getattr(self.canvas, "key_taken", False):
             return
         press = self._annot_press_at
         if event.key == "escape":
             if press is not None and press["dragging"]:
-                self._annot_press_at = None
-                self._annot_live = None
+                self._annot_press_at = self._annot_live = None
                 self._annot_restore(self._annot_undo.pop().kept)
                 if press["grab"][0] == "draw":
-                    self.selected_annotation = None
+                    self.chosen_annotations = []
                 self._annot_changed()
-            elif self.selected_annotation is not None:
+            elif self.annotating:
+                if self.chosen_annotations:
+                    self.select_annotation(None)
+                else:
+                    self.end_tool()
+            elif self.chosen_annotations and not (self.page.player.playing or self.window().isFullScreen()):
                 self.select_annotation(None)
-        elif press is not None:
+                return
+            else:
+                return  # (it ends the movie, or the full screen)
+        elif press is not None or not self.chosen_annotations:
             return
-        elif event.key in ("delete", "backspace") and self.selected_annotation is not None:
+        elif event.key in ("delete", "backspace"):
             self.delete_annotation()
-        elif event.key in ("enter", "return") and self.selected_annotation is not None:
+        elif event.key in ("enter", "return"):
             self.edit_annotation()
         else:
             return
         self.canvas.key_taken = True  # (not the window's key as well)
 
     # ------------------------------------------------------------------
-    # Following the mouse: the annotation alone is drawn, over a picture
+    # Following the mouse: what is dragged alone is drawn, over a picture
     # of the rest of the figure
     # ------------------------------------------------------------------
 
-    def _annot_begin_live(self, annotation):
+    def _annot_begin_live(self):
         from ..shape_annotations import annotation_artists
 
         ax = self._nav_axes()
-        artists = annotation_artists(ax, annotation)
+        artists = [artist for _kind, one in self.chosen_annotations for artist in annotation_artists(ax, one)]
         background = None
         try:
             for artist in artists:
@@ -1025,15 +1047,16 @@ class AnnotationsMixin:
         if self._annot_live is not None:
             self._annot_live["stale"] = True
 
-    def _annot_draw_live(self, kind, annotation):
+    def _annot_draw_live(self):
+        """The chosen annotations as they are now."""
         from ..shape_annotations import redraw_annotation
 
         ax = self._nav_axes()
         live = self._annot_live
         if live is None or live["stale"] or live["ax"] is not ax:
-            self._annot_begin_live(annotation)
+            self._annot_begin_live()
             live = self._annot_live
-        artists = redraw_annotation(self, ax, kind, annotation)
+        artists = [artist for kind, one in self.chosen_annotations for artist in redraw_annotation(self, ax, kind, one)]
         if live["background"] is None:
             self.canvas.draw()
             return
@@ -1088,19 +1111,18 @@ class AnnotationCommandsMixin:
         tips = {
             "text": "Place text: click on the image where it goes, and type",
             "arrow": "Draw an arrow: drag from its tail to its head",
-            "rectangle": "Draw a rectangle on the image",
-            "ellipse": "Draw an ellipse on the image",
+            "rectangle": "Draw a box on the image. (What is measured in is a region: B)",
+            "ellipse": "Draw an oval on the image. (What is measured in is a region: E)",
         }
         for tool, name in TOOL_NAMES.items():
             self._action(menu, name, lambda _on=False, tool=tool: self.annotate_with(tool), tips[tool],
                          shortcuts.get(tool), IMAGE_NEEDED)
-        radii = menu.addMenu("Solar radius circle")
+        radii = menu.addMenu("Solar radii")
         for multiplier in SOLAR_RADII:
             self._action(
                 radii, f"{multiplier:g} R☉",
                 lambda _on=False, m=multiplier: self.annotation_command("add_radius_circle", m),
                 f"Draw a circle of {multiplier:g} R☉ round the Sun's centre",
-
                 needs=IMAGE_NEEDED,
             )
         menu.addSeparator()
@@ -1109,11 +1131,11 @@ class AnnotationCommandsMixin:
             "Change the selected annotation: its text, place and look", needs=ANNOTATION_NEEDED)
         self._action(
             menu, "Delete selected", lambda: self.annotation_command("delete_annotation"),
-            "Delete the selected annotation (the Delete key, with the Annotate tool)",
+            "Delete the selected annotation (the Delete key)",
             needs=ANNOTATION_NEEDED)
         self._action(
-            menu, "Delete all…", lambda: self.annotation_command("clear_annotations"),
-            "Delete every annotation on this image", needs=ANNOTATIONS_NEEDED)
+            menu, "Delete all", lambda: self.annotation_command("clear_annotations"),
+            "Delete every annotation on this image. Undo brings them back", needs=ANNOTATIONS_NEEDED)
         menu.addSeparator()
         # (not greyed when there is nothing to undo: their keys work without
         # the menu being opened, which is when it would be found out)

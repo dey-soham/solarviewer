@@ -638,15 +638,16 @@ class RoiStatsMixin:
 
     Host attributes/methods used:
 
-    ``canvas``, ``close_overview``, ``content_changed``,
+    ``annotations_can_be_held``, ``_annot_press_at``, ``canvas``,
+    ``chosen_annotations``, ``close_overview``, ``content_changed``,
     ``current_image_data``, ``current_wcs``, ``_downsample``,
     ``end_tool``, ``export_region_btn``, ``fit_gaussian_btn``, ``flux_of``,
     ``histogram_btn``, ``info_label``, ``_is_already_hpc``,
-    ``keep_card_clear``, ``_nav_axes``, ``own_label``, ``page``,
-    ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
+    ``keep_card_clear``, ``_measure_press``, ``_nav_axes``, ``own_label``,
+    ``page``, ``_profile_quantity``, ``put_region_tool_away``, ``refresh_region_list``,
     ``refresh_tool_card``, ``_region_layer``, ``region_mode``,
     ``_region_uses``, ``regions``, ``remember_change``, ``say_undoable``,
-    ``selected_region``, ``settings_windows``, ``show_flux``,
+    ``select_annotation``, ``selected_region``, ``settings_windows``, ``show_flux``,
     ``shown_title``, ``show_status_message``, ``stats_table``,
     ``stokes_combo``, ``timeline``, ``tool_in_hand``, ``window``
     """
@@ -780,6 +781,8 @@ class RoiStatsMixin:
 
     def select_region(self, region, follow=True):
         """Select ``region`` (or nothing, None): its statistics are shown."""
+        if region is not None and self.chosen_annotations and self.tool_in_hand() == "move":
+            self.select_annotation(None)  # (what Delete takes is one thing)
         self.selected_region = region
         self._measure_selected()
         self._region_layer.refresh()
@@ -926,6 +929,8 @@ class RoiStatsMixin:
         self._region_layer.preview = self._region_layer.edited = None
         self._region_layer.refresh()
         self._refresh_region_controls()
+        if self.chosen_annotations and not self.annotations_can_be_held():
+            self.select_annotation(None)
         self.refresh_tool_card()
 
     def init_region_editor(self, ax):
@@ -1101,6 +1106,8 @@ class RoiStatsMixin:
             return
         if press["grab"] is not None and press["grab"][0] in ("handle", "turn"):
             return  # (a click on a handle)
+        if self._measure_press is not None or self._annot_press_at is not None:
+            return  # (a click with Move on a line or an annotation, which lies in it)
         # A click: the region under it, or with the Region tool none
         region = self.region_at(*press["data"])
         if region is not self.selected_region and (region is not None or press["draws"]):
