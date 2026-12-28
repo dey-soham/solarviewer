@@ -1350,13 +1350,12 @@ class ImagePage(QWidget):
         # (a page behind the one shown is drawn, too, and has no say then)
         if self.layout_size > 1 and self.isVisibleTo(self.window()):
             count = len([pane for pane in self.panes if pane.current_image_data is not None])
-            said = f"{count} image{'s' if count != 1 else ''}"
-            said += "".join(
+            said = f"{count} images" + "".join(
                 f" · {'all' if letters == everyone else letters} follow each other on {what}" for what, letters in shared)
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
-            said = said if count else ""  # (there is nothing to say of panes without an image)
+            said = said if count > 1 else ""  # (there is nothing to say of one, beside a place without an image)
             status = self.window().statusBar()
             # (each drawing of a pane comes here, too: what a new one says of
             # its view stays until it, or the panes in sync, change)
