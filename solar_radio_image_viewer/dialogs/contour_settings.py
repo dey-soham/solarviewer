@@ -37,7 +37,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..core.contours import image_words
+from ..core.contours import image_words, set_words
 from ..processing.contour_layers import (
     CONTOUR_COLOR_NAMES,
     CONTOUR_LAYER_COLORS,
@@ -47,7 +47,6 @@ from ..processing.contour_layers import (
     default_contour_options,
     level_words,
     new_contour_layer,
-    product_words,
 )
 from ..processing.image_data import default_rms_box
 from ..processing.planes import Planes, plane_to_show
@@ -148,22 +147,6 @@ def level_text(level, kind):
 
 
 # ------------------------------------------------------------ what they are of
-def set_words(layer, for_video=False):
-    """What a set of contours is called in a list of them: as the user called it,
-    or what it is of."""
-    if layer["label"]:
-        return layer["label"]
-    if layer["source"] == "external":
-        path = layer["external_image"]
-        name = image_words(path, layer["plane"])[0] if path else "No image chosen"
-    elif layer["source"] == "series":
-        folder = layer.get("series_dir", "")
-        name = os.path.basename(os.path.normpath(folder)) if folder else "No folder chosen"
-    else:
-        name = "Each frame" if for_video else "This image"
-    return name if layer["stokes"] == "I" else f"{name} · {product_words(layer['stokes'])}"
-
-
 def of_another_image(path, layer, shown=""):
     """The settings that make ``layer`` of the image ``path``. As one goes on to other
     images, that of its folder is taken which is the nearest in time; but not where
@@ -187,7 +170,7 @@ def of_another_image(path, layer, shown=""):
 
 def ask_contour_image(parent, main_window, start=""):
     """A file that the user chooses to draw the contours of, "" for none: on the
-    server that ``main_window`` is connected to, or here."""
+    server that ``main_window`` is connected to, or here, where the image ``start`` is."""
     connection = getattr(main_window, "remote_connection", None)
     if connection is not None and connection.is_connected():
         with busy("Opening the server's files…", parent):
@@ -195,8 +178,10 @@ def ask_contour_image(parent, main_window, start=""):
             from ..remote.remote_file_browser import RemoteFileBrowser
 
             cache = getattr(main_window, "remote_cache", None) or RemoteFileCache()
-            # Either kind of image: a FITS file or a CASA image folder
-            browser = RemoteFileBrowser(connection, cache=cache, parent=parent, casa_mode=None)
+            here = start and cache.remote_source(start) is None
+            browser = RemoteFileBrowser(
+                connection, cache=cache, parent=parent, begin="computer" if here else "server",
+                start=os.path.dirname(start.rstrip("/")) if here else "")
         chosen = [""]
         browser.fileSelected.connect(chosen.append)
         browser.exec_()
@@ -389,7 +374,7 @@ class ContourSettingsDialog(LiveWindow):
 
     def _show_on_item(self, item, layer):
         self.layer_list.blockSignals(True)
-        name = set_words(layer, self.for_video)
+        name = set_words(layer, "Each frame" if self.for_video else "This image")
         item.setText(name)
         path = layer["external_image"] if layer["source"] == "external" else ""
         item.setToolTip(as_typed("\n".join(filter(None, [name, level_words(layer), path]))))

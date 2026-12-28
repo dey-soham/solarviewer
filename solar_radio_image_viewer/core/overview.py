@@ -99,7 +99,7 @@ NAMED = 12  # lines of a tip: the files that are not shown and why, the ranges o
 # (what the pictures are in the order of; in the menu; its tip)
 ORDERS = (
     ("time", "By time", "In the order they were taken"),
-    ("peak", "By peak", "The brightest first: by the highest value of each, or of the region the timeline's curve is of"),
+    ("peak", "By peak", "The brightest first: by the highest value of each, or of the region the curve in the strip is of"),
     ("change", "By change", "First those whose highest value is furthest from that of the image before"),
 )
 
@@ -205,7 +205,7 @@ class Overview(QWidget):
         self._look = self._rule = self._held = self._in_one = None  # the colours (see _take_colours)
         self._norms = {}  # what is drawn in one range -> its norm
         self._painted = OrderedDict()  # number -> its _Painted, the one used last at the end
-        self._said = ""  # in the status bar
+        self.looked_at = ""  # the image under the mouse, or that the keys came to, in the words of the status line
 
         settings = QSettings("SolarViewer", "SolarViewer")
         self._wants_table = settings.value(*BY_FREQUENCY, type=bool)
@@ -1083,12 +1083,11 @@ class Overview(QWidget):
     def _say(self, number):
         """The status line says which image is under the mouse, or that the
         keys came to; -1: none."""
-        bar = getattr(self.window(), "statusBar", None)
-        if number < 0:
-            if self._said and bar is not None and bar().currentMessage() == self._said:
-                bar().clearMessage()
-            self._said = ""
-            return
+        self.looked_at = self._about(number) if number >= 0 else ""
+        self._pane.cursor_readout.refresh()
+
+    def _about(self, number):
+        """An image: its name, when and at what frequency it was taken, its peak."""
         path = self._paths[number]
         when, frequency = self._time_and_frequency(path)
         said = [os.path.basename(path.rstrip("/"))]
@@ -1101,12 +1100,7 @@ class Overview(QWidget):
             said.append(known.left_out)
         elif known is not None and known.peak is not None:
             said.append(f"peak {readable_number(known.peak)} {known.unit}".strip())
-        self._tell(" · ".join(said))
-
-    def _tell(self, text):
-        """In the status line, till the mouse is over something else."""
-        self._said = text
-        self._pane.show_status_message(text, flush=False)
+        return " · ".join(said)
 
     def _time_and_frequency(self, path):
         """Of an image, in seconds and in Hz, each None if it is not known."""
@@ -1274,7 +1268,6 @@ class Overview(QWidget):
         by now. (Shown again with its tab it is where the user left it.)"""
         self.grid.centre_on(self._on_screen())
         self.look_again()
-        self._tell("A double-click shows an image, a drag selects several, Esc goes back")
 
     def look_again(self):
         """Files may have come to the folders since, or gone."""
@@ -1372,6 +1365,11 @@ class OverviewMixin:
         """Whether the overview is in the place of the canvas."""
         return self._overview is not None and self._canvas_stack.currentWidget() is self._overview
 
+    def looked_at(self):
+        """The image that the mouse is over there, or that the keys came to: its name,
+        time, frequency and peak; "" for none."""
+        return self._overview.looked_at if self.overview_open() else ""
+
     def selected_in_overview(self):
         """The paths of the images selected in the overview, while it is open."""
         return self._overview.selection() if self.overview_open() else []
@@ -1413,6 +1411,7 @@ class OverviewMixin:
         # (who gives the keys back to the image means the pictures, then)
         self.canvas.setFocusProxy(self._overview.grid if shown else None)
         self.canvas.setFocus()
+        self.cursor_readout.forget()  # (of what was under the pointer; the status line says what can be done now)
         self._refresh_overview_button()
 
     def close_overview(self, path=""):
@@ -1433,7 +1432,7 @@ class OverviewMixin:
                 self.go_to_file(path)
 
     def _refresh_overview_button(self):
-        """The button beside the File list's is as the overview is."""
+        """The strip's button for all images is as the overview is."""
         why, shown = self.why_no_overview(), self.overview_open()
         does = "The image again" if shown else "The images of the folder at a glance, as small pictures"
         self._overview_btn.setEnabled(not why)

@@ -11,6 +11,10 @@ The disk is asked on threads: for the names first, which come at once, then for 
 headers of the files in sight whose names do not say when and at which frequency
 they were taken. Of a disk on the network only the header of the file that is
 chosen is read.
+
+All that the window asks of the disk goes through a ``Disk``. A server's files are asked
+for by the same names (remote/server_files.py) and shown in the same window
+(remote/remote_file_browser.py).
 """
 
 import fnmatch
@@ -57,8 +61,17 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..processing.fits_io import IMAGE, SPECTRUM, is_casa_image, named_as_fits, named_as_spectrum
+from ..processing.fits_io import (
+    IMAGE,
+    SPECTRUM,
+    is_casa_image,
+    named_as_casa_image,
+    named_as_fits,
+    named_as_spectrum,
+)
 from ..remote.browser_parts import (
+    ColumnSplitter,
+    HeaderDialog,
     PathBar,
     PlaceRow,
     ScrollColumn,
@@ -92,6 +105,7 @@ from .styles import (
     theme_manager,
 )
 from .widgets import ElidedLabel, as_typed, discard, foot_buttons, kicker, link_button, rule
+from .work_window import closes_with_its_key
 
 logger = logging.getLogger(__name__)
 
@@ -104,10 +118,12 @@ ICONS = {
 OPENS = (CASA, IMAGE, SPECTRUM, SESSION, REGIONS)
 KINDS = {IMAGES: (CASA, IMAGE, SPECTRUM), SESSIONS: (SESSION,), EVERYTHING: OPENS}  # of files, by what is asked for
 NAME, TIME, FREQUENCY, SIZE, CHANGED = range(5)
+WORDS = "words"  # what the column of sizes has in place of a number: the kind of a folder
 
 SIZE_AT_FIRST = 1200, 700
 LEAST = QSize(560, 400)
 PLACES, DETAILS = 192, 264  # pixels: the columns at its sides
+PLACES_LIMITS = 150, 480  # as far as the first of them can be dragged
 LIST_LEAST = 420  # the list has less before a column at its side goes
 ROW, HEAD, FOOT = 30, 48, 52
 RECENT_FOLDERS = 8
@@ -131,13 +147,14 @@ _ROOT = QModelIndex()  # the one parent of a flat table model
 class File:
     """A row of the list: a file, or a folder."""
 
-    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "holds")
+    __slots__ = ("name", "path", "kind", "size", "changed", "facts", "read", "holds", "here")
 
     def __init__(self, name, path, kind, size, changed):
         self.name, self.path, self.kind, self.size, self.changed = name, path, kind, size, changed
         self.facts = None  # its Facts: what its name says, or once that is ``read`` its header
         self.read = False
-        self.holds = ""  # of a folder: "208 images"
+        self.holds = ""  # of a folder: "208 images"; how large a CASA image is, where that is known
+        self.here = ""  # of a server's file: the copy of it on this computer
 
     def said(self):
         """What is known of it."""
@@ -153,6 +170,7 @@ class Listing(NamedTuple):
     stand_on: str  # the path in it that the arrows go on from
     files: list
     far: bool  # it is on the network
+    lacks: str = ""  # what could not be found out about them
 
 
 class Folder(NamedTuple):
@@ -175,6 +193,79 @@ class Said(NamedTuple):
     note: str = ""  # what is the matter with it
     icon: str = "image"
     picture: tuple = ()  # the file to have the picture of: its path, and when it was changed
+    header: str = ""  # the whole of it, to be read in a window of its own
+
+
+class Disk:
+    """What the window asks about files: here of those of this computer."""
+
+    key = "local"  # what is kept of it in the settings is kept under this
+    paths = os.path
+    read_at_once = READ_AT_ONCE
+    counted = (FOLDER,)  # what it is asked how much there is in
+
+    # (at once)
+    def whole(self, path):
+        """``path``, of this disk, as a whole one."""
+        return os.path.abspath(path)
+
+    def split(self, path):
+        """(the folder that ``path`` is in, its name there)."""
+        return os.path.split(path)
+
+    def typed(self, text, folder):
+        """The whole path that ``text`` names, typed or pasted while ``folder`` is shown."""
+        return os.path.abspath(os.path.join(folder, path_from_text(text)))
+
+    def copied(self):
+        """The path on the clipboard, "" if there is none."""
+        return next(iter(copied_paths()), "")
+
+    def home(self):
+        return os.path.expanduser("~")
+
+    def recent(self):
+        """The folders that images were opened from, the last one first."""
+        return recent_folders()
+
+    def forget(self, folder):
+        """``folder`` is to be listed anew."""
+
+    def why(self, error):
+        """``error``, which an answer was, in the words that the user is told."""
+        return getattr(error, "strerror", None) or str(error)
+
+    # (on a thread: it may have to wait)
+    def look_at(self, path, stand_on, opens):
+        return look_at(path, stand_on, opens)
+
+    def what_is(self, path):
+        return what_is(path)
+
+    def folders_in(self, folder):
+        """The names of the folders in ``folder``."""
+        with os.scandir(folder) as found:
+            return [entry.name for entry in found if entry.is_dir()]
+
+    def what_they_hold(self, files):
+        """What is in each of these folders, in two words."""
+        return [what_it_holds(file.path) for file in files]
+
+    def facts_of(self, files):
+        """The Facts of each of ``files``, by its header."""
+        return [facts_of(file.path) for file in files]
+
+    def look_into(self, folder):
+        return look_into(folder)
+
+    def say_of_folder(self, folder, holds):
+        return say_of_folder(folder, holds)
+
+    def say_of_file(self, file):
+        return say_of_file(file)
+
+    def picture_of(self, path, far):
+        return _small_picture(path, far)
 
 
 def look_at(path, stand_on="", opens=EVERYTHING):
@@ -235,21 +326,27 @@ def on_the_network(folder):
 
 
 def what_it_holds(folder):
-    """What is in ``folder``, in two words: "208 images", "48 folders", "empty"."""
+    """What is in ``folder``, by the names there, in two words."""
     images = folders = files = 0
     try:
         with os.scandir(folder) as found:
             for entry in found:
                 if entry.name.startswith("."):
                     continue
-                if entry.is_dir():
-                    folders += 1
-                elif named_as_fits(entry.name):
+                within = entry.is_dir()
+                if (named_as_casa_image if within else named_as_fits)(entry.name):
                     images += 1
+                elif within:
+                    folders += 1
                 else:
                     files += 1
     except OSError:
         return ""
+    return in_two_words(images, folders, files)
+
+
+def in_two_words(images, folders, files):
+    """What there is in a folder: "208 images", "48 folders", "empty"."""
     for count, one in ((images, "image"), (folders, "folder"), (files, "file")):
         if count:
             return count_text(count, one)
@@ -274,16 +371,23 @@ def look_into(folder):
 
 def say_of_folder(path, holds):
     """The :class:`Said` of the folder ``path``, which opens as ``holds``."""
-    name, facts = folder_name(path), facts_of(holds.first)
-    times = "Time (UTC)", times_text([facts, facts_of(holds.last)])
+    facts = facts_of(holds.first)
+    return say_what_it_holds(
+        path, holds, facts, facts_of(holds.last), as_changed(holds.first) if facts.kind else ())
+
+
+def say_what_it_holds(path, holds, facts, last, picture):
+    """The same with the ``facts`` of its first image, those of its ``last`` and the
+    ``picture`` to show."""
+    name, times = folder_name(path), ("Time (UTC)", times_text([facts, last]))
     day = facts.date and day_text(facts.date)
-    picture = _as_changed(holds.first) if facts.kind else ()
+    source = facts.source if facts.source == last.source else ""  # (that of the first is not that of all)
     if len(holds.frequencies) > 1:
         low, high = holds.frequencies[0], holds.frequencies[-1]
         rows = ("Frequency", f"{low:.2f} to {high:.2f} MHz"), ("Images", f"{holds.images:,} at each"), times
         return Said(f"{len(holds.frequencies)} frequencies", day or "", name, _known(rows), "", "images", picture)
     return Said(
-        count_text(holds.images, "image"), joined(facts.source, day), name, _known((times,)), "", "images", picture)
+        count_text(holds.images, "image"), joined(source, day), name, _known((times,)), "", "images", picture)
 
 
 def times_text(facts):
@@ -308,7 +412,7 @@ def say_of_files(files):
         )), "", "images")
 
 
-def _as_changed(path):
+def as_changed(path):
     """``path``, and when it was changed: its picture is that of the file as it was then."""
     try:
         return path, os.stat(path).st_mtime_ns
@@ -316,18 +420,23 @@ def _as_changed(path):
         return path, 0
 
 
+def about(file):
+    """What the disk says of ``file``."""
+    size = joined("CASA image", file.holds) if file.kind == CASA else size_text(file.size)
+    return ("File", size), ("Changed", full_day(file.changed))
+
+
 def say_of_file(file):
     """The :class:`Said` of ``file``, by its header."""
-    about = (("File", size_text(file.size)) if file.kind != CASA else ("File", "CASA image"), ("Changed", full_day(file.changed)))
     if file.kind == SESSION:
-        return _say_of_session(file, about)
+        return _say_of_session(file)
     if file.kind == REGIONS:
-        return Said(file.name, f"Regions, as {_program_of(file.name)} writes them", "", about, "", "region")
+        return Said(file.name, f"Regions, as {_program_of(file.name)} writes them", "", about(file), "", "region")
     if file.kind == OTHER:
         note = "SolarViewer does not open files of this kind."
         if _begins_as_fits(file.path):
             note = "This is a FITS file by its contents. SolarViewer opens it once its name ends in .fits."
-        return Said(file.name, "", "", about, note, "file")
+        return Said(file.name, "", "", about(file), note, "file")
     facts, header, note = facts_of(file.path), None, ""
     try:
         header = _header_of(file)
@@ -336,13 +445,20 @@ def say_of_file(file):
         note = "Its header could not be read."
     if header is not None and file.kind == CASA:
         facts = of_image(file.path, header)
+    return say_by_header(file, facts, header, note, as_changed(file.path))
+
+
+def say_by_header(file, facts, header, note="", picture=()):
+    """The same of an image, or a spectrum, by its ``facts`` and its ``header``, None if
+    that is not known (the ``note`` says why)."""
     if header is not None and not facts.kind:
         note = "There is no image in it."
     day = facts.date and day_text(facts.date)
     return Said(
         facts.clock or file.name, joined(facts.source, day), file.name if facts.clock else "",
-        (*(_of_header(header, facts) if header is not None else ()), *about), note,
-        ICONS[facts.kind or file.kind], () if note else _as_changed(file.path))
+        (*(rows_of_header(header, facts) if header is not None else ()), *about(file)), note,
+        ICONS[facts.kind or file.kind], () if note else picture,
+        header.tostring() if header is not None else "")
 
 
 def _begins_as_fits(path):
@@ -353,6 +469,14 @@ def _begins_as_fits(path):
         return False
 
 
+def say_of_row(file):
+    """The same by what the list has of it: of a folder that is only gone into, and of
+    a file for as long as the disk has not answered."""
+    if file.kind == FOLDER:
+        return Said(file.name, file.holds, "", (("Changed", full_day(file.changed)),), "", "folder")
+    return say_by_header(file, file.said(), None)
+
+
 def _header_of(file):
     from astropy.io.fits import Header
 
@@ -361,7 +485,7 @@ def _header_of(file):
     return Header.fromstring(casa_header(file.path)) if file.kind == CASA else image_header(file.path)
 
 
-def _of_header(header, facts):
+def rows_of_header(header, facts):
     """What a header says, but for the time and the frequency."""
     from ..processing.stokes import unit_name
 
@@ -376,17 +500,17 @@ def _of_header(header, facts):
     ))
 
 
-def _say_of_session(file, about):
+def _say_of_session(file):
     from ..core.session import SUFFIX, Files, SessionError, images_in, read_session, summary
 
     name = file.name[: -len(SUFFIX)]
     try:
         session = read_session(file.path)
     except SessionError as e:
-        return Said(name, "Session", "", about, str(e), "app-window")
+        return Said(name, "Session", "", about(file), str(e), "app-window")
     files = Files(os.path.dirname(file.path))  # (they may have been moved with it)
     first = next((str(files.find(image)) for image in images_in(session) if not image.get("server")), "")
-    return Said(name, joined("Session", summary(session)), "", about, "", "app-window", first and _as_changed(first))
+    return Said(name, joined("Session", summary(session)), "", about(file), "", "app-window", first and as_changed(first))
 
 
 def one_of(files):
@@ -396,6 +520,12 @@ def one_of(files):
 
 def _known(rows):
     return tuple((what, value) for what, value in rows if value)
+
+
+def saved_list(key):
+    """The paths that are saved for ``key``."""
+    value = QSettings("SolarViewer", "SolarViewer").value(key, [])
+    return [str(path) for path in ([value] if isinstance(value, str) else value or [])]
 
 
 def count_text(count, one):
@@ -456,13 +586,15 @@ class FileList(QAbstractTableModel):
             return self._text(file, column)
         if role == Qt.ToolTipRole and column in (NAME, CHANGED):
             return as_typed(file.name) if column == NAME else full_day(file.changed)
+        if role == Qt.ToolTipRole and column == SIZE and file.here:
+            return "A copy is on this computer, which opens at once"
         return None
 
     def _text(self, file, column):
         if column == NAME:
             return file.name
         if column == SIZE:
-            return file.holds if file.kind == FOLDER else "" if file.kind == CASA else size_text(file.size)
+            return file.holds if file.kind in (FOLDER, CASA) else size_text(file.size)
         if column == CHANGED:
             return short_day(file.changed)
         facts = file.said()
@@ -540,6 +672,13 @@ class FileList(QAbstractTableModel):
         self._widest = None
         self.tell(TIME, FREQUENCY)
 
+    def count(self, answers):
+        """What is in some folders is known: ``answers`` has (File, what it holds)."""
+        for file, holds in answers:
+            file.holds = holds
+        self._widest = None
+        self.tell(SIZE, SIZE)
+
     def look_at_days(self):
         """Whether the times are of more than one day (of the first, the last, and some
         between: the names say it)."""
@@ -558,14 +697,21 @@ class FileList(QAbstractTableModel):
         # and go while it is typed)
         kinds = {file.kind for file in self.files}
         taken = self.taken and bool(kinds & {CASA, IMAGE, SPECTRUM})
-        time = "28 Mar, 28:28:28" if self.days else "28:28–28:28" if SPECTRUM in kinds else "Time (UTC)"
+        dated = any(file.kind == FOLDER and file.said().day for file in self.files)
+        time = (
+            "28 Mar, 28:28:28" if self.days else "28 Mar 2028" if dated
+            else "28:28–28:28" if SPECTRUM in kinds else "Time (UTC)")
         at_one = taken or self.taken and any(file.said().source for file in self.files)  # (folders say theirs)
         this_year = datetime(datetime.now().year, 1, 1).timestamp()
         older = any(file.changed < this_year for file in self.files)
         return {
             NAME: max((file.name for file in self.rows), key=len, default="")[:LONGEST_NAME],
             TIME: time if taken else "", FREQUENCY: "888.88 MHz" if at_one else "",
-            SIZE: "8,888 images" if FOLDER in kinds else "888.8 MB",
+            SIZE: max(
+                "888.8 MB" + (" MM" if any(file.here for file in self.files) else ""),
+                "888 images" if FOLDER in kinds else "", *(file.holds for file in self.files if file.holds[:1].isdigit()),
+                key=len),
+            WORDS: max((file.holds for file in self.files if not file.holds[:1].isdigit()), key=len, default=""),
             CHANGED: "28 Mar 2028" if older else "Changed ↓",
         }
 
@@ -638,14 +784,20 @@ class _Cell(QStyledItemDelegate):
         if column == NAME:
             ink = "accent_text" if chosen else "text_2" if file.kind == FOLDER else "text_3"
             place = QRect(rect.left(), rect.center().y() - 7, 16, 16)
-            draw_icon(painter, ICONS[file.kind], place, palette[ink if there else "text_off"])
+            table = file.kind == FOLDER and file.name.lower().endswith(".ms")  # (a Measurement Set)
+            draw_icon(painter, "table" if table else ICONS[file.kind], place, palette[ink if there else "text_off"])
             rect.setLeft(rect.left() + 16 + SPACE_S)
             text = elide_name(text, metrics, rect.width())
+        elif column == SIZE and file.kind == FOLDER and metrics.horizontalAdvance(text) > rect.width():
+            text = ""  # (what kind of folder it is, in words: there or not, but not cut)
         else:
             text = metrics.elidedText(text, Qt.ElideRight, rect.width())
         ink = ("text" if opens else "text_3") if column == NAME else "text_2" if column < SIZE or chosen else "text_3"
         painter.setPen(QColor(palette[ink if there else "text_off"]))
         painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
+        if column == SIZE and file.here:  # (nothing of it has to be fetched)
+            place = QRect(rect.left() + metrics.horizontalAdvance(text) + SPACE_XS, rect.center().y() - 6, 14, 14)
+            draw_icon(painter, "check", place, palette["success" if there else "text_off"])
         painter.restore()
 
 
@@ -657,6 +809,7 @@ class _View(QTreeView):
     confirmed = pyqtSignal()  # Enter, with nothing chosen
     upRequested = pyqtSignal()
     typed = pyqtSignal(str)  # the beginning of a path
+    resized = pyqtSignal()
 
     def __init__(self, several):
         super().__init__()
@@ -702,10 +855,16 @@ class _View(QTreeView):
             self.header().resizeSection(column, width)
             gives_way = column in (SIZE, CHANGED) and room < 0 and column != model.order[0]
             self.setColumnHidden(column, gives_way or not text)
+        size = self.header().sectionSize(SIZE)
+        words = metrics.horizontalAdvance(widest[WORDS]) + SPACE_L - size
+        left = self.viewport().width() - name - sum(map(self.header().sectionSize, (TIME, FREQUENCY, SIZE, CHANGED)))
+        if size and 0 < words <= left:
+            self.header().resizeSection(SIZE, size + words)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.fit_columns()
+        self.resized.emit()
 
     def drawRow(self, painter, option, index):
         row, chosen = index.row(), self.selectionModel().isRowSelected(index.row(), index.parent())
@@ -789,7 +948,7 @@ class _View(QTreeView):
 # --------------------------------------------------------- what stands beside it
 
 
-class _Place(PlaceRow):
+class Place(PlaceRow):
     """A place, also for the keys."""
 
     def __init__(self, *args, **more):
@@ -813,13 +972,15 @@ class _Places(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("Sidebar")
-        self.setFixedWidth(PLACES)
+        self.setMinimumWidth(PLACES_LIMITS[0])
+        self.setMaximumWidth(PLACES_LIMITS[1])
         column = QVBoxLayout(self)
         column.setContentsMargins(SPACE_S, SPACE_L, 0, SPACE_S)
         self._scroll = ScrollColumn(SPACE_S)
         self._scroll.column.setSpacing(2)
         column.addWidget(self._scroll)
         self.rows = []
+        self.menu_of = None  # what a right click on a recent folder offers: menu_of(menu, path) fills it
 
     def show_folders(self, home, pinned, recent, current):
         column = self._scroll.column
@@ -834,22 +995,29 @@ class _Places(QFrame):
             title = kicker(heading)
             title.setContentsMargins(SPACE_S, SPACE_L if self.rows else 0, 0, SPACE_XS)
             column.addWidget(title)
-            for path, (where, where_end) in zip(folders, folder_places(folders)):
+            # (where the others are is told by what tells them apart: that home is elsewhere says nothing)
+            where_they_are = folder_places(folders) if heading == "Recent" else [("", False), *folder_places(pinned)]
+            for path, (where, where_end) in zip(folders, where_they_are):
                 at_home = path == home and heading == "Places"
-                row = _Place(
+                row = Place(
                     "house" if at_home else "folder", "Home" if at_home else folder_name(path), path, path == current,
-                    where="" if at_home else where, where_end=where_end)
+                    where=where, where_end=where_end)
                 row.clicked.connect(partial(self.chosen.emit, path))
-                if heading == "Places" and not at_home:
+                fill = self._offer_unpin if heading == "Places" else self.menu_of
+                if fill is not None and not at_home:
                     row.setContextMenuPolicy(Qt.CustomContextMenu)
-                    row.customContextMenuRequested.connect(partial(self._menu, row, path))
+                    row.customContextMenuRequested.connect(partial(self._menu, fill, row, path))
                 column.addWidget(row)
                 self.rows.append(row)
         column.addStretch()
 
-    def _menu(self, row, path, place):
-        menu = QMenu(row)
+    def _offer_unpin(self, menu, path):
         menu.addAction("Unpin from Places", partial(self.unpinned.emit, path))
+
+    @staticmethod
+    def _menu(fill, row, path, place):
+        menu = QMenu(row)
+        fill(menu, path)
         menu.exec_(row.mapToGlobal(place))
         menu.deleteLater()
 
@@ -895,6 +1063,9 @@ class _Details(QFrame):
         self.grid.setColumnMinimumWidth(0, 72)
         self.grid.setColumnStretch(1, 1)
         inside.addWidget(self._table)
+        self.header_link = link_button("Whole header…", self._show_header, flush=True)
+        self.header_link.setAutoDefault(False)
+        inside.addWidget(self.header_link, 0, Qt.AlignLeft)
         inside.addStretch()
         self.say(None)
 
@@ -918,6 +1089,10 @@ class _Details(QFrame):
                 label.setWordWrap(bool(column))
                 self.grid.addWidget(label, row, column, Qt.AlignTop)
         self._line.setVisible(bool(said.rows))
+        self.header_link.setVisible(bool(said.header))
+
+    def _show_header(self):
+        HeaderDialog(self.said.name or self.said.title, self.said.header, self.window()).exec_()
 
     def show_picture(self, image, name=""):
         self.picture.show_image(image, name)
@@ -931,12 +1106,14 @@ class OpenWindow(QDialog):
 
     ``opens`` is what is asked for: IMAGES, SESSIONS or EVERYTHING of ui/open_image.py,
     with which a folder of images may be chosen as one thing. ``several`` files may be.
-    ``chosen`` has the paths after ``exec_`` has returned ``Accepted``."""
+    ``chosen`` has the paths after ``exec_`` has returned ``Accepted``. They are of the
+    ``disk``, this computer's unless one is given."""
 
     _pictures = {}  # (path, when it was changed) -> QImage or None, for as long as the program runs
 
-    def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True):
+    def __init__(self, parent, title="Open", start="", opens=IMAGES, several=True, disk=None):
         super().__init__(parent)
+        self.disk = disk or Disk()
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
@@ -950,15 +1127,21 @@ class OpenWindow(QDialog):
         self.chosen = []
         self.folder = ""
         self.far = False  # it is on the network
+        self._lacks = ""  # what could not be found out about the files in it
         self._listing = True  # what is in the folder is not known yet
         self._back = []  # the folders come from
         self._asked = {}  # what a thread was last asked for each purpose
         self._left = False  # it was closed: nothing is asked any more
         self._inside = {}  # a folder -> what it opens as, of those that were looked into
         self._build(several)
-        start = os.path.abspath(start or last_image_folder() or os.path.expanduser("~"))
+        self.begin_at(start)
+
+    def begin_at(self, start):
+        """Show the folder ``start``, or that of the file ``start``. "": the one that an
+        image was opened from last."""
+        start = self.disk.whole(start or last_image_folder() or self.disk.home())
         if named_as_fits(start):
-            self.go_to(os.path.dirname(start), stand_on=start)
+            self.go_to(self.disk.paths.dirname(start), stand_on=start)
         else:
             self.go_to(start)
 
@@ -967,13 +1150,22 @@ class OpenWindow(QDialog):
         whole = QVBoxLayout(self)
         whole.setContentsMargins(0, 0, 0, 0)
         whole.setSpacing(0)
-        whole.addWidget(self._build_head())
-        middle = QHBoxLayout()
-        middle.setSpacing(0)
+        self.head = self._build_head()
+        whole.addWidget(self.head)
+        self.columns = ColumnSplitter()
         self.places = _Places()
         self.places.chosen.connect(self.go_to)
         self.places.unpinned.connect(self._pin)
-        middle.addWidget(self.places)
+        self.columns.addWidget(self.places)
+        kept = saved("remote_browser/places_width", PLACES)
+        self._places_width = min(max(kept, PLACES_LIMITS[0]), PLACES_LIMITS[1]) if kept > 0 else PLACES
+        self.columns.splitterMoved.connect(lambda *_: self._keep_width(self.columns.sizes()[0]))
+        self.columns.resetRequested.connect(lambda: self._keep_width(PLACES))
+        rest = QWidget()
+        middle = QHBoxLayout(rest)
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(0)
+        self.columns.addWidget(rest)
         self.model = FileList(self)
         self.model.order = saved("open_window/sorted_by", NAME) % len(FileList.HEADERS), saved("open_window/backwards", False)
         self.model.every = saved("open_window/all_files", False) and self.opens != SESSIONS
@@ -991,11 +1183,15 @@ class OpenWindow(QDialog):
         self.view.typed.connect(self.path_bar.start_editing)
         self.view.customContextMenuRequested.connect(self._list_menu)
         self.view.selectionModel().selectionChanged.connect(lambda *_: self._settle())
-        middle.addWidget(self.view, 1)
+        self.list_column = QVBoxLayout()
+        self.list_column.setSpacing(0)
+        self.list_column.addWidget(self.view, 1)
+        middle.addLayout(self.list_column, 1)
         self.details = _Details()
         middle.addWidget(self.details)
-        whole.addLayout(middle, 1)
-        whole.addWidget(self._build_foot())
+        whole.addWidget(self.columns, 1)
+        self.foot = self._build_foot()
+        whole.addWidget(self.foot)
 
         # What an empty list says, and how to see more
         self.empty = QWidget(self.view)
@@ -1011,13 +1207,20 @@ class OpenWindow(QDialog):
         column.addWidget(self.empty_text)
         column.addWidget(self.empty_link, 0, Qt.AlignHCenter)
         self.waiting = ActivityLabel("Listing the files…", self.view)
-        for part in (self.empty, self.waiting):
+        self.waiting.start()  # (it turns while it is there to be seen)
+        self.in_list = [self.empty, self.waiting]  # the widgets that stand in the list while it is empty
+        for part in self.in_list:
             part.hide()
+        self.view.resized.connect(self._place_words)
 
         self._resting = QTimer(self)  # what is chosen is looked into once it has been for a moment
         self._resting.setSingleShot(True)
         self._resting.setInterval(REST_MS)
         self._resting.timeout.connect(self._look_at_it)
+        self._late = QTimer(self)  # till the disk has answered the list says what it has of it
+        self._late.setSingleShot(True)
+        self._late.setInterval(SLOW_MS)
+        self._late.timeout.connect(self._say_what_is_known)
         self._scrolled = QTimer(self)  # and the headers of what is in sight
         self._scrolled.setSingleShot(True)
         self._scrolled.setInterval(REST_MS)
@@ -1027,11 +1230,15 @@ class OpenWindow(QDialog):
         self._slow.setSingleShot(True)
         self._slow.setInterval(SLOW_MS)
         self._slow.timeout.connect(self._say_it_goes_on)
-        for keys, slot in (
-            ("Ctrl+L", self.path_bar.start_editing), ("Alt+Left", self.go_back), ("Alt+Up", self.go_up),
-            ("Ctrl+F", self._to_filter), ("F5", self.list_again), ("Ctrl+V", self._paste), ("Ctrl+Return", self.go),
-        ):
+        self.shortcuts = [
             QShortcut(QKeySequence(keys), self, lambda slot=slot: slot())
+            for keys, slot in (
+                ("Ctrl+L", self.path_bar.start_editing), ("Alt+Left", self.go_back), ("Alt+Up", self.go_up),
+                ("Alt+Home", self.go_home), ("Ctrl+F", self._to_filter), ("F5", self.list_again),
+                ("Ctrl+V", self._paste), ("Ctrl+Return", self.go),
+            )
+        ]
+        closes_with_its_key(self)
 
     def _build_head(self):
         head = QFrame()
@@ -1098,7 +1305,7 @@ class OpenWindow(QDialog):
     # -------------------------------------------------------------- where it is
     def go_to(self, folder, stand_on="", back=True):
         """Show ``folder``. ``stand_on``: the path in it that the arrows go on from."""
-        folder = os.path.abspath(folder)
+        folder = self.disk.whole(folder)
         if back and self.folder and folder != self.folder:
             self._back.append(self.folder)
         self._be_in(folder)
@@ -1112,26 +1319,25 @@ class OpenWindow(QDialog):
 
     def _be_in(self, folder):
         self.folder = folder
-        self.path_bar.set_path(folder, os.path.split, os.sep)
+        self.path_bar.set_path(folder, self.disk.split, self.disk.paths.sep)
         self.back_button.setEnabled(bool(self._back))
-        self.up_button.setEnabled(os.path.dirname(folder) != folder)
+        self.up_button.setEnabled(self._above() != folder)
         self._show_places()
 
     def _list(self, stand_on="", chosen=()):
         self._say_in_list(None)
         self._listing = True
-        self._ask("list", chosen, partial(look_at, self.folder, stand_on, self.opens), self._listed)
+        self._ask("list", chosen, partial(self.disk.look_at, self.folder, stand_on, self.opens), self._listed)
         self._settle()
 
     def _listed(self, chosen, listed):
         self._listing = False
         if isinstance(listed, Exception):
-            why = getattr(listed, "strerror", None) or listed
-            self._say_in_list(self.empty, f"This folder could not be read: {why}.")
             self._inside[self.folder] = Folder()
+            self._could_not_list(listed)
             self._settle()
             return
-        folder, stand_on, files, self.far = listed
+        folder, stand_on, files, self.far, self._lacks = listed
         if folder != self.folder:  # (it is gone, or that was a file)
             self._be_in(folder)
         self.model.show(files)
@@ -1145,9 +1351,14 @@ class OpenWindow(QDialog):
         self._settle()
         self._scrolled.start()
         self._ask("names", folder, lambda: [file.said() for file in files], self._named)
-        folders = [file for file in files if file.kind == FOLDER][:COUNTED]
-        if folders and not self.far:
-            self._ask("count", folder, lambda: [what_it_holds(file.path) for file in folders], partial(self._counted, folders))
+        to_count = [file for file in files if file.kind in self.disk.counted and not file.holds][:COUNTED]
+        if to_count and not self.far:
+            self._ask("count", folder, partial(self.disk.what_they_hold, to_count), partial(self._counted, to_count))
+
+    def _could_not_list(self, error):
+        """The folder could not be read: say why in the list's place."""
+        self.model.show([])
+        self._say_in_list(self.empty, f"This folder could not be read: {self.disk.why(error)}.")
 
     def _named(self, _folder, _facts):
         """What the names say has been read of all files: to sort them by it does not
@@ -1165,72 +1376,88 @@ class OpenWindow(QDialog):
                     self.model.index(row, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
 
     def _say_it_goes_on(self):
-        """The disk takes its time: say what is waited for."""
-        if self._listing:
+        """The disk takes its time: say what is waited for, in the list while that is empty."""
+        if self._listing and not self.model.rows:
             self._say_in_list(self.waiting)
         else:
-            self.will.setFullText("Looking into the folder…")
+            self.will.setFullText(self.waiting.text() if self._listing else "Looking into the folder…")
 
-    def _counted(self, folders, _folder, counts):
+    def _counted(self, files, _folder, counts):
         if not isinstance(counts, Exception):
-            for file, holds in zip(folders, counts):
-                file.holds = holds
-            self.model.tell(SIZE, SIZE)
+            self.model.count(zip(files, counts))
+            self.view.fit_columns()
 
     def go_back(self):
         if self._back:
             here = self.folder
             self.go_to(self._back.pop(), stand_on=here, back=False)
 
+    def _above(self):
+        """The folder above the one shown: this one again if there is none."""
+        return self.disk.split(self.folder)[0]
+
     def go_up(self):
-        if os.path.dirname(self.folder) != self.folder:
-            self.go_to(os.path.dirname(self.folder), stand_on=self.folder)
+        if self._above() != self.folder:
+            self.go_to(self._above(), stand_on=self.folder)
+
+    def go_home(self):
+        self.go_to(self.disk.home())
 
     def _to_crumb(self, folder):
         """A folder of the path was clicked: the one come from is stood on."""
-        rest = os.path.relpath(self.folder, folder)
-        self.go_to(folder, stand_on="" if rest == "." else os.path.join(folder, rest.split(os.sep)[0]))
+        paths = self.disk.paths
+        rest = paths.relpath(self.folder, folder)
+        self.go_to(folder, stand_on="" if rest == "." else paths.join(folder, rest.split(paths.sep)[0]))
 
     def list_again(self):
         """The folder as it is now."""
         self._inside.clear()
+        self.disk.forget(self.folder)
         self._list(chosen=[file.path for file in self.files_chosen()])
 
     def _show_places(self):
-        home = os.path.expanduser("~")
-        recent = [folder for folder in recent_folders() if folder != home][:RECENT_FOLDERS]
+        home = self.disk.home()
+        recent = [folder for folder in self.disk.recent() if folder != home][:RECENT_FOLDERS]
         self.places.show_folders(home, self._pinned(), recent, self.folder)
-        # (Tab goes as the eye does: the head, the places, the files, the foot)
-        for before, after in pairwise([
-            self.back_button, self.up_button, self.filter_edit, self.options_button, *self.places.rows, self.view,
-            self.cancel_button, self.open_button,
-        ]):
+        for before, after in pairwise(self._in_order()):
             self.setTabOrder(before, after)
 
-    @staticmethod
-    def _pinned():
-        """The folders of this computer pinned here, or in the browser of a server's files."""
-        value = QSettings("SolarViewer", "SolarViewer").value("remote_browser/places/local", [])
-        return [str(path) for path in ([value] if isinstance(value, str) else value or [])]
+    def _in_order(self):
+        """What Tab goes through, as the eye does: the head, the places, the files, the foot."""
+        return [
+            self.back_button, self.up_button, self.filter_edit, self.options_button, *self.places.rows, self.view,
+            self.details.header_link, self.cancel_button, self.open_button,
+        ]
+
+    def _keep_width(self, width):
+        """The column of the places is ``width`` pixels wide now, and the next time."""
+        self._places_width = min(width, self.width() - LIST_LEAST - DETAILS)
+        QSettings("SolarViewer", "SolarViewer").setValue("remote_browser/places_width", self._places_width)
+        self._give_room()
+
+    def _pinned(self):
+        """The folders of the disk that are pinned."""
+        return saved_list(f"remote_browser/places/{self.disk.key}")
 
     def _pin(self, folder):
         """Pin ``folder``, or take it from the places if it is among them."""
         pinned = self._pinned()
         pinned = [path for path in pinned if path != folder] if folder in pinned else [*pinned, folder]
-        QSettings("SolarViewer", "SolarViewer").setValue("remote_browser/places/local", pinned)
+        QSettings("SolarViewer", "SolarViewer").setValue(f"remote_browser/places/{self.disk.key}", pinned)
         self._show_places()
 
     # ------------------------------------------------------------ a path typed
     def _enter_path(self, text):
         """The path typed, or pasted, is that of a folder: go there. Of a file: open it."""
-        path = os.path.abspath(os.path.join(self.folder, path_from_text(text)))
-        self._ask("path", (text, path), partial(what_is, path), self._enter)
+        path = self.disk.typed(text, self.folder)
+        self._ask("path", (text, path), partial(self.disk.what_is, path), self._enter)
 
     def _enter(self, asked, found):
         text, path = asked
         if not found or isinstance(found, Exception):
             self.path_bar.start_editing(text)
-            self.path_bar.show_note("There is no such file or folder.")
+            self.path_bar.show_note(
+                f"It could not be looked for: {self.disk.why(found)}." if found else "There is no such file or folder.")
         elif found == FOLDER:
             self.go_to(path)
         else:
@@ -1238,16 +1465,15 @@ class OpenWindow(QDialog):
 
     def _complete(self, text):
         """Offer the folders that the path typed so far can go on with."""
-        head, partly = os.path.split(text)
-        head = head if not head or head.endswith(os.sep) else head + os.sep
-        within = os.path.join(self.folder, os.path.expanduser(head))
+        paths = self.disk.paths
+        head, partly = paths.split(text)
+        head = head if not head or head.endswith(paths.sep) else head + paths.sep
+        within = self.disk.typed(head, self.folder)
 
         def look():
-            with os.scandir(within) as found:
-                return sorted(
-                    entry.name for entry in found
-                    if entry.name.lower().startswith(partly.lower()) and entry.is_dir()
-                    and (partly.startswith(".") or not entry.name.startswith(".")))[:200]
+            return sorted(
+                name for name in self.disk.folders_in(within)
+                if name.lower().startswith(partly.lower()) and (partly.startswith(".") or not name.startswith(".")))[:200]
 
         def offer(_asked, names):
             self.path_bar.set_suggestions(text, head, [] if isinstance(names, Exception) else names)
@@ -1255,9 +1481,9 @@ class OpenWindow(QDialog):
         self._ask("complete", text, look, offer)
 
     def _paste(self):
-        paths = copied_paths()
-        if paths:
-            self._enter_path(paths[0])
+        path = self.disk.copied()
+        if path:
+            self._enter_path(path)
 
     def dragEnterEvent(self, event):
         if any(url.isLocalFile() for url in event.mimeData().urls()):
@@ -1288,6 +1514,9 @@ class OpenWindow(QDialog):
         if self.model.rows:
             self._say_in_list(None)
             return
+        if self._listing:
+            self._say_in_list(self.waiting)
+            return
         others = self.model.left_out()
         if self.model.letters:
             text = f"No name here has “{self.model.letters}” in it."
@@ -1302,15 +1531,16 @@ class OpenWindow(QDialog):
     def _say_in_list(self, part, text="", link=False):
         self.empty_text.setText(text)
         self.empty_link.setVisible(link)
-        for each in (self.empty, self.waiting):
+        for each in self.in_list:
             each.setVisible(each is part)
         self._place_words()
 
     def _place_words(self):
-        area = QRect(0, HEAD, self.view.width(), max(0, self.view.height() - HEAD))
-        for part in (self.empty, self.waiting):
-            part.setFixedWidth(min(360, max(120, area.width() - 2 * SPACE_L)) if part is self.empty else part.sizeHint().width())
-            part.adjustSize()
+        area = self.view.viewport().geometry()
+        for part in self.in_list:
+            room = min(360, max(120, area.width() - 2 * SPACE_L))
+            width = part.sizeHint().width() if part is self.waiting else room
+            part.setFixedSize(width, part.heightForWidth(width) if part.hasHeightForWidth() else part.sizeHint().height())
             part.move(area.center() - part.rect().center())
 
     def _options(self):
@@ -1396,6 +1626,20 @@ class OpenWindow(QDialog):
         files = self.files_chosen()
         folder = self._folder_of(files)
         holds = self._inside.get(folder) if self.whole else Folder()
+        verb, able, says = self.what_it_does(files, folder, holds)
+        self.open_button.setText(verb)
+        self.open_button.setEnabled(able)
+        self.will.setFullText(says)
+        if self._listing or (folder and holds is None):
+            self._slow.start()
+        else:
+            self._slow.stop()
+        self._resting.start()
+
+    def what_it_does(self, files, folder, holds):
+        """(the words on the main button, whether it can be pressed, the line beside it)
+        with ``files`` chosen, or with ``folder``, which opens as ``holds`` (None as long as
+        that is not known)."""
         verb, says, able = "Open", "", True
         if self._listing:
             able = False
@@ -1429,14 +1673,7 @@ class OpenWindow(QDialog):
             beside = self._images_here() - 1
             if files[0].kind in (CASA, IMAGE) and beside > 0:
                 says = f"{BESIDE} {'image' if beside == 1 else count_text(beside, 'image')} of this folder can then be stepped through"
-        self.open_button.setText(verb)
-        self.open_button.setEnabled(able)
-        self.will.setFullText(says)
-        if self._listing or (folder and holds is None):
-            self._slow.start()
-        else:
-            self._slow.stop()
-        self._resting.start()
+        return verb, able, says
 
     def _look_at_it(self):
         """What is chosen has been for a moment: say what it is."""
@@ -1447,20 +1684,28 @@ class OpenWindow(QDialog):
             self._say(None, say_of_files(files))
             return
         if not folder:
-            self._ask("say", files[0], partial(say_of_file, files[0]), self._say)
+            self._late.start()
+            self._ask("say", files[0], partial(self.disk.say_of_file, files[0]), self._say)
             return
         if self._listing or (not files and self.model.letters):
             self._forget("say")
             self._say(None, None)
         elif self.whole:
+            self._late.start()
             self._ask("say", folder, partial(self._of_folder, folder), self._say_of_folder)
         else:
-            self._say(None, None)
+            self._say(None, say_of_row(files[0]) if files else None)
+
+    def _say_what_is_known(self):
+        files = self.files_chosen()
+        said = say_of_row(files[0]) if len(files) == 1 else None
+        self.details.say(said, self._hint())
+        self.details.show_picture(None, said.icon if said else "")
 
     def _of_folder(self, folder):
         """(On a thread.) What ``folder`` opens as, and what there is to say of it."""
-        holds = self._inside.get(folder) or look_into(folder)
-        return holds, say_of_folder(folder, holds) if holds.images else None
+        holds = self._inside.get(folder) or self.disk.look_into(folder)
+        return holds, self.disk.say_of_folder(folder, holds) if holds.images else None
 
     def _say_of_folder(self, folder, answer):
         if isinstance(answer, Exception):
@@ -1470,22 +1715,35 @@ class OpenWindow(QDialog):
         self._inside[folder], said = answer
         if not known:
             self._settle()
-        self._say(folder, said)
+        files = self.files_chosen()
+        self._say(folder, say_of_row(files[0]) if said is None and files else said)
 
-    def _say(self, _asked, said):
+    def _say(self, asked, said):
+        self._late.stop()
         if isinstance(said, Exception):
-            logger.info(f"Nothing can be said of a file: {said}")
-            said = None
-        self.details.say(said, *(() if self.model.rows else ("",)))
+            logger.info(f"Nothing can be said of {asked.path}: {said}")
+            said = say_of_row(asked)
+        self.details.say(said, self._hint())
         self._forget("picture")
         if said is None:
             return
-        if said.note and self.will.fullText().startswith(BESIDE):
-            self.will.setFullText("")  # (it will not open, so there is nothing to step to from it)
+        if said.note:  # (it will not open, so there is nothing to step to from it)
+            self.will.setFullText(self.will.fullText().partition(BESIDE)[0].rstrip(". "))
         self.details.show_picture(self._pictures.get(said.picture), said.icon)
         if said.picture and said.picture not in self._pictures:
             path, _changed = said.picture
-            self._ask("picture", said, partial(_small_picture, path, self.far), self._show_picture)
+            self._ask("picture", said, partial(self.disk.picture_of, path, self.far), self._show_picture)
+
+    def _hint(self):
+        """What the column at the right says while there is nothing to say of what is chosen."""
+        rows = self.model.rows
+        if not rows or self.files_chosen():
+            return ""
+        folders, others = sum(file.kind == FOLDER for file in rows), self.model.left_out()
+        there = [count_text(count, one) for count, one in ((folders, "folder"), (len(rows) - folders, "file")) if count]
+        hidden = f"\n{count_text(others, 'other file')} not listed" if others else ""
+        lacks = f"\n\n{self._lacks}" if self._lacks else ""
+        return f"{', '.join(there)}{hidden}\n\nChoose one to see what it is.{lacks}"
 
     def _show_picture(self, said, picture):
         if isinstance(picture, Exception):
@@ -1507,13 +1765,13 @@ class OpenWindow(QDialog):
             file for file in self.model.rows[max(first, 0) : last]
             if file.kind in (IMAGE, SPECTRUM, CASA) and not file.read
             and not (file.kind == IMAGE and file.said().begins and file.said().source)
-        ][:READ_AT_ONCE]
+        ][: self.disk.read_at_once]
         if wanted:
-            self._ask("headers", self.folder, lambda: [(file, facts_of(file.path)) for file in wanted], self._know)
+            self._ask("headers", self.folder, partial(self.disk.facts_of, wanted), partial(self._know, wanted))
 
-    def _know(self, _folder, answers):
-        if not isinstance(answers, Exception):
-            self.model.know(answers)
+    def _know(self, files, _folder, facts):
+        if not isinstance(facts, Exception):
+            self.model.know(zip(files, facts))
             self.view.fit_columns()
             self._read_headers()
 
@@ -1576,15 +1834,23 @@ class OpenWindow(QDialog):
         if event.key() == Qt.Key_Escape and self.filter_edit.hasFocus() and self.filter_edit.text():
             self.filter_edit.clear()
             return
+        if event.key() == Qt.Key_Down and self.filter_edit.hasFocus():
+            self._to_first()
+            return
         super().keyPressEvent(event)
+
+    def _give_room(self):
+        """Each column has its room, as far as the list keeps enough."""
+        room = self.width() - LIST_LEAST
+        self.details.setVisible(room >= DETAILS)
+        width = min(self._places_width, room - DETAILS)
+        self.places.setVisible(width >= min(self._places_width, PLACES))
+        if width > 0:
+            self.columns.setSizes([width, self.width() - width - self.columns.handleWidth()])
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        room = self.width() - LIST_LEAST
-        self.details.setVisible(room >= DETAILS)
-        self.places.setVisible(room >= DETAILS + PLACES)
-        self.layout().activate()
-        self._place_words()
+        self._give_room()
         self._scrolled.start()
 
     def setVisible(self, visible):

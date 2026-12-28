@@ -6,8 +6,9 @@ shown, the value of the image there with its unit, and the pixel; on a page of
 several images the value of each after its letter. They can be read for some
 seconds after the pointer has left, and are those of the next image if one steps
 on meanwhile. Else a line about the tool in the hand or, while images play or are
-stepped through, the file on the screen. At its right what the program says, for
-some seconds, and the server while there is one.
+stepped through, the file on the screen; over the small pictures of all images the
+one under the mouse. At its right what the program says, for some seconds, and the
+server while there is one.
 
 A pane says what is under the pointer through its ``cursor_readout`` (a
 :class:`PointerReadout`), a page what each of its panes has there through its
@@ -23,14 +24,18 @@ from .compare_sync import format_value
 # The two parts of a position, by the frame it is in
 PARTS = {"RA/Dec": ("RA", "Dec"), "Solar XY": ("X", "Y")}
 NOTHING = "—"
+ALL_IMAGES = "Double-click to show an image, drag to select several, Esc to go back"
 
 
 def tool_line(pane):
     """What to do with the tool in the hand of ``pane``, in a line; "" without
     an image, and where a card over the picture says it. While other images
-    pass on its screen: the name of the file there."""
+    pass on its screen: the name of the file there; with all images in the place
+    of the picture: what one does with those."""
     if pane is None or pane.current_image_data is None:
         return ""
+    if pane.overview_open():
+        return ALL_IMAGES
     if pane.passing is not None:
         return pane.shown_name(pane.passing.path)
     card = pane.page.tool_card
@@ -92,9 +97,9 @@ class PointerReadout:
         if line is not None:
             line.point_at(self, there)
 
-    def image_passes(self):
-        """Another image is on the screen of the pane, before its own, or no
-        longer."""
+    def refresh(self):
+        """Something else is to be said of the pane: another image is on its
+        screen, before its own, or no longer."""
         line = _line_of(self.pane)
         if line is not None:
             line.refresh()
@@ -122,7 +127,9 @@ class PointerReadout:
             said += of_each
         elif value:
             number, _, unit = value.partition(" ")
-            said.append(Word(self.state, _signed(number), unit))
+            page = self.pane.page
+            whose = self.state or (page.letter(self.pane) if page.layout_size > 1 else "")
+            said.append(Word(whose, _signed(number), unit))
         if pixel:
             said.append(Word("Pixel", pixel, spare=bool(of_each)))
         return said
@@ -217,7 +224,10 @@ class StatusLine(status_line.StatusLine):
         self._show_edge(pane is not None and pane.page.framed())
         if readout is not None and (pane is None or readout.pane not in pane.page.panes):
             readout = self._readout = None  # (it is in a tab behind, or closed)
-        if readout is None or self._left.isActive() and readout.pane.page.player.playing:
+        looked_at = "" if pane is None else next(filter(None, (other.looked_at() for other in pane.page.panes)), "")
+        if looked_at:
+            self.pointed.show_line(looked_at, of_it=True)
+        elif readout is None or self._left.isActive() and readout.pane.page.player.playing:
             self.pointed.show_line(tool_line(pane))
         else:
             self.pointed.show_words(readout.words(readout.pane.page.cursor_values.words()), left=self._left.isActive())

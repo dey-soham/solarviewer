@@ -5,18 +5,20 @@ values they go from and to.
 
 import matplotlib
 import numpy as np
-from PyQt5.QtCore import QSettings, Qt
-from PyQt5.QtGui import QImage, QPainter, QPainterPath
-from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PyQt5.QtCore import QSettings
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from ..dialogs.form import readable_number
 from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
 from ..ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.styles import SPACE_S, SPACE_XS
-from ..ui.widgets import NumberEdit, quiet_button
+from ..ui.styles import SPACE_S
+from ..ui.value_rows import true_minus
+from ..ui.widgets import NumberEdit
+from ..ui.work_window import Block
 from ..utils.saved_settings import saved
 from .measuring import images
-from .page import Page
+from .page import Page, way
 
 
 def there_is(name):
@@ -29,31 +31,6 @@ def there_is(name):
 def colours_of(name):
     """The colormap ``name`` as RGBA bytes [256, 4]."""
     return matplotlib.colormaps[there_is(name)](np.linspace(0, 1, 256), bytes=True)
-
-
-class ColourStrip(QWidget):
-    """The colours of a map, from the lowest value to the highest."""
-
-    def __init__(self):
-        super().__init__()
-        self.setFixedHeight(10)
-        self._colours = None
-        self.setToolTip("The colours of the map, from the value at the left to that at the right")
-
-    def show_colours(self, colours):
-        self._colours = colours
-        self.update()
-
-    def paintEvent(self, _event):
-        if self._colours is None:
-            return
-        painter, path = QPainter(self), QPainterPath()
-        painter.setRenderHint(QPainter.Antialiasing)
-        path.addRoundedRect(0, 0, self.width(), self.height(), 3, 3)
-        painter.setClipPath(path)
-        painter.setOpacity(1.0 if self.isEnabled() else 0.4)
-        painter.drawImage(self.rect(), QImage(self._colours.tobytes(), 256, 1, 1024, QImage.Format_RGBA8888))
-        painter.end()
 
 
 class MapPage(Page):
@@ -106,31 +83,28 @@ class MapPage(Page):
 
     # -------------------------------------------------------- the colours
     def build_colours(self, column):
-        """Add the choice of the colormap and the range to the ``column``."""
+        """Add the block of the colormap and the range to the ``column``."""
+        self.colours_block = Block("Colours", "", "timeSeries/colours")
         self.colormap_box = ColormapSelector(self, RADIO_COLORMAPS)
-        self.colormap_box.setToolTip("Colormap: the colours from the lowest value to the highest")
+        self.colormap_box.setToolTip("The colours from the lowest value to the highest")
         self.colormap_box.colormapSelected.connect(self._choose_colormap)
         self.colormap_box.colormapSeen.connect(self._see_colormap)
-        self.strip = ColourStrip()
+        self.colours_block.add_row("Colormap", self.colormap_box)
         self.range_edits = low, high = NumberEdit(np.nan, figures=4), NumberEdit(np.nan, figures=4)
-        self.auto_button = quiet_button("Auto", self._range_by_itself)
-        self.auto_button.setToolTip(self.range_tip)
-        ends = QHBoxLayout()
-        ends.setSpacing(SPACE_XS)
+        self.auto_button = way("Range by itself", self._range_by_itself, self.range_tip)
+        fields = QWidget()
+        ends = QHBoxLayout(fields)
+        ends.setContentsMargins(0, 0, 0, 0)
+        ends.setSpacing(SPACE_S)
         for edit, name, which in ((low, "Lowest value", "lowest"), (high, "Highest value", "highest")):
             edit.setAccessibleName(name)
             edit.setToolTip(f"The value drawn in the {which} colour")
             edit.editingFinished.connect(self._range_typed)
-        high.setAlignment(Qt.AlignRight)
         ends.addWidget(low, 1)
-        ends.addWidget(self.auto_button)
+        ends.addWidget(QLabel("to"))
         ends.addWidget(high, 1)
-        colours = QVBoxLayout()
-        colours.setSpacing(SPACE_S)
-        for item in (self.colormap_box, self.strip):
-            colours.addWidget(item)
-        colours.addLayout(ends)
-        column.addLayout(colours)
+        self.colours_block.add_row("Range", fields, note=self.auto_button)
+        column.addWidget(self.colours_block)
 
     def _see_colormap(self, name):
         """The map in the colours of ``name``: chosen, or gone past in the list."""
@@ -169,8 +143,9 @@ class MapPage(Page):
         self._show_levels()
 
     def _show_levels(self):
-        self.strip.show_colours(self.colours)
         for edit, value in zip(self.range_edits, self.levels):
             if not edit.hasFocus() or edit.value() == value or not edit.isModified():
                 edit.setValue(value)
-        self.auto_button.setEnabled(self.map_key in self.ranges)
+        self.auto_button.setVisible(self.map_key in self.ranges)
+        low, high = (true_minus(readable_number(value, 4)) for value in self.levels)
+        self.colours_block.set_aside(f"{self.colormaps[self.kind]}, {low} to {high}" if self.has_numbers() else self.colormaps[self.kind])

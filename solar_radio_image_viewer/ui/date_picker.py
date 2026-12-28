@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QAction, QHBoxLayout, QLabel, QLineEdit, QPushButton
 
 from .card import Popover
 from .icons import set_icon
+from .item_delegates import small_ink
 from .styles import (
     FONT_BODY,
     FONT_CAPTION,
@@ -331,7 +332,7 @@ class CalendarGrid(QWidget):
             elif selected:
                 color = _chosen()[1]
             elif not in_month:
-                color = _color("text_3")
+                color = _color(small_ink(True, day == self._hover))
             else:
                 color = _color("text")
             painter.setPen(color)

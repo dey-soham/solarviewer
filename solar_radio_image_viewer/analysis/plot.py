@@ -1,7 +1,8 @@
 """
-The curves of the Time series window on screen: drawn as fine as the pixels
-are, with the image on the viewer's screen marked, a readout under the mouse,
-and a part of the axis chosen by dragging over it.
+The curves of the window Light curves and spectra on screen: drawn as fine as the
+pixels are, each with its name beside it where there is room, with the image on
+the picture marked, a readout under the mouse, and a part of the axis chosen by
+dragging over it.
 """
 
 import math
@@ -10,7 +11,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
@@ -22,9 +23,10 @@ from ..ui.value_axis import ValueAxis, raised_html
 from .time_map import spans
 
 LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
-POINT = 8  # px across, of a point
+POINT = 6  # px across, of a point
 NEAR = 8  # px from the mark, or from a point, that count as on it
 ROOM = 0.06  # of the values' range, above and below
+NAMED = 6  # curves have their names beside them, at most: more are told apart in the list
 
 
 def superscript(power):
@@ -55,6 +57,7 @@ class Curve:
     dotted: bool = True  # the points themselves, while there is room for them
     errors: np.ndarray = None  # of the values, either way: NaN where they are not known
     places: np.ndarray = field(default=None, repr=False)  # what each point is, for whoever drew it
+    apart: tuple = ()  # the numbers of the points that set no scale: of broken images (core/light_curve.standing_out)
 
     def __post_init__(self):
         if self.gaps is None:
@@ -73,6 +76,24 @@ class Curve:
     def between(self, low, high):
         """Their values."""
         return self.values[self.inside(low, high)]
+
+    def set_scale(self, low, high):
+        """Whether each of them has a say in how long the axis is: all that are
+        known, but those ``apart``, if there are others."""
+        inside = self.inside(low, high)
+        known = np.isfinite(self.values)
+        some = known.copy()
+        some[list(self.apart)] = False
+        return some[inside] if some[inside].any() else known[inside]
+
+    def past(self, points):
+        """The same without those ``points``: it goes from the one before to the
+        one after."""
+        if not points:
+            return self
+        kept = np.delete(np.arange(len(self.positions)), points)
+        gaps = np.logical_or.reduceat(self.gaps[: kept[-1]], kept[:-1]) if len(kept) > 1 else np.zeros(0, bool)
+        return replace(self, positions=self.positions[kept], values=self.values[kept], gaps=gaps, apart=())
 
     def error_bars(self, low, high):
         """(x, y) of the bars of the points from ``low`` to ``high``: the two
@@ -94,14 +115,41 @@ class Reading:
     lines: list
 
 
-class _Values(ValueAxis):
+def _reach(track, left, right):
+    """(the highest, the lowest) place of a line, whose ``track`` is (x, y) in
+    pixels, from ``left`` to ``right``; None where it is not there."""
+    x, y = track
+    if not len(x) or right < x[0] or left > x[-1]:
+        return None
+    ends = np.interp((max(left, x[0]), min(right, x[-1])), x, y)
+    there = np.concatenate([y[slice(*np.searchsorted(x, (left, right)))], ends])
+    return float(there.min()), float(there.max())
+
+
+class _Upright:
+    """An axis at a side, whose values are all written within it: the edge of
+    the plot would cut one at its very end in half."""
+
+    def generateDrawSpecs(self, painter):
+        specs = super().generateDrawSpecs(painter)
+        if specs is None:
+            return None
+        (axis, ticks, texts), high = specs, self.size().height()
+        texts = [
+            (rect.translated(0, max(0, -rect.top()) - max(0, rect.bottom() - high)), flags, text)
+            for rect, flags, text in texts
+        ]
+        return axis, ticks, texts
+
+
+class Values(_Upright, ValueAxis):
     """The values: large and small ones in powers of ten, which the axis's
     name says (``power``)."""
 
     APART = 44  # px from a value to the next, at least
 
-    def __init__(self):
-        super().__init__("left")
+    def __init__(self, side="left"):
+        super().__init__(side)
         self.enableAutoSIPrefix(False)
         self.logarithmic, self.power = False, 0
         self.empty = True  # no value is known: there is nothing to say
@@ -151,7 +199,7 @@ class _Frequencies(_Labelled, FrequencyAxisItem):
     pass
 
 
-class FrequenciesUp(FrequencyAxisItem):
+class FrequenciesUp(_Upright, FrequencyAxisItem):
     """The frequencies in the place of the values."""
 
     empty = True  # as that of the values
@@ -188,6 +236,8 @@ class Marks(QWidget):
     KNOB = 5  # px, the radius of the mark's, as on the timeline
     ROW, NAME = 17, 200  # px, of the readout: a row, and how long a name may be there
     STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide that of a frequency is at most
+    AWAY = 4  # px, of the mark of a point beyond the scale: half its width, and how far it is from the edge
+    CLIMB = 28  # px that a curve may rise or fall over the length of its name: beyond that it is not beside it
 
     def __init__(self, plot):
         super().__init__(plot.viewport())
@@ -225,11 +275,18 @@ class Marks(QWidget):
             self._plot.scene().prepareForPaint()  # (as pyqtgraph's own view does)
             painter = QPainter(picture)
             self._plot.render(painter, QRectF(self.rect()), self.rect())
-            if self._keys is not None:
-                self._paint_keys(painter)
+            self._paint_still(painter)
             painter.end()
             self._picture = picture
         return self._picture
+
+    def _paint_still(self, painter):
+        """What belongs to the plot, and does not go with the mouse."""
+        if self._keys is not None:
+            self._paint_keys(painter)
+        painter.setRenderHint(QPainter.Antialiasing)
+        self._paint_beyond(painter)
+        self._paint_names(painter)
 
     def paintEvent(self, _event):
         painter, palette, ground = QPainter(self), theme_manager.palette, self._plot.ground()
@@ -266,6 +323,64 @@ class Marks(QWidget):
             QRectF(columns[0] - 0.5, ground.top(), len(columns), self.STRIP),
             QImage(strip.tobytes(), len(columns), 1, 4 * len(columns), QImage.Format_RGBA8888),
         )
+
+    def _paint_beyond(self, painter):
+        """An arrow at the edge towards each point that is beyond the scale, as
+        the timeline has it."""
+        ground, away = self._plot.ground(), self.AWAY
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(theme_manager.palette["warning"]))
+        for place, above in self._plot.beyond:
+            tip = QPointF(self._plot._screen(place).x(), ground.top() + away if above else ground.bottom() - away)
+            foot = tip.y() + (1.7 if above else -1.7) * away
+            painter.drawPolygon(tip, QPointF(tip.x() - away, foot), QPointF(tip.x() + away, foot))
+
+    def _paint_names(self, painter):
+        """The name of each curve beside it."""
+        font = text_font(FONT_CAPTION, "medium")
+        for curve, box in self.names(font):
+            path = QPainterPath()
+            path.addText(box.left(), box.top() + QFontMetricsF(font).ascent(), font, curve.name)
+            painter.strokePath(path, QPen(QColor(theme_manager.palette["surface"]), 4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.fillPath(path, QColor(curve.colour))
+
+    def names(self, font=None):
+        """(a curve, where its name stands) of those that have room for it: as far
+        to the right as there is, over or under the curve, away from all others."""
+        plot, metrics = self._plot, QFontMetricsF(font or text_font(FONT_CAPTION, "medium"))
+        ground, found = plot.ground().adjusted(SPACE_S, SPACE_XS, -SPACE_S, -SPACE_XS), []
+        named = [curve for curve in plot.curves if curve.name]
+        if not 1 < len(named) <= NAMED:
+            return found  # (the only one needs none)
+        tracks = {id(curve): plot.track_of(curve) for curve in plot.curves}
+        for curve in named:
+            size = metrics.horizontalAdvance(curve.name), metrics.height()
+            box = self._room_beside(tracks, curve, size, ground, [taken for _curve, taken in found])
+            if box is not None:
+                found.append((curve, box))
+        return found
+
+    def _room_beside(self, tracks, curve, size, ground, taken):
+        """Where the name of ``curve``, of that ``size``, has room: the QRectF
+        nearest to the right end where the curve is level enough, or None."""
+        (width, height), best = size, None
+        others = [track for key, track in tracks.items() if key != id(curve)]
+        for right in np.arange(ground.right(), ground.left() + width, -width / 3):
+            left = right - width
+            reach = _reach(tracks[id(curve)], left, right)
+            if reach is None or reach[1] - reach[0] > self.CLIMB:
+                continue
+            for top in (reach[0] - POINT / 2 - height, reach[1] + POINT / 2 + 1):
+                box = QRectF(left, top, width, height)
+                if not ground.contains(box) or any(box.intersects(other) for other in taken):
+                    continue
+                crossed = (_reach(track, left - 2, right + 2) for track in others)
+                if any(reach is not None and reach[0] < box.bottom() + 2 and reach[1] > box.top() - 2 for reach in crossed):
+                    continue
+                cost = (ground.right() - right) / 8 + reach[1] - reach[0]
+                if best is None or cost < best[0]:
+                    best = cost, box
+        return best and best[1]
 
     def _paint_more(self, painter, palette, ground):
         """What else is on the plot, under the mark."""
@@ -364,7 +479,7 @@ class SeriesPlot(pg.PlotWidget):
     which pyqtgraph must not be in the middle of an event."""
 
     clicked = pyqtSignal(float, object)  # where on the axis; (curve, which of its points) if on one
-    over, values_axis = Marks, _Values  # the classes of what lies over it, and of the axis at its left
+    over, values_axis = Marks, Values  # the classes of what lies over it, and of the axis at its left
     dragged = pyqtSignal(float)  # the mark, to there
     let_go = pyqtSignal(float)  # and where it was let go
     part_chosen = pyqtSignal(object)  # (from, to) dragged over or scrolled to; None: all of it
@@ -452,6 +567,7 @@ class SeriesPlot(pg.PlotWidget):
             bars.setVisible(curve is not None and curve.errors is not None)
             if curve is None:
                 continue
+            curve = curve.past([point for point, _above in self._beyond(curve)])
             drawn = replace(curve, values=self._heights(curve.values))
             depth = -2 * at - (200 if curve.behind else 0)  # (the first on top)
             line.setZValue(depth)
@@ -501,7 +617,7 @@ class SeriesPlot(pg.PlotWidget):
         low = high = None
         for curve in self.curves:
             values = self._heights(curve.between(*self.view))
-            known = np.isfinite(values)
+            known = np.isfinite(values) & curve.set_scale(*self.view)
             values = values[known]
             if len(values):
                 over = 0
@@ -517,14 +633,26 @@ class SeriesPlot(pg.PlotWidget):
             low, high = (0.0, 1.0)
         room = ROOM * (high - low) or (0.2 if self.logarithmic else 0.05 * abs(high) or 1.0)
         self.getViewBox().setYRange(float(low - room), float(high + room), padding=0)
-        size, self.power = max(abs(low), abs(high)), 0
-        if not self.logarithmic and size > 0 and not 1e-2 <= size < 1e5:
-            self.power = 3 * math.floor(math.log10(size) / 3)
-        unit = " ".join(filter(None, (f"10{superscript(self.power)}" if self.power else "", self._unit)))
-        self.values_label = f"{self._name} ({unit})" if unit else self._name
-        axis.logarithmic, axis.power = self.logarithmic, self.power
+        self.values_label, self.power = self.name_scale(axis, self._name, self._unit, low, high, self.logarithmic)
+
+    def label_of(self, name):
+        """The label of the values' axis with ``name`` for them, as a file calls them."""
+        return name + self.values_label[len(self._name) :]
+
+    @staticmethod
+    def name_scale(axis, name, unit, low, high, logarithmic):
+        """The ``axis`` has values from ``low`` to ``high`` (their logarithms, if
+        it is ``logarithmic``) of that ``name``, in ``unit``. Returns (what it is
+        called, the power of ten that it says)."""
+        size, power = max(abs(low), abs(high)), 0
+        if not logarithmic and size > 0 and not 1e-2 <= size < 1e5:
+            power = 3 * math.floor(math.log10(size) / 3)
+        unit = " ".join(filter(None, (f"10{superscript(power)}" if power else "", unit)))
+        called = f"{name} ({unit})" if unit else name
+        axis.logarithmic, axis.power = logarithmic, power
         axis.picture = None
-        axis.setLabel(self.values_label, **name_style(theme_manager.palette))
+        axis.setLabel(called, **name_style(theme_manager.palette))
+        return called, power
 
     # -------------------------------------------------------- the image on screen
     def set_mark(self, x, text=""):
@@ -541,6 +669,32 @@ class SeriesPlot(pg.PlotWidget):
         """The rectangle the curves are on, in this widget's pixels."""
         box = self.getViewBox()
         return QRectF(self.mapFromScene(box.sceneBoundingRect()).boundingRect())
+
+    def track_of(self, curve):
+        """(x, y) in this widget's pixels of the points of ``curve`` in view."""
+        curve = curve.past([point for point, _above in self._beyond(curve)])
+        inside, ground = curve.inside(*self.view), self.ground()
+        (left, right), (bottom, top) = self.getViewBox().viewRange()
+        x, heights = curve.positions[inside], self._heights(curve.values[inside])
+        known = np.isfinite(heights)
+        x = ground.left() + (x[known] - left) * ground.width() / (right - left or 1.0)
+        y = ground.bottom() - (heights[known] - bottom) * ground.height() / (top - bottom or 1.0)
+        return x, y
+
+    def _beyond(self, curve):
+        """(which point it is, whether it is above) of each point of ``curve``
+        that set no scale, and has no place on that."""
+        bottom, top = self.getViewBox().viewRange()[1]
+        heights = self._heights(curve.values[list(curve.apart)]).tolist()
+        return [(point, height > top) for point, height in zip(curve.apart, heights) if not bottom <= height <= top]
+
+    @property
+    def beyond(self):
+        """(where it is on the axis, whether it is above) of each such point in
+        view, of any curve."""
+        low, high = self.view
+        found = {(float(curve.positions[at]), above) for curve in self.curves for at, above in self._beyond(curve)}
+        return sorted((x, above) for x, above in found if low <= x <= high)
 
     # -------------------------------------------------------- the mouse
     def _at(self, scene_position):

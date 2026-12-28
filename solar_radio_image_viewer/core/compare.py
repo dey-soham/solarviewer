@@ -55,6 +55,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.composite_choices import listed
 from ..processing.differences import in_words
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy, is_busy
@@ -62,7 +63,7 @@ from ..ui.empty_canvas import Small, SmallForm, Start
 from ..ui.geometry import COVERED
 from ..ui.icons import icon, set_icon
 from ..ui.indicator import paint_ring, spin_now
-from ..ui.styles import CONTROL_SMALL, _qt_deleted, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import CONTROL_SMALL, SPACE_L, _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     ScrollPage,
     as_typed,
@@ -79,7 +80,7 @@ from .compare_sync import (
     frame_kind,
     has_steps,
 )
-from .header import PageHeader, clock_text, without_spacecraft
+from .header import PageHeader, clock_text, of_cube, without_spacecraft
 from .image_range import share_anew
 from .playback import Player
 from .region_commands import is_region_file
@@ -100,6 +101,7 @@ LAYOUTS = (
     (6, "grid-3x2", "Up to six images in two rows of three"),
 )
 GRID_GAP = 6
+OWN_WAY = "Own way"  # what is said of a pane that does not follow the others, as the user has it
 # A change of layout happens under a picture of the image area as it
 # was: a wash of the background comes over it, with a spinner, while the
 # panes draw themselves into their new places (held at most VEIL_HOLD_MS
@@ -349,9 +351,17 @@ def pane_caption(pane):
     return " · ".join(words)
 
 
+def _parts(pane):
+    """What the image of ``pane`` is, the time first: ["13:26:41", "110.74 MHz"]; and
+    which one of its cube, ["channel 3 of 64"]."""
+    parts = pane_caption(pane).split(" · ")[::-1]
+    return [without_spacecraft(part) for part in parts if not of_cube(part)], [*filter(None, map(of_cube, parts))]
+
+
 def pane_words(pane):
-    """What the image of ``pane`` is, the time first: "13:26:41 · 110.74 MHz"."""
-    return " · ".join(without_spacecraft(part) for part in reversed(pane_caption(pane).split(" · ")))
+    """What the image of ``pane`` is, in a line: "13:26:41 · 110.74 MHz"."""
+    what, which = _parts(pane)
+    return " · ".join(what + which)
 
 
 def _caption_tip(pane):
@@ -488,11 +498,10 @@ class PaneFrame(QFrame):
         self.link_button = QToolButton()
         self.link_button.setObjectName("RowButton")
         self.link_button.setFixedSize(CONTROL_SMALL, CONTROL_SMALL)
-        self.link_button.setCheckable(True)
-        self.link_button.setChecked(True)
-        self.link_button.setAccessibleName("Follow the other panes")
+        self.link_button.setCheckable(True)  # (on, and coloured, while it does not follow: as a rule all do)
+        self.link_button.setAccessibleName("Go its own way")
         self.link_button.setAutoRaise(True)
-        self.link_button.toggled.connect(lambda on: self._page.set_linked(self.pane, on))
+        self.link_button.toggled.connect(lambda alone: self._page.set_linked(self.pane, not alone))
         row.addWidget(self.link_button)
         self.all_button = link_button("", lambda: self._page.enlarge(self.pane))
         self.all_button.setToolTip("Show the images side by side again (a double-click on this line, too)")
@@ -533,7 +542,7 @@ class PaneFrame(QFrame):
         menu.addSeparator()
         follows = menu.entry("Follow the other panes", self.link_button.click)
         follows.setCheckable(True)
-        follows.setChecked(self.link_button.isChecked())
+        follows.setChecked(self.pane.linked)
         alone = self._page.enlarged is self.pane
         menu.entry("All images again" if alone else "This image alone", lambda: self._page.enlarge(self.pane))
         menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
@@ -579,14 +588,14 @@ class PaneFrame(QFrame):
         self.name.setFullText(name)
 
     def refresh_link(self):
-        """The link toggle: on, off, or dimmed with the reason it cannot
+        """The link: whole, broken, or dimmed with the reason it cannot
         follow the active pane (another sky frame, or no sky in common),
         the reason also in a badge beside it."""
         pane = self.pane
         page = self._page
         on = pane.linked
         self.link_button.blockSignals(True)
-        self.link_button.setChecked(on)
+        self.link_button.setChecked(not on)
         self.link_button.blockSignals(False)
         set_icon(self.link_button, "link-2" if on else "link-2-off")
         reason, badge = unfollowed(pane, page)
@@ -596,7 +605,9 @@ class PaneFrame(QFrame):
             effect = QGraphicsOpacityEffect(self.link_button)
             effect.setOpacity(opacity)
             self.link_button.setGraphicsEffect(effect)
-        self.notice.setText(badge or "")
+        set_tone(self.notice, "warning" if badge else None)
+        badge = badge or ("" if on else OWN_WAY)
+        self.notice.setText(badge)
         self.notice.setToolTip(reason or "")
         self.notice.setVisible(bool(badge))
         self.name.setVisible(not badge)  # (that takes its room)
@@ -862,7 +873,7 @@ class ImagePage(QWidget):
 
     def _strip_wanted(self):
         """Whether there are images to go through in any pane (so that the strip
-        does not come and go with the active one), and View > Timeline is on."""
+        does not come and go with the active one), and the View menu has it on."""
         return timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
 
     def float_strip(self, shown):
@@ -999,7 +1010,7 @@ class ImagePage(QWidget):
         row = QFrame()
         row.setObjectName("EditingRow")
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 0, 10, 0)
+        layout.setContentsMargins(14, 0, SPACE_L, 0)
         layout.setSpacing(8)
         self._editing_badge = QLabel("A")
         self._editing_badge.setObjectName("PaneBadge")
@@ -1008,7 +1019,7 @@ class ImagePage(QWidget):
         self._editing_name.setMinimumWidth(self._editing_name.fontMetrics().horizontalAdvance("00:00:00") + 8)
         layout.addWidget(self._editing_name)
         layout.addStretch()
-        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
+        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all, flush=True)
         layout.addWidget(self._editing_apply)
         row.hide()
         return row
@@ -1031,6 +1042,10 @@ class ImagePage(QWidget):
         )
 
     # ----------------------------------------------------------- panes
+    def stack_of(self, name):
+        """What holds the pages ``name`` (of PAGES), one of each pane."""
+        return self._page_stacks[name]
+
     def _chrome(self, pane):
         """(stack, the pane's widget for it) for each piece of chrome."""
         return (
@@ -1129,6 +1144,9 @@ class ImagePage(QWidget):
         self.remove_pane(pane)
         if len(self.panes) == 1:
             self.set_layout(1)
+            status = self.window().statusBar()
+            if status.currentMessage() == self._sync_said:
+                status.clearMessage()  # (it was of several images)
 
     def move_pane(self, start, end):
         """The pane that is at the place ``start`` among the panes goes to the place
@@ -1193,25 +1211,25 @@ class ImagePage(QWidget):
             pane.batch_position = pane.batch_refused = None
 
     def add_image(self, slot=None):
-        """Choose an image for ``slot`` (the first free one otherwise): on
-        the server when connected to one."""
+        """Choose an image for ``slot`` (the first free one otherwise), here or
+        on the server that is connected: where that shown last is."""
         from ..ui.open_image import choose_image
         from ..ui.recent_files import last_image_folder
 
         window = self.window()
+        shown = [pane for pane in self.panes if pane.imagename]
+        there = bool(shown) and shown[-1]._is_remote_mode
+        start = shown[-1].source_folder() if shown and not there else last_image_folder()
         connection = getattr(window, "remote_connection", None)
         if connection is not None and connection.is_connected():
-            self._add_remote_image(window, slot)
+            self._add_remote_image(window, slot, "server" if there else "computer", start)
             return
-
-        shown = [pane for pane in self.panes if pane.imagename]
-        start = shown[-1].source_folder() if shown else last_image_folder()
         path = choose_image(self.window(), "Open an image to compare", directory=start)
         if path:
             self.open_in_new_pane(path, slot)
 
-    def _add_remote_image(self, window, slot):
-        """An image from the server's remote file browser into ``slot``."""
+    def _add_remote_image(self, window, slot, begin, start):
+        """An image of the server, or of this ``computer``, into ``slot``."""
         from .file_navigation import FileNavigationMixin
 
         def on_image(local_path, is_remote, folder):
@@ -1225,7 +1243,7 @@ class ImagePage(QWidget):
             if not loaded or pane.current_image_data is None:
                 self.remove_pane(pane)
 
-        FileNavigationMixin.browse_remote(window, on_image)
+        FileNavigationMixin.browse_remote(window, on_image, begin=begin, start=start)
 
     @property
     def active_pane(self):
@@ -1332,8 +1350,8 @@ class ImagePage(QWidget):
     def refresh_sync(self):
         """The page Images, the headers' link toggles and the status bar say
         which panes are in sync."""
-        shared = [(what, " ".join(map(self.letter, panes))) for what, panes in self.sync.shared()]
-        everyone = " ".join(map(self.letter, self.panes))
+        shared = [(what, listed(list(map(self.letter, panes)))) for what, panes in self.sync.shared()]
+        everyone = listed(list(map(self.letter, self.panes)))
         for frame in self.frames.values():
             frame.refresh_link()
         self._compare_panel.refresh_rows()
@@ -1342,13 +1360,12 @@ class ImagePage(QWidget):
         # (a page behind the one shown is drawn, too, and has no say then)
         if self.layout_size > 1 and self.isVisibleTo(self.window()):
             count = len([pane for pane in self.panes if pane.current_image_data is not None])
-            said = f"{count} image{'s' if count != 1 else ''}"
-            said += "".join(
+            said = f"{count} images" + "".join(
                 f" · {'all' if letters == everyone else letters} follow each other on {what}" for what, letters in shared)
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
-            said = said if count else ""  # (there is nothing to say of panes without an image)
+            said = said if count > 1 else ""  # (there is nothing to say of one, beside a place without an image)
             status = self.window().statusBar()
             # (each drawing of a pane comes here, too: what a new one says of
             # its view stays until it, or the panes in sync, change)
@@ -1363,7 +1380,7 @@ class ImagePage(QWidget):
         if not stray or self._active is None:
             return ""
         return (
-            f"{' '.join(self.letter(pane) for pane in stray)} cannot follow "
+            f"{listed([self.letter(pane) for pane in stray])} cannot follow "
             f"{self.letter(self._active)}: see the pane header"
         )
 
@@ -1689,8 +1706,6 @@ class ImagePage(QWidget):
         self.show_frame()
         self.header.refresh()
         self._show_editing()
-        self._compare_panel.refresh()
-        self.refresh_sync()
         for size, action in self._layout_actions.items():
             action.setEnabled(size >= len(self.panes))
             action.setToolTip(
@@ -1698,6 +1713,8 @@ class ImagePage(QWidget):
                 if size >= len(self.panes)
                 else "Close a pane first"
             )
+        self._compare_panel.refresh()
+        self.refresh_sync()
         self.update_title()
         if veil is not None:
             self._grid.activate()  # (the canvases have their new sizes)
@@ -1841,12 +1858,14 @@ class ImagePage(QWidget):
     def tab_caption(self):
         """The time and frequency of a tab's one image ("13:25:00 ·
         110.74 MHz"), which stand for a long file name. There is no room for
-        more than the two times of a difference."""
+        more than the two times of a difference, or for the channel that a
+        frequency is of."""
         if len(self.panes) != 1 or self.panes[0].shown_composite() is not None:
             return ""
         compared = self.panes[0].compared_on_screen()
         times = in_words(compared).clocks if compared is not None else ""
-        return times or pane_words(self.panes[0])
+        what, which = _parts(self.panes[0])
+        return times or " · ".join(what if len(what) > 1 else what + which)
 
     # --------------------------------------------------------- lifetime
     def hideEvent(self, event):

@@ -5,57 +5,71 @@ or, with images of several frequencies, one for each frequency.
 
 import numpy as np
 
+from ..core.light_curve import standing_out
 from .along import TimeAxis
 from .curves import CurvesPage
 from .output import Drawing, Sheet
-from .page import choice
+from .page import key_of, scale_choice
 from .plot import Curve, SeriesPlot
+
+NUMBER_OF_A_PIXEL = "x_peak", "y_peak"  # (one that is far from the others is no broken image)
 
 
 class LightCurvesPage(CurvesPage):
     """What the images measure against the time they were taken."""
 
-    name = "Light curves"
+    name = word = "Light curves"
     tip = "What each image measures, against time: a curve for each region, and for the whole image"
 
     def __init__(self, model):
-        self.logarithmic = self.divided = False
+        self.logarithmic = False
+        self.without_apart = True  # whether what stands out of all the others sets no scale
+        self._only = None  # the key of the curve that was asked for alone (show_only)
         super().__init__(model, SeriesPlot())
         self.axis = TimeAxis(self, self.plot)
 
-    def build_controls(self, column):
-        scale, _buttons = choice(
-            (
-                (False, "Linear", "The values as they are"),
-                (True, "Logarithmic", "The values on a logarithmic scale: only those above zero show"),
-            ),
+    def build_rows(self):
+        self.build_region_row()
+        scale, self.scale_buttons = scale_choice(
+            "The values as they are", "The values on a logarithmic scale: only those above zero show",
             lambda on: self._choose("logarithmic", on),
         )
-        column.addWidget(scale)
-        divide, _buttons = choice(
-            (
-                (False, "As measured", "Each curve in its unit"),
-                (True, "÷ median", "Each curve divided by its median over the time shown,\nto compare how much they change"),
-            ),
-            lambda on: self._choose("divided", on),
-        )
-        column.addWidget(divide)
-        self.build_region_box(column)
+        self.rows.add("Scale", scale)
+        self.build_divide("Each curve over its median in the time shown, to compare how much they change")
 
-    def _choose(self, name, on):
-        setattr(self, name, on)
-        self.show_anew()
+    def build_blocks(self, column):
+        self.build_list(column)
+        self.build_follow(column, "Regions", "region")
+
+    def possible(self):
+        return any(len(track.x) > 1 for track in self.model.tracks)
+
+    def show_only(self, key):
+        """The curve of the region ``key`` and no other is shown; where there is
+        one for each frequency, they are of it."""
+        self._only, self.hidden = key, {key_of(one) for one in self.regions} - {key}
+        self._offer_regions(self._by_frequency)
+        at = self.region_box.findData(key)
+        if at >= 0:
+            self.region_box.setCurrentIndex(at)
 
     # ------------------------------------------------------- the curves
     def missing(self):
         return super().missing() or self._one_image("light curve")
 
     def curve(self, track, region, name, colour, dashed=False, behind=False):
-        values, _unit = self.model.values(region, self.quantity)
-        values = values[track.places]
+        values = self.model.values(region, self.quantity)[0][track.places]
+        apart = self._standing_out(track, region, values) if self.without_apart else ()
         if self.divided:
             values = values / self._median(track, values)
-        return Curve(name, colour, track.x, values, track.missing_after, dashed, behind, places=track.places)
+        return Curve(name, colour, track.x, values, track.missing_after, dashed, behind, places=track.places, apart=apart)
+
+    def _standing_out(self, track, region, values):
+        """Which of the ``values`` on ``track`` are those of a broken image."""
+        table = self.model.table(region)
+        if table is None or self.quantity in NUMBER_OF_A_PIXEL:
+            return ()
+        return standing_out(values, table.done[track.places])
 
     def _median(self, track, values):
         """Of the values in the time shown; NaN where that is nothing to
@@ -73,11 +87,15 @@ class LightCurvesPage(CurvesPage):
 
     @property
     def values_name(self):
-        return f"{self.label} / median" if self.divided else self.label
+        """Of the values shown, on screen."""
+        return self.named(self.word_for_it)
 
     def draw(self):
         model = self.model
+        if self._only is not None and self._only not in map(key_of, self.regions):
+            self._only, self.hidden = None, set()  # (without it there is nothing to see: the others again)
         self._offer_regions(self._by_frequency)
+        self.scale_buttons[self.logarithmic].setChecked(True)
         self._entries = self._find_entries()
         self.plot.name_values(self.values_name, self.unit, self.logarithmic)
         self.plot.show_curves(self._shown(self._entries), model.whole, model.part)
@@ -86,15 +104,28 @@ class LightCurvesPage(CurvesPage):
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, _track, curve in self._entries])
         self.move()
 
+    def remarks(self):
+        """(Of the scale images are left out that stand out of all the others.)"""
+        found = {x for x, _above in self.plot.beyond}
+        if not self.without_apart:
+            low, high = self.plot.view
+            for key, region, track, _curve in self._entries:
+                if key not in self.hidden:
+                    values = self.model.values(region, self.quantity)[0][track.places]
+                    there = track.x[list(self._standing_out(track, region, values))]
+                    found.update(there[(there >= low) & (there <= high)].tolist())
+        apart = self._of_apart(sorted(found), "the scale", self, "without_apart", "Show it" if len(found) == 1 else "Show them")
+        return [*super().remarks(), *([apart] if apart else [])]
+
     # ------------------------------------------------------- the image on screen
     def move(self):
         self.axis.mark_on_screen()
 
     # ------------------------------------------------- what of it is written down
-    def drawing(self):
+    def drawing(self, dark=False):
         model, plot = self.model, self.plot
         return Drawing(
-            self._shown(self._find_entries(on_white=True)), plot.view, self.axis.name(), plot.values_label,
+            self._shown(self._find_entries(dark)), plot.view, self.axis.name(), plot.label_of(self.named(self.label)),
             plot.power, self.logarithmic, timed=model.timed, of=self.region_box.currentText() if self._by_frequency else "",
         )
 

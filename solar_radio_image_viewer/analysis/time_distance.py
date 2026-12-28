@@ -6,7 +6,7 @@ them, against time, and the speed of what moves along it.
 import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QSpinBox, QToolButton, QVBoxLayout, QWidget
 
 from ..core.exports import FileKind
 from ..processing.colormaps import DIVERGING
@@ -14,20 +14,19 @@ from ..processing.stokes import product_title
 from ..tools.distance_line import LineLayer
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
-from ..ui.widgets import kicker, kicker_row
 from .along import TimeAxis
 from .map_page import MapPage, there_is
 from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
-from .page import Missing, choice, iso_time, length_choice, show_length_unit
+from .page import Heading, Missing, choice, hint, iso_time, length_choice, show_length_unit, way
 from .speeds import IN_THE_SKY, RSUN, Speed, in_unit, speed_text, told_otherwise
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
 MAP_CSV = FileKind("CSV files, the map shown", (".csv",))
 SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
 WIDEST = 199  # px across the line
-DRAW = "Draw a line on the image"
+DRAW = "Draw a line on the picture"
 
 
 class SpeedList(QWidget):
@@ -84,6 +83,7 @@ class TimeDistancePage(MapPage):
     chosen."""
 
     name = "Time–distance"
+    word = "Along a line"
     tip = "What the images have along a line drawn on them, against time, and the speed of what moves along it"
     quantities = {
         AS_MEASURED: ("As measured", "The values along the line in each image"),
@@ -94,13 +94,13 @@ class TimeDistancePage(MapPage):
             "what stays the same fades. Blank where the median is not above 3 times the noise of an image",
         ),
     }
-    quantity_title = "Map"
-    follow_text = "Line follows the Sun"
-    follow_tip = (
-        "The Sun moves through images in RA and Dec: the line is measured where it was\n"
-        "drawn on the Sun. Off, it stays at the same pixels. The Sun's own rotation is not followed"
+    offered = AS_MEASURED, DIFFERENCE  # (over the median: the switch that all pages have)
+    follow_text = "Follows the Sun"
+    followed = (
+        "The Sun moves through images in RA and Dec: the line is measured where it was drawn on the Sun. Off, it stays at the "
+        "same pixels."
     )
-    exports = "Save the map with its speeds as a figure for a paper: PNG, PDF or SVG"
+    exports = "Save the map with its speeds as a figure for a paper or a talk (Ctrl+S)"
     finds = LINE
     layer_class = LineLayer
     COLORMAPS = {
@@ -126,48 +126,68 @@ class TimeDistancePage(MapPage):
         plot.line_clicked.connect(self._select)
 
     # --------------------------------------------------------- how it is made
-    def build_controls(self, column):
-        self.build_colours(column)
-        head, self.length_label = kicker_row("Line")
-        self.draw_button = QPushButton(DRAW)
-        self.draw_button.setAutoDefault(False)
-        self.draw_button.setToolTip(
-            "Click the points of another line on the image, or drag it. One that is cut with\n"
-            "the Profile tool counts as well. The points can be dragged on the image; Ctrl+Z undoes it"
+    def build_rows(self):
+        units, self.unit_buttons = length_choice(self.show_anew)
+        self.unit_row = self.rows.add("Unit", units)
+        self.build_divide(
+            "The values over their median along time, for each place along the line: what stays the same\n"
+            "fades. Blank where the median is not above 3 times the noise of an image"
         )
-        self.draw_button.clicked.connect(self._draw_line)
+        does, self.drag_buttons = choice(
+            (
+                (True, "Measure a speed", "Drag along a streak on the map: its slope is the speed"),
+                (False, "Choose a time range", "Drag over the map to see that part of the time"),
+            ),
+            self._choose_drag,
+        )
+        self.drag_row = self.rows.add("Drag over the map to", does, wide=True)
+        self._drags = does
+
+    def build_blocks(self, column):
+        self.speeds = Heading("Speeds")
+        self.speed_list = SpeedList(self._remove_speed)
+        self.speeds_note = hint()
+        for widget in (self.speed_list, self.speeds_note):
+            self.speeds.body.addWidget(widget)
+        column.addWidget(self.speeds)
+        self.build_colours(column)
         self.width_box = QSpinBox()
         self.width_box.setRange(1, WIDEST)
         self.width_box.setSuffix(" px")
         self.width_box.setAccessibleName("Width of the line")
         self.width_box.setToolTip("How many pixels across the line are averaged: less noise, less detail")
         self.width_box.valueChanged.connect(self._choose_width)
-        width = QHBoxLayout()
-        width.addWidget(QLabel("Width"))
-        width.addStretch()
-        width.addWidget(self.width_box)
-        units, self.unit_buttons = length_choice(self.show_anew)
-        column.addWidget(head)
-        column.addWidget(self.draw_button)
-        column.addLayout(width)
-        column.addWidget(units)
-
-    def build_list(self, column):
-        does, self.drag_buttons = choice(
-            (
-                (True, "Drag: speed", "Drag along a streak on the map: its slope is the speed"),
-                (False, "Drag: time", "Drag over the map to see that part of the time"),
-            ),
-            self._choose_drag,
+        block = self.build_follow(column, "Line", "line", ("Width", self.width_box))
+        self.draw_button = way(
+            "Draw another line", self._draw_line,
+            "Click the points of another line on the picture, or drag it. One that is cut with\n"
+            "the Profile tool counts as well. The points can be dragged there; Ctrl+Z undoes it",
         )
-        self.speed_list = SpeedList(self._remove_speed)
-        self.speeds_note = QLabel()
-        self.speeds_note.setObjectName("Meta")
-        self.speeds_note.setWordWrap(True)
-        for widget in (kicker("Speeds"), does, self.speed_list, self.speeds_note):
-            column.addWidget(widget)
+        block.body.addWidget(self.draw_button)
+
+    def possible(self):
+        return any(len(track.x) > 1 for track in self.model.tracks)
+
+    def of_what(self):
+        return "Along the line" if self.model.subject.line is not None else ""
+
+    def how_to(self):
+        others = ". Up and Down go to the next frequency" if len(self.model.chosen) > 1 else ""
+        if self.plot.drags_speed:
+            return f"Drag along a streak to measure its speed, click to go to an image{others}"
+        return super().how_to() + others
 
     # ------------------------------------------------------- what is chosen
+    @property
+    def quantity(self):
+        """(Over the median it is a map of its own.)"""
+        chosen = self.quantity_box.currentData()
+        return RATIO if chosen == AS_MEASURED and self.divided else chosen
+
+    def choose_quantity(self, quantity):
+        self.model.divided = quantity == RATIO
+        super().choose_quantity(AS_MEASURED if quantity == RATIO else quantity)
+
     @property
     def kind(self):
         return self.quantity
@@ -194,6 +214,7 @@ class TimeDistancePage(MapPage):
     def _choose_drag(self, speed):
         self._drags_speed = self.plot.drags_speed = speed
         self._say_of_speeds()
+        self.changed.emit()
 
     # ------------------------------------------------- the line on the image
     def layer_put(self, layer):
@@ -222,8 +243,10 @@ class TimeDistancePage(MapPage):
             return missing
         if self.model.subject.line is None:
             return Missing(
-                "Draw a line on the image to see what moves along it, or cut one with the Profile tool.", DRAW,
-                self._draw_line,
+                "No line yet",
+                "Draw one across what moves: the map shows it against time, and the slope of its streak is its speed. "
+                "One that is cut with the Profile tool counts, too.",
+                DRAW, self._draw_line,
             )
         return None
 
@@ -238,12 +261,16 @@ class TimeDistancePage(MapPage):
         if self.model.cut.apart[track.places].all():
             return self.another_size("line", self._draw_line)
         if self.quantity == AS_MEASURED or not np.isfinite(self.model.cut.along[track.places]).any():
-            return Missing("The images have no values along this line: it is off them, or they are blank there.", DRAW, self._draw_line)
+            return Missing(
+                "Nothing along this line", "The images have no values there: it is off them, or they are blank.", DRAW, self._draw_line
+            )
         why = {
-            DIFFERENCE: "No two images that follow one another have a value at the same place along this line.",
-            RATIO: "Along this line the median is nowhere above the noise of an image: there is nothing to divide by.",
+            DIFFERENCE: ("No difference here", "No two images that follow one another have a value at the same place along this line."),
+            RATIO: (
+                "Nothing to divide by", "Along this line the median is nowhere above 3 times the noise of an image.",
+            ),
         }
-        return Missing(why[self.quantity], "Show it as measured", lambda: self.choose_quantity(AS_MEASURED))
+        return Missing(*why[self.quantity], "Show it as measured", lambda: self.choose_quantity(AS_MEASURED))
 
     def _find_map(self):
         """The TimeMap of the images at the frequency shown, and what its
@@ -291,23 +318,32 @@ class TimeDistancePage(MapPage):
         model.put_line()
         self._find_map()
         track = self._drawn_for = self._track
-        self.quantity_label.setText(track.name if track is not None and len(model.chosen) > 1 else "")
         plot.step = usual_step(track.x, track.gaps) if track is not None else 0.0
         plot.drags_speed = model.timed and self._drags_speed
         plot.name_values("Distance along the line", self.length_unit, False)
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())
+        plot.name_colours(self.colours_name, self.unit)
         plot.show_map(self.map, self.levels, self.colours, model.whole, model.part)
         self.show_colours()
         self.width_box.blockSignals(True)
         self.width_box.setValue(line.width if line is not None else 1)
         self.width_box.blockSignals(False)
-        self.length_label.setText(self._length_text())
+        # (off the images, or without the Sun's radius, there is one unit)
+        self.rows.show_row(self.unit_row, self.map is not None and self.length_unit != "px" and self._radius is not None)
+        self.rows.show_row(self.divide_row, self.quantity != DIFFERENCE)
+        for widget in (self.drag_row, self._drags, self.speeds):
+            widget.setVisible(model.timed)
+        self._show_follow()
         self._show_speeds()
         self.move()
 
-    def _length_text(self):
-        return "" if self.map is None else f"{self._length(self.map.places[-1])} long"
+    def _said_of_follow(self, _on):
+        """(Of the line: how long it is, and how wide.)"""
+        if self.map is None:
+            return ""
+        wide = self._line.width if self._line is not None else 1
+        return f"{self._length(self.map.places[-1])} long" + (f", {wide} px wide" if wide > 1 else "")
 
     def _length(self, value):
         """A distance along the line, with its unit."""
@@ -412,18 +448,8 @@ class TimeDistancePage(MapPage):
 
     def _say_of_speeds(self):
         """What there is to know of the speeds, or how one is measured."""
-        timed = self.model.timed
-        for button in self.drag_buttons.values():
-            button.setEnabled(timed)
-        self.drag_buttons[not self.plot.drags_speed].setChecked(False)
         self.drag_buttons[self.plot.drags_speed].setChecked(True)
-        if not timed:
-            text = "The images have no times: there is no speed to measure"
-        elif self._speeds:
-            text = IN_THE_SKY
-        else:
-            text = "Drag along a streak on the map: its slope is the speed"
-        self.speeds_note.setText(text)
+        self.speeds_note.setText(f"{IN_THE_SKY}." if self._speeds else "Drag along a streak on the map: its slope is the speed.")
         self.speeds_note.setToolTip(
             "Along the line, away from its start (0); below zero towards it. The error is that of\n"
             "placing the two ends to a pixel of the map"
@@ -449,10 +475,10 @@ class TimeDistancePage(MapPage):
     def saves(self):
         return f"Save the map{' or the speeds' if self._all_speeds else ''} as a table (CSV)"
 
-    def sentence(self):
-        """(Of the images of the map alone.)"""
+    def shown_images(self):
+        """(Of the map alone.)"""
         track = self._track
-        return self.say_images(len(self.model.places_in(track)), self.model.facts_of([track]))
+        return len(self.model.places_in(track)), self.model.facts_of([track])
 
     def stem(self):
         track = self._track
@@ -534,13 +560,18 @@ class TimeDistancePage(MapPage):
             *(Column(name, title, np.array(values)) for name, title, values in numbers),
         ))
 
-    def drawing(self):
-        plot, product = self.plot, product_title(self.model.subject.settings.stokes)
-        name = {
-            AS_MEASURED: product or ("Brightness temperature" if self.unit == "K" else "Brightness"),
+    @property
+    def colours_name(self):
+        """What the colours of the map stand for."""
+        return {
+            AS_MEASURED: product_title(self.model.subject.settings.stokes)
+            or ("Brightness temperature" if self.unit == "K" else "Brightness"),
             DIFFERENCE: "Change since the image before",
             RATIO: "Value / median",
         }[self.quantity]
+
+    def drawing(self, dark=False):
+        plot, name = self.plot, self.colours_name
         return MapDrawing(
             self.map, plot.in_sight, self.axis.name(), plot.values_label, f"{name} ({self.unit})" if self.unit else name,
             self.levels, there_is(self.colormaps[self.quantity]), plot.streaks, timed=self.model.timed,
