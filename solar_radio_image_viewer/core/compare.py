@@ -54,7 +54,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..processing.composite_choices import clocks, far_apart, listed
+from ..processing.composite_choices import clocks, far_apart
 from ..processing.differences import in_words
 from ..processing.image_meta import utc_time
 from ..ui.activity import FRAME_MS, begin_activity
@@ -75,6 +75,7 @@ from ..ui.widgets import (
     with_widest_digits,
 )
 from ..utils.saved_settings import saved
+from ..utils.words import listed
 from .compare_sync import (
     FRAME_NAMES,
     PaneSync,
