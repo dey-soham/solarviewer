@@ -25,18 +25,38 @@ lists every folder. In short:
 | Folder | Holds |
 | --- | --- |
 | `viewer.py` | The main window and the image tab, which combines the mixins below |
-| `core/` | The tab's building blocks: rendering, canvas (pan and zoom), contours, file navigation, exports, remote mode |
+| `core/` | What the main window is made of (see *The main window* below), and the tab's building blocks: rendering, canvas (pan and zoom), contours, file navigation, exports, remote mode |
 | `tools/` | Interactive tools: regions and their statistics, ruler, profiles, fitting, Solar XY and K views, solar disk |
-| `analysis/` | The Time series window: a page is a module of its own; the numbers come from `processing/series.py` |
+| `analysis/` | The window Light curves and spectra: a page is a module of its own; the numbers come from `processing/series.py` |
 | `processing/` | Qt-free image work: reading pixels, metadata, Stokes products, RMS, measuring a series of images, CASA tasks |
 | `dialogs/`, `ui/` | Dialogs, one module each; shared widgets, themes and helpers |
-| `coordinates/`, `video/`, `remote/` | Helioprojective conversion and phase shift; Create video; SSH/SFTP access |
+| `coordinates/`, `video/`, `remote/` | Helioprojective conversion and phase shift; Save video; SSH/SFTP access |
 | `noaa_events/`, `solar_context/` | The Solar activity window; the archives behind it: regions, CMEs, indices, images |
 | `pipeline/` | The tools that run as programs of their own: dynamic spectra, calibration tables, logs |
 
 The image tab is `SolarRadioImageTab` plus one mixin per feature. Each mixin's docstring lists, under *Host attributes used*, what
 it expects the tab to provide; keep that list up to date when a mixin starts
 using something new.
+
+## The main window
+
+Everything has one place, by what it is for. Before you add a control, find
+which of these it belongs to; there are no other bars.
+
+| Part | Holds | Module |
+| --- | --- | --- |
+| The header | what is shown, and what it can be shown as; Combine; Save | `core/header.py` |
+| The tools, at the left | what the mouse does on the image, and the zoom | `core/rail.py`, and the card of the tool in the hand: `core/tool_card.py` |
+| The pages, at the right | how the image looks (Display), what is measured (Measure), going through the others (Time), what the file says (Info), what is in a picture of several (Images) | `core/display_page.py`, `measure_page.py`, `time_page.py`, `info_page.py`, `images_page.py` |
+| The strip, under the image | all images of the folder in time | `core/timeline.py`, `ui/timeline.py` |
+| On the picture | notes of what is easily forgotten, with the way out of it | `core/picture_notes.py` |
+| The menus and the finder | all of it, by name | `core/places.py`, `core/menus.py`, `core/window_commands.py` |
+
+What the image on screen cannot have is not there, rather than greyed: no row for
+the beam of an EUV image, no page Time for a single file. What cannot be done
+just now, but could be, is greyed and says why. What is needed now and then is in
+a closed block that says in its title what is set in it. Settings of one thing
+are a `ui/card.Card` beside it, which acts at once and takes back with Esc.
 
 ## Conventions
 
@@ -89,7 +109,7 @@ goes over the Sun's surface. In Solar XY it goes straight from the image the use
 put it on, however many steps ago (`core/marks.py`): from image to image a little
 would add up. What an image has no place for is `away`: neither drawn nor
 measured, and back on the first image that has one. The curve under the image,
-the pictures that pass, the Time series window and Create video
+the pictures that pass, Light curves and spectra and Save video
 (`video/region.py`) ask the same functions.
 
 **Large images** of 4096 × 4096 pixels are why some things are done in one way
@@ -190,10 +210,17 @@ status bar instead of failing silently. A name that is not ours (of a file, a
 server, a column) may hold `<b>` or `&`: it goes into a tooltip through
 `ui/widgets.as_typed()`, and a label that shows one is set to plain text.
 
-**Commands.** A menu command that needs an image, a region or an annotation
-says so in `core/menus.py` (`needs`), and is then greyed without one, with the
-reason in its tooltip and in the status bar when its key is pressed. The
-window of keyboard shortcuts is read from the menus.
+**Commands.** What the main window can do stands in one table,
+`core/places.py`: what a command is called, where it is, its keys, and the
+everyday words somebody may look for it by. The menus, the finder (Ctrl+K), the
+list of keys and every text that says where something is take it from there:
+write `menu_path("save figure")`, never the place itself. What gets another name
+or place gets it in that one line, and a row in `core/moved.py` keeps the old
+one, for **Where is it now?**. A command that needs an image, a region or an
+annotation says so in `core/menus.py` (`needs`), and is then greyed without one,
+with the reason in its tooltip and in the status bar when its key is pressed.
+`core/keys.py` has the keys and gestures that are no commands. Tests hold these
+lists against the window, and see to it that no key does two things.
 
 **A window that works on one thing** (writes files, gets data, shows a plot of
 its own) is a `ui/work_window.WorkWindow`: what it works on in the head, its
@@ -246,15 +273,27 @@ pass its removal to `ui/qt_exit.before_qt_exit()`.
 
 **Look.** Colours, type sizes and spacing come from `ui/styles.py`: style a
 widget by its class or a role (`setObjectName`), not with a stylesheet of its
-own or a literal colour. What cannot be a role (a painter, a plot, rich text)
-reads the palette through `themed(widget, style)`, so it follows a theme
-change; plots in a window use `ui/plot_theme.py`. Numbers in columns are set in
-the monospace font with `set_mono(widget)`, or `mono_font(points)` where they
-are painted: a font set on a widget is overruled by the stylesheet. A page of
-controls that may need to scroll is a `ui/widgets.ScrollPage`. Windows of their own
-process start with `create_app(theme)` like the main one. Dialogs end in
-`ui/widgets.button_bar`, the main action last. A place that has nothing to
-show yet says how to fill it (`ui/widgets.empty_page`).
+own or a literal colour. One sign has one meaning everywhere: the accent as a
+ground is the main action, or "on"; a soft ground is what is chosen; the accent
+as text goes somewhere; an outline is where one types. There is one main action
+in a window. What cannot be a role (a painter, a plot, rich text) reads the
+palette through `themed(widget, style)`, so it follows a theme change; plots in a
+window use `ui/plot_theme.py`. The window's font has figures of one width, so
+numbers stand under each other as they are; the monospace font is for what a
+file or a computer says (`set_mono(widget)`, or `mono_font(points)` where it is
+painted: a font set on a widget is overruled by the stylesheet). Icons are drawn
+from one family by their name (`ui/icons.set_icon(button, "ruler")`), and take
+the theme's colour by themselves. A page of controls that may need to scroll is a
+`ui/widgets.ScrollPage`. Windows of their own process start with
+`create_app(theme)` like the main one. Dialogs end in `ui/widgets.button_bar`,
+the main action last. A place that has nothing to show yet says how to fill it
+(`ui/widgets.empty_page`).
+
+**On the screen and in a file.** The picture in the window is drawn for the
+screen (`core/screen_plot.py`): small quiet numbers, no title, lines with a dark
+edge. What leaves the program is a figure, and looks as figures of SolarViewer
+did before: its colours are those of `processing/figure_colours.py`, whatever the
+theme, and a test holds them. Change neither to suit the other.
 
 **Other people's computers.** Lengths on a figure are in points, or multiplied
 by `figure.dpi / 100`: on a scaled display a figure has more pixels to the

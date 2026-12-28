@@ -774,6 +774,7 @@ class _Head(QHeaderView):
         super().paintEvent(event)
         painter = QPainter(self.viewport())
         painter.fillRect(0, self.height() - 1, self.width(), 1, QColor(theme_manager.palette["line"]))
+        painter.end()
 
 
 def _inside(rect, column):

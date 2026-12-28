@@ -881,6 +881,7 @@ class PlaceRow(QPushButton):
             painter.drawText(
                 QRect(text_left, top + name_height, room, under_height), Qt.AlignLeft | Qt.AlignVCenter, under
             )
+        painter.end()
 
 
 class ColumnHandle(QSplitterHandle):
