@@ -62,7 +62,7 @@ class OfChosen(OfImages):
             row, self.way_buttons = one_of(
                 (
                     (False, "One by one", "In the order they have in All images"),
-                    (True, "Times and frequencies", "A row for each frequency, a column for each time, as in All images"),
+                    (True, "By time and frequency", "A row for each frequency, a column for each time, as in All images"),
                 ),
                 self.by_frequency,
                 choose_way,

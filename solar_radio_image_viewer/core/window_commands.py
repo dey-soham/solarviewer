@@ -374,13 +374,12 @@ def _why_greyed(pane, widget, line=-1):
 
 
 def _of_preferences(window):
-    """The tabs of the preferences, and the switches that are nowhere else."""
-    from ..dialogs.preferences import TABS  # (which imports this folder)
+    """The settings in the preferences, and the switches that are nowhere else."""
+    from ..dialogs.preferences import PAGES  # (which imports this folder)
 
     return [
-        Entry(name, PREFERENCES, lambda name=name: window._open_preferences_dialog(name),
-              f"The tab {name} of the preferences", also=words)
-        for name, words in TABS.items()
+        Entry(name, f"{PREFERENCES}{BETWEEN}{page}", partial(window._open_preferences_dialog, page, name), also=words)
+        for page, settings in PAGES.items() for name, words in settings.items()
     ] + [
         Entry(action.text(), f"{PREFERENCES}{BETWEEN}Images", action.trigger, action.statusTip(),
               state="on" if action.isChecked() else "off")

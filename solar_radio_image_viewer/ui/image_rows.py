@@ -56,6 +56,25 @@ class PaneLine(NamedTuple):
     tip: str = ""
 
 
+class Note(QLabel):
+    """A word on why a picture does not go along with the others."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Badge")
+        self.setIndent(0)  # (Qt gives a label on a ground the width of an "x" besides)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.hide()
+
+    def say(self, word, why="", warns=False):
+        """Say ``word``, "" for nothing, and ``why`` in the tooltip. It ``warns`` of what
+        is not as the user chose it."""
+        self.setText(word)
+        self.setToolTip(why)
+        set_tone(self, "warning" if warns else None)
+        self.setVisible(bool(word))
+
+
 class _RowButton(QToolButton):
     """A button at the end of a row, for the mouse: on the row the keys do the same.
     One that is ``at_hand`` is seen while the pointer or the keys are on the row, or
@@ -77,40 +96,33 @@ class _RowButton(QToolButton):
 
 
 class _Offset(QLabel):
-    """How far an image is in time, in words where there is room for them."""
+    """How far an image is in time, as fully as the name and the value beside it leave
+    room for: "10 min 05 s earlier", "−10 min 05 s", "−10 min", or nothing. Its tooltip
+    has the words then."""
 
     def __init__(self):
         super().__init__()
         self.setObjectName("Meta")
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._words = self._short = ""
 
     def say(self, words, short=""):
         if (words, short) != (self._words, self._short):
             self._words, self._short = words, short
-            self.updateGeometry()
             self._fit()
 
     def words(self):
         return self._words
-
-    def sizeHint(self):
-        size = super().sizeHint()
-        size.setWidth(self.fontMetrics().horizontalAdvance(self._words) + 1)
-        return size
-
-    def minimumSizeHint(self):
-        size = super().minimumSizeHint()
-        size.setWidth(self.fontMetrics().horizontalAdvance(self._short or self._words) + 1)
-        return size
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit()
 
     def _fit(self):
-        room = self.fontMetrics().horizontalAdvance(self._words) <= self.width()
-        self.setText(self._words if room or not self._short else self._short)
+        forms = self._words, self._short, " ".join(self._short.split()[:2])
+        said = next((form for form in forms if self.fontMetrics().horizontalAdvance(form) <= self.width()), "")
+        self.setText(said)
+        self.setToolTip(self._words if said != self._words else "")
 
 
 class _Row(QFrame):
@@ -218,7 +230,8 @@ class LayerRow(_Row):
         self.swatch.setFocusPolicy(Qt.NoFocus)  # (under the rows are the same colours)
         self.swatch.setAccessibleName("Its colour")
         self.swatch.clicked.connect(self._ask_colour)
-        self.name, self.offset, self.value = QLabel(), _Offset(), QLabel()
+        self.name, self.offset, self.value = ElidedLabel(), _Offset(), QLabel()
+        self.name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self.own = IconLabel("chevron-left-right", ink="text_3")
         self.own.setToolTip("‹ and › go through the images of this one, and what you measure is of it")
         self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -242,7 +255,8 @@ class LayerRow(_Row):
         self.offset.say(line.offset, line.short)
         if line == before:
             return
-        self.name.setText(line.name)
+        self.name.setFullText(line.name)
+        self.name.setToolTip(as_typed(line.tip))  # (which has the whole name of the file, however short it is here)
         self.own.setVisible(line.own)
         set_tone(self.offset, "warning" if line.far else None)
         self.value.setObjectName("" if line.drawn else "Meta")
@@ -269,9 +283,10 @@ class LayerRow(_Row):
         far it is, its ``value``. Without a name: this one again."""
         if name is None:
             name, offset, short, value = self.line.name, self.line.offset, self.line.short, self.line.value
-        for label, text in ((self.name, name), (self.value, value)):
-            if text != label.text():
-                label.setText(text)
+        if name != self.name.fullText():
+            self.name.setFullText(name)
+        if value != self.value.text():
+            self.value.setText(value)
         self.offset.say(offset, short)
 
     def _draw(self):
@@ -301,14 +316,12 @@ class PaneRow(_Row):
 
     def __init__(self, rows):
         super().__init__(rows)
-        self.badge, self.words, self.note = QLabel(), ElidedLabel(mode=Qt.ElideRight), QLabel()
+        self.badge, self.words, self.note = QLabel(), ElidedLabel(mode=Qt.ElideRight), Note(self)
         self.badge.setObjectName("PaneBadge")
-        self.note.setObjectName("Badge")
-        self.note.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.close_button = _RowButton(
             self, "x", "Close it", lambda: self.rows.remove_wanted.emit(self.line.number), at_hand=True
         )
-        self.close_button.setToolTip("Close this picture (Delete)")
+        self.close_button.setToolTip("Close this pane (Delete)")
         self._layout.setContentsMargins(LINE, 0, SPACE_XS, 0)
         self._layout.addWidget(self.badge)
         self._layout.addSpacing(SPACE_XS)
@@ -326,10 +339,7 @@ class PaneRow(_Row):
         self.badge.setProperty("letter", line.letter)
         self.badge.style().unpolish(self.badge)
         self.badge.style().polish(self.badge)
-        self.note.setText(line.note)
-        set_tone(self.note, "warning" if line.warns else None)
-        self.note.setToolTip(line.why)
-        self.note.setVisible(bool(line.note))
+        self.note.say(line.note, line.why, line.warns)
         self.setToolTip(as_typed(line.tip))
         self.setAccessibleName(" ".join(filter(None, (line.letter, line.words, line.note))))
 

@@ -1,12 +1,12 @@
 """
 The spectrum as a Matplotlib figure, drawn as the viewer shows it: each
 channel and sample where it is, UTC along time, the same colours. For the
-comparison with the original and the figures saved to files (a plain
-light style whatever the application's theme). No Qt, so a figure is drawn
-and written off the GUI thread.
+comparison with the original and the figures saved to files
+(spectra_save_figure.py), which are black on white, or light on dark for a
+screen, whatever the application's theme.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import matplotlib.dates as mdates
 import numpy as np
@@ -14,6 +14,7 @@ import numpy.ma as ma
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize, PowerNorm
 from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatter, Locator, NullFormatter
 
+from ..processing.figure_colours import figure_palette
 from .spectra_common import AUTO, PERCENTILES, log_steepness, rebin, utc, value_texts
 from .spectra_range import range_of
 from .spectrum_canvas import log_ticks
@@ -21,6 +22,7 @@ from .spectrum_canvas import log_ticks
 DAY0 = mdates.date2num(utc(0))  # (MJD seconds -> Matplotlib's days)
 INK = "black"  # of a saved figure's text and lines
 TEXT = 10  # and its text's size
+PIXELS = 1800, 1000  # that are drawn of a spectrum, more or less: of more samples, their means
 
 
 def limits_of(values, scale):
@@ -49,7 +51,7 @@ def _taken(values, selector, axis):
     return out
 
 
-def _in_view(block, axis, low, high, view, pixels):
+def _cut(block, axis, low, high, view, pixels):
     """(the part of ``block``, whose cells span ``low`` to ``high`` along
     ``axis``, that is in ``view``, averaged to at most ``pixels`` cells or
     so, its own low and high); None when it is out of view."""
@@ -61,6 +63,18 @@ def _in_view(block, axis, low, high, view, pixels):
         return None
     part = block[first:last] if axis == 0 else block[:, first:last]
     return rebin(part, (last - first) // pixels, axis), low + first * cell, low + last * cell
+
+
+def in_view(parts, view):
+    """What of the ``parts`` of a spectrum (see SpectrumPicture.parts) is in
+    ``view``, averaged to about as many values as PIXELS says."""
+    found = []
+    for block, (x0, x1, y0, y1) in parts:
+        along = _cut(block, 0, x0, x1, view[0], PIXELS[0])
+        across = along and _cut(along[0], 1, y0, y1, view[1], PIXELS[1])
+        if across:
+            found.append((across[0], (*along[1:], *across[1:])))
+    return found
 
 
 class _LogFrequencies(Locator):
@@ -90,6 +104,30 @@ def name_frequencies(axis, factor=1.0, logarithmic=False):
     axis.set_label_text(f"Frequency ({'kHz' if factor == 1000 else 'MHz'})")
 
 
+class _Times(Locator):
+    """Round times along an axis, six at most and no more than there is room for:
+    the text of each takes ``wide`` points."""
+
+    def __init__(self, wide):
+        self._wide = wide
+
+    def __call__(self):
+        ax = self.axis.axes
+        room = ax.get_window_extent().width * 72 / ax.figure.dpi
+        most = int(np.clip(1 + room / self._wide, 3, 6))
+        locator = mdates.AutoDateLocator(minticks=max(2, most // 2), maxticks=most)
+        locator.set_axis(self.axis)
+        ticks, (low, high) = np.asarray(locator()), sorted(self.axis.get_view_interval())
+        while len(ticks) > 2 and (ticks[1] - ticks[0]) / (high - low) * room < self._wide:
+            # (it goes from minutes to hours and from hours to days too late: every second one, at a round time)
+            twice = ticks / (2 * (ticks[1] - ticks[0]))
+            fewer = ticks[np.abs(twice - np.round(twice)) < 0.01]
+            if not 1 < len(fewer) < len(ticks):
+                break
+            ticks = fewer
+        return ticks
+
+
 def name_times(ax):
     """The times along ``ax``, in UTC with their date below."""
     low, high = ax.get_xlim()
@@ -102,7 +140,8 @@ def name_times(ax):
         text = "%m-%d " + text
         date += f" – {last:%Y-%m-%d}"
     cut = digits - 6 if 0 < digits < 6 else None  # (of the six of %f)
-    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=6))
+    letters = len(utc(0).strftime(text)[:cut])
+    ax.xaxis.set_major_locator(_Times(TEXT * (0.52 * letters + 0.8)))
     ax.xaxis.set_major_formatter(
         FuncFormatter(lambda x, _: utc((x - DAY0) * 86400, digits).strftime(text)[:cut])
     )
@@ -184,14 +223,12 @@ class SpectrumPicture:
     def _x(self, x):
         return DAY0 + x / 86400.0 if self.timed else x
 
-    def draw(self, ax, data, norm, pixels=None, cmap=None):
-        """``data`` ((time, freq), NaN where there is none) on ``ax`` where
-        the view puts it, each part of an uneven axis where its samples
-        are. ``pixels`` (width, height): only what is in view, averaged to
-        about that many. Returns an image of it (for the colorbar)."""
+    def parts(self, data):
+        """``data`` ((time, freq), NaN where there is none) where the view puts
+        it, each part of an uneven axis where its samples are: a list of
+        (values, their left, right, lower and upper end)."""
         values = ma.filled(ma.asarray(data).astype(np.float64), np.nan)
-        whole = tuple(layout.extent() for layout in self.layouts)
-        image = None
+        found = []
         for tsel, x0, x1, tflip in self.layouts[0].parts():
             for fsel, y0, y1, fflip in self.layouts[1].parts():
                 block = _taken(_taken(values, tsel, 0), fsel, 1)
@@ -199,21 +236,27 @@ class SpectrumPicture:
                     block = block[::-1, :]
                 if fflip:
                     block = block[:, ::-1]
-                box = (x0, x1, y0, y1)
-                if pixels is not None:
-                    along = _in_view(block, 0, x0, x1, self.view[0], pixels[0])
-                    across = along and _in_view(along[0], 1, y0, y1, self.view[1], pixels[1])
-                    if not across:
-                        continue
-                    block, box = across[0], (*along[1:], *across[1:])
-                image = ax.imshow(
-                    ma.masked_invalid(block.T), origin="lower", aspect="auto", norm=norm, cmap=cmap or self.cmap,
-                    extent=(self._x(box[0]), self._x(box[1]), box[2], box[3]), interpolation="nearest",
-                )
-        x, y = whole if pixels is None else self.view
+                found.append((block, (x0, x1, y0, y1)))
+        return found
+
+    def draw(self, ax, parts, norm, cmap=None, whole=False):
+        """``parts`` of the spectrum on ``ax``, which shows what is in view, or the
+        ``whole``. Returns an image of them (for the colorbar)."""
+        image = None
+        for values, (x0, x1, y0, y1) in parts:
+            image = ax.imshow(
+                ma.masked_invalid(values.T), origin="lower", aspect="auto", norm=norm, cmap=cmap or self.cmap,
+                extent=(self._x(x0), self._x(x1), y0, y1), interpolation="nearest",
+            )
+        x, y = [layout.extent() for layout in self.layouts] if whole else self.view
         ax.set_xlim(self._x(x[0]), self._x(x[1]))
         ax.set_ylim(*y)
         return image
+
+    def seen_on(self, ax):
+        """The same with that in view which ``ax`` shows, on which it was drawn."""
+        x = ax.get_xlim()
+        return replace(self, view=(tuple((v - DAY0) * 86400 for v in x) if self.timed else x, ax.get_ylim()))
 
     def label(self, axes):
         """``axes`` (side by side, of one drawing each) named as the view."""
@@ -239,71 +282,51 @@ class SpectrumPicture:
         return bar
 
 
-def light_figure(width, height, dpi):
-    """An empty figure on white. The style is set on the figure (here and in
-    ``plain``): rcParams are the whole process's, and its windows draw with
-    them."""
-    from matplotlib.figure import Figure
-
-    return Figure(figsize=(width, height), dpi=dpi, facecolor="white", edgecolor="white", layout="constrained")
-
-
-def plain(axes):
-    """``axes``' text, ticks and frames in black."""
+def plain(axes, dark=False):
+    """``axes``' titles, text, ticks and frames in black on white, or light in the
+    ``dark`` look; so is the figure they are of."""
+    colours = figure_palette(dark)
+    ink, ground = (colours["plot_text"], colours["plot_bg"]) if dark else (INK, "white")
     for ax in axes:
-        ax.set_facecolor("white")
-        ax.tick_params(which="both", colors=INK, labelcolor=INK, labelsize=TEXT - 1, width=0.8, length=3.5)
+        ax.figure.set_facecolor(ground)
+        ax.set_facecolor(ground)
+        ax.title.set(color=ink, fontsize=TEXT)
+        ax.tick_params(which="both", colors=ink, labelcolor=ink, labelsize=TEXT - 1, width=0.8, length=3.5)
         for axis in (ax.xaxis, ax.yaxis):
-            axis.label.set(color=INK, fontsize=TEXT)
-            axis.get_offset_text().set(color=INK, fontsize=TEXT - 1)
+            axis.label.set(color=ink, fontsize=TEXT)
+            axis.get_offset_text().set(color=ink, fontsize=TEXT - 1)
         for spine in ax.spines.values():
-            spine.set(edgecolor=INK, linewidth=0.8)
+            spine.set(edgecolor=ink, linewidth=0.8)
 
 
-def with_source(path, title, source):
-    """What a figure file's own properties say: its title and the file it
-    was made from (one of another kind than these has none)."""
-    if not path.lower().endswith((".png", ".pdf", ".svg", ".eps")):
-        return None
-    return {"Title": f"{title} · {source}" if source else title}
-
-
-def write_figure(path, picture, data, limits, bar_label, drift=None, tint=None, source=""):
-    """The spectrum in view (``data``, all that is shown, drawn between
-    ``limits``) as the figure file ``path``. ``drift``: the line measured,
-    ((x, y), (x, y)) in the view's units; ``tint``: the flagged share of
-    each sample, if the view shows it; ``source``: the file's name."""
-    dpi = 200
-    fig = light_figure(9, 5, dpi)
-    ax = fig.add_subplot(111)
-    pixels = (9 * dpi, 5 * dpi)
-    image = picture.draw(ax, data, picture.norm(*limits), pixels)
-    if tint is not None:
+def draw_spectrum(figure, picture, parts, limits, name, drift=None, tint=(), colorbar=True, dark=False):
+    """The spectrum in view on the empty ``figure``: its ``parts`` between the
+    ``limits`` of the colours, and what they are, the ``name`` of the colorbar.
+    ``drift``: the line measured, ((x, y), (x, y)) in the view's units; ``tint``:
+    the flagged share of each sample, in parts as well, if it is to be seen."""
+    ax, bars = figure.add_subplot(), []
+    image = picture.draw(ax, parts, picture.norm(*limits))
+    if tint:
         clear, full = (0, 0.9, 1, 0), (0, 0.9, 1, 0.65)  # (the view's cyan)
-        picture.draw(ax, tint, Normalize(0, 1), pixels, LinearSegmentedColormap.from_list("tint", [clear, full]))
+        picture.draw(ax, tint, Normalize(0, 1), LinearSegmentedColormap.from_list("tint", [clear, full]))
     picture.label([ax])
-    bars = []
-    if image is not None:
-        bars = [picture.colorbar(fig, image, ax, bar_label).ax]
+    if image is not None and colorbar:
+        bars = [picture.colorbar(figure, image, ax, name).ax]
     if drift is not None:
         (x1, y1), (x2, y2) = drift
         ax.plot([picture._x(x1), picture._x(x2)], [y1, y2], color="#00c8d7", linewidth=1.5, marker="o", markersize=4)
-    plain([ax, *bars])
-    fig.savefig(path, metadata=with_source(path, "Dynamic spectrum", source))
+    plain([ax, *bars], dark)
 
 
-def write_pair(path, picture, parts, view, source=""):
-    """Two drawings of one spectrum side by side, for a paper. ``parts``: for each
-    its title, its data, the limits of its colours and what they are; ``view``: the
-    limits of both axes, as Matplotlib has them."""
-    fig = light_figure(12, 5, 200)
-    axes, bars = fig.subplots(1, 2, sharex=True, sharey=True), []
-    for ax, (title, data, limits, name) in zip(axes, parts):
-        image = picture.draw(ax, ma.masked_invalid(data), picture.norm(*limits))
-        bars.append(picture.colorbar(fig, image, ax, name).ax)
-        ax.set_title(title, color=INK, fontsize=TEXT)
-    axes[0].set_xlim(*view[0])
-    axes[0].set_ylim(*view[1])
+def draw_pair(figure, picture, pair, titles=True, colorbar=True, dark=False):
+    """Two drawings of one spectrum side by side on the empty ``figure``. ``pair``:
+    for each its title, its parts, the limits of its colours and what they are."""
+    axes, bars = figure.subplots(1, 2, sharex=True, sharey=True), []
+    for ax, (title, parts, limits, name) in zip(axes, pair):
+        image = picture.draw(ax, parts, picture.norm(*limits))
+        if image is not None and colorbar:
+            bars.append(picture.colorbar(figure, image, ax, name).ax)
+        if titles:
+            ax.set_title(title)
     picture.label(axes)
-    plain([*axes, *bars])
-    fig.savefig(path, metadata=with_source(path, "Dynamic spectrum", source))
+    plain([*axes, *bars], dark)

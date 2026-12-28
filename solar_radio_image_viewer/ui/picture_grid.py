@@ -1,5 +1,5 @@
 """
-Many small pictures side by side: the overview of a series of images.
+Many small pictures side by side: all the images of a series.
 
 It knows nothing of images or panes: its owner (core/overview.py) says how the
 pictures are arranged and what each one looks like, and hears from its signals
@@ -16,30 +16,45 @@ import math
 from typing import NamedTuple
 
 import numpy as np
-from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import (
     QColor,
-    QFont,
-    QFontMetricsF,
+    QFontMetrics,
     QImage,
     QKeySequence,
     QPainter,
     QPen,
+    QPolygonF,
+    QRegion,
     QTextOption,
     QWheelEvent,
 )
 from PyQt5.QtWidgets import QAbstractScrollArea, QApplication, QFrame, QToolTip
 
-from .styles import FONT_CAPTION, MONO_FAMILY, SPACE_S, SPACE_XS, theme_manager, themed
+from .icons import draw_icon
+from .styles import (
+    FONT_CAPTION,
+    RADIUS_S,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XS,
+    text_font,
+    theme_manager,
+    themed,
+)
 
-PAD = 5  # px round a picture: the ground its selection shows on
-CAPTION = 17  # px under it
-GAP = 2  # px between two cells, at least
-TABLE_PAD = 3  # the same in a table, whose pictures stand closer
+CAPTION = 18  # px of the line under a picture
+CAPTIONED = 64  # px: narrower ones have none, whatever it says
 LINE = 15  # px of a line of the headings
 HEAD = 2 * LINE + SPACE_XS  # px that those of the columns take
+TICK = 18  # px, the round tick of one that is selected
+TICKED = 48  # px: smaller ones have no room for it, and are tinted
+FRAMED = 20  # px: the empty place of smaller ones has no line round it, of which there would be too many
+TAG = 16  # px, the height of the words on a picture
+TAGGED = 80  # px: with less a mark stands there without its word
 SCROLL_MS = 30  # how often it scrolls while the mouse is held beyond its edge
 NOTCH = 120  # of the wheel, in eighths of a degree
+ONE_BY_ONE = 200  # pictures: of so many each is painted again by itself, of more all
 
 ACROSS = {Qt.Key_Left: -1, Qt.Key_Right: 1}
 DOWN = {Qt.Key_Up: -1, Qt.Key_Down: 1}
@@ -53,6 +68,24 @@ class Headings(NamedTuple):
     rows: list  # a text for each row
     columns: list  # and for each column
     days: list  # what stands over those from a column on, "" where nothing new does
+
+
+class Marks(NamedTuple):
+    """What stands out: the numbers of the pictures, and in a word what each is."""
+
+    highest: frozenset = frozenset()
+    word: str = ""
+    apart: frozenset = frozenset()
+    apart_word: str = ""
+
+
+class _Plan(NamedTuple):
+    """How pictures of one size stand."""
+
+    pad: int  # px round each: the ground that shows what it is
+    gap: int  # px between two of these grounds
+    caption: int  # px of the line under it, 0 without one
+    head: tuple  # px that what is written beside them takes, and what is over them
 
 
 class Cells:
@@ -69,16 +102,22 @@ class Cells:
         self._place = np.full(int(flat.max(initial=-1)) + 1, -1)  # of each in the flat table
         self._place[self.numbers] = self._filled
 
+    @staticmethod
+    def columns_in(width, size, gap=2):
+        """How many cells ``size`` wide are beside each other in this ``width``."""
+        return max(1, (width + gap) // (size + gap))
+
     @classmethod
-    def in_rows(cls, numbers, size, width):
+    def in_rows(cls, numbers, size, width, gap=2, corner=(0, 0)):
         """``numbers`` one after the other, as many beside each other as the
-        ``width`` has room for, spread over it."""
-        columns = max(1, (width - 2 * SPACE_XS + GAP) // (size[0] + GAP))
-        across = max(size[0] + GAP, (width - 2 * SPACE_XS) // columns)
+        ``width`` has room for. What is left of it goes between them, as far
+        as they still stand together then."""
+        columns = cls.columns_in(width, size[0], gap)
+        rest = width - columns * size[0]
+        apart = min(rest // (columns - 1), gap + size[0] // 6) if columns > 1 else gap
         table = np.full((max(1, -(-len(numbers) // columns)), columns), -1)
         table.flat[: len(numbers)] = numbers
-        corner = SPACE_XS + (across - size[0]) // 2, SPACE_XS
-        return cls(table, size, (across, size[1] + GAP), corner)
+        return cls(table, size, (size[0] + max(gap, apart), size[1] + gap), corner)
 
     @property
     def extent(self):
@@ -100,6 +139,11 @@ class Cells:
         return QRect(
             self.corner[0] + column * self.step[0], self.corner[1] + row * self.step[1], *self.size
         )
+
+    def corners(self, numbers):
+        """The x and the y of the cells of many, as two arrays."""
+        rows, columns = np.divmod(self._place[numbers], self.table.shape[1])
+        return self.corner[0] + columns * self.step[0], self.corner[1] + rows * self.step[1]
 
     def lines(self, axis, first, last):
         """The rows (``axis`` 1) or columns (0) that the pixels from ``first``
@@ -167,14 +211,40 @@ def _within(place, count):
     return min(max(place, 0), count - 1)
 
 
+def _cell(size, plan):
+    """The size of the cell of a picture ``size`` large."""
+    return size[0] + 2 * plan.pad, size[1] + 2 * plan.pad + plan.caption
+
+
+def _corner(plan):
+    """Where the first cell of the rows is, on the sheet."""
+    return 0 if plan.head[0] else SPACE_M - plan.pad, SPACE_M - plan.pad
+
+
+class _Inks(dict):
+    """The colours of the theme as they are asked for: a token, or (a token, how
+    opaque it is, of 255)."""
+
+    def __missing__(self, key):
+        token, opaque = key if isinstance(key, tuple) else (key, 255)
+        ink = self[key] = QColor(theme_manager.palette[token])
+        ink.setAlpha(opaque)
+        return ink
+
+
+def _triangle(left, bottom, across):
+    """The mark of what seems broken, as on the strip."""
+    return QPolygonF([QPointF(left, bottom), QPointF(left + across / 2, bottom - across), QPointF(left + across, bottom)])
+
+
 class PictureGrid(QAbstractScrollArea):
     """The pictures in sight, and what the user does with them.
 
-    The ``source`` is asked for what is painted, each time: ``picture(number)``
-    is a QImage, None for one that is not there yet, or in words why there is
-    none; ``caption(number)`` the texts that can stand under it, the longest
-    first: the first that fits does. ``why_none(number)`` is the whole of why
-    there is no picture, "" if there is one.
+    The ``source`` is asked for what is painted, each time: ``pictures(numbers)``
+    has a QImage for each, None for one that is not there yet, or in words why
+    there is none; ``caption(number)`` the texts that can stand under one, the
+    longest first: the first that fits does; ``row_name(number)`` what stands
+    at the beginning of the row that a picture without a caption begins.
     """
 
     opened = pyqtSignal(int)  # a double-click on a picture, or Enter
@@ -183,12 +253,13 @@ class PictureGrid(QAbstractScrollArea):
     moved = pyqtSignal()  # there are others in sight
     size_turned = pyqtSignal(int)  # notches of the wheel, with Ctrl
     copy_asked = pyqtSignal()  # Ctrl+C
+    typed = pyqtSignal(str)  # a digit: the beginning of a time, or of a number
     menu_asked = pyqtSignal(QPoint)  # what can be done with those selected, at this place of the screen
 
     def __init__(self, source, parent=None):
         super().__init__(parent)
         self.setFrameShape(QFrame.NoFrame)
-        self.setAccessibleName("Overview")
+        self.setAccessibleName("All images")
         self.setFocusPolicy(Qt.StrongFocus)
         self.viewport().setMouseTracking(True)
         # (the whole of it is painted here)
@@ -196,15 +267,18 @@ class PictureGrid(QAbstractScrollArea):
         self._source = source
         self._numbers = np.empty(0, int)  # in their order, or a table of them
         self._headings = None  # of a table
-        self._head = 0, 0  # the room they take: width, height
+        self._named = False  # the rows can be named by the first picture in each
+        self._plan = _Plan(4, 2, CAPTION, (0, 0))
+        self._head = 0, 0  # the room that is written on: beside the pictures, and over them
         self.picture_size = 128, 128
         self.cells = Cells(np.full((1, 1), -1), (1, 1), (1, 1))
         self.current = -1  # the image on screen
+        self.marks = Marks()
         self.selected = set()
         self.cursor_at = -1  # where the keys are
         self._keyed = False  # it was the keys that moved there: it is marked
         self._anchor = -1  # where what Shift selects begins
-        self._under = -1  # the picture under the mouse
+        self.under = -1  # the picture under the mouse
         self._middle = -1  # the picture that is to stand in the middle, till the view is touched
         self.touched = False  # the user has moved the view or worked with the pictures since then
         self._press = None  # where a drag began, on the sheet; None: there is none
@@ -219,12 +293,13 @@ class PictureGrid(QAbstractScrollArea):
         themed(self, lambda _palette: self.viewport().update())
 
     # ------------------------------------------------------------ what it shows
-    def arrange(self, numbers, size, headings=None):
+    def arrange(self, numbers, size, headings=None, named=False):
         """Show the pictures ``numbers``, ``size`` (width, height) large: one
         after the other, or, with ``headings``, as the table [row, column]
-        they are, -1 where there is none. What is no more among them is
-        selected no more."""
-        self._numbers, self.picture_size, self._headings = numbers, size, headings
+        they are, -1 where there is none. ``named``: where they are too small
+        for a caption each row says what the first one in it is. What is no more
+        among them is selected no more."""
+        self._numbers, self.picture_size, self._headings, self._named = numbers, size, headings, named
         self._lay_out()
         there = {number for number in self.selected if self.cells.holds(number)}
         if there != self.selected:
@@ -234,18 +309,20 @@ class PictureGrid(QAbstractScrollArea):
             self.cursor_at, self._keyed = -1, False
         if not self.cells.holds(self._anchor):
             self._anchor = -1
-        if not self.cells.holds(self._under):
-            self._under = -1
+        if not self.cells.holds(self.under):
+            self.under = -1
 
     def set_current(self, number):
         """The image on screen."""
         if number != self.current:
             before, self.current = self.current, number
-            if self._headings is None:
-                self.refresh(before)
-                self.refresh(number)
-            else:
-                self.viewport().update()  # (its headings are marked too)
+            self._refresh((before, number))
+
+    def set_marks(self, marks):
+        """What stands out of them."""
+        if marks != self.marks:
+            before, self.marks = self.marks, marks
+            self._refresh(before.highest | before.apart | marks.highest | marks.apart)
 
     def set_size(self, size):
         """The pictures are ``size`` large from now on."""
@@ -253,25 +330,82 @@ class PictureGrid(QAbstractScrollArea):
             self.picture_size = size
             self._lay_out()
 
-    def refresh(self, number=None):
-        """Paint a picture again, or all of them."""
-        if number is None:
+    def refresh(self, *numbers):
+        """Paint these pictures again, or all of them."""
+        if not 0 < len(numbers) <= ONE_BY_ONE:
             self.viewport().update()
-        elif self.cells.holds(number):
-            self.viewport().update(self._on_view(self.cells.rect(number)).adjusted(-2, -2, 2, 2))
+            return
+        for number in numbers:
+            if self.cells.holds(number):
+                self.viewport().update(self._on_view(self.cells.rect(number)).adjusted(-3, -3, 3, 3))
+
+    def _refresh(self, numbers):
+        """Paint these again, and what is written beside and over them."""
+        if numbers:
+            self.refresh(*numbers)
+            self._refresh_headings()
+
+    def _refresh_headings(self):
+        view, (left, top) = self.viewport(), self._head
+        if left:
+            view.update(QRect(0, 0, left, view.height()))
+        if top:
+            view.update(QRect(0, 0, view.width(), top))
+
+    # ------------------------------------------------------ where they stand
+    def _planned(self, size, numbers, headings, named):
+        """The _Plan of pictures of this ``size``."""
+        side, words = max(size), 0
+        pad, gap = (4, 2) if side >= TICKED else (2, 0) if side >= FRAMED else (0, 1)
+        if headings is not None:
+            words = self._widest(headings.rows)
+            return _Plan(pad, gap, 0, (SPACE_M + words + SPACE_S, HEAD))
+        if not named or not len(numbers):
+            return _Plan(pad, gap, CAPTION * (size[0] >= CAPTIONED), (0, 0))
+        if size[0] + 2 * pad >= max(CAPTIONED, self._widest(self._source.caption(int(numbers[0]))[-1:]) + SPACE_XS):
+            return _Plan(pad, gap, CAPTION, (0, 0))
+        words = self._widest([self._source.row_name(int(number)) for number in (numbers[0], numbers[-1])])
+        return _Plan(pad, gap, 0, (SPACE_M + words + SPACE_S, 0))
+
+    @staticmethod
+    def _widest(texts):
+        metrics = QFontMetrics(text_font(FONT_CAPTION))
+        return max((metrics.horizontalAdvance(text) for text in texts), default=0)
+
+    def all_fit(self, size, numbers, headings=None, named=False):
+        """(Whether every column, whether every row) would be in sight of
+        pictures ``size`` large that are arranged so."""
+        plan = self._planned(size, numbers, headings, named)
+        cell, gap = _cell(size, plan), plan.gap
+        wide, high = self.width() - plan.head[0], self.height() - plan.head[1]
+        if headings is not None:
+            rows, columns = numbers.shape
+            across = columns * (cell[0] + gap) - gap <= wide
+            high -= 0 if across else self.horizontalScrollBar().sizeHint().height()
+            return across, rows * (cell[1] + gap) - gap <= high
+        rows = -(-len(numbers) // Cells.columns_in(self._usable(self.width(), plan), cell[0], gap))
+        return True, rows * (cell[1] + gap) - gap + 2 * _corner(plan)[1] <= high
+
+    @staticmethod
+    def _usable(width, plan):
+        """What of a ``width`` the rows of pictures can take: they stand as far from the
+        edges as what is written over them."""
+        return width - (plan.head[0] or SPACE_M - plan.pad) - (SPACE_M - plan.pad)
 
     def _lay_out(self):
         """Work out where the pictures stand. One of them stays where it is."""
         steady = self.steady()
         before = self._on_view(self.cells.rect(steady)).center() if steady >= 0 else None
-        self._head = self._head_size()
-        width, height = self.picture_size
+        plan = self._plan = self._planned(self.picture_size, self._numbers, self._headings, self._named)
+        self._head, size = plan.head, _cell(self.picture_size, plan)
         if self._headings is None:
-            size = width + 2 * PAD, height + 2 * PAD + CAPTION
-            self.cells = Cells.in_rows(self._numbers, size, self.viewport().width())
+            # (with all of them in sight it needs no scroll bar, and has the room of that, too)
+            all_there = self.all_fit(self.picture_size, self._numbers, None, self._named)[1]
+            usable = self._usable((self if all_there else self.viewport()).width(), plan)
+            self.cells = Cells.in_rows(self._numbers, size, usable, plan.gap, _corner(plan))
         else:
-            size = width + 2 * TABLE_PAD, height + 2 * TABLE_PAD
-            self.cells = Cells(self._numbers, size, size, flowing=False)
+            step = size[0] + plan.gap, size[1] + plan.gap
+            self.cells = Cells(self._numbers, size, step, flowing=False)
         self._set_ranges()
         if not self.touched and self.cells.holds(self._middle):
             self._centre(self._middle)
@@ -292,18 +426,6 @@ class PictureGrid(QAbstractScrollArea):
         near = self.in_sight()
         return int(near[0]) if len(near) else -1
 
-    def _head_size(self):
-        if self._headings is None:
-            return 0, 0
-        metrics = QFontMetricsF(self._font())
-        widest = max((metrics.horizontalAdvance(text) for text in self._headings.rows), default=0)
-        return math.ceil(widest) + SPACE_S + SPACE_S, HEAD
-
-    def height_for(self, rows, height):
-        """How high this is with so many rows of a table in sight, whose
-        pictures are ``height`` high."""
-        return HEAD + rows * (height + 2 * TABLE_PAD) + self.horizontalScrollBar().sizeHint().height()
-
     def _set_ranges(self):
         for bar, room, extent, step in zip(
             (self.horizontalScrollBar(), self.verticalScrollBar()), self._room(), self.cells.extent, self.cells.step
@@ -316,6 +438,10 @@ class PictureGrid(QAbstractScrollArea):
         """The width and height there are for pictures."""
         view = self.viewport()
         return max(1, view.width() - self._head[0]), max(1, view.height() - self._head[1])
+
+    def _area(self):
+        """That on the widget."""
+        return QRect(*self._head, *self._room())
 
     def _sight(self):
         """The part of the sheet that is in sight."""
@@ -332,6 +458,10 @@ class PictureGrid(QAbstractScrollArea):
             self.horizontalScrollBar().value() - self._head[0], self.verticalScrollBar().value() - self._head[1]
         )
 
+    def place_of(self, number):
+        """Where a picture is on this widget, as a QRect."""
+        return self._on_view(self.cells.rect(number)).translated(self.viewport().pos())
+
     def in_sight(self, around=0):
         """The pictures in sight, the nearest to the middle first; ``around``:
         those so many views beside it, too."""
@@ -341,6 +471,11 @@ class PictureGrid(QAbstractScrollArea):
     def sees(self, number):
         """Whether a picture is in sight, or some of it."""
         return self.cells.holds(number) and self._sight().intersects(self.cells.rect(number))
+
+    @property
+    def sees_all(self):
+        """Whether all of them are in sight."""
+        return not (self.horizontalScrollBar().maximum() or self.verticalScrollBar().maximum())
 
     def centre_on(self, number):
         """Have a picture in the middle, till the user touches the view: it
@@ -377,8 +512,8 @@ class PictureGrid(QAbstractScrollArea):
         """Select these pictures, and no others."""
         numbers = set(map(int, numbers))
         if numbers != self.selected:
-            self.selected = numbers
-            self.viewport().update()
+            changed, self.selected = self.selected ^ numbers, numbers
+            self._refresh(changed)
             self.selection_changed.emit()
 
     def select_all(self):
@@ -393,151 +528,215 @@ class PictureGrid(QAbstractScrollArea):
         else:
             self._anchor = number
             self.select(self.selected ^ {number} if modifiers & Qt.ControlModifier else {number})
-        self.cursor_at = number
+        before, self.cursor_at = self.cursor_at, number
+        self._refresh((before, number))
 
     # ------------------------------------------------------------- painting
-    def _font(self):
-        font = QFont(self.font())
-        font.setPointSize(FONT_CAPTION)
-        return font
-
-    def _clock_font(self):
-        font = self._font()
-        font.setFamily(MONO_FAMILY)
-        return font
-
     def paintEvent(self, event):
-        painter = QPainter(self.viewport())
-        palette = theme_manager.palette
-        painter.fillRect(event.rect(), QColor(palette["canvas"]))
+        painter, inks, view = QPainter(self.viewport()), _Inks(), self.viewport()
+        # (smooth it would let through at its edges what was there before, where a pixel of
+        # the screen is not one of the window's)
+        painter.fillRect(event.rect(), inks["canvas"])
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        area = QRect(*self._head, *self._room())
-        painter.setClipRect(area.intersected(event.rect()))
-        for number in self.cells.within(self._sheet_part(area.intersected(event.rect()))).tolist():
-            self._paint_cell(painter, palette, number, self._on_view(self.cells.rect(number)))
+        region, (left, top) = event.region().intersected(self._area()), self._head
+        painter.setClipRegion(region)
+        cells = self._cells_at(region.rects())
+        for (number, cell), picture in zip(cells, self._source.pictures([number for number, _cell in cells])):
+            self._paint_cell(painter, inks, number, cell, picture)
+        for number, cell in cells:
+            self._paint_marks(painter, inks, number, self._well(cell))
+        if self._keyed and self.hasFocus() and self.sees(self.cursor_at):
+            painter.setPen(QPen(inks["accent_text"], 2))
+            painter.setBrush(Qt.NoBrush)
+            round_it = QRectF(self._on_view(self.cells.rect(self.cursor_at))).adjusted(-1, -1, 1, 1)
+            painter.drawRoundedRect(round_it, self._plan.pad, self._plan.pad)
         if self._dragging:
-            self._paint_band(painter, palette)
+            painter.setPen(QPen(inks["accent_text"], 1))
+            painter.setBrush(inks["accent_text", 40])
+            painter.drawRect(QRectF(self._band()).adjusted(0.5, 0.5, -0.5, -0.5))
         painter.setClipping(False)
-        if self._headings is not None:
-            self._paint_headings(painter, palette)
+        if left and event.region().intersects(QRect(0, 0, left, view.height())):
+            self._paint_rows(painter, inks)
+        if top and event.region().intersects(QRect(0, 0, view.width(), top)):
+            self._paint_columns(painter, inks)
         painter.end()
 
-    def _sheet_part(self, rect):
-        return QRect(self._on_sheet(rect.topLeft()), rect.size())
+    def _cells_at(self, rects):
+        """[(number, its cell)] of the pictures that the ``rects`` of the widget
+        touch, that under the mouse and that of the image on screen last: their
+        ground is a little over those of the next ones."""
+        found = [self.cells.within(QRect(self._on_sheet(rect.topLeft()), rect.size())) for rect in rects]
+        if not found:
+            return []
+        numbers = found[0] if len(found) == 1 else np.unique(np.concatenate(found))
+        origin, size = self._on_view(QRect(0, 0, 1, 1)).topLeft(), self.cells.size
+        across, down = (at + off for at, off in zip(self.cells.corners(numbers), (origin.x(), origin.y())))
+        cells = [
+            (number, QRect(x, y, *size)) for number, x, y in zip(numbers.tolist(), across.tolist(), down.tolist())
+        ]
+        return sorted(cells, key=lambda one: (one[0] == self.current, one[0] == self.under))
 
-    def _paint_cell(self, painter, palette, number, cell):
-        table = self._headings is not None
-        pad = TABLE_PAD if table else PAD
-        well = QRect(cell.topLeft() + QPoint(pad, pad), QSize(*self.picture_size))
-        ground = None
-        if number in self.selected:
-            ground = QColor(palette["accent_text"])
-            ground.setAlpha(150 if table else 80)  # (in a table there is but a thin ring of it)
-        elif number == self._under:
-            ground = QColor(palette["text"])
-            ground.setAlpha(20)
-        if ground is not None:
+    def _well(self, cell):
+        """Where the picture is in its ``cell``."""
+        return QRect(cell.x() + self._plan.pad, cell.y() + self._plan.pad, *self.picture_size)
+
+    def _paint_cell(self, painter, inks, number, cell, picture):
+        well, small = self._well(cell), max(self.picture_size) < TICKED
+        current, chosen, under = number == self.current, number in self.selected, number == self.under
+        ground = "accent" if current else "accent_soft" if chosen else "fill_hover" if under else ""
+        if ground and small:
+            wider = 2 if current else not self._plan.pad
+            painter.fillRect(cell.adjusted(-wider, -wider, wider, wider), inks[ground])
+        elif ground:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(ground)
-            painter.drawRoundedRect(cell, pad, pad)
-        picture = self._source.picture(number)
+            painter.setBrush(inks[ground])
+            painter.drawRoundedRect(cell, RADIUS_S, RADIUS_S)
         if isinstance(picture, QImage):
             painter.drawImage(well, picture)
         else:
-            painter.fillRect(well, QColor(palette["field"]))
-            if picture:
-                self._paint_why(painter, palette, well, picture)
-        if number == self.current:
-            self._outline(painter, well, palette["accent_text"], 2)
-        if number == self.cursor_at and self._keyed and self.hasFocus():
-            self._outline(painter, cell.adjusted(1, 1, -1, -1), palette["text"], 1)
-        if not table:
-            self._paint_caption(painter, palette, number, QRect(cell.x(), well.bottom() + 2, cell.width(), CAPTION))
+            self._paint_none(painter, inks, well, picture)
+        if chosen and small:  # (there is no room for a tick)
+            painter.fillRect(well, inks["accent_text", 120])
+        if current and small and min(self.picture_size) >= FRAMED:  # (so that the ground is seen round one as dark)
+            painter.setPen(QPen(inks["canvas"], 1))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(QRectF(well).adjusted(0.5, 0.5, -0.5, -0.5))
+        if self._plan.caption:
+            painter.setPen(inks["on_accent" if current else "text" if chosen or under else "text_2"])
+            self._paint_caption(painter, number, QRect(cell.x(), well.bottom() + 1, cell.width(), CAPTION + 2))
 
     @staticmethod
-    def _outline(painter, rect, colour, width):
-        painter.setPen(QPen(QColor(colour), width))
-        painter.setBrush(Qt.NoBrush)
-        half = width / 2
-        painter.drawRoundedRect(QRectF(rect).adjusted(-half, -half, half, half), 2, 2)
+    def _paint_none(painter, inks, well, why):
+        """The frame of a picture that is still to come, or ``why`` there will be none."""
+        if max(well.width(), well.height()) < FRAMED:
+            painter.fillRect(well, inks["window"])
+        else:
+            painter.setPen(QPen(inks["line"], 1))
+            painter.setBrush(inks["window"])
+            painter.drawRect(QRectF(well).adjusted(0.5, 0.5, -0.5, -0.5))
+        if why and min(well.width(), well.height()) < CAPTIONED:  # (the words are in its bubble)
+            place = QRectF(0, 0, min(12, well.width()), min(12, well.height()))
+            place.moveCenter(QRectF(well).center())
+            draw_icon(painter, "x", place, theme_manager.palette["text_3"])
+        elif why:
+            painter.setFont(text_font(FONT_CAPTION))
+            painter.setPen(inks["text_3"])
+            lines = QTextOption(Qt.AlignCenter)
+            lines.setWrapMode(QTextOption.WordWrap)
+            painter.drawText(QRectF(well).adjusted(SPACE_XS, 0, -SPACE_XS, 0), why, lines)
 
-    def _paint_why(self, painter, palette, well, words):
-        painter.setFont(self._font())
-        painter.setPen(QColor(palette["text_3"]))
-        lines = QTextOption(Qt.AlignCenter)
-        lines.setWrapMode(QTextOption.WordWrap)
-        painter.drawText(QRectF(well).adjusted(SPACE_XS, 0, -SPACE_XS, 0), words, lines)
+    def _paint_caption(self, painter, number, line):
+        painter.setFont(text_font(FONT_CAPTION))
+        metrics, texts, room = painter.fontMetrics(), self._source.caption(number), line.width() - SPACE_XS
+        fits = (text for text in texts if metrics.horizontalAdvance(text) <= room)
+        painter.drawText(line, Qt.AlignCenter, next(fits, None) or metrics.elidedText(texts[-1], Qt.ElideMiddle, room))
 
-    def _paint_caption(self, painter, palette, number, line):
-        painter.setFont(self._clock_font())
-        metrics, texts = painter.fontMetrics(), self._source.caption(number)
-        room = line.width() - 2
-        text = next((text for text in texts if metrics.horizontalAdvance(text) <= room), None)
-        if text is None:
-            text = metrics.elidedText(texts[-1], Qt.ElideMiddle, room)
-        if number == self.current:  # (as the mark on the timeline has it)
-            self._paint_tag(painter, palette, line, metrics.horizontalAdvance(text))
-        painter.setPen(QColor(palette["text" if number == self.current else "text_2"]))
-        painter.drawText(line, Qt.AlignCenter, text)
+    def _paint_marks(self, painter, inks, number, well):
+        """What stands on a picture: whether it is selected, or can be by a click
+        there, and whether it is the brightest, or seems broken."""
+        side, marks, chosen = min(self.picture_size), self.marks, number in self.selected
+        if side >= TICKED and (chosen or side >= CAPTIONED and number == self.under and not self._dragging):
+            place = self._tick(well)
+            painter.setPen(QPen(inks["knob"], 1.5))
+            painter.setBrush(inks["accent"] if chosen else QColor(0, 0, 0, 90))
+            painter.drawEllipse(place.adjusted(1, 1, -1, -1))
+            if chosen:
+                draw_icon(painter, "check", place.adjusted(3, 3, -3, -3), theme_manager.palette["on_accent"])
+        broken = number in marks.apart
+        if not broken and number not in marks.highest:
+            return
+        word, ink = (marks.apart_word, inks["warning"]) if broken else (marks.word, inks["text"])
+        if side < TAGGED:  # (the mark alone, with a line round it: it is on a picture of any colours)
+            across = 5 if side < 20 else 8
+            left, bottom = well.left() + 1.5, well.bottom() - 0.5
+            painter.setPen(QPen(inks["canvas"], 1))
+        else:
+            painter.setFont(text_font(FONT_CAPTION, "medium"))
+            wide = painter.fontMetrics().horizontalAdvance(word)
+            tag = QRectF(well.left() + SPACE_XS, well.bottom() + 1 - SPACE_XS - TAG, wide + 22, TAG)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(inks["overlay", 230])
+            painter.drawRoundedRect(tag, RADIUS_S, RADIUS_S)
+            painter.setPen(inks["text"])
+            painter.drawText(tag.adjusted(16, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, word)
+            across, left = (8 if broken else 6), tag.left() + (5 if broken else 6)
+            bottom = tag.center().y() + (3.5 if broken else 3)
+            painter.setPen(Qt.NoPen)
+        painter.setBrush(ink)
+        if broken:
+            painter.drawPolygon(_triangle(left, bottom, across))
+        else:
+            painter.drawEllipse(QRectF(left, bottom - across, across, across))
 
     @staticmethod
-    def _paint_tag(painter, palette, line, width):
-        tag = QRect(0, 0, min(line.width(), width + SPACE_S), LINE - 2)
-        tag.moveCenter(line.center())
-        painter.fillRect(tag, QColor(palette["accent_soft"]))
+    def _tick(well):
+        """Where the round tick of a picture is."""
+        return QRectF(well.right() + 1 - TICK - SPACE_XS, well.top() + SPACE_XS, TICK, TICK)
 
-    def _paint_band(self, painter, palette):
-        band = self._on_view(QRect(self._press, self._on_sheet(self._mouse_at)).normalized())
-        ground = QColor(palette["accent_text"])
-        painter.setPen(QPen(ground, 1))
-        ground.setAlpha(40)
-        painter.setBrush(ground)
-        painter.drawRect(QRectF(band).adjusted(0.5, 0.5, -0.5, -0.5))
+    # ------------------------------------------------- what is written beside them
+    def _outstanding(self):
+        """{(row, column): its ground} of the image on screen and of the picture under the mouse."""
+        found = {}
+        for number, ground in ((self.under, "fill_hover"), (self.current, "accent")):
+            if self.cells.holds(number):
+                found[self.cells.where(number)] = ground
+        return found
 
-    def _paint_headings(self, painter, palette):
-        """The headings, over the pictures that scroll under them. Those of the
-        image on screen are marked."""
-        (left, top), view, cells = self._head, self.viewport(), self.cells
-        ground = QColor(palette["canvas"])
-        painter.fillRect(QRect(0, 0, view.width(), top), ground)
-        painter.fillRect(QRect(0, 0, left, view.height()), ground)
-        row, column = cells.where(self.current) if cells.holds(self.current) else (-1, -1)
-        sight = self._sight()
-        painter.setFont(self._font())
+    def _paint_rows(self, painter, inks):
+        """What each row is: of a table its heading, else when the first picture in it was taken."""
+        (left, top), view, cells, sight = self._head, self.viewport(), self.cells, self._sight()
+        painter.fillRect(QRect(0, top, left, view.height() - top), inks["canvas"])
+        painter.setFont(text_font(FONT_CAPTION))
         painter.setClipRect(QRect(0, top, left, view.height() - top))
-        rows = cells.lines(1, sight.top(), sight.bottom())
-        for at, text in enumerate(self._headings.rows[rows], rows.start):
-            box = self._on_view(QRect(0, at * cells.step[1], 1, cells.size[1]))
-            line = QRect(0, box.y(), left - SPACE_S, box.height())
-            painter.setPen(QColor(palette["text" if at == row else "text_2"]))
-            painter.drawText(line, Qt.AlignRight | Qt.AlignVCenter, text)
-        painter.setClipRect(QRect(left, 0, view.width() - left, top))
-        painter.setFont(self._clock_font())
-        metrics = painter.fontMetrics()
-        columns = cells.lines(0, sight.left(), sight.right())
-        end = -math.inf  # of the time written last: where columns are narrow, some go without
-        for at, text in enumerate(self._headings.columns[columns], columns.start):
-            box = self._on_view(QRect(at * cells.step[0], 0, cells.size[0], 1))
-            line, width = QRect(box.x(), LINE, box.width(), LINE), metrics.horizontalAdvance(text)
-            if line.center().x() - width / 2 < end + SPACE_XS and at != column:
-                continue
-            if at == column:
-                self._paint_tag(painter, palette, line, width)
-            painter.setPen(QColor(palette["text" if at == column else "text_2"]))
-            painter.drawText(line.adjusted(-width, 0, width, 0), Qt.AlignCenter, text)
-            end = line.center().x() + width / 2
-        self._paint_days(painter, palette, columns)
+        table, rows = self._headings is not None, cells.lines(1, sight.top(), sight.bottom())
+        marked = {row: ground for (row, _column), ground in self._outstanding().items()} if table else {}
+        first = self._on_view(QRect(0, cells.corner[1] + cells.size[1] // 2 - self._plan.caption // 2, 1, 1)).y()
+        for row in _some(range(rows.start, min(rows.stop, len(cells.table))), LINE, cells.step[1], marked):
+            text = self._headings.rows[row] if table else self._source.row_name(int(cells.table[row, 0]))
+            box = QRect(0, first + row * cells.step[1] - LINE // 2, left - SPACE_S, LINE)
+            self._write(painter, inks, box, Qt.AlignRight, text, marked.get(row))
         painter.setClipping(False)
 
-    def _paint_days(self, painter, palette, columns):
+    def _paint_columns(self, painter, inks):
+        """When the images of each column of a table were taken, and over that the days."""
+        (_left, top), view, cells, sight = self._head, self.viewport(), self.cells, self._sight()
+        painter.fillRect(QRect(0, 0, view.width(), top), inks["canvas"])
+        painter.setFont(text_font(FONT_CAPTION))
+        names, columns = self._headings.columns, cells.lines(0, sight.left(), sight.right())
+        marked = {column: ground for (_row, column), ground in self._outstanding().items()}
+        wide = self._widest(names[columns])
+        first = self._on_view(QRect(cells.size[0] // 2, 0, 1, 1)).x()
+        for column in _some(range(columns.start, min(columns.stop, len(names))), wide + SPACE_M, cells.step[0], marked):
+            box = QRect(first + column * cells.step[0] - wide // 2, LINE, wide, LINE)
+            if column in marked:  # (one that is asked for is there, at the edge too)
+                box.moveLeft(min(max(box.left(), SPACE_XS), view.width() - wide - SPACE_XS))
+            elif box.right() >= view.width():
+                continue
+            self._write(painter, inks, box, Qt.AlignHCenter, names[column], marked.get(column))
+        self._paint_days(painter, inks, columns)
+
+    @staticmethod
+    def _write(painter, inks, box, side, text, ground):
+        """A heading, on a ``ground`` of its own if it stands out."""
+        if ground:
+            words = painter.fontMetrics().horizontalAdvance(text)
+            start = box.right() + 1 - words if side == Qt.AlignRight else box.center().x() - words / 2
+            under = QRectF(start, box.top(), words, LINE)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(inks[ground])
+            painter.drawRoundedRect(under.adjusted(-SPACE_XS, 0, SPACE_XS, 0), RADIUS_S, RADIUS_S)
+        painter.setPen(inks["on_accent" if ground == "accent" else "text" if ground else "text_3"])
+        painter.drawText(box, side | Qt.AlignVCenter | Qt.TextDontClip, text)
+
+    def _paint_days(self, painter, inks, columns):
         """The dates, each at the column it begins at; the one that began
         before those in sight at the left."""
         left, step = self._head[0], self.cells.step[0]
         days = [(at, day) for at, day in enumerate(self._headings.days[: columns.stop]) if day]
-        painter.setPen(QColor(palette["text_3"]))
+        painter.setPen(inks["text_3"])
         metrics, end = painter.fontMetrics(), math.inf
         for at, day in reversed(days):
-            x = max(left, self._on_view(QRect(at * step, 0, 1, 1)).x()) + TABLE_PAD
+            x = max(left, self._on_view(QRect(at * step, 0, 1, 1)).x()) + self._plan.pad
             width = metrics.horizontalAdvance(day)
             if x + width < end:
                 painter.drawText(QRect(x, 0, width + 2, LINE), Qt.AlignLeft | Qt.AlignVCenter, day)
@@ -558,21 +757,26 @@ class PictureGrid(QAbstractScrollArea):
         return self.cells.at(self._on_sheet(point))
 
     def _heading_at(self, point):
-        """The heading at a ``point`` of the widget, and the pictures it is of:
-        "" and none where there is none."""
-        beside, over, at = point.x() < self._head[0], point.y() < self._head[1], self._on_sheet(point)
+        """(What the heading at a ``point`` of the widget is of, its pictures): ""
+        and none where there is none."""
+        (left, top), at = self._head, self._on_sheet(point)
+        beside, over = point.x() < left, point.y() < top
         if beside == over:
             return "", []
         line = self.cells.lines(1, at.y(), at.y()) if beside else self.cells.lines(0, at.x(), at.x())
-        texts = (self._headings.rows if beside else self._headings.columns)[line]
         numbers = self.cells.table[line] if beside else self.cells.table[:, line]
-        return (texts[0], numbers[numbers >= 0].tolist()) if texts else ("", [])
+        numbers = numbers[numbers >= 0].tolist()
+        if self._headings is None:
+            return "this row" if numbers else "", numbers
+        texts = (self._headings.rows if beside else self._headings.columns)[line]
+        return (f"all at {texts[0]}", numbers) if texts else ("", [])
 
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton:
             super().mousePressEvent(event)
             return
         self.touched, self._keyed = True, False
+        self.refresh(self.cursor_at)
         keeps = event.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier)
         _heading, headed = self._heading_at(event.pos())
         if headed:
@@ -580,14 +784,20 @@ class PictureGrid(QAbstractScrollArea):
             return
         if event.x() < self._head[0] or event.y() < self._head[1]:
             return
+        number, held = self._picture_at(event.pos()), event.modifiers()
+        if number >= 0 and self._on_tick(number, event.pos()):  # (one more, or one less, without a key)
+            held, keeps = held | Qt.ControlModifier, True
         self._before_drag = frozenset(self.selected) if keeps else frozenset()
         self._press, self._mouse_at = self._on_sheet(event.pos()), event.pos()
-        number = self._picture_at(event.pos())
         if number >= 0:
-            self._pick(number, event.modifiers())
+            self._pick(number, held)
         elif not keeps:
             self.select(())
-        self.viewport().update()
+
+    def _on_tick(self, number, point):
+        """Whether the round tick of a picture is at a ``point`` of the widget."""
+        well = self._well(self._on_view(self.cells.rect(number)))
+        return min(self.picture_size) >= CAPTIONED and self._tick(well).adjusted(-3, -3, 3, 3).contains(QPointF(point))
 
     def contextMenuEvent(self, event):
         """The menu is of what is selected: of the picture under the mouse (or
@@ -607,25 +817,33 @@ class PictureGrid(QAbstractScrollArea):
         if self._press is None or not event.buttons() & Qt.LeftButton:
             self._look_at(self._picture_at(event.pos()))
             return
-        self._mouse_at = event.pos()
         far = (self._on_view(QRect(self._press, QSize(1, 1))).topLeft() - event.pos()).manhattanLength()
         if self._dragging or far >= QApplication.startDragDistance():
-            self._dragging = True
+            before = self._band() if self._dragging else QRect()
+            self._mouse_at, self._dragging = event.pos(), True
             self._look_at(-1)
-            self._drag_on()
-            if not QRect(*self._head, *self._room()).contains(event.pos()):
+            self._drag_on(before)
+            if not self._area().contains(event.pos()):
                 self._scroll_on.start()
 
-    def _drag_on(self):
-        """What the band touches is selected."""
+    def _band(self):
+        """What the drag has gone round, on the widget."""
+        return self._on_view(QRect(self._press, self._on_sheet(self._mouse_at)).normalized())
+
+    def _drag_on(self, before):
+        """What the band touches is selected; ``before`` it was there."""
         self.select(self._before_drag.union(
             self.cells.within(QRect(self._press, self._on_sheet(self._mouse_at)).normalized()).tolist()
         ))
-        self.viewport().update()
+        now = self._band()
+        changed = QRegion(before).xored(QRegion(now))
+        for band in (before, now):  # (its edges)
+            changed += QRegion(band.adjusted(-1, -1, 1, 1)).subtracted(QRegion(band.adjusted(2, 2, -2, -2)))
+        self.viewport().update(changed)
 
     def _scroll_with_drag(self):
         """The mouse is held beyond the edge: the further, the faster."""
-        area, at = QRect(*self._head, *self._room()), self._mouse_at
+        area, at = self._area(), self._mouse_at
         if not self._dragging or area.contains(at):
             self._scroll_on.stop()
             return
@@ -634,42 +852,42 @@ class PictureGrid(QAbstractScrollArea):
             (self.verticalScrollBar(), area.top(), area.bottom(), at.y()),
         ):
             bar.setValue(bar.value() + (max(0, here - high) + min(0, here - low)) // 2)
-        self._drag_on()
+        self._drag_on(area)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
             self._let_go()
 
     def _let_go(self):
+        if self._dragging:
+            self.viewport().update(self._band().adjusted(-2, -2, 2, 2))
         self._press, self._dragging = None, False
         self._scroll_on.stop()
-        self.viewport().update()
 
     def mouseDoubleClickEvent(self, event):
         number = self._picture_at(event.pos())
         if event.button() == Qt.LeftButton and number >= 0:
+            if self._on_tick(number, event.pos()):  # (two clicks there: once more, once less)
+                self.mousePressEvent(event)
+                return
             self._press = None
             self.select(())  # (it was not for this that the first click picked it)
             self.opened.emit(number)
 
     def _look_at(self, number):
         """The mouse is over a picture, or over none (-1)."""
-        if number != self._under:
-            before, self._under = self._under, number
-            self.refresh(before)
-            self.refresh(number)
+        if number != self.under:
+            before, self.under = self.under, number
+            self._refresh((before, number))
             self.looked_at.emit(number)
 
     def viewportEvent(self, event):
         if event.type() == QEvent.Leave:
             self._look_at(-1)
-        elif event.type() == QEvent.ToolTip:
-            number = self._picture_at(event.pos())
-            why = self._source.why_none(number) if number >= 0 else ""
-            if why:
-                QToolTip.showText(event.globalPos(), why, self.viewport(), self._on_view(self.cells.rect(number)))
-            elif self._heading_at(event.pos())[1]:
-                QToolTip.showText(event.globalPos(), f"Select all at {self._heading_at(event.pos())[0]}", self.viewport())
+        elif event.type() == QEvent.ToolTip:  # (of a picture its bubble says more)
+            what, headed = self._heading_at(event.pos())
+            if headed:
+                QToolTip.showText(event.globalPos(), f"Select {what}", self.viewport())
             else:
                 QToolTip.hideText()
             return True
@@ -712,7 +930,13 @@ class PictureGrid(QAbstractScrollArea):
 
     def _is_ours(self, event):
         # (with nothing selected Ctrl+C is the window's: it copies the image on screen)
-        return event.matches(QKeySequence.SelectAll) or bool(self.selected) and event.matches(QKeySequence.Copy)
+        copies = bool(self.selected) and event.matches(QKeySequence.Copy)
+        return copies or event.matches(QKeySequence.SelectAll) or self._is_digit(event)
+
+    @staticmethod
+    def _is_digit(event):
+        """Whether a time begins to be typed, or a number."""
+        return not event.modifiers() & ~Qt.KeypadModifier and event.text() in tuple("0123456789")
 
     def keyPressEvent(self, event):
         """The keys that work on the pictures; the others are the window's."""
@@ -721,6 +945,8 @@ class PictureGrid(QAbstractScrollArea):
             self.select_all()
         elif event.matches(QKeySequence.Copy):
             self.copy_asked.emit()
+        elif self._is_digit(event) and len(self.cells.numbers):
+            self.typed.emit(event.text())
         elif key == Qt.Key_Space and held == Qt.ControlModifier and len(self.cells.numbers):
             self.touched = self._keyed = True
             self._pick(self._start(), Qt.ControlModifier)
@@ -759,28 +985,28 @@ class PictureGrid(QAbstractScrollArea):
             self.select(cells.between(self._anchor, to).tolist())
         else:
             self._anchor = to
-        self.cursor_at = to
+        before, self.cursor_at = self.cursor_at, to
         self.bring_into_sight(to)
-        self.viewport().update()
+        self._refresh((before, to))
         self.looked_at.emit(to)
         return True
 
     # ------------------------------------------------------------- the widget
-    def scrollContentsBy(self, _dx, _dy):
-        self.viewport().update()
-        if self._under >= 0:  # (others came under the mouse)
-            self._look_at(self._picture_at(self.viewport().mapFromGlobal(self.cursor().pos())))
+    def scrollContentsBy(self, dx, dy):
+        """What stays in sight is moved, and only what comes into it painted."""
+        view, area = self.viewport(), self._area()
+        if self._dragging or abs(dx) >= area.width() or abs(dy) >= area.height():
+            view.update()
+        else:
+            view.scroll(dx, dy, area)
+            self._refresh_headings()
+        if self.under >= 0:  # (others came under the mouse)
+            self._look_at(self._picture_at(view.mapFromGlobal(self.cursor().pos())))
         self.moved.emit()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self._headings is None and event.size().width() == event.oldSize().width():
-            self._set_ranges()
-            if not self.touched and self.cells.holds(self._middle):
-                self._centre(self._middle)
-            self.moved.emit()
-        else:
-            self._lay_out()
+        self._lay_out()
 
     def hideEvent(self, event):
         super().hideEvent(event)
@@ -788,11 +1014,19 @@ class PictureGrid(QAbstractScrollArea):
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
-        self.viewport().update()
+        self.refresh(self.cursor_at)
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
-        self.viewport().update()
+        self.refresh(self.cursor_at)
 
     def sizeHint(self):
         return QSize(640, 480)
+
+
+def _some(places, room, step, marked):
+    """Of the ``places`` of lines ``step`` px apart those whose names have ``room``: always
+    the same ones, however far it is scrolled, and those that are ``marked``."""
+    every, near = max(1, math.ceil(room / step)), [place for place in marked if place in places]
+    free = [at for at in places if at % every == 0 and all(abs(at - one) * step >= room for one in near)]
+    return sorted(free + near)

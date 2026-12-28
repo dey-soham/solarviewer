@@ -230,15 +230,16 @@ class CompositeMixin:
             return drawing and drawing.facts
         return self.passing.picture.facts
 
-    def composite_caption(self):
+    def composite_caption(self, whole=False):
         """What a tab says of the composite on screen: "13:26:21 · 8
-        frequencies"; "" without one."""
+        frequencies"; "" without one. ``whole``: as the header does, which has
+        room for the frequency of three times, and for what is under them."""
         facts = self.facts_on_screen()
         if facts is None:
             return ""
         from ..processing.composite_words import tab_text
 
-        return tab_text(facts)
+        return tab_text(facts, whole)
 
     def composite_note(self):
         """Why the composite is not on screen, "" if nothing kept it off."""
