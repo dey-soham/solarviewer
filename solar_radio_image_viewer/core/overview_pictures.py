@@ -50,6 +50,7 @@ PICTURES, PAINTED = 48 << 20, 24 << 20
 IN_SHORT, HELD = 6500, 600
 PAINT_S = 0.012  # so long pictures get their colours while the page is painted: the others follow
 TOGETHER = 100  # pictures in one range that get theirs in one go
+COME_MS = 50  # what comes within so long of a picture is painted together
 
 
 class _Painted(NamedTuple):
@@ -116,9 +117,9 @@ class PicturesMixin:
 
     Host attributes/methods used:
 
-    ``_as_table``, ``_colour_soon``, ``grid``, ``_in_time``, ``_numbers``, ``_one_range``, ``_pane``, ``_paths``,
-    ``_picture_size``, ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_table``, ``_tell_again``,
-    ``_tell_ranges``, ``_tell_title``, ``_told``, ``_waits``
+    ``_as_table``, ``_colour_soon``, ``_come_soon``, ``grid``, ``_in_time``, ``_numbers``, ``_one_range``, ``_pane``,
+    ``_paths``, ``_picture_size``, ``_placed``, ``_range_soon``, ``_settle``, ``_show_larger``, ``_table``,
+    ``_tell_again``, ``_tell_ranges``, ``_tell_title``, ``_told``, ``_waits``
     """
 
     def _setup_pictures(self):
@@ -133,6 +134,8 @@ class PicturesMixin:
         self._line = {}  # the numbers of those in sight that are still to be made, the most urgent first
         self._missing = self._line  # the same, while it is known that they are not there
         self._near = []  # those in sight and a view beside it, as many as are kept
+        self._in_sight = 0  # how many are
+        self._come = []  # those that came since the last of these were painted
         self._further, self._ahead = iter(()), {}  # those that come after them; number -> job of these that are asked for
         self._there = OrderedDict()  # the jobs whose pictures there are, the one used last at the end
         self._known = {}  # number -> its SmallPicture without the pixels
@@ -310,6 +313,7 @@ class PicturesMixin:
         if self._view is None or not self.isVisible() or self._waits or self._settle.isActive():
             return  # (what is wanted is told once that is settled)
         near, missing = self.grid.in_sight().tolist(), self._missing
+        self._in_sight = len(near)
         self._line = self._missing = {
             number: True
             for number in near
@@ -376,9 +380,12 @@ class PicturesMixin:
         range of all is found from that."""
         if number in self._known or picture.coming or picture.elsewhere:
             return
-        if len(self._known) >= KNOWN:  # (those in sight stay: all of the folder are read for the range of all)
-            gone = (old for old in list(self._known) if not self.grid.sees(old))
-            for old in list(islice(gone, len(self._known) - KNOWN + KNOWN // 20 + 1)):
+        # (those in sight stay, of which there can be more: all of the folder are read for the range of all)
+        too_many = len(self._known) - max(KNOWN, self._in_sight + KNOWN // 10)
+        if too_many >= 0:
+            near = set(self.grid.in_sight().tolist())
+            gone = (old for old in list(self._known) if old not in near)
+            for old in list(islice(gone, too_many + KNOWN // 20 + 1)):
                 del self._known[old]
         self._known[number] = picture._replace(pixels=None)
         learn(self._jobs[number], picture)
@@ -428,11 +435,21 @@ class PicturesMixin:
         if not self.isVisible():
             return
         if in_line or self.grid.sees(number):
-            self.grid.refresh(number)
+            self._come.append(number)
+            if not self._come_soon.isActive():
+                self._show_come()
         if number == self._told:
             self._tell_again()
         self._go_on()
         self._make_room()
+
+    def _show_come(self):
+        """Those that came are painted: the first at once, and what comes right after it
+        together, as tiny ones get their colours in a thirtieth of the time then."""
+        if self._come:
+            self.grid.refresh(*self._come)
+            self._come.clear()
+            self._come_soon.start()
 
     def _make_room(self):
         """The values were what most of them were read for: those used longest ago go."""
@@ -508,15 +525,17 @@ class PicturesMixin:
         for number, picture in self._known.items():
             if picture.sample is not None and self.grid.cells.holds(number):
                 groups.setdefault(self._group(number, picture), []).append(picture)
-        done, renewed = self._all_known(), False
+        done, renewed = self._all_known(), set()
         for group, found in groups.items():
             now, before = self._range(found, self._range_of_all(group)), self._ranges.get(group)
             if before is None or _moved(before, now) > (0 if done else TOLD):
                 self._ranges[group] = now
-                renewed = True
+                renewed.add(group[1])
         if renewed:
-            self._fresh.clear()
-            self.grid.refresh()
+            # (of a table with thousands in sight those of a frequency alone get other colours)
+            for row in renewed:
+                self._fresh.difference_update(self._in_time[row].tolist())
+            self.grid.refresh_rows(renewed) if self._as_table() else self.grid.refresh()
             self._tell_again()
         self._tell_ranges()
 
@@ -617,7 +636,8 @@ class PicturesMixin:
     def _colour_on(self):
         """The next of those that are late get their colours, and the page time for
         what the user does."""
-        until, late = time.perf_counter() + PAINT_S, [number for number in self._late if self.grid.sees(number)]
+        until, near = time.perf_counter() + PAINT_S, set(self.grid.in_sight().tolist())
+        late = [number for number in self._late if number in near]
         self._late.clear()
         self._colour_alike(late, until)
         for number in late:
@@ -729,7 +749,7 @@ def _image(pixels):
 
 def _alike(job, other):
     """Whether two jobs make the same picture, but for its size."""
-    return job[2:5] == other[2:5] and job[5]._replace(size=None) == other[5]._replace(size=None)
+    return job is other or job[2:5] == other[2:5] and job[5]._replace(size=None) == other[5]._replace(size=None)
 
 
 def _moved(before, now):
