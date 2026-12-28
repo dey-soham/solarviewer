@@ -8,7 +8,7 @@ import logging
 import os
 import json
 import numpy as np
-from PyQt5.QtCore import QSettings
+from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import QFileDialog
 
 from ..ui.activity import track_thread
@@ -490,6 +490,7 @@ class SpectraMasksMixin:
         )
         why = why_no_edges(self._full_freq_axis, self._channel_count()) if self._full_time_axis is not None else ""
         self.rfiSettingsCard = card = InterferenceCard(self, self._rfi_options, noise, why)
+        card.setAttribute(Qt.WA_DeleteOnClose)
         card.changed.connect(self._set_rfi_options)
         beside = self.rfiSettingsBtn if self.rfiSettingsBtn.isVisible() else self.cleanSwitch
         card.open_at(beside, "left")

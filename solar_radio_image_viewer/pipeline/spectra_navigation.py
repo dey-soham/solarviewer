@@ -39,12 +39,12 @@ class SpectraNavigationMixin:
     ``_previewing``, ``_range``, ``_range_agreed``, ``_read_page``,
     ``_redisplay``, ``_remote``, ``_remote_reads``, ``_server_work``,
     ``_set_page_label``, ``_show_image_positions``, ``_shown_raw``,
-    ``_stop_remote_reads``, ``_time_dim``, ``_total_pages``, ``_unread``,
-    ``_update_status_summary``, ``_wait_for_page``, ``_window_duration_min``,
-    ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``, ``lastBtn``, ``logger``,
-    ``minimap``, ``navDurationSpin``, ``navModeCombo``, ``nextBtn``,
-    ``pagesWidget``, ``prevBtn``, ``rangeFromEdit``, ``rangeToEdit``,
-    ``rangeWidget``
+    ``_stop_remote_reads``, ``_strip_times``, ``_time_dim``, ``_total_pages``,
+    ``_unread``, ``_update_status_summary``, ``_wait_for_page``,
+    ``_window_duration_min``, ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``,
+    ``lastBtn``, ``logger``, ``minimap``, ``navDurationSpin``, ``navModeCombo``,
+    ``nextBtn``, ``pagesWidget``, ``prevBtn``, ``rangeFromEdit``,
+    ``rangeToEdit``, ``rangeWidget``
     """
 
     def _page_bounds(self, page_idx):
@@ -124,12 +124,12 @@ class SpectraNavigationMixin:
     def _outline_shown(self):
         """The strip's outline round the page or the range or, with the
         whole file shown, round the times in view."""
-        times = self._full_time_axis
-        start, stop = self._page_bounds(self._current_page)
+        places = self._strip_times()
         if self._nav_mode == "Full" and self.canvas._data is not None:
-            low, high = self.canvas.plot_item.vb.viewRange()[0]
-            start, stop = np.searchsorted(times, (low, high))
-        self.minimap.update_view_percent(start / len(times), stop / len(times))
+            shown = (places.place(when) for when in self.canvas.plot_item.vb.viewRange()[0])
+        else:
+            shown = places.span(*self._page_bounds(self._current_page))
+        self.minimap.update_view_percent(*shown)
 
     def _on_view_moved(self):
         """The plot was moved or zoomed in time."""
@@ -536,15 +536,15 @@ class SpectraNavigationMixin:
             self._current_page = self._total_pages - 1
             self.loadSlice()
 
-    def onMinimapResize(self, start_frac, end_frac):
-        """The outline on the overview was resized: the range shown becomes
-        what it covers (Time Range), or the pages become as long as it is
-        (Windowed), the first of them beginning where it does."""
+    def onMinimapResize(self, begin, end):
+        """The outline on the overview was resized, to between two places: the
+        range shown becomes what it covers (Time Range), or the pages become as
+        long as it is (Windowed), the first of them beginning where it does."""
         if self._full_time_axis is None:
             return
-        total = len(self._full_time_axis)
-        start = max(0, min(total - 1, int(round(start_frac * total))))
-        stop = max(start + 1, min(total, int(round(end_frac * total))))
+        total, places = len(self._full_time_axis), self._strip_times()
+        start = max(0, min(total - 1, places.edge(begin)))
+        stop = max(start + 1, min(total, places.edge(end)))
         if self._nav_mode == "Range":
             self._show_range(start, stop)
         elif self._nav_mode == "Windowed":
@@ -568,17 +568,14 @@ class SpectraNavigationMixin:
             times = self._full_time_axis
             self.canvas.plot_item.vb.setXRange(float(times[start]), float(times[stop - 1]), padding=0)
 
-    def onMinimapSeek(self, fraction):
-        """Show the part of the file at ``fraction`` of it (a click or drag
-        on the overview)."""
+    def onMinimapSeek(self, place):
+        """Show the part of the file at ``place`` of the overview (a click or
+        drag on it)."""
         if self._full_time_axis is None:
             return
 
         total_samples = len(self._full_time_axis)
-        pct = max(0, min(0.999, fraction))
-
-        # Map percentage directly to sample index
-        target_idx = int(pct * total_samples)
+        target_idx = self._strip_times().sample(place)
 
         if self._nav_mode == "Range" and self._range is not None:
             # The same range length, centered on the click

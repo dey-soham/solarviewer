@@ -21,7 +21,7 @@ from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
-from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience
+from ..utils.network import NO_FOLDER_PAGE, folder_links, once_more, patience, plain_reason
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -1144,7 +1144,7 @@ class DHSpectraWorker(StoppableThread):
     done = pyqtSignal(dict, list)  # Emits (results_dict, error_list)
     source_ended = pyqtSignal(str)  # this one is dealt with, data or not
     sources_done = pyqtSignal(int, int)  # how many of how many
-    # just before its source_ended: source, "no_file" or "unreachable", detail
+    # just before its source_ended: source, _failure_kind, why in a few words
     source_failed = pyqtSignal(str, str, str)
     # Removing error signal as we now accumulate errors in a list
 
@@ -1247,7 +1247,8 @@ class DHSpectraWorker(StoppableThread):
             err_msg = f"{name}: {str(e)[:50]}"
             self.progress.emit(err_msg)
             errors.append(err_msg)
-            self.source_failed.emit(source, _failure_kind(e), str(e))
+            logger.info("No spectrum of %s for %s: %s", name, self.event_datetime.date(), e)
+            self.source_failed.emit(source, _failure_kind(e), plain_reason(e))
 
     @staticmethod
     def _refuse_bad_file(source, data):
