@@ -11,11 +11,12 @@ and right from one way to the next.
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from ..processing.combine_choices import BESIDE, COMPOSITE, LESS, PARTS
 from .card import Popover
 from .combine_rows import ChoiceRow
+from .controls import SplitButton
 from .styles import SPACE_M, SPACE_S, SPACE_XS
 from .widgets import link_button, rule, segmented
 
@@ -124,6 +125,8 @@ class CombineCard(Popover):
         ways.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
         self.ways = segmented([WORDS[part] for part in PARTS], stretch=True)
         self.ways.setAccessibleName("How")
+        for button, part in zip(self.ways.findChildren(QPushButton), PARTS):
+            button.setToolTip(WHAT[part])
         self.ways.chosen.connect(lambda number: self.show_part(PARTS[number]))
         ways.addWidget(self.ways)
         layout.addLayout(ways)
@@ -250,16 +253,17 @@ class CombineCard(Popover):
         self.closed.emit()
 
     # ------------------------------------------------------------ where it stands
-    def open_at(self, button, kind=""):
-        """Under the ``button`` (a controls.SplitButton), or over it, their right edges
-        in line. ``kind``: the row that is asked for has the keys."""
-        self._button, self._wanted = button, None
+    def open_at(self, widget, kind=""):
+        """Under the header's button (a controls.SplitButton), their right edges in line,
+        or under another ``widget``, the left ones; over it where there is no room.
+        ``kind``: the row that is asked for has the keys."""
+        self._button, self._wanted = widget, None
         self._place()
         self.show()
         self._focus_first()
         asked = next((row for row in self.rows if row.kind == kind and row.focusPolicy() != Qt.NoFocus), None)
         if asked is not None:
-            asked.setFocus(Qt.TabFocusReason)
+            asked.take_keys()
         self._mark(True)  # (a button that had the keys has come up as they left it)
 
     def event(self, event):
@@ -272,16 +276,25 @@ class CombineCard(Popover):
         """As high as its rows need, at its button."""
         self.layout().activate()
         self.setFixedHeight(self.layout().heightForWidth(WIDTH))
-        if self._button is not None and not sip.isdeleted(self._button):
+        if self._button is None or sip.isdeleted(self._button):
+            return
+        if isinstance(self._button, SplitButton):
             self.place_over(self._button, self.height(), right=True)
+        else:
+            self.place_at(self._button, "below")
+
+    def _halves(self):
+        """The buttons that have opened it."""
+        if not isinstance(self._button, SplitButton) or sip.isdeleted(self._button):
+            return ()
+        return self._button.button, self._button.arrow
 
     def _mark(self, open_):
-        if self._button is not None and not sip.isdeleted(self._button):
-            for half in (self._button.button, self._button.arrow):
-                half.setDown(open_)
+        for half in self._halves():
+            half.setDown(open_)
 
     def _goes_on_to(self, under):
-        return under not in (self._button.button, self._button.arrow) and super()._goes_on_to(under)
+        return under not in self._halves() and super()._goes_on_to(under)
 
     def _focus_first(self):
         """The keys go to the first row, one that is not on screen yet; with none to
