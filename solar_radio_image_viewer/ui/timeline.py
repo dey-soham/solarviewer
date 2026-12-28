@@ -210,7 +210,7 @@ class Track(QWidget):
         self.setMinimumSize(80, 44)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setAccessibleName("Timeline")
+        self.setAccessibleName("Images through time")
         self.count = 0
         self.times = None
         self.decimals = 0  # of a second, that tell the images' times apart

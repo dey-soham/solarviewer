@@ -61,8 +61,10 @@ OF_THE_SUN = {
     "L0": "The heliographic (Carrington) longitude of the middle of the disk",
 }
 SUN_NAMES = {"P": "North pole angle P", "B0": "Centre latitude B0", "L0": "Centre longitude L0"}
+NAMES = [*OF_THE_IMAGE, *(SUN_NAMES.get(name, name) for name in OF_THE_SUN)]
 VIEWS = {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}
 REST_MS = 150  # the Sun is asked for once an image has been there for so long
+LATE_MS = 400  # then what is said of the one before is greyed until it is there
 
 
 class Fact(NamedTuple):
@@ -172,6 +174,10 @@ class SunFacts(_LaterOn):
         self._rest.setSingleShot(True)
         self._rest.setInterval(REST_MS)
         self._rest.timeout.connect(self._ask)
+        self._is_late = QTimer(self)
+        self._is_late.setSingleShot(True)
+        self._is_late.setInterval(LATE_MS)
+        self._is_late.timeout.connect(lambda: self.table.setEnabled(False))
         self._found.connect(self._take)
 
     def _fill(self):
@@ -195,6 +201,7 @@ class SunFacts(_LaterOn):
         if asked == self._asked:
             return
         self._asked = asked
+        self._is_late.start()
         try:
             job = series_pool.submit("solar_radio_image_viewer.processing.sun_of_image", "sun_of", *asked)
         except Exception as e:  # (the window is being closed)
@@ -205,6 +212,8 @@ class SunFacts(_LaterOn):
     def _take(self, asked, done):
         if asked != self._asked:
             return  # (another image is there by now)
+        self._is_late.stop()
+        self.table.setEnabled(True)
         try:
             sun = done.result()
         except Exception as e:
@@ -243,12 +252,12 @@ class InfoPageMixin:
     """
 
     def _info_page(self):
-        page, layout = self._blank_page()
+        page, layout = self._blank_page("Info")
         self.info_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
         self.info_of_label.setObjectName("Hint")
         self.info_of_label.setWordWrap(True)
         self.info_of_label.hide()
-        values_at = names_width([*OF_THE_IMAGE, *(SUN_NAMES.get(name, name) for name in OF_THE_SUN)])
+        values_at = names_width(NAMES)
         self.image_facts_block, self.sun_facts_block = ImageFacts(self, values_at), SunFacts(self, values_at)
         self._add_links_of_the_time(self.sun_facts_block.body)
         for part in (self.info_of_label, self._file_block(), self.image_facts_block, self.sun_facts_block):

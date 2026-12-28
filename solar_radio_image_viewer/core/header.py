@@ -31,6 +31,7 @@ from ..processing.differences import SIGNS, WORDS, in_words
 from ..processing.example_data import MADE_UP, is_made_up
 from ..ui.controls import SplitButton
 from ..ui.conversion_control import ConversionControl
+from ..ui.document_tabs import shorter_frequency
 from ..ui.icons import set_icon
 from ..ui.recent_files import recent_images
 from ..ui.stokes_picker import StokesPicker
@@ -87,14 +88,6 @@ def clock_text(time):
     return found[1] if found else ""
 
 
-def shorter_frequency(text):
-    """"110.74 MHz" in less room, "111 MHz", as in all of ``text``."""
-    return re.sub(
-        r"(\d+\.\d+) (MHz|GHz|kHz)",
-        lambda found: f"{float(found[1]):.{1 if found[2] == 'GHz' else 0}f} {found[2]}", text,
-    )
-
-
 def shorter_forms(first):
     """The line ``first`` in ever less room: its frequency rounded, without
     "UTC", its times alone, the first of them."""
@@ -106,7 +99,7 @@ def shorter_forms(first):
     return tuple(dict.fromkeys(form for form in forms if form != first))
 
 
-def _of_cube(part):
+def of_cube(part):
     """"Channel 3 / 64", as a title has it, in the header's words, "channel 3 of
     64"; "" of what is not of a cube."""
     found = re.fullmatch(r"(Channel|Time|Plane) ([\d,]+) / ([\d,]+)", part)
@@ -147,7 +140,7 @@ def what_is_shown(pane):
     at = f"image {place + 1:,} of {total:,}" if total > 1 and place >= 0 else ""
     when = str(time).replace("T", " ", 1)
     parts = [part for part in str(title).split(" · ") if part != name and not (when and part.startswith(when))]
-    cube = [_of_cube(part) for part in parts]
+    cube = [of_cube(part) for part in parts]
     of_what = [without_spacecraft(part) for part, plane in zip(parts, cube) if not plane]
     cube = "" if of_times else " · ".join(filter(None, cube))
     day, clock = day_text(time), clock_text(time)

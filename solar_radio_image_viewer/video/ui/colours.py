@@ -364,7 +364,7 @@ class ColoursMixin:
         offer(self.difference_combo, DIFFERENCES)
         self.difference_combo.setAccessibleName("Difference")
         self.difference_combo.setToolTip(
-            "Show what changes, as under Combine in the main window: each image less another\n"
+            "Show what changes, as under Combine in the main window: each image minus another\n"
             "of its frequency, laid on it by the Sun. The base is no frame, nor is an image\n"
             "with none before it. Contours and the light curve stay those of the images."
         )
@@ -392,7 +392,7 @@ class ColoursMixin:
             )
         for box in (self.difference_steps_spinbox, self.difference_seconds_spinbox):
             box.setKeyboardTracking(False)
-        self._over_words = block.add_row("Less the one", beside(
+        self._over_words = block.add_row("Minus the one", beside(
             (self.difference_steps_spinbox, 1), (self.difference_seconds_spinbox, 1), self.difference_over_combo, "before"
         ))
 

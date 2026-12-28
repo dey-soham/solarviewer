@@ -22,7 +22,7 @@ from .progress import Job
 VIDEO_FOLDER = "video/folder"  # (setting) of the last video
 NAME_OF_1_4 = "output_video"  # as it proposed
 # What a difference adds to the name of its video
-LESS = {"running": "less the image before", "base": "less the base", "ratio": "divided by the base"}
+MINUS = {"running": "minus the image before", "base": "minus the base", "ratio": "divided by the base"}
 
 
 def encoded_size(frame, ext, options):
@@ -270,7 +270,7 @@ class FileMixin:
             "" if says_it else source,
             "" if stokes == "I" else f"Stokes {stokes}",
             of_times(plan.updates.get("frame_times") or plan.span),
-            LESS.get(self._difference(), ""),
+            MINUS.get(self._difference(), ""),
         ]
         name = NOT_IN_NAMES.sub(lambda found: " " if found[0].isspace() else "_", " ".join(filter(None, parts)))
         return name.strip(" .")[:120] or "Video"

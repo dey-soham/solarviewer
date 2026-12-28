@@ -1516,7 +1516,7 @@ class PlaybackMixin:
         self.passing = None
         self.curtain.open()
         self.levels.hold_bars(False)
-        self.cursor_readout.image_passes()
+        self.cursor_readout.refresh()
         if self._said_whose:
             self._said_whose = False
             self.name_own_image()
@@ -1551,7 +1551,7 @@ class PlaybackMixin:
         self._file_pos_label.setText(f"{self.place_on_screen() + 1:,}/{len(self._file_list):,}")
         self.name_layers()
         self.timeline.show_place()
-        self.cursor_readout.image_passes()
+        self.cursor_readout.refresh()
         self.page.pane_passes(self)
 
     def place_on_screen(self):

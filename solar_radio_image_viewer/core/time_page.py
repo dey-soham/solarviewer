@@ -6,11 +6,11 @@ what the curve of the strip under the picture is, and what can be made of them.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QButtonGroup,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
     QToolButton,
     QVBoxLayout,
@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
-from ..ui.controls import Choice, Section, Switch
+from ..ui.controls import Section, Switch
 from ..ui.icons import set_icon
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.timeline import Arrows
@@ -172,7 +172,7 @@ class TimePageMixin:
 
     def _time_page(self):
         self.setup_navigation()
-        page, layout = self._blank_page()
+        page, layout = self._blank_page("Time")
         page.setProperty(APART, True)  # (a movie goes on, whatever is said of how)
         images, play, curve, make = (
             self._series_section(), self._play_section(), self._curve_section(), self._make_section()
@@ -201,6 +201,7 @@ class TimePageMixin:
         self._highest_line = QWidget()
         highest = QHBoxLayout(self._highest_line)
         highest.setContentsMargins(0, 0, 0, 0)
+        highest.setSpacing(SPACE_S)
         highest.addStrut(LINE)
         highest.addWidget(self._highest_label, 1)
         highest.addWidget(self.highest_button)
@@ -253,9 +254,13 @@ class TimePageMixin:
     def _curve_section(self):
         line = self.timeline
         section = Section("Curve in the strip", fold="time_curve")
-        self._curve_choice = Choice(menu=QMenu(self))
-        self._curve_choice.menu().setToolTipsVisible(True)
-        self._curve_choice.menu().addActions(line.curves.values())
+        self._curve_choice = QComboBox()
+        # (its longest entry asked for more than the inspector has)
+        self._curve_choice.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        for place, (name, curve) in enumerate(line.curves.items()):
+            self._curve_choice.addItem(curve.iconText(), name)
+            self._curve_choice.setItemData(place, curve.toolTip(), Qt.ToolTipRole)
+        self._curve_choice.activated.connect(lambda place: line.curves[self._curve_choice.itemData(place)].trigger())
         section.body.addWidget(field_row("Value", self._curve_choice))
         section.body.addWidget(field_row("Measured", _of_actions(line.measured_in.values())))
         section.body.addWidget(field_row("Scale", _of_actions(line.scalings.values())))
@@ -323,6 +328,7 @@ class TimePageMixin:
             self._highest_label.setTexts(f"{value} {line.unit}".strip(), value, f"{word} {when}")
         else:
             self._highest_label.setTexts(f"{word}: being measured" if line.measures else "")
+        self.offer_highest()
         self._highest_line.setVisible(not line.on_server)  # (of theirs there is no curve)
 
         self.follow_switch.setChecked(line.following)
@@ -348,10 +354,18 @@ class TimePageMixin:
             self._part_fields.show_ends(*ends, strip.over_days or named and not strip.timed)
         self._part_fields.setVisible(track.part is not None)
         line.refresh_choices()
-        self._curve_choice.setText(line.curves[line.quantity].text())
+        self._curve_choice.setCurrentIndex(self._curve_choice.findData(line.quantity))
+        self._curve_choice.setToolTip(line.curves[line.quantity].toolTip())
         self.video_button.setToolTip(
             f"A video file of the {kind}s of this cube" if line.along_planes else "A video file of the images of this folder"
         )
+
+    def offer_highest(self):
+        """One can go to where the curve is highest, unless one is there."""
+        line = self.timeline
+        elsewhere = line.strip.playing or line.strip.track.highest != line.place_on_screen()
+        self.highest_button.setEnabled(elsewhere)
+        self.highest_button.setToolTip("" if elsewhere else f"The {line.kind} on screen is the one")
 
     def _go_to_highest(self):
         line = self.timeline

@@ -34,7 +34,7 @@ PAD = 0.02  # of the range, added at each end so the first and last marks clear 
 MARK = 5  # px, a frame's dot
 CURRENT = 7  # px, the dot of the frame shown
 DENSE_PX = 6  # px per frame; with less room the marks become one bar
-HINT = "Click to show the nearest frame. Drag to zoom, double-click for the whole range."
+HINT = "Click to show the nearest image. Drag to zoom in, double-click for the whole range."
 NO_FLARES = "No flares listed for this range"
 
 
@@ -150,9 +150,9 @@ def frame_tip(frame, original=None):
     for when that differs, and its state or image id."""
     parts = [frame.observed.strftime("%H:%M:%S") + " UTC"]
     if frame.wanted != frame.observed:
-        parts.append(f"requested {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
+        parts.append(f"nearest to {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
     if original is not None:
-        parts.append(f"same image as frame {original.index + 1}")
+        parts.append("the same image as before")
     state = frame if original is None else original
     if state.state == FAILED:
         parts.append(state.error or "could not be downloaded")
@@ -194,7 +194,7 @@ def flare_lane(rows):
 
 
 class FrameBand(QWidget):
-    """The frames of a load along a UTC ruler. Lanes: Frames always, Your
+    """The frames of a load along a UTC ruler. Lanes: Images always, Your
     image when a mark is set, X-ray with the flares, or with what stands in
     their place (that they are being asked for, or why there are none). It
     owns the time column; the browser reads the frame shown through
@@ -246,7 +246,7 @@ class FrameBand(QWidget):
     # What is shown
 
     def lanes(self):
-        names = ["Frames"]
+        names = ["Images"]
         if self.mark is not None:
             names.append("Your image")
         if (self._events is not None or self._events_note) and not self._compact:
@@ -453,7 +453,7 @@ class FrameBand(QWidget):
 
     def _place_button(self):
         self.whole_range_button.setVisible(self.axis.zoomed)
-        # The stylesheet's button height would reach over the Frames lane and take its clicks
+        # The stylesheet's button height would reach over the lane Images and take its clicks
         self.whole_range_button.setMinimumSize(0, 0)
         self.whole_range_button.setGeometry(
             self.inset + 36 - LINK_INSET, 0, self.whole_range_button.sizeHint().width(), self.RULER - 2
@@ -500,7 +500,7 @@ class FrameBand(QWidget):
             painter.drawLine(QPointF(left, y + self.LANE + 0.5), QPointF(right, y + self.LANE + 0.5))
             painter.save()
             painter.setClipRect(QRectF(left - 1, y, right - left + 2, self.LANE + 1))
-            if name == "Frames":
+            if name == "Images":
                 self._paint_frames(painter, palette, y, left, right)
             elif name == "Your image":
                 self._paint_mark(painter, palette, y, left, right)
@@ -647,16 +647,23 @@ class FrameBand(QWidget):
             text = f"{when:%H:%M:%S} · {offset_text(gap)[1:]} {'earlier' if before else 'later'}"
             width = metrics.horizontalAdvance(text)
             box = QRectF(x + size + 4, y, width, self.LANE) if before else QRectF(x - size - 4 - width, y, width, self.LANE)
-        painter.setPen(QColor(palette["text_3"]))
+        self._say(painter, palette, box, text, "text_3")
+
+    @staticmethod
+    def _say(painter, palette, box, text, token):
+        """``text`` in ``box``, on a ground of its own: no line of the ruler goes through it."""
+        painter.fillRect(box.adjusted(-2, 1, 2, -1), QColor(palette["window"]))
+        painter.setPen(QColor(palette[token]))
         painter.drawText(box, Qt.AlignVCenter, text)
 
     def _paint_flares(self, painter, palette, y, left, right):
         height = self.LANE
         if not self.flares:
             painter.setFont(text_font(FONT_CAPTION))
-            painter.setPen(QColor(palette["text_3"]))
-            text = painter.fontMetrics().elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
-            painter.drawText(QRectF(left, y, right - left, height), Qt.AlignCenter, text)
+            metrics = painter.fontMetrics()
+            text = metrics.elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
+            width = metrics.horizontalAdvance(text)
+            self._say(painter, palette, QRectF((left + right - width) / 2, y, width, height), text, "text_3")
             return
         spots = []  # (x0, x1, label)
         for start, peak, end, label, _tip in self.flares:
@@ -690,8 +697,7 @@ class FrameBand(QWidget):
             if place is None:
                 continue
             taken.append(place)
-            painter.setPen(QColor(palette["text"]))
-            painter.drawText(QRectF(place[0], y, width, height), Qt.AlignVCenter, label)
+            self._say(painter, palette, QRectF(place[0], y, width, height), label, "text")
 
     def _cursor_label(self):
         """The observed time of the frame shown, or where the cursor is."""
@@ -864,7 +870,7 @@ class FrameBand(QWidget):
             if y <= pos.y() < y + self.LANE + 2:
                 if pos.x() < left:
                     return self._events_note if name == "X-ray" else ""
-                if name == "Frames":
+                if name == "Images":
                     index = self._frame_at(pos.x())
                     if index is not None:
                         frame = self.frames[index]

@@ -7,6 +7,7 @@ import logging
 
 from PyQt5.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QPushButton
 
+from ..core.contours import set_words
 from ..processing.contour_layers import contour_layer_settings, new_contour_layer
 from ..processing.stokes import get_available_stokes
 from ..ui.level_chips import LevelChips
@@ -23,7 +24,6 @@ from .contour_settings import (
     level_text,
     of_another_image,
     offer_open_images,
-    set_words,
 )
 from .overlay_cards import OverlayCard, _set_colour
 
@@ -154,7 +154,8 @@ class ContourCard(OverlayCard):
         self.chips.set_levels(layer["pos_levels"], offered)
         self.negative_switch.setChecked(bool(layer["neg_levels"]))
         _set_colour(self.color_combo, layer["pos_color"])
-        self.linewidth_spin.setValue(layer["pos_linewidth"])
+        if self.linewidth_spin.value() != layer["pos_linewidth"]:  # (else it is being typed: "2", and then ".5")
+            self.linewidth_spin.setValue(layer["pos_linewidth"])
         self.show_image()
 
     def _offer_stokes(self, layer):

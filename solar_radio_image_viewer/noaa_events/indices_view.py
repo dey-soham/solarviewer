@@ -15,7 +15,7 @@ from .radio_spectra_tab import TimeRow
 
 STRIP_GAP = 2
 GUTTER_LINE = 15
-KP_HEIGHT, KP_LOW = 50, 40  # and in a low window
+KP_HEIGHT, KP_LOW = 50, 40  # and at least, in a low window
 LABEL_HEIGHT = 14  # of a bar's
 STRIP_HEIGHT, STRIP_LOW = 38, 31
 KP_MOST = 9
@@ -51,24 +51,17 @@ class IndexStrip(TimeRow):
     """One index: its name, its reading at the cursor (or its extreme over the
     day) and its scale in the gutter, the values on the column, or a sentence."""
 
-    def __init__(self, axis, name, unit, tip, heights=(STRIP_HEIGHT, STRIP_LOW), parent=None):
+    def __init__(self, axis, name, unit, tip, heights=(STRIP_LOW, STRIP_HEIGHT), parent=None):
         super().__init__(axis, parent)
         self.name, self.unit = name, unit
-        self._heights = heights
+        self.heights = tuple(height + STRIP_GAP for height in heights)  # the least, and where there is room
         self.text = ""  # what it says while it has no values
         self.trouble = False
-        self.set_compact(False)
+        self.setFixedHeight(self.heights[1])
         self.setCursor(Qt.CrossCursor)
         self.setToolTip(tip)
         for signal in (axis.window_changed, axis.cursor_changed, axis.column_changed):
             signal.connect(self.update)
-
-    def set_compact(self, compact):
-        """A low window keeps its height for the cards under the strips."""
-        self.setFixedHeight(self._heights[compact] + STRIP_GAP)
-
-    def full_height(self):
-        return self._heights[False] + STRIP_GAP
 
     def has_values(self):
         raise NotImplementedError
@@ -198,7 +191,7 @@ class KpStrip(IndexStrip):
         super().__init__(
             axis, "Kp", "",
             "Bars: Kp, every 3 hours, coloured from G1 up. Line: Hp30, the same scale every 30 minutes.",
-            heights=(KP_HEIGHT, KP_LOW), parent=parent,
+            heights=(KP_LOW, KP_HEIGHT), parent=parent,
         )
         self.kp = self.hp30 = None
         self.top = 9.0
@@ -287,13 +280,14 @@ class IndicesPanel(QWidget):
         for strip in self.strips:
             layout.addWidget(strip)
 
-    def set_compact(self, compact):
+    def fit(self, height):
+        """The strips together as high as ``height`` lets them be."""
+        least, full = (sum(heights) for heights in zip(*(strip.heights for strip in self.strips)))
+        share = min(max((height - least) / (full - least), 0), 1)
         for strip in self.strips:
-            strip.set_compact(compact)
-
-    def full_height(self):
-        """How high they are together where there is room."""
-        return sum(strip.full_height() for strip in self.strips)
+            low, high = strip.heights
+            strip.setFixedHeight(low + int(share * (high - low)))
+        self.layout().activate()
 
     def clear(self, text="", trouble=False):
         for strip in self.strips:

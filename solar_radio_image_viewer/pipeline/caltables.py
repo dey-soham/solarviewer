@@ -12,6 +12,7 @@ casacore reads the table in a process of its own: it must not be loaded
 beside Qt, and a read that hangs can be stopped.
 """
 
+import errno
 import io
 import os
 import pickle
@@ -69,6 +70,11 @@ CROSSPHASE_SHOWN = (
     "A crossphase file is a NumPy array of three rows: the frequency in Hz, the phase "
     "between X and Y in degrees, and flags (not 0: flagged)."
 )
+MEANINGS = {  # of what the lines of facts say
+    "flagged": "Flagged: marked as bad, as where CASA found no good solution",
+    "reference": "Reference: the antenna whose phase counts as zero",
+    "in the fit": "Fit: a parabola through all channels but those flagged or far from the others",
+}
 MJD_EPOCH = np.datetime64("1858-11-17T00:00:00.000")  # (TIME counts its seconds)
 SAME_TIME = 1e-3  # seconds: CASA's times of one solution can be a few microseconds apart
 
@@ -184,6 +190,12 @@ class CalTable:
         )
 
 
+def explained(facts):
+    """The ``facts`` of a line under each other, and what the words in them mean."""
+    lines = [fact[:1].upper() + fact[1:] for fact in facts.split(" · ")]
+    return "\n".join(lines + [meaning for words, meaning in MEANINGS.items() if words in facts])
+
+
 def counted(number, thing):
     return f"{number} {thing}" if number == 1 else f"{number:,} {thing}s"
 
@@ -204,6 +216,8 @@ def frequency_range(freq):
 def read_caltable(path, timeout=READ_TIMEOUT_S, on_start=None):
     """The CalTable of the CASA table ``path``. ``on_start(process)`` is
     given the process that reads it, so that it can be stopped by killing it."""
+    if os.path.isdir(path) and not os.access(path, os.R_OK | os.X_OK):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
     if os.path.isdir(path) and not os.path.exists(os.path.join(path, "table.dat")):
         raise NotShown("It is a folder, but not a CASA table: choose the table's own folder.")
     process = subprocess.Popen(

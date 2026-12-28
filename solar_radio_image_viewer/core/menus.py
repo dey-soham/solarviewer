@@ -15,6 +15,7 @@ from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAction, QApplication, QMessageBox
 
+from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..processing.stokes import CORRELATIONS
@@ -61,7 +62,7 @@ from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
 from .last_change import deed
-from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, menu_path, window_keys
+from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
 from .pointing import bring_up
 from .presets import AUTO_RANGES
 from .put_it import PutIt, is_of_another
@@ -446,11 +447,17 @@ class MenusMixin:
         self.connect_remote_act = add(
             "connect", self.connect_to_server, "Open the images on another computer, over SSH")
         self.server_menu = self._submenu(menu, "server")
-        self.browse_remote_act = self._add(
-            self.server_menu, "open from server", self.show_remote_file_browser,
-            "Open an image from the server you are connected to")
         self.reconnect_remote_act = self._add(
             self.server_menu, "reconnect", self.reconnect_remote, "Make the lost connection to the server again")
+        self.browse_remote_act = self._add(
+            self.server_menu, "open from server", self.show_remote_file_browser,
+            "Open images from the server you are connected to")
+        self.create_there_act = self._add(
+            self.server_menu, "create there", partial(self._launch_pipeline_tool, "create_dynamic_spectra"),
+            "Make a dynamic spectrum from Measurement Sets that are on the server, without copying them")
+        self.other_server_act = self._add(
+            self.server_menu, "other server", self.show_remote_connection_dialog,
+            "Sign in to another server, in the place of this one")
         self.disconnect_remote_act = self._add(
             self.server_menu, "disconnect", self.disconnect_remote, "End the connection to the server")
         for action in (self.server_menu.menuAction(), *self.server_menu.actions()):
@@ -496,13 +503,9 @@ class MenusMixin:
         add("exit", self.leave, "Quit SolarViewer, and close its windows")
 
     def connect_to_server(self):
-        """File > Connect to a server…, by its key also where it is not in the
-        menu, as there is one."""
-        if self._connection_state() == "connected":
-            server = self.remote_connection.connection_info
-            self.statusBar().showMessage(f"Connected to {server} already: {menu_path('open from server')} has its images", 8000)
-        else:
-            self.show_remote_connection_dialog()
+        """File > Connect to a server…, and its key, also while there is one: its
+        card there says so, and the others are a click away."""
+        self.show_remote_connection_dialog()
 
     # ---------------------------------------------------------------- Edit
     def _fill_edit_menu(self, menu):
@@ -849,21 +852,24 @@ class MenusMixin:
                 "One picture in the window" if size == 1 else f"Room for {size} pictures, which can be moved together",
                 tick=lambda pane, size=size: pane.page.layout_size == size,
                 why=lambda pane, size=size: why_greyed(pane.page._layout_actions[size]))
+        add("other images beside", self._with_pane(lambda pane: pane.choose_beside()),
+            "Choose them from any folder: each has a picture of its own, beside this one", IMAGE_NEEDED,
+            why=lambda pane: NO_ROOM if len(pane.page.panes) >= MOST_BESIDE else "")
         self._heading(menu, "Difference")
         self.difference_actions = {}
         for kind, name in DIFFERENCES.items():
             self.difference_actions[kind] = add(
                 name, partial(self._choose_difference, kind), {
                     "": "The image, and not its difference from another",
-                    "running": "The image less the one before it in time, at the same frequency (running difference)",
-                    OVER: "The image less the one so many images, or seconds, before it (running difference)",
-                    "base": lambda pane: f"The image less the base (base difference). The base: {pane.base_in_words()}",
+                    "running": "The image minus the one before it in time, at the same frequency (running difference)",
+                    OVER: "The image minus the one so many images, or seconds, before it (running difference)",
+                    "base": lambda pane: f"The image minus the base (base difference). The base: {pane.base_in_words()}",
                     "ratio": lambda pane: "The image divided by the base (base ratio), blank where that is only noise. "
                     f"The base: {pane.base_in_words()}",
                 }[kind], IMAGE_NEEDED, settles=False, tick=lambda pane, kind=kind: difference_kind(pane) == kind)
         for name, choose, tip in (
-            ("less this image", "use_as_base", "Show the other images of the folder less the one shown now"),
-            ("less another image", "choose_base", "Show the images of the folder less one that you choose, such as a mean of quiet times"),
+            ("minus this image", "use_as_base", "Show the other images of the folder minus the one shown now"),
+            ("minus another image", "choose_base", "Show the images of the folder minus one that you choose, such as a mean of quiet times"),
         ):
             add(name, lambda choose=choose: getattr(self._pane_to_compare(), choose)(), tip, IMAGE_NEEDED, settles=False)
 
