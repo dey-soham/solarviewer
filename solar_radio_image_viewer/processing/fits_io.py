@@ -428,9 +428,9 @@ def named_as_casa_image(name):
 
 
 def is_fits(path):
-    """Whether ``path`` is a FITS file by its name, there or yet to be written, or by its
-    contents. A CASA image (a folder) is not, even so named. The one rule for choosing
-    between FITS and CASA readers."""
+    """Whether ``path`` is a FITS file by its name or by its contents. A CASA image (a
+    folder) is not, even so named. The one rule for choosing between FITS and CASA
+    readers. (What a file to write is goes by its name alone: ``named_as_fits``.)"""
     return (named_as_fits(path) or begins_as_fits(path)) and not is_casa_image(path)
 
 

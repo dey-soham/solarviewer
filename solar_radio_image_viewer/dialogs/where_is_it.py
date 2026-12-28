@@ -21,7 +21,7 @@ from ..core.keys import native
 from ..core.moved import BEFORE, KNOWN_BY
 from ..core.places import COMMANDS, Command
 from ..ui.command_palette import Entry, found
-from ..ui.geometry import bring_forward, fit_to_screen
+from ..ui.geometry import bring_forward, fit_to_screen, go_aside
 from ..ui.icons import as_search_field
 from ..ui.item_delegates import draw_mark
 from ..ui.styles import FONT_BODY, FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_manager
@@ -216,7 +216,7 @@ class WhereIsItDialog(QDialog):
         if one is None:
             return
         if self._main.show_place(one, self._back):
-            self.hide()
+            go_aside(self)
             self._main.activateWindow()
         else:
             self.said.setFullText(f"{one.new_name}: {one.new_place}. {self._main.why_no_place(one)}.")

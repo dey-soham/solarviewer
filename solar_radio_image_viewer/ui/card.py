@@ -81,7 +81,9 @@ class Popover(QFrame):
         popups().dress(self)
 
     def paintEvent(self, _event):
-        paint_card(QPainter(self), self.rect(), self.testAttribute(Qt.WA_TranslucentBackground))
+        painter = QPainter(self)
+        paint_card(painter, self.rect(), self.testAttribute(Qt.WA_TranslucentBackground))
+        painter.end()
 
     # --- where it stands
 

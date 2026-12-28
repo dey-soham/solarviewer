@@ -111,6 +111,13 @@ def bring_forward(window, stays=False):
     window.activateWindow()
 
 
+def go_aside(window):
+    """Hide ``window``, to be shown again where it stands: a dialog that was moved with the
+    mouse alone would come back over the middle of the window that it belongs to."""
+    window.move(window.pos())
+    window.hide()
+
+
 def _has_windows(window):
     """Whether one that belongs to ``window`` is open."""
     for one in QApplication.topLevelWidgets():

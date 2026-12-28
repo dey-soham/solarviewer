@@ -304,7 +304,7 @@ class _Part(Block):
     def add_results(self, names, about):
         """Rows of values that nobody types: ``names`` and what there is to know
         ``about`` them, by their keys."""
-        table = ValueRows(names, about, values_at=NAMES + SPACE_M + INSIDE)
+        table = ValueRows(names, about, values_at=NAMES + SPACE_M + INSIDE, parent=self._rows.parentWidget())
         self._rows.addWidget(table, self._rows.rowCount(), 0, 1, 2)
         return table
 
@@ -523,7 +523,7 @@ class _Drift(_Part):
         self._ways = QStackedWidget()  # (the rows of each way, across the columns)
         self._rows.addWidget(self._ways, self._rows.rowCount(), 0, 1, 2)
         for add_rows in (self._add_points, self._add_rate):
-            page, rows = QWidget(), self._new_rows()
+            page, rows = QWidget(self._ways), self._new_rows()
             page.setLayout(rows)
             add_rows(rows)
             self._ways.addWidget(page)
