@@ -116,7 +116,7 @@ def add_moves(menu, moves, ax=None, keys=True, whole="Whole plot"):
     all_of_it = menu.addAction(whole + "\tR" * keys, moves.show_whole)
     all_of_it.setEnabled(not moves.is_whole())
     if ax is not None:
-        menu.addAction("Axes and curves…", lambda: moves.edit(ax))
+        menu.addAction(f"Axes and {'colours' if ax.images else 'curves'}…", lambda: moves.edit(ax))
 
 
 def add_files(menu, copy_picture, save_figure, copy_numbers=None, save_numbers=None, keys=True):

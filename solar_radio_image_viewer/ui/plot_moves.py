@@ -16,6 +16,7 @@ it: the times of a light curve, the values of a histogram, the hours of a day.
 import math
 import time
 
+import numpy as np
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QPalette
 from PyQt5.QtWidgets import QApplication
@@ -201,11 +202,14 @@ class PlotMoves(QObject):
 
     def repeat_on(self, figure):
         """``figure`` shows the same, drawn anew: it gets what somebody has changed
-        of this one since it was drawn, its view and what was set in that form."""
+        of this one since it was drawn, its view and what was set in that form. (Its last
+        axes may be missing, of a colorbar, and the images that are not in view.)"""
+        every = self.canvas.figure.axes
         for (number, kind, at, name), value in _as_it_is(self.canvas.figure).items():
-            if self._drawn.get((number, kind, at, name)) != value:
-                getattr(_artists(figure.axes[number], kind)[at], f"set_{name}")(value)
-        for ax, seen in zip(figure.axes, self.canvas.figure.axes):
+            if self._drawn.get((number, kind, at, name)) != value and number < len(figure.axes):
+                for artist in _same_there(_artists(every[number], kind)[at], kind, at, figure.axes[number]):
+                    getattr(artist, f"set_{name}")(value)
+        for ax, seen in zip(figure.axes, every):
             if seen.get_legend() is not None and ax.get_legend() is None:
                 ax.legend()  # (one that the form has made, of the names given there)
 
@@ -782,6 +786,16 @@ def place_of(event):
 
 def _artists(ax, kind):
     return [ax] if kind == "axes" else getattr(ax, kind)
+
+
+def _same_there(artist, kind, at, ax):
+    """What is on ``ax`` for the ``artist`` that is the one ``at`` of its ``kind`` on the
+    screen: of an image all that is drawn of it, and that by where it is."""
+    if kind != "images":
+        return _artists(ax, kind)[at : at + 1]
+    left, right, low, high = artist.get_extent()
+    middles = ((image, np.reshape(image.get_extent(), (2, 2)).mean(axis=1)) for image in ax.images)
+    return [image for image, (x, y) in middles if left <= x <= right and low <= y <= high]
 
 
 def _as_it_is(figure):
