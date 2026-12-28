@@ -66,6 +66,7 @@ class TimePageMixin:
             layout.addWidget(section)
         layout.addStretch()
         self._update_nav_buttons()  # (they are there now)
+        self.setup_one_range()
         return page
 
     def _series_section(self):

@@ -282,6 +282,11 @@ class PaneTimeline(QObject):
         """The image nearest in time to ``when`` (seconds), None without times."""
         return None if self._line is None else self._line.nearest(when)
 
+    def name_of(self, step):
+        """What is said for an image along the track: its time, or its number."""
+        place, timed = self.place(step), self.strip.track.times is not None
+        return self.strip.when_text(place) if timed else f"image {place + 1:,}"
+
     def places_of(self, part):
         """The places here of the images ``part`` (first, last) of a series,
         the lower one first. For images at another frequency, of the folder or
@@ -390,6 +395,7 @@ class PaneTimeline(QObject):
         for timer in (self._measure_soon, self._growing_soon, self._newest_soon, self._look_soon):
             timer.stop()
         self._watch.stop()
+        self._pane.one_range.close()
         self._composite.close()
         self._curve.forget()
 
@@ -792,6 +798,7 @@ class PaneTimeline(QObject):
         """The pane was drawn anew."""
         if self._frequency is None and self._with_composite != self._pane.composite_is_on():
             self._arrange()
+        self._pane.one_range.follow()
         self.renew_curve()
         self._composite.renew()
 
@@ -1021,8 +1028,7 @@ class PaneTimeline(QObject):
         """What else is to say of the images, at the right end over the curve."""
         track, said = self.strip.track, []
         if track.apart:
-            count = len(track.apart)
-            which = self.strip.when_text(track.apart[0]) if track.times is not None else f"image {track.apart[0] + 1:,}"
+            count, which = len(track.apart), self.name_of(self.steps[track.apart[0]])
             said.append(f"1 image left out of the scale: {which}" if count == 1 else f"{count:,} images left out of the scale")
         if self.following:
             said.append("New images are shown as they come")
@@ -1328,10 +1334,6 @@ class PaneTimeline(QObject):
         self.scalings = _choice(
             menu, "Scale", [(name, text, None, tip) for name, text, tip in SCALINGS], self._choose_scaling
         )
-        menu.addSection("Play")
-        self._one_range = menu.addAction("One range")
-        self._one_range.setCheckable(True)
-        self._one_range.triggered.connect(lambda on: self._player.set_one_range(on))
         menu.addSeparator()
         hide = menu.addAction("Hide timeline")
         hide.setToolTip("View > Timeline shows it again")
@@ -1344,13 +1346,6 @@ class PaneTimeline(QObject):
         self.curves[self.quantity].setChecked(True)
         self.measured_in[self._by_region].setChecked(True)
         self.scalings[self._scaling].setChecked(True)
-        always = self._player.why_one_range(self._pane)
-        self._one_range.setEnabled(not always)
-        self._one_range.setChecked(self._player.one_range or bool(always))
-        self._one_range.setToolTip(
-            always or "The images play in the range of the one on screen, so that their brightness can be compared.\n"
-            "Off: each is in its own range, as it is when you step to it"
-        )
 
     def why_not_follow(self):
         """Why the folder cannot be followed, "" where it can."""

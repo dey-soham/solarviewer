@@ -59,7 +59,6 @@ SPEEDS = (2, 5, 10, 15, 25)  # images a second
 GOES = ("loop", "back", "once")  # at the end: from the start again, back and forth, or it stops
 PLANES = "plane"  # what a step goes through that is none through the files (Player.step)
 SPEED, GOING = ("timeline/fps", 10), ("timeline/goes", "loop")  # the settings, and their first values
-ONE_RANGE = "timeline/one_range", True
 
 # The pictures kept, in bytes: while images play, and once they have rested
 MEMORY, MEMORY_AT_REST = 256 << 20, 64 << 20
@@ -105,7 +104,8 @@ class PictureStore(QObject):
     with the same arguments, the picture is there at once."""
 
     made = pyqtSignal(object)  # the job whose picture is there now
-    cleared = pyqtSignal()  # they were forgotten, and all that was found from them is out of date
+    # Those of these files (a set; None: all) were forgotten, and what was found from them is out of date
+    cleared = pyqtSignal(object)
     _ended = pyqtSignal(object, object)  # a job and its future, from a thread
 
     def __init__(self):
@@ -154,7 +154,7 @@ class PictureStore(QObject):
         self._pictures.clear()
         self._bytes = 0
         self._outdated.update(self._making)
-        self.cleared.emit()
+        self.cleared.emit(None)
 
     def forget_files(self, paths):
         """The files ``paths`` (a set) were written again under their names:
@@ -163,7 +163,7 @@ class PictureStore(QObject):
             self.forget(job)
         self._outdated.update(job for job in self._making if _is_of(job, paths))
         self._send()
-        self.cleared.emit()
+        self.cleared.emit(set(paths))
 
     def _send(self):
         """Have the most urgent ones made that are not there, those of each
@@ -332,12 +332,15 @@ class FolderPictures:
         return self._pane.timeline.beside(leader._pane.timeline, step, turn, left, twice=shows[0] == shows[1])
 
     # --- what is kept from one image to the next
-    def kept(self, going, one_range=True):
-        """What the next images are shown in: the display of the one shown, if
-        they are to be compared by eye (``going``: in a movie, or as the
-        timeline's mark is dragged along, in ``one_range``) or the user has
-        locked it; None: each in the one it opens with."""
-        return self._pane._shown_display() if (going and one_range) or self._pane.range_locked else None
+    def kept(self, going, step=None):
+        """What the next images are shown in, or ``step``: the display of the
+        one shown, if one range is for all of them, or if the user has set it by hand
+        and they are ``going`` by (in a movie, or as the timeline's mark is
+        dragged along: that begins without a jump); None: each in its own."""
+        pane = self._pane
+        if going and pane.range_by_hand:
+            return pane._shown_display()
+        return pane.display_to_hold(self._image(self.here() if step is None else step)[0])
 
     def at_rest(self, held):
         """What the pane goes over to an image in that was shown in ``held``,
@@ -438,7 +441,6 @@ class Player(QObject):
         fps, goes = saved(*SPEED), saved(*GOING)
         self.fps = fps if fps in SPEEDS else SPEED[1]
         self.goes = goes if goes in GOES else GOING[1]
-        self.one_range = saved(*ONE_RANGE)  # all that pass, in that of the one on screen; or each in its own
         self.playing = False
         self.part = None  # the steps (first, last) between which it plays; None: all
         self._sources = {}  # pane -> where its pictures come from
@@ -567,27 +569,6 @@ class Player(QObject):
         QSettings("SolarViewer", "SolarViewer").setValue(GOING[0], goes)
         self.changed.emit()
 
-    def set_one_range(self, on):
-        """All images that play, or pass under the timeline's mark, are in the
-        range of the one on screen (``on``), or each in its own."""
-        self.one_range = on
-        QSettings("SolarViewer", "SolarViewer").setValue(ONE_RANGE[0], on)
-        self.hold()  # (those read ahead are in the other)
-        self.changed.emit()
-
-    def why_one_range(self, pane):
-        """Why the images of ``pane`` play in one range whatever the user has
-        chosen, "" where they need not."""
-        if pane.range_locked:
-            return "Keep for next images is on: every image is in the range that is kept"
-        if len({pane, *self._followers(pane)}.intersection(self._page.sync.in_range())) > 1:
-            return "The panes that play together share one intensity range"
-        return ""
-
-    def _kept_going(self, pane):
-        """What the images of ``pane`` are in that play, or pass under the mark."""
-        return self.source(pane).kept(True, self.one_range or bool(self.why_one_range(self.panes()[0])))
-
     def set_part(self, part):
         """Play between the steps ``part`` (first, last), all with None: a
         movie goes on there."""
@@ -601,8 +582,7 @@ class Player(QObject):
         for pane in panes:
             if pane._plot_pending():
                 pane.plot_from_controls()
-        one_range = self.one_range or bool(self.why_one_range(panes[0]))
-        self._held = {pane: self.source(pane).kept(True, one_range) for pane in panes}
+        self._held = {pane: self.source(pane).kept(True) for pane in panes}
         self._start = {}
         for pane in panes:
             source = self.source(pane)
@@ -733,7 +713,7 @@ class Player(QObject):
         else:
             self._go_over({pane: (step, held)})
             now = self.source(pane)  # (a composite may have ended with the image before)
-            kept = source.kept_after(held) if now is source else self._kept_going(pane)
+            kept = source.kept_after(held) if now is source else now.kept(True)
             if pane in self._held and kept != held:
                 self._held[pane] = kept
         self.moved.emit(pane)
@@ -912,10 +892,10 @@ class Player(QObject):
         opens = self._kept(pane) is None and pane.painted_composite() is None
         return bool(followers) and opens and self._page.sync.on["range"]
 
-    def _kept(self, pane):
-        """What the next image of ``pane`` is stepped to in: None if it opens
-        by itself."""
-        return self.source(pane).kept(False)
+    def _kept(self, pane, step=None):
+        """What the next image of ``pane`` is stepped to in, or the one of
+        ``step``: None if it opens by itself."""
+        return self.source(pane).kept(False, step)
 
     def about_to_go(self):
         """The user is at what goes to other images."""
@@ -992,8 +972,8 @@ class Player(QObject):
         are there, None for the others."""
         if not self._can_pass(pane):
             return [None] * len(steps)
-        held = self._held.get(pane) if self.playing or self._scrub_to is not None else self._kept(pane)
-        jobs = [self.source(pane).job(step, held) for step in steps]
+        source, goes = self.source(pane), self.playing or self._scrub_to is not None
+        jobs = [source.job(step, self._held.get(pane) if goes else self._kept(pane, step)) for step in steps]
         pictures.want((self, "expected"), jobs)
         return [pictures.get(job) for job in jobs]
 
@@ -1014,7 +994,7 @@ class Player(QObject):
         self.changed.emit()
         frame = {}
         for one, where in (self._frame_at(step) if step in self._places else {pane: step}).items():
-            held = self._kept(one)
+            held = self._kept(one, where)
             frame[one] = where, pictures.get(self.source(one).job(where, held)), held
         there = all(picture is not None and not picture.error for _step, picture, _held in frame.values())
         if there and not self._opens_first(pane, len(frame) > 1):
@@ -1298,20 +1278,18 @@ class Player(QObject):
         """How it plays, as a session keeps it (core/session.py)."""
         named = [files.name(step) if isinstance(step, str) else step for step in self.part or ()]
         return {
-            "images_a_second": self.fps, "at_the_end": self.goes, "one_range": self.one_range, "part": named or None
+            "images_a_second": self.fps, "at_the_end": self.goes, "part": named or None,
+            "one_range": self._page.sync.on["range"],  # (1.4 has a switch of its own for what plays)
         }
 
     def restore(self, state, files):
         """Play as ``state`` says, from ``state``. What is not in it, or not
         to be read, stays as it is."""
-        names = "images_a_second", "at_the_end", "one_range", "part"
-        fps, goes, one_range, part = (state.get(name) for name in names)
+        fps, goes, part = (state.get(name) for name in ("images_a_second", "at_the_end", "part"))
         if fps in SPEEDS:
             self.fps = fps
         if goes in GOES:
             self.goes = goes
-        if isinstance(one_range, bool):
-            self.one_range = one_range
         if isinstance(part, list) and len(part) == 2:
             self.part = tuple(files.find(step) if isinstance(step, dict) else step for step in part)
         self.changed.emit()
@@ -1474,7 +1452,7 @@ class PlaybackMixin:
             (stretch, cmap, gamma), held = another, None
         radial, subtract, shown = self.radial_filter, self.background_subtracted, held and held[1:]
         if held is None and plane and another is None:
-            shown = self.range_rule or self._shown_display()[1:]
+            shown = self.range_rule or self.range_chosen or self.usual_range()
         elif held is None:
             radial, subtract = "off", False
             shown = "minmax" if self.difference is None and self.saved_as is None else DIFFERENCE_RANGE
@@ -1486,6 +1464,7 @@ class PlaybackMixin:
                 radial, subtract, shown = preset.radial, preset.background, preset.range
             elif getattr(self, "_was_preset_image", False) and self.difference is None:
                 stretch, cmap, gamma = usual_look()
+            shown = self.range_chosen or shown
         patch = self.image_plot.axes.patch
         paper = (self.figure.get_facecolor(), patch.get_facecolor(), patch.get_edgecolor())
         return Look(

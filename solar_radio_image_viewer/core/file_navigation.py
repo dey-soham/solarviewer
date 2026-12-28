@@ -1006,7 +1006,7 @@ class FileNavigationMixin:
         due = self._view_due
         frame, unit = view or (due[1:] if due and due[0] == self.imagename else self.converted_to())
         self._step_view = self._view_left(listed_path, turned=frame is not None)
-        self._step_display = display or (self._shown_display() if self.range_locked else None)
+        self._step_display = display or self.display_to_hold(listed_path)
         # The file as it is stays unseen when a converted view follows it
         held = (frame or unit) and self.canvas.updatesEnabled()
         if held:
@@ -1100,15 +1100,21 @@ class FileNavigationMixin:
         """Show the image at ``path``, the copy of ``server_image`` if it is
         one of a server's, in the place of the one shown; returns what
         on_visualization_changed does. A cube opens at its first plane, or
-        with ``keep_plane`` at that of the one shown, if it has as many (or at
-        the one a session asks for)."""
-        self._arriving = server_image
-        if not keep_plane and self._plane_asked is None:
-            self._plane_asked = 0, 1
+        with ``keep_plane``, as in a step, at that of the one shown, if it has
+        as many (or at the one a session asks for). And the rule chosen for the
+        range holds in a step alone."""
+        self._arriving, chosen, shown = server_image, self.range_chosen, None
+        if not keep_plane:
+            self.range_chosen = None
+            if self._plane_asked is None:
+                self._plane_asked = 0, 1
         try:
-            return self.on_visualization_changed(dir_load=True, path=path)
+            shown = self.on_visualization_changed(dir_load=True, path=path)
         finally:
             self._arriving = self._plane_asked = None
+            if not shown:
+                self.range_chosen = chosen
+        return shown
 
     def _note_readable(self, listed_path, shown, path):
         """The file ``listed_path`` of the file list, at ``path`` here, opened
