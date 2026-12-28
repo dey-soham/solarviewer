@@ -16,6 +16,7 @@ from typing import Any, Callable, List, Optional, Tuple
 
 from . import helioviewer_api as hv
 from .helioviewer_catalog import Source
+from .utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -382,7 +383,7 @@ def _plan_by_closest(plan: Plan, slots: List[datetime], check, problem: Optional
     plan.by_closest = True
     notes = [plan.message] if plan.message else []
     if problem is not None:
-        notes.append(f"Helioviewer gave no list of images: {hv.plain_error(problem)}")
+        notes.append(f"Helioviewer gave no list of images: {why_failed(problem)}")
     if missed:
         notes.append(f"Helioviewer did not answer for {missed:,} of {len(slots):,} times")
     plan.message = " · ".join(notes)

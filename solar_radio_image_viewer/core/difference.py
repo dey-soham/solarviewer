@@ -58,6 +58,7 @@ class Look(NamedTuple):
     rule: Optional[str]  # how its range was found (range_rule), and
     display: Optional[tuple]  # the range (_shown_display)
     by_hand: bool = False  # the user set the range (range_by_hand)
+    chosen: Optional[str] = None  # the rule for the next ones of its kind (range_chosen)
 
 
 class DifferenceMixin:
@@ -77,7 +78,7 @@ class DifferenceMixin:
     ``own_preset``, ``place_in_list``,
     ``_place_of``, ``plane``, ``plane_count``, ``planes``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
-    ``radial_filter``, ``range_by_hand``, ``range_key``, ``range_locked``, ``range_rule``,
+    ``radial_filter``, ``range_by_hand``, ``range_chosen``, ``range_key``, ``range_locked``, ``range_rule``,
     ``noise_box_in_full``, ``_remote_base_dir``, ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
@@ -489,9 +490,12 @@ class DifferenceMixin:
             self.range_rule,
             self._shown_display(),
             self.range_by_hand,
+            self.range_chosen,
         )
         self._look_kind = kind
         look = self._looks.get(kind)
+        # (1-99% chosen for an image leaves nothing but the noise of a difference to be seen)
+        self.range_chosen = look.chosen if look is not None else None
         self._set_look(*(look.controls if look is not None else difference_look(kind == RATIO)))
         self.cmap_combo.offer(DIFFERENCE_COLORMAPS if kind else RADIO_COLORMAPS)
         radial, background = look.filters if self._holds_for_this(look) else ("off", False)

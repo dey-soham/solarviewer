@@ -5,16 +5,18 @@ server needs only SSH; the video is made on this computer.
 """
 
 import posixpath
+import threading
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QComboBox
 
 from ...core.file_navigation import _own_pattern
-from ...ui.background import Cancelled, run_in_thread
+from ...ui.background import Cancelled, on_thread, run_in_thread, wait_for
+from ...ui.messages import fault
 from ...ui.widgets import link_button
+from ...utils.reasons import capital, why_failed
 from ...utils.sizes import progress_text
 from .helpers import beside
-from .progress import run_with_dialog
 
 SERVER_NAME_WIDTH = 200  # pixels: beside "Connect…" on the card
 
@@ -87,7 +89,8 @@ class RemoteSourceMixin:
         self.images_on_combo.blockSignals(False)
 
     def _connect_server(self, *_):
-        """Connect as the main window does, and use the connection."""
+        """Connect as the main window does, and use the connection. Returns
+        whether there is one."""
         from ...remote import ConnectionDialog
 
         self.images_card.hide()
@@ -100,7 +103,7 @@ class RemoteSourceMixin:
             self.images_on_combo.setCurrentIndex(1)
 
         dialog.connectionEstablished.connect(connected)
-        dialog.exec_()
+        return dialog.exec_() == ConnectionDialog.Accepted
 
     def _on_images_on_changed(self, *_):
         server = self.images_on_combo.currentData() == "server"
@@ -198,14 +201,14 @@ class RemoteSourceMixin:
         return picked[0] if picked else None
 
     def _fetch_now(self, paths, what="images", needed=True):
-        """{path: local copy} of server ``paths``, fetched now (with a
-        progress dialog); None if cancelled or failed. If they are not ``needed``,
-        {} where one is not there any more, and Cancelled is raised for None."""
+        """{path: local copy} of server ``paths``, fetched now, which the window
+        waits for; None if stopped or failed. If they are not ``needed``, {} where
+        one is not there any more, and Cancelled is raised for None."""
         remote = self.remote
 
         def ended(why=""):
             if why:
-                self.banner.say(f"Could not fetch {what}. {why}", "error")
+                fault(self, f"{capital(what)} could not be fetched", why)
             if not needed:
                 raise Cancelled()
 
@@ -216,35 +219,28 @@ class RemoteSourceMixin:
         except Cancelled:
             return ended()
         except Exception as e:
-            return ended(str(e))
+            return ended(why_failed(e))
         if all(copies.values()):
             return copies
 
-        def work(progress, cancelled):
-            def report(done, total, files, count):
-                progress(
-                    f"Fetching {what}: {files:,} of {count:,} ({progress_text(done, total)})",
-                    int(done / 1e6),
-                    int(total / 1e6),
-                )
 
-            try:
-                return remote.fetch(
-                    paths,
-                    progress=report,
-                    cancelled=cancelled,
-                    checking=lambda done, total: progress(
-                        f"Checking {what} on {remote.label}: {done:,} of {total:,}", done, total
-                    ),
-                )
-            except OSError:  # (not there: a lost connection is no OSError)
-                if needed:
-                    raise
+        fetching, stop = f"Fetching {what} from {remote.label}…", threading.Event()
+        said = [(fetching, 0, 0, "")]
+
+        def checking(done, total):
+            said[0] = f"Checking {what} on {remote.label}…", done, total, ""
+
+        def progress(done, total, files, count):
+            far = progress_text(done, total)
+            # (in thousandths: bytes are too many for a bar)
+            said[0] = fetching, 1000 * done // (total or 1), 1000, f"{files:,} of {count:,} · {far}" if count > 1 else far
+
+        try:
+            job = on_thread(remote.fetch, paths, progress=progress, cancelled=stop.is_set, checking=checking)
+            return wait_for(self, fetching, job, on_cancel=stop.set, so_far=lambda: said[0])
+        except Cancelled:
+            return ended()
+        except Exception as e:
+            if isinstance(e, OSError) and not needed:  # (not there: a lost connection is no OSError)
                 return {}
-
-        outcome = run_with_dialog(
-            self, "Fetching from the server", f"Fetching {what} from {remote.label}…", work
-        )
-        if outcome.cancelled or outcome.error:
-            return ended("" if outcome.cancelled else outcome.error)
-        return outcome.result
+            return ended(why_failed(e))

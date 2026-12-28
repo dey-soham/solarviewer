@@ -168,21 +168,22 @@ an image, converting one) runs in a worker process through
 `ui/background.run_in_background()`, and work that only waits (a server, a
 copy, a program) on a thread through `run_in_thread()`: the window keeps
 drawing, and work that takes more than a second shows a card whose Stop ends
-it. Handle `Cancelled`. Process jobs are module-level functions without
-Qt (from `processing/` or `coordinates/`). Work that must stay on the GUI
-thread (drawing, building windows) goes in `ui/busy.busy("Drawing…", self)`,
-which gives the wait cursor and a pill saying what is happening; a small
-process of its own (`ui/indicator.py`) keeps the pill moving while the GUI
-thread is held up. For work in a QThread use `begin_activity(blocking=False)`
-or `track_thread()`, with `stop=` where it can be ended early and
-`update(done=…, total=…)` where it is known how far it is: the pill then says
-how long it still takes. Inside a window there are `Spinner` and
-`ActivityLabel`. Keep
-the QThread itself (in a set of its class, say) until its `finished` signal,
-not until its own signal that the work is done: Qt aborts the application when
-the object is deleted while the thread still runs. Garbage is collected on the
-GUI thread alone (`ui/garbage.py`): do not call `gc.collect()` on another one,
-where PyQt5 can crash over it.
+it. Handle `Cancelled`. Work that knows how far it is says so there
+(`wait_for(…, so_far=…)`): no wait has a dialog of its own. Process jobs are
+module-level functions without Qt (from `processing/` or `coordinates/`). Work
+that must stay on the GUI thread (drawing, building windows) goes in
+`ui/busy.busy("Drawing…", self)`, which gives the wait cursor and a pill saying
+what is happening; a small process of its own (`ui/indicator.py`) keeps the pill
+moving while the GUI thread is held up. For work in a QThread use
+`begin_activity(blocking=False)` or `track_thread()`, with `stop=` where it can
+be ended early and `update(done=…, total=…)` where it is known how far it is: the
+pill then says how long it still takes. Inside a window there are `Spinner` and
+`ActivityLabel`. Keep the QThread itself (in a set of its class, say) until its
+`finished` signal, not until its own signal that the work is done, and give it
+no window for a parent, which would take it along when it is closed: Qt aborts
+the application when the object is deleted while the thread still runs. Garbage
+is collected on the GUI thread alone (`ui/garbage.py`): do not call
+`gc.collect()` on another one, where PyQt5 can crash over it.
 A pool of worker processes is ended with `processing/workers.stop_at_once()`:
 Python otherwise waits for its running job before the program can end. What
 waits in an event loop of its own asks `ui/qt_exit.closed_by_interrupt()`, for
@@ -201,12 +202,18 @@ records reach the window **Messages of SolarViewer** and
 `~/.solarviewer/logs/solarviewer.log`.
 What the user is told has one way for each kind (`ui/messages.py`): `toast()`
 for what is done and has a result elsewhere (a file saved, a region deleted,
-with Undo), `say()` for the status line, a `Banner` in the window for what is
-wrong there, with the way out as its link. A box stops people, so it is for a
-command that failed, `ui/errors.show_error()`: what went wrong and what to try
-in the message, the exception and traceback as details; and for a question,
-`ask()`, before something would be lost: the title asks, the message says what
-would be lost, and the buttons are verbs ("Delete them", "Keep them"). When a
+with Undo; `copy_picture()` copies a picture and says so); `say()` for the
+status line, which has only what is not to be seen anyway (that an image was
+loaded is); and `fault()` for what went wrong, in the banner of the window where
+it happened, until that is put right or closed: "sun.png could not be saved: the
+disk is full", with the way out as its link. `not_saved()` has the one for
+another place, and `not_opened()` is for a window that could not be made. Why
+comes from `utils/reasons.why_failed(error)`, which has the same words for the
+same fault wherever it is met; `str(error)` is for the log. Work that was
+stopped says so, and how things are then: "Stopped: nothing was saved". A box
+stops people, so it is for a question only, `ui/errors.ask()`, before something
+would be lost: the title asks, the message says what would be lost, and the
+buttons are verbs ("Delete them", "Keep them"). When a
 fallback changes a result (a guessed position, a skipped step), say so in the
 status bar instead of failing silently. A name that is not ours (of a file, a
 server, a column) may hold `<b>` or `&`: it goes into a tooltip through

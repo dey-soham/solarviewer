@@ -17,6 +17,7 @@ from ..processing.layer_geometry import needs_casa, place_of
 from ..processing.plot_style import USUAL_DIAMETER
 from ..processing.sun_artists import PlasmaLevels, remove_from
 from ..shape_annotations import pixel_scales_deg
+from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ class SolarDiskMixin:
             return centre, diameter, f"{place} (seen from {seen_from})\n{size}"
         except Exception as e:
             logger.warning(f"The Sun on {self.imagename}: {e}")
-            return None, diameter, f"finding the Sun failed: {e}"
+            return None, diameter, f"the Sun could not be looked for: {why_failed(e)}"
 
     def find_the_sun_ahead(self):
         """Works out on a thread what the place of a region, a composite and the contours
@@ -169,7 +170,7 @@ class SolarDiskMixin:
             self._say_if_disk_is_a_guess()
         except Exception as e:
             logger.error(f"Error drawing solar disk: {e}")
-            self.show_status_message(f"Solar disk not drawn: {e}")
+            self.show_status_message(f"Solar disk not drawn: {why_failed(e)}")
 
     def disk_radius(self):
         """The radius of the disk placed on the image, in its pixels."""

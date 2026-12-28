@@ -972,10 +972,13 @@ class ImagePage(QWidget):
         self.cursor_values = PaneValues(self)
         return inspector
 
+    back_to_display = False  # whether the user went to that page while there were regions, and not to their numbers since
+
     def _keep_page(self, index):
         """The page the user went to is the one a new tab begins with."""
         if index >= 0:
             self._page_wanted = self.inspector_tabs.tabText(index)
+            self.back_to_display = self._page_wanted == "Display" and bool(self._active and self._active.regions)
             QSettings("SolarViewer", "SolarViewer").setValue(INSPECTOR_PAGE, self._page_wanted)
 
     def _page_shown(self, index):
@@ -1026,7 +1029,7 @@ class ImagePage(QWidget):
         if pane is not None:
             if pane.current_image_data is not None:  # (while its image is opened they stay as they are)
                 self.offer_page("Time", pane.timeline.wanted)
-            self.offer_page(IMAGES, self.layout_size > 1 or pane.composite is not None)
+            self.offer_page(IMAGES, self.layout_size > 1 or pane.composite_is_on())
             self.images_page.refresh()
             pane.place_settings()
 
@@ -1887,7 +1890,7 @@ class ImagePage(QWidget):
                     slot = target.index if index == 0 and isinstance(target, EmptySlot) else None
                     loaded = self.open_in_new_pane(path, slot, position)
                 if loaded is None:  # cancelled
-                    outcome = f"Cancelled: opened {opened} of {len(paths)} files"
+                    outcome = f"Stopped: {opened} of {len(paths)} files opened"
                     break
                 opened += bool(loaded)
                 if total > 1:

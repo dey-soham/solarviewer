@@ -54,6 +54,7 @@ from ..ui.busy import busy
 from ..ui.errors import say_image_needed
 from ..ui.file_facts import facts_of, joined, keep_facts
 from ..ui.geometry import stand_beside
+from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +199,7 @@ class ContoursMixin:
         box.setChecked(False)
         box.blockSignals(False)
         self.refresh_overlay_rows()
-        self.show_status_message("Contours cancelled")
+        self.show_status_message("Stopped: no contours were drawn")
 
     def on_contours_switched(self, state):
         """The Contours switch: what it needs is loaded before it is drawn."""
@@ -242,7 +243,7 @@ class ContoursMixin:
         read = shown and any(layer.get("contour_data") is None for layer in self.contour_layers)
         if self.current_image_data is not None and shown and not self.prepare_contours():
             self.contour_layers, self.contour_options = before
-            self.show_status_message("Contours cancelled")
+            self.show_status_message("Stopped: the contours are as before")
             return False
         if box.isChecked() != shown:
             box.setChecked(shown)  # (which draws them)
@@ -661,7 +662,7 @@ class ContoursMixin:
 
         except Exception as e:
             logger.error(f"Error drawing {label} contours: {e}, levels: {levels}")
-            self._note_contours(f"The {label} contours of {_in_message(layer)} not drawn: {e}")
+            self._note_contours(f"The {label} contours of {_in_message(layer)} not drawn: {why_failed(e)}")
             return None
 
     def shown_place(self):

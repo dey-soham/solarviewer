@@ -54,12 +54,11 @@ from ..ui.app import apply_theme
 from ..ui.background import run_in_thread
 from ..ui.busy import busy
 from ..ui.empty_canvas import EmptyCanvas, Start
-from ..ui.errors import show_error
 from ..ui.file_viewer import OpenField
 from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import bring_forward
 from ..ui.icons import add_icon, set_icon
-from ..ui.messages import toast
+from ..ui.messages import fault, toast
 from ..ui.open_image import copied_paths
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.saving import not_written
@@ -310,7 +309,6 @@ class MainWindow(
         self._cache_limit = 2  # Reduced from 10 for memory efficiency
         self._pending_page = -1  # Track page undergoing full-res load
         self._load = None  # the load of a page last asked for
-        self._unread = None  # what the status bar says of a page that could not be read
         self._full_lowres_data = None  # Downsampled full spectrum in RAM
         # (every k-th sample at first; then the mean of every block of k,
         # with its maximum for the strip: _start_overview_stats)
@@ -395,13 +393,14 @@ class MainWindow(
         if paths:
             self._open_first([os.path.abspath(path) for path in paths], "copied")
         else:
-            self.statusBar().showMessage("There is no path on the clipboard", 8000)
+            toast(self, "There is no path on the clipboard", "Copy that of a spectrum first, in a terminal or a file manager.",
+                  tone="warning")
 
     def _open_first(self, paths, how):
         """Open the first of the files that were dropped or copied."""
         self.openFile(paths[0])
         if len(paths) > 1 and self.current_filename == paths[0]:
-            said = self.statusBar().currentMessage()
+            said = self.statusBar().currentMessage() or f"{os.path.basename(paths[0])} is open"
             self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files {how}", 8000)
 
     # ----------------------------------------------------------- the window
@@ -432,7 +431,8 @@ class MainWindow(
         self.viewStack.addWidget(self.emptyCanvas)
         self.viewStack.addWidget(page)
         self.set_view(self.viewStack)
-        self.banner.setProperty("over", "edges")
+        for banner in (self.banner, self.faults):
+            banner.setProperty("over", "edges")
         self._furnish_head()
         # Each part is made in its place, in the order in which Tab goes through
         # them: what comes into another widget Qt goes through again, with all that
@@ -522,7 +522,7 @@ class MainWindow(
         except Cancelled:
             return
         except OSError as e:
-            show_error(self, "No example", f"It is made the first time. {not_written(e.filename or example_folder(), e)}", e)
+            fault(self, f"The example is made the first time. {not_written(e.filename or example_folder(), e)}")
             return
         self.openFile(str(example.spectrum))
 
@@ -756,7 +756,7 @@ class MainWindow(
         samples, channels = max(1, (stop - start) // times), max(1, self._channel_count() // channels)
         said = f"{part}, {counted(samples, 'sample')} of {step}, {counted(channels, 'channel')}"
         if self._previewing():
-            said += " · loading full resolution…" if self._pending_page >= 0 else " · preview only"
+            said += " · preview" if self._pending_page >= 0 else " · preview only"
         return said
 
     def _cleaning_words(self):

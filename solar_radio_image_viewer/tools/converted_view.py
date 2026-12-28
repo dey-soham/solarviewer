@@ -27,8 +27,10 @@ from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
 from ..ui.background import Cancelled, load_ahead, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.messages import AS_BEFORE, THE_IMAGE, fault
 from ..ui.recent_files import in_own_cache, last_image_folder
+from ..utils.reasons import because, clause, ended
+from ..utils.words import told_path
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +191,7 @@ class ConvertedViewMixin:
             try:
                 path = source if back else self._copy_in(view, source)
                 if not os.path.exists(path):
-                    raise FileNotFoundError(f"{path} is not there any more")
+                    raise FileNotFoundError(f"{told_path(path)} is not there any more")
             except Exception as e:
                 error = e
             else:
@@ -208,7 +210,7 @@ class ConvertedViewMixin:
                     error = Cancelled()
             self._drop_copies(shown)
         if isinstance(error, Cancelled):
-            self.show_status_message("Stopped: the image is shown as before")
+            self.show_status_message(AS_BEFORE)
             return None
         if error is not None:
             self._conversion_failed(FAILED[to], error, quiet)
@@ -254,7 +256,7 @@ class ConvertedViewMixin:
         others = [(to, why) for to, its, why in zip(view, native, lacks) if to != its]
         to, why = next((other for other in others if other[1]), others[0])
         if why:  # (nothing is tried)
-            self.not_converted = f"{FAILED[to]}. {why}"
+            self.not_converted = because(FAILED[to], clause(why))
             return None
         coming = Coming(path, view, own)
         with busy(CONVERTING[to], self) as task:
@@ -269,7 +271,7 @@ class ConvertedViewMixin:
                 if isinstance(e, Cancelled) or self.closed:
                     raise
                 logger.error(FAILED[to], exc_info=e)
-                self.not_converted = f"{FAILED[to]}. {reason(e)}"
+                self.not_converted = because(FAILED[to], clause(reason(e)))
                 return None
 
     def _said_of(self, to):
@@ -294,7 +296,7 @@ class ConvertedViewMixin:
             try:
                 self._copy_in(view, self.source_path(), again=True)
             except Cancelled:
-                self.show_status_message("Stopped: the image is shown as before")
+                self.show_status_message(AS_BEFORE)
                 return
             except Exception as e:
                 self._conversion_failed(FAILED[to], e, quiet=False)
@@ -445,13 +447,13 @@ class ConvertedViewMixin:
 
     def _say_it_cannot(self, text, why, quiet, detail=""):
         if quiet:
-            self.show_status_message(f"{text}. {why}")
+            self.show_status_message(because(text, clause(why)))
             return
-        self.show_status_message(text)
         if self.batch_refused is not None:  # (one of several: said with the others)
-            self.batch_refused.append((f"{text}. {why}", detail))
+            self.show_status_message(text)
+            self.batch_refused.append((ended(because(text, clause(why))), detail))
             return
-        show_error(self, text, why, detail)
+        fault(self, text, why, detail=detail, about=THE_IMAGE)
 
     def _reset_hpc_state(self, unit=None, coming=None):
         """Another image is to be shown, in ``unit``: forget the views of this one, whose

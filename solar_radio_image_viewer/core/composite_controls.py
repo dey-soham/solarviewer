@@ -9,8 +9,10 @@ from ..processing.composite_choices import ROWS, TITLES, choices, made_of, to_re
 from ..processing.composite_sorting import composite_of, in_files
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import say_image_needed
+from ..ui.messages import THE_IMAGE, fault
 from ..ui.open_image import choose_image, choose_images
 from .combine import CombineCommandsMixin, CombineMixin
+from .composite import NO_COMPOSITE
 from .places import menu_path
 
 ASK = "euv", "corona", "radio"  # which image it is to be, is asked with the card
@@ -128,10 +130,10 @@ class CompositeControlsMixin(CombineMixin):
         try:
             composite, left = run_in_thread(self, f"{title}…", work, *args)
         except Cancelled:
-            self.show_status_message("Composite cancelled")
+            self.show_status_message(NO_COMPOSITE)
             return
         except ValueError as e:
-            self.show_status_message(f"No composite: {e}")
+            fault(self, "The composite could not be made", str(e), about=THE_IMAGE)
             return
         turned = self._view_kind()[0]
         # (the window may have been closed while it was drawn: then there is none)

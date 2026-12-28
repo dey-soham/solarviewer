@@ -4,6 +4,7 @@ the geomagnetic, solar wind and solar indices, and the X-ray curve.
 """
 
 import logging
+import traceback
 
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QStackedLayout, QVBoxLayout, QWidget
@@ -11,8 +12,7 @@ from ..solar_context.active_regions import RISK_LEVELS, region_number
 from ..solar_context.archives import NotCovered
 from ..ui.busy import busy
 from ..ui.download_parts import abandon
-from ..ui.errors import show_error
-from ..ui.messages import toast
+from ..ui.messages import fault
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS
 from ..ui.value_rows import ValueRows
 from ..ui.widgets import ScrollPage, empty_note, kicker, quiet_button
@@ -278,7 +278,7 @@ class ConditionsTabMixin:
 
         if not regions:
             if regions is None:
-                text = "Could not fetch the active regions" if fetched else REGIONS_NOT_FETCHED
+                text = "The active regions could not be fetched" if fetched else REGIONS_NOT_FETCHED
             elif isinstance(regions, NotCovered):
                 text = f"{regions.said}."
             else:
@@ -471,7 +471,8 @@ class ConditionsTabMixin:
         except RuntimeError:
             pass
         except Exception as e:
-            show_error(self, "Could not plot the GOES data", "The GOES data could not be plotted.", e)
+            logger.exception("The X-ray curve of %s could not be drawn", event_date)
+            fault(self, "The X-ray curve could not be drawn", e, detail=traceback.format_exc())
 
     def on_goes_plot_error(self, message, detail):
         """Handle GOES fetch error."""
@@ -480,4 +481,4 @@ class ConditionsTabMixin:
         self._goes_ended()
         logger.warning("The GOES data of %s could not be fetched: %s", self.goes_worker.event_date, detail or message)
         again = ("Try again", self.plot_goes_xray) if detail else None  # (without, the archive has none)
-        toast(self, "Could not fetch the X-ray curve", message, link=again, tone="error")
+        fault(self, "The X-ray curve could not be fetched", message, again)

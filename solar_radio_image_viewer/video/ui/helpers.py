@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QWidget
 from ...processing.fits_io import is_casa_image
 from ...processing.planes import cube_of
 from ...ui.styles import CONTROL_HEIGHT, SPACE_S
+from ...utils.reasons import capital, why_failed
 
 OUTPUT_FORMATS = [
     ("MP4 (H.264)", ".mp4"),
@@ -33,11 +34,12 @@ OWN_TIP = Qt.UserRole + 1  # an item's tooltip while it is offered (set_item_ena
 KEPT_AS = Qt.UserRole + 2  # what settings that are kept have for an item, if not its words
 
 
+IMAGES_UNREAD, FOLDER_UNREAD = "The images could not be read", "The folder could not be read"  # what another try can mend
+
+
 def reason_of(error):
-    """Why something failed, where "Try again" can be pressed beside it: some say
-    that themselves."""
-    said = str(error).strip().removesuffix("Try again.").rstrip(" .")
-    return said or "No reason was given"
+    """Why something failed, as a note of its own."""
+    return capital(why_failed(error))
 
 
 def word(text):

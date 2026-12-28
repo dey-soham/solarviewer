@@ -12,7 +12,8 @@ from ..processing.metadata import format_metadata_text, get_image_metadata
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import OPEN_FAILED, say_image_needed, show_error
+from ..ui.errors import say_image_needed
+from ..ui.messages import THE_IMAGE, fault, not_opened
 from ..ui.geometry import bring_forward
 from ..ui.recent_files import in_own_cache
 from .info_page import VIEWS
@@ -111,14 +112,10 @@ class WindowDialogsMixin:
                 return
             self._show_and_keep(ImageInfoDialog(self, metadata=metadata, imagename=image, note=note))
         except Cancelled:
-            self.statusBar().showMessage("Cancelled")
+            self.statusBar().showMessage("Stopped: the header was not read")
         except Exception as e:
-            show_error(
-                self,
-                "No image information",
-                f"The header of {current_tab.shown_name()} could not be read.\n\n{reason(e)}",
-                traceback.format_exc(),
-            )
+            what = f"The header of {current_tab.shown_name()} could not be read"
+            fault(self, what, reason(e), detail=traceback.format_exc(), about=THE_IMAGE)
 
     def plane_on_screen(self):
         """The Plane (processing/planes.py) of the image in the current tab that is shown."""
@@ -155,8 +152,7 @@ class WindowDialogsMixin:
             if only:
                 self._video_dialog.take_only(only, limits)
         except Exception:
-            logger.exception("Could not open Save video")
-            show_error(self, "Could not open Save video", OPEN_FAILED, traceback.format_exc())
+            not_opened(self, "Save video")
 
     def show_noaa_events_viewer(self):
         """Show the window Solar activity."""
@@ -172,8 +168,7 @@ class WindowDialogsMixin:
             self._noaa_events_viewer = show_noaa_events_viewer(self, when)
 
         except Exception:
-            logger.exception("Could not open Solar activity")
-            show_error(self, "Could not open Solar activity", OPEN_FAILED, traceback.format_exc())
+            not_opened(self, "Solar activity")
 
     def show_convert_files(self, what=""):
         """The window that makes new files of the image on screen, or of those of its
@@ -183,8 +178,7 @@ class WindowDialogsMixin:
 
             self._show_batch(ConvertFiles, what=what)
         except Exception:
-            logger.exception("Could not open Convert files")
-            show_error(self, "Could not open Convert files", OPEN_FAILED, traceback.format_exc())
+            not_opened(self, "Convert files")
 
     def show_radio_calculator(self):
         """The Solar radio calculator, beside the image: the one window of it."""
@@ -213,5 +207,4 @@ class WindowDialogsMixin:
             elif region is not None or quantity is not None:
                 found.show_curve_of(region, quantity)
         except Exception:
-            logger.exception("Could not open Light curves and spectra")
-            show_error(self, "Could not open Light curves and spectra", OPEN_FAILED, traceback.format_exc())
+            not_opened(self, "Light curves and spectra")

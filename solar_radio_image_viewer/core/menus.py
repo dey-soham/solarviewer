@@ -13,7 +13,7 @@ from functools import partial
 
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QApplication, QLineEdit, QMessageBox
+from PyQt5.QtWidgets import QAbstractSpinBox, QAction, QActionGroup, QApplication, QLineEdit, QMessageBox
 
 from ..processing.combine_choices import MOST_BESIDE, NO_ROOM
 from ..processing.dependencies import NO_COORDINATES
@@ -43,8 +43,10 @@ from ..ui.errors import (
     SERVER_NEEDED,
     UNIT_NEEDED,
     VALUES_NEEDED,
-    show_error,
+    message_box,
+    show_warning,
 )
+from ..ui.messages import THE_IMAGE, fault
 from ..ui.file_facts import Facts, day_text, facts_of, joined
 from ..ui.open_image import MANY_FILES
 from ..ui.product_names import product_name
@@ -63,6 +65,7 @@ from .compare import INSPECTOR_SHOWN
 from .copying import AS_PYTHON
 from .difference import OVER, Difference
 from .file_navigation import what_to_open
+from .full_screen import HIDES
 from .image_range import SAME_RANGE_TIP
 from .last_change import deed
 from .places import COMMANDS, DIFFERENCES, LAYOUTS, MENUS, ON_THE_PICTURE, window_keys
@@ -106,6 +109,7 @@ NEEDS = {
     IN_SOLAR_XY: lambda pane: pane.compared is None,
     IN_KELVIN: lambda pane: pane.compared is None,
     NOT_ON_SERVER: lambda pane: not pane._is_remote_mode,
+    HIDES: lambda pane: not pane.page.stands_alone(),
 }
 # What an image has or has not. Without it the commands that are about it are not
 # in the menus: of most images they would be greyed for ever. (The finder has
@@ -391,6 +395,7 @@ class MenusMixin:
             if missing[REGION_NEEDED] and pane.selected_region is not None:
                 missing[REGION_NEEDED] = pane.info_label.text()  # (there is one: off the image, or between its pixels)
             missing[SERIES_NEEDED] = pane.page.player.why_not(pane)  # (as its button under the image says)
+        missing[HIDES] = HIDES if self.full_screen.on else ""  # (this has nothing to do with an image)
         for action, (needs, tip) in self._commands.items():
             why = next(filter(None, (missing[what] for what in needs)), "")
             action.setEnabled(not why)
@@ -589,10 +594,11 @@ class MenusMixin:
         add("all images", self._with_pane(lambda pane: pane.toggle_overview()),
             "All the images of the folder at a glance, as small pictures in the place of the image",
             (IMAGE_NEEDED, NOT_ON_SERVER), settles=False, tick=lambda pane: pane.overview_open())  # (it ends no movie)
-        self._switch(
+        strip = self._switch(
             menu, "timeline", TIMELINE,
-            "The images of the folder in time under the picture, with their light curve: to play and to go through",
-        ).toggled.connect(self._show_timelines)
+            "The images of the folder in time under the picture, with their light curve: to play and to go through")
+        strip.toggled.connect(self._show_timelines)
+        self.needs(strip, HIDES)
 
         self._heading(menu, "Coordinates", of=PLACE_NEEDED)
         for name in ("ra dec", "solar xy"):
@@ -603,7 +609,7 @@ class MenusMixin:
             menu, "inspector", INSPECTOR_SHOWN,
             "How the image is shown, its numbers and what is known of it. Without the panel the picture has its room")
         panel.toggled.connect(self._show_panels)
-        self.needs(panel, IMAGE_NEEDED)
+        self.needs(panel, (IMAGE_NEEDED, HIDES))
         self.theme_action = self._add(
             menu, "dark theme", self.toggle_theme, "Light on dark, in this window and in those opened from it",
             tick=lambda pane: theme_manager.is_dark)
@@ -701,7 +707,7 @@ class MenusMixin:
 
         menu.addSeparator()
         even = self._submenu(menu, "even out", IMAGE_NEEDED)
-        self.radial_filter_actions = {}
+        self.radial_filter_actions, ways = {}, QActionGroup(self)  # (one of them is in use)
         tips = {
             "off": "The image as it is",
             "ratio": "Divided by the median brightness at each distance from the Sun",
@@ -709,7 +715,7 @@ class MenusMixin:
             "fnrgf": "Standard deviations from a background that varies round the Sun, too",
         }
         for mode, (name, _) in MODES.items():
-            action = self.radial_filter_actions[mode] = even.addAction(name)
+            action = self.radial_filter_actions[mode] = ways.addAction(even.addAction(name))
             action.setCheckable(True)
             action.setStatusTip(tips[mode])
             action.triggered.connect(lambda _on=False, mode=mode: self._apply_to_current_tab("set_radial_filter", mode))
@@ -1043,8 +1049,8 @@ class MenusMixin:
                 else:
                     opened = self._open_no_image(kind, found, refused)
                 if opened is None:  # the user cancelled: the rest too
-                    if every and total > number:
-                        self.statusBar().showMessage(f"Cancelled: {total - number:,} more not opened", 8000)
+                    if every and (left := total - number):
+                        self.statusBar().showMessage(f"Stopped: {left:,} more {'was' if left == 1 else 'were'} not opened", 8000)
                     break
                 if opened and not every:
                     break
@@ -1055,18 +1061,18 @@ class MenusMixin:
         """Whether to open all of ``count`` files (True), or the first image
         alone (False); None if the user cancelled."""
         title = f"Open {count:,} files?"
-        box = QMessageBox(QMessageBox.Question, title, title, parent=self)
-        box.setInformativeText(
+        box = message_box(
+            self, QMessageBox.Question, title,
             "Each image opens in a tab of its own and stays in memory. With the first "
-            "one open, the keys ] and [ step through the others in its folder."
+            "one open, the keys ] and [ step through the others in its folder.",
+            buttons=QMessageBox.NoButton,
         )
         every = box.addButton(f"Open all {count:,}", QMessageBox.ActionRole)
         first = box.addButton("Open the first", QMessageBox.AcceptRole)
-        box.addButton(QMessageBox.Cancel)
+        stop = box.addButton("Cancel", QMessageBox.RejectRole)
+        stop.setObjectName("GhostButton")
         box.setDefaultButton(first)
-        for button in (every, first):  # (a box as narrow as its text would cut theirs)
-            button.ensurePolished()
-            button.setMinimumWidth(button.sizeHint().width())
+        box.setEscapeButton(stop)
         box.exec_()
         chosen = box.clickedButton()
         return True if chosen is every else False if chosen is first else None
@@ -1094,7 +1100,7 @@ class MenusMixin:
         if kind == SESSION:
             return self.open_session(found, refused)
         if found is None:
-            self.statusBar().showMessage("Cancelled")
+            self.statusBar().showMessage("Stopped: nothing was opened")
             return None
         if refused is None:
             self.say_unopened([(found, None)])
@@ -1104,19 +1110,26 @@ class MenusMixin:
 
     def say_unopened(self, refused, total=1, title=None):
         """Why some of the ``total`` paths did not open: ``refused`` has the
-        reason of each, and its details or None. With a ``title`` that stands
-        over them, and the status bar keeps what it says."""
+        reason of each, and its details or None. Of one the banner has it; of
+        several how many they are (or the ``title``), and a list behind that."""
         reasons = [reason for reason, _ in refused]
         if title is None:
-            title = "Nothing to open" if total == 1 else f"Could not open {len(refused):,} of {total:,} files"
-            self.statusBar().showMessage(reasons[0] if total == 1 else title)
-        message = "\n\n".join(reasons[:SAID_AT_ONCE])
-        if len(reasons) > SAID_AT_ONCE:
-            message += f"\n\nThe details list all {len(reasons):,}."
-            in_details = refused
-        else:
-            in_details = [(reason, details) for reason, details in refused if details]
-        show_error(self, title, message, "\n\n".join("\n".join(filter(None, item)) for item in in_details))
+            title = "" if total == 1 else f"{len(refused):,} of {total:,} files could not be opened"
+        if len(reasons) == 1:
+            said = (title, reasons[0]) if title else (reasons[0], "")
+            fault(self, *said, detail=refused[0][1], about=THE_IMAGE)
+            return
+
+        def show():
+            message = "\n\n".join(reasons[:SAID_AT_ONCE])
+            if len(reasons) > SAID_AT_ONCE:
+                message += f"\n\nThe details list all {len(reasons):,}."
+                in_details = refused
+            else:
+                in_details = [(reason, details) for reason, details in refused if details]
+            show_warning(self, title, message, "\n\n".join("\n".join(filter(None, item)) for item in in_details))
+
+        fault(self, title, link=("Show why…", show), about=THE_IMAGE)
 
     def _open_in_own_tab(self, path, position, refused):
         """Open the image ``path`` in the current tab if that is empty, else

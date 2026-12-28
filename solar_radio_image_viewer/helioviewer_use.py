@@ -15,6 +15,7 @@ import numpy as np
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from . import helioviewer_api as hv
+from .utils.reasons import because, clause
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +123,7 @@ def _tell(pane, text):
 def _not_opened(loaded, path):
     """What is said when the viewer did not show the file (``loaded`` is None
     after a Cancel)."""
-    return "Cancelled" if loaded is None else f"The viewer could not open {path.name}"
+    return f"Stopped: {path.name} was not opened" if loaded is None else f"{path.name} could not be opened"
 
 
 def shows_all(pane) -> bool:
@@ -163,7 +164,7 @@ def open_beside(opener, path, frame, name, say):
     page = pane.page
     whole = shows_all(pane)
     if pane.show_view(frame="solar", quiet=True) is None:
-        say("Cancelled")
+        say("Stopped: the frame was not opened")
         return None
     before = list(page.panes)
     loaded = page.open_in_new_pane(str(path))
@@ -227,7 +228,7 @@ def add_contour_layer(opener, path, frame, name, say):
     if layer.get("contour_data") is None:
         pane.contour_layers.remove(layer)
         why = layer.get("why_not")
-        say(f"Could not read contours from {path.name}: {why}" if why else "Cancelled")
+        say(because(f"The contours of {path.name} could not be read", clause(why)) if why else f"Stopped: {path.name} was not read")
         return None
     layer["pos_levels"] = _outlines(np.asarray(layer["contour_data"])) or layer["pos_levels"]
     if switch is not None and not switch.isChecked():

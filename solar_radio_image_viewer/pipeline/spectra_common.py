@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import QWidget
 from ..dialogs.form import readable_number
 from ..ui.value_rows import true_minus
 from ..ui.widgets import DecimalSpinBox, to_type_over
+from ..utils.reasons import why_failed
 
 logger = logging.getLogger(__name__)
 
@@ -315,17 +316,23 @@ def dark_in_linear(values, low, high):
 
 
 class _RemoteRead(QThread):
-    """Reads ``work()`` from the server in the background."""
+    """Does ``work()``, which reads from the server or the disk or reckons for
+    a while, in the background. Kept until it has ended, and by no window (a
+    QThread dropped while it runs, as by a window that is closed, aborts the
+    application)."""
 
     done = pyqtSignal(object)
     failed = pyqtSignal(str)
     progress = pyqtSignal(object, object)  # (done bytes, total bytes)
+    _running: set = set()
 
-    def __init__(self, work, parent=None):
-        super().__init__(parent)
+    def __init__(self, work):
+        super().__init__()
         self._work = work
         self.stopped = False
         self.task = None  # the Activity saying so, if any
+        self._running.add(self)
+        self.finished.connect(lambda: self._running.discard(self))
 
     def stop(self):
         """Stop (at the next read) and stop saying so: what is left of it
@@ -342,7 +349,8 @@ class _RemoteRead(QThread):
                 result = self._work()
         except Exception as e:
             if not self.stopped:
-                self.failed.emit(str(e))
+                logger.error("Work on the spectrum failed: %r", e)
+                self.failed.emit(why_failed(e))
             return
         if not self.stopped:
             self.done.emit(result)

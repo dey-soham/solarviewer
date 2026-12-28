@@ -35,13 +35,11 @@ from PyQt5.QtGui import (
     QPen,
 )
 from PyQt5.QtWidgets import (
-    QApplication,
     QButtonGroup,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QMenu,
-    QMessageBox,
     QPushButton,
     QShortcut,
     QSizePolicy,
@@ -55,11 +53,11 @@ from ..processing.figure_colours import figure_palette
 from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
-from ..ui.errors import show_error
+from ..ui.errors import ask
 from ..ui.geometry import bring_forward
-from ..ui.messages import toast
+from ..ui.messages import SAVING, copy_picture, fault, not_saved, toast
 from ..ui.painted_plot import paint_part
-from ..ui.saving import ask_save_path, not_written, save_image, told_path
+from ..ui.saving import ELSEWHERE, ask_save_path, save_image, told_path
 from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_CAPTION,
@@ -98,7 +96,7 @@ from .spectra_reading import (
 )
 from .spectrum_files import SpectrumFile, learmonth_file
 from .widgets import ElidedLabel, Tiles, icon_button, set_source_note, source_note
-from .workers import NOT_WRITTEN, DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
+from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, saved_early
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +155,7 @@ UNREAD_TIP = (
 )
 NOT_FETCHED = "Not fetched"
 NO_BURSTS = "No bursts listed"
-BURSTS_FAILED = "Could not fetch the e-CALLISTO burst list"
+BURSTS_FAILED = "The e-CALLISTO burst list could not be fetched"
 IN_LINE = "Will be tried again when the others are in"
 SPECTRA_EMPTY = "The dynamic spectra of this day are not fetched"
 LANE_TIP = "Click to mark a time, {}, scroll to zoom, double-click or press Enter to open {}. Right-click for more"
@@ -1716,10 +1714,10 @@ class RadioSpectraTabMixin:
             return
         lane = self.spectrum_lanes[source]
         if kind == "unreachable":
-            lane.set_state(UNREACHABLE, f"Could not reach {lane.source.archive}", reason)
+            lane.set_state(UNREACHABLE, f"{lane.source.archive} could not be reached", reason)
             self._arrange_spectra()
         elif kind == "no_room":
-            lane.set_state(UNREACHABLE, f"Could not keep the file: {reason}", f"It goes into {told_path(_noaa_cache.cache_dir)}")
+            lane.set_state(UNREACHABLE, f"The file could not be kept: {reason}", f"It goes into {told_path(_noaa_cache.cache_dir)}")
             self._arrange_spectra()
         else:
             self._say_no_file(source)
@@ -1825,7 +1823,7 @@ class RadioSpectraTabMixin:
     def _on_no_data_file(self, detail):
         if self._spectrum_file is not None:
             self.leave_data_file()
-            show_error(self, "Could not open the spectrum", "Its file could not be written.", detail)
+            fault(self, "The file of the spectrum could not be written", detail)
 
     def spectrum_menu(self, source, position):
         self.menu_of_spectrum(source).exec_(position)
@@ -1843,7 +1841,7 @@ class RadioSpectraTabMixin:
             menu.addAction(OPEN_AS_DATA, lambda: self.open_as_data(source))
         menu.addAction("Open large", lambda: self.open_spectrum(source))
         menu.addAction("Save…", lambda: self.save_spectra_image(source))
-        menu.addAction("Copy picture", lambda: QApplication.clipboard().setImage(lane.image))
+        menu.addAction("Copy picture", lambda: copy_picture(self, lane.image))
         menu.addAction("Open source page", lambda: QDesktopServices.openUrl(QUrl(info.page)))
         if source in ("eovsa", "context"):
             menu.addAction("Open EOVSA browser (FITS after registering)", lambda: QDesktopServices.openUrl(QUrl(EOVSA_PAGE)))
@@ -1874,20 +1872,20 @@ class RadioSpectraTabMixin:
         if self._fits_saver is not None:
             self.say("A FITS file is being saved already")
             return
-        box = QMessageBox(self)
-        box.setWindowTitle("Save the FITS file?")
-        box.setText(f"This file is {size_text(size)}, and holds the day's OVRO-LWA dynamic spectrum.")
-        box.setInformativeText("It can take a long time. Cancel stops it, and leaves no part of it behind.")
-        box.setStandardButtons(QMessageBox.Save | QMessageBox.Cancel)
-        box.setDefaultButton(QMessageBox.Cancel)
-        if box.exec_() != QMessageBox.Save:
-            return
+        if ask(
+            self, "Save the FITS file?", f"The OVRO-LWA dynamic spectrum of the day is {size_text(size)}, which can take a "
+            "long time. Stop ends it at any time, and leaves no part of it behind.", "Save…", loses=False,
+        ):
+            self._save_fits_as(url, size)
+
+    def _save_fits_as(self, url, size):
         target, _ = ask_save_path(self, "Save FITS", os.path.basename(url), "FITS file (*.fits)", ".fits")
         if not target:
             return
-        folder = os.path.dirname(target) or "."
-        if shutil.disk_usage(folder).free < size:
-            show_error(self, "Not enough room", f"{size_text(size)} will not fit in:\n{folder}")
+        free = shutil.disk_usage(os.path.dirname(target) or ".").free
+        if free < size:
+            why = f"it is {size_text(size)}, and the disk has {size_text(free)} left"
+            fault(self, f"{os.path.basename(target)} could not be saved", why, (ELSEWHERE, lambda: self._save_fits_as(url, size)), about=SAVING)
             return
         self._start_fits(url, target, size)
 
@@ -1895,7 +1893,7 @@ class RadioSpectraTabMixin:
         self._fits_saver = saver = FileSaver(url, target)
         saver.received.connect(self._on_fits_received)
         saver.saved.connect(self._on_fits_saved)
-        saver.error.connect(lambda error: self._on_fits_failed(error, lambda: self._start_fits(url, target, size)))
+        saver.error.connect(lambda error: self._on_fits_failed(error, url, target, size, saver.unwritten))
         self.begin_job("fits", f"Saving FITS, {size_text(size)}…", self.cancel_lwa_fits)
         saver.start()
 
@@ -1907,11 +1905,17 @@ class RadioSpectraTabMixin:
         self.cancel_lwa_fits()  # (it is still running, having said how it ended)
         toast(self, "FITS file saved", path=path)
 
-    def _on_fits_failed(self, error, again=None):
+    def _on_fits_failed(self, error, url, target, size, unwritten=None):
+        """The file did not come whole, or could not be written (``unwritten``, why)."""
         self.cancel_lwa_fits()
         logger.warning("The FITS file could not be saved: %s", error)
-        why = error if error.startswith(NOT_WRITTEN) else "The download stopped, and nothing was kept."
-        toast(self, "Could not save the FITS file", why, link=again and ("Try again", again), tone="error")
+        if unwritten is not None:
+            not_saved(self, target, unwritten, lambda: self._save_fits_as(url, size))
+            return
+        fault(
+            self, f"{os.path.basename(target)} could not be saved", error,
+            ("Try again", lambda: self._start_fits(url, target, size)), about=SAVING,
+        )
 
     def cancel_lwa_fits(self):
         saver, self._fits_saver = self._fits_saver, None
@@ -1942,7 +1946,7 @@ class RadioSpectraTabMixin:
         path, image = self._spectra_paths.get(source), self.spectrum_lanes[source].image
         real = image_format(path) if path and os.path.exists(path) else ""
         if not real or real == "srs" and image is None:
-            self.say("No image to save")
+            self.say("There is no spectrum here to save")
             return
         kinds = [real] if real == "png" else [real, "png"]
         filters = ";;".join(f"{FILE_KINDS.get(kind, kind.upper() + ' image')} (*.{kind})" for kind in kinds) + ";;All files (*)"
@@ -1960,7 +1964,7 @@ class RadioSpectraTabMixin:
             else:
                 save_image(image if real == "srs" else QImage(path), target, suffix.upper())
         except OSError as e:
-            show_error(window, "Could not save the image", not_written(target, e), e)
+            not_saved(window, target, e, lambda: self.save_spectra_image(source, window))
             return
         toast(window, "Spectrum saved", path=target)
 
@@ -1972,25 +1976,18 @@ class RadioSpectraTabMixin:
         paths = dict(self._spectra_paths)  # (others can come during the question below)
         names = {source: os.path.join(folder, self._spectrum_name(source, image_format(path))) for source, path in paths.items()}
         taken = [name for name in names.values() if os.path.exists(name)]
-        if taken:
-            box = QMessageBox(self)
-            some = len(taken) > 1
-            box.setWindowTitle("Replace files?" if some else "Replace the file?")
-            box.setText(
-                f"{len(taken)} of these files are already in that folder. Replace them?" if some else
-                f"{os.path.basename(taken[0])} is already in that folder. Replace it?"
-            )
-            replace = box.addButton("Replace", QMessageBox.AcceptRole)
-            box.setDefaultButton(box.addButton(QMessageBox.Cancel))
-            box.exec_()
-            if box.clickedButton() is not replace:
-                return
+        some = len(taken) > 1
+        if taken and not ask(
+            self, f"Replace {len(taken)} files?" if some else f"Replace {os.path.basename(taken[0])}?",
+            f"{'They are' if some else 'It is'} in {told_path(folder)} already.", "Replace them" if some else "Replace it",
+        ):
+            return
         try:
             for source, name in names.items():
                 with whole_file(name) as unfinished:
                     shutil.copyfile(paths[source], unfinished)
         except OSError as e:
-            show_error(self, "Could not save the images", not_written(name, e), e)
+            not_saved(self, name, e, self.save_all_spectra)
             return
         toast(self, f"{counted(len(names), 'file')} saved", path=folder)
 
@@ -2005,7 +2002,7 @@ class RadioSpectraTabMixin:
         try:
             save_image(picture, target, "PNG")
         except OSError as e:
-            show_error(self, "Could not save the picture", not_written(target, e), e)
+            not_saved(self, target, e, self.save_spectra_stack)
             return
         toast(self, "Picture saved", path=target)
 

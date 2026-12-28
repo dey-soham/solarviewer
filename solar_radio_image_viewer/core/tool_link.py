@@ -48,6 +48,7 @@ from ..processing.temp_files import socket_folder
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from ..ui.geometry import bring_forward
+from ..utils.reasons import why_failed
 from .external_tools import SPECTRUM_MAKER, SPECTRUM_VIEWER
 from .image_of_time import FAR, ROUNDED, by_headers, by_names
 from .on_screen import images_on_screen
@@ -367,12 +368,19 @@ class ToolLink(QObject):
                 remote, files, reference, target, freq_mhz, passing, progress, lambda: request != self._request
             )
         )
-        task = track_thread(job, "Finding the image…", self.main_window)
+        task = track_thread(job, "Finding the image…", self.main_window, stop=lambda: self._stop_looking(request))
         job.progress.connect(
             lambda done, total: task.update(label="Reading the images' times…", done=done, total=total)
         )
         job.done.connect(lambda result: self._found(request, tab, files, target, freq_mhz, passing, result))
         job.start()
+
+    def _stop_looking(self, request):
+        """The Stop of its pill was pressed: no image is shown for that time."""
+        if request == self._request:
+            self._request += 1  # (it is given up, as for a later time)
+            self._looking = self._waits = None
+            self._refuse("Stopped: the image of that time was not looked for")
 
     @staticmethod
     def _plane_about(tab, target, freq_mhz):
@@ -436,7 +444,7 @@ class ToolLink(QObject):
             if tab._file_list:
                 self.show_time(*asked)
             else:
-                self._refuse(f"Could not list {folder} on the server")
+                self._refuse(f"{folder} on the server could not be read")
 
         tab._populate_remote_file_list(listed)
         return True
@@ -542,7 +550,7 @@ class ToolLink(QObject):
             QTimer.singleShot(50, functools.partial(self._show_nearest, *again))
             return
         if isinstance(result, Exception):
-            self._refuse(f"Could not find the image: {result}")
+            self._refuse(f"The image could not be looked for: {why_failed(result)}")
             return
         if sip.isdeleted(tab) or tab.closed or getattr(tab, "_file_list", None) != files:
             return  # the tab moved on meanwhile, or was closed (a session opened in its place)
