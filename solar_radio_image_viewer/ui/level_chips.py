@@ -5,7 +5,8 @@ each, with a ground while it is, and a "+" at the end to type others.
 
 import re
 
-from PyQt5.QtCore import QEvent, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QRegExp, Qt, pyqtSignal
+from PyQt5.QtGui import QRegExpValidator
 from PyQt5.QtWidgets import QLineEdit, QPushButton, QWidget
 
 from .icons import set_icon
@@ -38,6 +39,7 @@ class LevelChips(QWidget):
         self._field = QLineEdit(self)
         self._field.setAccessibleName("Other levels")
         self._field.setToolTip("One level, or several with commas between. Enter adds them")
+        self._field.setValidator(QRegExpValidator(QRegExp(r"[-−+\d.,;eE ]*"), self))  # (what is in no number is not taken)
         self._field.hide()
         self._field.returnPressed.connect(self._take)
         self._field.installEventFilter(self)
