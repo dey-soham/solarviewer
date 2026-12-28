@@ -47,6 +47,7 @@ GET_DATA = "get data"
 CONVERT = "convert files"
 MOVE_SUN = "move the sun"  # the window
 MEASUREMENT_SETS = "measurement sets"
+CALCULATOR = "calculator"
 
 # ... and which of them those are, by the name of their class: F1 there shows its keys first
 WINDOWS = {
@@ -55,6 +56,7 @@ WINDOWS = {
     "VisualizationApp": CALIBRATION,
     "PipelineLoggerGUI": LOG_FILES, "VideoCreationDialog": VIDEO, "GetData": GET_DATA,
     "ConvertFiles": CONVERT, "PhaseShiftDialog": MOVE_SUN, "DynamicSpectraDialog": MEASUREMENT_SETS,
+    "RadioCalculatorDialog": CALCULATOR,
     "FullImageViewer": LARGE_PICTURE, "SpectrumViewer": LARGE_PICTURE, "CallistoView": LARGE_PICTURE,
 }
 
@@ -298,6 +300,11 @@ GROUPS = (
         Row(("Esc", "Ctrl+W"), "Close the window. It asks while a run goes on here; a job on a server goes on"),
         Row(("F1",), "These keys"),
     ), MEASUREMENT_SETS),
+    Group("Solar radio calculator", (
+        Row(("Tab", "Shift+Tab"), "The next value, or the one before; it is selected, to be typed over"),
+        Row(("Ctrl+C",), "Copy the value that is selected"),
+        Row(("Alt+Down",), "In the field Time: the calendar"),
+    ), CALCULATOR),
 )
 
 # The few that are shown on the picture, for who begins

@@ -1248,17 +1248,20 @@ SECTIONS = (
             "only the coordinates change.",
         )),
         Heading("Solar radio calculator"),
-        Para("{Tools > Solar radio calculator…} stays open beside the image. **From the image** fills in "
-             "the image's frequency, beam and date; a button beside each result copies it, and the "
-             "tooltips name the source of every formula."),
+        Para("{Tools > Solar radio calculator…} stays open beside the image. What the image says of itself, "
+             "its frequency, its beam and its time, stands in the fields and goes along from image to image: "
+             "**Of the open image** is written under them. Type any value instead, and the others follow; a "
+             "click on the line under it brings the image's back. Point at a value to copy it. The tooltips "
+             "name the source of every formula."),
         Bullets((
-            "**Plasma**: from a plasma frequency to the electron density and the height it comes from in "
-            "a density model, or the other way round, and the gyrofrequency of a magnetic field.",
-            "**Drift**: the speed of a burst's source, from two points of its lane or from a drift rate.",
-            "**Beam**: the resolution of a baseline, between Jy/beam and K for a beam, and between Jy "
-            "and solar flux units.",
-            "**Sun**: its angular radius, distance, P, B0 and L0 on a date, and between seconds of arc, "
-            "km and solar radii there.",
+            "**Plasma frequency, density and height**: the electron density that a frequency means, and the "
+            "height it comes from in a density model of the corona, or the other way round.",
+            "**Drift and speed of a burst**: how fast its source moves, from two points of its lane or from "
+            "a drift rate.",
+            "**Beam and brightness temperature**: between Jy/beam and K for a beam, and what a baseline resolves.",
+            "**The Sun on a day**: its distance, its radius on the sky, and how it is turned (P, B0 and L0).",
+            "**Lengths on the Sun**: between seconds of arc, km and solar radii on that day.",
+            "**Magnetic field and gyrofrequency**, and **Solar flux units**.",
         )),
         Heading("In the windows for a folder"),
         Bullets((
