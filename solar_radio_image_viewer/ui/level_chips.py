@@ -3,6 +3,7 @@ Which of a few levels are drawn, those of contours for one: a small chip for
 each, with a ground while it is, and a "+" at the end to type others.
 """
 
+import math
 import re
 
 from PyQt5.QtCore import QEvent, QRegExp, Qt, pyqtSignal
@@ -105,7 +106,8 @@ class LevelChips(QWidget):
         self._field.setFocus()
 
     def _take(self):
-        typed = {self._level_of(float(number.replace("−", "-"))) for number in _NUMBER.findall(self._field.text())}
+        numbers = (float(number.replace("−", "-")) for number in _NUMBER.findall(self._field.text()))
+        typed = {self._level_of(number) for number in numbers if math.isfinite(number)}  # ("1e400" is not)
         levels, usual = self.levels(), set(self._chips)
         self._put_field_away()
         if typed - set(levels):
