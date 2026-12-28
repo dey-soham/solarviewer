@@ -46,9 +46,10 @@ from .presets import AUTO_RANGES
 SAME_RANGE = "timeline/one_range", False
 SAME_RANGE_WORDS = "Same range for all images"
 SAME_RANGE_TIP = (
-    "<qt>One range for all the images, so that their brightness can be compared: as you step through them, as "
-    "they play, and in All images. It holds what the range chosen above gives each of them; one set by hand is kept.<br>"
-    "Off: each image has its own</qt>"
+    "On: all images have one range, so that their brightness can be compared, as you step through them, as they "
+    "play and in All images. It holds what the rule above gives each of them; one set by hand stays.\n"
+    "Off: each has its own.\n"
+    "An image in another unit, or of another Stokes product, always has its own."
 )
 RULES = (*AUTO_RANGES, "zero_max", "zero_p99.5")  # what a range is found by from an image alone
 WHOLE = View((1, 1), (-0.5, 0.5), (-0.5, 0.5), (1, 1), (), "")  # (of the values, not for a picture)
@@ -210,9 +211,14 @@ class OneRange(QObject):
         """The rule that one range is found by, None where there is none: each
         image has its own, or the range is a given one."""
         pane = self._pane
+        return pane.range_rule if self._holds_here() and pane.range_rule in RULES else None
+
+    def _holds_here(self):
+        """Whether what is on screen is drawn in a range that others have, too."""
+        pane = self._pane
         if not pane.range_locked or pane.current_image_data is None or pane.painted_composite() is not None:
-            return None
-        return pane.range_rule if pane.range_rule in RULES else None
+            return False
+        return pane.stretch_combo.currentText() != "zscale"  # (which finds one in each)
 
     def holds(self, path):
         """Whether the image ``path`` is one of those the range is of (of the
@@ -224,11 +230,14 @@ class OneRange(QObject):
 
     def _take_images(self, panes):
         """Take the images the ``panes`` step through. Whether there are several,
-        with those on their screens (not so while a folder is being listed)."""
+        with those on their screens (not so while a folder is being listed), that
+        can be read: those of a server are fetched one at a time, as one goes
+        to them."""
         taken = []
         for pane in panes:
             timeline = pane.timeline
-            if timeline.place(pane.plane if timeline.along_planes else pane.source_path()) < 0:
+            here = pane.plane if timeline.along_planes else pane.source_path()
+            if timeline.place(here) < 0 or timeline.on_server:
                 return False
             taken.append((pane, timeline.steps, read_as(pane)))
         if sum(len(steps) for _pane, steps, _how in taken) < 2:
@@ -285,16 +294,16 @@ class OneRange(QObject):
         """(What stands at the range while it is not of the image on screen
         alone, a tip that says more), "" for each where it is."""
         pane, panes = self._pane, self._panes()
-        if not pane.range_locked or pane.current_image_data is None:
-            return "", ""
         if panes[0] is not pane:
             return panes[0].one_range.words()
-        if len(panes) == 1 and len(pane.timeline.steps) < 2:
-            return "", ""  # (there is no other)
+        if not self._holds_here() or len(panes) == 1 and len(pane.timeline.steps) < 2:
+            return "", ""
         if self._rule() is None:
-            return "One range for all", "As it was set: it stays till another is chosen"
+            return "One for all", "As it was set: it stays till another is chosen"
         if self._side_by_side(panes):
-            return "One range for all", f"It holds the {len(panes)} images side by side"
+            return "One for all", f"It holds the {len(panes)} images side by side"
+        if any(one.timeline.on_server for one in panes):
+            return "One for all", "That of the image that was on screen: the others are on a server, to be fetched first"
         if not self._series:
             return "", ""
         found, count = self._found(pane.range_rule), sum(len(series.steps) for series in self._series)
@@ -307,7 +316,7 @@ class OneRange(QObject):
         if found[3]:
             names = ", ".join(found[3][:3]) + (" and others" if len(found[3]) > 3 else "")
             tip += f"\nLeft out, as {'it seems' if len(found[3]) == 1 else 'they seem'} broken: {names}"
-        return f"One range for all {found[2]:,} {what}", tip
+        return f"One for all {found[2]:,} {what}", tip
 
     @property
     def quiet_vanishes(self):
@@ -443,38 +452,35 @@ class ImageRangeMixin:
 
     Host attributes/methods used:
 
-    ``apply_auto_range``, ``cmap_combo``, ``_current_gamma``, ``keep_range_switch``, ``linked``, ``page``,
-    ``plot_image``, ``range_locked``, ``range_rule``, ``_shown_display``, ``stretch_combo``, ``take_range``,
-    ``timeline``
+    ``cmap_combo``, ``_current_gamma``, ``current_image_data``, ``keep_range_switch``, ``_light_the_rule``,
+    ``linked``, ``page``, ``plot_image``, ``range_locked``, ``range_rule``, ``_shown_display``, ``stretch_combo``,
+    ``take_range``, ``timeline``
     """
 
     # The rule the user chose for the range, which holds for the images stepped
     # to; None: each has the usual one of its kind (usual_range)
     range_chosen = None
 
-    def one_range_row(self):
-        """Under the switch: which range that is, and a way to see what vanishes in it."""
-        row = QWidget()
+    def log_offer(self):
+        """A row under the switch, there while the quiet images vanish in the
+        range of all: a way to see them."""
+        self._log_offer = row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        self._one_range_words = QLabel()
-        self._one_range_words.setObjectName("Meta")
-        self._log_link = link_button("Use the Log stretch", lambda: self.stretch_combo.setCurrentText("log"))
-        self._log_link.setToolTip("What is no burst cannot be seen in this range: with the stretch Log it can")
-        layout.addWidget(self._one_range_words)
+        why = QLabel("Quiet images vanish")
+        why.setObjectName("Caption")
+        why.setToolTip(f"The highest value of all is more than {VANISHES} times that of most images")
+        link = link_button("Use the Log stretch", lambda: self.choose_stretch("log"))
+        layout.addWidget(why)
+        layout.addWidget(link)
         layout.addStretch()
-        layout.addWidget(self._log_link)
         row.hide()
-        self._one_range_row = row
         return row
 
     def _say_one_range(self):
-        words, tip = self.one_range.words()
-        self._one_range_words.setText(words)
-        self._one_range_words.setToolTip(tip)
-        self._log_link.setVisible(self.one_range.quiet_vanishes)
-        self._one_range_row.setVisible(bool(words))
+        self._light_the_rule()
+        self._log_offer.setVisible(self.one_range.quiet_vanishes)
 
     def setup_one_range(self):
         """The switch is as the user left it, and does what it says from here on."""

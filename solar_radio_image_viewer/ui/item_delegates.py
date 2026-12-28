@@ -9,7 +9,7 @@ from PyQt5.QtCore import QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
 from PyQt5.QtWidgets import QComboBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
-from .icons import icon_pixmap
+from .icons import draw_icon
 from .styles import FONT_CAPTION, RADIUS_S, SPACE_M, SPACE_S, text_font, theme_manager
 
 ROW, HEADING, RULE = 28, 26, 9  # pixels: a row, a heading over some, a line between them
@@ -20,14 +20,10 @@ KIND_ROLE = Qt.AccessibleDescriptionRole  # Qt's for "separator" (QComboBox.inse
 
 def draw_mark(painter, name, where, token, size=MARK):
     """The icon ``name`` in the colour ``token``, in the middle of the QRectF
-    ``where``, sharp on the painter's screen."""
-    ratio = max(1, round(painter.device().devicePixelRatioF() + 0.49))
-    pixmap = icon_pixmap(name, size, theme_manager.palette[token], ratio=ratio)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
-    middle = where.center()
-    painter.drawPixmap(
-        QRectF(round(middle.x() - size / 2), round(middle.y() - size / 2), size, size), pixmap, QRectF(pixmap.rect())
-    )
+    ``where``."""
+    place = QRectF(0, 0, size, size)
+    place.moveCenter(where.center())
+    draw_icon(painter, name, place, theme_manager.palette[token])
 
 
 class ListRows(QStyledItemDelegate):

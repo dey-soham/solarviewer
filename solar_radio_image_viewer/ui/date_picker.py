@@ -20,9 +20,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .card import Popover
 from .icons import painted_icon
 from .styles import CONTROL_HEIGHT, FONT_CAPTION, RADIUS, set_tone, theme_manager
-from .widgets import Popover
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 FIRST_YEAR = 1990  # before any of the archives
@@ -191,7 +191,6 @@ class CalendarGrid(QWidget):
         hover = self._at(event.pos())
         if hover != self._hover:
             self._hover = hover
-            self.setCursor(Qt.PointingHandCursor if hover is not None else Qt.ArrowCursor)
             self.update()
 
     def leaveEvent(self, event):
@@ -400,13 +399,11 @@ class DateTimePopup(Popover):
         head.setSpacing(4)
         self.title_button = QPushButton()
         self.title_button.setObjectName("PickerTitle")
-        self.title_button.setCursor(Qt.PointingHandCursor)
         self.title_button.setToolTip("Choose the month or year")
         self.prev_button = QPushButton("‹")
         self.next_button = QPushButton("›")
         for button, tip in ((self.prev_button, "Earlier"), (self.next_button, "Later")):
             button.setObjectName("PickerArrow")
-            button.setCursor(Qt.PointingHandCursor)
             button.setToolTip(tip)
             button.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
         head.addWidget(self.title_button)
@@ -442,7 +439,6 @@ class DateTimePopup(Popover):
             widget.setVisible(with_time)
         self.done_button = QPushButton("Done")
         self.done_button.setObjectName("PrimaryButton")
-        self.done_button.setCursor(Qt.PointingHandCursor)
         self.done_button.setDefault(True)
         foot.addWidget(self.now_button)
         foot.addWidget(self.done_button)

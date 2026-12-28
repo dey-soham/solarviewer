@@ -19,7 +19,7 @@ One sign has one meaning, everywhere:
 
 from PyQt5.QtGui import QFontDatabase, QFont
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt5.QtWidgets import QAbstractButton, QApplication
 
 from ..utils.saved_settings import saved
 from .icons import get_resource_path, icon_url, svg_url
@@ -133,7 +133,7 @@ ROLES = {
     "PrimaryButton": "the one main action of a window or dialog, filled with the accent",
     "GhostButton": "a quiet button, no ground until the pointer is on it: Cancel, Reset, \"Run in background\"",
     "LinkButton": "a text button that goes somewhere (\"RMS box…\"; flush=\"true\": its text lines up "
-    "with the text above and below it)",
+    "with the text above and below it; inline=\"true\": no higher than its text)",
     "SmallLink": "the same in small type (\"Clear cache\")",
     "IconOnlyNBGButton": "a quiet button that is an icon",
     "RowButton": "a small one, in a row of a list",
@@ -156,6 +156,7 @@ ROLES = {
     "FoldHeading": "a QToolButton: a heading that folds what is under it (ui.controls.Section)",
     "PickerTitle": "the month and year over the date picker",
     "PickerArrow": "its earlier and later buttons",
+    "Value": "the QLineEdit at the right of a slider: words, until the pointer comes to change them",
     # What is on or off, and one of a few
     "Switch": "on or off, at once: ui.controls.Switch, or a QCheckBox drawn as one",
     "SmallCheck": "a QCheckBox in small type",
@@ -194,7 +195,7 @@ ROLES = {
     "Notice": "a QFrame over the foot of the image that says for a while what was done (ui/notice.py)",
     "OverlayCard": "a QFrame, the card of what is being waited for (ui/background.py), in a QDialog that is",
     "Clear": "nothing but what is in it",
-    "Popover": "ui.widgets.Popover, a small window over the page (it paints its ground)",
+    "Popover": "ui.card.Popover, a small window over the page (it paints its ground)",
     "PickerRule": "the line over the date picker's time",
     "CommandPalette": "the QFrame of the command palette: a field over a list its delegate paints",
     "FocusRing": "the QFrame round the control that Tab came to (ui/focus_ring.py)",
@@ -418,6 +419,7 @@ DARK_PALETTE = _with_old_names(
     shadow="rgba(0, 0, 0, 0.55)",
     pane_colors=PANE_COLORS_DARK,
     curve_colors=CURVE_COLORS_DARK,
+    curve=CURVE_COLORS_DARK[0],
 )
 LIGHT_PALETTE = _with_old_names(
     LIGHT_TOKENS,
@@ -432,6 +434,7 @@ LIGHT_PALETTE = _with_old_names(
     shadow="rgba(27, 29, 34, 0.18)",
     pane_colors=PANE_COLORS_LIGHT,
     curve_colors=CURVE_COLORS_LIGHT,
+    curve=CURVE_COLORS_LIGHT[0],
 )
 
 
@@ -596,14 +599,14 @@ def _grounds(p):
         background-color: transparent;
         border: none;
         margin: 0px;
-        padding: {SPACE_XL}px 0px 0px 0px;
+        padding: {SPACE_XL + 2}px 0px 0px 0px;  /* the title, and 8px as under every heading */
         font-size: {FONT_SECTION}pt;  /* the title's: Qt draws it in the box's font */
         font-weight: {WEIGHT_SEMIBOLD};
     }}
     QGroupBox::title {{
         subcontrol-origin: padding;
         subcontrol-position: top left;
-        left: 0px;
+        left: -2px;  /* (Qt sets it off by as much from the rows under it) */
         top: 0px;
         padding: 0px;
         color: {p['text']};
@@ -955,6 +958,9 @@ def _buttons(p):
         width: 14px;
         height: 14px;
     }}
+    QToolButton::menu-arrow:disabled {{
+        image: {arrow_off};
+    }}
     QToolBar {{
         background-color: {p['window']};
         border: none;
@@ -1014,6 +1020,9 @@ def _buttons(p):
     /* The first thing on a line: its text lines up with the lines above and below */
     QPushButton#LinkButton[flush="true"] {{
         padding-left: 0px;
+    }}
+    QPushButton#LinkButton[inline="true"] {{
+        min-height: 0px;
     }}
     QPushButton#SmallLink {{
         font-size: {FONT_CAPTION}pt;
@@ -1110,7 +1119,13 @@ def _choices(p):
     }}
     /* (a bar too narrow for all that is in it: pipeline/view_dynamic_spectra_GUI.py) */
     QFrame#CanvasBar[tight="true"] QWidget#Segmented QPushButton {{
+        padding: 0px 5px;
+    }}
+    QFrame#CanvasBar[tight="true"] QWidget#Segmented QToolButton {{
         padding: 0px 6px;
+    }}
+    QFrame#CanvasBar[tight="true"] > QPushButton {{
+        padding: 0px {SPACE_S}px;
     }}
     QWidget#Segmented QLabel {{
         color: {p['text_3']};
@@ -1169,6 +1184,20 @@ def _fields(p):
         background-color: transparent;
         border-color: {p['line']};
         color: {p['text_off']};
+    }}
+    /* (the number beside a slider: words, until the pointer comes to it) */
+    QLineEdit#Value {{
+        background-color: transparent;
+        border-color: transparent;
+        padding: 0px {SPACE_XS}px;
+    }}
+    QLineEdit#Value:hover {{
+        border-color: {p['edge']};
+    }}
+    QLineEdit#Value:focus {{
+        background-color: {p['field']};
+        border-color: {p['accent_text']};
+        padding: 0px {SPACE_XS - 1}px;
     }}
     /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
        strength of the colour a field has here, too faint to read. Two words
@@ -1905,6 +1934,10 @@ def _bars_of_progress(p):
     QStatusBar::item {{
         border: none;
     }}
+    /* (the corner that sizes a window stays, without Qt's dots) */
+    QSizeGrip {{
+        border: none;
+    }}
 """
 
 
@@ -2002,19 +2035,20 @@ def get_matplotlib_params(palette, is_dark=True):
     application's font."""
     from ..processing.plot_style import font_params
 
+    ink = palette["text_2"]
     return {
         **font_params(),
-        "figure.facecolor": palette["window"] if is_dark else palette["plot_bg"],
-        "figure.edgecolor": palette["border"],
-        "axes.facecolor": palette["plot_bg"],
-        "axes.edgecolor": palette["plot_text"],
-        "axes.labelcolor": palette["plot_text"],
-        "xtick.color": palette["plot_text"],
-        "ytick.color": palette["plot_text"],
-        "grid.color": palette["plot_grid"],
-        "text.color": palette["plot_text"],
-        "legend.facecolor": palette["plot_bg"],
-        "legend.edgecolor": palette["border"],
+        "figure.facecolor": palette["window"] if is_dark else palette["canvas"],
+        "figure.edgecolor": palette["line"],
+        "axes.facecolor": palette["canvas"],
+        "axes.edgecolor": ink,
+        "axes.labelcolor": ink,
+        "xtick.color": ink,
+        "ytick.color": ink,
+        "grid.color": palette["line"],
+        "text.color": ink,
+        "legend.facecolor": palette["canvas"],
+        "legend.edgecolor": palette["line"],
         "axes.linewidth": 1.4,
         "font.size": 12,
     }
@@ -2199,34 +2233,8 @@ def set_tone(widget, tone):
 
 
 def set_hand_cursor(widget):
-    """Give every button and other interactive control under ``widget`` the
-    pointing-hand cursor."""
-    from PyQt5.QtWidgets import (
-        QAbstractButton,
-        QComboBox,
-        QMenu,
-        QMenuBar,
-        QTabBar,
-        QHeaderView,
-        QSlider,
-        QAbstractSpinBox,
-    )
-
-    if isinstance(
-        widget,
-        (
-            QAbstractButton,
-            QComboBox,
-            QMenu,
-            QMenuBar,
-            QTabBar,
-            QHeaderView,
-            QSlider,
-            QAbstractSpinBox,
-        ),
-    ):
-        widget.setCursor(Qt.PointingHandCursor)
-
-    for child in widget.children():
-        if isinstance(child, QWidget):
-            set_hand_cursor(child)
+    """Show the pointing hand over the links under ``widget``. It says that
+    something goes somewhere: every other control has the arrow."""
+    for button in (widget, *widget.findChildren(QAbstractButton)):
+        if button.objectName() in ("LinkButton", "SmallLink"):
+            button.setCursor(Qt.PointingHandCursor)

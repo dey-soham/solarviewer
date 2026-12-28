@@ -696,7 +696,7 @@ class PaneTimeline(QObject):
             timeless = f"{self._pane.planes().kind.lower()}s of the cube"
         elif line is not None:
             timeless = "without times"
-        elif self._on_server:
+        elif self.on_server:
             timeless = "on a server"
         else:  # (of few images they are known at once)
             timeless = "reading the times…" if len(self.steps) >= MANY else " "
@@ -727,7 +727,7 @@ class PaneTimeline(QObject):
         return self.along_planes or self._others
 
     @property
-    def _on_server(self):
+    def on_server(self):
         """Whether the images are on a server: only the one shown is here,
         with all its planes."""
         return self._pane._is_remote_mode and not self.along_planes
@@ -993,7 +993,7 @@ class PaneTimeline(QObject):
     def _show_caption(self):
         """What the curve is of, at its beginning."""
         strip, pane, curve = self.strip, self._pane, None if self._of is None else self._curve.of(self._of, self.steps)
-        if self._on_server:
+        if self.on_server:
             strip.set_caption("")  # (there is none)
             return
         name, of, tip = QUANTITIES[self.quantity].label, self._region_name(), CURVES[self.quantity]
@@ -1124,7 +1124,7 @@ class PaneTimeline(QObject):
         if track.at_highest:
             lines.append("The highest point: a click goes there")
         side = round(Bubble.PICTURE * track.devicePixelRatioF())
-        self.strip.show_bubble(place, lines, picture and _small(picture, side), not self._on_server)
+        self.strip.show_bubble(place, lines, picture and _small(picture, side), not self.on_server)
 
     def _picture_made(self, _job):
         if self._hovered >= 0 and not self._seen:
@@ -1159,7 +1159,7 @@ class PaneTimeline(QObject):
 
     def _mark_part(self, part):
         """Only the images from one place to another are played, or all."""
-        if part is not None and self._on_server:
+        if part is not None and self.on_server:
             self._pane.show_status_message(self._player.why_not(self._pane))
             return
         self._player.set_part(part and tuple(self.steps[place] for place in part))

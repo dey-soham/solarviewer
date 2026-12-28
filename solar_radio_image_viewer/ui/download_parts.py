@@ -260,7 +260,7 @@ class Timeline(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme_manager.palette["accent"]))
+        painter.setBrush(QColor(theme_manager.palette["curve"]))
         width, y, h, gap = self.width(), 3, 6, 3
         if self.positions is not None:
             for p in self.positions:
