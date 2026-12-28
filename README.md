@@ -49,7 +49,7 @@ New to it? **Try an example** on the start page makes a burst for you to practis
 
 - **Regions** — Statistics, histogram and flux density of rectangles and ellipses, turned ones too, each with its name and all of them in a table; region files of CASA and DS9 in and out
 - **Light curves and spectra** — Through all images of a folder: light curves, spectra, the dynamic spectrum of a region, time–distance maps with speeds, and the position of a source
-- **Fit a source** — A 2D Gaussian, with the size deconvolved from the beam
+- **Fit a source** — A 2D Gaussian, with its size without the blur of the beam (deconvolved) too
 - **Ruler and profile** — Distances, and cuts saved as CSV with pixel and sky positions
 - **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
 
