@@ -226,7 +226,7 @@ class StatusLine(status_line.StatusLine):
             readout = self._readout = None  # (it is in a tab behind, or closed)
         looked_at = "" if pane is None else next(filter(None, (other.looked_at() for other in pane.page.panes)), "")
         if looked_at:
-            self.pointed.show_words([Word("", looked_at)])
+            self.pointed.show_line(looked_at, of_it=True)
         elif readout is None or self._left.isActive() and readout.pane.page.player.playing:
             self.pointed.show_line(tool_line(pane))
         else:
