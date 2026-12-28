@@ -133,6 +133,9 @@ class Step:
         """Whether it is being done at this moment: the next card waits for the end."""
         return False
 
+    def made_way(self, window):
+        """The card made way for a dialog of the ``window``, or for its finder."""
+
     def more(self, now):
         """(words, what they do) of a link under what it says, or None."""
         return None
@@ -354,7 +357,7 @@ class Save(Step):
     title = "Save"
 
     def __init__(self):
-        self.left = 0  # how many dialogs were closed while this card was up
+        self._dialogs = 0  # how many came while this card was up
 
     def place(self, now):
         return now.place(now.page.header.save_button)
@@ -369,7 +372,10 @@ class Save(Step):
         return "Press Save: it shows the figure first"
 
     def state(self, now):
-        return self.left
+        return self._dialogs
+
+    def made_way(self, window):
+        self._dialogs += 1
 
     def of(self, now):
         return None
@@ -397,8 +403,10 @@ class FindACommand(Step):
         return "Press Ctrl+K, and type"
 
     def state(self, now):
-        self._found = self._found or now.window.command_palette is not None
         return self._found
+
+    def made_way(self, window):
+        self._found = self._found or window.command_palette is not None
 
     def of(self, now):
         return None
@@ -728,12 +736,11 @@ class FirstSteps(QObject):
                 self._made_way = True
                 self.card.hide()
                 self._shade.hide()
+                if self.step is not None:
+                    self.step.made_way(self._window)
             return
         now = Now(self._window)
-        if self._made_way:
-            self._made_way = False
-            if isinstance(self.step, Save):
-                self.step.left += 1
+        self._made_way = False
         if not now.has_image and self.step is not self._begin:
             if not is_busy() or self.step is None:  # (else an image is on its way)
                 self._go_to(self._begin, now)
@@ -749,9 +756,11 @@ class FirstSteps(QObject):
         self._show(now)
 
     def _in_a_dialog(self):
-        """Whether the window waits for an answer, or another of the program is in front."""
+        """Whether the window waits for an answer, another of the program is in front, or
+        a command is looked for."""
         front = QApplication.activeModalWidget() or QApplication.activeWindow()
-        return front is not None and front is not self._window and front.windowType() != Qt.Popup
+        in_front = front is not None and front is not self._window and front.windowType() != Qt.Popup
+        return in_front or self._window.command_palette is not None
 
     def _see_what_is_done(self, now):
         step = self.step
