@@ -561,7 +561,6 @@ class PathSuggestions(QFrame):
         self.list.setTextElideMode(Qt.ElideMiddle)
         self.list.setUniformItemSizes(True)
         self.list.setMouseTracking(True)
-        self.list.setCursor(Qt.PointingHandCursor)
         self.list.itemClicked.connect(lambda item: self.chosen.emit(self.list.row(item)))
         layout.addWidget(self.list)
         self.hide()
@@ -644,7 +643,6 @@ class PathBar(QFrame):
     def _segment(self, text, target):
         button = QPushButton(no_key(text))
         button.setObjectName("PathSegment")
-        button.setCursor(Qt.PointingHandCursor)
         button.setFocusPolicy(Qt.NoFocus)
         button.setAutoDefault(False)
         button.setProperty("target", target)
@@ -983,7 +981,6 @@ class PlaceRow(QPushButton):
     def __init__(self, icon_name, text, path, current=False, parent=None, where="", where_end=False):
         super().__init__(parent)
         self.setObjectName("PlaceRow")
-        self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
         self.setAutoDefault(False)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -1839,7 +1836,6 @@ class DetailsPanel(QFrame):
         block.addWidget(heading)
         self.read_button = QPushButton("Read header")
         self.read_button.setAutoDefault(False)
-        self.read_button.setCursor(Qt.PointingHandCursor)
         self.read_button.setToolTip("Telescope, time, frequency, unit and beam, without opening the image")
         self.read_button.clicked.connect(self.readRequested.emit)
         button_row = QHBoxLayout()
@@ -1862,7 +1858,6 @@ class DetailsPanel(QFrame):
         layout.addStretch()
 
         self.auto_switch = Switch("Read headers automatically")
-        self.auto_switch.setCursor(Qt.PointingHandCursor)
         self.auto_switch.setToolTip("Read the header of each FITS file as it is selected")
         panel.addWidget(self.auto_switch)
         self.show_nothing()

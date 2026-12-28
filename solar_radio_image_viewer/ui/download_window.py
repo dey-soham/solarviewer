@@ -54,7 +54,7 @@ from .download_parts import (
 )
 from .geometry import available_size
 from .icons import set_icon
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
 from .widgets import ScrollPage, elided_path, foot_buttons, kicker, kicker_row, link_button, rule
 
 logger = logging.getLogger(__name__)
@@ -192,11 +192,10 @@ class FolderField(QFrame):
         self._base = self._added = ""
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
-        self.label = set_mono(QLabel())
+        self.label = QLabel()
         self.label.setTextFormat(Qt.RichText)
         self.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.label)
-        self.setCursor(Qt.PointingHandCursor)
 
     def show_folder(self, base, added):
         self._base, self._added = base, added
@@ -275,7 +274,6 @@ class SwitchText(QLabel):
         self._switch = switch
         if role:
             self.setObjectName(role)
-        self.setCursor(Qt.PointingHandCursor)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):

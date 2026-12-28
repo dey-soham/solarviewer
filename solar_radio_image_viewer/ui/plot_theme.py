@@ -1,28 +1,56 @@
 """
-Plot chrome in the theme's colours, for Matplotlib figures embedded in a
-window: backgrounds, frames, ticks, labels, grids and legends. What a plot
-shows (colormaps, data lines) is the plot's own business and stays as it is.
+The plots of the windows in the theme's colours, those of Matplotlib and those
+of pyqtgraph alike: a card in a line, small numbers in the colour of labels,
+the names of the axes a step quieter, a grid of the same line. What a plot
+shows (colormaps, curves) is its own business: ``curve`` and ``curve_colors``
+of the palette are for that, and the accent never is.
 
 Matplotlib's rcParams only reach figures made after they are set, so a figure
 that lives through a theme change calls ``follow_theme``.
 """
 
+import pyqtgraph as pg
+
 from .icons import set_icon
-from .styles import theme_manager, themed
-
-FONT_SIZE = 9  # of the text of a plot in a tool window
+from .styles import FONT_BODY, FONT_CAPTION, text_font, theme_manager, themed
 
 
-def style_axes(ax, palette=None, font_size=FONT_SIZE):
-    """``ax``'s frame, ticks, labels, title, grid and legend in the theme."""
+def style_plot(plot, palette, sides=("left", "bottom")):
+    """A plot of pyqtgraph (its PlotWidget): its ground and frame, and its axes
+    at ``sides``, whose names keep their words."""
+    plot.setBackground(palette["window"])
+    frame = plot.getViewBox()
+    frame.setBackgroundColor(palette["surface"])
+    frame.setBorder(pg.mkPen(palette["line"], width=1))
+    for side in sides:
+        axis = plot.getAxis(side)
+        style_axis(axis, palette)
+        axis.setLabel(axis.labelText, **name_style(palette))
+
+
+def style_axis(axis, palette):
+    """An axis of pyqtgraph: its values, and no line of its own."""
+    axis.setPen(pg.mkPen(None))
+    axis.setTextPen(palette["text_2"])
+    axis.setTickFont(text_font(FONT_CAPTION))
+    axis.setStyle(tickLength=0, tickAlpha=0, tickTextOffset=8)  # (a tick of no length is a dot)
+
+
+def name_style(palette):
+    """What the ``setLabel`` of such an axis takes for its name."""
+    return {"color": palette["text_3"], "font-size": f"{FONT_CAPTION}pt"}
+
+
+def style_axes(ax, palette=None, font_size=FONT_CAPTION):
+    """The frame, ticks, labels, title, grid and legend of Matplotlib's ``ax``."""
     p = palette or theme_manager.palette
-    ax.set_facecolor(p["canvas"])
-    ax.title.set_color(p["text_2"])
-    ax.title.set_fontsize(font_size + 1)
+    ax.set_facecolor(p["surface"])
+    ax.title.set_color(p["text"])
+    ax.title.set_fontsize(font_size + FONT_BODY - FONT_CAPTION)
     for axis in (ax.xaxis, ax.yaxis):
         axis.label.set_color(p["text_3"])
         axis.label.set_fontsize(font_size)
-    ax.tick_params(which="both", colors=p["text_2"], labelsize=font_size - 1, width=0.6)
+    ax.tick_params(which="both", colors=p["text_2"], labelsize=font_size, width=0.6)
     for spine in ax.spines.values():
         spine.set_color(p["line"])
         spine.set_linewidth(0.8)
@@ -30,24 +58,24 @@ def style_axes(ax, palette=None, font_size=FONT_SIZE):
         line.set_color(p["line"])
     legend = ax.get_legend()
     if legend is not None:
-        legend.get_frame().set_facecolor(p["canvas"])
+        legend.get_frame().set_facecolor(p["surface"])
         legend.get_frame().set_edgecolor(p["line"])
         for text in legend.get_texts():
             text.set_color(p["text_2"])
 
 
-def style_figure(figure, palette=None, font_size=FONT_SIZE):
+def style_figure(figure, palette=None, font_size=FONT_CAPTION):
     """``figure`` and all its axes (colorbars too) in the theme."""
     p = palette or theme_manager.palette
     figure.patch.set_facecolor(p["window"])
     for ax in figure.axes:
         style_axes(ax, p, font_size)
     if figure._suptitle is not None:
-        figure._suptitle.set_color(p["text_2"])
-        figure._suptitle.set_fontsize(font_size + 1)
+        figure._suptitle.set_color(p["text"])
+        figure._suptitle.set_fontsize(font_size + FONT_BODY - FONT_CAPTION)
 
 
-def follow_theme(widget, figure, canvas, font_size=FONT_SIZE):
+def follow_theme(widget, figure, canvas, font_size=FONT_CAPTION):
     """Style ``figure`` now and on every theme change while ``widget`` exists.
     Call it again after drawing into new axes, or call ``style_figure``."""
 

@@ -164,7 +164,6 @@ def segmented(buttons, parent=None, stretch=False):
     for button in buttons:
         if hasattr(button, "toggled"):
             group.take(button)
-        button.setCursor(Qt.PointingHandCursor)
         if stretch:
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         layout.addWidget(button, 1 if stretch else 0)
@@ -181,7 +180,6 @@ def chips(boxes, parent=None):
     layout.setSpacing(SPACE_XS)
     for box in boxes:
         box.setObjectName("Chip")
-        box.setCursor(Qt.PointingHandCursor)
         layout.addWidget(box)
     return row
 

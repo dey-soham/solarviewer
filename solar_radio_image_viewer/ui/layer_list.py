@@ -291,7 +291,6 @@ class LayerRow(QFrame):
         super().__init__(block)
         self.setObjectName("LayerRow")
         self.setFixedHeight(ROW_HEIGHT)
-        self.setCursor(Qt.PointingHandCursor)
         self.line, self._block = None, block
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 0, 6, 0)

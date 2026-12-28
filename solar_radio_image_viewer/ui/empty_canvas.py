@@ -190,7 +190,6 @@ class _Way(QPushButton):
     def __init__(self, role, run, name, *lines):
         super().__init__()
         self.setObjectName(role)
-        self.setCursor(Qt.PointingHandCursor)
         self.setAutoDefault(False)
         self.run = run
         self.clicked.connect(lambda: self.run())
@@ -479,7 +478,6 @@ class EmptyCanvas(QWidget):
             if button is None:
                 button = QPushButton(help_.text)
                 button.setObjectName("GhostButton")
-                button.setCursor(Qt.PointingHandCursor)
                 button.setAutoDefault(False)
                 button.setToolTip(help_.line)
                 button.clicked.connect(lambda _=False, run=help_.run: run())
@@ -745,7 +743,6 @@ class SmallForm(QWidget):
         column.addWidget(self._head)
         self.button = QPushButton(small.start.text)
         self.button.setObjectName("LargeButton")
-        self.button.setCursor(Qt.PointingHandCursor)
         self.button.setAutoDefault(False)
         self.button.setToolTip(as_typed(joined(small.start.line, small.start.keys)))
         self.button.clicked.connect(lambda: small.start.run())
@@ -768,7 +765,6 @@ class SmallForm(QWidget):
         for path, tab in small.others[:OTHERS_SHOWN]:
             row = QPushButton(tab)
             row.setObjectName("OtherImage")
-            row.setCursor(Qt.PointingHandCursor)
             row.setAutoDefault(False)
             row.setToolTip(as_typed(path))
             row.clicked.connect(lambda _=False, p=path: self.pathRequested.emit(p))
