@@ -418,6 +418,10 @@ class ContoursMixin:
             self._contour_artists.append(legend)
         if self._contour_notes:
             self.show_status_message(self.contour_note())
+
+    def tell_contour_settings(self):
+        """The card or the window of the contours, where one is open, says what is on the
+        image now: other contours, or none."""
         for open_ in (self.overlay_cards.get("contours"), self.settings_windows.get("contours")):
             if open_ is not None and open_.isVisible():
                 open_.show_image()
@@ -432,6 +436,7 @@ class ContoursMixin:
         if self.show_contours_checkbox.isChecked():
             self.draw_contours(ax)
             self.case_contours(ax)
+        self.tell_contour_settings()
 
     @staticmethod
     def _goes_with_the_image(layer):
