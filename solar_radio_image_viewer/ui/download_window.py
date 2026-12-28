@@ -49,15 +49,15 @@ from .download_parts import (
     QuietText,
     Timeline,
     _duration_text,
-    _escape,
-    _label,
-    _muted,
     _short_home,
-    _size_text,
     abandon,
     add_log_line,
     ask_in_background,
+    escaped,
+    in_colour,
     render_log,
+    role_label,
+    size_text,
 )
 from .errors import ask, message_box, show_error
 from .geometry import bring_forward
@@ -91,7 +91,7 @@ DISK_FULL = re.compile(r"No space left on device|Errno 28|Disk quota exceeded|no
 
 def link(target, text):
     """``text`` as a link of a rich text label, never broken over two lines."""
-    text = _escape(text).replace(" ", "&nbsp;")
+    text = escaped(text).replace(" ", "&nbsp;")
     return f"<a href='{target}' style='color:{theme_manager.palette['accent_text']};text-decoration:none'>{text}</a>"
 
 
@@ -109,7 +109,7 @@ def facts(text):
 def aside(text):
     """"· text" in rich text, muted, after the fact that it belongs to: it never
     begins a line."""
-    return _muted(f"\u00a0· {text}", theme_manager.palette["text_3"])
+    return in_colour(f"\u00a0· {text}", theme_manager.palette["text_3"])
 
 
 def read_time(text, form):
@@ -429,7 +429,7 @@ class DownloadSide(WorkSide):
     def _note_of_two_lines():
         """Small text under a field, with room for two lines: what comes after it
         does not move with what it says."""
-        note = _label("two\nlines", role="Hint")
+        note = role_label("two\nlines", role="Hint")
         note.setWordWrap(True)
         note.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         note.ensurePolished()  # (its font is the style sheet's)
@@ -527,7 +527,7 @@ class DownloadSide(WorkSide):
         head.setSpacing(SPACE_XS)
         row = QHBoxLayout()
         row.setSpacing(SPACE_S)
-        self.count_label = _label(role="Title")
+        self.count_label = role_label(role="Title")
         self.archive_spinner = Spinner(16)
         self.archive_spinner.setToolTip("Asking the archive what it holds")
         row.addWidget(self.count_label)
@@ -546,7 +546,7 @@ class DownloadSide(WorkSide):
         grid.setColumnStretch(1, 1)
         self.summary_values = {}
         for row, name in enumerate((*self.DETAILS, "Already here")):
-            label, value = _label(name, "Label"), LinkText()
+            label, value = role_label(name, "Label"), LinkText()
             grid.addWidget(label, row, 0, Qt.AlignTop)
             grid.addWidget(value, row, 1)
             self.summary_values[name] = (label, value)
@@ -694,8 +694,8 @@ class DownloadSide(WorkSide):
             free = self._here[1]["free_mb"] if self._here and self._here[0] == self._here_key else None
             if free is None or not size_mb or size_mb < free:
                 return ""
-            said = f"The folder's disk has only {_size_text(free)} free"
-        return f"{_escape(said)}. {link('elsewhere', 'Save in another folder')}"
+            said = f"The folder's disk has only {size_text(free)} free"
+        return f"{escaped(said)}. {link('elsewhere', 'Save in another folder')}"
 
     def _folder_problem(self):
         """Why nothing can be saved in the folder, or ""."""
@@ -837,7 +837,7 @@ class DownloadSide(WorkSide):
         column.setSpacing(SPACE_L)
         head = QHBoxLayout()
         self.progress_kicker = kicker("")
-        self.elapsed_label = _label(role="Caption")
+        self.elapsed_label = role_label(role="Caption")
         self.elapsed_label.setToolTip("How long it has taken so far, in minutes and seconds")
         head.addWidget(self.progress_kicker)
         head.addStretch(1)
@@ -845,8 +845,8 @@ class DownloadSide(WorkSide):
         column.addLayout(head)
         said = QVBoxLayout()
         said.setSpacing(SPACE_XS)
-        self.progress_count = _label(role="Title")
-        self.progress_said = _label()
+        self.progress_count = role_label(role="Title")
+        self.progress_said = role_label()
         self.outcome_label = LinkText()  # what became of a download that has ended
         self.together_label = LinkText()  # what more one can do with it
         for label in (self.progress_count, self.progress_said, self.outcome_label, self.together_label):
@@ -956,7 +956,7 @@ class DownloadSide(WorkSide):
     def _succeeded(self, files, trouble=""):
         """``files`` have come, not without ``trouble``, in sentences."""
         self.files = list(files)
-        self._ended("done", _escape(trouble), "warning" if trouble else None)
+        self._ended("done", escaped(trouble), "warning" if trouble else None)
         count = plural(len(files), self.RESULTS)
         self.download_button.setText("Download again")
         where = files[0] if len(files) == 1 else os.path.dirname(files[0])
@@ -1148,7 +1148,7 @@ class GetData(WorkSides):
         row = QHBoxLayout(ways)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SPACE_M)
-        row.addWidget(_label("At this time", "Label"))
+        row.addWidget(role_label("At this time", "Label"))
         self.way_links = []
         for name, tip, slot in (
             ("Solar activity", "The flares, radio bursts and mass ejections of the day", self.open_solar_activity),
@@ -1330,7 +1330,7 @@ def ask_about(window, closing):
         said += "while the window is minimised."
     else:
         said += f"in the background: the main window shows how far {'it is' if one else 'they are'}."
-    box = message_box(closing, QMessageBox.Question, title, _escape(said), buttons=QMessageBox.NoButton)
+    box = message_box(closing, QMessageBox.Question, title, escaped(said), buttons=QMessageBox.NoButton)
     stop = box.addButton("Stop and close", QMessageBox.DestructiveRole)
     background = box.addButton("Continue in the background", QMessageBox.AcceptRole)
     box.setDefaultButton(background)

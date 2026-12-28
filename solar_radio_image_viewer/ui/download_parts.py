@@ -143,14 +143,16 @@ def load_downloader(parent, label, libraries, module):
     return importlib.import_module(module)
 
 
-def _label(text="", role=None):
+def role_label(text="", role=None):
+    """A label that looks as the ``role`` (an object name of ui.styles) says."""
     label = QLabel(text)
     if role:
         label.setObjectName(role)
     return label
 
 
-def _size_text(mb):
+def size_text(mb):
+    """How large ``mb`` megabytes are, in words; None: it is not known."""
     if mb is None:
         return "size varies"
     if mb >= 1024 ** 2:
@@ -179,12 +181,14 @@ def _short_home(path):
     return path
 
 
-def _escape(text):
+def escaped(text):
+    """``text`` as it is, within rich text."""
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _muted(text, color):
-    return f"<span style='color:{color}'>{_escape(text)}</span>"
+def in_colour(text, color):
+    """``text`` as it is, in this ``color``, within rich text."""
+    return f"<span style='color:{color}'>{escaped(text)}</span>"
 
 
 class SteadyCombo(QComboBox):
@@ -293,7 +297,7 @@ class FolderField(QFrame):
         palette = theme_manager.palette
         # (as dim as the rest while the form is locked)
         muted = palette["text_3" if self.isEnabled() else "text_off"]
-        self.label.setText(_escape(base) + _muted(added, muted))
+        self.label.setText(escaped(base) + in_colour(added, muted))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

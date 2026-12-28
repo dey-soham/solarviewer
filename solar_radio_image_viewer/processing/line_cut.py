@@ -57,6 +57,11 @@ def values_at(plane, x, y):
     proportion. NaN off the image (a 0 there would be a value, and a false
     baseline under a width), and beside a blank pixel."""
     nx, ny = plane.shape
+    here = (x >= -0.5) & (x <= nx - 0.5) & (y >= -0.5) & (y <= ny - 0.5)
+    if not here.all():
+        values = np.full(np.shape(x), np.nan)
+        values[here] = values_at(plane, x[here], y[here])  # (a line may begin far beside the image)
+        return values
     # (the outer half of a pixel at the edge has that pixel's value)
     inside_x, inside_y = np.clip(x, 0, nx - 1), np.clip(y, 0, ny - 1)
     left, low = np.floor(inside_x).astype(int), np.floor(inside_y).astype(int)
@@ -70,5 +75,4 @@ def values_at(plane, x, y):
                 part = weight * plane[column, row]
             # (a blank without weight, but for rounding, blanks nothing)
             values += np.where(weight > 1e-9, part, 0.0)
-    values[(x < -0.5) | (x > nx - 0.5) | (y < -0.5) | (y > ny - 0.5)] = np.nan
     return values
