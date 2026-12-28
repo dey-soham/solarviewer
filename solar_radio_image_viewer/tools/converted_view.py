@@ -15,8 +15,8 @@ import traceback
 from contextlib import suppress
 from typing import NamedTuple, Optional
 
-from ..processing.image_meta import brightness_unit, own_view, sky_frame
-from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
+from ..processing.image_meta import brightness_unit, casa_obs_time, fits_header, is_fits, own_view, sky_frame
+from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit, why_not_in
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
@@ -83,13 +83,37 @@ class ConvertedViewMixin:
     ``native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
     while a converted image is loaded), ``_cached_imagename``,
     ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
-    ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
+    ``current_image_data``, ``current_rms_box``, ``current_wcs``, ``_go_over_to``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
     ``_note_planes``, ``on_visualization_changed``, ``page``, ``plane``, ``plane_count``,
     ``plane_shown``, ``planes``, ``_plane_to_read``, ``range_unit``,
     ``shown_name``, ``show_status_message``, ``_shown_display``,
     ``_temp_file_id``, ``value_unit``, ``_view_kind``
     """
+
+    lacks = "", ""  # why the image cannot be shown in the other sky frame, and in the other unit ("" if it can)
+
+    def note_what_it_lacks(self, path, shown):
+        """Find out what the image at ``path``, which is ``shown`` in a sky
+        frame and a unit, does not say that its conversions need. What it was
+        converted to it can go back from: the file is there."""
+        source = self.source_path(path)
+        frame, unit = own_view(source) if source != path else shown
+        header = fits_header(source) if is_fits(source) else None
+        turned = made = ""
+        if frame is not None and shown[0] == frame:
+            from ..coordinates.observer import why_not_turned
+
+            when = None if header else casa_obs_time(self.current_wcs)
+            turned = why_not_turned(source, header, when, to_solar=frame == "radec")
+        if unit is not None and shown[1] == unit:
+            made = why_not_in(source, header, "Jy/beam" if unit == "k" else "K")
+        self.lacks = turned, made
+
+    def why_not_in(self, to):
+        """Why the image cannot be shown in ``to`` ("radec", "solar", "jy" or
+        "k"), in words for the user; "" if it is, or can be."""
+        return "" if to in self._view_kind() else self.lacks[to in ("jy", "k")]
 
     def source_path(self, path=None):
         """The file the user opened: ``imagename`` (or ``path``), or the
@@ -145,6 +169,10 @@ class ConvertedViewMixin:
         if not self.copy_is_here(source):
             return False  # (a server's image, as is said)
         to = view[0] if view[0] != shown[0] else view[1]
+        why = self.why_not_in(view[0]) or self.why_not_in(view[1])
+        if why:  # (known since it was opened: nothing is tried)
+            self._say_it_cannot(FAILED[to], why, quiet)
+            return False
         looks = Kept(self._shown_display(), True), list(self.current_rms_box)
         back = view == self.native_view
         error = None
@@ -340,15 +368,17 @@ class ConvertedViewMixin:
     def _conversion_failed(self, text, error, quiet):
         """Say that a conversion failed (``text``), and why."""
         logger.error(text, exc_info=error)
+        self._say_it_cannot(text, reason(error), quiet, "".join(traceback.format_exception(error)))
+
+    def _say_it_cannot(self, text, why, quiet, detail=""):
         if quiet:
-            self.show_status_message(f"{text}. {reason(error)}")
+            self.show_status_message(f"{text}. {why}")
             return
         self.show_status_message(text)
-        detail = "".join(traceback.format_exception(error))
         if self.batch_refused is not None:  # (one of several: said with the others)
-            self.batch_refused.append((f"{text}. {reason(error)}", detail))
+            self.batch_refused.append((f"{text}. {why}", detail))
             return
-        show_error(self, text, reason(error), detail)
+        show_error(self, text, why, detail)
 
     def _reset_hpc_state(self):
         """Another image is to be shown: forget the views of this one."""

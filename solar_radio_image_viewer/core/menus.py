@@ -486,21 +486,23 @@ class MenusMixin:
         add("save figure", self.export_data,
             "Save the picture for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)", IMAGE_NEEDED)
         self.image_data_menu = data = self._submenu(menu, "save image data", IMAGE_NEEDED)
-        for name, slot, tip, needs in (
+        for name, slot, tip, needs, why in (
             ("save fits", self.export_as_fits,
-             "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes", IMAGE_NEEDED),
+             "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes", IMAGE_NEEDED, None),
             ("save casa image", self.export_as_casa_image,
-             "Save the image as a CASA image, with all its Stokes planes, in RA/Dec", IMAGE_NEEDED),
+             "Save the image as a CASA image, with all its Stokes planes, in RA/Dec", IMAGE_NEEDED, None),
             ("save channel", self.export_plane,
-             "Save the channel shown, alone, as FITS or a CASA image, with all its Stokes planes", CUBE_NEEDED),
+             "Save the channel shown, alone, as FITS or a CASA image, with all its Stokes planes", CUBE_NEEDED, None),
             ("save solar xy", self.export_as_hpc_fits,
-             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", (IN_SOLAR_XY, PLACE_NEEDED)),
+             "Save the Stokes product shown in helioprojective coordinates (Solar XY)", (IN_SOLAR_XY, PLACE_NEEDED),
+             lambda pane: pane.why_not_in("solar")),
             ("save kelvin", self.save_tb_map_as_fits,
-             "Save the image in brightness temperature (K), with all its Stokes planes", (IN_KELVIN, UNIT_NEEDED)),
+             "Save the image in brightness temperature (K), with all its Stokes planes", (IN_KELVIN, UNIT_NEEDED),
+             lambda pane: pane.why_not_in("k")),
             ("save part", self.save_sub_image,
-             "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED),
+             "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED, None),
         ):
-            self._add(data, name, slot, tip, needs)
+            self._add(data, name, slot, tip, needs, why=why)
         self.region_data_menu = files = self._submenu(menu, "save region files", REGIONS_NEEDED)
         self._add(files, "save regions", self.export_all_regions,
                   "All the regions on this image in one file: for CASA, for DS9, or a table of their numbers (CSV)",
@@ -604,14 +606,14 @@ class MenusMixin:
             if shown and shown != label:
                 getattr(pane, control).clicked.emit(False)
 
-        tips = {
-            "ra dec": "The image in equatorial coordinates (right ascension and declination)",
-            "solar xy": "The image in helioprojective coordinates, with the Sun's north up",
-            "jy/beam": "The values as a flux density in every beam",
-            "kelvin": "The values as a brightness temperature",
-        }
-        self._add(menu, name, self._with_pane(convert), tips[name], (IMAGE_NEEDED, needs),
-                  tick=lambda pane: getattr(pane, control).current_label() == label)
+        to, tip = {
+            "ra dec": ("radec", "The image in equatorial coordinates (right ascension and declination)"),
+            "solar xy": ("solar", "The image in helioprojective coordinates, with the Sun's north up"),
+            "jy/beam": ("jy", "The values as a flux density in every beam"),
+            "kelvin": ("k", "The values as a brightness temperature"),
+        }[name]
+        self._add(menu, name, self._with_pane(convert), tip, (IMAGE_NEEDED, needs),
+                  tick=lambda pane: getattr(pane, control).current_label() == label, why=lambda pane: pane.why_not_in(to))
 
     def _show_timelines(self):
         for page in self.tabs:

@@ -109,8 +109,8 @@ class LoadingMixin:
     ``_against``, ``_cached_imagename``,
     ``go_over_to_look``, ``_is_already_hpc``, ``contour_layers``,
     ``current_roi``, ``downsample_toggle``, ``empty_canvas``, ``give_up_measuring``,
-    ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
-    ``noaa_events_btn``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
+    ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``lacks``, ``measured_points``,
+    ``noaa_events_btn``, ``note_what_it_lacks``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
     ``schedule_plot``, ``session_waiting``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
@@ -435,16 +435,20 @@ class LoadingMixin:
     def _offer_conversions(self, path, stokes):
         """What the ``stokes`` product of the image ``path`` can be converted to, in
         the two switches of the header: nothing where the file does not say in which
-        unit or coordinates it is, and no unit of a ratio or an angle."""
+        unit or coordinates it is, and no unit of a ratio or an angle. What the image
+        lacks for the other unit or coordinates is said there."""
         frame, self.file_unit = own_view(path)
+        self.note_what_it_lacks(path, (frame, self.file_unit))
         unit = None if uses_rms(stokes) else self.file_unit
         self.tb_btn.setEnabled(unit is not None)
         if unit is not None:
             self.tb_btn.setText("FLUX" if unit == "k" else "TB")
+            self.tb_btn.offer(self.lacks[1])
         frame = frame if self.current_wcs is not None else None
         self.hpc_btn.setEnabled(frame is not None)
         if frame is not None:
             self.hpc_btn.setText("RA/DEC" if frame == "solar" else "HPC")
+            self.hpc_btn.offer(self.lacks[0])
 
     def on_stokes_changed(self, stokes):
         if not self.imagename:

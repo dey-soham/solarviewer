@@ -642,6 +642,9 @@ class ExportsMixin:
             unit = f"is in {unit_name(tab._current_bunit)}" if tab._current_bunit else "names no unit"
             toast(self, "Only an image in Jy/beam can be converted to K", f"This one {unit}.", tone="warning")
             return
+        if why := tab.why_not_in("k"):
+            toast(self, "The image cannot be saved in K", why, tone="warning")
+            return
         alone = _one_plane(tab)
         name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None, alone)
         if is_fits(tab.source_path()) and tab.imagename == tab.source_path() and shown == "k":
@@ -671,6 +674,9 @@ class ExportsMixin:
         in Solar X/Y whether it is shown so or not."""
         tab = self._tab_to_export()
         if tab is None:
+            return
+        if why := tab.why_not_in("solar"):
+            toast(self, "The image cannot be saved in Solar XY", why, tone="warning")
             return
         product = tab.stokes_combo.currentText()
         name = _export_name(
