@@ -324,17 +324,24 @@ class SessionsMixin:
                 planes, number = plane_to_show(path, state["plane"]["number"], state["plane"]["of"])
                 own["plane"] = {"number": number, "of": len(planes)}
             states.append({**state, **own})
+        self.show_side_by_side(states, files)
+
+    def show_side_by_side(self, states, files):
+        """Open the images of ``states``, a pane's entry in a session each, beside one
+        another in a new tab. Returns its page, None if none opened."""
         session = {"tabs": [{"layout": len(states), "active_pane": 0, "panes": states}]}
         self._restoring, self._before = True, self.session_state(Files())
         try:
-            opened = self._restore(session, files, False, f"{len(images)} images")
+            opened = self._restore(session, files, False, f"{len(states)} images")
         finally:
             self._restoring, self._before = False, None
-        if opened:
-            page = self.tab_widget.currentPage()
-            page.sync_all()  # (one of another size opened whole)
-            if len(page.panes) == len(images):
-                self.statusBar().showMessage(f"{len(images)} images side by side")
+        if not opened:
+            return None
+        page = self.tab_widget.currentPage()
+        page.sync_all()  # (one of another size opened whole)
+        if len(page.panes) == len(states):
+            self.statusBar().showMessage(f"{len(states)} images side by side")
+        return page
 
     def _open_kept_as(self, name, path, kept):
         """Open the session in the file ``path``, called ``name``, where the
