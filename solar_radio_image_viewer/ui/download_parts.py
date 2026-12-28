@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
 from .background import Cancelled, run_in_thread
 from .icons import set_icon
 from .item_delegates import KIND_ROLE, NOTE_ROLE
+from .saving import told_path
 from .styles import FIELD_INSET, FONT_CAPTION, SPACE_S, SPACE_XS, text_font, theme_manager
 from .timeline import EPOCH, Scale
 from .widgets import LinkedLabel, elided_path
@@ -143,14 +144,16 @@ def load_downloader(parent, label, libraries, module):
     return importlib.import_module(module)
 
 
-def _label(text="", role=None):
+def role_label(text="", role=None):
+    """A label that looks as the ``role`` (an object name of ui.styles) says."""
     label = QLabel(text)
     if role:
         label.setObjectName(role)
     return label
 
 
-def _size_text(mb):
+def size_text(mb):
+    """How large ``mb`` megabytes are, in words; None: it is not known."""
     if mb is None:
         return "size varies"
     if mb >= 1024 ** 2:
@@ -172,19 +175,14 @@ def _duration_text(seconds):
     return f"{hours:.1f} h" if hours < 48 else f"{round(hours / 24)} days"
 
 
-def _short_home(path):
-    home = os.path.expanduser("~")
-    if path == home or path.startswith(home + os.sep):
-        return "~" + path[len(home):]
-    return path
-
-
-def _escape(text):
+def escaped(text):
+    """``text`` as it is, within rich text."""
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _muted(text, color):
-    return f"<span style='color:{color}'>{_escape(text)}</span>"
+def in_colour(text, color):
+    """``text`` as it is, in this ``color``, within rich text."""
+    return f"<span style='color:{color}'>{escaped(text)}</span>"
 
 
 class SteadyCombo(QComboBox):
@@ -282,7 +280,7 @@ class FolderField(QFrame):
 
     def _write(self):
         metrics, room = self.label.fontMetrics(), max(0, self.label.width() - 2)
-        base = _short_home(self._base)
+        base = told_path(self._base)
         for added in (self._added, f"{os.sep}…{os.sep}{os.path.basename(self._added)}"):
             if metrics.horizontalAdvance(base + added) <= room:
                 break
@@ -293,7 +291,7 @@ class FolderField(QFrame):
         palette = theme_manager.palette
         # (as dim as the rest while the form is locked)
         muted = palette["text_3" if self.isEnabled() else "text_off"]
-        self.label.setText(_escape(base) + _muted(added, muted))
+        self.label.setText(escaped(base) + in_colour(added, muted))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

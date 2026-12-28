@@ -14,14 +14,15 @@ import threading
 from concurrent.futures import Future, wait
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
 
 from ..processing.conversions import Kind, kind_of
 from ..processing.fits_io import image_stem, is_casa_image, is_fits
+from ..utils.words import counted
 from .card import Card
 from .controls import Segments
 from .download_parts import ask_in_background
-from .open_image import choose_images
+from .open_image import choose_folder, choose_images
 from .recent_files import last_image_folder
 from .saving import told_path
 from .styles import SPACE_S, set_tone
@@ -45,12 +46,6 @@ def _plain(path):
     return os.path.normpath(path) if path else ""
 
 
-def how_many(images, noun=("image", "images")):
-    """"1 image", "59 images"."""
-    n = images if isinstance(images, int) else len(images)
-    return f"{n:,} {noun[n != 1]}"
-
-
 def beside(image, pattern="*.fits"):
     """The folder and the pattern of the images like ``image``, the one open
     in the main window: its folder, and the ending of its name. Without one,
@@ -64,17 +59,20 @@ def beside(image, pattern="*.fits"):
 
 def _scan_folder(future, folder, patterns):
     """Into ``future``: the first of the ``patterns`` that images in ``folder`` match,
-    and these; None for them if there is no such folder."""
-    folder, found = os.path.expanduser(folder), (patterns[0], [])
+    these, and why nothing can be said of them, or ""."""
+    folder, found = os.path.expanduser(folder), (patterns[0], [], "")
     try:
         for pattern in patterns:
             files = sorted(glob.glob(os.path.join(glob.escape(folder), pattern)))  # (one named "run [2]" is no pattern)
             files = [path for path in files if is_fits(path) or is_casa_image(path)]
             if files:
-                found = pattern, files
+                found = pattern, files, ""
                 break
         else:
-            found = patterns[0], [] if os.path.isdir(folder) else None
+            if not os.path.isdir(folder):
+                found = patterns[0], [], "There is no such folder"
+            elif not os.access(folder, os.R_OK | os.X_OK):
+                found = patterns[0], [], "You have no permission to look into this folder"
     except (OSError, ValueError):
         pass
     future.set_result(found)
@@ -118,7 +116,7 @@ class ImagesChoice(QObject):
         self.chosen = []
         self.which = FOLDER
         self._listed_of = None  # (folder, patterns) that _listed is, or will be, of
-        self._listed = []  # None if there is no such folder
+        self._listed, self._closed = [], ""  # and why there are none, if the folder cannot be read
         self._listing = None  # the Future of it, while it is under way
         self._known = {}  # path -> its Kind
         self._before = {}  # the same, until the files have been looked at once more
@@ -152,7 +150,7 @@ class ImagesChoice(QObject):
             return []
         if (self.folder, self.patterns) != self._listed_of:
             self._list((self.folder, self.patterns))
-        return self._listed or []
+        return self._listed
 
     @property
     def pattern(self):
@@ -178,8 +176,8 @@ class ImagesChoice(QObject):
             return "Choose the images"
         if self.which == FOLDER and not self.pattern:
             return "Say how the files are named, such as *.fits"
-        if self.which == FOLDER and self._listed is None:
-            return "There is no such folder"
+        if self.which == FOLDER and self._closed:
+            return self._closed
         return f"No image in {base(self.folder) or self.folder} is named {self.pattern}"
 
     def subject(self):
@@ -192,9 +190,9 @@ class ImagesChoice(QObject):
         if self.which == CHOSEN and files:
             folders = {os.path.dirname(path) for path in files}
             where = f"in {base(next(iter(folders)))}" if len(folders) == 1 else f"in {len(folders)} folders"
-            return f"{how_many(files)} {where}"
+            return f"{counted(len(files), 'image')} {where}"
         if files:
-            return f"{how_many(files)} in {base(self.folder) or self.folder}"
+            return f"{counted(len(files), 'image')} in {base(self.folder) or self.folder}"
         return "No images yet" if self.none_chosen() else self.trouble()
 
     def name(self):
@@ -202,7 +200,7 @@ class ImagesChoice(QObject):
         if self.which == FOLDER:
             return base(self.folder)
         files = self.files()
-        return base(files[0]) if len(files) == 1 else how_many(files) if files else ""
+        return base(files[0]) if len(files) == 1 else counted(len(files), "image") if files else ""
 
     # -------------------------------------------------------------- what they are
     def kinds(self):
@@ -242,7 +240,7 @@ class ImagesChoice(QObject):
 
     # ------------------------------------------------------------- listing a folder
     def _list(self, key):
-        self._listed_of, self._listed = key, []
+        self._listed_of, self._listed, self._closed = key, [], ""
         future = self._listing = Future()
         threading.Thread(target=_scan_folder, args=(future, *key), name="batch-scan", daemon=True).start()
         wait([future], timeout=SCAN_WAIT_S)
@@ -255,7 +253,7 @@ class ImagesChoice(QObject):
         if self._listing is not None:
             if not self._listing.done():
                 return False
-            pattern, self._listed = self._listing.result()
+            pattern, self._listed, self._closed = self._listing.result()
             if (self.folder, self.patterns) == self._listed_of:  # (else others are wanted by now)
                 self.patterns = (pattern,)
                 self._listed_of = self.folder, self.patterns
@@ -316,8 +314,7 @@ class ImagesChoice(QObject):
 
     def choose_folder(self):
         """Ask for a folder; whether one was chosen."""
-        folder = QFileDialog.getExistingDirectory(
-            self.window, "Choose the folder of the images", self.folder or last_image_folder())
+        folder = choose_folder(self.window, "Choose the folder of the images", self.folder)
         if folder:
             self.take_folder(folder)
         return bool(folder)
@@ -402,6 +399,6 @@ class ImagesChoice(QObject):
         if self._card is None:
             return
         files, trouble = self.files(), self.trouble()
-        self._found.setText("Reading the folder…" if self.waits() else trouble or f"{how_many(files)} found")
+        self._found.setText("Reading the folder…" if self.waits() else trouble or f"{counted(len(files), 'image')} found")
         set_tone(self._found, "warning" if trouble else None)
         self.folder_edit.setAccessibleDescription(told_path(self.folder))

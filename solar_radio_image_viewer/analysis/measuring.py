@@ -31,6 +31,7 @@ from ..processing.series import (
 )
 from ..processing.series_pool import WORKERS
 from ..ui.indicator import in_words
+from ..utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ ENOUGH = 32  # images, to know by them how long others will take
 
 def images(count):
     """"59 images"."""
-    return f"{count:,} image{'' if count == 1 else 's'}"
+    return counted(count, "image")
 
 
 class Job(NamedTuple):

@@ -7,7 +7,7 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.dates import date2num, num2date
 from matplotlib.figure import Figure
 
-from ..pipeline.spectra_common import value_text
+from ..pipeline.spectra_common import standing_alone, value_text
 from ..pipeline.spectra_figures import name_times
 from ..processing.figure_names import is_low, names_over
 from ..ui.plot_moves import PlotMoves
@@ -53,6 +53,9 @@ class XRayCurve(OwnWindow, PlotWindow):
         ax = figure.add_subplot()
         for colour, name, flux in self._channels:
             ax.plot(self._times, flux, color=colour, label=name, linewidth=1.0)
+            alone = standing_alone(np.isfinite(flux))
+            if len(alone):
+                ax.plot(self._times[alone], flux[alone], "o", color=colour, markersize=3)
         ax.set_yscale("log")
         ax.set_ylim(1e-9, 1e-2)  # X100
         letters = []
@@ -77,8 +80,8 @@ class XRayCurve(OwnWindow, PlotWindow):
         times = self._times
         at = min(max(int(np.searchsorted(times, x)), 1), len(times) - 1) if len(times) > 1 else 0
         at -= at > 0 and x - times[at - 1] < times[at] - x
-        apart = float(np.median(np.diff(times))) if len(times) > 1 else 0
-        if abs(times[at] - x) > 2 * apart:  # (nothing is known of so far from the next)
+        apart = float(np.median(np.diff(times))) if len(times) > 1 else 1 / 1440  # (a minute's, as a rule)
+        if not len(times) or abs(times[at] - x) > 2 * apart:  # (nothing is known of so far from the next)
             return [("", f"{num2date(x):%H:%M}", "UTC"), ("Flux", "no data")]
         words = [("", f"{num2date(times[at] + 1e-9):%H:%M{':%S' * (apart < 0.99 / 1440)}}", "UTC")]
         for _colour, name, flux in reversed(self._channels):  # (that which flares are classed by first)

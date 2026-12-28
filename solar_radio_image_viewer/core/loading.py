@@ -68,7 +68,7 @@ def why_not_shown(name, error):
     """(what to say of ``name``, an image or a Stokes of one, that ``error``
     kept from the screen, what to do about it), sentences for a box."""
     if isinstance(error, ImageNotShown):
-        return f"{name} cannot be shown. {error}", ""
+        return f"{name} cannot be shown. {error}", error.advice
     if isinstance(error, ImageUnreadable):
         return f"{name} could not be read.", (
             "Check that it is a FITS file or a CASA image, and that it is "
@@ -462,12 +462,12 @@ class LoadingMixin:
         unit = None if uses_rms(stokes) else self.file_unit
         self.tb_btn.setEnabled(unit is not None)
         if unit is not None:
-            self.tb_btn.setText("FLUX" if unit == "k" else "TB")
+            self.tb_btn.show_state("K" if unit == "k" else "Jy/beam")
             self.tb_btn.offer(self.lacks[1])
         frame = frame if self.current_wcs is not None else None
         self.hpc_btn.setEnabled(frame is not None)
         if frame is not None:
-            self.hpc_btn.setText("RA/DEC" if frame == "solar" else "HPC")
+            self.hpc_btn.show_state("Solar XY" if frame == "solar" else "RA/Dec")
             self.hpc_btn.offer(self.lacks[0])
 
     def on_stokes_changed(self, stokes):

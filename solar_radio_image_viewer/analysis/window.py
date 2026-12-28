@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QMenu,
     QPushButton,
     QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -30,7 +31,6 @@ from ..ui.messages import JobLine, job_bar, toast
 from ..ui.plot_window import MovesOnTop, add_files, add_moves, zoom_buttons, zoom_keys
 from ..ui.saving import why_not_written
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, themed
-from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ElidedLabel, keeps_its_room, segmented
 from ..ui.work_window import ViewWindow
 from .dynamic_spectrum import DynamicSpectrumPage
@@ -106,7 +106,7 @@ class _Foot(QFrame):
         self.setVisible(bool(text))
 
 
-class TimeSeriesWindow(ReadingOrder, ViewWindow):
+class TimeSeriesWindow(ViewWindow):
     """The one window of the main window ``viewer``."""
 
     def __init__(self, viewer):
@@ -147,14 +147,14 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         self.head.subject.setMode(Qt.ElideRight)
         self.card = MeasuredCard(self, self.model, lambda: self.page.open_image(), lambda: self.page.draw_region())
         # Each with the name of what a page says of it
-        self.copy_button = self.add_step("Copy", self.copy)
-        self.save_button = self.add_step("Save numbers…", self.save_data)
-        self.figure_button = self.add_step("Save figure…", self.export_figure, main=True)
+        self.copy_button = self.add_step("Copy", self.copy, icon="copy")
+        self.save_button = self.add_step("Save numbers…", self.save_data, icon="table")
+        self.figure_button = self.add_step("Save figure…", self.export_figure, icon="save")
         self.taking = {self.copy_button: "copies", self.save_button: "saves", self.figure_button: "exports"}
 
     def _build_choice(self):
         """What to see of it: a button for each page that these images can give."""
-        line = QWidget()
+        line = self._choice = QWidget()
         row = QHBoxLayout(line)
         row.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
         row.setSpacing(SPACE_M)
@@ -184,6 +184,33 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
         row.addWidget(self.whole_button)
         row.addWidget(self.zoom)
         return line
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._make_room()
+
+    def _make_room(self):
+        """The names of the pages can be read in a narrow window, too: first the buttons that zoom
+        out and in give way (the wheel does that, and the keys), then the longest of the names."""
+        row, spare = self._choice.layout(), self.zoom.findChildren(QToolButton)[1:3]
+        parts = [self._switch, self.zoom, *([] if self.whole_button.isHidden() else [self.whole_button])]
+        sides = row.contentsMargins()
+        room = self.width() - sides.left() - sides.right() - row.spacing() * (len(parts) - 1)
+
+        def over():
+            return sum(part.sizeHint().width() for part in parts) - room
+
+        for button, page in zip(self.page_buttons, self.pages):
+            button.setText(page.word)
+        there = over() + sum(button.sizeHint().width() for button in spare if button.isHidden()) <= 0
+        for button in spare:
+            button.setVisible(there)
+        for button, page in reversed([*zip(self.page_buttons, self.pages)]):
+            if page.short and over() > 0:
+                button.setText(page.short)
+        for part in parts:
+            part.updateGeometry()
+        row.activate()  # (at once: else one sees the names cut first)
 
     @property
     def page(self):
@@ -252,6 +279,7 @@ class TimeSeriesWindow(ReadingOrder, ViewWindow):
             button.setVisible(possible or page is self.page)
         self._switch.setVisible(sum(there) > 1 or any(there) and not self.page.possible())
         self.whole_button.setVisible(self.model.part is not None and any(there) and not self.page.plot.along_time)
+        self._make_room()
 
     def _show_head(self):
         """The first line, which says what is measured, and its card."""

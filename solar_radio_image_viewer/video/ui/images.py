@@ -6,7 +6,7 @@ What a video is of: the line at the head of the window, and the card that its
 import os
 import posixpath
 
-from PyQt5.QtWidgets import QButtonGroup, QComboBox, QFileDialog, QLabel, QLineEdit, QPushButton
+from PyQt5.QtWidgets import QButtonGroup, QComboBox, QLabel, QLineEdit, QPushButton
 
 from ...core.file_navigation import _own_pattern
 from ...processing.planes import cube_of
@@ -14,15 +14,16 @@ from ...processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ...ui.activity import ActivityLabel
 from ...ui.card import Card
 from ...ui.geometry import fit_width_to_text
-from ...ui.open_image import choose_image
+from ...ui.open_image import choose_folder, choose_image
 from ...ui.product_names import product_words
 from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
 from ...ui.widgets import NumberEdit, PathEdit, inline_unit, link_button, segmented
+from ...utils.words import counted
 from ..frame_data import THRESHOLD, why_no_product
 from ..titles import file_name, span_text
 from .composite_source import OWN_PRODUCTS
-from .helpers import beside, counted, is_image, offer, set_item_enabled
+from .helpers import beside, is_image, offer, set_item_enabled
 
 NO_IMAGES = "No images yet"
 CARD_WIDTH = 400
@@ -181,7 +182,7 @@ class ImagesMixin:
         self.stokes_picker = StokesPicker()
         self.stokes_combo = self.stokes_picker.combo
         self.rms_box = None  # (x1, x2, y1, y2), or None: along the bottom
-        self._stokes_words = card.add_row("Stokes", self.stokes_picker)
+        card.add_row("Stokes", self.stokes_picker)
 
         self.threshold_edit = NumberEdit(THRESHOLD)
         fit_width_to_text(self.threshold_edit, "000σ")
@@ -275,11 +276,8 @@ class ImagesMixin:
                 self.input_directory_edit.setText(folder)
                 self.preview_input_files()
             return
-        folder = QFileDialog.getExistingDirectory(
-            self,
-            "Choose the folder of the images",
-            self.get_smart_start_directory(self.input_directory_edit.text().strip()),
-        )
+        start = self.get_smart_start_directory(self.input_directory_edit.text().strip())
+        folder = choose_folder(self, "Choose the folder of the images", start)
         if folder:
             self._show_folder(folder)
             self.preview_input_files()

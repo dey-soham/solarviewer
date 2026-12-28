@@ -164,15 +164,16 @@ class UnderPointer(QObject):
 class StatusLine(QStatusBar):
     """``showMessage`` and ``currentMessage`` are Qt's: what was said last is
     known for as long as the caller wants, and seen for some seconds. What is
-    under the pointer goes to ``pointed``."""
+    under the pointer goes to ``pointed``. ``sides``: how far it keeps from the
+    edges of the window, as what is over it does."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, sides=SPACE_M):
         super().__init__(parent)
         self.setSizeGripEnabled(False)
         self.setFixedHeight(HEIGHT)
         self._row = QWidget(self)
         row = QHBoxLayout(self._row)
-        row.setContentsMargins(SPACE_M, 0, SPACE_M, 0)
+        row.setContentsMargins(sides, 0, sides, 0)
         row.setSpacing(SPACE_L)
         self.pointed = Pointed()
         row.addWidget(self.pointed, 1)

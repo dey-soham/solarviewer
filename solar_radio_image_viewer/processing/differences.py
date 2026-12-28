@@ -28,6 +28,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from ..utils.words import counted
 from .fits_io import history_line, history_lines, is_fits
 from .image_data import read_image
 from .image_meta import (
@@ -428,7 +429,7 @@ def _at_frequency(series, index):
 
 
 def _are(count, what):
-    return f"is only 1 {what}" if count == 1 else f"are only {count} {what}s"
+    return f"{'is' if count == 1 else 'are'} only {counted(count, what)}"
 
 
 # ---------------------------------------------------------------------------

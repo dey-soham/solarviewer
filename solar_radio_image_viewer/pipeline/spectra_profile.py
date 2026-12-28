@@ -21,10 +21,21 @@ from ..ui.messages import toast
 from ..ui.moved_plot import MovedPlot
 from ..ui.plot_theme import style_plot
 from ..ui.plot_window import MovesOnTop, PlotWindow
+from ..ui.saving import not_written
 from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, themed
 from ..ui.value_axis import ValueAxis
 from ..ui.widgets import segmented
-from .spectra_common import clock, digits_apart, time_axis_name, unit_in, utc, value_texts, value_words, write_replacing
+from .spectra_common import (
+    clock,
+    digits_apart,
+    standing_alone,
+    time_axis_name,
+    unit_in,
+    utc,
+    value_texts,
+    value_words,
+    write_replacing,
+)
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem, crosses_days
 
 logger = logging.getLogger(__name__)
@@ -70,11 +81,9 @@ class Profile:
 
     @property
     def alone(self):
-        """The same of the samples that no line leads to: the only one there is, or one
-        between two gaps."""
+        """The same of the samples that no line leads to."""
         x, y = self.broken
-        known = np.r_[False, np.isfinite(x) & np.isfinite(y), False]
-        there = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
+        there = standing_alone(np.isfinite(x) & np.isfinite(y))
         return x[there], y[there]
 
     def words_at(self, i):
@@ -529,7 +538,7 @@ class ProfileWindow(PlotWindow):
                 self.status_line.showMessage("Stopped: nothing was saved", 5000)
             else:
                 logger.error(f"Could not save {path}: {e}")
-                show_error(self, f"Could not save the {kind}", f"Nothing was written to {path}.", e)
+                show_error(self, f"Could not save the {kind}", not_written(path, e), e)
             return
         toast(self, f"{profile.kind} saved", path=path)
 

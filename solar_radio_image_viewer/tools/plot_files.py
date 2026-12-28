@@ -9,11 +9,10 @@ import csv
 from PyQt5.QtCore import QPoint, QRect
 from PyQt5.QtWidgets import QApplication, QMenu
 
-from ..processing.workers import reason
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.plot_window import add_files, add_moves
-from ..ui.saving import ask_save_path
+from ..ui.saving import ask_save_path, not_written
 from ..utils.whole_files import whole_file
 
 
@@ -62,7 +61,7 @@ class PlotFiles:
                 writer.writerow([name for name, _title, _numbers in columns])
                 writer.writerows(zip(*(numbers.tolist() for _name, _title, numbers in columns)))
         except OSError as e:
-            show_error(self, f"Could not save the {self.kind}", reason(e))
+            show_error(self, f"Could not save the {self.kind}", not_written(path, e), e)
             return
         toast(self, f"{self.kind.capitalize()} saved", path=path)
 

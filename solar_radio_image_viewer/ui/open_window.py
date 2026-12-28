@@ -85,13 +85,14 @@ from ..remote.browser_parts import (
     size_text,
 )
 from ..utils.saved_settings import saved
+from ..utils.words import counted
 from .activity import ActivityLabel
 from .download_parts import ask_in_background
 from .empty_canvas import Picture, picture_of
 from .file_facts import Facts, by_name, day_text, facts_of, joined, of_image
 from .geometry import fit_to_screen, move_alone
 from .icons import as_search_field, draw_icon, set_icon
-from .open_image import EVERYTHING, IMAGES, MANY_FILES, SESSIONS, copied_paths, path_from_text
+from .open_image import A_FOLDER, EVERYTHING, IMAGES, MANY_FILES, SESSIONS, copied_paths, path_from_text
 from .previews import HEIGHT, WIDTH, get_ready, picture_in_small
 from .recent_files import last_image_folder, recent_folders
 from .styles import (
@@ -119,7 +120,9 @@ ICONS = {
 }
 TABLES = {"Measurement Set": "Measurement Set", "Calibration": "calibration table"}  # by their type: in words
 OPENS = (CASA, IMAGE, SPECTRUM, SESSION, REGIONS)
-KINDS = {IMAGES: (CASA, IMAGE, SPECTRUM), SESSIONS: (SESSION,), EVERYTHING: OPENS}  # of files, by what is asked for
+KINDS = {  # of files, by what is asked for
+    IMAGES: (CASA, IMAGE, SPECTRUM), A_FOLDER: (CASA, IMAGE), SESSIONS: (SESSION,), EVERYTHING: OPENS,
+}
 NAME, TIME, FREQUENCY, SIZE, CHANGED = range(5)
 WORDS = "words"  # what the column of sizes has in place of a number: the kind of a folder
 
@@ -382,7 +385,7 @@ def in_two_words(images, folders, files):
     """What there is in a folder: "208 images", "48 folders", "empty"."""
     for count, one in ((images, "image"), (folders, "folder"), (files, "file")):
         if count:
-            return count_text(count, one)
+            return counted(count, one)
     return "empty"
 
 
@@ -420,7 +423,7 @@ def say_what_it_holds(path, holds, facts, last, picture):
         rows = ("Frequency", f"{low:.2f} to {high:.2f} MHz"), ("Images", f"{holds.images:,} at each"), times
         return Said(f"{len(holds.frequencies)} frequencies", day or "", name, _known(rows), "", "images", picture)
     return Said(
-        count_text(holds.images, "image"), joined(source, day), name, _known((times,)), "", "images", picture)
+        counted(holds.images, "image"), joined(source, day), name, _known((times,)), "", "images", picture)
 
 
 def times_text(facts):
@@ -438,7 +441,7 @@ def say_of_files(files):
     """The :class:`Said` of several ``files``, by what is known of them."""
     sources, sizes = {file.said().source for file in files}, list(map(bytes_of, files))
     return Said(
-        count_text(len(files), one_of(files)), sources.pop() if len(sources) == 1 else "", "",
+        counted(len(files), one_of(files)), sources.pop() if len(sources) == 1 else "", "",
         _known((
             ("Time (UTC)", times_text([file.said() for file in files])),
             ("Together", "" if None in sizes else size_text(sum(sizes))),
@@ -549,10 +552,6 @@ def saved_list(key):
     """The paths that are saved for ``key``."""
     value = QSettings("SolarViewer", "SolarViewer").value(key, [])
     return [str(path) for path in ([value] if isinstance(value, str) else value or [])]
-
-
-def count_text(count, one):
-    return f"{count:,} {one if count == 1 else one + 's'}"
 
 
 def full_day(stamp):
@@ -1155,8 +1154,8 @@ class _Details(QFrame):
 class OpenWindow(QDialog):
     """See the module. ``start`` is the folder to show first, or a file in it.
 
-    ``opens`` is what is asked for: IMAGES, SESSIONS or EVERYTHING of ui/open_image.py,
-    with which a folder of images may be chosen as one thing. ``several`` files may be.
+    ``opens`` is what is asked for: IMAGES, A_FOLDER of images, SESSIONS or EVERYTHING of
+    ui/open_image.py, with which a folder of images may be chosen, too. ``several`` files may be.
     ``chosen`` has the paths after ``exec_`` has returned ``Accepted``. They are of the
     ``disk``, this computer's unless one is given."""
 
@@ -1174,7 +1173,7 @@ class OpenWindow(QDialog):
         size = saved("windows/open", QSize())
         fit_to_screen(self, *((size.width(), size.height()) if size.isValid() else SIZE_AT_FIRST))
         self.opens = opens
-        self.whole = opens == EVERYTHING
+        self.whole = opens in (EVERYTHING, A_FOLDER)  # a folder is looked into
         self.chosen = []
         self.folder = ""
         self.far = False  # it is on the network
@@ -1545,6 +1544,8 @@ class OpenWindow(QDialog):
                 f"It could not be looked for: {self.disk.why(found)}." if found else "There is no such file or folder.")
         elif found == FOLDER:
             self.go_to(path)
+        elif self.opens == A_FOLDER:
+            self.go_to(self.disk.paths.dirname(path), stand_on=path)
         else:
             self._take([path])
 
@@ -1610,7 +1611,7 @@ class OpenWindow(QDialog):
         elif others and self.opens == SESSIONS:
             text, others = "There is no session here.", 0
         elif others:
-            text = f"Nothing here that SolarViewer opens.\nThere {'is' if others == 1 else 'are'} {count_text(others, 'other file')}."
+            text = f"Nothing here that SolarViewer opens.\nThere {'is' if others == 1 else 'are'} {counted(others, 'other file')}."
         else:
             text = "This folder is empty."
         self._say_in_list(self.empty, text, bool(others) and not self.model.letters)
@@ -1677,8 +1678,10 @@ class OpenWindow(QDialog):
         path = index.data(FILE).path if index.isValid() else self.folder
         menu = QMenu(self)
         if index.isValid() and index.data(FILE).kind != OTHER:
-            verb = "Go into it" if index.data(FILE).kind == FOLDER else self.verb
-            menu.addAction(verb, partial(self.open_file, index.data(FILE)))
+            into = index.data(FILE).kind == FOLDER
+            menu.addAction("Go into it" if into else self.verb, partial(self.open_file, index.data(FILE)))
+            if into and self.opens == A_FOLDER:
+                menu.addAction(self.verb, partial(self._take, [path]))
         if not index.isValid() or index.data(FILE).kind == FOLDER:
             menu.addAction("Unpin from Places" if path in self._pinned() else "Pin to Places", partial(self._pin, path))
         menu.addAction("Copy path", partial(self._copy, path))
@@ -1698,9 +1701,12 @@ class OpenWindow(QDialog):
     def _folder_of(self, files):
         """The folder that opening ``files``, those chosen, is about: the one chosen,
         or the one shown if nothing is chosen or all of its many images are (Ctrl+A:
-        they are to be stepped through, not a tab each). Else ""."""
+        they are to be stepped through, not a tab each), or where a folder is asked
+        for. Else ""."""
         if len(files) == 1 and files[0].kind == FOLDER:
             return files[0].path
+        if self.opens == A_FOLDER:
+            return self.folder
         images = [file for file in files if file.kind in (CASA, IMAGE)]
         all_of_them = self.whole and MANY_FILES < len(files) == len(images) == self._images_here()
         return self.folder if all_of_them or not files else ""
@@ -1745,6 +1751,11 @@ class OpenWindow(QDialog):
         verb, says, able = self.verb, "", True
         if self._listing:
             able = False
+        elif self.opens == A_FOLDER:
+            if holds is not None:
+                several = len(holds.frequencies)
+                inside = f"images of {several} frequencies" if several > 1 else counted(holds.images, "image")
+                says = f"{self.disk.paths.basename(folder) or folder}: {inside if holds.images else 'no images'}"
         elif not files and self.model.letters:
             able, says = False, "Choose one of these, or clear the filter to open the folder" if self.model.rows else ""
         elif folder:
@@ -1759,11 +1770,11 @@ class OpenWindow(QDialog):
                 verb = f"Open {len(holds.frequencies)} frequencies"
                 says = f"{holds.shown:.2f} MHz is shown first, the others are in the strip under it"
             else:
-                verb = f"Open {count_text(holds.images, 'image')}"
+                verb = f"Open {counted(holds.images, 'image')}"
                 says = "The first is shown, the others are in the strip under it" if holds.images > 1 else ""
         elif len(files) > 1:
             able = all(file.kind in OPENS for file in files)
-            verb = f"{verb} {count_text(len(files), one_of(files))}" if able else verb
+            verb = f"{verb} {counted(len(files), one_of(files))}" if able else verb
             says = "Each in a tab of its own" if self.whole and able else ""
             if not able:
                 says = "A folder is opened by itself" if any(file.kind == FOLDER for file in files) else WHAT_OPENS
@@ -1776,7 +1787,7 @@ class OpenWindow(QDialog):
             }.get(files[0].kind, "")
             beside = self._beside(files[0]) if files[0].kind in (CASA, IMAGE) else 0
             if beside:
-                says = f"{BESIDE} {'image' if beside == 1 else count_text(beside, 'image')} of this folder can then be stepped through"
+                says = f"{BESIDE} {'image' if beside == 1 else counted(beside, 'image')} of this folder can then be stepped through"
         return verb, able, says
 
     def _look_at_it(self):
@@ -1848,8 +1859,8 @@ class OpenWindow(QDialog):
         if not rows or self.files_chosen():
             return ""
         folders, others = sum(file.kind == FOLDER for file in rows), self.model.left_out()
-        there = [count_text(count, one) for count, one in ((folders, "folder"), (len(rows) - folders, "file")) if count]
-        hidden = f"\n{count_text(others, 'other file')} not listed" if others else ""
+        there = [counted(count, one) for count, one in ((folders, "folder"), (len(rows) - folders, "file")) if count]
+        hidden = f"\n{counted(others, 'other file')} not listed" if others else ""
         lacks = f"\n\n{self._lacks}" if self._lacks else ""
         return f"{', '.join(there)}{hidden}\n\nChoose one to see what it is.{lacks}"
 
@@ -1912,7 +1923,7 @@ class OpenWindow(QDialog):
         if file.kind == FOLDER:
             self.go_to(file.path)
         elif file.kind in OPENS:
-            self._take([file.path])
+            self._take([self.folder if self.opens == A_FOLDER else file.path])
 
     def go(self):
         """The main button."""
@@ -1922,7 +1933,7 @@ class OpenWindow(QDialog):
         folder = self._folder_of(files)
         if not folder:
             self._take([file.path for file in files])
-        elif self.whole and self._inside[folder].images:
+        elif self.opens == A_FOLDER or self.whole and self._inside[folder].images:
             self._take([folder])
         elif files:
             self.go_to(folder)

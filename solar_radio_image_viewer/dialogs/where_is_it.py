@@ -187,7 +187,7 @@ class WhereIsItDialog(QDialog):
         layout.addWidget(self._none, 1)
 
         foot = QHBoxLayout()
-        self.said = ElidedLabel("A click shows it in the window", role="Meta", mode=Qt.ElideRight)
+        self.said = ElidedLabel("A click shows it in the window", role="Caption", mode=Qt.ElideRight)
         foot.addWidget(self.said, 1)
         box, _ = button_bar(secondary=("Close", self.accept))
         foot.addWidget(box)

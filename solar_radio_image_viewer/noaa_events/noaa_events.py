@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 from ..solar_context.archives import NotCovered, fetch_list, is_plain_text, utc_today as _utc_today
 from ..utils.network import FtpServer
+from ..utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -284,7 +285,7 @@ class ECallistoBurst:
     def stations_text(self) -> str:
         """How many stations reported it."""
         count = len(self.stations_list)
-        return f"{count} station{'' if count == 1 else 's'}" if count else "many stations"
+        return counted(count, "station") if count else "many stations"
 
 class EventFile(str):
     """The text of a day's events file, and which place it came from."""

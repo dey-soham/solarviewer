@@ -44,7 +44,7 @@ def _observation(header, times):
     first, last = times[0], times[-1]
     day, end = (f"{utc(when):%Y-%m-%d}" for when in (first, last))
     return {
-        "Date/Time": f"{day} {clock(first, 0)} to {'' if day == end else end + ' '}{clock(last, 0)} UTC",
+        "Time": f"{day} {clock(first, 0)} to {'' if day == end else end + ' '}{clock(last, 0)} UTC",
         "Length": length_text(last - first) if len(times) > 1 else None,
         "Telescope": header.get("TELESCOP"),
         "Instrument": header.get("INSTRUME"),

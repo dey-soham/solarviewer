@@ -9,9 +9,9 @@ import os
 from PyQt5.QtCore import QUrl
 from PyQt5.QtWidgets import QApplication, QDialog
 
-# What the window is asked for: images and dynamic spectra, saved sessions, or whatever
-# the main window opens, regions and a folder of images among it
-IMAGES, SESSIONS, EVERYTHING = "images", "sessions", "everything"
+# What the window is asked for: images and dynamic spectra, a folder of images, saved
+# sessions, or whatever the main window opens, regions and a folder of images among it
+IMAGES, A_FOLDER, SESSIONS, EVERYTHING = "images", "a folder", "sessions", "everything"
 MANY_FILES = 12  # more than this many are not opened in a tab each without a question
 MOST_PATHS = 50  # as many lines as anybody copies paths in: more are a text about something
 
@@ -72,6 +72,12 @@ def choose_image(parent, caption, directory="", verb="Choose"):
 def choose_images(parent, caption, directory="", verb="Choose", several=True):
     """The FITS files and CASA images chosen by the user; [] if cancelled."""
     return _choose(parent, caption, directory, IMAGES, several, verb)
+
+
+def choose_folder(parent, caption, start=""):
+    """A folder of images chosen by the user, or "" if cancelled. ``start`` is the folder
+    to begin in, or a file in it."""
+    return next(iter(_choose(parent, caption, start, A_FOLDER, several=False, verb="Use this folder")), "")
 
 
 def choose_session(parent, start=""):

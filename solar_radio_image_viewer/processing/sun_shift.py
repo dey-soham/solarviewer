@@ -11,11 +11,10 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .conversions import kind_of
+from .conversions import kind_of, why_not
 from .fits_io import as_fits
 from .image_meta import header_time, sky_frame, utc_time
 from .outputs import complete
-from .workers import reason
 
 ROUND = 6  # solar radii round the Sun: the part of the image that is shown
 MOST = 900  # pixels of that part, along its longer side
@@ -62,7 +61,7 @@ def measure_reference(reference, use_gaussian, sigma, export, plane=None, look=N
             shift = finder.cal_solar_phaseshift(imagename=image, fit_gaussian=use_gaussian, sigma=sigma)
             return look(image, shift) if look else shift
     except Exception as e:
-        raise ValueError(reason(e, reference)) from e
+        raise ValueError(why_not(e, reference)) from e
 
 
 def see_sun(reference, use_gaussian, sigma, export, plane=None):

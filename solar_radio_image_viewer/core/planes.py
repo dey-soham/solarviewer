@@ -14,6 +14,7 @@ from ..ui.background import Cancelled
 from ..ui.busy import busy
 from ..ui.errors import CUBE_NEEDED
 from ..ui.timeline import Arrows, Words
+from ..utils.words import counted
 from .session import pane_entry
 
 
@@ -282,8 +283,7 @@ def _say_other_planes(pane, saved, files):
     planes: which of them is the one it had cannot be told."""
     now, before = pane.plane_count, int(saved["of"])
     if now != before:
-        kind = f"{pane.planes().kind.lower()}{'' if now == 1 else 's'}"
-        files.notes.append(f"{pane.shown_name()} has {now} {kind} now, not {before}: its first is shown.")
+        files.notes.append(f"{pane.shown_name()} has {counted(now, pane.planes().kind.lower())} now, not {before}: its first is shown.")
 
 
 pane_entry("plane", _save_plane, _restore_plane, _say_other_planes)

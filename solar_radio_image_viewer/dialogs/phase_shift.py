@@ -27,17 +27,18 @@ from ..processing.series_pool import series_pool
 from ..processing.sun_shift import shift_by_itself, shift_image, way_of
 from ..processing.temp_files import session_folder
 from ..ui.activity import Spinner
-from ..ui.batch import in_words, processes_at_once
-from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, hint, with_asides
-from ..ui.download_parts import LinkText, _escape, _label, ask_in_background
+from ..ui.batch import processes_at_once
+from ..ui.batch_window import APART, TOGETHER, BatchWindow, Waits, with_asides
+from ..ui.download_parts import LinkText, ask_in_background, escaped, role_label
 from ..ui.icons import set_icon
-from ..ui.images_choice import ONE, base, how_many
+from ..ui.images_choice import ONE, base
 from ..ui.looks import usual_look
 from ..ui.open_image import choose_image
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager, themed
 from ..ui.sun_preview import SunPreview
-from ..ui.widgets import DecimalSpinBox, ElidedLabel, as_typed, link_button, segmented
+from ..ui.widgets import DecimalSpinBox, ElidedLabel, as_typed, hint, link_button, segmented
 from ..ui.work_window import NAMES, set_role
+from ..utils.words import counted
 
 NAME = "Move the Sun to its place"
 NAMED = "centered_*.fits"  # suggested for the moved images
@@ -94,7 +95,7 @@ class SunPage(QWidget):
         words = QVBoxLayout()
         words.setSpacing(SPACE_XS)
         words.addLayout(head)
-        self.said = _label()
+        self.said = role_label()
         self.said.setWordWrap(True)
         words.addWidget(self.said)
         column.addLayout(words)
@@ -128,7 +129,7 @@ class SunPage(QWidget):
         self.place, self.files = LinkText(), LinkText()
         self._names = []
         for row, (name, value) in enumerate((("Image", self._image_row), ("Its place", self.place), ("New files", self.files))):
-            label = _label(name, "Label")
+            label = role_label(name, "Label")
             for one in (label, value)[: 2 if row else 1]:  # (the buttons have that height)
                 one.setContentsMargins(0, SPACE_XS, 0, SPACE_XS)
             self._names.append(label)
@@ -247,7 +248,7 @@ class SunPage(QWidget):
             asides.append((f"{left} left out, made by an earlier run", None))
         set_tone(self.files, tone if refused else self._tone)
         self.files.setToolTip(as_typed(folder))
-        self.files.setText(_escape(folder) if refused else with_asides(f"{self._count}{where}", asides, palette))
+        self.files.setText(escaped(folder) if refused else with_asides(f"{self._count}{where}", asides, palette))
         self._names[0].setVisible(bool(self.image.fullText()) and not self._small)
         for label, value, shown in zip(self._names[1:], (self.place, self.files), (self._place[0] and not self._small, self._count)):
             label.setVisible(bool(shown) and not self._small)
@@ -503,7 +504,7 @@ class PhaseShiftDialog(BatchWindow):
         if self._seen is None:
             return Waits("Finding the Sun…", busy=True)
         if isinstance(self._seen, Exception):
-            return Waits("The Sun cannot be found", in_words(f"{self._seen}"), "Choose another image")
+            return Waits("The Sun cannot be found", f"{self._seen}", "Choose another image")
         if self._centre() is None:
             why = sun_shift.why_not_found(self._seen.shift)
             why = f"{why[:1].upper()}{why[1:]}"
@@ -588,7 +589,7 @@ class PhaseShiftDialog(BatchWindow):
         self.sun_page.say_place(place, "" if shift["assumed"] else f"as seen from {shift['seen_from'] or 'the centre of the Earth'}")
 
     def verb(self, files):
-        return f"{self.VERB} in {how_many(files)}" if len(files) > 1 else self.VERB
+        return f"{self.VERB} in {counted(len(files), 'image')}" if len(files) > 1 else self.VERB
 
     def bytes_made(self, kinds, files):
         alone = self.stokes() not in (TOGETHER, APART)

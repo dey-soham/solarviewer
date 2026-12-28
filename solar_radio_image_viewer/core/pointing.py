@@ -31,7 +31,7 @@ from ..ui.focus_ring import REACH, FocusRing
 from ..ui.folding_page import FoldingPage
 from ..ui.overlay_row import OverlayRow
 from ..ui.popups import Shade
-from ..ui.styles import RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from ..ui.styles import RADIUS_S, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import key_caps, link_button
 from .moved import PAGE
 from .places import BETWEEN
@@ -101,7 +101,6 @@ class _Card(QFrame):
         if back is not None:
             layout.addSpacing(SPACE_XS)
             layout.addWidget(link_button(returns, back, flush=True), 0, Qt.AlignLeft)
-        set_hand_cursor(self)
 
 
 class Pointer(QObject):

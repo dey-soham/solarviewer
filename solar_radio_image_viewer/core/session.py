@@ -23,6 +23,8 @@ import time
 from pathlib import Path, PurePath
 from typing import Callable, NamedTuple, Optional
 
+from ..utils.words import counted
+
 logger = logging.getLogger(__name__)
 
 FORMAT = "SolarViewer session"
@@ -289,7 +291,7 @@ def images_in(session):
 def summary(session):
     """What ``session`` holds, in words: "3 images in 2 tabs"."""
     images, tabs = len(images_in(session)), len(session.get("tabs", []))
-    words = f"{images} image{'' if images == 1 else 's'}"
+    words = counted(images, "image")
     return words if tabs < 2 else f"{words} in {tabs} tabs"
 
 

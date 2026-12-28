@@ -21,9 +21,6 @@ from ..processing.workers import is_damaged
 
 logger = logging.getLogger(__name__)
 
-# Video coordinate choices: the images' own, helioprojective, RA/Dec
-COORDINATES = ("native", "hpc", "radec")
-
 
 class FrameError(ValueError):
     """An image that cannot be shown as it was asked for. The message says

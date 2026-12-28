@@ -497,7 +497,7 @@ class MenusMixin:
         menu.addSeparator()
         add("save figure", self.export_data,
             "Save the picture for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)", IMAGE_NEEDED)
-        self.image_data_menu = data = self._submenu(menu, "save image data", IMAGE_NEEDED)
+        data = self._submenu(menu, "save image data", IMAGE_NEEDED)
         for name, slot, tip, needs, why in (
             ("save fits", self.export_as_fits,
              "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes", IMAGE_NEEDED, None),
@@ -515,7 +515,7 @@ class MenusMixin:
              "Save the part of the image in the selected region, as FITS or a CASA image", REGION_NEEDED, None),
         ):
             self._add(data, name, slot, tip, needs, why=why)
-        self.region_data_menu = files = self._submenu(menu, "save region files", REGIONS_NEEDED)
+        files = self._submenu(menu, "save region files", REGIONS_NEEDED)
         self._add(files, "save regions", self.export_all_regions,
                   "All the regions on this image in one file: for CASA, for DS9, or a table of their numbers (CSV)",
                   REGIONS_NEEDED)
@@ -604,7 +604,7 @@ class MenusMixin:
         self.theme_action = self._add(
             menu, "dark theme", self.toggle_theme, "Light on dark, in this window and in those opened from it",
             tick=lambda pane: theme_manager.is_dark)
-        self.fullscreen_action = add(
+        add(
             "full screen", self.full_screen.toggle, "The picture alone, on the whole screen",
             tick=lambda pane: self.full_screen.on)
 
@@ -616,7 +616,7 @@ class MenusMixin:
         def convert(pane):
             shown = getattr(pane, control).current_label()
             if shown and shown != label:
-                getattr(pane, control).clicked.emit(False)
+                getattr(pane, control).clicked.emit()
 
         to, tip = {
             "ra dec": ("radec", "The image in equatorial coordinates (right ascension and declination)"),
@@ -713,7 +713,7 @@ class MenusMixin:
             self._ticks[action] = lambda pane, mode=mode: pane.radial_filter == mode
             self.needs(action, (IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED))
         self._heading(even, of=BACKGROUND_NEEDED)
-        self.background_action = self._add(
+        self._add(
             even, "subtract background",
             self._with_pane(lambda pane: pane.set_background_subtraction(not pane.background_subtracted)),
             "The image of LASCO, COR1 or COR2 less the F corona and the stray light stored with it: the K corona is left",
@@ -944,7 +944,7 @@ class MenusMixin:
         add("where is it now", self.show_where_is_it,
             "What you know from an earlier version: what it is called now, and where it is")
         menu.addSeparator()
-        self.log_console_action = add(
+        add(
             "messages", self.show_log_console, "What SolarViewer prints and logs, as it comes, and where its log file is")
         add("report", self.show_report,
             "Your words, the version and the latest messages, to paste into a page on GitHub: nothing is sent by itself")

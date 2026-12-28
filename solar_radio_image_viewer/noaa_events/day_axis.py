@@ -136,7 +136,8 @@ class DayAxis(QObject):
     def take_key(self, event):
         """Left or Right: the cursor a minute along; and the keys that zoom every plot.
         False for any other key."""
-        does = ZOOM_KEYS.get(event.key())
+        shift = int(event.modifiers() & Qt.ShiftModifier)  # (some keyboards need it for +)
+        does = ZOOM_KEYS.get(event.key() | shift) or ZOOM_KEYS.get(event.key())
         if does is not None and not event.modifiers() & ~(Qt.ShiftModifier | Qt.KeypadModifier):
             getattr(self.moves, does)()
             return True
@@ -525,7 +526,7 @@ class DayBand(QWidget):
             self._paint_lane(painter, palette, name, y, left, right)
             y += self.LANE + 2
         self._paint_protons(painter, palette, y, left, right)
-        self._paint_cursor(painter, palette, left, right, bottom)
+        self._paint_cursor(painter, palette, left, right)
         part = self.axis.moves.part_on(self)
         if part is not None:
             box = QRectF(left, self.RULER - 2, right - left, bottom - self.RULER + 2)
@@ -815,7 +816,7 @@ class DayBand(QWidget):
             + (f"\n{record['note']}." if record.get("note") else "")
         )
 
-    def _paint_cursor(self, painter, palette, left, right, bottom):
+    def _paint_cursor(self, painter, palette, left, right):
         hours = self.axis.cursor
         edge = self._edge_marker()
         if edge is not None:

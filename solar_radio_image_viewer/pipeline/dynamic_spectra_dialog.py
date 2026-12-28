@@ -92,7 +92,7 @@ from ..ui.icons import add_clear_button, add_icon
 from ..ui.indicator import in_words
 from ..ui.recent_files import RecentList
 from ..ui.saving import told_path
-from ..ui.styles import SPACE_L, SPACE_S, SPACE_XL, SPACE_XS, set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XL, SPACE_XS, set_tone, theme_manager
 from ..ui.widgets import (
     DecimalSpinBox,
     ElidedLabel,
@@ -105,7 +105,8 @@ from ..ui.widgets import (
     toggle_row,
 )
 from ..ui.work_window import WorkWindow
-from ..utils.own_process import own_environment
+from ..utils.own_process import own_environment, working_folder
+from ..utils.typed_times import TYPE_A_TIME, typed_time
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -419,46 +420,40 @@ def mjd_seconds_to_text(seconds):
         return "?"
 
 
-NOT_A_TIME = "is not a time: write it as 13:20 or 2023-03-10T13:20:00 (UTC)"
-
-
 def parse_time_text(text):
-    """MJD seconds for an ISO time ("2023-03-10T10:00:00", a space, a date
-    alone or a trailing Z are fine) or a number (MJD seconds; below 1e6 MJD
-    days, as the engine reads it); None if blank.
+    """MJD seconds for a time with its day, a day alone or a number (MJD seconds;
+    below 1e6 MJD days, as the engine reads it); None if blank.
     Raises ValueError with a message for the user."""
     text = (text or "").strip()
     if not text:
         return None
+    typed = typed_time(text)
+    when = typed and typed.on()
+    if when is not None:
+        return (when - _MJD_EPOCH).total_seconds()
     try:
         value = float(text)
     except ValueError:
         value = None
-    if value is not None:
-        if not math.isfinite(value) or value < 0:
-            raise ValueError(NOT_A_TIME)
-        return value * 86400.0 if value < 1e6 else value  # MJD days or seconds, as the engine reads it
-    clean = text.rstrip("Zz").replace(" ", "T")
-    for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
-        try:
-            return (datetime.strptime(clean, fmt) - _MJD_EPOCH).total_seconds()
-        except ValueError:
-            continue
-    raise ValueError(NOT_A_TIME)
+    if value is None or not math.isfinite(value) or value < 0:
+        raise ValueError(TYPE_A_TIME)
+    return value * 86400.0 if value < 1e6 else value
 
 
 def full_time(text, first, last):
-    """A time of day alone ("13:20", "13:20:30") with the date it has in data
-    that runs from ``first`` to ``last`` (MJD seconds, None if not known);
-    any other text as it is."""
+    """What was typed as the engine reads it: a time of day alone with the date it
+    has in data that runs from ``first`` to ``last`` (MJD seconds, None if not
+    known), and any other text, a number too, as it is."""
     text = (text or "").strip()
-    if not re.fullmatch(r"\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?", text) or first is None or last is None:
+    typed = typed_time(text)
+    if typed is None:
         return text
-    try:
-        clock = datetime.strptime(text, "%H:%M:%S.%f" if "." in text else "%H:%M:%S" if text.count(":") == 2 else "%H:%M")
-    except ValueError:  # (25:00)
+    if typed.day is not None:
+        when = typed.on()
+        return text if when is None else when.isoformat()
+    if first is None or last is None:
         return text
-    seconds = (clock - datetime(1900, 1, 1)).total_seconds()
+    seconds = typed.clock.total_seconds()
     # of the days of the data, the one on which it falls in the data or nearest to it
     at = min((day * 86400 + seconds for day in range(int(first // 86400), int(last // 86400) + 1)),
              key=lambda t: max(first - t, t - last, 0))
@@ -1140,7 +1135,7 @@ def validate_params(p, summary=None):
         try:
             value = parse_time_text(p.get(key))
         except ValueError as e:
-            err(field, f"\"{p[key]}\" {e}.")
+            err(field, f"{e}.")
             continue
         if field == "tstart":
             tstart = value
@@ -1318,7 +1313,7 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
     cmd = [python or sys.executable, script or ENGINE_PATH, "--list"] + args
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-        bufsize=1, cwd=_safe_cwd(), env=dict(os.environ, PYTHONUNBUFFERED="1"),
+        bufsize=1, cwd=working_folder(), env=dict(os.environ, PYTHONUNBUFFERED="1"),
     )
     if on_start is not None:
         on_start(proc)
@@ -1347,15 +1342,6 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
     if summary is None:
         raise RuntimeError(friendly_scan_error(" ".join(problems) or " ".join(other[-3:])))
     return summary
-
-
-def _safe_cwd():
-    """A folder to run in that can be written to: this one, which may be gone by now, or the home."""
-    try:
-        cwd = os.getcwd()
-    except OSError:
-        cwd = ""
-    return cwd if os.access(cwd, os.W_OK) else os.path.expanduser("~")
 
 
 def viewer_command(theme, path):
@@ -1474,7 +1460,7 @@ class LocalRunner(QThread):
         try:
             proc = subprocess.Popen(
                 self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                errors="replace", bufsize=1, cwd=_safe_cwd(), start_new_session=(os.name != "nt"),
+                errors="replace", bufsize=1, cwd=working_folder(), start_new_session=(os.name != "nt"),
                 env=dict(os.environ, PYTHONUNBUFFERED="1"),
             )
         except OSError as e:
@@ -1697,7 +1683,6 @@ class DynamicSpectraDialog(WorkWindow):
         self._bring_settings(False)  # (before they are drawn for the first time)
         self._load_settings()
         self._wire()
-        set_hand_cursor(self)
         self._poll_timer = QTimer(self)
         self._poll_timer.timeout.connect(self._poll)
         self._tick_timer = QTimer(self)
@@ -1951,7 +1936,7 @@ class DynamicSpectraDialog(WorkWindow):
         self.chanavg_spin = QSpinBox()
         self.chanavg_spin.setRange(1, 65536)
         self.chanavg_spin.setSuffix(" channels")  # (what 1 says, and the tooltip: _average_changed)
-        self._average_name = block.add_row(
+        block.add_row(
             "Average", self.chanavg_spin, note=self._setting("chanavg", self.chanavg_spin, block=block))
 
     def _build_files(self):
@@ -4161,7 +4146,7 @@ class DynamicSpectraDialog(WorkWindow):
     def _stop_failed(self, handle, error, retried):
         key = self._unknown_key_in(error) if isinstance(error, BaseException) else None
         if key is None or retried or handle is not self._handle or self._state != REMOTE:
-            self._stop_answered(handle, False, self._stop_error_text(error, key, retried, handle))
+            self._stop_answered(handle, False, self._stop_error_text(error, key, handle))
             return
         node = (getattr(handle, "node", "") or key.hostname)
         if not self._confirm_node_key(node, key):
@@ -4185,7 +4170,7 @@ class DynamicSpectraDialog(WorkWindow):
                 f"stopped. It is still tracked: reconnect until this session lands on {node}, or "
                 f"connect to {node} directly, then press Stop again")
 
-    def _stop_error_text(self, error, key, retried, handle):
+    def _stop_error_text(self, error, key, handle):
         if key is not None:
             node = getattr(handle, "node", "") or key.hostname
             return (f"the key of {node} ({key.fingerprint}) is still not trusted. It is still tracked: "
@@ -4637,7 +4622,7 @@ class DynamicSpectraDialog(WorkWindow):
         if not self._link.send({"open_spectrum": path}):
             try:
                 subprocess.Popen(
-                    viewer_command(self.theme, path), start_new_session=True, env=own_environment(), cwd=_safe_cwd(),
+                    viewer_command(self.theme, path), start_new_session=True, env=own_environment(), cwd=working_folder(),
                 )
             except Exception as e:
                 show_error(self, "The viewer could not be started", plain_error(e), repr(e))
