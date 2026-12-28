@@ -185,6 +185,7 @@ def ask_contour_image(parent, main_window, start=""):
         chosen = [""]
         browser.fileSelected.connect(chosen.append)
         browser.exec_()
+        browser.deleteLater()
         return chosen[-1]
     folder = os.path.dirname(start.rstrip("/")) if start else ""
     return choose_image(parent, "Choose the image to draw the contours of", folder) or ""

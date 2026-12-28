@@ -47,8 +47,9 @@ CAPTION = 18  # px of the line under a picture
 CAPTIONED = 64  # px: a narrower cell has none, whatever it says
 LINE = 15  # px of a line of the headings
 HEAD = 2 * LINE + SPACE_XS  # px that those of the columns take
-TICK = 18  # px, the round tick of one that is selected
-TICKED = 48  # px: smaller ones have no room for it, and are tinted
+TICK, SMALL_TICK = 18, 14  # px, the round tick of one that is selected
+TICKED = 32  # px: smaller ones have no room for it, and are tinted
+ROOMY = 48  # px: smaller ones have less ground round them, and the smaller tick
 FRAMED = 20  # px: the empty place of smaller ones has no line round it, of which there would be too many
 TAG = 16  # px, the height of the words on a picture
 TAGGED = 80  # px: with less a mark stands there without its word
@@ -360,7 +361,7 @@ class PictureGrid(QAbstractScrollArea):
         """The _Plans that pictures of this ``size`` can have, the best first: with captions, if
         there is room for them, or with the name of each row beside it."""
         side = max(size)
-        pad, gap = (4, 2) if side >= TICKED else (2, 0) if side >= FRAMED else (0, 1)
+        pad, gap = (4, 2) if side >= ROOMY else (2, 0) if side >= FRAMED else (0, 1)
         if headings is not None:
             return [_Plan(pad, gap, 0, (SPACE_M + self._widest(headings.rows) + SPACE_S, HEAD))]
         captioned, wide = _Plan(pad, gap, CAPTION, (0, 0)), size[0] + 2 * pad
@@ -615,8 +616,8 @@ class PictureGrid(QAbstractScrollArea):
             self._paint_cell(painter, inks, number, QRect(x, y, *self.cells.size), picture)
 
     def _paint_cell(self, painter, inks, number, cell, picture):
-        well, small = self._well(cell), max(self.picture_size) < TICKED
-        current, chosen, under = number == self.current, number in self.selected, number == self.under
+        well, side = self._well(cell), max(self.picture_size)
+        current, chosen, under, small = number == self.current, number in self.selected, number == self.under, side < ROOMY
         ground = "accent" if current else "accent_soft" if chosen else "fill_hover" if under else ""
         if ground and small:
             wider = 2 if current else not self._plan.pad
@@ -629,7 +630,7 @@ class PictureGrid(QAbstractScrollArea):
             painter.drawImage(well, picture)
         else:
             self._paint_none(painter, inks, well, picture)
-        if chosen and small:  # (there is no room for a tick)
+        if chosen and side < TICKED:  # (there is no room for a tick)
             painter.fillRect(well, inks["accent_text", 120])
         if current and small and min(self.picture_size) >= FRAMED:  # (so that the ground is seen round one as dark)
             painter.setPen(QPen(inks["canvas"], 1))
@@ -675,7 +676,8 @@ class PictureGrid(QAbstractScrollArea):
             painter.setBrush(inks["accent"] if chosen else QColor(0, 0, 0, 90))
             painter.drawEllipse(place.adjusted(1, 1, -1, -1))
             if chosen:
-                draw_icon(painter, "check", place.adjusted(3, 3, -3, -3), theme_manager.palette["on_accent"])
+                edge = place.width() // 6
+                draw_icon(painter, "check", place.adjusted(edge, edge, -edge, -edge), theme_manager.palette["on_accent"])
         broken = number in marks.apart
         if not broken and number not in marks.highest:
             return
@@ -711,7 +713,8 @@ class PictureGrid(QAbstractScrollArea):
     @staticmethod
     def _tick(well):
         """Where the round tick of a picture is."""
-        return QRectF(well.right() + 1 - TICK - SPACE_XS, well.top() + SPACE_XS, TICK, TICK)
+        tick, away = (TICK, SPACE_XS) if min(well.width(), well.height()) >= ROOMY else (SMALL_TICK, 2)
+        return QRectF(well.right() + 1 - tick - away, well.top() + away, tick, tick)
 
     # ------------------------------------------------- what is written beside them
     def _outstanding(self):

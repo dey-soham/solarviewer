@@ -47,7 +47,6 @@ from PyQt5.QtWidgets import (
 )
 
 from ..core.places import menu_path
-from ..dialogs.form import readable_number
 from ..processing.example_data import example_folder, make_example
 from ..remote.remote_fits import Cancelled
 from ..ui.app import apply_theme
@@ -68,7 +67,9 @@ from ..ui.work_window import ViewWindow
 from ..utils.saved_settings import saved
 from .image_position import ImagePositionMixin
 from .spectra_colours import SpectraColoursMixin
-from .spectra_common import ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc
+from .spectra_common import (
+    ShortSpinBox, _channel_medians, clock, listed, rebin, set_usable, times_text, utc, value_text,
+)
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_measured import SpectraMeasuredMixin
@@ -853,7 +854,7 @@ class MainWindow(
         if val is None or np.isnan(val):
             value, more = "", self._why_blank(*self.canvas.hovered) if self.canvas.hovered else "no data"
         else:
-            value, more = f"{readable_number(val)} ", self._unit_shown()
+            value, more = f"{value_text(val)} ", self._unit_shown()
         value += f'<span style="color:{self._palette["text_3"]}; font-size:{FONT_CAPTION}pt">{escape(more)}</span>'
         when = time_str if self.canvas._time_axis is None else f"{time_str} UTC"
         self.cursorReadout.show_cursor(when, freq_str, value)

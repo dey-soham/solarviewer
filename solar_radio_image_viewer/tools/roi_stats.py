@@ -544,7 +544,8 @@ class RegionLayer(CanvasOverlay):
         if self._tab.region_marks is not self._marks_seen:
             self._marks_seen = self._tab.region_marks
             self._tab.colours_changed()
-        self._tab.content_changed.emit()
+        if self.preview is None and self.edited is None:  # (what the mouse has is told of once it is let go)
+            self._tab.content_changed.emit()
 
     def paintEvent(self, event):
         tab = self._tab

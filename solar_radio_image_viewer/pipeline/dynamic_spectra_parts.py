@@ -5,7 +5,7 @@ of its large part, the picture of what the data covers, the plot that came out, 
 the card of a job left on a server.
 """
 
-from PyQt5.QtCore import QRectF, Qt
+from PyQt5.QtCore import QPointF, QRectF, QSizeF, Qt
 from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -191,7 +191,13 @@ class Page(ScrollPage):
         actions.addStretch(1)
         self._actions.hide()
         self.column.addWidget(self._actions)
-        super().__init__(body)
+        super().__init__(body, fades="surface")
+
+    def set_foot(self, height):
+        """The room left under what is in it, in pixels."""
+        margins = self.column.contentsMargins()
+        margins.setBottom(height)
+        self.column.setContentsMargins(margins)
 
     def add_action(self, verb, slot):
         """A button of the page, seen once ``offer`` names it. Returns it."""
@@ -221,6 +227,16 @@ class Page(ScrollPage):
         self.sign.setVisible(bool(text) and tone in SIGNS)
         if tone in SIGNS:
             self.sign.show_icon(SIGNS[tone], ink=tone)
+
+
+def on_pixels(painter, rect):
+    """``rect`` with its edges on whole pixels of the screen, and at least one
+    wide and high: what is filled has sharp edges then."""
+    to_screen = painter.deviceTransform()
+    there = to_screen.mapRect(QRectF(rect))
+    left, top = round(there.left()), round(there.top())
+    size = max(1, round(there.right()) - left), max(1, round(there.bottom()) - top)
+    return to_screen.inverted()[0].mapRect(QRectF(left, top, *size))
 
 
 class Coverage(QWidget):
@@ -260,7 +276,7 @@ class Coverage(QWidget):
         right = room.left() + room.width() * (block[1] - t0) / wide
         top = room.bottom() - room.height() * (block[3] - f0) / high
         foot = room.bottom() - room.height() * (block[2] - f0) / high
-        return QRectF(left, top, max(right - left, 1.0), max(foot - top, 1.0))
+        return QRectF(left, top, right - left, foot - top)
 
     def paintEvent(self, _event):
         if not self.blocks:
@@ -271,20 +287,22 @@ class Coverage(QWidget):
         metrics = painter.fontMetrics()
         (first, last), (low, high) = self._marks
         side = max(metrics.horizontalAdvance(low), metrics.horizontalAdvance(high)) + SPACE_S
-        ground = QRectF(side, 0.5, self.width() - side - 0.5, self.height() - self.AXIS - 0.5)
-        painter.fillRect(ground, QColor(palette["field"]))
-        painter.setRenderHint(QPainter.Antialiasing)
-        for block in self.blocks:
-            painter.fillRect(self._place(ground, block), QColor(palette["fill"]))
+        ground = QRectF(side, 0, self.width() - side, self.height() - self.AXIS)
+        painter.fillRect(on_pixels(painter, ground), QColor(palette["field"]))
+        blocks = [on_pixels(painter, self._place(ground, block)) for block in self.blocks]
+        for block in blocks:
+            painter.fillRect(block, QColor(palette["fill"]))
         if self.used is not None:
-            taken = self._place(ground, self.used)
-            painter.setClipRect(taken)
-            for block in self.blocks:
-                painter.fillRect(self._place(ground, block), QColor(palette["accent_soft"]))
-            painter.setClipping(False)
-            painter.setPen(QColor(palette["accent_text"]))
-            painter.drawRect(taken)
-        painter.setRenderHint(QPainter.Antialiasing, False)
+            taken = on_pixels(painter, self._place(ground, self.used))
+            for block in blocks:
+                painter.fillRect(block & taken, QColor(palette["accent_soft"]))
+            ratio = self.devicePixelRatioF()
+            line = max(1, round(ratio)) / ratio
+            for edge in (QRectF(taken.left(), taken.top(), taken.width(), line),
+                         QRectF(taken.left(), taken.bottom() - line, taken.width(), line),
+                         QRectF(taken.left(), taken.top(), line, taken.height()),
+                         QRectF(taken.right() - line, taken.top(), line, taken.height())):
+                painter.fillRect(edge, QColor(palette["accent_text"]))
         painter.setPen(QColor(palette["text_3"]))
         text = metrics.height()
         painter.drawText(QRectF(0, 0, side - SPACE_S, text), Qt.AlignRight | Qt.AlignTop, high)
@@ -321,7 +339,8 @@ class PlotPicture(QWidget):
             fitted.setDevicePixelRatio(scale)
             self._fitted = room, fitted
         painter = QPainter(self)
-        painter.drawImage(0, 0, self._fitted[1])
+        picture = self._fitted[1]
+        painter.drawImage(on_pixels(painter, QRectF(QPointF(0, 0), QSizeF(picture.size()) / scale)).topLeft(), picture)
         painter.end()
 
 

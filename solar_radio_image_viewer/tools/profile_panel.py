@@ -626,6 +626,7 @@ class ProfilePanel(Floating):
         right, foot = self.width() - 5.5, self.height() - 5.5
         for step in (3.0, 7.0):
             painter.drawLine(QPointF(right - step, foot), QPointF(right, foot - step))
+        painter.end()
 
 
 class PositionCard(Card):

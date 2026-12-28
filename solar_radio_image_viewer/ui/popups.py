@@ -154,6 +154,7 @@ class Shade(QWidget):
             shape.addRoundedRect(QRectF(window.rect()), RADIUS_LG, RADIUS_LG)
             painter.setClipPath(shape)
         paint_shadow(painter, self._card)
+        painter.end()
 
 
 class _Open:
@@ -226,6 +227,7 @@ class Popups(QObject):
         paint_card(painter, popup.rect(), popup.testAttribute(Qt.WA_TranslucentBackground))
         if found.card is not None:
             found.card.paint(painter, QRectF(popup.rect()))
+        painter.end()
         return True
 
     def _moved(self, popup):
