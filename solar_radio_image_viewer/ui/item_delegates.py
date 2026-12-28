@@ -136,7 +136,7 @@ class ListRows(QStyledItemDelegate):
             left += (width_of(name, told.font) if self._notes_right else self._names) + SPACE_M
             font = text_font(FONT_CAPTION)
             painter.setFont(font)
-            painter.setPen(QColor(palette[small_ink(offered, lit)]))
+            painter.setPen(QColor(palette[small_ink(True, lit)]))  # (beside a greyed name it says why)
             note = QFontMetrics(font).elidedText(note, Qt.ElideRight, int(right - left))
             side = Qt.AlignRight if self._notes_right else Qt.AlignLeft
             painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | side, note)
