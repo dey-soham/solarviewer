@@ -149,22 +149,9 @@ def ensure_even_dimensions(image):
 
 
 def canvas_to_rgb_array(canvas):
-    """
-    Convert FigureCanvas to RGB numpy array, handling Matplotlib version differences.
-    """
-    width, height = canvas.get_width_height()
-    try:
-        # Try newer API first (Matplotlib 3.1+)
-        buf = canvas.buffer_rgba()
-        img_data = np.frombuffer(buf, dtype=np.uint8)
-        img_data = img_data.reshape(height, width, 4)
-        # RGB, copied: the canvas (and its buffer) is reused for the next frame
-        return np.ascontiguousarray(img_data[:, :, :3])
-    except AttributeError:
-        # Fallback for older Matplotlib
-        img_data = np.frombuffer(canvas.tostring_rgb(), dtype=np.uint8)
-        img_data = img_data.reshape(height, width, 3)
-        return img_data
+    """What is drawn on ``canvas``, [row, column, RGB]: a copy, as the canvas
+    (and its buffer) is used again for the next frame."""
+    return np.ascontiguousarray(np.asarray(canvas.buffer_rgba())[:, :, :3])
 
 
 def _dots_per_inch(width, height, options):
