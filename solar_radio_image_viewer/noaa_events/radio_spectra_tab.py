@@ -1912,11 +1912,12 @@ class RadioSpectraTabMixin:
         for the file's format, converted otherwise. ``window`` is the one it was
         asked for in, if not this."""
         window = window or self
-        path = self._spectra_paths.get(source)
-        if not path or not os.path.exists(path):
+        # (what is asked for now: while the file gets its name, a fetch or another day can take its place)
+        path, image = self._spectra_paths.get(source), self.spectrum_lanes[source].image
+        real = image_format(path) if path and os.path.exists(path) else ""
+        if not real or real == "srs" and image is None:
             self.say("No image to save")
             return
-        real = image_format(path)
         kinds = [real] if real == "png" else [real, "png"]
         filters = ";;".join(f"{FILE_KINDS.get(kind, kind.upper() + ' image')} (*.{kind})" for kind in kinds) + ";;All files (*)"
         written = [real, *(bytes(kind).decode() for kind in QImageWriter.supportedImageFormats())]
@@ -1931,7 +1932,7 @@ class RadioSpectraTabMixin:
                 with whole_file(target) as unfinished:
                     shutil.copyfile(path, unfinished)
             else:
-                save_image(self.spectrum_lanes[source].image if real == "srs" else QImage(path), target, suffix.upper())
+                save_image(image if real == "srs" else QImage(path), target, suffix.upper())
         except OSError as e:
             show_error(window, "Could not save the image", f"The image could not be saved to:\n{target}", str(e))
             return
@@ -1942,10 +1943,8 @@ class RadioSpectraTabMixin:
         folder = QFileDialog.getExistingDirectory(self, "Save all spectra into")
         if not folder:
             return
-        names = {
-            source: os.path.join(folder, self._spectrum_name(source, image_format(path)))
-            for source, path in self._spectra_paths.items()
-        }
+        paths = dict(self._spectra_paths)  # (others can come during the question below)
+        names = {source: os.path.join(folder, self._spectrum_name(source, image_format(path))) for source, path in paths.items()}
         taken = [name for name in names.values() if os.path.exists(name)]
         if taken:
             box = QMessageBox(self)
@@ -1963,7 +1962,7 @@ class RadioSpectraTabMixin:
         try:
             for source, name in names.items():
                 with whole_file(name) as unfinished:
-                    shutil.copyfile(self._spectra_paths[source], unfinished)
+                    shutil.copyfile(paths[source], unfinished)
         except OSError as e:
             show_error(self, "Could not save the images", f"The images could not be saved to:\n{folder}", str(e))
             return
@@ -1973,11 +1972,12 @@ class RadioSpectraTabMixin:
         day = self._spectra_date
         axis = self.day_axis
         name = f"Radio_spectra_{day:%Y%m%d}_{hhmm(axis.start).replace(':', '')}-{hhmm(axis.end).replace(':', '')}.png"
+        picture = self.render_spectra_stack(figure_palette(dark=False))  # (as it is now, not once the file has a name)
         target, _ = ask_save_path(self, "Save picture", name, "PNG image (*.png)", ".png")
         if not target:
             return
         try:
-            save_image(self.render_spectra_stack(figure_palette(dark=False)), target, "PNG")
+            save_image(picture, target, "PNG")
         except OSError as e:
             show_error(self, "Could not save the picture", f"The picture could not be saved to:\n{target}", str(e))
             return

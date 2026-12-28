@@ -1066,7 +1066,13 @@ class SolarRadioImageTab(
         """Call ``function`` in ``msec`` ms, unless the tab is closed first."""
         timer = QTimer(self)
         timer.setSingleShot(True)
-        timer.timeout.connect(function)
+
+        def due():
+            self._later_timers.remove(timer)
+            timer.deleteLater()
+            function()
+
+        timer.timeout.connect(due)
         timer.start(msec)
         self._later_timers.append(timer)
 
