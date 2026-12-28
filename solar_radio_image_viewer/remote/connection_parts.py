@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QPushButton,
     QToolButton,
     QWidget,
 )
@@ -378,8 +379,11 @@ class TrustDialog(SnugDialog):
         trust = box.addButton("Trust and connect", QDialogButtonBox.AcceptRole)
         trust.setAutoDefault(False)
         trust.clicked.connect(self.accept)
-        cancel = box.addButton("Cancel", QDialogButtonBox.RejectRole)
+        cancel = QPushButton("Cancel")
+        cancel.setObjectName("PlainButton")
         cancel.clicked.connect(self.reject)
+        box.addButton(cancel, QDialogButtonBox.RejectRole)
+        box.layout().setSpacing(SPACE_S)
         layout.addWidget(box)
         cancel.setDefault(True)  # (Enter pressed without reading trusts nothing)
         cancel.setFocus()

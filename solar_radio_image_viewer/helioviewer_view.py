@@ -1,51 +1,40 @@
 """
-The Helioviewer browser's image view: one frame on the black well with a
-coordinate frame drawn over it.
+The picture of the Sun in the window with Helioviewer's images: one frame on
+black with a coordinate frame, the open radio image's contours and what else
+is asked for drawn over it.
 
 Helioviewer rescales every image so that the solar radius is 959.63 arcsec,
 the value seen from 1 AU: its ``imageScale``, ``x0``/``y0`` and the frame's
 field of view are in those *normalised* arcsec. The observer's true Solar X/Y
 are the normalised values times ``scaleCorrection`` (1.7% for SDO, 36% for
-Solar Orbiter). The rule here: the limb, the R☉ rings and the radio map's box
+Solar Orbiter). The rule here: the limb, the R☉ rings and what lies on the Sun
 are drawn in normalised units (the limb is always 959.63″ from disk centre);
 the tick ruler, the scale bar and the readout speak true arcsec.
 
 - ``Geometry``: pixel ↔ arcsec for one frame
 - ``FrameView``: the view (``ImageZoomView``) with the overlays, the pointer
-  readout, the Reframe mode and the zoom cluster's calls
-- ``OverlayToggles``: the Limb · Axes · Events · Radio map switches
-- ``Readout``: the line under the well (Solar X/Y, R☉, observer; the region
-  while reframing)
+  readout, the box drawn round a part of the picture, and the zoom's calls
+- ``Readout``: what the pointer is at (Solar X/Y, R☉), or how large the box is
 - ``draw_overlays``: the painter, shared with the export's "Overlays as shown"
 """
 
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, QSettings, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap
-from PyQt5.QtWidgets import (
-    QFrame,
-    QGraphicsRectItem,
-    QGraphicsView,
-    QGridLayout,
-    QHBoxLayout,
-    QLabel,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt5.QtGui import QBrush, QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PyQt5.QtWidgets import QGraphicsRectItem, QGraphicsView, QHBoxLayout, QLabel, QWidget
 
-from .helioviewer_api import RSUN_ARCSEC, earth_correction
+from .helioviewer_api import RSUN_ARCSEC, earth_correction, earth_tilt
 from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
 from .processing.figure_colours import MARKS_TEXT, figure_palette
-from .ui.controls import Switch
-from .ui.styles import FONT_CAPTION, SPACE_L, SPACE_S, mono_font, palette_for, themed
-from .ui.widgets import kicker, link_button
+from .ui.styles import FONT_CAPTION, SPACE_S, mono_font, palette_for, themed
+from .ui.widgets import ElidedLabel
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +52,12 @@ LIMB_BLUR = 2  # px, and this much more: a corona's brightest ring is a little a
 LIMB_LEAST = 60  # px, the smallest limb worth measuring
 LIMB_ROOM = 8  # px, the least between the limb and the image's edge for a measurement
 LEAST_DRAG = 8  # px, a region any smaller is a slip
-OVERLAYS = ("limb", "axes", "events", "radio")
-NO_COORDINATES = "No coordinate frame for these frames"
-NO_POINTER = "Point at the image to read its coordinates"
-OVERLAY_NAMES = {"limb": "Limb", "axes": "Axes", "events": "Events", "radio": "Radio map"}
+SUN_DISTANCE = 215.03  # solar radii, 1 AU: how far the grid's lines are seen from
+OVERLAYS = ("limb", "axes", "events", "radio", "contours", "grid", "label")
+OFF_AT_FIRST = ("grid",)
+NO_COORDINATES = "These pictures come without coordinates"
+NO_POINTER = "Point at the picture to read Solar X and Y"
+DRAW_A_BOX = "Draw a box round the part to show  ·  Esc leaves"
 SETTINGS = ("SolarViewer", "SolarViewer")
 SETTINGS_KEY = "helioviewer/overlays/{}"
 OBSERVERS = {  # the short name of an observatory, as the readout says it
@@ -408,22 +399,35 @@ class Canvas:
 
 @dataclass
 class Scene:
-    """What the overlays describe: the frame's geometry and time, the events
-    and the radio map's field (true arcsec corners) with its label."""
+    """What the overlays describe: the frame's geometry and time, the events,
+    and of the radio image its field with its label and its contours."""
 
     geometry: Geometry
     observed: Optional[datetime] = None
     markers: List[Marker] = field(default_factory=list)
-    radio_field: Optional[Tuple[float, float, float, float]] = None
+    radio_field: Optional[object] = None  # in true arcsec: (x1, y1, x2, y2), or the points round it, (n, 2)
     radio_label: str = "Radio map"
-    show: dict = field(default_factory=lambda: {name: True for name in OVERLAYS})
-    earth_view: bool = True  # False for an observer elsewhere: the events and the radio field are not drawn
+    show: dict = field(default_factory=lambda: {name: name not in OFF_AT_FIRST for name in OVERLAYS})
+    earth_view: bool = True  # False for an observer elsewhere: what the Earth sees is not drawn
+    contours: Sequence[object] = ()  # helioviewer_radio.Outline
+    name: Tuple[str, ...] = ()  # the lines at the top left: which picture it is
 
     def pixel_from_earth(self, x: float, y: float) -> Tuple[float, float]:
         """The pixel of a position in true arcsec as seen from the Earth,
         what the events and the radio field are in, whoever took the frame
         (SOHO, nearer the Sun, sees it 1% larger)."""
         return self.geometry.pixel_of_normalised(x / self.earth_scale, y / self.earth_scale)
+
+    def line_from_earth(self, points, canvas) -> QPolygonF:
+        """The line through ``points`` (n, 2), such positions, on ``canvas``."""
+        x, y = self.pixel_from_earth(points[:, 0], points[:, 1])
+        line = QPolygonF()
+        line.fill(QPointF(), len(points))
+        buffer = line.data()
+        buffer.setsize(16 * len(points))
+        into = np.frombuffer(buffer, np.float64).reshape(-1, 2)
+        into[:, 0], into[:, 1] = x * canvas.scale + canvas.dx, y * canvas.scale + canvas.dy
+        return line
 
     @property
     def earth_scale(self) -> float:
@@ -505,20 +509,70 @@ def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF,
     painter.setFont(mono_font(text))
     show = scene.show
     labels = _Labels(painter, frame)
-    if show.get("axes", True):  # (first: the other labels keep off its numbers)
+    if show.get("label") and scene.name:  # (first: the other labels keep off it, then off the ruler's numbers)
+        _draw_name(scene.name, frame, palette, labels)
+    # HEK positions, the radio image and the grid are the Earth's view: on a
+    # frame from elsewhere (Solar Orbiter, STEREO) they would land on the
+    # wrong place, so they stay off
+    if show.get("grid") and scene.earth_view and scene.observed is not None:
+        _draw_grid(painter, g, canvas, scene.observed, palette)
+    if show.get("contours") and scene.earth_view and scene.contours:
+        _draw_contours(painter, scene, canvas)
+    if show.get("axes", True):
         _draw_ruler(painter, g, canvas, frame, palette, labels)
         _draw_scale_bar(painter, g, canvas, frame, palette, labels)
         _draw_north(painter, frame, palette, labels)
     if show.get("limb", True):
         _draw_limb(painter, g, canvas, palette, labels)
-    # HEK positions and the radio image's field are the Earth's view: on a
-    # frame from elsewhere (Solar Orbiter, STEREO) they would land on the
-    # wrong place, so they stay off
     if show.get("events", True) and scene.markers and scene.earth_view:
         _draw_events(painter, scene, canvas, palette, labels)
-    if show.get("radio", True) and scene.radio_field and scene.earth_view:
+    if show.get("radio", True) and scene.radio_field is not None and scene.earth_view:
         _draw_radio_field(painter, scene, canvas, frame, palette, labels)
     painter.restore()
+
+
+def _draw_name(lines, frame, palette, labels):
+    """Which picture it is, at the top left."""
+    line = labels.metrics.height()
+    for number, text in enumerate(lines):
+        at = QPointF(frame.left() + 12, frame.top() + 8 + labels.metrics.ascent() + number * line)
+        labels.draw(text, palette["text" if number == 0 else "text_2"], [at])
+
+
+def _draw_grid(painter, g, canvas, observed, palette):
+    """Heliographic longitude and latitude, as the Earth sees them, the closer
+    together the larger the disk is."""
+    from .coordinates.sun_globe import Globe, globe_grid
+    from .processing.sun_artists import AUTO_SPACING
+
+    points = g.limb()[2] * canvas.scale * 72 / 96
+    spacing = next(apart for most, apart in AUTO_SPACING if points <= most)
+    grid = globe_grid(Globe(0.0, earth_tilt(observed), SUN_DISTANCE), spacing)
+    colour = QColor(palette["text_2"])
+    colour.setAlpha(110)
+    painter.setPen(_pen(colour, 1))
+    painter.setBrush(Qt.NoBrush)
+    # (the limb is seen under this angle, whose size in the picture is that of the solar radius)
+    size = RSUN_ARCSEC * math.sqrt(SUN_DISTANCE**2 - 1)
+    for line in grid.lines:
+        along, west, north = line.T
+        x, y = g.pixel_of_normalised(size * west / (SUN_DISTANCE - along), size * north / (SUN_DISTANCE - along))
+        painter.drawPolyline(QPolygonF([canvas.point(*at) for at in zip(x.tolist(), y.tolist())]))
+
+
+def _draw_contours(painter, scene, canvas):
+    """The radio image's, each in its colour with a dark edge: they read on a
+    bright region as well as on the dark sky."""
+    lines = [(outline, scene.line_from_earth(outline.points, canvas)) for outline in scene.contours]
+    painter.setBrush(Qt.NoBrush)
+    edge = QColor(Qt.black)
+    edge.setAlpha(HALO)
+    painter.setPen(_pen(edge, 2.8))
+    for _outline, line in lines:
+        painter.drawPolyline(line)
+    for outline, line in lines:
+        painter.setPen(_pen(outline.colour, 1.2, Qt.DashLine if outline.dashed else Qt.SolidLine))
+        painter.drawPolyline(line)
 
 
 def _draw_limb(painter, g, canvas, palette, labels):
@@ -575,15 +629,23 @@ def _draw_events(painter, scene, canvas, palette, labels):
 
 
 def _draw_radio_field(painter, scene, canvas, frame, palette, labels):
-    x1, y1, x2, y2 = scene.radio_field
-    left, top = scene.pixel_from_earth(min(x1, x2), max(y1, y2))
-    right, bottom = scene.pixel_from_earth(max(x1, x2), min(y1, y2))
-    box = canvas.rect(left, top, right - left, bottom - top)
     painter.setBrush(Qt.NoBrush)
     painter.setPen(_pen(palette["accent_text"], style=Qt.DashLine))
-    painter.drawRect(box)
+    if np.ndim(scene.radio_field) == 1:
+        x1, y1, x2, y2 = scene.radio_field
+        left, top = scene.pixel_from_earth(min(x1, x2), max(y1, y2))
+        right, bottom = scene.pixel_from_earth(max(x1, x2), min(y1, y2))
+        box = canvas.rect(left, top, right - left, bottom - top)
+        painter.drawRect(box)
+        all_round = box.contains(frame)
+    else:
+        line = scene.line_from_earth(np.asarray(scene.radio_field), canvas)
+        painter.drawPolyline(line)
+        box = line.boundingRect()
+        corners = (frame.topLeft(), frame.topRight(), frame.bottomLeft(), frame.bottomRight())
+        all_round = all(line.containsPoint(corner, Qt.OddEvenFill) for corner in corners)
     seen = box.intersected(frame)
-    if seen.isEmpty() or box.contains(frame):
+    if seen.isEmpty() or all_round:
         return  # (no side of it is in view)
     # At a corner in view: over the box, in its top, under it, in its bottom; or beside a small one
     ascent, width = labels.metrics.ascent(), labels.width(scene.radio_label)
@@ -725,16 +787,16 @@ def check_limb(image: QImage, geometry: Geometry) -> Optional[Tuple[float, float
 
 
 class FrameView(ImageZoomView):
-    """The browser's image: one frame at a time on the well (the stored
-    pixmaps are only shown, never changed), the overlays drawn over it, the
-    pointer's Solar X/Y told, a region picked in Reframe mode."""
+    """The window's picture: one frame at a time on black (the stored pixmaps
+    are only shown, never changed), the overlays drawn over it, the pointer's
+    Solar X/Y told, a box drawn round the part to show ("reframing")."""
 
     frame_changed = pyqtSignal()  # another frame (or none) is shown
     pointer = pyqtSignal(object)  # Pointer, or None off the image
     zoom_changed = pyqtSignal(float)  # the view's scale, 1.0 = one image pixel per screen pixel
     region_changed = pyqtSignal(object)  # Region while dragging, None when there is none
-    reframe_requested = pyqtSignal(object)  # Region: load this region
-    reframe_ended = pyqtSignal()  # Reframe mode left, by a request or Esc
+    reframe_requested = pyqtSignal(object)  # Region: a box was drawn, to be shown
+    reframe_ended = pyqtSignal()  # there is no box to be drawn any more: it was, or Esc
     limb_checked = pyqtSignal(float, float)  # measured, expected radius (px) on the first ready frame
     limb_unknown = pyqtSignal()  # a new load: nothing is measured yet
     frame_step = pyqtSignal(int)  # Left (-1) or Right (1) pressed on the whole image
@@ -750,6 +812,8 @@ class FrameView(ImageZoomView):
         self._markers: List[Marker] = []
         self._radio_field = None
         self._radio_label = "Radio map"
+        self._contours = ()
+        self._name = ()
         self.observer = ""
         self.earth_view = True
         self.coordinates_known = True  # False for frames with no geometry (OVRO-LWA's movie): no overlays, no readout
@@ -771,10 +835,10 @@ class FrameView(ImageZoomView):
 
     def _saved(self, name) -> bool:
         settings = self._settings or QSettings(*SETTINGS)
-        return settings.value(SETTINGS_KEY.format(name), True, type=bool)
+        return settings.value(SETTINGS_KEY.format(name), name not in OFF_AT_FIRST, type=bool)
 
     def set_overlay(self, name: str, on: bool):
-        """Turn the overlay ``name`` (limb, axes, events, radio) on or off, and remember it."""
+        """Turn the overlay ``name`` (one of ``OVERLAYS``) on or off, and remember it."""
         self.overlays[name] = bool(on)
         settings = self._settings or QSettings(*SETTINGS)
         settings.setValue(SETTINGS_KEY.format(name), bool(on))
@@ -839,10 +903,22 @@ class FrameView(ImageZoomView):
         self.viewport().update()
 
     def set_radio_field(self, corners_true, label: str = "Radio map"):
-        """Box the radio image's field: ``(x1, y1, x2, y2)`` true arcsec, or None."""
-        self._radio_field = tuple(corners_true) if corners_true else None
+        """Draw the radio image's field: ``(x1, y1, x2, y2)`` in true arcsec, or
+        the points round it (n, 2), or None."""
+        self._radio_field = tuple(corners_true) if isinstance(corners_true, (tuple, list)) else corners_true
         self._radio_label = label
         self.viewport().update()
+
+    def set_contours(self, contours):
+        """The radio image's contours (``helioviewer_radio.Outline``)."""
+        self._contours = tuple(contours)
+        self.viewport().update()
+
+    def set_name(self, *lines):
+        """What the picture says of itself: its instrument and its time."""
+        if lines != self._name:
+            self._name = lines
+            self.viewport().update()
 
     def set_observer(self, observatory: str):
         """Who saw the image, for the readout ("SDO", "Solar Orbiter"); from
@@ -875,6 +951,8 @@ class FrameView(ImageZoomView):
             self._radio_label,
             dict(self.overlays),
             self.earth_view,
+            self._contours,
+            self._name,
         )
 
     def canvas(self) -> Canvas:
@@ -977,7 +1055,7 @@ class FrameView(ImageZoomView):
         super().leaveEvent(event)
         self.pointer.emit(None)
 
-    # -- Reframe mode
+    # -- a box round the part to show
 
     def _style_box(self, palette):
         self._box.setPen(_pen(palette["accent_text"]))
@@ -986,7 +1064,8 @@ class FrameView(ImageZoomView):
         self._box.setBrush(QBrush(fill))
 
     def start_reframe(self):
-        """Pick a region: a drag on the image draws it, Esc leaves."""
+        """A drag on the picture draws a box, and its end asks for what is in
+        it; Esc leaves."""
         if self._geometry is None:
             return
         self.reframing = True
@@ -1018,15 +1097,6 @@ class FrameView(ImageZoomView):
         """The region drawn, if any."""
         return self._region
 
-    def request_region(self):
-        """Ask for the region drawn (the "Load this region" link) and leave the mode."""
-        region = self._region
-        if region is None:
-            return
-        self._leave_reframe()
-        self.reframe_requested.emit(region)
-        self.reframe_ended.emit()
-
     def _begin_region(self, where: QPointF):
         self._drag_from = where
         self._region = None
@@ -1057,9 +1127,10 @@ class FrameView(ImageZoomView):
             self._box.hide()
             self.region_changed.emit(None)
             return
-        self._box.setRect(rect)
-        self._region = region_of_pixels(self._geometry, rect.left(), rect.top(), rect.right(), rect.bottom())
-        self.region_changed.emit(self._region)
+        region = region_of_pixels(self._geometry, rect.left(), rect.top(), rect.right(), rect.bottom())
+        self._leave_reframe()
+        self.reframe_requested.emit(region)
+        self.reframe_ended.emit()
 
     def mousePressEvent(self, event):
         if self.reframing and event.button() == Qt.LeftButton and self._geometry is not None:
@@ -1086,88 +1157,29 @@ class FrameView(ImageZoomView):
         super().keyPressEvent(event)
 
 
-# ---------------------------------------------------------------- the switches and the readout
+# ---------------------------------------------------------------- the readout
 
 
-class OverlayToggles(QWidget):
-    """The OVERLAYS block: Limb · Axes · Events · Radio map switches, each
-    remembered, driving ``view``'s overlays."""
-
-    def __init__(self, view: FrameView, parent=None):
-        super().__init__(parent)
-        self.view = view
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
-        layout.addWidget(kicker("Overlays"))
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(SPACE_S)
-        grid.setVerticalSpacing(SPACE_S)
-        self.switches = {}
-        for i, name in enumerate(OVERLAYS):
-            switch = Switch(OVERLAY_NAMES[name])
-            switch.setChecked(view.overlays.get(name, True))
-            switch.toggled.connect(lambda on, name=name: view.set_overlay(name, on))
-            grid.addWidget(switch, i // 2, i % 2)
-            self.switches[name] = switch
-        layout.addLayout(grid)
-        self._tips = {
-            "limb": "The solar limb, 959.63 arcsec from disk centre, and the 2 and 3 solar radii rings on wide fields",
-            "axes": "Solar X and Y ticks, the scale bar and the north mark",
-            "events": "Active region numbers (rotated on to the frame's time) and flares in progress, from the Heliophysics Events Knowledgebase",
-            "radio": "The field of the radio image this browser was opened from",
-        }
-        for name, tip in self._tips.items():
-            self.switches[name].setToolTip(tip)
-
-    def set_radio_available(self, available: bool):
-        """The Radio map switch is only there when a radio image's field is known."""
-        self.switches["radio"].setVisible(bool(available))
-
-    def set_earth_view(self, earth_view: bool, observer: str = ""):
-        """Events and the radio field are Earth-view positions: the switches
-        are greyed, and say why, for frames from elsewhere."""
-        for name, what in (("events", "Event positions"), ("radio", "The radio image's field")):
-            switch = self.switches[name]
-            switch.setEnabled(bool(earth_view))
-            if earth_view:
-                switch.setToolTip(self._tips[name])
-            else:
-                seen = f"from {observer}" if observer else "from there"
-                switch.setToolTip(f"{what} are as seen from the Earth: they cannot be drawn on frames {seen}")
-
-
-class Readout(QFrame):
-    """The line under the well: Solar X/Y, distance from disk centre in solar
-    radii and the observer; the frame's scale and width at the
-    right, in true arcsec too. While reframing, the region's size and corners
-    and the "Load this region" link; a note when the limb drawn misses the
-    disk."""
+class Readout(QWidget):
+    """What the pointer is at: Solar X/Y and the distance from disk centre in
+    solar radii; at the right the picture's scale, in true arcsec too. While a
+    box is drawn, how large it is and where; a note when the limb drawn misses
+    the disk."""
 
     def __init__(self, view: FrameView, parent=None):
         super().__init__(parent)
-        self.setObjectName("Pinned")
         self.view = view
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE_L, 2, SPACE_L, 2)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-        self.coords = QLabel(NO_POINTER)
-        self.coords.setMinimumWidth(self.coords.fontMetrics().horizontalAdvance("Solar X −0000″  Y −0000″ · 0.00 R☉"))
-        layout.addWidget(self.coords)
+        self.coords = ElidedLabel(NO_POINTER, role="SecondaryText", mode=Qt.ElideRight)
+        layout.addWidget(self.coords, 1)
         self.note = QLabel("")
         self.note.setObjectName("Hint")
         self.note.hide()
         layout.addWidget(self.note)
-        self.load_region = link_button("Load this region", view.request_region)
-        self.load_region.setToolTip("Download the same frames again, of the box alone and at full detail")
-        self.load_region.ensurePolished()
-        layout.addStrut(self.load_region.sizeHint().height())  # (the image over the line does not move when the link comes)
-        self.load_region.hide()
-        layout.addWidget(self.load_region)
-        layout.addStretch()
         self.aside = QLabel("")
-        self.aside.setObjectName("SecondaryText")
+        self.aside.setObjectName("Label")
         layout.addWidget(self.aside)
         view.pointer.connect(self.show_pointer)
         view.region_changed.connect(self.show_region)
@@ -1176,7 +1188,12 @@ class Readout(QFrame):
         view.limb_unknown.connect(self.note.hide)
         view.frame_changed.connect(self.show_frame)
         self._pointer_text = NO_POINTER
-        self._image_shown = True
+        self._image_shown = self._scale_shown = True
+
+    def show_scale(self, shown: bool):
+        """The picture's scale at the right, or its room for the rest."""
+        self._scale_shown = shown
+        self.aside.setVisible(shown and not self.view.reframing)
 
     def set_image_shown(self, shown: bool):
         """With a message in the image's place there is nothing to point at."""
@@ -1184,7 +1201,7 @@ class Readout(QFrame):
             self._image_shown = shown
             self._pointer_text = self._blank()
             if not self.view.reframing:
-                self.coords.setText(self._pointer_text)
+                self.coords.setFullText(self._pointer_text)
 
     def _blank(self) -> str:
         """What stands in the coordinates' place without any to tell."""
@@ -1201,35 +1218,31 @@ class Readout(QFrame):
             self.aside.setText("")
             self._pointer_text = self._blank()
             if not self.view.reframing:
-                self.coords.setText(self._pointer_text)
+                self.coords.setFullText(self._pointer_text)
             return
-        self.aside.setText(f"{scale_text(g.true_scale)}″/px · {arcsec_text(g.fov_true)}")
+        self.aside.setText(f"{scale_text(g.true_scale)}″/px")
         self.aside.setToolTip(
-            f"The frame's scale and width in arcsec{' as seen from ' + self.view.observer if self.view.observer else ''}.\n"
+            f"The picture's scale. It is {arcsec_text(g.fov_true)} wide{', as seen from ' + self.view.observer if self.view.observer else ''}.\n"
             f"Helioviewer was asked for {scale_text(g.image_scale)}″/px and {arcsec_text(g.fov)}: in its arcsec the Sun's radius is always 959.63″"
         )
 
     def show_pointer(self, pointer):
         known = self.view.frame_geometry is not None and self._image_shown
-        self._pointer_text = readout_text(pointer, self.view.observer) if known else self._blank()
+        # (from near the Earth it goes without saying who sees it)
+        observer = self.view.observer if not self.view.earth_view else ""
+        self._pointer_text = (readout_text(pointer, observer) if pointer is not None else NO_POINTER) if known else self._blank()
         if not self.view.reframing:
-            self.coords.setText(self._pointer_text)
+            self.coords.setFullText(self._pointer_text)
 
     def show_region(self, region):
         if not self.view.reframing:
             return
         self.aside.hide()  # (its room is for the region's)
-        self.load_region.show()
-        self.load_region.setEnabled(region is not None)
-        if region is None:
-            self.coords.setText("Drag a box on the image · Esc leaves")
-        else:
-            self.coords.setText(region.text())
+        self.coords.setFullText(DRAW_A_BOX if region is None else region.text())
 
     def _reframe_ended(self):
-        self.load_region.hide()
-        self.aside.show()
-        self.coords.setText(self._pointer_text)
+        self.show_scale(self._scale_shown)
+        self.coords.setFullText(self._pointer_text)
 
     def show_limb_check(self, measured, expected):
         off = abs(measured - expected)
@@ -1247,12 +1260,13 @@ class Readout(QFrame):
 def overlay_painter(view: FrameView) -> Callable[[QPainter, QRectF], None]:
     """A painter for an exported frame at the image's own size: draws the
     overlays as the view shows them (``draw_overlays`` with a unit canvas), in
-    the colours and the text that all files have. Call it with a painter on the
-    frame's QImage and that image's rect."""
+    the colours and the text that all files have. Its name and time a file has
+    as a stamp, or not. Call it with a painter on the frame's QImage and that
+    image's rect."""
 
     def paint(painter: QPainter, rect: QRectF, scene: Optional[Scene] = None):
         scene = scene or view.overlay_scene()
         if scene is not None:
-            draw_overlays(painter, scene, Canvas(), rect, figure_palette(dark=True), MARKS_TEXT)
+            draw_overlays(painter, replace(scene, name=()), Canvas(), rect, figure_palette(dark=True), MARKS_TEXT)
 
     return paint

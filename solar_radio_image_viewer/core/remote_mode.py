@@ -70,7 +70,7 @@ def _legacy_dir():
 
 
 def _helioviewer_dir():
-    """The Helioviewer browser's frames and FITS files (under ``$XDG_CACHE_HOME`` when that is set)."""
+    """The pictures and FITS files Images of the Sun (Helioviewer) keeps (under ``$XDG_CACHE_HOME`` when that is set)."""
     from .. import helioviewer_api
 
     return helioviewer_api.cache_root()
@@ -82,7 +82,7 @@ _CACHES = {
     "pieces": ("Dynamic spectrum slices", "Parts of dynamic spectra read from servers."),
     "masks": ("Dynamic spectrum masks", "The masks drawn on dynamic spectra. Clearing forgets them."),
     "noaa": ("Solar activity", "Events, active regions, conditions and spectrographs."),
-    "helioviewer": ("Helioviewer frames", "Images of the Helioviewer browser, kept to 2 GB."),
+    "helioviewer": ("Helioviewer frames", "What Images of the Sun (Helioviewer) has shown, kept to 2 GB."),
     "previews": ("Previews", "The small pictures of the recent files on the start page."),
     "unpacked": ("Unpacked images", "Copies of compressed images to read them from, kept to 2 GB."),
     "other": (
