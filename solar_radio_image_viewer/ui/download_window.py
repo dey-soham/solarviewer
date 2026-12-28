@@ -60,6 +60,7 @@ from .download_parts import (
     render_log,
 )
 from .errors import ask, message_box, show_error
+from .geometry import bring_forward
 from .messages import toast
 from .qt_exit import close_on_interrupt
 from .saving import show_in_folder
@@ -1225,7 +1226,7 @@ class GetData(WorkSides):
             if side.at_work():
                 self.show_side(number)
                 break
-        bring_up(self)
+        bring_forward(self)
 
     def _side_over(self, side, said, tone):
         """A download has ended. With the window closed the main one says so."""
@@ -1240,7 +1241,7 @@ class GetData(WorkSides):
 
     def _come_back_to(self, side):
         self.show_side(next(number for number, each in self.sides.items() if each is side))
-        bring_up(self)
+        bring_forward(self)
 
     # -------------------------------------------------------------- closing
     def reject(self):
@@ -1313,15 +1314,6 @@ class BehindButton(QPushButton):
         self.spinner.move(SPACE_XS + 1, (self.height() - self.spinner.height()) // 2)
 
 
-def bring_up(window):
-    """``window`` shown, in front of the others."""
-    if window.isMinimized():
-        window.showNormal()
-    window.show()
-    window.raise_()
-    window.activateWindow()
-
-
 def ask_about(window, closing):
     """Ask what to do with what ``window`` downloads as ``closing`` is
     closed: "stop", "background" (offered where the window alone goes) or
@@ -1392,7 +1384,7 @@ def show_get_data(number, opener=None, moment=None, until=None, source=None):
                 CloseWithOpener(window, opener)
     if window.open_on(number, moment, until, source) is None:
         return None
-    bring_up(window)
+    bring_forward(window)
     if opener is None:
         from ..crash_handler import look_after
 

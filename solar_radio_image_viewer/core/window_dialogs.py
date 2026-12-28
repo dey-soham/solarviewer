@@ -8,11 +8,12 @@ import traceback
 
 from PyQt5.QtCore import Qt
 
-from ..processing.metadata import get_image_metadata
+from ..processing.metadata import format_metadata_text, get_image_metadata
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import OPEN_FAILED, say_image_needed, show_error
+from ..ui.geometry import bring_forward
 from ..ui.recent_files import in_own_cache
 from .info_page import VIEWS
 from .places import menu_path
@@ -78,11 +79,7 @@ class WindowDialogsMixin:
 
         console = LogConsole.get_instance()
         console.open_log = self.show_log
-        if console.isMinimized():
-            console.showNormal()
-        console.show()
-        console.raise_()
-        console.activateWindow()
+        bring_forward(console)
 
     def show_metadata(self):
         current_tab = self.tab_widget.currentWidget()
@@ -105,13 +102,14 @@ class WindowDialogsMixin:
             shown = [f"is {', '.join(filter(None, what))}"] if any(what) else []
             if views:
                 shown.append(f"converted to {' and '.join(views)}")
-            dialog = ImageInfoDialog(
-                self,
-                metadata=metadata,
-                imagename=current_tab.source_path().rstrip("/"),
-                note=f"Shown {', '.join(shown)}: this is the file itself" if shown else "",
-            )
-            self._show_and_keep(dialog)
+            image = current_tab.source_path().rstrip("/")
+            note = f"Shown {', '.join(shown)}: this is the file itself" if shown else ""
+            same = image, format_metadata_text(metadata, image), note
+            there = next((one for one in self._open_dialogs if isinstance(one, ImageInfoDialog) and one.shown == same), None)
+            if there is not None:  # (of two files there are two, to be read side by side)
+                bring_forward(there)
+                return
+            self._show_and_keep(ImageInfoDialog(self, metadata=metadata, imagename=image, note=note))
         except Cancelled:
             self.statusBar().showMessage("Cancelled")
         except Exception as e:

@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, Q
 from ..core.moved import Moved, Now
 from ..core.places import COMMANDS
 from ..ui.app import SETTINGS
+from ..ui.geometry import bring_forward
 from ..ui.icons import logo_pixmap
 from ..ui.messages import toast
 from ..ui.recent_files import recent_images
@@ -271,7 +272,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
             example = self._takes_the_example(thing)
             link.setText("Show me with the example" if example else "Show me")
             link.setToolTip("Opens images of a made-up burst, and points at it there" if example else
-                            "Points at it in the window" if thing.at else "Seven cards on the window itself")
+                            "Points at it in the window" if thing.at else "A few cards on the window itself")
 
     def show_me(self, thing):
         """Point at ``thing`` in the main window, once there is what it is about."""
@@ -301,9 +302,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
         self._main.show_where_is_it()
 
     def _back(self):
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        bring_forward(self)
 
     def keyPressEvent(self, event):
         """What turns a page as well: the arrows and Page Down do by themselves."""

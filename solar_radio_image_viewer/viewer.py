@@ -1034,9 +1034,7 @@ class SolarRadioImageTab(
             window = self.settings_windows[name] = make()
             window.setAttribute(Qt.WA_DeleteOnClose)
             window.finished.connect(lambda: self.settings_windows.pop(name, None))
-        window.show()
-        window.raise_()
-        window.activateWindow()
+        geometry.bring_forward(window)
 
     def showEvent(self, event):
         super().showEvent(event)
