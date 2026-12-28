@@ -90,14 +90,14 @@ class StartPageMixin:
         """The ways in (the page's cards)."""
         window, server = self.window(), self._connected_to()
         starts = [Start(
-            "folder-open", "Open…", f"From {server}, or from this computer" if server
-            else "Images, CASA images and dynamic spectra", self.select_file_or_directory, "Ctrl+O")]
+            "folder-open", "Open…", "Images, CASA images and dynamic spectra", self.select_file_or_directory, "Ctrl+O")]
         if not hasattr(window, "choose_session"):
             return starts  # (not in the application's window: only that)
         return [
             *starts,
-            Start("server", "From a server…", "Over SSH, without copying them first",
-                  window.show_remote_connection_dialog, "Ctrl+Shift+R"),
+            Start("server", "From the server…" if server else "From a server…",
+                  f"{server.partition('@')[2]} is connected" if server else "Over SSH, without copying them first",
+                  window.open_from_server, "Ctrl+Shift+R"),
             Start("cloud-download", "Get data…", "Images and spectra from public archives",
                   self._choose_data),
             Start("images", "Try an example", "Images of a made-up burst, and its spectrum",
@@ -136,7 +136,7 @@ class StartPageMixin:
                 start = Start("", "Fetch it", f"Get it from {its}", lambda: window.open_waiting_images(self))
                 thing = Small("server", name, f"It is on {its}, and has not been fetched.", start)
             else:
-                start = Start("", "Connect…", f"Connect to {its}", window.show_remote_connection_dialog)
+                start = Start("", "Connect…", f"Connect to {its}", lambda: window.show_remote_connection_dialog(its))
                 thing = Small("server", name, f"It is on {its}, and opens once SolarViewer is connected to it.", start)
         elif among_others:
             start = Start("", "Open…", "An image to show here", self.select_file_or_directory, "Ctrl+O")

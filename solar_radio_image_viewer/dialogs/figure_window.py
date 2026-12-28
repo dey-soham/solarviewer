@@ -253,7 +253,7 @@ class OfPlot(Subject):
         enough = MAP_TALL if self._picture else max(CURVES_TALL, COLUMN_TALL / self._rows)
         for _ in range(4):  # (of a page with no room at all it is not known how much is missing)
             yield
-            narrowest, lowest = _lay_out(figure)
+            narrowest, lowest = lay_out(figure)
             if height or not width or lowest >= enough:
                 break
             tall += (enough + 0.01 - lowest) * self._rows
@@ -264,7 +264,7 @@ class OfPlot(Subject):
         return Page(figure, scale, dark)
 
 
-def _lay_out(figure):
+def lay_out(figure):
     """Place the plots of ``figure``. Returns how wide the narrowest and how tall the
     lowest of them is, in inches, both 0 if there is no room for them."""
     layout = figure.get_layout_engine()

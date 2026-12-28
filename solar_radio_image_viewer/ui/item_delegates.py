@@ -35,6 +35,12 @@ def draw_mark(painter, name, where, token, size=MARK):
     draw_icon(painter, name, place, theme_manager.palette[token])
 
 
+def small_ink(offered, lit):
+    """The colour of the small words of a row, its key or what it is for: a
+    stronger one where the row is lit, whose ground is closer to them."""
+    return "text_off" if not offered else "text_2" if lit else "text_3"
+
+
 class ListRows(QStyledItemDelegate):
     """The delegate of a list. The one that is chosen is its QComboBox's, or
     what ``chosen()`` returns, the number of a row. The notes begin in line,
@@ -104,7 +110,8 @@ class ListRows(QStyledItemDelegate):
             painter.restore()
             return
         offered = bool(index.flags() & Qt.ItemIsEnabled)
-        if offered and told.state & QStyle.State_Selected:  # (the one under the mouse becomes it)
+        lit = offered and bool(told.state & QStyle.State_Selected)  # (the one under the mouse becomes it)
+        if lit:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(palette["fill_hover"]))
             painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)
@@ -129,7 +136,7 @@ class ListRows(QStyledItemDelegate):
             left += (width_of(name, told.font) if self._notes_right else self._names) + SPACE_M
             font = text_font(FONT_CAPTION)
             painter.setFont(font)
-            painter.setPen(QColor(palette["text_3" if offered else "text_off"]))
+            painter.setPen(QColor(palette[small_ink(True, lit)]))  # (beside a greyed name it says why)
             note = QFontMetrics(font).elidedText(note, Qt.ElideRight, int(right - left))
             side = Qt.AlignRight if self._notes_right else Qt.AlignLeft
             painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | side, note)

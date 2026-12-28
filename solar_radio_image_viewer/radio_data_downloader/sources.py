@@ -41,6 +41,15 @@ def _hours_text(hours):
     return f"{first:02d}–{last:02d} UTC"
 
 
+def _day_text(hours, span):
+    """The hours of an observing day, which goes by one date also where it began
+    the day before or ends the day after (see RSTN_SITES)."""
+    first, last = hours[0], hours[1] or 24
+    if span[0] < 0:
+        return f"{first:02d} UTC the day before to {last:02d} UTC"
+    return f"{first:02d} to {last:02d} UTC" if first < last else f"{first:02d} UTC to {last:02d} UTC the day after"
+
+
 def _years_text(first, last=None):
     return f"{first}–{last}" if last else f"since {first}"
 
@@ -66,6 +75,11 @@ class Source:
     options = ()
     timeline = False  # the files are shown across the window
     sooner = ""  # the key of a source that has the last days, where this archive gets them weeks later
+
+    @property
+    def archive(self):
+        """Its archive, in a sentence."""
+        return f"the {self.name} archive"
 
     def choices(self):
         """[(text, value, a few words on it, tooltip)] of its second list."""
@@ -130,7 +144,7 @@ class Source:
 
     def at_work(self, start, end):
         """Those of its choices that see the Sun in the window, where that
-        depends on it."""
+        depends on it: first those that do at both its ends."""
         return []
 
     def receivers(self, estimate):
@@ -147,6 +161,7 @@ class Source:
 class Rstn(Source):
     key = "rstn"
     name = "RSTN spectrographs"
+    archive = "the RSTN archive"
     band = "25–180 MHz"
     about = "five stations round the Earth"
     tip = ("The US Air Force's Radio Solar Telescope Network spectrographs:\n"
@@ -189,7 +204,8 @@ class Rstn(Source):
         return super().processed(on and not options.isdisjoint(("flag_channels", "flag_calibration")), options)
 
     def day_note(self, station):
-        return f"its observing day, about {_hours_text(rdd.RSTN_SITES[station]['hours'])}"
+        site = rdd.RSTN_SITES[station]
+        return _day_text(site["hours"], site["span"])
 
     def day_window(self, station, day):
         before, after = rdd.RSTN_SITES[station]["span"]
@@ -233,8 +249,9 @@ class Rstn(Source):
         return f"{station} observes about {_hours_text(site['hours'])}; this time range falls in its night"
 
     def at_work(self, start, end):
-        return [name for name, site in rdd.RSTN_SITES.items()
+        seen = [name for name, site in rdd.RSTN_SITES.items()
                 if self._covers(site, start.year) and rdd.rstn_observes(name, start, end)]
+        return sorted(seen, key=lambda name: not all(rdd.rstn_observes(name, at, at) for at in (start, end)))
 
     def download(self, p, **hooks):
         path = rdd.rstn_spectrum(
@@ -355,7 +372,7 @@ class OvroLwa(Source):
         return f"{self.band} every 0.26 s · since {lwa.LWA_FIRST.year}, daily about {_hours_text(lwa.LWA_HOURS)}"
 
     def day_note(self, choice):
-        return f"its observing day, about {_hours_text(lwa.LWA_HOURS)} (about 1 GB)"
+        return _day_text(lwa.LWA_HOURS, lwa.LWA_SPAN)
 
     def day_window(self, choice, day):
         before, after = lwa.LWA_SPAN

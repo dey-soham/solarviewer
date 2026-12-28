@@ -43,7 +43,7 @@ from PyQt5.QtWidgets import (
 from . import geometry, tooltips
 from .controls import SliderClicks, SplitButton
 from .free_dialogs import watch_dialog
-from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark, width_of
+from .item_delegates import HEADING, MARK, ROW, RULE, ListRows, draw_mark, small_ink, width_of
 from .qt_exit import before_qt_exit
 from .styles import FONT_CAPTION, RADIUS_LG, RADIUS_S, SPACE_L, SPACE_S, SPACE_XS, reduce_motion, text_font, theme_manager
 
@@ -574,7 +574,9 @@ class _MenuStyle(QProxyStyle):
     def _draw_entry(self, option, painter, menu):
         palette, row = theme_manager.palette, QRectF(option.rect)
         offered = bool(option.state & QStyle.State_Enabled)
-        if offered and option.state & QStyle.State_Selected:
+        lit = offered and bool(option.state & QStyle.State_Selected)
+        quiet = small_ink(offered, lit)
+        if lit:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(palette["fill_hover"]))
             painter.drawRoundedRect(row, RADIUS_S, RADIUS_S)
@@ -587,13 +589,13 @@ class _MenuStyle(QProxyStyle):
                 option.icon.paint(painter, mark.toAlignedRect(), Qt.AlignCenter, QIcon.Normal if offered else QIcon.Disabled)
             left += self._column(option)
         if option.menuItemType == QStyleOptionMenuItem.SubMenu:
-            draw_mark(painter, "chevron-right", QRectF(right - 14, row.top(), 14, row.height()), "text_3" if offered else "text_off", 14)
+            draw_mark(painter, "chevron-right", QRectF(right - 14, row.top(), 14, row.height()), quiet, 14)
             right -= MARK + SPACE_S
         words, key = option.text.partition("\t")[::2]
         small = text_font(FONT_CAPTION)
         if key:
             painter.setFont(small)
-            painter.setPen(QColor(palette["text_3" if offered else "text_off"]))
+            painter.setPen(QColor(palette[quiet]))
             painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignRight, key)
             right -= width_of(key, small) + SPACE_S
         painter.setFont(option.font)
@@ -606,7 +608,7 @@ class _MenuStyle(QProxyStyle):
         if said:
             left += self._note_columns(menu, option.font)[0] + self.SMALL_PRINT
             painter.setFont(small)
-            painter.setPen(QColor(palette["text_3" if offered else "text_off"]))
+            painter.setPen(QColor(palette[small_ink(True, lit)]))  # (beside a greyed name it says why)
             painter.drawText(QRectF(left, row.top(), right - left, row.height()), Qt.AlignVCenter | Qt.AlignLeft, said)
 
 

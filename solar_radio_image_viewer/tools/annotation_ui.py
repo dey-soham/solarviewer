@@ -132,11 +132,11 @@ class AnnotatePart(ToolPart):
             [(name, word, self.TIPS[name]) for name, word in TOOL_NAMES.items()],
             lambda name: card.pane.set_annotation_tool(name),
         )
-        sizes, self.size_buttons = choice(
+        self.sizes, self.size_buttons = choice(
             [(name, name, f"{word}: what is chosen, and the next ones") for name, word in self.SIZE_NAMES.items()],
             lambda name: card.pane.set_annotation_size(name),
         )
-        sizes.setProperty("letters", "true")
+        self.sizes.setProperty("letters", "true")
         for name, button in self.size_buttons.items():
             button.setAccessibleName(f"Size {self.SIZE_NAMES[name].lower()}")
         self.radii_button = _opens("Solar radii", self._radii_menu())
@@ -149,7 +149,7 @@ class AnnotatePart(ToolPart):
         self.color_button.setFixedWidth(SPACE_S + ICON + SPACE_XL)  # (Qt has room for a word beside the arrow)
         self._color = None
         self.options.layout().addWidget(tools)
-        for widget in (self.radii_button, self.color_button, sizes):
+        for widget in (self.radii_button, self.color_button, self.sizes):
             self.look.layout().addWidget(widget)
 
         self.undo_button = _icon_button("undo-2", "Undo (Ctrl+Z)", lambda: card.pane.undo_annotation())
@@ -243,6 +243,7 @@ class AnnotatePart(ToolPart):
             button.setAutoExclusive(False)  # (else one is always on, though the size was typed)
             button.setChecked(name == size)
             button.setAutoExclusive(True)
+        self.sizes.follow()  # (which finds the one that is on now that they are a choice again)
         self._color = look.get("color") or shared()["color"]
         self.casing_action.setText(casing_name(self._color))
         self.casing_action.setChecked(bool(look.get("casing")))

@@ -1,5 +1,5 @@
 """
-What the pages of the Time series window show: the images of the pane the user
+What the pages of Light curves and spectra show: the images of the pane the user
 works in, followed as it changes, with the frequency and the time range chosen
 here, and what is known of each image.
 """
@@ -14,14 +14,14 @@ import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 
-from ..core.light_curve import spread
+from ..core.light_curve import spread, standing_out
 from ..core.timeline import Line, frequency_names
 from ..processing.image_meta import file_signature, flux_scale, unit_of_most
 from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, pixel_sizes, read_frame
 from ..processing.temp_files import session_folder
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
-from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
+from ..ui.styles import palette_for, theme_manager
 from ..utils.saved_settings import saved
 from .beside import look_beside
 from .measuring import LINE, NOT_MOVED, NUMBERS, OFF, SOURCE, Job, Measurer, images, tell
@@ -94,7 +94,7 @@ class Model(QObject):
 
     def __init__(self, viewer, parent=None):
         super().__init__(parent)
-        self._viewer = viewer
+        self.viewer = viewer
         self.pane = None
         self.subject = Subject(why="none")
         self.tracks = ()  # of all frequencies
@@ -106,6 +106,8 @@ class Model(QObject):
         self.with_beside = False  # whether their images are measured, too
         self.on_screen = None  # the image on the pane's screen
         self.stopped = False  # the user has stopped the measuring
+        self.divided = False  # what the pages show is over its median
+        self.without_broken = False  # images that stand out of all others do not count for means and fits
         self._unread = False  # and that while the headers of the images were read
         self.follow = saved(*FOLLOW_SUN)
         self.finds = NUMBERS  # what the page on screen shows, of measuring.NUMBERS, SOURCE and LINE
@@ -125,18 +127,18 @@ class Model(QObject):
         self._placed.connect(self._take_placed)
         self._looked_beside.connect(self._take_beside)
         self._look_soon = QTimer(self, singleShot=True, interval=LOOK_MS)
-        self._look_soon.timeout.connect(self._look)
+        self._look_soon.timeout.connect(self.look)
         self._measure_soon = QTimer(self, singleShot=True, interval=AGAIN_MS)
         self._measure_soon.timeout.connect(self.measure)
         self._go_soon = QTimer(self, singleShot=True, interval=50)
         self._go_soon.timeout.connect(self._go)
         viewer.pane_changed.connect(self._look_soon.start)
-        self._look()
+        self.look()
 
     # ------------------------------------------------------- the pane
-    def _look(self):
+    def look(self):
         """Take what there is to measure from the pane the user works in."""
-        pane = self._viewer.tab_widget.currentWidget()
+        pane = self.viewer.tab_widget.currentWidget()
         if pane is not None and (is_busy() or pane.passing is not None or pane._converting is not None):
             self._look_soon.start()  # (half of it may be there)
             return
@@ -228,6 +230,10 @@ class Model(QObject):
         self.with_beside, self.frequency, self.stopped = True, None, False
         self._read()
         self.renewed.emit()
+
+    def said_beside(self):
+        """What it takes to measure those, too: "9,984 images, about 40 s"."""
+        return self.measurer.said_of(len({*self.subject.files, *self.beside.files}))
 
     def _take_series(self):
         """The headers of the images are read."""
@@ -542,6 +548,49 @@ class Model(QObject):
         at = np.flatnonzero(track.places == place)
         return track.places[np.abs(track.x - track.x[at[0]]) < 1e-3] if at.size else at  # (as Track.one_a_time)
 
+    # ------------------------------------------- images that stand out of all others
+    def broken(self, region, track, plane=None):
+        """The images on ``track`` that stand out of those before and after them
+        in ``region``, as only broken ones do (light_curve.standing_out)."""
+        table = self.table(region, plane)
+        if table is None:
+            return track.places[:0]
+        peak = table.values["peak" if self.finds == SOURCE else "max"][track.places]
+        return track.places[list(standing_out(peak, table.done[track.places]))]
+
+    def counted(self, region, track, plane=None):
+        """Whether each image on ``track`` counts for the means and the fits of
+        ``region``: the user may leave out those that stand out of all others."""
+        if not self.without_broken:
+            return np.ones(len(track.places), bool)
+        return ~np.isin(track.places, self.broken(region, track, plane))
+
+    def broken_chosen(self, regions):
+        """Those of ``regions`` among the images chosen, in the order of the series."""
+        found = set()
+        for track in self.chosen:
+            shown = self.places_in(track)
+            there = track.places[shown.start : shown.stop]
+            for region in regions:
+                found.update(np.intersect1d(there, self.broken(region, track)).tolist())
+        return sorted(found)
+
+    def x_of(self, place):
+        """Where the image at ``place`` is on the plots' axis."""
+        return next(track.x[track.places == place][0] for track in self.tracks if place in track.places)
+
+    @property
+    def all_there(self):
+        """Whether all images that the page on screen is of are measured, or as
+        many as the user waited for: a fit to some of them is another one."""
+        if self.series is None or self.stopped or self.measurer.failed:
+            return True
+        if self._channels_wanted is not None:  # (a table for each of them)
+            done, total = self.measurer.progress()
+            return done == total
+        there = self._on_page()
+        return all(table.done[there].all() for _name, table in self._each_table())
+
     def _other_units(self, table, quantity):
         """The units of images of ``table`` whose ``quantity`` cannot be shown
         with that of most: such as that of maps in K beside images in Jy/beam."""
@@ -741,6 +790,12 @@ class Model(QObject):
         else:
             self.measure()
 
+    def try_again(self):
+        """After the reading or the measuring broke off."""
+        self.stopped = False
+        self._read()
+        self.grown.emit()
+
     def _place(self, drawn, settings):
         """On a thread: where a region, or a line, drawn on a copy of an image
         in other coordinates is in the image itself."""
@@ -777,11 +832,12 @@ class Model(QObject):
 
     # ------------------------------------------------ the regions on the image
     @staticmethod
-    def look_of(region, on_white=False):
+    def look_of(region, dark=None):
         """(colour, whether it is dashed) of the region's curve in the theme,
-        or ``on_white``: beyond as many as there are colours, they come again,
-        dashed."""
-        colours = CURVE_COLORS_LIGHT if on_white else theme_manager.palette["curve_colors"]
+        or in a figure that is ``dark`` or on white: beyond as many as there are
+        colours, they come again, dashed."""
+        palette = theme_manager.palette if dark is None else palette_for("dark" if dark else "light")
+        colours = palette["curve_colors"]
         turn, colour = divmod(region.colour, len(colours))
         return colours[colour], turn % 2 == 1
 
@@ -937,13 +993,13 @@ class Model(QObject):
     def own_file(self, name):
         """A path for the file ``name``, which is there as long as SolarViewer
         is open."""
-        if not hasattr(self._viewer, "_made_files"):
-            self._viewer._made_files = session_folder("made")
-        return os.path.join(self._viewer._made_files.name, name)
+        if not hasattr(self.viewer, "_made_files"):
+            self.viewer._made_files = session_folder("made")
+        return os.path.join(self.viewer._made_files.name, name)
 
     def open_spectrum(self, path):
         """In the dynamic spectrum viewer."""
-        self._viewer.open_spectrum(path)
+        self.viewer.open_spectrum(path)
 
     def play(self):
         """Play the images one after another, or stop."""
@@ -956,4 +1012,4 @@ class Model(QObject):
         self.measurer.close()
         for timer in (self._look_soon, self._measure_soon, self._go_soon):
             timer.stop()
-        self._viewer.pane_changed.disconnect(self._look_soon.start)
+        self.viewer.pane_changed.disconnect(self._look_soon.start)
