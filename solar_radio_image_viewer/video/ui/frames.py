@@ -26,13 +26,13 @@ from PyQt5.QtWidgets import (
 from ...processing.composite_rules import frequency_text
 from ...ui.background import wait_for
 from ...ui.busy import busy
-from ...ui.styles import CONTROL_HEIGHT, SPACE_S
+from ...ui.styles import CONTROL_HEIGHT, SPACE_S, SPACE_XS
 from ...ui.widgets import as_typed, link_button
 from ..titles import file_name, has_tenths, of_one_day, time_text
 from .helpers import _format_duration, counted, hint
 from .planner import PlanSpec
 
-TABLE_ROWS = 9  # to be seen at a time, with that of its headings
+TABLE_ROWS = 8  # of its images to be seen at a time, at most
 TICK, TIME, IMAGE, CONTOURS, LAYERS = range(5)  # the table's columns
 
 # What the summary says of one, and of several, that are no frames of a
@@ -129,6 +129,7 @@ class _FramesTable(QTableWidget):
 
     def __init__(self, *args):
         super().__init__(*args)
+        self.setTabKeyNavigation(False)  # (Tab goes on to the next control, not from cell to cell)
         self.cellClicked.connect(lambda row, column: column != TICK and self.rowChosen.emit(row))
 
     def keyPressEvent(self, event):
@@ -155,7 +156,7 @@ class TimesFields(QWidget):
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(SPACE_S)
-        self._grid.setVerticalSpacing(SPACE_S)
+        self._grid.setVerticalSpacing(SPACE_XS)
         self.set_long(False)
 
     def set_long(self, long):
@@ -262,7 +263,6 @@ class FramesMixin:
         )
         table.itemChanged.connect(self._on_frame_ticked)
         table.rowChosen.connect(self._preview_row)
-        table.setFixedHeight(TABLE_ROWS * CONTROL_HEIGHT)
         block.body.addWidget(table)
 
         self.include_all_btn = link_button("Take all again", self._include_all_frames, flush=True)
@@ -332,6 +332,7 @@ class FramesMixin:
         self._shown_frame_rows, self._apart = None, {}
         self._rows_in = []
         self.frames_table.setRowCount(0)
+        self.frames_table.hide()
         self.frames_table.setColumnHidden(CONTOURS, True)
         self.frames_table.setColumnHidden(LAYERS, True)
         self._name_ends()
@@ -376,6 +377,9 @@ class FramesMixin:
         tenths, one_day = has_tenths(plan["times"]), of_one_day(plan["times"])
         table = self.frames_table
         table.setRowCount(len(rows))
+        edges = table.horizontalHeader().sizeHint().height() + 2 * table.frameWidth()
+        table.setFixedHeight(edges + min(TABLE_ROWS, len(rows)) * CONTROL_HEIGHT)
+        table.show()
         with self._setting_items():
             for row, (driver, image, when) in enumerate(rows):
                 tick = QTableWidgetItem()

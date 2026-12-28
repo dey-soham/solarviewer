@@ -5,13 +5,24 @@ format and quality, and about how large it is going to be.
 
 import multiprocessing
 import os
+import re
 
 from PyQt5.QtCore import QTimer, pyqtSignal
-from PyQt5.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...ui.batch import PROCESSES
 from ...ui.recent_files import in_own_cache
-from ...ui.saving import NOT_IN_NAMES, save_folder, told_path
+from ...ui.saving import NOT_IN_NAMES, SHORTER, save_folder, told_path
 from ...ui.styles import SPACE_XS
 from ...ui.widgets import ElidedLabel, as_typed, link_button
 from ...utils.saved_settings import saved
@@ -43,6 +54,13 @@ def encoded_size(frame, ext, options):
         return None
 
 
+def _size_in_words(size):
+    """About how large a file of ``size`` bytes is."""
+    if size < 1e5:
+        return "less than 0.1 MB"
+    return f"about {size / 1e6:.1f} MB" if size < 1e9 else f"about {size / 1e9:.1f} GB"
+
+
 def of_times(times):
     """From when to when ``times`` go, as a file is named: "2023-03-10 13.25-13.29",
     with the seconds where it is all in one minute; "" if they are not known."""
@@ -59,7 +77,7 @@ def of_times(times):
 
 
 class SaveAs(QWidget):
-    """Where a file goes: its name, to be typed, and under it what it is (its
+    """Where a file goes: its name, to be typed, and over it what it is (its
     ending) and in which folder, with what changes them (``browse()``). ``text()``
     is the whole path, as of a field that has it; one that is typed or pasted as
     the name counts as a whole, and so does an ending."""
@@ -68,19 +86,30 @@ class SaveAs(QWidget):
 
     def __init__(self, browse):
         super().__init__()
-        self._folder = self._name = self._ending = self._said = ""
+        self._folder = self._name = self._ending = self._said = self._tip = ""
         self.name_edit = QLineEdit()
         self.name_edit.setAccessibleName("Name of the video")
         self.name_edit.textChanged.connect(self._tell)
         self.name_edit.editingFinished.connect(self.take_apart)
+        self.kind_label = QLabel()
+        self.kind_label.setObjectName("Caption")
         self.folder_label = ElidedLabel(role="Caption", mode="path")
         self.change_button = link_button("Change…", browse, flush=True)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(SPACE_XS)
+        self._where = QHBoxLayout()
+        self._where.setSpacing(SPACE_XS)
+        self._where.addWidget(self.kind_label)
+        self._where.addWidget(self.folder_label, 1)
+        self._where.addWidget(self.change_button)
+        column.addLayout(self._where)
         column.addWidget(self.name_edit)
-        column.addWidget(beside((self.folder_label, 1), self.change_button))
         self.setFocusProxy(self.name_edit)
+
+    def take_name(self, label):
+        """``label`` ("Save as") begins the line over the name: "Save as MP4 in ~/videos"."""
+        self._where.insertWidget(0, label)
 
     def text(self):
         name = self.name_edit.text().strip()
@@ -100,13 +129,16 @@ class SaveAs(QWidget):
         self.name_edit.setText(name)
         self.name_edit.setCursorPosition(0)
         self.name_edit.blockSignals(False)
-        what = "PNG frames" if self._ending.lower() == ".png" else self._ending[1:].upper().replace("WEBM", "WebM")
-        self.folder_label.setFullText(f"{what} in {told_path(self._folder)}".strip() if self._folder else what)
+        kind = "PNG frames" if self._ending.lower() == ".png" else self._ending[1:].upper().replace("WEBM", "WebM")
+        self.kind_label.setText(f"{kind} in" if self._folder else kind)
+        where = told_path(self._folder)
+        self.folder_label.setFullText("your home folder" if where == "~" else where)
         self._tell()
 
     def _tell(self, *_):
         said, self._said = self._said, self.text()
         self.folder_label.setToolTip(as_typed(self._said))
+        self.name_edit.setToolTip("\n".join(filter(None, [os.path.basename(self._said), self._tip])))
         if self._said != said:
             self.textChanged.emit(self._said)
 
@@ -121,7 +153,9 @@ class SaveAs(QWidget):
             self.setText(os.path.expanduser(self.text()))
 
     def setToolTip(self, tip):
-        self.name_edit.setToolTip(tip)
+        """What there is to say of the name, after all of it: it can be too long for its field."""
+        self._tip = tip
+        self._tell()
 
 
 class FileMixin:
@@ -147,7 +181,7 @@ class FileMixin:
         self.output_file_edit.change_button.setToolTip("Choose the folder, the name and the format of the video")
         self.output_file_edit.textChanged.connect(self._sync_format_to_path)
         self._suggested_output = ""  # without its ending
-        self.add_row("Save as", self.output_file_edit, wide=True)
+        self.output_file_edit.take_name(self.add_row("Save as", self.output_file_edit, wide=True))
 
     def _make_file_block(self):
         block = self._file_block = self.add_block("File", "file")
@@ -259,22 +293,22 @@ class FileMixin:
         plan = self._plan
         if plan is None:
             return "Video"
-        if self.image_single_radio.isChecked():
-            of = os.path.splitext(os.path.basename(self.single_image_edit.text().strip()))[0]
+        if self._shows_composite():  # (of more than the images it is made around: their folder is one of several)
+            parts = [self.viewer_composite["name"]]
         else:
-            of = os.path.basename(self.input_directory_edit.text().strip().rstrip("/"))
-        source = self.viewer_composite["name"] if self._shows_composite() else plan.source
-        number = source.split(" ")[0]
-        says_it = number.replace(".", "").isdigit() and number in of  # (the folder has the frequency in its name)
-        stokes = "" if self._paints_composite() else self.stokes_combo.currentText()
-        parts = [
-            of,
-            "" if says_it else source,
-            "" if stokes == "I" else f"Stokes {stokes}",
-            of_times(plan.updates.get("frame_times") or plan.span),
-            MINUS.get(self._difference(), ""),
-        ]
-        name = NOT_IN_NAMES.sub(lambda found: " " if found[0].isspace() else "_", " ".join(filter(None, parts)))
+            if self.image_single_radio.isChecked():
+                of = os.path.splitext(os.path.basename(self.single_image_edit.text().strip()))[0]
+            else:
+                of = os.path.basename(self.input_directory_edit.text().strip().rstrip("/"))
+            number, _, unit = plan.source.partition(" ")
+            says_it = unit == "MHz" and number in of  # (the folder has the frequency in its name)
+            stokes = self.stokes_combo.currentText()
+            parts = [of, "" if says_it else plan.source, "" if stokes == "I" else f"Stokes {stokes}"]
+        parts += [of_times(plan.updates.get("frame_times") or plan.span), MINUS.get(self._difference(), "")]
+        name = " ".join(filter(None, parts))
+        for long, short in (*SHORTER, (" · ", " ")):
+            name = re.sub(long, short, name)
+        name = NOT_IN_NAMES.sub(lambda found: " " if found[0].isspace() else "_", name)
         return name.strip(" .")[:120] or "Video"
 
     def browse_output_file(self, *_):
@@ -334,8 +368,7 @@ class FileMixin:
             said.append(_format_duration(images / fps))
         said.append(f"{width} × {height} px")
         if self._estimate is not None and self._estimate[0] == self._estimate_settings() and self._estimate[2]:
-            size = self._estimate_size(self._estimate[2], images)
-            said.append(f"about {size / 1e6:.1f} MB" if size < 1e9 else f"about {size / 1e9:.1f} GB")
+            said.append(_size_in_words(self._estimate_size(self._estimate[2], images)))
         return " · ".join(said)
 
     def _update_estimate(self, *_):
@@ -344,7 +377,7 @@ class FileMixin:
         settings and the frame stay put (so not while playing)."""
         self._say_will()
         frame = self._last_preview_frame
-        if not self._preview_files or frame is None:
+        if not self._preview_files or frame is None or self._preview_geometry is None:  # (one without its image says nothing)
             self._estimate_timer.stop()
             return
         fresh = self._estimate is not None and self._estimate[:2] == (self._estimate_settings(), id(frame))
