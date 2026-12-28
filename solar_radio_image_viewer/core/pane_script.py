@@ -19,6 +19,7 @@ from matplotlib.artist import Artist
 from matplotlib.colors import LinearSegmentedColormap, to_hex, to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, Ellipse, Rectangle
+from matplotlib.patheffects import withStroke
 from matplotlib.text import Annotation, Text
 
 from ..processing.fits_io import _image_hdu_index, is_fits, sky_axes_first
@@ -629,10 +630,10 @@ class _Script:
     def _halo_of(self, artist):
         """The dark or light line under ``artist`` (tools.preview.halo): the
         line that defines it, before it is used first, and what is said of it."""
-        effects = artist.get_path_effects()
-        if not effects:
+        strokes = [effect for effect in artist.get_path_effects() if isinstance(effect, withStroke)]
+        if not strokes:
             return "", ""
-        look, defined = f"[withStroke({_given(**effects[0]._gc)})]", ""
+        look, defined = f"[withStroke({_given(**strokes[0]._gc)})]", ""
         if look not in self._halos:
             self.use("matplotlib.patheffects", "withStroke")
             self._halos[look] = "halo" if not self._halos else f"halo{len(self._halos) + 1}"
