@@ -151,9 +151,10 @@ class CombineMixin:
         of this ``kind``, if one is asked for."""
         self.open_combine_card(COMPOSITE, kind, folder)
 
-    def open_combine_card(self, part="", kind="", folder=None):
-        """The card with what the image on screen can be combined with; ``part`` is one
-        of combine_choices.PARTS, "" for the way it is combined now, or the first in
+    def open_combine_card(self, part="", kind="", folder=None, at=None):
+        """The card with what the image on screen can be combined with, at the widget
+        ``at``, the header's button if it is not said; ``part`` is one of
+        combine_choices.PARTS, "" for the way it is combined now, or the first in
         which there is something. ``kind`` and ``folder`` as offer_composites has them."""
         if self.current_image_data is None:
             say_image_needed(self)
@@ -181,7 +182,7 @@ class CombineMixin:
             if not offers[part].rows:
                 part = next((other for other, offer in offers.items() if offer.rows), part)
         card.show_part(part)
-        card.open_at(self.page.header.combine_button, kind)
+        card.open_at(at or self.page.header.combine_button, kind)
 
     def _card_closed(self):
         self._composite_card = None
@@ -211,8 +212,7 @@ class CombineMixin:
     def _near_told(self, look):
         if look is self._composite_look:
             self._near_found = (look.path, look.when), look.near
-            if self._composite_card is not None:
-                self._fill_card(self._around_known())
+            self.tell_the_card()
 
     def _looked(self, look):
         if look is not self._composite_look:
@@ -284,12 +284,17 @@ class CombineMixin:
         around = next((around for around in known if around is not None and around.path == path), None)
         return around and around.of_plane(self.planes(), self.plane)
 
+    def tell_the_card(self):
+        """More is known of the images there are: the card, if it is open, says it."""
+        if self._composite_card is not None:
+            self._fill_card(self._around_known())
+
     def _fill_card(self, around, why=""):
         """The rows of the card, with what is ``around`` the image: None while
         it is looked for, or if it was not found and ``why``. Returns the Offer of each
         part."""
         shown = self._shown_image()
-        subject = " · ".join(filter(None, (self.own_name(), shown.clock)))
+        subject = " · ".join(filter(None, (shown.clock, self.own_name())))
         timeline, one_by_one = self.timeline, not (self._is_remote_mode or self.why_no_overview())
         peak = timeline.strip.track.highest if not timeline.along_planes else -1
         composite = self.composite
@@ -343,7 +348,7 @@ class CombineMixin:
             cube=any(axis.kind == "Time" and axis.size > 1 for axis in self.planes().axes),
             base=base,
             base_name=os.path.basename(base.rstrip("/")),
-            ago=self.running_over if self.running_over != type(self).running_over else None,
+            ago=self.running_over,
         )
 
     def _shown_image(self):

@@ -12,7 +12,6 @@ The annotations themselves are drawn by Matplotlib with the image
 from PyQt5.QtCore import QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
-    QBoxLayout,
     QColorDialog,
     QLineEdit,
     QMenu,
@@ -22,11 +21,11 @@ from PyQt5.QtWidgets import (
     QToolButton,
 )
 
-from ..core.tool_card import PAD, ToolPart, choice, row_of
+from ..core.tool_card import ToolPart, choice
 from ..dialogs.form import swatch_icon
 from ..shape_annotations import sun_has_a_place
 from ..ui.icons import set_icon
-from ..ui.styles import SPACE_S, theme_manager, themed
+from ..ui.styles import SPACE_S, SPACE_XS, theme_manager, themed
 from .annotation_model import (
     ARROW,
     CASING_TIP,
@@ -145,7 +144,8 @@ class AnnotatePart(ToolPart):
         self.color_button.setIconSize(QSize(ICON, ICON))
         self._color = None
         self.options.layout().addWidget(tools)
-        self.options.layout().addWidget(row_of(self.radii_button, self.color_button, sizes))
+        for widget in (self.radii_button, self.color_button, sizes):
+            self.look.layout().addWidget(widget)
 
         self.undo_button = _icon_button("undo-2", "Undo (Ctrl+Z)", lambda: card.pane.undo_annotation())
         self.delete_button = _icon_button("trash-2", "Delete what is chosen (Delete)", lambda: card.pane.delete_annotation())
@@ -157,11 +157,10 @@ class AnnotatePart(ToolPart):
         self.deeds.layout().setSpacing(2)
         themed(self.color_button, lambda _palette: self._show_color())
 
-    def wrap(self, rows):
-        self.options.layout().setDirection(QBoxLayout.TopToBottom if rows > 2 else QBoxLayout.LeftToRight)
-        self.options.layout().setSpacing(PAD if rows > 2 else SPACE_S)
-        self.radii_button.setVisible(rows < 4)
-        self.radii_action.setVisible(rows == 4)
+    def make_narrow(self, narrow):
+        self.radii_button.setVisible(not narrow)
+        self.radii_action.setVisible(narrow)
+        self.look.layout().setSpacing(SPACE_XS if narrow else SPACE_S)
 
     def _radii_menu(self):
         menu = QMenu(self.options)

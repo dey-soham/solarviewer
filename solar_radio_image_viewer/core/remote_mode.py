@@ -17,6 +17,7 @@ from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
 from ..ui.previews import previews_folder
+from .places import menu_path
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ def _helioviewer_dir():
     return helioviewer_api.cache_root()
 
 
-# The caches, in the order Manage cache lists them: name, and what each holds
+# The caches, in the order their window lists them: name, and what each holds
 _CACHES = {
     "remote": ("Server files", "Images and other files opened from servers over SSH."),
     "pieces": ("Dynamic spectrum slices", "Parts of dynamic spectra read from servers."),
@@ -200,9 +201,14 @@ def _disconnect(connection):
 
 
 class _Measured(QObject):
-    """Brings the size found on a thread back to the window."""
+    """Brings the size found on a thread back to who asked for it, ``asker``, if
+    that is still there."""
 
     done = pyqtSignal(object)  # bytes (Qt's int stops at 2 GB), or None
+
+    def __init__(self, asker):
+        super().__init__(asker)
+        self.done.connect(self.deleteLater)
 
 
 # A silent server is given this long (s) to answer a health check's ping
@@ -273,7 +279,7 @@ class RemoteModeMixin:
 
     Host attributes/methods used:
 
-    ``all_panes``, ``browse_remote_act``, ``clear_cache_act``,
+    ``all_panes``, ``browse_remote_act``,
     ``connect_remote_act``, ``disconnect_remote_act``, ``_open_dialogs``,
     ``open_waiting_images``, ``reconnect_remote_act``, ``refresh_welcome``,
     ``remote_cache``, ``remote_connection``,
@@ -441,10 +447,12 @@ class RemoteModeMixin:
         server = self.remote_connection.connection_info if state else ""
         connected, away = state == "connected", state not in ("", "connected")
 
-        self.connect_remote_act.setText(f"Connected: {server}" if connected else "Connect…")
-        self.connect_remote_act.setEnabled(not connected)
-        self.browse_remote_act.setVisible(bool(state))
-        self.disconnect_remote_act.setVisible(bool(state))
+        # (with a server, what can be done with it stands in the place of Connect;
+        # while it cannot be reached, another can be connected to)
+        self.connect_remote_act.setVisible(not connected)
+        self.server_menu.setTitle(f"Server ({server})" if state else "Server")
+        for action in (self.server_menu.menuAction(), self.browse_remote_act, self.disconnect_remote_act):
+            action.setVisible(bool(state))
         self.reconnect_remote_act.setVisible(away)
         self.reconnect_remote_act.setEnabled(state != "reconnecting")
         self.reconnect_remote_act.setText(
@@ -575,7 +583,7 @@ class RemoteModeMixin:
         return keys
 
     def _clear_caches(self, selected_keys):
-        """Clear the caches ticked in Manage cache, and close it."""
+        """Clear the caches ticked in their window, and close it."""
         dialog = self._cache_manager_dialog
         selected_keys = self._may_clear(selected_keys)
         if not selected_keys:
@@ -595,7 +603,7 @@ class RemoteModeMixin:
                 f"Stopped: {name} is still being cleared, the caches after it are kept",
                 8000,
             )
-            self._update_cache_menu_item()
+            self._measure_again()
             dialog.reject()
             return
 
@@ -605,7 +613,7 @@ class RemoteModeMixin:
             if hasattr(RemoteFileBrowser, "_listing_cache"):
                 RemoteFileBrowser._listing_cache.clear()
 
-        self._update_cache_menu_item()
+        self._measure_again()
         self.refresh_welcome()
         if cleared:
             self.statusBar().showMessage(f"Cleared: {', '.join(cleared)}", 8000)
@@ -616,7 +624,7 @@ class RemoteModeMixin:
                 self,
                 "Not everything could be cleared",
                 f"Some of it is left: {', '.join(left)}. Close the windows that use it and try again. "
-                "View > Log console says what stood in the way.",
+                f"{menu_path('messages')} says what stood in the way.",
             )
 
     def _format_size(self, size_bytes: int) -> str:
@@ -633,36 +641,31 @@ class RemoteModeMixin:
 
         return f"{size_bytes:.1f} {power_labels[n]}B"
 
-    def _update_cache_menu_item(self):
-        """Update the Manage Cache menu item with current total cache size.
-        Called as the menu opens, which must not wait for that: the item says
-        the last size found until the new one is in."""
-        if not hasattr(self, "clear_cache_act") or getattr(self, "_cache_measurer", None):
-            return
+    def measure_caches(self, tell):
+        """``tell``, a method of a QObject, is called with the size of all that
+        is kept on this computer ("4.6 KB"), once it is known: many files take a
+        while, on a thread. With "" if they cannot be measured."""
 
         def measure():
             try:
-                total_size = _total_cache_size()
+                size = self._format_size(_total_cache_size())
             except Exception as e:
-                # Fallback if something goes wrong
-                logger.warning(f"Failed to update cache size: {e}")
-                total_size = None
+                logger.warning(f"The size of what is kept could not be measured: {e}")
+                size = ""
             try:
-                self._cache_measurer.done.emit(total_size)
+                measured.done.emit(size)
             except RuntimeError:
-                pass  # (the window has gone)
+                pass  # (who asked has gone)
 
-        self._cache_measurer = _Measured(self)
-        self._cache_measurer.done.connect(self._show_cache_size)
+        measured = _Measured(tell.__self__)
+        measured.done.connect(tell)
         threading.Thread(target=measure, name="cache-size", daemon=True).start()
 
-    def _show_cache_size(self, total_size):
-        self._cache_measurer.deleteLater()
-        self._cache_measurer = None
-        if total_size is None:
-            self.clear_cache_act.setText("Manage cache…")
-        else:
-            self.clear_cache_act.setText(f"Manage cache ({self._format_size(total_size)})…")
+    def _measure_again(self):
+        """Something was cleared: the preferences say so, if they are open."""
+        for dialog in self._open_dialogs:
+            if hasattr(dialog, "measure_space"):
+                dialog.measure_space()
 
     def _check_connection_health(self):
         """Ask the server for a sign of life; if there is none, connect again."""
