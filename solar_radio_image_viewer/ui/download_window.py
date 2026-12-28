@@ -1120,7 +1120,7 @@ class GetData(WorkSides):
     def open_helioviewer(self):
         start, end = self.side().middle() if self.side() is not None else (None, None)
         try:
-            with busy("Opening the Helioviewer browser…", self):
+            with busy("Opening Images of the Sun…", self):
                 from ..helioviewer_browser import open_helioviewer
 
                 if start is None:
@@ -1130,8 +1130,8 @@ class GetData(WorkSides):
                 else:
                     open_helioviewer(self.viewer or self, start=start, end=end)
         except Exception as e:
-            logger.exception("Could not open the Helioviewer browser")
-            show_error(self, "Could not open the Helioviewer browser", str(e))
+            logger.exception("Could not open Images of the Sun")
+            show_error(self, "Could not open Images of the Sun", str(e))
 
     # ------------------------------------------------------ in the background
     def downloading(self):

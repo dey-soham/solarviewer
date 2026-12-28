@@ -37,7 +37,11 @@ class Moved(NamedTuple):
 
     @property
     def new_name(self):
-        return self.now.name if isinstance(self.now, Now) else COMMANDS[self.now].name
+        """What it is called, all of it: "Four images side by side", of the entry "Four"."""
+        if isinstance(self.now, Now):
+            return self.now.name
+        command = COMMANDS[self.now]
+        return command.full or command.name
 
     @property
     def new_place(self):
@@ -78,6 +82,7 @@ POLARIZATION = "Page Display > Polarization"
 COLOURS = "Page Display > Colours"
 RANGE = "Page Display > Range"
 ON_PICTURE = "Page Display > On the picture"
+SETTINGS = f"{ON_PICTURE}, the mark in its row"
 READING = "Page Display > Reading"
 WHOLE, REGION, REGIONS = "Page Measure > Whole image", "Page Measure > Region", "Page Measure > Regions"
 PLAY, CURVE = "Page Time > Play", "Page Time > Curve in the strip"
@@ -150,11 +155,11 @@ MOVED = tuple(Moved(*one) for one in (
     ("metadata", "Image metadata…", "Image", "image information"),
     ("cursor-readout", "Cursor (pixel, coordinates, value)", "Inspector, its foot",
      Now("What is under the pointer", STATUS)),
-    ("statistics-image", "Image (Min, Max, Mean, Std dev, Sum, RMS, Box RMS…)", "Inspector > Statistics",
+    ("statistics-image", "Image (Min, Max, Mean, Std dev, Sum, RMS, Box RMS, Pos. DR, Neg. DR)", "Inspector > Statistics",
      Now("The numbers of the whole image", WHOLE, "image_stats_table")),
     ("inspector-tabs", "Display | Statistics | Compare", "Inspector, its tabs",
      Now("Display | Measure | Time | Images | Info", PANEL)),
-    ("fast-load", "Fast load", "Inspector > Display > Image", Now("Fast load", READING, "downsample_toggle")),
+    ("fast-load", "Fast load", "Inspector > Display > Image", Now("Read large images at a lower resolution", READING, "downsample_toggle")),
     ("reload", "Reload", "Inspector > Display > Image", "read again"),
     ("redraw", "Enter: redraw the image", "Image", Now("Enter: draw the picture again", PICTURE)),
     ("fullscreen", "Toggle fullscreen", "View", "full screen"),
@@ -177,22 +182,22 @@ MOVED = tuple(Moved(*one) for one in (
     ("plot-style", "Plot style…", "Inspector > Display > Overlays", "title and labels"),
     ("overlay-beam", "Beam", "Inspector > Display > Overlays", "beam"),
     ("overlay-beam-settings", "Beam settings (gear)", "Inspector > Display > Overlays",
-     Now("How the beam is drawn", ON_PICTURE, "show_beam_checkbox")),
+     Now("Beam settings…", SETTINGS, "show_beam_checkbox")),
     ("overlay-grid", "Coordinate grid", "Inspector > Display > Overlays", "coordinate grid"),
     ("overlay-grid-settings", "Coordinate grid settings (gear)", "Inspector > Display > Overlays",
-     Now("How the coordinate grid is drawn", ON_PICTURE, "show_grid_checkbox")),
+     Now("Coordinate grid settings…", SETTINGS, "show_grid_checkbox")),
     ("overlay-disk", "Solar disk", "Inspector > Display > Overlays", "solar disk"),
     ("overlay-disk-settings", "Solar disk settings (gear)", "Inspector > Display > Overlays",
-     Now("How the solar disk is drawn, and where", ON_PICTURE, "show_solar_disk_checkbox")),
+     Now("Solar disk settings…", SETTINGS, "show_solar_disk_checkbox")),
     ("overlay-sun-grid", "Sun grid", "Inspector > Display > Overlays", "solar grid"),
     ("overlay-sun-grid-settings", "Sun grid settings (gear)", "Inspector > Display > Overlays",
-     Now("How the solar grid is drawn", ON_PICTURE, "show_sun_grid_checkbox")),
+     Now("Solar grid settings…", SETTINGS, "show_sun_grid_checkbox")),
     ("overlay-contours", "Contours", "Inspector > Display > Overlays", "contours"),
     ("overlay-contours-settings", "Contour settings (gear)", "Inspector > Display > Overlays",
-     Now("Of which image the contours are, and at which levels", ON_PICTURE, "show_contours_checkbox")),
+     Now("Contour settings…", SETTINGS, "show_contours_checkbox")),
     ("overlay-scale-bar", "Scale bar", "Inspector > Display > Overlays", "scale bar"),
     ("overlay-scale-bar-settings", "Scale bar settings (gear)", "Inspector > Display > Overlays",
-     Now("How the scale bar is drawn", ON_PICTURE, "show_scale_bar_checkbox")),
+     Now("Scale bar settings…", SETTINGS, "show_scale_bar_checkbox")),
     ("presets-auto-apply", "Auto-apply instrument presets", "Image > Display presets",
      Now("Give images of known instruments their usual look", f"{PREFERENCES} > Images")),
     ("preset-aia", "AIA (94–4500 Å)", "Image > Display presets",
@@ -235,17 +240,17 @@ MOVED = tuple(Moved(*one) for one in (
      Now("Solar radii, undo, delete all", CARD)),
     ("undo", "Undo", "Image > Annotate", "undo"),
     ("redo", "Redo", "Image > Annotate", "redo"),
-    ("region-table", "Regions (the table)", "Inspector > Statistics", Now("All regions with their numbers", REGIONS)),
+    ("region-table", "Regions (the table)", "Inspector > Statistics", Now("All regions with their numbers", REGIONS, "region_table")),
     ("region-edit", "Edit…", "Image > Regions", Now("Name, place, size and angle", REGION)),
     ("region-delete", "Delete", "Inspector > Statistics > Region", "delete"),
     ("region-clear", "Clear all…", "Image > Regions", "delete regions"),
     ("region-names", "Names on the image", "Image > Regions", "region names"),
     ("region-import", "Import…", "Image > Regions", "load regions"),
-    ("region-histogram", "Histogram", "Inspector > Statistics > Region", Now("Histogram", REGION)),
+    ("region-histogram", "Histogram", "Inspector > Statistics > Region", Now("Histogram", REGION, "histogram_btn")),
     ("region-gaussian", "Fit 2D Gaussian", "Image", "fit a source"),
     ("region-copy", "Copy", "Inspector > Statistics > Region", "copy numbers"),
     ("region-numbers", "Region (Min, Max, Mean, Std dev, Sum, RMS, Flux density)", "Inspector > Statistics",
-     Now("The numbers of the region", REGION)),
+     Now("The numbers of the region", REGION, "stats_table")),
     ("copy-coordinates", "Copy coordinates", "Right click on the image", Now("Copy the place", RIGHT)),
     ("copy-value", "Copy value", "Right click on the image", Now("Copy the value", RIGHT)),
     ("escape", "Esc", "Window", Now("Esc: leave what is under way", WINDOW)),
