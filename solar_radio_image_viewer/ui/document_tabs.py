@@ -250,7 +250,8 @@ class DocumentTabBar(QTabBar):
     def tabSizeHint(self, index):
         size, metrics, text = super().tabSizeHint(index), self.fontMetrics(), self.tabText(index)
         own, widest = (metrics.size(Qt.TextShowMnemonic, words).width() for words in (text, with_widest_digits(metrics, text)))
-        return QSize(min(size.width() + widest - own, TAB_WIDTH), size.height())
+        # (its own can be the wider: a letter draws some digits closer to it, "T4" more than "T2")
+        return QSize(min(size.width() + max(0, widest - own), TAB_WIDTH), size.height())
 
     def minimumTabSizeHint(self, index):
         # Tabs are never squeezed to "Ta…": past the room, they scroll
@@ -266,11 +267,15 @@ class DocumentTabBar(QTabBar):
 class _Strip(QWidget):
     """The strip's size hint keeps within its maximum width: a menu bar
     places its corner widget by the hint, so a wider one would be put
-    over the menus."""
+    over the menus. And it is as high without tabs as with them: the menu bar
+    takes its height from it, and what is under that must not move."""
 
     def sizeHint(self):
         hint = super().sizeHint()
-        return QSize(min(hint.width(), self.maximumWidth()), hint.height())
+        return QSize(min(hint.width(), self.maximumWidth()), STRIP_HEIGHT)
+
+    def minimumSizeHint(self):
+        return QSize(super().minimumSizeHint().width(), STRIP_HEIGHT)
 
 
 class DocumentTabs(QStackedWidget):
@@ -296,7 +301,7 @@ class DocumentTabs(QStackedWidget):
         layout.addStretch()
         self._bar = DocumentTabBar(self.strip)
         layout.addWidget(self._bar, 0, Qt.AlignBottom)
-        self.all_tabs_button = self._button("All open tabs", "All open tabs", "list")
+        self.all_tabs_button = self._button("All open tabs", "All open tabs", "chevron-down")
         self.all_tabs_button.clicked.connect(self._show_all_tabs)
         self.all_tabs_button.hide()  # (while they fit)
         self.add_tab_button = self._button("New tab", "New tab (Ctrl+N)", "plus")

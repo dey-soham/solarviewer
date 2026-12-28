@@ -88,6 +88,7 @@ class Banner(QFrame):
         self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.link = link_button("", self._go)
+        self.link.setFixedHeight(24)
         self.close_button = QToolButton()
         self.close_button.setObjectName("RowButton")
         self.close_button.setFixedSize(24, 24)
@@ -141,13 +142,13 @@ class JobLine(QWidget):
     def __init__(self, parent=None, bar=None):
         super().__init__(parent)
         self.spinner = Spinner(16)
-        self.text = ElidedLabel(role="Strong", least=8)
+        self.text = ElidedLabel(role="Strong")
         self.text.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.far = QLabel()
         self.far.setObjectName("Label")
         self.stop_button = QPushButton(STOP)
         self.stop_button.clicked.connect(self._ask_to_stop)
-        row = QHBoxLayout()
+        self._row = row = QHBoxLayout()
         row.setSpacing(SPACE_S)
         for widget in (self.spinner, self.text, self.far):
             row.addWidget(widget)
@@ -169,6 +170,16 @@ class JobLine(QWidget):
         self._pace, self._done, self._total = Pace(), 0, 0
         self.text.setFullText(text)
         self._say_how_far()
+
+    def add_action(self, verb, slot):
+        """What else than Stop can be done meanwhile ("Continue in the
+        background"), a quiet button before that one. Returns it."""
+        button = QPushButton(verb)
+        button.setObjectName("GhostButton")
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda: slot())
+        self._row.insertWidget(self._row.indexOf(self.stop_button), button)
+        return button
 
     def start(self, text, stop=None):
         """``text`` ("Saving the video") is under way; ``stop()`` is what ends

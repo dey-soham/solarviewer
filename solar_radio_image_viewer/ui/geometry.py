@@ -31,6 +31,15 @@ def available_size(widget=None):
     return screen.availableGeometry().size()
 
 
+def edge_along(place, width, window):
+    """Where something ``width`` wide begins that opens below or above ``place``
+    (a control, in pixels of the screen): at its left edge, or with their right
+    edges in line, where it would stand out of its ``window`` otherwise."""
+    if place.left() + width > window.right() + 1 and place.right() + 1 - width >= window.left():
+        return place.right() + 1 - width
+    return place.left()
+
+
 def screen_round(point):
     """The free area of the screen that ``point`` is on, a QRect: what pops up
     there keeps within it."""
@@ -52,6 +61,16 @@ def fit_to_screen(window, width, height, fraction=0.9):
     window.resize(min(width, max_w), min(height, max_h))
 
 
+def stand_beside(window, main_window, down=88):
+    """Have ``window``, about to be shown, open at the right of the ``main_window``,
+    ``down`` from its top: beside it if the screen has the room, else over its right
+    part, so that as much as can be of the picture at its left stays in sight."""
+    round_, room = main_window.frameGeometry(), screen_round(main_window.frameGeometry().center())
+    x = min(round_.right() + 1, room.right() + 1 - window.width())
+    y = min(round_.top() + down, room.bottom() + 1 - window.height())
+    window.move(max(x, room.left()), max(y, room.top()))
+
+
 def needed_height(widget, width):
     """How tall ``widget`` has to be to show all its text at ``width``. (A
     size hint goes by the width a wrapped text would like, and such a text is
@@ -68,7 +87,7 @@ def fit_width_to_text(widget, sample):
     a pixel count that is wrong at another font size."""
     from PyQt5.QtWidgets import QAbstractSpinBox
 
-    extra = 44 if isinstance(widget, QAbstractSpinBox) else 20  # frame, buttons
+    extra = 44 if isinstance(widget, QAbstractSpinBox) else 24  # frame, buttons and the room the sheet leaves
     widget.setFixedWidth(widget.fontMetrics().horizontalAdvance(sample) + extra)
 
 

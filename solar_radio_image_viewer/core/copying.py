@@ -5,7 +5,9 @@ clipboard.
 
 import os
 
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtCore import QEvent
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import QApplication, QLabel
 
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_thread
@@ -35,6 +37,16 @@ class CopyingMixin:
         self.copy_python_action = self._action(
             menu, "Copy as Python", self.copy_as_python, AS_PYTHON, needs=IMAGE_NEEDED)
         menu.aboutToShow.connect(self._check_copy_as_python)
+
+    def event(self, event):
+        """While some words of a label are selected, Ctrl+C is theirs (a label
+        does not say so: the question comes up to its window)."""
+        if event.type() == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy):
+            words = QApplication.focusWidget()
+            if isinstance(words, QLabel) and words.hasSelectedText():
+                event.accept()
+                return True
+        return super().event(event)
 
     def copy_picture(self):
         """Image > Copy picture: the image of the active pane as it is on the

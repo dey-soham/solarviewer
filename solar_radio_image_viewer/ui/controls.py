@@ -5,7 +5,7 @@ that glide, and buttons with their name under their icon.
 - ``Switch``: on or off, at once
 - ``Segments``: one of a few words, on a track with a thumb that glides
   (``widgets.segmented`` makes one)
-- ``Slider``: how much of something, with its value beside it
+- ``SliderClicks``: what the mouse does on a slider, on any one
 - ``ToolButton``: a tool with its name under its icon
 - ``Choice``: words with an arrow that open a menu of what they can be
 - ``SplitButton``: a main action, and at its arrow what belongs to it
@@ -20,6 +20,7 @@ they follow the theme. What moves stands still where the user wants no motion
 from PyQt5.QtCore import (
     QEasingCurve,
     QEvent,
+    QObject,
     QPointF,
     QRect,
     QRectF,
@@ -38,8 +39,8 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QSizePolicy,
-    QSlider,
     QStyle,
+    QStyleOptionSlider,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -54,7 +55,6 @@ from .styles import (
     FONT_CAPTION,
     RADIUS,
     RADIUS_S,
-    SPACE_M,
     SPACE_S,
     reduce_motion,
     text_font,
@@ -300,127 +300,57 @@ class Segments(QFrame):
         painter.drawRoundedRect(self._thumb.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_S, RADIUS_S)
 
 
-class Slider(QSlider):
-    """How much of something: a groove, the part of it that is chosen, a handle,
-    and at the right what it is set to, as ``said(value)`` writes it. A click goes
-    there, a double click back to the ``usual`` value. The wheel turns it only
-    while it has the keys, so that a page scrolls past it."""
+class SliderClicks(QObject):
+    """What the mouse does on any QSlider (``ui.popups`` gives it to them all; how
+    they look says the style sheet). A click beside the handle brings the handle
+    there, where Qt goes on by a page; the handle stays under the pointer as it is
+    dragged (Qt reckons without the margins it has in the style sheet); and a
+    double click sets a slider that has a property ``usual`` to that value."""
 
-    HANDLE, HALO = 14, 24  # pixels across; the halo lies round the handle under the pointer
-
-    def __init__(self, minimum=0, maximum=100, usual=None, said=None, parent=None):
-        super().__init__(Qt.Horizontal, parent)
-        self.setRange(minimum, maximum)
-        self.usual, self.said = usual, said
+    def __init__(self, parent=None):
+        super().__init__(parent)
         self._held = 0  # pixels from the middle of the handle to where it was taken
-        if usual is not None:
-            self.setValue(usual)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.valueChanged.connect(self._tell)
-        self._tell()
 
-    def _tell(self):
-        """What a screen reader says of it: the value as it is written."""
-        if self.said is not None:
-            self.setAccessibleDescription(self.said(self.value()))
-
-    # --- where things are
-
-    def _words(self):
-        """The width that the value may need at the right of the groove."""
-        if self.said is None:
-            return 0
-        metrics = QFontMetrics(text_font(FONT_BODY))
-        values = (self.minimum(), self.maximum(), self.value())
-        return max(metrics.horizontalAdvance(self.said(value)) for value in values) + SPACE_M
-
-    def _groove(self):
-        """How far the middle of the handle goes: from here, and so many pixels."""
-        return self.HANDLE / 2, max(1, self.width() - self._words() - self.HANDLE)
-
-    def _handle_at(self):
-        start, length = self._groove()
-        return start + QStyle.sliderPositionFromValue(self.minimum(), self.maximum(), self.sliderPosition(), int(length))
-
-    def sizeHint(self):
-        return QSize(120 + self._words(), CONTROL_SMALL)
-
-    def minimumSizeHint(self):
-        return QSize(60 + self._words(), CONTROL_SMALL)
-
-    # --- the mouse
-
-    def _set_from(self, x):
-        start, length = self._groove()
-        self.setSliderPosition(QStyle.sliderValueFromPosition(
-            self.minimum(), self.maximum(), round(x - self._held - start), int(length)
-        ))
-
-    def mousePressEvent(self, event):
-        if event.button() != Qt.LeftButton or event.x() > self.width() - self._words() + self.HANDLE / 2:
-            event.ignore()
-            return
-        apart = event.x() - self._handle_at()
-        self._held = apart if abs(apart) <= self.HANDLE / 2 else 0  # (it does not jump as it is taken)
-        self.setSliderDown(True)
-        self._set_from(event.x())
-        self.update()
-
-    def mouseMoveEvent(self, event):
-        if self.isSliderDown():
-            self._set_from(event.x())
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self.setSliderDown(False)
-            self.update()
-
-    def mouseDoubleClickEvent(self, event):
-        if self.usual is None:
-            self.mousePressEvent(event)
-        elif event.button() == Qt.LeftButton:
-            self.setValue(self.usual)
-
-    def wheelEvent(self, event):
-        if self.hasFocus():
-            super().wheelEvent(event)
+    def eventFilter(self, slider, event):
+        kind = event.type()
+        if kind == QEvent.MouseMove and slider.isSliderDown():
+            slider.setSliderPosition(self._value_at(slider, event.pos(), self._held))
+            return True
+        if kind not in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
+            return False
+        if event.button() != Qt.LeftButton or not slider.isEnabled():
+            return False
+        usual = slider.property("usual")
+        if kind == QEvent.MouseButtonDblClick and usual is not None:
+            slider.setValue(usual)
+            return True
+        handle = self._handle(slider, slider.sliderPosition())
+        if handle.contains(event.pos()):  # (it does not jump as it is taken)
+            apart = event.pos() - handle.center()
+            self._held = apart.x() if slider.orientation() == Qt.Horizontal else apart.y()
         else:
-            event.ignore()
+            self._held = 0
+            slider.setSliderDown(True)
+            slider.setSliderPosition(self._value_at(slider, event.pos()))
+        return False  # (Qt finds the handle under the pointer, and has it held)
 
-    def enterEvent(self, event):
-        self.update()
-        super().enterEvent(event)
+    @staticmethod
+    def _handle(slider, position):
+        """Where the handle is when it stands at ``position``."""
+        option = QStyleOptionSlider()
+        slider.initStyleOption(option)
+        option.sliderPosition = position
+        return slider.style().subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderHandle, slider)
 
-    def leaveEvent(self, event):
-        self.update()
-        super().leaveEvent(event)
-
-    # --- how it looks
-
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        offered, (start, length) = self.isEnabled(), self._groove()
-        x, y = self._handle_at(), self.height() / 2
-        whole = QRectF(0, y - 2, start + length + self.HANDLE / 2, 4)
-        painter.setBrush(_colour("fill_press" if offered else "fill_hover"))
-        painter.drawRoundedRect(whole, 2, 2)
-        if offered:
-            painter.setBrush(_colour("accent_text"))
-            painter.drawRoundedRect(QRectF(0, y - 2, x, 4), 2, 2)
-            if self.underMouse() or self.isSliderDown():
-                halo = _colour("accent_text")
-                halo.setAlphaF(0.30 if self.isSliderDown() else 0.22)
-                painter.setBrush(halo)
-                painter.drawEllipse(QPointF(x, y), self.HALO / 2, self.HALO / 2)
-        painter.setPen(QPen(_colour("edge" if offered else "line"), 1))
-        painter.setBrush(_colour("knob" if offered else "fill_press"))
-        painter.drawEllipse(QPointF(x, y), (self.HANDLE - 1) / 2, (self.HANDLE - 1) / 2)
-        if self.said is not None:
-            painter.setFont(text_font(FONT_BODY))
-            painter.setPen(_colour("text" if offered else "text_off"))
-            painter.drawText(QRectF(self.rect()), Qt.AlignVCenter | Qt.AlignRight, self.said(self.sliderPosition()))
+    def _value_at(self, slider, point, held=0):
+        low, high = (self._handle(slider, end).center() for end in (slider.minimum(), slider.maximum()))
+        if slider.orientation() == Qt.Horizontal:
+            low, high, at = low.x(), high.x(), point.x() - held
+        else:
+            low, high, at = low.y(), high.y(), point.y() - held
+        return QStyle.sliderValueFromPosition(
+            slider.minimum(), slider.maximum(), at - min(low, high), abs(high - low), high < low
+        )
 
 
 class ToolButton(QToolButton):
@@ -699,6 +629,7 @@ class Section(QWidget):
 
     def _show_body(self, opened, remember=True):
         set_icon(self.heading, "chevron-down" if opened else "chevron-right", 14, on="text_2")
+        self.heading.setIconSize(QSize(22, 14))  # (its arrow under the icons of the rows, its words under theirs)
         # (from as much of it as is there: one may turn it back on its way)
         start = self.content.height() if self.content.isVisible() else 0
         self.content.setVisible(True)

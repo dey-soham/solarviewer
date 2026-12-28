@@ -8,9 +8,9 @@ worker processes (processing/pictures.py), pass in front of it: on the pixels
 of its canvas, and nowhere else. A picture brings what is of its image alone:
 the image, its beam, its Sun with what is drawn on and round that, its scale on
 the colorbar, and of a composite its contours, names, beams and key. The rest of
-the drawing (the axes, the coordinate grid, the scale bar,
-annotations) stays; the pane's own contours, which are not of that image, are
-left out while it is there.
+the drawing (the axes, the coordinate grid, the scale bar, annotations, contours
+of another image) stays; the pane's own contours, which are not of that image,
+are left out while it is there.
 """
 
 import numpy as np
@@ -22,6 +22,7 @@ from matplotlib.ticker import FixedFormatter, FixedLocator
 from matplotlib.transforms import Bbox
 
 from ..coordinates.sun_globe import pixels_of
+from ..processing.contour_layers import say_times
 from ..processing.image_meta import coordsys_from_record, plane_frequency
 from ..processing.layer_geometry import two_places
 from ..processing.pictures import (
@@ -35,6 +36,7 @@ from ..processing.pictures import (
     whole_pixels,
 )
 from ..processing.sky_view import goes_with_the_sun, suns_middle
+from .on_screen import time_on_screen
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 
@@ -79,8 +81,10 @@ class Curtain:
         (disk, names), (under, over) = self._sun_over(picture, beam) or (None, None), self._over
         # (the contours, names and beams of a composite are where its own view has them)
         lines, marks = (picture.lines, picture.marks) if made_for_it else (None, None)
-        for drawn in (disk, under, lines, names, over, marks):
+        for drawn in (disk, under, lines, names, over):
             _paste(part, drawn)
+        self._draw_legend()
+        _paste(part, marks)
         self._take_title_away()
         self._draw_bar(picture)
         self._draw_key(picture)
@@ -371,6 +375,7 @@ class Curtain:
             and artist.get_zorder() >= image.get_zorder()
             and not artist.get_animated()
             and not self._own(artist)
+            and not getattr(artist, "_of", ())  # (see _draw_legend)
         ]
         artists.sort(key=lambda artist: artist.get_zorder())
         drawn = drawn_apart(pane.figure, artists)
@@ -383,6 +388,16 @@ class Curtain:
         under = [artist for artist in artists if artist.get_zorder() < CONTOURS]
         each = under, artists[len(under):]
         return tuple(over_image(drawn_apart(pane.figure, some), self.place) for some in each), above
+
+    def _draw_legend(self):
+        """The legend of contours of other images: these stay, but it says how
+        long before or after the image on screen they were taken. (Those that follow
+        go with the pane's own image: they are of others for this one.)"""
+        pane, legend = self._pane, self._pane.image_plot.axes.get_legend()
+        if getattr(legend, "_of", ()) and not legend._own_contour:
+            say_times(legend, time_on_screen(pane))
+            legend.draw(pane.canvas.get_renderer())
+            say_times(legend, pane._observation_datetime())
 
     def _take_title_away(self):
         """A title on the canvas is one that the user typed for the pane's own

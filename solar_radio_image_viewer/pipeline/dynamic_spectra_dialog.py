@@ -80,7 +80,7 @@ from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.icons import add_clear_button
-from ..ui.styles import set_hand_cursor, set_tone, theme_manager
+from ..ui.styles import SPACE_M, SPACE_XL, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import (
     DecimalSpinBox,
     ElidedLabel,
@@ -1748,8 +1748,8 @@ class DynamicSpectraDialog(QDialog):
             """A tab: two columns of titled sections. Returns (page, left, right)."""
             widget = QWidget()
             cols = QHBoxLayout(widget)
-            cols.setContentsMargins(14, 12, 14, 12)
-            cols.setSpacing(28)
+            cols.setContentsMargins(0, SPACE_M, 0, SPACE_M)
+            cols.setSpacing(SPACE_XL)
             left, right = QVBoxLayout(), QVBoxLayout()
             for col in (left, right):
                 col.setSpacing(8)

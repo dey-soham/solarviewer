@@ -927,8 +927,8 @@ class TimelineStrip(QFrame):
         layout.setSpacing(0)
 
         # (their tooltips come with the file list: core/file_navigation.py)
-        self.previous_button = self._step_button("Previous image", "skip-back")
-        self.next_button = self._step_button("Next image", "skip-forward")
+        self.previous_button = self._step_button("Previous image", "chevron-left")
+        self.next_button = self._step_button("Next image", "chevron-right")
         self.play_button = QPushButton()
         self.play_button.setObjectName("PlayButton")
         self.play_button.setFocusPolicy(Qt.NoFocus)  # (the image keeps the keys)
@@ -1013,7 +1013,12 @@ class TimelineStrip(QFrame):
         self._why_not = why_not
         self._show_playing()
 
-    _why_not, _timeless = "", ""
+    _why_not, _timeless, _exact = "", "", True
+
+    @property
+    def timed(self):
+        """Whether it is known when each image was taken."""
+        return self.track.times is not None and self._exact
 
     def set_playing(self, playing):
         if playing != self.playing:
@@ -1035,10 +1040,11 @@ class TimelineStrip(QFrame):
         for action in self.speeds.actions():
             action.setChecked(action.data() == fps)
 
-    def set_series(self, count, times=None, gaps=(), timeless=""):
-        """``count`` images, taken at ``times`` (see Scale). Without them
-        ``timeless`` says why, under the number."""
-        self._timeless = timeless
+    def set_series(self, count, times=None, gaps=(), timeless="", exact=True):
+        """``count`` images, taken at ``times`` (see Scale). Without them, or
+        while they are not ``exact`` (the ruler has them, no image is said to be
+        of one), ``timeless`` says why, under the number."""
+        self._timeless, self._exact = timeless, exact
         self.track.set_series(count, times, gaps)
         self.hide_bubble()
         self.set_place_width()
@@ -1082,7 +1088,7 @@ class TimelineStrip(QFrame):
     def _time_of(self, index):
         """The time of an image, or without times its number."""
         track = self.track
-        return time_text(track.times[index], track.decimals) if track.times is not None else self.number_text(index)
+        return time_text(track.times[index], track.decimals) if self.timed else self.number_text(index)
 
     def _over_days(self):
         times = self.track.times
@@ -1098,7 +1104,7 @@ class TimelineStrip(QFrame):
         return f"{index + 1:,} of {self.track.count:,}"
 
     def _place_text(self, index):
-        if self.track.times is None:
+        if not self.timed:
             return self._timeless
         when = moment(self.track.times[index]) if self._over_days() else None
         return " · ".join([*([f"{when.day} {when:%b}"] if when else []), self.number_text(index)])

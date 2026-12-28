@@ -48,7 +48,7 @@ from PyQt5.QtWidgets import (
 
 from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
-from .ui.icons import as_search_field
+from .ui.icons import as_search_field, set_icon
 from .ui.styles import (
     FONT_CAPTION,
     SPACE_L,
@@ -163,8 +163,8 @@ _IMAGE_KEYS = (
     ("L", "Ruler tool: measure a distance"),
     ("P", "Profile tool: the values along a line"),
     ("A", "Annotate tool: text, arrows and shapes"),
-    (("Delete", "Backspace"), "Delete the selected region or annotation"),
-    ("Enter", "Redraw the image; with the **Annotate** tool, change the selected annotation"),
+    (("Delete", "Backspace"), "Delete what is selected: a region, a measured line, annotations"),
+    ("Enter", "Redraw the image; with an annotation selected, change that"),
     ("Esc", "Stop the images that play; leave a text field, so that the keys above reach the image; "
             "deselect; give up a half-drawn ruler or profile line"),
     ("Space", "Play the images of the folder, or the cube, or stop"),
@@ -215,10 +215,10 @@ _MOUSE = (
     (("Scroll", "Pinch"), "Zoom about the pointer ({View → Scroll to zoom} turns this off)"),
     ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
-    ("Double-click", "Zoom in, with the **Pan** tool (with `Shift`: out); change an annotation, with "
-                     "**Annotate**"),
+    ("Double-click", "Zoom in, with the **Move** tool (with `Shift`: out); on an annotation, change it"),
     ("Shift+Drag", "A square or a circle (**Rectangle**, **Ellipse**); 15° steps when turning"),
-    ("Right-click", "What can be done at that spot, or with the region or (**Annotate**) the annotation there"),
+    ("Shift+Click", "Select one annotation more, or one less"),
+    ("Right-click", "What can be done at that spot, or with the region or the annotation there"),
 )
 
 SECTIONS = (
@@ -456,7 +456,8 @@ SECTIONS = (
         Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
              "frequency at the edge for all of it. In the bar that comes up:"),
         Bullets((
-            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]).",
+            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]). With "
+            "**One range** those of a frequency are in one that fits them.",
             "**Composite** puts the frequencies of one time, or three times, in one picture "
             "([[composites]]).",
             "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
@@ -1028,7 +1029,8 @@ SECTIONS = (
             "**Appearance**, **RMS box**) set the selected layer.",
             "**Source**: the **Current image** (of a difference, the image itself) or **Another "
             "image** (another frequency or instrument, say), its channel or time if it is a cube, and "
-            "its Stokes product.",
+            "its Stokes product. The contours stay those of that image as you step: the legend says "
+            "when it was taken, and how long before or after the one on screen.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
             "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
             "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
@@ -1042,31 +1044,36 @@ SECTIONS = (
         )),
     )),
     Section("annotations", "Measure and annotate", "Annotations", (
-        Para("Annotations are text, arrows, rectangles and ellipses on the image, for figures. Unlike "
+        Para("Annotations are text, arrows, boxes and ovals on the image, for figures. Unlike "
              "regions, they are drawn in exported figures."),
         Steps((
-            "Choose **Annotate** (`A`) in the bar under the image: a strip of buttons appears at the "
-            "top left of the image.",
-            "Pick **Text**, **Arrow**, **Rectangle** or **Ellipse** in the strip, and a colour.",
+            "Choose **Annotate** (`A`) at the left of the image: its card over the picture has what "
+            "it can draw.",
+            "Pick **Text**, **Arrow**, **Box** or **Oval** there, a colour, and a size (**S**, **M** or "
+            "**L**).",
             "Text: click where it goes, type, and press `Enter` (`Esc` drops it). Arrow: drag from its "
-            "tail to its head. Rectangle and ellipse: drag (`Shift`: a square or a circle).",
-            "Click an annotation to select it and drag it, or its handles. Double-click it (or press "
-            "`Enter`) to change it; `Delete` removes it.",
+            "tail to its head (`Shift`: in steps of 15°). Box and oval: drag (`Shift`: a square or a "
+            "circle).",
+            "Click an annotation to select it, with `Shift` one more, and drag it, or its handles; the "
+            "arrow keys move it by a pixel. The colour and the size go to what is selected. "
+            "Double-click a text to type it anew, anything else (or `Enter`) for what it can be set "
+            "to; `Delete` removes it.",
+            "**Done**, or `Esc`, ends the tool. The tool **Move** takes hold of an annotation, too.",
         )),
         Bullets((
-            "The strip's properties button, or a right-click and **Properties…**, opens **Annotation "
-            "properties**: exact position, size, colour, line, font and fill.",
-            "A right-click on an annotation also offers **Duplicate** and **Delete** (and **Edit "
-            "text**, on a text).",
-            "The strip's last button has **Solar radius circle** (dashed circles from 1 to 10 R☉ "
-            "round the Sun), **Undo** and **Redo**, and **Delete all annotations…** to clear the image.",
+            "**Properties…**, on a right-click or under the card's three dots, has the exact position, "
+            "size, colour, line, font and fill, in the coordinates that the axes show. It acts at once; "
+            "`Esc` takes back what was changed there.",
+            "**Solar radii** draws dashed circles from 1 to 10 R☉ round the Sun.",
+            "**Dark edge**, in the menu of the colours, is the thin line round an annotation that has it "
+            "seen on any picture (**Light edge**, round a dark colour).",
             "{Image → Annotate} has the same commands: {Image → Annotate → Text|Ctrl+T}, "
             "{Image → Annotate → Arrow|Ctrl+Shift+A}, {Image → Annotate → Undo|Ctrl+Z} and "
             "{Image → Annotate → Redo|Ctrl+Shift+Z|Ctrl+Y}.",
         )),
-        Tip("`Ctrl+Z` undoes up to 100 changes to the annotations and the regions, deletions too. "
-            "They stay when you step to the next file; their history starts afresh after a switch "
-            "between RA/Dec and Solar XY."),
+        Tip("`Ctrl+Z` undoes up to 100 changes to the annotations, the regions, the ruler and the "
+            "profile, deletions too. They stay when you step to the next file; their history starts "
+            "afresh after a switch between RA/Dec and Solar XY."),
     )),
     Section("comparing", "Measure and annotate", "Comparing images", (
         Para("Two ways to look at several images: tabs, one image each ([[opening]]), or several "
@@ -1325,7 +1332,8 @@ SECTIONS = (
             "current tab, the image that was being taken then, or the nearest to it, at the frequency "
             "nearest to that of the cursor: of that tab's folder, or of the FREQ_…MHz folders beside it, "
             "and of a cube the channel. It needs the viewer opened from SolarViewer and an image of "
-            "the series open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "the series open there; where none of that series is of about then, the status line says of when they "
+            "are. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
             "SolarViewer's images pass as you go. The viewer's {ds:View → Follow the image} moves the "
@@ -1519,9 +1527,10 @@ SECTIONS = (
         Heading("Calibration table visualizer"),
         Bullets((
             Item("{Apps → Calibration table visualizer} opens a window with three tabs, each with its "
-                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder), "
-                 "**Crossphase** a SIMPL crossphase file (.kcross or .npy). A table or file can also be "
-                 "dropped on the window. It needs python-casacore.",
+                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder) "
+                 "and show it in the one it belongs in, **Crossphase** takes a SIMPL crossphase file "
+                 "(.kcross or .npy). A table or file can also be dropped on the window. It needs "
+                 "python-casacore.",
                  "Apps → Calibration table visualizer"),
             "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
             "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
@@ -1535,8 +1544,8 @@ SECTIONS = (
             "solutions are left blank, or grey in a map with white in it.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` opens a table in the tab shown, and **Help** "
-            "(`F1`) lists the views and the keys.",
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` is **Open…**, and **Help** (`F1`) lists the "
+            "views and the keys.",
         )),
         Heading("Log viewer"),
         Bullets((
@@ -2221,11 +2230,14 @@ class TutorialDialog(TryIt, QDialog):
         footer = QHBoxLayout()
         footer.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
         footer.setSpacing(SPACE_S)
-        self.prev_button = QPushButton("‹ Previous")
+        self.prev_button = QPushButton("Previous")
+        set_icon(self.prev_button, "chevron-left", 14)
         self.prev_button.setToolTip("The topic before this one")
         self.prev_button.setAutoDefault(False)
         self.prev_button.clicked.connect(lambda: self.step(-1))
-        self.next_button = QPushButton("Next ›")
+        self.next_button = QPushButton("Next")
+        self.next_button.setLayoutDirection(Qt.RightToLeft)  # (its arrow is after the word)
+        set_icon(self.next_button, "chevron-right", 14, "on_accent")
         self.next_button.setObjectName("PrimaryButton")
         self.next_button.setToolTip("The topic after this one")
         self.next_button.setAutoDefault(False)

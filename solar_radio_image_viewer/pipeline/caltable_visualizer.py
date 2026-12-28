@@ -103,7 +103,7 @@ HELP = (
             ("1", "Bandpass tab"),
             ("2", "Crossphase tab"),
             ("3", "Selfcal tab"),
-            ("Ctrl+O", "Open a table in the tab shown"),
+            ("Ctrl+O", "Open a table or file"),
             ("F1", "This help"),
             ("Ctrl+Q", "Close the window"),
         ), "Key"),
@@ -327,7 +327,7 @@ class SolutionsTab(PlotTab):
             ("last", "chevron-last", "Last page", lambda: self.pages() - 1),
         ):
             button = QPushButton()
-            button.setObjectName("NavButton")
+            button.setObjectName("IconOnlyNBGButton")
             set_icon(button, icon)
             button.setAccessibleName(spoken)
             button.clicked.connect(lambda _checked, page=page: self.show_page(page()))
@@ -343,15 +343,7 @@ class SolutionsTab(PlotTab):
     def choose(self):
         folder = QFileDialog.getExistingDirectory(self, "Open a calibration table", self.last_folder())
         if folder:
-            self.load(folder)
-
-    def load(self, path):
-        """Show the table ``path``. Returns whether it could be read; if not,
-        what is shown stays."""
-        table = read_table(self, path)
-        if table is not None:
-            self.show_table(path, table)
-        return table is not None
+            self.window().openFile(folder)  # (it may belong in the other tab)
 
     def show_table(self, path, table):
         self.table = table
