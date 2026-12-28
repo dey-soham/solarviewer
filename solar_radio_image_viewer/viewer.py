@@ -639,7 +639,7 @@ class SolarRadioImageTab(
         self.on_visualization_changed(colormap_name=colormap_name, reload_data=False)
 
     def on_visualization_changed(
-        self, colormap_name=None, dir_load=False, reload_data=True, path=None
+        self, colormap_name=None, dir_load=False, reload_data=True, path=None, said="Display updated"
     ):
         """
         Handle visualization parameter changes.
@@ -652,6 +652,7 @@ class SolarRadioImageTab(
             path: The image to open in the place of the one shown (with
                 ``dir_load``). The tab goes over to it once it is read: if it
                 cannot be, or the user cancels, the tab is as it was.
+            said: What the status line says then of the image shown before
 
         Returns True once shown, False if loading or drawing failed (after
         saying why), None if the user cancelled loading.
@@ -664,9 +665,9 @@ class SolarRadioImageTab(
 
         label = self.load_label(path) if reload_data else "Updating the display…"
         with busy(label, self), disk_asked_once():
-            return self._update_visualization(colormap_name, dir_load, reload_data, path)
+            return self._update_visualization(colormap_name, dir_load, reload_data, path, said)
 
-    def _update_visualization(self, colormap_name, dir_load, reload_data, path=None):
+    def _update_visualization(self, colormap_name, dir_load, reload_data, path, said):
         """on_visualization_changed's work, run with the wait cursor."""
         # Whether the tab is the new image's, or still that of the one before
         gone_over = path is None
@@ -820,9 +821,7 @@ class SolarRadioImageTab(
                 if dir_load:
                     self.show_status_message(self.with_range_note(f"Loaded {self.shown_name()}"))
                 else:
-                    self.show_status_message(
-                        self.blank_product_note() or dropped or self.contour_note() or "Display updated"
-                    )
+                    self.show_status_message(self.blank_product_note() or dropped or self.contour_note() or said)
             if dir_load:
                 # After the caller has rescanned the directory
                 QTimer.singleShot(0, self._prefetch_neighbour_files)

@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 try:
     import paramiko
     from paramiko import SSHClient, SFTPClient
+    from paramiko.sftp import CMD_NAME
 
     HAS_PARAMIKO = True
 
@@ -183,7 +184,27 @@ def _knows(path, hostname):
     return keys.lookup(hostname) is not None
 
 
+def as_sent(text):
+    """``text``, a command or a path, as it goes to the server: in UTF-8, and what is
+    none in the name of a file (one of a time before it) byte for byte."""
+    return text.encode("utf-8", "surrogateescape")
+
+
 if HAS_PARAMIKO:
+
+    class _Files(SFTPClient):
+        """Paramiko's, for names too that are not UTF-8: it cannot send one, and one in
+        a folder kept the whole folder from being listed. Here they are as Python has
+        them of this computer's files."""
+
+        def _adjust_cwd(self, path):
+            return super()._adjust_cwd(as_sent(path))
+
+        def _request(self, kind, *args):
+            kind, answer = super()._request(kind, *args)
+            if kind == CMD_NAME:  # (what is in a folder)
+                answer.get_text = lambda: answer.get_string().decode("utf-8", "surrogateescape")
+            return kind, answer
 
     class _AskAboutUnknownHosts(paramiko.MissingHostKeyPolicy):
         """Stop the connection, before any password is sent, so the user can
@@ -203,6 +224,9 @@ if HAS_PARAMIKO:
         ask = None
         used_password = False  # whether the password given was sent
         _asked = False  # whether the user was
+
+        def open_sftp_client(self):
+            return _Files.from_transport(self)
 
         def auth_interactive(self, username, handler, submethods=""):
             if self.ask is not None:  # (the user takes longer than the server)
@@ -842,7 +866,7 @@ class SSHConnection:
         SSHClient.exec_command."""
         if not self._client:
             raise SSHConnectionError("Not connected to the server")
-        return self._client.exec_command(command, timeout=timeout)
+        return self._client.exec_command(as_sent(command), timeout=timeout)
 
     def open_sftp(self):
         """A new SFTP session of its own (e.g. for another thread)."""

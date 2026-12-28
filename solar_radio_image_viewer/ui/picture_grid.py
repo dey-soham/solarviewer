@@ -89,6 +89,12 @@ class _Plan(NamedTuple):
     caption: int  # px of the line under it, 0 without one
     head: tuple  # px that what is written beside them takes, and what is over them
 
+    @property
+    def clear(self):
+        """px from the ground of one to the next picture: with more of them at the edge of the
+        view a sliver of that is seen there."""
+        return self.pad + self.gap
+
 
 class Cells:
     """Where the pictures stand: ``table`` [row, column] has their numbers, -1
@@ -520,24 +526,28 @@ class PictureGrid(QAbstractScrollArea):
         self.touched = True
 
     def _centre(self, number):
-        middle, (width, height) = self.cells.rect(number).center(), self._room()
-        self.horizontalScrollBar().setValue(middle.x() - width // 2)
-        self.verticalScrollBar().setValue(middle.y() - height // 2)
+        """Have a picture in the middle, or as near to it as they begin with a whole one."""
+        middle, bars = self.cells.rect(number).center(), (self.horizontalScrollBar(), self.verticalScrollBar())
+        for bar, at, room, corner, step in zip(
+            bars, (middle.x(), middle.y()), self._room(), self.cells.corner, self.cells.step
+        ):
+            before = round((at - room // 2 - corner) / step)  # so many are out of sight
+            bar.setValue(corner + before * step - self._plan.clear if before > 0 else 0)
 
     def bring_into_sight(self, number):
         """Scroll as far as it takes to see a picture whole."""
         if not self.cells.holds(number):
             return
-        self._middle = -1
+        self._middle, clear = -1, max(self._plan.clear, 2)  # (the ring round it is to be whole)
         rect, (width, height) = self.cells.rect(number), self._room()
         for bar, start, size, room in (
             (self.horizontalScrollBar(), rect.x(), rect.width(), width),
             (self.verticalScrollBar(), rect.y(), rect.height(), height),
         ):
-            if start - SPACE_XS < bar.value():
-                bar.setValue(start - SPACE_XS)
-            elif start + size + SPACE_XS > bar.value() + room:
-                bar.setValue(start + size + SPACE_XS - room)
+            if start - clear < bar.value():
+                bar.setValue(start - clear)
+            elif start + size + clear > bar.value() + room:
+                bar.setValue(start + size + clear - room)
 
     # ----------------------------------------------------------- the selection
     def select(self, numbers):

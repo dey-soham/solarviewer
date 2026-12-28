@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 
 FORMAT = "SolarViewer session"
 # Raised only when a file could no longer be read by an older SolarViewer:
-# entries it does not know, it keeps and passes over
+# entries it does not know, it keeps and passes over (and what it asks for is
+# still written)
 VERSION = 1
 SUFFIX = ".svsession"
 SESSION = "session"  # what kind of file it is (file_navigation.what_to_open)

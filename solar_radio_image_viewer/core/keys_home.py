@@ -25,10 +25,11 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..ui.command_palette import CommandPalette
 from ..ui.widgets import PathEdit
 
 # What has a use for the keys after a click on it
-KEEPS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView)
+KEEPS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView, CommandPalette)
 
 
 def _is_selected(widget):

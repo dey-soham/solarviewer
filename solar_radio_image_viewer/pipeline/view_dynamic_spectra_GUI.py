@@ -497,6 +497,9 @@ class MainWindow(
         self.canvas.hoverChanged.connect(self.updateHoverInfo)
         self.canvas.cursorSample.connect(self._on_cursor_sample)
         self.canvas.samplePicked.connect(self._pin_image_time)
+        self.canvas.pickTakenBack.connect(self._take_pin_back)
+        self.canvas.view.changed.connect(self._offer_view_before)
+        self.canvas.view.menuRequested.connect(self._show_plot_menu)
         self.canvas.driftMeasured.connect(self.onDriftMeasured)
         self.canvas.profileTaken.connect(self.onProfileTaken)
         self.canvas.regionClicked.connect(self._select_region_at)
@@ -819,7 +822,7 @@ class MainWindow(
         """What there is nothing for is greyed, and its tooltip says why."""
         none = "" if self.hdul is not None else "Open a spectrum first"
         for act in (
-            self.saveAct, self.saveRemoteAct, self.exportAct, self.loadMasksAct, self.viewMetaAct, self.zoomInAct,
+            self.saveAct, self.saveRemoteAct, self.exportAct, self.copyPictureAct, self.loadMasksAct, self.viewMetaAct, self.zoomInAct,
             self.zoomOutAct, self.resetViewAct, self.gotoAct, self.rangeAct, self.cleanAct, self.interferenceAct,
             self.backgroundAct, self.activityThenAct, self.helioviewerThenAct, *self.toolActs.values(),
         ):
@@ -881,8 +884,16 @@ class MainWindow(
             self.deleteRegionAct,
             none or ("" if self._selected_region else "With the tool Mask or Keep, click a box first"),
         )
+        self._offer_view_before()
         for act in (self.copyMeasuredAct, self.saveMeasuredAct):
             set_usable(act, none or ("" if self._measured else "Nothing is measured yet"))
+
+    def _offer_view_before(self):
+        """The command that goes back to it, while there is one. (Backspace is its key,
+        but while a box is selected it removes that.)"""
+        self.viewBeforeAct.setShortcut("" if self._selected_region else "Backspace")
+        there = self.hdul is not None and self.canvas.view.has_before()
+        set_usable(self.viewBeforeAct, "" if there else "It is as it was at first")
 
     # --------------------------------------------------------- the pointer
     def updateHoverInfo(self, time_str, freq_str, val):

@@ -15,8 +15,8 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 from PyQt5 import QtWidgets
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QImage
+from PyQt5.QtCore import QRectF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QImage, QPainter
 import matplotlib.pyplot as plt
 from ..ui.busy import busy
 from ..ui.geometry import bring_forward
@@ -41,6 +41,7 @@ from .spectra_common import (
     value_texts,
 )
 from .spectra_range import look_at, range_of
+from .spectrum_view import SpectrumView
 
 logger = logging.getLogger(__name__)
 
@@ -398,8 +399,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
     regionClicked = pyqtSignal(float, float)
     # The sample under the cursor: its time (MJD seconds) and frequency (MHz)
     cursorSample = pyqtSignal(float, float)
-    # A click (not a drag) on the data: the sample's time and frequency
+    # A click (not a drag) on the data: the sample's time and frequency; and that the
+    # last one is to be forgotten, as it was the first of a double-click
     samplePicked = pyqtSignal(float, float)
+    pickTakenBack = pyqtSignal()
     # The view moved or zoomed along time
     timesInView = pyqtSignal()
     # The spectrum was drawn (again), or taken off
@@ -463,6 +466,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._drift_items = []
         self._drift_line = None  # from the start clicked to the cursor
         self._time_marker = None
+        self._picked = False  # whether the last click was on a sample
         self._extent = None  # of the data the view was last fitted to: (low, width) of both axes
         self._layouts = None  # (_AxisLayout time, _AxisLayout freq) of the data
         self._freq_scale = "auto"  # the frequency axis asked for: auto, linear or log
@@ -518,11 +522,12 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.freq_axis_item = FrequencyAxisItem(orientation="left")
         self.time_axis_item = TimeAxisItem(orientation="bottom")
         self.time_axis_item.enableAutoSIPrefix(False)
+        self.view = SpectrumView()  # (the plot's vb)
         self.plot_item = self.graphics_widget.addPlot(
-            row=0, col=0, axisItems={"left": self.freq_axis_item, "bottom": self.time_axis_item}
+            row=0, col=0, viewBox=self.view, enableMenu=False,
+            axisItems={"left": self.freq_axis_item, "bottom": self.time_axis_item},
         )
         self.plot_item.hideButtons()
-        self.plot_item.setMenuEnabled(False)
         self.plot_item.setLabel("left", "Frequency (MHz)")
         self.plot_item.getAxis("left").setWidth(self.AXIS_WIDTH)
         self.plot_item.getAxis("bottom").setHeight(self.AXIS_HEIGHT)
@@ -609,6 +614,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.plot_item.vb.sigRangeChanged.connect(lambda *_: self._read_again())
         self.plot_item.vb.sigResized.connect(lambda *_: self._say_place())
         # Connect mouse events
+        self.graphics_widget.viewport().installEventFilter(self)
         self.image_item.scene().sigMouseMoved.connect(self._on_mouse_move)
         self.image_item.scene().sigMouseClicked.connect(self._on_mouse_click)
 
@@ -826,28 +832,16 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
         (x_low, x_high), (y_low, y_high) = time_layout.extent(), freq_layout.extent()
         width, height = x_high - x_low, y_high - y_low
-        # Other data (a page, a file): show all of it; the same data redrawn
-        # (a mask, a scale) keeps the view
-        extent = (x_low, width, y_low, height)
-        refit = extent != self._extent
-        self._extent = extent
-        # Set zoom limits to prevent zooming beyond data
-        # Use explicit float casting to avoid numpy.float64 issues in Py3.13
-        self.plot_item.setLimits(
-            xMin=float(x_low),
-            xMax=float(x_low + width),
-            yMin=float(y_low),
-            yMax=float(y_low + height),
-            # at most 1 second, or four of the shortest samples
-            minXRange=min(1.0, float(width), 4 * time_layout.finest()),
-            # at most 1 MHz (a decade), or four of the narrowest channels
-            minYRange=min(1.0, float(height), 4 * freq_layout.finest()),
-        )
+        self._extent = (x_low, width, y_low, height)
         self._setup_time_axis()
-        if refit:
-            self.plot_item.vb.setRange(
-                xRange=(x_low, x_low + width), yRange=(y_low, y_low + height), padding=0
-            )
+        # Other data (a page, a file): show all of it; the same data redrawn
+        # (a mask, a scale) keeps the view. In view at least: 1 second, or four of
+        # the shortest samples if these are shorter; 1 MHz (a decade), or four of the
+        # narrowest channels
+        self.view.set_whole(
+            ((float(x_low), float(x_low + width)), (float(y_low), float(y_low + height))),
+            (min(1.0, float(width), 4 * time_layout.finest()), min(1.0, float(height), 4 * freq_layout.finest())),
+        )
 
         # Update colorbar with current colormap and values
         self._update_colorbar()
@@ -1213,7 +1207,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def enable_roi_selector(self, enable, callback=None):
         """Enable or disable ROI selection mode: a drag with the left button
         draws a region (``callback``), a click emits regionClicked. Scrolling
-        zooms and the other buttons move the view as ever."""
+        and the other buttons zoom and move the view as ever."""
         self.roi_callback = callback
         if enable == self.roi_active:
             return  # (its handlers are, or are not, in place already)
@@ -1484,9 +1478,17 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
     def _on_mouse_click(self, event):
         """A left click (not a drag) on a sample: for the Profile and Drift
-        tools, and for whoever wants its time (samplePicked)."""
+        tools, and for whoever wants its time (samplePicked). A double-click goes
+        closer; it is that only while no tool wants the clicks."""
         if event.button() != Qt.LeftButton or self._data is None:
             return
+        if event.double() and not self.cross_section_active:
+            if not self.drift_active and self.view.sceneBoundingRect().contains(event.scenePos()):
+                if self._picked:
+                    self.pickTakenBack.emit()
+                self.view.go_closer(event.scenePos(), farther=bool(event.modifiers() & Qt.ShiftModifier))
+            return  # (nor does a drift end where it has begun)
+        self._picked = False
         point = self.plot_item.vb.mapSceneToView(event.scenePos())
         sample = self._index_at(point.x(), point.y())
         if sample is None:
@@ -1494,6 +1496,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if self.drift_active or self.cross_section_active:
             self._work(event.scenePos(), over=True)
         if self._time_axis is not None:
+            self._picked = True
             self.samplePicked.emit(*self._sample_values(*sample))
         if self.drift_active:
             self._drift_click(point.x(), point.y())
@@ -1621,9 +1624,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.logger.debug("Reading the sample under the cursor failed", exc_info=True)
 
     def _show_crosshair(self, x, y, val):
-        """1px lines through (x, y) and, 8px down and right of it (left of
-        it near the right edge), the chip, shorter than the readout:
-        11:35:36 · 120.20 MHz · 0.791."""
+        """1px lines through (x, y) and, 8px down and right of it, the chip, shorter
+        than the readout: 11:35:36 · 120.20 MHz · 0.791. Where it would be cut off
+        it is left of (x, y) or above, and as far in as it has to be."""
         if np.isfinite(val):
             value = value_text(val, 3)
         else:
@@ -1632,12 +1635,15 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.chip.setText(f"{time_str} · {freq_str} · {value}")
         self.cross_v.setPos(x)
         self.cross_h.setPos(y)
-        vb = self.plot_item.vb
-        (x0, x1), _ = vb.viewRange()
-        px, py = vb.viewPixelSize()
-        right = x > x0 + 0.7 * (x1 - x0)
-        self.chip.setAnchor((1, 0) if right else (0, 0))
-        self.chip.setPos(x - 8 * px if right else x + 8 * px, y - 8 * py)
+        (x0, x1), (y0, _) = self.view.viewRange()
+        px, py = self.view.viewPixelSize()
+        size = self.chip.textItem.boundingRect().size()
+        wide, high = size.width() * px, size.height() * py
+        left = x + 8 * px
+        if left + wide > x1:
+            left = x - 8 * px - wide if x - 8 * px - wide >= x0 else max(x0, x1 - wide)
+        top = y - 8 * py if y - 8 * py - high >= y0 else y + 8 * py + high
+        self.chip.setPos(left, top)
         for item in (self.cross_v, self.cross_h, self.chip):
             item.show()
 
@@ -1662,6 +1668,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._leave_sample()
         super().leaveEvent(event)
 
+    def eventFilter(self, _viewport, event):
+        return self._data is not None and self.view.of_the_viewport(event)
+
     def release_gl(self):
         """Drop the OpenGL viewport (on closing, while the application is
         alive): the font engines' glyph caches made in its context are
@@ -1674,28 +1683,31 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
     def keyPressEvent(self, event):
         """Arrow keys move the view a tenth of its width or height (as in
-        SolarViewer), once the plot has the focus."""
+        SolarViewer), and Home shows all, once the plot has the focus: a slider or a
+        field has its own use for them."""
         steps = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}
-        step = steps.get(event.key())
-        if step is None or self._data is None:
+        if self._data is None or event.key() not in (*steps, Qt.Key_Home):
             super().keyPressEvent(event)
             return
-        (x0, x1), (y0, y1) = self.plot_item.vb.viewRange()
-        self.plot_item.vb.translateBy(x=step[0] * 0.1 * (x1 - x0), y=step[1] * 0.1 * (y1 - y0))
+        if event.key() == Qt.Key_Home:
+            self.view.show_whole()
+        else:
+            self.view.move(*steps[event.key()])
         event.accept()
 
-    def zoom_by(self, factor):
-        """Zoom the view about its centre: ``factor`` < 1 in, > 1 out."""
-        if self._data is not None:
-            self.plot_item.vb.scaleBy((factor, factor))
-
-    def reset_view(self):
-        """All of the data shown (the page, the range or the file)."""
-        if self._extent is not None:
-            x_low, width, y_low, height = self._extent
-            self.plot_item.vb.setRange(
-                xRange=(x_low, x_low + width), yRange=(y_low, y_low + height), padding=0
-            )
+    def picture(self):
+        """The spectrum with its axes as it is seen, as a QImage, without what is at the pointer."""
+        view = self.graphics_widget
+        image = QImage(view.size() * view.devicePixelRatioF(), QImage.Format_RGB32)
+        image.setDevicePixelRatio(view.devicePixelRatioF())
+        image.fill(QColor(self._theme_palette()["canvas"]))
+        self._hide_crosshair()
+        painter = QPainter(image)
+        painter.setRenderHints(view.renderHints())
+        view.render(painter, QRectF(view.rect()), view.rect())
+        painter.end()
+        self._read_again()
+        return image
 
     def clear_plot(self):
         """Show nothing (no file open)."""
@@ -1761,6 +1773,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         line.setAlphaF(0.55)
         for item in (self.cross_v, self.cross_h):
             item.setPen(pg.mkPen(line, width=1))
+        self.view.set_ink(ink)
         ground = QColor(ground)
         ground.setAlphaF(0.86)
         self.chip.fill = pg.mkBrush(ground)

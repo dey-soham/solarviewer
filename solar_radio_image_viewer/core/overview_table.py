@@ -70,7 +70,8 @@ def by_headers(path, files, cancelled):
 
 
 def _table(path, files, there, cancelled):
-    if files and not os.path.exists(path):  # (it is gone since it was opened)
+    # (it is gone since it was opened, or on screen till one of the folder of these files is)
+    if files and not (os.path.exists(path) and _folder(path) == _folder(files[0])):
         path = files[0]
     around = look(path, there, cancelled=cancelled)
     if around is None:
@@ -79,7 +80,7 @@ def _table(path, files, there, cancelled):
     if len(series.frequencies) < 2:
         return None, around.why_alone()
     listed = {os.path.abspath(file): file for file in files}
-    folder = os.path.dirname(os.path.abspath(path))
+    folder = _folder(path)
     # (as the pane has them; "" for what its filter leaves out)
     names = [
         listed.get(frame.path, "" if os.path.dirname(frame.path) == folder else frame.path) for frame in frames
@@ -100,3 +101,7 @@ def _table(path, files, there, cancelled):
 
     facts = {name: (seconds(i), series.frequency_of(i)) for i, name in enumerate(names) if name}
     return Table(list(rows.values()), list(rows), [seconds(index) for index, _found in times], facts, around), ""
+
+
+def _folder(path):
+    return os.path.dirname(os.path.abspath(path))
