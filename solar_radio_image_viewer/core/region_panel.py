@@ -656,7 +656,8 @@ class RegionPanelMixin:
 
     def show_flux(self, flux):
         """The first row of the selected region's numbers, if it is known (Jy)."""
-        known, (unit, jansky) = bool(np.isfinite(flux)), flux_unit(flux)
+        known = bool(np.isfinite(flux))
+        unit, jansky = flux_unit(flux, *(self.measured(region).flux for region in self.regions))  # (as in the table)
         self.stats_table.say(
             FLUX, readable_number(flux / jansky, 6), unit, f"{flux / jansky:.9g}",
             f"{readable_number(flux, 6)} Jy" if known and jansky != 1 else "",

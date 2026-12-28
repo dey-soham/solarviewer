@@ -1027,7 +1027,7 @@ class ImagePage(QWidget):
         if pane is not None:
             if pane.current_image_data is not None:  # (while its image is opened they stay as they are)
                 self.offer_page("Time", pane.timeline.wanted)
-            self.offer_page(IMAGES, self.layout_size > 1 or pane.composite is not None)
+            self.offer_page(IMAGES, self.layout_size > 1 or pane.composite_is_on())
             self.images_page.refresh()
             pane.place_settings()
 
