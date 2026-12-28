@@ -21,8 +21,10 @@ from .recent_files import ask_disk
 FOLDER = "save/folder"  # (setting) of what was saved last
 
 TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC")
-FRACTION = re.compile(r"(:\d\d)\.\d+")
 MHZ = re.compile(r"([\d.]+) MHz")
+# What a title says that a name need not, or says in signs that not every
+# keyboard has: fractions of a second, "Channel 3 / 5", "40.0–120.0 MHz"
+SHORTER = ((r"(:\d\d)\.\d+", r"\1"), (r"^(\w+ \d+) / \d+$", r"\1"), ("–", "-"), ("−", "minus"), (",", ""))
 NOT_IN_NAMES = re.compile(r'[\\/:*?"<>|\s]+')  # (of files, on any system)
 
 
@@ -44,7 +46,8 @@ def telling_name(titles):
     in common, "2023-03-10 13.26.41 UTC 110.74 MHz", or of several "2023-03-10
     13.25.00-13.29.54 UTC 110.74 MHz 6 images". "" if one says no time: the
     name of its file says more, then."""
-    titles = [[FRACTION.sub(r"\1", fact) for fact in title] for title in titles]
+    for long, short in SHORTER:
+        titles = [[re.sub(long, short, fact) for fact in title] for title in titles]
     if not all(any(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d", fact) for fact in title) for title in titles):
         return ""
     facts = [fact for fact in titles[0] if all(fact in title for title in titles)]
@@ -58,7 +61,7 @@ def telling_name(titles):
         if len(frequencies) > 1:
             facts.append(f"{frequencies[min(frequencies)]}-{frequencies[max(frequencies)]} MHz")
         facts.append(f"{len(titles)} images")
-    name = re.sub(r"(?<=\d):(?=\d)", ".", " ".join(facts)).replace("−", "minus")
+    name = re.sub(r"(?<=\d):(?=\d)", ".", " ".join(facts))
     return NOT_IN_NAMES.sub(lambda found: " " if found[0].isspace() else "_", name).strip(" .")
 
 

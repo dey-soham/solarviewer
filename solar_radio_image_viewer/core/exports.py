@@ -28,7 +28,7 @@ from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_im
 from ..processing.image_parts import cut_region, write_plane, write_shown
 from ..processing.maps import convert_unit
 from ..processing.region_files import casa_line
-from ..processing.stokes import get_available_stokes, unit_name, uses_rms
+from ..processing.stokes import get_available_stokes, product_title, unit_name, uses_rms
 from ..processing.temp_files import folder_beside, remove_abandoned, session_folder
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
@@ -224,13 +224,15 @@ def _reproject(parent, label, task, source, output, **kwargs):
 
 def facts_of(pane):
     """What the title of ``pane`` says of its image, one by one: when it was
-    taken, its frequency or what took it, its Stokes product..."""
+    taken, its frequency or what took it, its Stokes product... and what it is
+    converted to."""
     if hasattr(pane, "facts"):  # (an image that is open in no pane)
         return pane.facts()
-    title = pane.plot_title
-    if pane.shown_composite() is None:
-        title = pane._full_title(title, pane.stokes_combo.currentText())
-    return title.split(" · ")
+    if pane.shown_composite() is not None:
+        return [*pane.plot_title.split(" · "), "composite"]
+    facts = [*pane.plot_title.split(" · "), product_title(pane.stokes_combo.currentText())]
+    facts += [CONVERTED[to].strip("_") for to in pane.converted_to() if to]
+    return [fact for fact in facts if fact]
 
 
 def _is_box(region):
