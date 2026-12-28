@@ -618,7 +618,7 @@ class _Beam(_Part):
         self.baseline = self.add_value("Baseline", "km", _RESOLUTION_TIP, self._resolve)
         self.resolution = self.add_value(
             "Resolution", "arcsec", _RESOLUTION_TIP, self._resolve,
-            note=_note("Of an array whose longest baseline that is: λ / B"),
+            note=_note("What the longest baseline of an array resolves: λ / B"),
         )
         self._resolved, self._heated = self.baseline, self.flux  # (those given last)
 
