@@ -407,6 +407,7 @@ class ContoursMixin:
         self.contours_drawn, self._contour_artists, self._contour_notes = [], [], []
         if self.show_contours_checkbox.isChecked():
             self.draw_contours(ax)
+            self.case_contours(ax)
 
     @staticmethod
     def _goes_with_the_image(layer):

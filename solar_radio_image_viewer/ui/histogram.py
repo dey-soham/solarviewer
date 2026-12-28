@@ -31,12 +31,18 @@ REACH = 11  # pixels to either side of a limit in which it is taken hold of
 PUSH_STEP = 0.04
 PUSH_MS = 50
 PUSH_EDGE = 6
+_SUPERSCRIPT = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
 
 
 def _short(value):
-    """``value`` as it stands beside a handle: four figures."""
-    text = f"{value:.4g}"
-    return (f"{value:.0f}" if "e" in text and abs(value) < 1e7 and abs(value) >= 1 else text).replace("-", "\N{MINUS SIGN}")
+    """``value`` as it stands beside a handle: four figures, "12340" and
+    "1.234 × 10⁹"."""
+    digits, _e, power = f"{value:.4g}".partition("e")
+    if power and 1 <= abs(value) < 1e7:
+        digits = f"{value:.0f}"
+    elif power:
+        digits = f"{digits} × 10{str(int(power)).translate(_SUPERSCRIPT)}"
+    return digits.replace("-", "\N{MINUS SIGN}")
 
 
 class LevelsHistogram(QWidget):
@@ -333,7 +339,10 @@ class LevelsHistogram(QWidget):
         over = None if x is None else self._handle_at(x)
         if over != self._over:
             self._over = over
-            self.setCursor(Qt.SizeHorCursor if over else Qt.ArrowCursor)
+            if over:
+                self.setCursor(Qt.SizeHorCursor)
+            else:
+                self.unsetCursor()
             self.update()
 
     def leaveEvent(self, event):
