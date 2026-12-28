@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-The sources of the Radio Data Downloader, one entry each: what the window
+The sources of radio spectra, one entry each: what the form of "Get data"
 offers for it (its stations or receivers, what a whole day means, its
 processing), what the archive is asked while the form is filled in, and
-how a request is downloaded. The window (radio_data_downloader_gui) knows
+how a request is downloaded. The form (radio_data_downloader_gui) knows
 no source by name: a new archive is a new entry in SOURCES.
 
 Nothing here needs Qt.
@@ -28,8 +28,9 @@ class Switch(NamedTuple):
     setting: str  # where its state is kept
     default: bool
     title: str
-    aside: str  # what it does in two words, or ""
-    off: str  # what the spectra are when off
+    states: tuple  # what the spectra are with it off and on, in two or three words
+    off: str  # and in a sentence each
+    on: str = ""
     governs: tuple = ()  # the options that are part of it: they do nothing when it is off
 
 
@@ -39,7 +40,7 @@ def _hours_text(hours):
 
 
 def _years_text(first, last=None):
-    return f"{first}–{last}" if last else f"{first} to now"
+    return f"{first}–{last}" if last else f"since {first}"
 
 
 def _midnight(day):
@@ -48,7 +49,9 @@ def _midnight(day):
 
 class Source:
     key = ""  # in the settings and in a request; its folder under the day
-    name = ""  # in the list of sources
+    name = ""  # in the list of sources, with what comes next in small
+    band = ""
+    about = ""  # where it is and what for, in a few words
     group = GROUND
     tip = ""
     picks = "Station"  # what its second list chooses
@@ -62,24 +65,20 @@ class Source:
     timeline = False  # the files are shown across the window
 
     def choices(self):
-        """[(text, value, tooltip)] of its second list."""
+        """[(text, value, a few words on it, tooltip)] of its second list."""
         return []
 
     def note(self, choice):
         """A line about what is chosen."""
         return ""
 
+    def details(self, choice):
+        """What else there is to know of it, for a tooltip."""
+        return self.tip
+
     def title(self, choice):
         """What is downloaded, in a few words."""
         return self.name
-
-    def processing(self, options):
-        """What the switch does, turned on with ``options`` ({name: bool})."""
-        return ""
-
-    def besides(self, options):
-        """What is done by ``options`` whether the switch is on or off."""
-        return ""
 
     def day_note(self, choice):
         return "00:00 to 24:00 UTC"
@@ -115,9 +114,15 @@ class Source:
         instrument's hours."""
         return ""
 
-    def describe(self, choice, estimate):
-        """(name, aside, title of the row below, its text) for the summary."""
-        return self.name, "", "Observes", ""
+    def at_work(self, start, end):
+        """Those of its choices that see the Sun in the window, where that
+        depends on it."""
+        return []
+
+    def receivers(self, estimate):
+        """Which receivers the spectra of an ``estimate`` are of, where they are
+        of more than one, in words."""
+        return ""
 
     def download(self, p, **hooks):
         """Download and write the spectra of a request; the FITS paths."""
@@ -128,6 +133,8 @@ class Source:
 class Rstn(Source):
     key = "rstn"
     name = "RSTN spectrographs"
+    band = "25–180 MHz"
+    about = "five stations round the Earth"
     tip = ("The US Air Force's Radio Solar Telescope Network spectrographs:\n"
            "Learmonth, San Vito, Palehua, Sagamore Hill and Holloman")
     setting = "rstn_station"
@@ -135,12 +142,11 @@ class Rstn(Source):
     bursts = "noaa"
     observing_day = True
     switch = Switch(
-        "clean", True, "Clean the spectrum", "flag and fill",
+        "clean", True, "Clean the spectrum", ("as recorded", "cleaned"),
         "The levels as recorded (0–255), nothing blanked",
         governs=("flag_channels", "flag_calibration", "divide_median"),
     )
     options = ("flag_channels", "flag_calibration", "divide_median", "keep_raw")
-    band = "25–180 MHz every 3 s"
 
     @staticmethod
     def _years(site):
@@ -153,22 +159,16 @@ class Rstn(Source):
     def choices(self):
         out = []
         for name, site in rdd.RSTN_SITES.items():
-            years = f" · {self._years(site)}" if site["last_year"] else ""
-            out.append((f"{name} · {site['place']}{years}", name, ""))
+            years = f"{self._years(site)} · " if site["last_year"] else ""
+            out.append((name, name, f"{site['place']} · {years}about {_hours_text(site['hours'])}", ""))
         return out
 
     def note(self, station):
         site = rdd.RSTN_SITES[station]
-        return f"{self.band} · {self._years(site)} · observes about {_hours_text(site['hours'])}"
+        return f"{self.band} every 3 s · {self._years(site)} · observes about {_hours_text(site['hours'])}"
 
     def title(self, station):
         return f"RSTN {station}"
-
-    def processing(self, options):
-        done = [text for key, text in (("flag_channels", "known bad channels filled in"), ("flag_calibration", "calibration periods blanked"))
-                if options[key]]
-        said = ", ".join(done) or "nothing blanked"
-        return said[0].upper() + said[1:] + (" · each channel divided by its median" if options["divide_median"] else "")
 
     def day_note(self, station):
         return f"its observing day, about {_hours_text(rdd.RSTN_SITES[station]['hours'])}"
@@ -214,9 +214,9 @@ class Rstn(Source):
             return ""
         return f"{station} observes about {_hours_text(site['hours'])}; this time range falls in its night"
 
-    def describe(self, station, estimate):
-        site = rdd.RSTN_SITES[station]
-        return station, site["place"], "Observes", f"about {_hours_text(site['hours'])}"
+    def at_work(self, start, end):
+        return [name for name, site in rdd.RSTN_SITES.items()
+                if self._covers(site, start.year) and rdd.rstn_observes(name, start, end)]
 
     def download(self, p, **hooks):
         path = rdd.rstn_spectrum(
@@ -231,29 +231,26 @@ class Rstn(Source):
 class Ecallisto(Source):
     key = "ecallisto"
     name = "e-CALLISTO"
+    band = "45–870 MHz"
+    about = "small stations all over the world"
     tip = "The worldwide e-CALLISTO network of solar radio spectrometers"
     setting = "ecallisto_station"
     listed = True
     seconds_each = 0.6
     timeline = True
     switch = Switch(
-        "join", True, "Join into one spectrum per receiver", "",
+        "join", True, "Join into one spectrum per receiver", ("one per file", "joined"),
         "One spectrum per 15 min file, as the archive keeps them",
+        "The 15 min files of each receiver joined, and cut to the time range",
     )
     options = ("subtract_background", "keep_raw")
     every = "*"  # the choice that stands for every station
 
     def note(self, station):
-        return f"Each station its own band, about 45–870 MHz · every 0.25 s · {rdd.ECALLISTO_FIRST_YEAR} to now"
+        return f"{self.band}, each station a part of it, every 0.25 s · since {rdd.ECALLISTO_FIRST_YEAR}"
 
     def title(self, station):
         return "e-CALLISTO " + ("every station" if station in (self.every, "") else station)
-
-    def processing(self, options):
-        return "The 15 min files of each focus code joined and cut to the time range"
-
-    def besides(self, options):
-        return " · each channel's median subtracted" if options["subtract_background"] else ""
 
     def folder(self, station):
         return "ecallisto_" + ("all" if station in (self.every, "", None) else station).lower()
@@ -266,20 +263,20 @@ class Ecallisto(Source):
         return rdd.ecallisto_files(start, end)
 
     def listing(self, files):
-        """([(text, value, tooltip)], the value to choose when nothing is
-        wanted) of the stations with files in the window."""
+        """(the choices, the value to choose when nothing is wanted) of the
+        stations with files in the window."""
         counts, receivers = {}, {}
         for item in files:
             counts[item["station"]] = counts.get(item["station"], 0) + 1
             receivers.setdefault(item["station"], set()).add(item["focus"])
         if not counts:
-            return [("No station has files in this time range", "", "")], ""
+            return [("No station has files", "", "", "")], ""
         items = []
         for name in sorted(counts, key=str.upper):
             n, r = counts[name], len(receivers[name])
-            text = f"{name} · {n} file{'s' if n > 1 else ''}" + (f" · {r} receivers" if r > 1 else "")
-            items.append((text, name, "Focus codes " + ", ".join(sorted(receivers[name]))))
-        items.append((f"Every station · {len(files):,} files", self.every, ""))
+            text = f"{n} file{'s' if n > 1 else ''}" + (f" · {r} receivers" if r > 1 else "")
+            items.append((name, name, text, f"Receivers {', '.join(sorted(receivers[name]))}: the focus codes in the files' names"))
+        items.append(("Every station", self.every, f"{len(files):,} files", ""))
         return items, max(counts, key=lambda s: (counts[s], s))
 
     def _of(self, files, station):
@@ -303,14 +300,12 @@ class Ecallisto(Source):
             return f"e-CALLISTO's archive starts in {rdd.ECALLISTO_FIRST_YEAR}"
         return "No e-CALLISTO station has files in this time range"
 
-    def describe(self, station, estimate):
-        if not station:
-            return self.name, "", "Receivers", ""
-        if station == self.every:
-            return "Every station", self.name, "Receivers", ""
-        focus = sorted({f for _, f in estimate.get("receivers") or []})
-        said = f"focus code{'s' if len(focus) > 1 else ''} {', '.join(focus)}" if focus else ""
-        return station, self.name, "Receivers", said
+    def receivers(self, estimate):
+        found = estimate.get("receivers") or []
+        if len({station for station, _focus in found}) != 1 or len(found) < 2:
+            return ""
+        codes = [focus for _station, focus in found]
+        return f"{', '.join(codes[:-1])} and {codes[-1]}, the focus codes in the files' names"
 
     def download(self, p, **hooks):
         station = None if p["choice"] == self.every else p["choice"]
@@ -324,7 +319,10 @@ class Ecallisto(Source):
 class OvroLwa(Source):
     key = "lwa"
     name = "OVRO-LWA"
-    tip = "The Long Wavelength Array at Owens Valley, California:\n15–85 MHz, read out of its daily file for the time asked"
+    band = "15–85 MHz"
+    about = "a large array in California, in fine detail"
+    tip = (f"The Long Wavelength Array at Owens Valley, California:\n{lwa.LWA_CHANNELS} channels, "
+           "read out of its daily file for the time asked")
     setting = "lwa_product"
     picks = "Product"
     unit = "channels"
@@ -332,11 +330,10 @@ class OvroLwa(Source):
     observing_day = True
 
     def choices(self):
-        return [("Total intensity", "I", "")]
+        return [("Total intensity", "I", "", "")]
 
     def note(self, choice):
-        return (f"15–85 MHz in {lwa.LWA_CHANNELS} channels every 0.26 s · {lwa.LWA_FIRST:%Y-%m} to now · "
-                f"observes about {_hours_text(lwa.LWA_HOURS)}")
+        return f"{self.band} every 0.26 s · since {lwa.LWA_FIRST:%Y-%m} · observes about {_hours_text(lwa.LWA_HOURS)}"
 
     def day_note(self, choice):
         return f"its observing day, about {_hours_text(lwa.LWA_HOURS)} (about 1 GB)"
@@ -385,9 +382,6 @@ class OvroLwa(Source):
             return ""
         return f"OVRO-LWA observes about {_hours_text(lwa.LWA_HOURS)}; this time range falls in its night"
 
-    def describe(self, choice, estimate):
-        return "OVRO-LWA", "Owens Valley, California", "Observes", f"about {_hours_text(lwa.LWA_HOURS)}"
-
     def download(self, p, **hooks):
         return lwa.lwa_spectrum(p["start"], p["end"], p["output_dir"], whole_day=p["whole_day"], **hooks)
 
@@ -402,22 +396,28 @@ class Spacecraft(Source):
         self.config = space.MISSIONS[mission]
         self.key = mission
         self.name = self.config["name"]
+        self.band = self.config["choices"][0][1].partition(" · ")[2]
         self.tip = self.config["about"]
+        self.about = self.tip[0].lower() + self.tip[1:]
         self.setting = f"{mission}_receiver"
         self.picks = picks
 
     def choices(self):
-        return [(text, key, "") for key, text, _receivers in self.config["choices"]]
+        texts = [(key, *text.partition(" · ")) for key, text, _receivers in self.config["choices"]]
+        return [(name, key, band, "") for key, name, _dot, band in texts]
 
     def _receivers(self, choice):
         return space.receivers_of(self.key, choice)
 
     def note(self, choice):
-        parts = []
-        for receiver in self._receivers(choice):
-            settings = self.config["receivers"][receiver]
-            parts.append(f"{settings['label']}: {settings['note']}" if len(self._receivers(choice)) > 1 else settings["note"])
-        return " · ".join(parts + [_years_text(self.config["first_year"]), "daily files from NASA's SPDF"])
+        receivers = [self.config["receivers"][r] for r in self._receivers(choice)]
+        band = next(band for _name, key, band, _tip in self.choices() if key == choice)
+        what = receivers[0]["note"] if len(receivers) == 1 else ", ".join(filter(None, (band, "from two receivers")))
+        return f"{what[0].upper()}{what[1:]} · {_years_text(self.config['first_year'])}"
+
+    def details(self, choice):
+        receivers = [self.config["receivers"][r] for r in self._receivers(choice)]
+        return "\n".join([self.tip, *(f"{r['label']}: {r['note']}" for r in receivers), "Daily files from NASA's SPDF"])
 
     def folder(self, choice):
         return self.config["slug"]
@@ -456,9 +456,9 @@ class Spacecraft(Source):
             return f"Not published yet: {name}'s archive ends on {latest:%Y-%m-%d} (the team publishes weeks to months later)"
         return f"The archive has no {name} file for this time range"
 
-    def describe(self, choice, estimate):
-        labels = [self.config["receivers"][r]["label"] for r in self._receivers(choice)]
-        return self.name, "NASA SPDF", self.picks + ("s" if len(labels) > 1 else ""), ", ".join(labels)
+    def receivers(self, estimate):
+        labels = estimate.get("labels") or []
+        return " and ".join(labels) if len(labels) > 1 else ""
 
     def download(self, p, **hooks):
         return space.spacecraft_spectra(

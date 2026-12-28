@@ -50,30 +50,22 @@ class ExternalToolsMixin:
     """
 
     def launch_data_downloader_gui(self):
-        """Open the Download solar data window, on the current image's time."""
-        try:
-            with busy("Opening Download solar data…", self):
-                from ..solar_data_downloader import launch_gui as launch_downloader_gui
-
-                # Try to extract datetime from current tab
-                initial_datetime = self._get_current_tab_datetime()
-                launch_downloader_gui(self, initial_datetime=initial_datetime)
-        except Exception:
-            show_error(self, "Could not open Download solar data", MISSING_HINT, traceback.format_exc())
+        """Open Get data on its side with the images of the Sun."""
+        self._open_get_data(0)
 
     def launch_radio_data_downloader_gui(self):
-        """Open the Download radio spectra window, on the current image's time."""
-        try:
-            with busy("Opening Download radio spectra…", self):
-                from ..radio_data_downloader import (
-                    launch_gui as launch_radio_downloader_gui,
-                )
+        """Open Get data on its side with the radio spectra."""
+        self._open_get_data(1)
 
-                # Try to extract datetime from current tab
-                initial_datetime = self._get_current_tab_datetime()
-                launch_radio_downloader_gui(self, initial_datetime=initial_datetime)
+    def _open_get_data(self, side):
+        """(It asks which image is in front, for its time.)"""
+        try:
+            with busy("Opening Get data…", self):
+                from ..ui.download_window import show_get_data
+
+                show_get_data(side, self)
         except Exception:
-            show_error(self, "Could not open Download radio spectra", MISSING_HINT, traceback.format_exc())
+            show_error(self, "Could not open Get data", MISSING_HINT, traceback.format_exc())
 
     def _get_current_tab_datetime(self):
         """When the current tab's image was taken (a datetime; midnight if it
