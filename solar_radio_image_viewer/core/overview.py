@@ -46,7 +46,7 @@ from ..ui.icons import set_icon
 from ..ui.messages import say
 from ..ui.picture_grid import CAPTIONED, Headings, Marks, PictureGrid
 from ..ui.popups import note
-from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
+from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
 from ..ui.timeline import Bubble, moment, time_text
 from ..ui.widgets import as_typed, empty_note, empty_page, link_button, quiet_button, segmented
 from .figure_toolbar import _CanvasBar
@@ -246,6 +246,7 @@ class Overview(PicturesMixin, DeedsMixin, QWidget):
     @staticmethod
     def _bar_of(bar):
         layout = QHBoxLayout(bar)
+        bar.setFixedHeight(CONTROL_HEIGHT + 2 * SPACE_XS + 1)  # (with its line: the pictures stay, whatever comes and goes in it)
         layout.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
         layout.setSpacing(SPACE_S)
         return layout

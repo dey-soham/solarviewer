@@ -91,6 +91,7 @@ class PicturesMixin:
         self._beside = None  # the differences.Beside of the images in other folders
         self._jobs = {}  # number -> what makes its picture that way (for PictureStore)
         self._line = {}  # the numbers of those in sight that are still to be made, the most urgent first
+        self._near = []  # those in sight and a view beside it, as many as are kept
         self._further, self._ahead = iter(()), {}  # those that come after them; number -> job of these that are asked for
         self._there = OrderedDict()  # the jobs whose pictures there are, the one used last at the end
         self._known = {}  # number -> its SmallPicture without the pixels
@@ -267,7 +268,8 @@ class PicturesMixin:
             return  # (what is wanted is told once that is settled)
         near = self.grid.in_sight().tolist()
         self._line = {number: True for number in near if number not in self._fresh and not self._is_there(number)}
-        self._further, self._ahead = self._come_after(len(near)), {}
+        self._near = self.grid.in_sight(around=1)[: self._room(len(near))].tolist()
+        self._further, self._ahead = self._come_after(), {}
         if self._line:
             self._pane.timeline.give_way()
         self._go_on()
@@ -292,9 +294,9 @@ class PicturesMixin:
             jobs += self._ahead.values()
         pictures.want(self, [*self._larger_wanted(), *jobs])
 
-    def _come_after(self, near):
-        """The numbers of those to be made that are not in sight, where ``near`` are."""
-        yield from self.grid.in_sight(around=1)[: self._room(near)].tolist()
+    def _come_after(self):
+        """The numbers of those to be made after those in sight."""
+        yield from self._near
         if self._one_range.isChecked() and self._held is None:
             for number in self._to_know:
                 if number not in self._ends and not self._takes_ends(number):
@@ -382,8 +384,9 @@ class PicturesMixin:
     def _make_room(self):
         """The values were what most of them were read for: those used longest ago go."""
         too_many = len(self._there) - self._room(len(self._line))
-        if too_many > AT_ONCE:  # (some at a time: those in sight are passed over)
-            gone = (job for job in list(self._there) if not self.grid.sees(self._numbers.get(job[2], -1)))
+        if too_many > AT_ONCE:  # (some at a time: those that would be made again are passed over)
+            near = set(self._near)
+            gone = (job for job in list(self._there) if self._numbers.get(job[2], -1) not in near)
             for job in list(islice(gone, too_many)):
                 del self._there[job]
                 pictures.forget(job)
