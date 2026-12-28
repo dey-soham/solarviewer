@@ -926,7 +926,7 @@ class MenusMixin:
         add("example", self._with_pane(lambda pane: pane.open_example()),
             "Images of a made-up burst at several frequencies, and its spectrum, to try things on")
         menu.addSeparator()
-        add("what's new", self.show_whats_new, "The main things new in this version, with a link to try each")
+        add("what's new", self.show_whats_new, "The main new things, a picture of each, and where they are")
         add("where is it now", self.show_where_is_it,
             "What you know from an earlier version: what it is called now, and where it is")
         menu.addSeparator()

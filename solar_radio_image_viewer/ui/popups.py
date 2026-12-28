@@ -641,6 +641,8 @@ class _Style(QProxyStyle):
             return answer
         if hint == QStyle.SH_UnderlineShortcut:
             return int(_keys_in_menus())
+        if hint == QStyle.SH_TextControl_FocusIndicatorTextCharFormat and hasattr(widget, "part_with_keys"):
+            return 0  # (the ring lies round its link: no dots as well)
         return super().styleHint(hint, option, widget, data)
 
     def polish(self, what):
