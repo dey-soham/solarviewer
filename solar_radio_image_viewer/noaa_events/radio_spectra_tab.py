@@ -1478,7 +1478,7 @@ class RadioSpectraTabMixin:
             self._lanes_coming = set()
         self._spectra_again = {}
         self._spectra_paths = {}
-        self.spectra_empty.setText(self._day_text or SPECTRA_EMPTY)
+        self.spectra_empty.setText(SPECTRA_EMPTY)
         for lane in self.spectrum_lanes.values():
             lane.clear()
         if self._spectrum_viewer is not None and not keep_viewer:

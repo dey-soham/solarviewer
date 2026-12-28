@@ -94,7 +94,7 @@ EVENTS, LISTS, SPECTRA, IMAGES, CMES, REGIONS, INDICES = (
     "Events", "Flare lists", "Radio spectra", "Images", "CMEs", "Regions", "Indices"
 )  # fmt: skip
 PAGES = {
-    EVENTS: "All that happened on the day, in order of time: flares, radio bursts and CMEs",
+    EVENTS: "The day's flares, radio bursts and CMEs, in order of time",
     LISTS: "Flares that EOVSA and STIX found, fainter ones than NOAA's among them, and HEK's coronal waves",
     SPECTRA: "The day's dynamic spectra, from the ground and from space",
     IMAGES: "The Sun that day, as telescopes on the ground and in space saw it",
@@ -306,8 +306,8 @@ class NOAAEventsViewer(
         self.fetch_data(with_spectra=False, day=self.shown_date)  # (the field may have another half typed)
 
     def _show_nothing(self, day, text):
-        """The date has no data yet: nothing of another date stays under it, and
-        ``text`` says how it is."""
+        """The date has no data yet: nothing of another date stays under it.
+        ``text`` says how it is, over the band; the pages say what they are for."""
         self._leave_goes_day()
         self._leave_day_records()
         self._spectra_date = None  # the lanes go by the date on show
@@ -322,18 +322,16 @@ class NOAAEventsViewer(
         self.summary_label.setText("")
         self.clear_tables()
         self._show_rows([])
-        self._say_when_empty(text)
         self._say_events_source(None)
         self.cme_info_label.setText("")
-        self.clear_regions_and_indices(text)
-        self.clear_context_images(text)
+        self.clear_regions_and_indices()
+        self.clear_context_images()
         self.clear_dh_spectra_ui()
         self.display_ecallisto_bursts(None, fetched=False)
         self.day_band.set_goes_text("")
         self._clear_record_views()
-        self.indices.clear()
-        self.indices.kp.clear(text)  # (once, not in every strip)
-        self.lists_table.set_empty_text(text)
+        for name, note in self._empty_notes.items():
+            note.setText(PAGES[name])
         self.pages.offer(LISTS, self.on_its_way())
         self._say_moment()
 
@@ -415,7 +413,7 @@ class NOAAEventsViewer(
         """What a closed window has no use for: a date's lanes alone take a
         couple of hundred megabytes, and Python can hold on to the window."""
         self.clear_dh_spectra_ui()
-        self.clear_context_images("")
+        self.clear_context_images()
         self.images_at = {}
         self.radio_images = []
 
@@ -521,6 +519,11 @@ class NOAAEventsViewer(
         self._create_regions_view(self.pages.add(REGIONS, ScrollPage(QWidget())))
         self._create_indices_view(self.pages.add(INDICES, QWidget()))
         self.pages.changed.connect(self._page_changed)
+        self._empty_notes = {  # what the pages say with nothing on them
+            EVENTS: self.events_table.empty_note, LISTS: self.lists_table.empty_note, SPECTRA: self.spectra_empty,
+            IMAGES: self.images_empty, CMES: self.cme_table.empty_note, REGIONS: self.ar_table.empty_note,
+            INDICES: self.indices_empty,
+        }
 
         self.setFocusPolicy(Qt.ClickFocus)  # (as focusInEvent says)
         self.day_band.setFocus()
@@ -1082,14 +1085,12 @@ class NOAAEventsViewer(
         if not only_cached:
             self._missing = {}
             self._tell_missing()
-            tables = self.events_table, self.cme_table, self.ar_table
-            notes = [*(table.empty_note for table in tables), self.images_empty, self.spectra_empty]
-            self._notes_before = [(note, note.text()) for note in notes]
-            for note in notes:
-                note.setText(FETCHING.format(day=day))
             if self._day_text:
                 self._day_text = FETCHING.format(day=day)
                 self._say_moment()
+            else:
+                self._notes_before = [(note, note.text()) for note in self._empty_notes.values()]
+                self._say_when_empty(FETCHING.format(day=day))
 
         # Clean up old worker if exists
         if self.worker is not None:
@@ -1106,8 +1107,8 @@ class NOAAEventsViewer(
         self.update_job("fetch", message)
 
     def _say_when_empty(self, text):
-        for table in (self.events_table, self.cme_table, self.ar_table):
-            table.set_empty_text(text)
+        for note in self._empty_notes.values():
+            note.setText(text)
 
     def _fetch_ended(self):
         self._cursor_after_load = None

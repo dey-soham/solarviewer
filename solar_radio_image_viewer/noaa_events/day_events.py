@@ -443,7 +443,12 @@ def time_words(row):
     begin, _peak, end = row["words"]
     if not begin or not end or end == begin:
         return begin or end
-    return f"{begin} to {end}"
+    return f"{'from ' if begin.startswith(('before', 'after')) else ''}{begin} to {end}"
+
+
+def _at(when):
+    """``at 13:18``; a mark says it in its own way, ``before 13:18``."""
+    return f"at {when}" if when[:1].isdigit() else when
 
 
 def said(row):
@@ -451,7 +456,7 @@ def said(row):
     17:00, 2010 km/s"."""
     when = time_words(row)
     more = [f"peak {row['words'][1]}" if row["words"][1] else "", row.get("size", "")]
-    return ", ".join(filter(None, (f"{row['title']} {'at ' if re.fullmatch(r'[0-9:]+', when) else ''}{when}".strip(), *more)))
+    return ", ".join(filter(None, (f"{row['title']} {when if ' to ' in when else _at(when)}".strip(), *more)))
 
 
 def said_at(row, hours):
@@ -463,7 +468,7 @@ def said_at(row, hours):
     if row["kind"] == "CME":
         return ", ".join(filter(None, (f"CME first seen {begin}", row["size"])))
     if end == begin or not end:
-        return f"{row['title']} at {begin}"
+        return f"{row['title']} {_at(begin)}"
     return f"{row['title']} {time_words(row)}"
 
 

@@ -695,7 +695,7 @@ class ContextImagesTabMixin:
         images_layout.addLayout(footer)
 
         self.day_axis.cursor_changed.connect(self._show_image_times)
-        self.clear_context_images("")
+        self.clear_context_images()
 
     @staticmethod
     def _group_tip(key):
@@ -716,12 +716,11 @@ class ContextImagesTabMixin:
         images = self.images_at.get((self.shown_date, when)) if when else self.day_images
         self.display_context_images(images, when)
 
-    def clear_context_images(self, text):
-        """Nothing fetched for the date: no tiles, nothing left of another date,
-        and ``text`` in their place."""
+    def clear_context_images(self):
+        """Nothing fetched for the date: no tiles, nothing left of another date."""
         self.day_images = None
         self.leave_image_lookups()
-        self._show_tiles([], [], None, text)
+        self._show_tiles([], [], None, "")
 
     def leave_image_lookups(self):
         """Forget what the groups were asking for (the date has gone, or the window)."""
