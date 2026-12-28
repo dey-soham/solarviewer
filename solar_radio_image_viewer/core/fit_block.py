@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel
+from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton
 
 from ..dialogs.form import readable_number
 from ..processing.layer_geometry import radec_system
@@ -19,9 +19,9 @@ from ..ui.controls import Section
 from ..ui.errors import show_error
 from ..ui.messages import toast
 from ..ui.product_names import product_words
-from ..ui.styles import SPACE_L, set_tone
+from ..ui.styles import SPACE_S, set_tone
 from ..ui.value_rows import NONE, ValueRows, names_width
-from ..ui.widgets import link_button, segmented
+from ..ui.widgets import segmented
 
 PLACES = {"radec": ("RA", "Dec"), "solar": ("Solar X", "Solar Y")}
 # What is told of the source, and what that is
@@ -79,24 +79,30 @@ class FitBlock(Section):
         self.words.setWordWrap(True)
         self.words.setTextFormat(Qt.PlainText)
         self.words.hide()
-        self.copy_button = link_button("Copy", self.copy, flush=True)
-        self.copy_button.setToolTip("Copy the numbers with their errors: a spreadsheet takes them as cells")
-        self.remove_button = link_button("Remove", lambda: pane.fits.remove(self._region), flush=True)
-        self.remove_button.setToolTip("Take the source found away, and its ellipse off the picture")
-        self.details_button = link_button("Details…", self._show_details, flush=True)
-        self.details_button.setToolTip("What the program that fits it said")
-        links = QHBoxLayout()
-        links.setSpacing(SPACE_L)
-        for link in (self.copy_button, self.remove_button, self.details_button):
-            link.setAccessibleName(f"{link.text()}: the fitted source")
-            links.addWidget(link)
-        links.addStretch()
+        self.copy_button, self.remove_button, self.details_button = (
+            QPushButton(text) for text in ("Copy", "Remove", "Details…")
+        )
+        self.copy_button.clicked.connect(self.copy)
+        self.remove_button.clicked.connect(lambda: pane.fits.remove(self._region))
+        self.details_button.clicked.connect(self._show_details)
+        actions = QHBoxLayout()
+        actions.setSpacing(SPACE_S)
+        for button, called, tip in (
+            (self.copy_button, "Copy the fitted source", "Copy the numbers with their errors: a spreadsheet takes them as cells"),
+            (self.remove_button, "Remove the fitted source", "Take the source found away, and its ellipse off the picture"),
+            (self.details_button, "Details of the fit…", "What the program that fits it said"),
+        ):
+            button.setAutoDefault(False)
+            button.setAccessibleName(called)
+            button.setToolTip(tip)
+            actions.addWidget(button)
+        actions.addStretch()
         for part in (self.source, self.size):
             self.body.addWidget(part)
         self.body.addLayout(row)
         for part in (self.rest, self.words):
             self.body.addWidget(part)
-        self.body.addLayout(links)
+        self.body.addLayout(actions)
 
     # ------------------------------------------------------------ what is found
     def show_fit(self, region, fit):
