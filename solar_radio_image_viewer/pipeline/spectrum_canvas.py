@@ -20,6 +20,7 @@ from PyQt5.QtGui import QColor
 import matplotlib.pyplot as plt
 from ..dialogs.form import readable_number
 from ..ui.busy import busy
+from ..ui.plot_theme import name_style, style_axis
 from ..ui.styles import FONT_CAPTION, palette_for as get_palette, text_font
 from ..ui.value_axis import ValueAxis, value_width
 import pyqtgraph as pg
@@ -931,7 +932,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             heights = np.log10(np.clip(heights, 1e-300, None))
         plot.plot(
             share[order] * 100, heights,
-            pen=pg.mkPen(get_palette(getattr(self.main_window, "current_theme", "dark"))["accent_text"], width=1.5),
+            pen=pg.mkPen(get_palette(getattr(self.main_window, "current_theme", "dark"))["curve"], width=1.5),
         )
         plot.setMaximumWidth(90)
         plot.show()
@@ -1608,12 +1609,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._style_label(self.date_label, getattr(self, "_date_text", ""))
 
     def _apply_canvas_theme_colors(self):
-        """Ticks small, axis titles muted, no axis lines:
+        """As every plot (ui/plot_theme.py), but on the window's own ground:
         the image's only frame is a 1px edge."""
         p = self._theme_palette()
         self.graphics_widget.setBackground(p["window"])
 
-        ticks = tick_font()
         edge = p["line"]
         for axis in (
             self.plot_item.getAxis("left"),
@@ -1621,13 +1621,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.colorbar_axis,
             self.flag_plot.getAxis("bottom"),
         ):
-            axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
-            axis.setTextPen(p["text_2"])
-            axis.setTickFont(ticks)
-            axis.setStyle(tickLength=0, tickTextOffset=8)
-        self.colorbar_plot.getAxis("bottom").setPen(pg.mkPen(QColor(0, 0, 0, 0)))
-        left = self.plot_item.getAxis("left")
-        left.setLabel(text=self._freq_unit, color=p["text_3"], **{"font-size": f"{FONT_CAPTION}pt"})
+            style_axis(axis, p)
+        self.colorbar_plot.getAxis("bottom").setPen(pg.mkPen(None))
+        self.plot_item.getAxis("left").setLabel(text=self._freq_unit, **name_style(p))
         self.plot_item.vb.setBorder(pg.mkPen(edge, width=1))
         self.flag_plot.vb.setBorder(pg.mkPen(edge, width=1))
         self._style_date_label()
@@ -1651,7 +1647,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.chip.fill = pg.mkBrush(ground)
         self.chip.border = pg.mkPen(None)
         self.chip.setColor(ink)
-        self.chip.setFont(ticks)
+        self.chip.setFont(tick_font())
 
 
 class OverviewStrip(QWidget):

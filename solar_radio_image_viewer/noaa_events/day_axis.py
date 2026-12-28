@@ -192,8 +192,8 @@ class DayBand(QWidget):
         plot_button.setParent(self)
         self.whole_day_button = whole_day_button
         whole_day_button.setParent(self)
-        for button in (plot_button, whole_day_button):  # the app's button height would lay one over the other
-            button.setStyleSheet("#LinkButton { min-height: 0px; }")
+        for button in (plot_button, whole_day_button):  # the height of a link would lay one over the other
+            button.setProperty("inline", "true")
         whole_day_button.hide()
         axis.window_changed.connect(self._place_button)
         for signal in (axis.window_changed, axis.cursor_changed):
@@ -335,7 +335,7 @@ class DayBand(QWidget):
                     track.left() + track.width() * self.axis.start / 24, track.top() - 1,
                     max(2.0, track.width() * span / 24), track.height() + 2,
                 ),
-                QColor(palette["accent_text"]),
+                QColor(palette["edge"]),
             )
         if self.hasFocus():
             painter.setPen(QColor(palette["accent_text"]))
@@ -411,8 +411,8 @@ class DayBand(QWidget):
 
         fill, tick = {
             "X-ray": ("warning_soft", "warning"),
-            "H-alpha": ("accent_soft", "accent_text"),
-            "Radio": ("accent_text", None),
+            "H-alpha": ("fill_hover", "text_2"),
+            "Radio": ("curve", None),
             "CME": ("text", None),
         }[name]
         painter.save()

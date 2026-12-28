@@ -133,7 +133,7 @@ ROLES = {
     "PrimaryButton": "the one main action of a window or dialog, filled with the accent",
     "GhostButton": "a quiet button, no ground until the pointer is on it: Cancel, Reset, \"Run in background\"",
     "LinkButton": "a text button that goes somewhere (\"RMS box…\"; flush=\"true\": its text lines up "
-    "with the text above and below it)",
+    "with the text above and below it; inline=\"true\": no higher than its text)",
     "SmallLink": "the same in small type (\"Clear cache\")",
     "IconOnlyNBGButton": "a quiet button that is an icon",
     "RowButton": "a small one, in a row of a list",
@@ -416,6 +416,7 @@ DARK_PALETTE = _with_old_names(
     shadow="rgba(0, 0, 0, 0.55)",
     pane_colors=PANE_COLORS_DARK,
     curve_colors=CURVE_COLORS_DARK,
+    curve=CURVE_COLORS_DARK[0],
 )
 LIGHT_PALETTE = _with_old_names(
     LIGHT_TOKENS,
@@ -430,6 +431,7 @@ LIGHT_PALETTE = _with_old_names(
     shadow="rgba(27, 29, 34, 0.18)",
     pane_colors=PANE_COLORS_LIGHT,
     curve_colors=CURVE_COLORS_LIGHT,
+    curve=CURVE_COLORS_LIGHT[0],
 )
 
 
@@ -594,14 +596,14 @@ def _grounds(p):
         background-color: transparent;
         border: none;
         margin: 0px;
-        padding: {SPACE_XL}px 0px 0px 0px;
+        padding: {SPACE_XL + 2}px 0px 0px 0px;  /* the title, and 8px as under every heading */
         font-size: {FONT_SECTION}pt;  /* the title's: Qt draws it in the box's font */
         font-weight: {WEIGHT_SEMIBOLD};
     }}
     QGroupBox::title {{
         subcontrol-origin: padding;
         subcontrol-position: top left;
-        left: 0px;
+        left: -2px;  /* (Qt sets it off by as much from the rows under it) */
         top: 0px;
         padding: 0px;
         color: {p['text']};
@@ -991,6 +993,9 @@ def _buttons(p):
     QPushButton#LinkButton[flush="true"] {{
         padding-left: 0px;
     }}
+    QPushButton#LinkButton[inline="true"] {{
+        min-height: 0px;
+    }}
     QPushButton#SmallLink {{
         font-size: {FONT_CAPTION}pt;
         padding: 0px 2px;
@@ -1085,7 +1090,8 @@ def _choices(p):
         background-color: transparent;
     }}
     /* (a bar too narrow for all that is in it: pipeline/view_dynamic_spectra_GUI.py) */
-    QFrame#CanvasBar[tight="true"] QWidget#Segmented QPushButton {{
+    QFrame#CanvasBar[tight="true"] QWidget#Segmented QPushButton,
+    QFrame#CanvasBar[tight="true"] QWidget#Segmented QToolButton {{
         padding: 0px 6px;
     }}
     QWidget#Segmented QLabel {{
@@ -1976,19 +1982,20 @@ def get_matplotlib_params(palette, is_dark=True):
     application's font."""
     from ..processing.plot_style import font_params
 
+    ink = palette["text_2"]
     return {
         **font_params(),
-        "figure.facecolor": palette["window"] if is_dark else palette["plot_bg"],
-        "figure.edgecolor": palette["border"],
-        "axes.facecolor": palette["plot_bg"],
-        "axes.edgecolor": palette["plot_text"],
-        "axes.labelcolor": palette["plot_text"],
-        "xtick.color": palette["plot_text"],
-        "ytick.color": palette["plot_text"],
-        "grid.color": palette["plot_grid"],
-        "text.color": palette["plot_text"],
-        "legend.facecolor": palette["plot_bg"],
-        "legend.edgecolor": palette["border"],
+        "figure.facecolor": palette["window"] if is_dark else palette["canvas"],
+        "figure.edgecolor": palette["line"],
+        "axes.facecolor": palette["canvas"],
+        "axes.edgecolor": ink,
+        "axes.labelcolor": ink,
+        "xtick.color": ink,
+        "ytick.color": ink,
+        "grid.color": palette["line"],
+        "text.color": ink,
+        "legend.facecolor": palette["canvas"],
+        "legend.edgecolor": palette["line"],
         "axes.linewidth": 1.4,
         "font.size": 12,
     }

@@ -543,7 +543,7 @@ class FrameBand(QWidget):
     def _state_colour(self, palette, index):
         state = self.original(index).state
         if state == READY:
-            return QColor(palette["accent_text"])
+            return QColor(palette["curve"])
         if state == FAILED:
             return QColor(palette["error"])
         if state == LOADING:

@@ -55,7 +55,7 @@ class OverlaysTabMixin:
         """What is written over the image."""
         group = QGroupBox("Text over the image")
         layout = QVBoxLayout(group)
-        layout.setContentsMargins(12, 4, 12, 8)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         for name, text, tip in (
             (
@@ -78,7 +78,7 @@ class OverlaysTabMixin:
         """The main window's overlays, each with its style dialog there."""
         group = QGroupBox("Solar disk, beam, grids, scale bar and annotations")
         grid = QGridLayout(group)
-        grid.setContentsMargins(12, 4, 12, 8)
+        grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(8)
         rows = (
             (

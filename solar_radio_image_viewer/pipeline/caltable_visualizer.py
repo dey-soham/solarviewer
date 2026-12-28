@@ -156,8 +156,7 @@ class PlotTab(QWidget):
         layout.setContentsMargins(0, SPACE_M, 0, 0)
         layout.setSpacing(SPACE_S)
 
-        self.path_label = ElidedLabel(nothing, role="DetailMono", mode="path")
-        self.path_label.setProperty("muted", "true")
+        self.path_label = ElidedLabel(nothing, role="Label", mode="path")
         # Beside the path of what is shown; until there is something, in the
         # middle of the empty page
         self.open_button, self.empty_button = QPushButton("Open…"), QPushButton("Open…")
@@ -217,7 +216,7 @@ class PlotTab(QWidget):
             LAST_FOLDER, os.path.dirname(os.path.abspath(self.path))
         )
         self.path_label.setFullText(self.path)
-        self.path_label.setProperty("muted", "false")
+        self.path_label.setObjectName("DetailMono")
         self.path_label.style().unpolish(self.path_label)
         self.path_label.style().polish(self.path_label)
         self.facts_label.setFullText(facts)
