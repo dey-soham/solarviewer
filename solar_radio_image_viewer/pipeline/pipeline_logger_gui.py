@@ -1714,6 +1714,8 @@ class PipelineLoggerGUI(FileViewer):
     def _logs_to_export(self):
         """The whole log or, as the user chooses while the filters hide some
         of it, the lines shown; None if cancelled."""
+        if self._search_timer.isActive():  # (what was just typed counts)
+            self._apply_search()
         logs, shown = self.log_model.logs, self.log_model.filtered_logs
         if len(shown) == len(logs):
             return list(logs)
