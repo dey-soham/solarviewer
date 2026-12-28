@@ -545,7 +545,8 @@ class PaneFrame(QFrame):
         follows.setChecked(self.pane.linked)
         alone = self._page.enlarged is self.pane
         menu.entry("All images again" if alone else "This image alone", lambda: self._page.enlarge(self.pane))
-        menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabled())
+        # (whether the button is greyed by itself: the whole window is while it works on something)
+        menu.entry("Close this pane", self.close_button.click).setEnabled(self.close_button.isEnabledTo(self.header))
         menu.popup(at)
 
     def set_letter(self, letter):
