@@ -310,8 +310,8 @@ class SessionsMixin:
     def open_side_by_side(self, pane, images, rule=None):
         """Open ``images``, [(path, the range it is to be in, or None)], in the
         panes of a new tab, each shown as ``pane`` shows its own, but by itself
-        where that is in a composite. ``rule``: how each range was found in its
-        image (a pane's range_rule), None if it was not from that alone."""
+        where that is in a composite. ``rule``: how the ranges were found (a
+        pane's range_rule), None if they were set by hand."""
         files = Files()
         state, states = self._pane_state(pane, files), []
         state.pop("composite", None)

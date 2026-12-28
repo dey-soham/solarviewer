@@ -200,7 +200,7 @@ class Overview(QWidget):
         self._known = {}  # number -> its SmallPicture without the pixels
         self._ends = {}  # number -> its image_range.Ends, which the range of all is found from
         self._to_know = deque()  # and those still to be read for that
-        self._look = self._rule = self._held = None  # the colours (see _take_colours)
+        self._look = self._rule = self._held = self._in_one = None  # the colours (see _take_colours)
         self._norms = {}  # what is drawn in one range -> its norm
         self._painted = OrderedDict()  # number -> its _Painted, the one used last at the end
         self._said = ""  # in the status bar
@@ -944,8 +944,8 @@ class Overview(QWidget):
         elif rule is None:
             rule = pane.look(None).range
         colours = Look(look.cmap, look.stretch, look.gamma, paper=look.paper)
-        if (colours, rule, held) != (self._look, self._rule, self._held):
-            self._look, self._rule, self._held = colours, rule, held
+        if (colours, rule, held, one) != (self._look, self._rule, self._held, self._in_one):
+            self._look, self._rule, self._held, self._in_one = colours, rule, held, one
             self._norms.clear()
             self._find_ranges()
             self.grid.refresh()
@@ -957,7 +957,6 @@ class Overview(QWidget):
             self._one_range.blockSignals(True)
             self._one_range.setChecked(on)
             self._one_range.blockSignals(False)
-            self._rule = None  # (it is another one)
         self.follow()
 
     def _group(self, number, picture):
@@ -1199,8 +1198,7 @@ class Overview(QWidget):
 
     def _compare(self):
         images = [(path, self.range_of(path)) for path in self.selection()]
-        rule = None if self._one_range.isChecked() else self._pane.range_rule
-        self._pane.window().open_side_by_side(self._pane, images, rule)
+        self._pane.window().open_side_by_side(self._pane, images, self._pane.range_rule)
 
     @staticmethod
     def _why_no_video(paths):
@@ -1244,7 +1242,7 @@ class Overview(QWidget):
         by now. (Shown again with its tab it is where the user left it.)"""
         self.grid.centre_on(self._on_screen())
         self.look_again()
-        self._tell("Overview: a double-click shows an image, a drag selects several, Esc goes back")
+        self._tell("A double-click shows an image, a drag selects several, Esc goes back")
 
     def look_again(self):
         """Files may have come to the folders since, or gone."""
@@ -1405,7 +1403,7 @@ class OverviewMixin:
     def _refresh_overview_button(self):
         """The button beside the File list's is as the overview is."""
         why, shown = self.why_no_overview(), self.overview_open()
-        does = "The image again" if shown else "Overview: all the images of the folder at a glance, as small pictures"
+        does = "The image again" if shown else "The images of the folder at a glance, as small pictures"
         self._overview_btn.setEnabled(not why)
         self._overview_btn.setChecked(shown)
         self._overview_btn.setToolTip(why or f"{does} (O)")
