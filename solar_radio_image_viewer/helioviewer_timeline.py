@@ -231,7 +231,7 @@ class FrameBand(QWidget):
         self._glide.valueChanged.connect(lambda value: self.axis.move_cursor(value))
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
-        self.setAccessibleName("Time band")
+        self.setAccessibleName("Images through time")
         self.whole_range_button = link_button("Whole range", self.axis.whole_range, self)
         self.whole_range_button.setToolTip("Back to the whole range (double-click the band, or Esc)")
         self.whole_range_button.hide()
