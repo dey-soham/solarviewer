@@ -181,16 +181,19 @@ class WindowDialogsMixin:
 
         self._show_one(RadioCalculatorDialog)
 
-    def show_time_series(self, page=None):
-        """Light curves and more of the images of the folder, beside them:
-        the one window of it, on the ``page`` of that name if there is one."""
+    def show_time_series(self, page=None, region=None, quantity=None):
+        """Light curves and more of the images of the folder, beside them: the one
+        window of it. It shows the ``page`` of that name if there is one, or the light
+        curve of that ``region`` alone (its key), in that ``quantity`` ("flux")."""
         try:
             with busy("Opening Light curves and spectra…", self):
                 from ..analysis.window import PAGES, TimeSeriesWindow
             self._show_one(TimeSeriesWindow)
-            names = [one.name for one in PAGES]
-            if page in names:
-                next(one for one in self._open_dialogs if isinstance(one, TimeSeriesWindow)).show_page(names.index(page))
+            found = next(one for one in self._open_dialogs if isinstance(one, TimeSeriesWindow))
+            if page in [one.name for one in PAGES]:
+                found.show_page_called(page)
+            elif region is not None or quantity is not None:
+                found.show_curve_of(region, quantity)
         except Exception:
             logger.exception("Could not open Light curves and spectra")
             show_error(self, "Could not open Light curves and spectra", OPEN_FAILED, traceback.format_exc())
