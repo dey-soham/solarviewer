@@ -186,11 +186,11 @@ class RulerMixin:
             self.show_status_message("Copied what the ruler measures")
 
     def _log_distance(self, x1, y1, x2, y2):
-        """The measurement as a table in the log console."""
+        """The measurement as a table in Messages of SolarViewer."""
         lengths = self._angular_lengths(x1, y1, x2, y2)
         pixels = abs(x2 - x1), abs(y2 - y1), math.hypot(x2 - x1, y2 - y1)
         print("\n" + "=" * 60)
-        print("              LINE DISTANCE MEASUREMENT")
+        print("  Ruler")
         print("=" * 60)
         head = f"  {'Point':<12} {'X (px)':<12} {'Y (px)':<12}"
         if lengths is not None:

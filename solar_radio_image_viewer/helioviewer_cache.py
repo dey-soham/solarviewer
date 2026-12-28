@@ -24,6 +24,7 @@ from typing import Dict, List, Optional, Tuple
 
 from . import helioviewer_api as hv
 from .noaa_events.cache import _write_whole, keep
+from .utils.sizes import size_text
 from .version import __version__
 
 logger = logging.getLogger(__name__)
@@ -246,7 +247,7 @@ class FrameCache:
                 total -= size
                 freed += size
         if freed:
-            logger.info("Helioviewer cache trimmed by %.1f MB", freed / 1024 ** 2)
+            logger.info("Helioviewer cache trimmed by %s", size_text(freed))
         return freed
 
     def trim_in_background(self) -> Optional[threading.Thread]:

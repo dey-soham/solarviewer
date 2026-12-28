@@ -25,6 +25,8 @@ import time
 import uuid
 from contextlib import contextmanager
 
+from ..utils.sizes import size_text
+
 logger = logging.getLogger(__name__)
 
 # Cache entries unused for longer, and the cache size kept to
@@ -237,7 +239,7 @@ def clean_temp_files(
     ]
     removed, freed = map(sum, zip(*went))
     if removed:
-        logger.info(f"Removed {removed} leftover temporary files ({freed / 1024**2:.0f} MB)")
+        logger.info(f"Removed {removed} leftover temporary files ({size_text(freed)})")
     return removed, freed
 
 

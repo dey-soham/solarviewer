@@ -446,14 +446,14 @@ class ContourSettingsDialog(LiveWindow):
         self.threshold_spin.setKeyboardTracking(False)
         self.threshold_spin.setToolTip("Where the image is weaker than this there are no contours of a ratio, nor of the angle")
         self.threshold_spin.valueChanged.connect(self.changed)
-        self._threshold_row = self.add_row("Blank below", self.threshold_spin)
+        self._threshold_row = self.add_row("Blank where weaker than", self.threshold_spin, wide=True)
 
         self.pos_levels_edit = self._levels_field("Levels above zero", "The levels, with commas between. Empty: none")
         self.add_row("Levels", self.pos_levels_edit)
         self.level_type_combo = QComboBox()
         self.level_type_combo.setAccessibleName("What the levels are")
         for kind, (name, tip) in NUMBERS_OF.items():
-            self.level_type_combo.addItem({"fraction": "% of the peak"}.get(kind, name), kind)
+            self.level_type_combo.addItem(name, kind)
             self.level_type_combo.setItemData(self.level_type_combo.count() - 1, tip, Qt.ToolTipRole)
         self.level_type_combo.setToolTip("What the numbers are")
         self.level_type_combo.currentIndexChanged.connect(self._type_chosen)

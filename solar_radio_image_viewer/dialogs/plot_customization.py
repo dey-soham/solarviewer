@@ -112,7 +112,7 @@ class PlotCustomizationDialog(LiveWindow):
             button.clicked.connect(lambda _on, color=color: self._ground_chosen(color))
             group.addButton(button)
         self._grounds = group
-        self.add_row("Ground", segmented(self.ground_buttons.values(), stretch=True))
+        self.add_row("Background", segmented(self.ground_buttons.values(), stretch=True))
         for name, key, tip in LABELS:
             last = name == LABELS[-1][0]
             edit = self.fields[key] = QLineEdit()

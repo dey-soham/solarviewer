@@ -33,6 +33,7 @@ from ..ui.geometry import bring_forward
 from ..ui.messages import toast
 from ..ui.saving import remember_folder, told_path
 from ..ui.work_window import WorkWindow
+from ..utils.sizes import size_text
 from ..utils.words import counted
 from .creator import NOT_SHOWN
 from .lightcurve import lightcurve_csv_path, line_plot_options
@@ -436,7 +437,7 @@ class VideoCreationDialog(
             if free < 500e6 and not ask(
                 self,
                 "Save it on a disk that is nearly full?",
-                f"Only {free / 1e6:.0f} MB are free in {told_path(folder)}, which may be too little for the video.",
+                f"Only {size_text(free)} are free in {told_path(folder)}, which may be too little for the video.",
                 "Save it there",
                 loses=False,
             ):
@@ -451,8 +452,8 @@ class VideoCreationDialog(
         return ask(
             self,
             "Go on with little memory?",
-            f"Only {available / 1024**3:.1f} GB of memory are free, and the video may need "
-            f"{needed / 1024**3:.1f} GB"
+            f"Only {size_text(available)} of memory are free, and the video may need "
+            f"{size_text(needed)}"
             + (f" with {cores} frames at a time. Fewer need less: that is set under File" if cores > 1 else "")
             + ".",
             "Go on",

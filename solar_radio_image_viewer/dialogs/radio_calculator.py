@@ -15,6 +15,7 @@ import math
 import os
 import re
 from datetime import datetime, timezone
+from functools import partial
 from typing import NamedTuple
 
 from PyQt5 import sip
@@ -925,6 +926,7 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
         for part in self.parts:
             blocks.addWidget(part)
             self.page.follow(part)
+            part.heading.pressed.connect(partial(self._make, part))  # (it may be opened before its turn comes)
         blocks.addStretch(1)
 
         self._image = None  # what the one looked at last says, a _Said
@@ -953,6 +955,8 @@ class RadioCalculatorDialog(_KeepsItsSize, ReadingOrder, QDialog):
             self._make(part)
 
     def _make(self, part):
+        if part.made:
+            return
         part.make()
         for line in part.from_image:
             line.asked.connect(lambda line=line: self._take(line))

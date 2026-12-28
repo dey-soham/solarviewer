@@ -1,5 +1,5 @@
 """
-The page Radio spectra of the Solar activity window: the day's dynamic spectra,
+The page Dynamic spectra of the Solar activity window: those of the day,
 as lanes on the window's time column or as their archives publish them.
 
 An image only joins the stack once its time axis has been read from its pixels
@@ -72,6 +72,7 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.widgets import empty_note, link_button, segmented
+from ..utils.sizes import progress_text, size_text
 from ..utils.whole_files import whole_file
 
 from ..utils.words import counted
@@ -159,11 +160,11 @@ NOT_FETCHED = "Not fetched"
 NO_BURSTS = "No bursts listed"
 BURSTS_FAILED = "Could not fetch the e-CALLISTO burst list"
 IN_LINE = "Will be tried again when the others are in"
-SPECTRA_EMPTY = "The radio spectra of this day are not fetched"
+SPECTRA_EMPTY = "The dynamic spectra of this day are not fetched"
 LANE_TIP = "Click to mark a time, {}, scroll to zoom, double-click or press Enter to open {}. Right-click for more"
 TAKES, MOVES = "drag over a part to see only that", "drag to move"  # what a drag does, with all of the day in view or not
-LARGE, AS_DATA = "it large", "it in Dynamic spectrum"
-OPEN_AS_DATA = "Open in Dynamic spectrum"
+LARGE, AS_DATA = "it large", "it in the dynamic spectrum viewer"
+OPEN_AS_DATA = "Open in the dynamic spectrum viewer"
 DATA_TIP = "The values themselves, not this picture of them: to zoom, clean and measure"
 SAVE_STACK_TIP = "Save these lanes as they are here as a PNG, for a paper or a slide"
 SAVE_ALL_TIP = "Save every image as the archive sent it, into one folder"
@@ -575,11 +576,6 @@ class SpectrumDecoder(StoppableThread):
 
 
 FILE_KINDS = {"srs": "Learmonth levels"}
-
-
-def file_size(size):
-    """``1.1 GB``, in the units a person thinks of a download in."""
-    return f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{size / 1e6:.0f} MB"
 
 
 def load_hidden_lanes():
@@ -1092,7 +1088,7 @@ class ContactSheet(Tiles):
     def __init__(self, tiles, parent=None):
         super().__init__(parent)
         self.tiles = tiles
-        self.setAccessibleName("Radio spectra as published")
+        self.setAccessibleName("Dynamic spectra as published")
         for tile in tiles.values():
             tile.setParent(self)
 
@@ -1235,7 +1231,7 @@ class SpectrumViewer(LargeView):
 
 
 class RadioSpectraTabMixin:
-    """Builds the page Radio spectra and fills it as spectra arrive.
+    """Builds the page Dynamic spectra and fills it as spectra arrive.
 
     Mixed into :class:`NOAAEventsViewer`; relies on its attributes via ``self``:
     ``_jobs``, ``_miss``, ``begin_job``, ``day_axis``, ``dh_worker``, ``end_job``,
@@ -1245,7 +1241,7 @@ class RadioSpectraTabMixin:
     def _create_radio_spectra_tab(self, tab):
         self._spectra_paths = {}
         self._spectra_wanted = set()  # the days whose spectra were asked for, to the end or till somebody pressed Stop
-        self._spectrum_file = None  # what is being written for the window Dynamic spectrum
+        self._spectrum_file = None  # what is being written for the dynamic spectrum viewer
         self._spectrum_viewer = None
         self._lanes_coming = set()  # the sources of a date that is decoding, which keep the lanes' heights
         self._spectra_again = {}  # source -> what its lane said: to be tried again after the fetch under way
@@ -1792,12 +1788,12 @@ class RadioSpectraTabMixin:
         bring_forward(self._spectrum_viewer)
 
     def has_data(self, source):
-        """Whether the window Dynamic spectrum can show ``source``: it came as
+        """Whether the dynamic spectrum viewer can show ``source``: it came as
         data, not as a picture, and there is a main window to open it."""
         return source == "learmonth" and source in self._spectra_paths and self.image.can_be
 
     def open_as_data(self, source):
-        """The levels of ``source`` in the window Dynamic spectrum, from a file
+        """The levels of ``source`` in the dynamic spectrum viewer, from a file
         that is written into the day's folder of the cache."""
         day = self._spectra_date
         files = [self._spectra_paths[source], _noaa_cache.load_spectra(day, f"{source}_next")]
@@ -1806,14 +1802,14 @@ class RadioSpectraTabMixin:
         ))
 
     def open_data_file(self, name, write):
-        """What ``write()`` makes a file of, of the station ``name``, in the window
-        Dynamic spectrum."""
+        """What ``write()`` makes a file of, of the station ``name``, in the dynamic
+        spectrum viewer."""
         if self._spectrum_file is not None:
             return  # (one is on its way)
         self._spectrum_file = worker = SpectrumFile(write)
         worker.ready.connect(self._on_data_file)
         worker.failed.connect(self._on_no_data_file)
-        self.begin_job("data", f"Opening {name} in Dynamic spectrum…", self.leave_data_file)
+        self.begin_job("data", f"Opening {name} in the dynamic spectrum viewer…", self.leave_data_file)
         worker.start()
 
     def leave_data_file(self):
@@ -1848,7 +1844,7 @@ class RadioSpectraTabMixin:
             menu.addAction(OPEN_AS_DATA, lambda: self.open_as_data(source))
         menu.addAction("Open large", lambda: self.open_spectrum(source))
         menu.addAction("Save…", lambda: self.save_spectra_image(source))
-        menu.addAction("Copy image", lambda: QApplication.clipboard().setImage(lane.image))
+        menu.addAction("Copy picture", lambda: QApplication.clipboard().setImage(lane.image))
         menu.addAction("Open source page", lambda: QDesktopServices.openUrl(QUrl(info.page)))
         if source in ("eovsa", "context"):
             menu.addAction("Open EOVSA browser (FITS after registering)", lambda: QDesktopServices.openUrl(QUrl(EOVSA_PAGE)))
@@ -1857,7 +1853,7 @@ class RadioSpectraTabMixin:
             if links.get("movie"):
                 menu.addAction("Open the day's imaging movie", lambda: QDesktopServices.openUrl(QUrl(links["movie"])))
             if links.get("fits"):
-                size = file_size(links["fits_bytes"])
+                size = size_text(links["fits_bytes"])
                 menu.addAction(f"Save the day's FITS ({size})…", lambda: self.save_lwa_fits(links["fits"], links["fits_bytes"]))
         return menu
 
@@ -1881,7 +1877,7 @@ class RadioSpectraTabMixin:
             return
         box = QMessageBox(self)
         box.setWindowTitle("Save the FITS file?")
-        box.setText(f"This file is {file_size(size)}, and holds the day's OVRO-LWA dynamic spectrum.")
+        box.setText(f"This file is {size_text(size)}, and holds the day's OVRO-LWA dynamic spectrum.")
         box.setInformativeText("It can take a long time. Cancel stops it, and leaves no part of it behind.")
         box.setStandardButtons(QMessageBox.Save | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
@@ -1892,7 +1888,7 @@ class RadioSpectraTabMixin:
             return
         folder = os.path.dirname(target) or "."
         if shutil.disk_usage(folder).free < size:
-            show_error(self, "Not enough room", f"{file_size(size)} will not fit in:\n{folder}")
+            show_error(self, "Not enough room", f"{size_text(size)} will not fit in:\n{folder}")
             return
         self._start_fits(url, target, size)
 
@@ -1901,12 +1897,12 @@ class RadioSpectraTabMixin:
         saver.received.connect(self._on_fits_received)
         saver.saved.connect(self._on_fits_saved)
         saver.error.connect(lambda error: self._on_fits_failed(error, lambda: self._start_fits(url, target, size)))
-        self.begin_job("fits", f"Saving FITS, {file_size(size)}…", self.cancel_lwa_fits)
+        self.begin_job("fits", f"Saving FITS, {size_text(size)}…", self.cancel_lwa_fits)
         saver.start()
 
     def _on_fits_received(self, done, total):
         if self._fits_saver is not None:
-            self.update_job("fits", f"Saving FITS, {file_size(done)} of {file_size(total or done)}…")
+            self.update_job("fits", f"Saving FITS, {progress_text(done, total)}…")
 
     def _on_fits_saved(self, path):
         self.cancel_lwa_fits()  # (it is still running, having said how it ended)

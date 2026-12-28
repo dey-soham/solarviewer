@@ -87,6 +87,7 @@ from .ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_
 from .ui.widgets import link_button, vrule, with_widest_digits
 from .ui.work_window import ViewWindow
 from .utils.saved_settings import saved
+from .utils.sizes import size_text
 from .utils.typed_times import TYPE_A_TIME, TYPE_EITHER, typed_time
 
 logger = logging.getLogger(__name__)
@@ -167,10 +168,7 @@ def typical_gap(times: List[datetime]) -> Optional[float]:
 
 def megabytes(count: int, width: int, height: int) -> str:
     """``60 MB``: about what ``count`` screenshots of the size take to download."""
-    mb = count * width * height * PNG_BYTES_PER_PIXEL / 1e6
-    if mb >= 1000:
-        return f"{mb / 1000:.1f} GB"
-    return f"{mb:.0f} MB" if mb >= 10 else f"{mb:.1f} MB"
+    return size_text(count * width * height * PNG_BYTES_PER_PIXEL)
 
 
 def plan_summary(name: str, plan: Plan, budget: Optional[int] = None) -> str:
@@ -719,8 +717,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
             )
         self.column = PictureColumn(page, view, self.start_edit, self.end_edit, (
             ("Solar activity", "Flares, radio bursts and active regions at this time", self.show_solar_activity),
-            ("Radio spectra", "Dynamic spectra of e-CALLISTO and others at this time, to download", self.show_radio_spectra),
-            ("Science data", "The instruments' own data at this time, to download", self.show_science_data),
+            ("Dynamic spectra", "Those of e-CALLISTO and others at this time, to download", self.show_radio_spectra),
+            ("Get data…", "The instruments' own images of this time, as files", self.show_science_data),
         ))
 
         self.column.field.chosen.connect(self._field_chosen)

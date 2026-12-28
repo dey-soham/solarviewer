@@ -34,12 +34,13 @@ from ..processing.outputs import CASA_EXTENSIONS, output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES
 from ..processing.workers import reason
 from ..remote.browser_parts import elide_name
+from ..utils.sizes import size_text
 from ..utils.words import counted
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .batch import BatchRunner, discard_output, existing_outputs, processes_at_once, stokes_planes
 from .controls import OnceLetGo, RestOfChoice
-from .download_parts import LinkText, ask_in_background, escaped, in_colour, role_label, size_text
+from .download_parts import LinkText, ask_in_background, escaped, in_colour, role_label
 from .download_window import how_long
 from .errors import ask, message_box
 from .files_table import FAILED, MADE, SKIPPED, THERE, WAITS, FilesTable, Line
@@ -621,7 +622,7 @@ class BatchWindow(WorkWindow):
         self._large = self.bytes_made(kinds, files) if kinds else None
         if self._large is None:
             return ""
-        return f"about {size_text(self._large / 1024**2)} · {how_long(self.seconds(kinds, files))}"
+        return f"about {size_text(self._large)} · {how_long(self.seconds(kinds, files))}"
 
     def seconds(self, kinds, files):
         """About how long a run takes."""
@@ -652,7 +653,7 @@ class BatchWindow(WorkWindow):
             self.cannot("Choose another folder to save in")
             return
         if place.free < (self._large or 0):
-            self._say_folder(images, f"its disk has room for {size_text(place.free / 1024**2)} only", "warning")
+            self._say_folder(images, f"its disk has room for {size_text(place.free)} only", "warning")
         elif place.new:
             self._say_folder(images, "a new folder")
         there, total = len(place.there), len(self._looked_at)
@@ -836,9 +837,10 @@ class BatchWindow(WorkWindow):
     def _stopped(self):
         self._say_count("Stopped")
         self._goes_on = bool(self.made_images)
+        self.stopped("What was done by then is kept" if self._goes_on else "Stopped")
         if self._goes_on:
             self.main_button.setText(self.GO_ON)
-        self.stopped("What was done by then is kept" if self.made_images else "Stopped")
+            self.cancel_button.setText("Close")  # (there is nothing that it would take back)
 
     def _done(self):
         made, failed = counted(len(self.made_images), *FILES), len(self._failed)

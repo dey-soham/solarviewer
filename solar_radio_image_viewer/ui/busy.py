@@ -15,7 +15,8 @@ in two calls, which must pair up like setOverrideCursor/restoreOverrideCursor.
 
 from contextlib import contextmanager
 
-from PyQt5.QtCore import QEvent, QEventLoop, QObject, Qt
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QDialog
 
 from .activity import begin_activity
@@ -25,6 +26,7 @@ _depth = 0
 _activities = []  # one for each begin_busy() still open
 _waits = 0  # how many parts of some work are waited for, with the events handled
 _shows = 0  # how many have the events handled once, for what they changed to be seen
+AGAIN_MS = 50  # so often what waits for the end of some work looks whether it goes on
 
 
 class _DialogCursor(QObject):
@@ -125,6 +127,15 @@ def is_busy():
     """Whether work goes on: what is called now, by a timer or a signal, comes
     in the middle of it."""
     return _depth > 0 or _waits > 0
+
+
+def delete_after_work(widget):
+    """Qt deletes ``widget``, a tab or a pane that was closed: at once, or if some work goes on
+    once that has ended. It may be a step in it, which asks its widgets until it does."""
+    if is_busy():
+        QTimer.singleShot(AGAIN_MS, lambda: delete_after_work(widget))
+    elif not sip.isdeleted(widget):
+        widget.deleteLater()
 
 
 def reset():

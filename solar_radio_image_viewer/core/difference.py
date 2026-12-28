@@ -68,7 +68,7 @@ class DifferenceMixin:
     Host attributes/methods used:
 
     ``apply_auto_range``, ``_arriving``, ``background_subtracted``,
-    ``cmap_combo``, ``compared_on_screen``, ``_converting``, ``_current_gamma``,
+    ``cmap_combo``, ``compared_on_screen``, ``_current_gamma``,
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
     ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
@@ -486,10 +486,6 @@ class DifferenceMixin:
         before, self._look_image = self._look_image, image
         kind = self._kind_shown()
         if kind == self._look_kind:
-            if kept is not None and self.look_of(kept) != kind:
-                # (a step that passes through the file as it is, on its way
-                # to a converted view, began with a difference)
-                kept = self._go_on_in(self._looks.get(kind)) or self._converting and self._converting.display
             return False, kept
         self._looks[self._look_kind] = Look(
             before,

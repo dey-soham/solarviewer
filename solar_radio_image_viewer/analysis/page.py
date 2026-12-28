@@ -448,9 +448,9 @@ class AtThisTime(Section):
             "Solar activity", "The flares, radio bursts and mass ejections of that day",
             lambda model: model.pane.show_noaa_events_for_current_image(),
         ),
-        ("Helioviewer", "What the Sun looked like then in other light", lambda model: model.pane.open_helioviewer_with_time()),
+        ("Images of the Sun", "What it looked like then in other light", lambda model: model.pane.open_helioviewer_with_time()),
         (
-            "Radio spectra", "Get the spectra that radio telescopes on the ground took then",
+            "Dynamic spectra", "Get those that radio telescopes on the ground took then",
             lambda model: model.viewer.launch_radio_data_downloader_gui(),
         ),
     )
@@ -1033,7 +1033,7 @@ class Page(QWidget):
             f"Images: {self.sentence()}",
         ]
         if settings.target_size:
-            said.append(f"Fast load was on: the images were read at {settings.target_size} pixels or less")
+            said.append(f"The images were read at a lower resolution: {settings.target_size} pixels or less along a side")
         limited = uses_rms(settings.stokes)
         if limited:
             within = f", within {settings.sun_radius:g} arcmin of the Sun's centre" if settings.sun_radius else ""
@@ -1041,7 +1041,7 @@ class Page(QWidget):
         if limited or {"noise", "snr"} & set(quantities):
             box = settings.rms_box
             where = "pixels {} to {} by {} to {}".format(*box) if box else "a band along the bottom of each image"
-            said.append(f"The noise is the RMS of the RMS box: {where}")
+            said.append(f"The noise is the RMS in the noise box: {where}")
         whose = next(filter(None, map(self.whose_kelvin, quantities)), "")
         return [*said, whose] if whose else said
 
