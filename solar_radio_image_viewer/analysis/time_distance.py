@@ -338,8 +338,15 @@ class TimeDistancePage(MapPage):
         self.width_box.blockSignals(True)
         self.width_box.setValue(line.width if line is not None else 1)
         self.width_box.blockSignals(False)
-        # (off the images, or without the Sun's radius, there is one unit)
-        self.rows.show_row(self.unit_row, self.map is not None and self.length_unit != "px" and self._radius is not None)
+        # (off the images, or without the Sun's radius, there is one unit; until an image is measured
+        # the row is there as for most: what is under it does not move then)
+        cut = model.cut
+        waits = cut is None or cut.scale is None and not cut.done.any()
+        if waits:
+            show_length_unit(self.unit_buttons, True)
+        self.rows.show_row(
+            self.unit_row, waits or self.map is not None and self.length_unit != "px" and self._radius is not None
+        )
         self.rows.show_row(self.divide_row, self.quantity != DIFFERENCE)
         for widget in (self.drag_row, self._drags):
             widget.setVisible(model.timed)

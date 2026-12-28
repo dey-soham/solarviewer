@@ -536,9 +536,13 @@ class SourcePositionPage(CurvesPage):
         self.against_buttons[self.against_time].setChecked(True)
         rows.show_row(self.method_row, self.quantity not in SIZES)  # (a size is that of the Gaussian)
         self.method_buttons[self.method].setChecked(True)
-        known = model.series is not None and self._radius(self.regions[0]) is not None
-        self.length_unit = show_length_unit(self.unit_buttons, known)
-        rows.show_row(self.unit_row, known and SOURCE_QUANTITIES[self.found_as()].unit("") == "arcsec")
+        table = model.table(self.regions[0])
+        known = table is not None and self._radius(self.regions[0]) is not None
+        # (until an image is measured the row is there as for most: what is under it does not move then)
+        waits = table is None or not table.done.any()
+        chosen = show_length_unit(self.unit_buttons, known or waits)
+        self.length_unit = chosen if known else "arcsec"
+        rows.show_row(self.unit_row, (known or waits) and SOURCE_QUANTITIES[self.found_as()].unit("") == "arcsec")
         rows.show_row(self.line_row, self._can_have_line)
 
     # ------------------------------------------------------- the image on screen

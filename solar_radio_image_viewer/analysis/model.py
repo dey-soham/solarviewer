@@ -785,13 +785,13 @@ class Model(QObject):
         """Find nothing more for now: the user has what is needed."""
         self.stopped, self._unread = True, self.measurer.reading
         self.measurer.close()
-        self.grown.emit()
+        (self.renewed if self._unread else self.grown).emit()
 
     def go_on(self):
         self.stopped = False
         if self._unread:
             self._read()
-            self.grown.emit()
+            self.renewed.emit()
         else:
             self.measure()
 
