@@ -161,7 +161,7 @@ class WhereIsItDialog(QDialog):
         said.setWordWrap(True)
         layout.addWidget(said)
         self.list = QListView()
-        self.list.setObjectName("PlainList")
+        self.list.setObjectName("RowList")
         self.search = _Field(self.list)
         self.search.setPlaceholderText("What it was called, or what you want to do")
         self.search.setAccessibleName("What to look for")

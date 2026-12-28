@@ -19,7 +19,7 @@ STAYS_MS = 6000
 READ_MS = 4000  # longer for each more thing there is to read, and once the pointer leaves it
 COMES_MS, GOES_MS = 200, 160
 RISES = 12  # so far below its place it begins, in pixels
-NARROWEST, WIDEST = 360, 560
+NARROWEST, WIDEST = 360, 640  # (a file named by its time and frequency is whole in it)
 TONE_ICONS = {"success": "circle-check", "info": "info", "warning": "triangle-alert", "error": "circle-alert"}
 
 
