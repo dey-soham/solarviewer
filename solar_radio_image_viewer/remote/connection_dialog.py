@@ -433,7 +433,7 @@ class ConnectionDialog(WorkWindow):
         self.gateway_label.setContentsMargins(0, above, 0, 0)  # what is in a field, and the note close under it)
         self.gateway_label.setFixedHeight(CONTROL_HEIGHT - above)
         self.more.add_row("Gateway", self.gateway_label, note=WrappedLabel(
-            "Another server that this one is reached through. Name it for this server in ~/.ssh/config, as ProxyJump",
+            "A server on the way to this one. Name it in ~/.ssh/config, as ProxyJump",
             "Hint",
         ))
         self.name_edit = QLineEdit()

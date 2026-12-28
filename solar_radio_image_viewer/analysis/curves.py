@@ -5,7 +5,7 @@ or, with images of several frequencies, one for each frequency of one region.
 
 from ..processing.figure_colours import figure_palette
 from ..ui.styles import theme_manager
-from .page import DRAW_REGION, Missing, Page, frequency_colours, key_of, one_of, way
+from .page import DRAW_REGION, Missing, Page, frequency_colours, in_short, key_of, one_of, way
 
 
 def whole_image_grey(dark=None):
@@ -50,7 +50,13 @@ class CurvesPage(Page):
     def of_what(self):
         if not self._by_frequency:
             return super().of_what()
-        return self._region.name if self._region is not None else "The whole image"
+        return in_short(self._region.name) if self._region is not None else "The whole image"
+
+    def in_full(self):
+        """(Under the names of the regions, which may be too long for the first line.)"""
+        regions = [region for _key, region, *_rest in self._entries] or [self._region]
+        names = dict.fromkeys(region.name for region in regions if region is not None)
+        return "\n".join([*names, super().in_full()])
 
     def _unknown(self):
         return self._off_the_images() or super()._unknown()

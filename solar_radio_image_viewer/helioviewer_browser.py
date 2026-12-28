@@ -994,8 +994,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         field = self.radio_fov if self.target.fov is not None else self.open_image.field if near else None
         self.view.set_contours(contours)
         self.view.set_radio_field(field, self._radio_label())
-        coming = near and not self.open_image.placed  # (their switches are there already, and do not jump in)
-        self.column.shown.offer(bool(contours) or coming, field is not None or coming, self.view.earth_view, not self.lwa_mode)
+        geometry = self.view.frame_geometry
+        if geometry is None:  # (no picture yet: in the one that is asked for)
+            view = self.request_view()
+            geometry = hvw.Geometry(view.image_scale, view.x0, view.y0, view.width, view.height)
+        coming = near and not self.open_image.placed  # (their switch is there already, and does not jump in)
+        self.column.shown.offer(
+            bool(contours) or coming, field is not None and hvw.sides_in_view(field, geometry), self.view.earth_view, not self.lwa_mode
+        )
 
     def _radio_label(self) -> str:
         name = self.open_image.name if self.open_image is not None else ""
