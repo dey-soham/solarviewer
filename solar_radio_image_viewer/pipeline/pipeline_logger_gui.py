@@ -734,7 +734,6 @@ class LogTableModel:
         self.filter_level = "DEBUG"  # Show all by default
         self.tail = 0  # show only the last so many that pass the filters (0: all)
         self.filter_text = ""
-        self.use_regex = False  # Regex search mode
         self._regex_pattern = None  # Compiled regex pattern
         self._searched = None  # what is searched for, as a pattern to mark it with
         self._looked_at = 0  # how many of the lines went through the filters
@@ -880,7 +879,6 @@ class LogTableModel:
 
     def _set_text(self, text, use_regex):
         self.filter_text = text.lower()
-        self.use_regex = use_regex
         self._regex_pattern = None
         if use_regex and text:
             try:

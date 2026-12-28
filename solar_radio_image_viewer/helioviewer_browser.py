@@ -602,7 +602,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, ViewWindow):
         for widget in (self.earlier_btn, self.time_edit, utc, self.later_btn):
             row.addWidget(widget)
         self.head.add_lead(lead)
-        self.time_row = lead
 
         self.save_menu = self.save_menu_of_frames()
         self.save_split = self.head.add_step(SplitButton("Save", "save", self.save_current_frame, self.save_menu))

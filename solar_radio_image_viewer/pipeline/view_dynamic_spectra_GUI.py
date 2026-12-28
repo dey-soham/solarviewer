@@ -1067,9 +1067,7 @@ class MainWindow(
         self._show_rfi_extras(time_axis, freq_axis)
 
         self.canvas.values_name = self._colorbar_name()
-        self.canvas.set_data(
-            self._original_data, self._time_axis, self._freq_axis, filename=self.current_filename
-        )
+        self.canvas.set_data(self._original_data, self._time_axis, self._freq_axis)
         if self._scale_open:
             self._suit_scale()
         self.canvas.draw_spectrum()
