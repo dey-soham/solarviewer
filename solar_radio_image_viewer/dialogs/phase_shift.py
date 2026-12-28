@@ -28,6 +28,7 @@ from ..ui.batch import BatchWindow, _base, _escape, beside, how_many
 from ..ui.controls import Switch
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
+from ..ui.styles import SPACE_M, SPACE_S
 from ..ui.widgets import DecimalSpinBox, PathEdit, kicker
 
 NAMES = "centered_*.fits"  # suggested for the shifted images
@@ -124,8 +125,8 @@ class PhaseShiftDialog(BatchWindow):
         centre = QFrame()
         centre.setObjectName("Surface")
         centre_row = QHBoxLayout(centre)
-        centre_row.setContentsMargins(10, 8, 10, 8)
-        centre_row.setSpacing(8)
+        centre_row.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
+        centre_row.setSpacing(SPACE_S)
         self.visual_center_check = Switch()
         self.visual_center_check.setAccessibleName("Move the Sun to the image centre")
         self.visual_center_check.setToolTip("Off: only the coordinates change, every pixel stays")
@@ -164,7 +165,7 @@ class PhaseShiftDialog(BatchWindow):
         self.multiprocessing_widget = QWidget()
         speed = QVBoxLayout(self.multiprocessing_widget)
         speed.setContentsMargins(0, 0, 0, 0)
-        speed.setSpacing(10)
+        speed.setSpacing(SPACE_S)
         speed.addWidget(kicker("Speed"))
         self.parallel_block(speed)
         self.form_layout.addWidget(self.multiprocessing_widget)
@@ -184,7 +185,7 @@ class PhaseShiftDialog(BatchWindow):
         part = QWidget()
         inside = QVBoxLayout(part)
         inside.setContentsMargins(0, 0, 0, 0)
-        inside.setSpacing(10)
+        inside.setSpacing(SPACE_S)
         layout.addWidget(part)
         return part, inside
 

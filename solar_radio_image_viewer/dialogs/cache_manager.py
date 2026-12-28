@@ -79,9 +79,11 @@ class CacheDialog(QDialog):
         cancel.clicked.connect(self.reject)
         self.clear_button = QPushButton("Clear selected")
         self.clear_button.clicked.connect(lambda: self.clearRequested.emit(self.selected()))
+        for button in (self.all_button, cancel):
+            button.setObjectName("GhostButton")
         for button in (self.all_button, cancel, self.clear_button):
             button.setAutoDefault(False)  # (Enter clears nothing)
-            foot_buttons(button)
+        foot_buttons(cancel, self.clear_button)
         row.addWidget(self.all_button)
         row.addSpacing(SPACE_XS)
         row.addWidget(self.chosen)
