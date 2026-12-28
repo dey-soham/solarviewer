@@ -138,6 +138,16 @@ def word_details_button(box):
     )
 
 
+def add_log_button(box, window, path):
+    """The way from the message box ``box`` to the log file ``path`` of what
+    it tells of, which the main window ``window`` opens."""
+    button = box.addButton("Show the log", QMessageBox.ActionRole)
+    button.setToolTip(f"Open {as_typed(str(path))} in the Log files window")
+    button.clicked.disconnect()  # (it would close the box, which says where the report is)
+    button.clicked.connect(lambda: window.show_log(path))
+    box.setEscapeButton(QMessageBox.Ok)  # (with a second button Qt knows of none)
+
+
 class _Box(QMessageBox):
     def setVisible(self, visible):
         if visible:
