@@ -272,7 +272,7 @@ class WhatsNewDialog(_KeepsItsSize, ReadingOrder, QDialog):
             example = self._takes_the_example(thing)
             link.setText("Show me with the example" if example else "Show me")
             link.setToolTip("Opens images of a made-up burst, and points at it there" if example else
-                            "Points at it in the window" if thing.at else "Seven cards on the window itself")
+                            "Points at it in the window" if thing.at else "A few cards on the window itself")
 
     def show_me(self, thing):
         """Point at ``thing`` in the main window, once there is what it is about."""

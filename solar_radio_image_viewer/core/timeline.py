@@ -421,6 +421,13 @@ class PaneTimeline(QObject):
         return self._of
 
     @property
+    def chosen(self):
+        """What the user has measured of the images: the same after a step, another once
+        the region, or what is shown of the images, was changed."""
+        settings = self._of and self._of.settings
+        return self._region_was, settings and (settings.stokes, settings.threshold, settings.sun_radius)
+
+    @property
     def curve_words(self):
         """What the curve shows, and of what: ("Peak", "whole image")."""
         return QUANTITIES[self.quantity].label, self._region_name()

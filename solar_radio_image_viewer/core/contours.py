@@ -139,6 +139,12 @@ class ContoursMixin:
     _contour_artists = ()  # these sets as they are on the axes, and their key
     _drawn_at = {}  # a layer's "id" -> its levels that are drawn, above and below zero, and what they are parts of
 
+    def all_contour_sets(self):
+        """The contour layers, and those that a window of theirs would bring back: what is in
+        the unit or in the pixels of the image goes with it in all of them."""
+        window = self.settings_windows.get("contours")
+        return [*self.contour_layers, *(window.kept_sets() if window is not None else ())]
+
     def contour_note(self):
         """Which contours are not on the image, or not where they belong,
         and why: for whoever has the last word after a drawing. "" if all is
@@ -279,7 +285,7 @@ class ContoursMixin:
         """The peak, or the noise, that the levels of the layer with this "id" are
         parts of, as "2,906 Jy/beam"; None while it is not drawn."""
         layer = self._layer_with(layer_id)
-        if layer is None or layer_id not in self._drawn_at:
+        if layer is None or layer_id not in self._drawn_at or not self.show_contours_checkbox.isChecked():
             return None
         return f"{figure_text(self._drawn_at[layer_id][2])} {self.contour_unit(layer)}".rstrip()
 

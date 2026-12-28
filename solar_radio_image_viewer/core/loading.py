@@ -106,8 +106,8 @@ class LoadingMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``_cached_imagename``,
-    ``go_over_to_look``, ``_is_already_hpc``, ``contour_layers``,
+    ``_against``, ``all_contour_sets``, ``_cached_imagename``,
+    ``go_over_to_look``, ``_is_already_hpc``,
     ``current_roi``, ``downsample_toggle``, ``empty_canvas``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``lacks``, ``measured_points``,
     ``noaa_events_btn``, ``note_what_it_lacks``, ``open_image_path``, ``open_path``, ``open_server_place``, ``_plane_to_read``,
@@ -205,7 +205,7 @@ class LoadingMixin:
         ratio = before / after
 
         rms_box, corners = list(self.current_rms_box), [(r, r.corners) for r in self.regions]
-        layers = [(layer, layer.get("rms_box")) for layer in self.contour_layers]
+        layers = [(layer, layer.get("rms_box")) for layer in self.all_contour_sets()]
         keys = [
             (s, ("center_x", "center_y") + (("width", "height") if s.get("unit", "pixels") == "pixels" else ()))
             for s in self.shape_annotations

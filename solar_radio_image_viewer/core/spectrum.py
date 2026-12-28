@@ -6,7 +6,8 @@ and over the strip.
 
 The images of that moment are measured as those along the strip are, by the same
 engine, with the same numbers: only while such a list is in sight, once nothing has
-moved for a moment. What was measured last stays till then, with its own time.
+moved for a moment. What was measured last stays till then, with its own time; but
+not what was measured of another region, or of another Stokes product.
 """
 
 import logging
@@ -43,6 +44,7 @@ class _Moment(NamedTuple):
     which: list  # of the frequencies each of its steps is at
     missing: set  # those of the frequencies that have none
     when: str  # as the strip has it
+    of: tuple  # what of them is measured (PaneTimeline.chosen)
 
 
 def taken_with(path, folders):
@@ -203,6 +205,10 @@ class Spectrum(QObject):
         names, wanted = self.names(), self._what_for()
         if names != self._names:
             self._names, self._shown, self._coming, self.counts = names, None, None, []
+        chosen = self._pane.timeline.chosen
+        self._shown, self._coming = (
+            moment if moment is not None and moment.of == chosen else None for moment in (self._shown, self._coming)
+        )
         if wanted != self._wanted:
             self._wanted = wanted
             self._rests.start()
@@ -231,7 +237,7 @@ class Spectrum(QObject):
             self.changed.emit()
             return
         missing = {at for at, step in enumerate(steps) if step is None}
-        self._coming = _Moment(curve, which, missing, line.time_on_screen())
+        self._coming = _Moment(curve, which, missing, line.time_on_screen(), line.chosen)
         self._grown(curve)
 
     def _grown(self, curve):
